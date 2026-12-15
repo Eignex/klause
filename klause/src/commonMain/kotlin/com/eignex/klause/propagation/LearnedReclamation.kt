@@ -1,7 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.ClausePropagator
-import com.eignex.klause.factor.bool.PseudoBooleanPropagator
+import com.eignex.klause.factor.bool.WatchedPseudoBooleanPropagator
 import com.eignex.klause.util.StopPolling
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.storage.borrowBackingArray
@@ -144,15 +144,16 @@ internal fun PropagationState.prepareReclamation(
     budget.atomic(watches.pos.primitiveCapacityBytes,
         (watches.pos.primitiveCapacityBytes + watches.pos.referenceCapacity * Long.SIZE_BYTES) * 2L)
     budget.atomic(watches.pos.size.toLong() * watches.pos.size)
-    for (lists in listOf(watches.byLit.asList(), watches.blockersByLit.asList(), atoms.watchersByLit)) {
-        for (list in lists) {
-            budget.visit()
-            budget.atomic(
-                1L + (list?.borrowBackingArray()?.size ?: 0),
-                (list?.borrowBackingArray()?.size?.toLong() ?: 0L) * 8L,
-            )
-        }
+    fun chargePosting(list: IntArrayList?) {
+        val capacity = list?.borrowBackingArray()?.size ?: 0
+        budget.visit()
+        budget.atomic(1L + capacity, capacity.toLong() * 8L)
     }
+    for (posting in watches.postings) {
+        chargePosting(posting?.factors)
+        chargePosting(posting?.blockers)
+    }
+    for (list in atoms.watchersByLit) chargePosting(list)
     if (intEvents.overflow != null) {
         intEvents.overflow?.let { overflow ->
             budget.atomic(overflow.primitiveCapacityBytes + overflow.size.toLong() * overflow.size,
@@ -194,7 +195,7 @@ internal fun PropagationState.ownLearned(sample: com.eignex.klause.util.SharingM
     ints(prop.initialIntEventWatches)
     when (prop) {
         is ClausePropagator -> ints(prop.literals)
-        is PseudoBooleanPropagator -> {
+        is WatchedPseudoBooleanPropagator -> {
             ints(prop.literals)
             ints(prop.byWeightDesc)
             longs(prop.weights)

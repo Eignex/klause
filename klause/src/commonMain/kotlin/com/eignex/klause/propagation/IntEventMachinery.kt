@@ -42,13 +42,15 @@ internal class IntEventMachinery private constructor(
             val numSlots = problem.numIntVars * IntEvent.COUNT
             val offsets = IntArray(numSlots + 1)
             for (fid in 0 until problem.numFactors) {
-                projection.propagators[fid].initialIntEventWatches?.let { for (packed in it) offsets[packed + 1]++ }
+                projection.enginePropagators[fid].initialIntEventWatches?.let {
+                    for (packed in it) offsets[packed + 1]++
+                }
             }
             for (s in 1..numSlots) offsets[s] += offsets[s - 1]
             val flat = IntArray(offsets[numSlots])
             val cursor = offsets.copyOf()
             for (fid in 0 until problem.numFactors) {
-                projection.propagators[fid].initialIntEventWatches?.let {
+                projection.enginePropagators[fid].initialIntEventWatches?.let {
                     for (packed in it) {
                         flat[cursor[packed]++] =
                             fid
@@ -126,7 +128,7 @@ internal class IntEventMachinery private constructor(
             yield(null)
             var visits = 0
             if (on) {
-                for (prop in projection.propagators) {
+                for (prop in projection.enginePropagators) {
                     prop.initialIntEventWatches?.let { watches ->
                         for (packed in watches) {
                             offsets[packed + 1]++
@@ -148,8 +150,8 @@ internal class IntEventMachinery private constructor(
                 cursor[slot] = offsets[slot]
                 if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
             }
-            if (on) for (fid in projection.propagators.indices) {
-                projection.propagators[fid].initialIntEventWatches?.let { watches ->
+            if (on) for (fid in projection.enginePropagators.indices) {
+                projection.enginePropagators[fid].initialIntEventWatches?.let { watches ->
                     for (packed in watches) {
                         flat[cursor[packed]++] = fid
                         if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)

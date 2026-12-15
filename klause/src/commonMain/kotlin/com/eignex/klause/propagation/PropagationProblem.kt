@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.factor.bool.IndexedPseudoBooleanPropagator
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.factor.scheduling.DiffnPropagator
 import com.eignex.klause.ir.Factor
@@ -66,15 +67,27 @@ class PropagationProblem private constructor(
         Compiled(propagators, linkedDiffnBoxes)
     }
 
-    /** One propagator per model factor, materialized only by consumers of the general CP lane. */
-    val propagators: Array<out Propagator> get() = preparedPropagators ?: compiled.propagators
+    internal val enginePropagators: Array<out Propagator> get() = preparedPropagators ?: compiled.propagators
+
+    /**
+     * Source-bound propagators in factor order. A caller can install one in another state
+     * at that state's factor ID.
+     */
+    val propagators: Array<out Propagator> by lazy {
+        val engine = enginePropagators
+        if (engine.none { it === IndexedPseudoBooleanPropagator }) engine else Array(engine.size) { index ->
+            val propagator = engine[index]
+            if (propagator === IndexedPseudoBooleanPropagator) problem.factors[index].propagatorProjection()
+            else propagator
+        }
+    }
 
     private val boolOccurrenceIndex = lazy {
         preparedIndexes?.boolOccurrences ?: run {
             if (isNativeSatEligible) {
                 invert(problem.numBoolVars, { true }) { it.boolVars }
             } else {
-                invert(problem.numBoolVars, { propagators[it] !== NoPropagator }) { it.boolVars }
+                invert(problem.numBoolVars, { enginePropagators[it] !== NoPropagator }) { it.boolVars }
             }
         }
     }
@@ -93,7 +106,7 @@ class PropagationProblem private constructor(
             if (problem.numIntVars == 0) {
                 emptyArray()
             } else {
-                invert(problem.numIntVars, { propagators[it] !== NoPropagator }) { it.intVars }
+                invert(problem.numIntVars, { enginePropagators[it] !== NoPropagator }) { it.intVars }
             }
         }
     }
@@ -103,8 +116,8 @@ class PropagationProblem private constructor(
         preparedIndexes?.nonBoolOccurrences ?: run {
             val watcherFid = BooleanArray(problem.numFactors)
             var any = false
-            for (fid in propagators.indices) {
-                if (propagators[fid].initialBoolWatchers != null) {
+            for (fid in enginePropagators.indices) {
+                if (enginePropagators[fid].initialBoolWatchers != null) {
                     watcherFid[fid] = true
                     any = true
                 }
@@ -121,12 +134,13 @@ class PropagationProblem private constructor(
 
     /** Whether any propagator subscribes to typed integer-domain events. */
     val usesIntEventWatchers: Boolean by lazy {
-        preparedIndexes?.intEvents ?: (!isNativeSatEligible && propagators.any { it.initialIntEventWatches != null })
+        preparedIndexes?.intEvents ?: (!isNativeSatEligible &&
+            enginePropagators.any { it.initialIntEventWatches != null })
     }
 
     /** Whether any propagator consumes its dirty integer-variable delta. */
     val usesIntEventDeltaConsumers: Boolean by lazy {
-        preparedIndexes?.intDeltas ?: (!isNativeSatEligible && propagators.any { it.consumesIntEventDelta })
+        preparedIndexes?.intDeltas ?: (!isNativeSatEligible && enginePropagators.any { it.consumesIntEventDelta })
     }
 
     /** Integer occurrences excluding factors with typed event subscriptions for that variable. */
@@ -136,8 +150,8 @@ class PropagationProblem private constructor(
                 intOccurrences
             } else {
                 val watchedVarsByFactor = arrayOfNulls<IntHashSet>(problem.numFactors)
-                for (fid in propagators.indices) {
-                    val watches = propagators[fid].initialIntEventWatches ?: continue
+                for (fid in enginePropagators.indices) {
+                    val watches = enginePropagators[fid].initialIntEventWatches ?: continue
                     val watched = IntHashSet(watches.size)
                     for (watch in watches) watched.add(IntEvent.intVarOf(watch))
                     watchedVarsByFactor[fid] = watched

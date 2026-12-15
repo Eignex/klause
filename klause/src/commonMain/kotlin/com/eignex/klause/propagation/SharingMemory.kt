@@ -1,7 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.ClausePropagator
-import com.eignex.klause.factor.bool.PseudoBooleanPropagator
+import com.eignex.klause.factor.bool.WatchedPseudoBooleanPropagator
 import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.storage.borrowBackingArray
@@ -178,7 +178,7 @@ private fun PropagationState.learnedSharingMemory(
         add(propagator.initialIntEventWatches)
         when (propagator) {
             is ClausePropagator -> add(propagator.literals)
-            is PseudoBooleanPropagator -> {
+            is WatchedPseudoBooleanPropagator -> {
                 add(propagator.literals)
                 add(propagator.byWeightDesc)
                 addLong(propagator.weights)
@@ -219,25 +219,20 @@ private fun PropagationState.learnedSharingMemory(
     learned.integerRows?.sharingMemory(sample, protectedInteger)
     var watchers = watches.pos.primitiveCapacityBytes
     var protectedWatchIndex = false
-    sample.ownedReferences(watches.byLit, watches.byLit.size.toLong(), true)
-    sample.ownedReferences(watches.blockersByLit, watches.blockersByLit.size.toLong(), true)
-    for (literal in watches.byLit.indices) {
+    sample.ownedReferences(watches.postings, watches.postings.size.toLong(), true)
+    for (posting in watches.postings) {
         sample.step()
-        val posting = watches.byLit[literal]
-        val blockers = watches.blockersByLit[literal]
-        val retained = protectedPosting(sample, posting, protected)
+        if (posting == null) continue
+        val retained = protectedPosting(sample, posting.factors, protected)
         protectedWatchIndex = protectedWatchIndex || retained
-        watchers += (posting.borrowBackingArray().size.toLong() + blockers.borrowBackingArray().size) * Int.SIZE_BYTES
-        sample.owned(
-            posting.borrowBackingArray(),
-            posting.borrowBackingArray().size.toLong() * Int.SIZE_BYTES,
-            retained,
-        )
-        sample.owned(
-            blockers.borrowBackingArray(),
-            blockers.borrowBackingArray().size.toLong() * Int.SIZE_BYTES,
-            retained,
-        )
+        sample.ownedReferences(posting, 2L, retained)
+        val factors = posting.factors.borrowBackingArray()
+        val blockers = posting.blockers.borrowBackingArray()
+        val factorsBytes = factors.size.toLong() * Int.SIZE_BYTES
+        val blockersBytes = blockers.size.toLong() * Int.SIZE_BYTES
+        watchers += factorsBytes + blockersBytes
+        sample.owned(factors, factorsBytes, retained)
+        sample.owned(blockers, blockersBytes, retained)
     }
     sample.owned(watches.pos, watches.pos.primitiveCapacityBytes, protectedWatchIndex)
     sample.ownedReferences(watches.pos, watches.pos.referenceCapacity, protectedWatchIndex)

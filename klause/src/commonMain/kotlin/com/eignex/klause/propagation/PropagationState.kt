@@ -451,7 +451,7 @@ class PropagationState private constructor(
 
     // The native SAT lane does not use CP propagators or occurrence indices. Keep their tables
     // deferred so a clause-only state does not retain both representations of every factor.
-    internal val baseFactors: Array<out Propagator> by lazy(LazyThreadSafetyMode.NONE) { projection.propagators }
+    internal val baseFactors: Array<out Propagator> by lazy(LazyThreadSafetyMode.NONE) { projection.enginePropagators }
     internal val baseFactorCount: Int = problem.factors.size
 
     private val nonBoolWatcherOcc: Array<IntArray> by lazy(LazyThreadSafetyMode.NONE) {
@@ -682,7 +682,9 @@ class PropagationState private constructor(
     init {
         // The native lane uses arena watches and skips general base-factor registration.
         if (prepared == null && nativeEngine == null) {
-            for (fid in 0 until problem.numFactors) registerFactor(fid, projection.propagators[fid], preparation = true)
+            for (fid in 0 until problem.numFactors) {
+                registerFactor(fid, projection.enginePropagators[fid], preparation = true)
+            }
             reserveWatchPositions()
         }
     }
@@ -697,8 +699,8 @@ class PropagationState private constructor(
             val state = PropagationState(projection, Assumptions.None, false, false, pbLearning, checkNotNull(buffers))
             yield(null)
             var visits = 0
-            for (fid in projection.propagators.indices) {
-                val propagator = projection.propagators[fid]
+            for (fid in projection.enginePropagators.indices) {
+                val propagator = projection.enginePropagators[fid]
                 val watchers = propagator.initialBoolWatchers
                 if (watchers != null) {
                     val blockers = propagator.initialBoolWatcherBlockers
@@ -949,13 +951,16 @@ class PropagationState private constructor(
                 if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
             }
             val falseLit = Lit.make(v, !boolValueBits.get(v))
-            val watchers = watches.byLit[falseLit]
-            val blockers = watches.blockersByLit[falseLit]
-            for (i in 0 until watchers.size) {
-                work++
-                val blocker = blockers[i]
-                if (blocker == NO_BLOCKER || !litTrue(blocker)) propEnq(watchers[i])
-                if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
+            val posting = watches.postings[falseLit]
+            if (posting != null) {
+                val watchers = posting.factors
+                val blockers = posting.blockers
+                for (i in 0 until watchers.size) {
+                    work++
+                    val blocker = blockers[i]
+                    if (blocker == NO_BLOCKER || !litTrue(blocker)) propEnq(watchers[i])
+                    if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
+                }
             }
             if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
         }
@@ -1234,8 +1239,9 @@ class PropagationState private constructor(
         }
         // The literal opposing the pin just became false; the var is assigned, so read the packed bit unboxed.
         val falseLit = Lit.make(v, !boolValueBits.get(v))
-        val watchers = watches.byLit[falseLit]
-        val blockers = watches.blockersByLit[falseLit]
+        val posting = watches.postings[falseLit] ?: return
+        val watchers = posting.factors
+        val blockers = posting.blockers
         work += watchers.size
         for (i in 0 until watchers.size) {
             // A true blocker means the factor is satisfied: skip the wake and the clause dereference.

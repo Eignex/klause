@@ -18,7 +18,7 @@ internal fun generalWatchMemoryContinuationScenario(permanentCount: Int) {
     repeat(64) { session.addLearnedClause(Clause(intArrayOf(4, 6)), 9) }
     repeat(8) { session.maintainCapWindow(0, 32_768L, 4096L, { false }) { false } }
     val state = session.explanationState
-    val posting = state.watches.byLit[4].borrowBackingArray().size
+    val posting = checkNotNull(state.watches.postings[4]).factors.borrowBackingArray().size
     val reason = assertNotNull(session.boolReasonClause(1)).toList()
     val generation = session.learnedRetirementGeneration
     assertEquals(SharingMemoryStatus.PARTIAL, session.sharingMemory().status)
@@ -32,8 +32,8 @@ internal fun generalWatchMemoryContinuationScenario(permanentCount: Int) {
         assertTrue(session.work - before <= 32_768L)
     }
 
-    assertTrue(state.watches.byLit[4].borrowBackingArray().size < posting)
-    assertEquals(0, state.watches.byLit[4].size)
+    assertTrue(checkNotNull(state.watches.postings[4]).factors.borrowBackingArray().size < posting)
+    assertEquals(0, checkNotNull(state.watches.postings[4]).factors.size)
     assertEquals(permanentCount + 1, session.activeLearnedClauseCount)
     assertEquals(generation, session.learnedRetirementGeneration)
     assertEquals(reason, assertNotNull(session.boolReasonClause(1)).toList())

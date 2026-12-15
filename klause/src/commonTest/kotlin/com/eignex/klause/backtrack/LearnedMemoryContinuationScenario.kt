@@ -20,7 +20,7 @@ internal fun learnedMemoryContinuationScenario(permanentCount: Int) {
     val state = session.explanationState
     val metadata = state.learned.store.primitiveBytes
     val references = state.learned.store.referenceCapacity
-    val posting = state.watches.byLit[4].borrowBackingArray().size
+    val posting = checkNotNull(state.watches.postings[4]).factors.borrowBackingArray().size
     val reason = assertNotNull(session.boolReasonClause(1)).toList()
     val generation = session.learnedRetirementGeneration
     assertEquals(SharingMemoryStatus.PARTIAL, session.sharingMemory().status)
@@ -36,8 +36,8 @@ internal fun learnedMemoryContinuationScenario(permanentCount: Int) {
 
     assertTrue(state.learned.store.primitiveBytes < metadata)
     assertTrue(state.learned.store.referenceCapacity < references)
-    assertTrue(state.watches.byLit[4].borrowBackingArray().size < posting)
-    assertEquals(0, state.watches.byLit[4].size)
+    assertTrue(checkNotNull(state.watches.postings[4]).factors.borrowBackingArray().size < posting)
+    assertEquals(0, checkNotNull(state.watches.postings[4]).factors.size)
     assertEquals(permanentCount + 1, session.activeLearnedClauseCount)
     assertEquals(generation, session.learnedRetirementGeneration)
     assertEquals(reason, assertNotNull(session.boolReasonClause(1)).toList())

@@ -1,6 +1,5 @@
 package com.eignex.klause.propagation
 
-import com.eignex.util.collections.IntArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -41,9 +40,9 @@ class BoolWatchPositionIndexTest {
     fun `a mismatched second posting should preserve both indexed positions`() {
         val index = BoolWatchPositionIndex(1)
         index.putPair(0, 0, 0, 2, 0)
-        val postings = Array(3) { IntArrayList() }
-        postings[0].add(0)
-        postings[2].add(1)
+        val postings = arrayOfNulls<BoolWatchPosting>(3)
+        postings[0] = BoolWatchPosting().apply { factors.add(0) }
+        postings[2] = BoolWatchPosting().apply { factors.add(1) }
 
         assertEquals(null, index.detachInline(0, true, postings))
 

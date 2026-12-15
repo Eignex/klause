@@ -1,7 +1,6 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.util.MutableLongIntIndex
-import com.eignex.util.collections.IntArrayList
 
 internal class BoolWatchPositionIndex(private val baseLimit: Int = 0) {
     internal interface Positions {
@@ -150,12 +149,14 @@ internal class BoolWatchPositionIndex(private val baseLimit: Int = 0) {
         return lastWork
     }
 
-    fun detachInline(factor: Int, pairExpected: Boolean, postings: Array<IntArrayList>): Positions? {
+    fun detachInline(factor: Int, pairExpected: Boolean, postings: Array<BoolWatchPosting?>): Positions? {
         lastWork = 0L
         val row = findRow(factor, true) ?: return null
         if (row.overflow != null || row.firstKey < 0 || (pairExpected && row.secondKey < 0)) return null
-        fun valid(literal: Int, position: Int): Boolean = literal in postings.indices &&
-            position in 0 until postings[literal].size && postings[literal][position] == factor
+        fun valid(literal: Int, position: Int): Boolean {
+            val list = postings.getOrNull(literal)?.factors ?: return false
+            return position in 0 until list.size && list[position] == factor
+        }
         if (!valid(row.firstKey, row.firstValue) ||
             (row.secondKey >= 0 && !valid(row.secondKey, row.secondValue))) return null
         size -= if (row.secondKey >= 0) 2 else 1

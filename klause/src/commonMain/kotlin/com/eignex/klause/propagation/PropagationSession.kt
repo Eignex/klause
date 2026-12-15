@@ -280,7 +280,7 @@ class PropagationSession private constructor(
     internal fun rootSourceClauseSize(factor: Int): Int {
         if (simplifiedRootSources?.contains(factor) == true) return 0
         return if (usesNativeSat) (problem.factors[factor] as? Clause)?.literals?.size ?: 0
-        else (projection.propagators[factor] as? ClausePropagator)?.literals?.size ?: 0
+        else (projection.enginePropagators[factor] as? ClausePropagator)?.literals?.size ?: 0
     }
 
     internal fun rootClauseLiterals(
@@ -292,7 +292,7 @@ class PropagationSession private constructor(
         if (simplifiedRootSources?.contains(factor) == true) return null
         if (factor < problem.numFactors) {
             val literals = if (usesNativeSat) (problem.factors[factor] as? Clause)?.literals
-            else (projection.propagators[factor] as? ClausePropagator)?.literals
+            else (projection.enginePropagators[factor] as? ClausePropagator)?.literals
             if (literals == null || literals.size > limit) return null
             state.work += literals.size
             if (!literals.all { lit -> Lit.variable(lit) < problem.numBoolVars }) {
@@ -397,7 +397,7 @@ class PropagationSession private constructor(
             state.finiteWork.checkNow()
             for (fid in occurrences) {
                 if (!visit()) return null
-                val provider = projection.propagators[fid] as? ExtensionalSupportProvider ?: continue
+                val provider = projection.enginePropagators[fid] as? ExtensionalSupportProvider ?: continue
                 val counts = provider.supportCounts(state, fid, variable, values, visit) ?: return null
                 val combined = scores ?: DoubleArray(values.size).also { scores = it }
                 for (i in values.indices) combined[i] += ln(counts.supporting[i].toDouble() / counts.total)

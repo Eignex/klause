@@ -27,12 +27,13 @@ internal fun PropagationState.moveBoolWatcher(factorId: Int, oldLit: Int, newLit
 
 // A stale back pointer falls back to a linear scan and self-heals, so it never removes the wrong watcher.
 internal fun PropagationState.removeBoolWatch(factorId: Int, lit: Int, onlyIndexed: Boolean = false) {
-    val list = watches.byLit[lit]
-    val blockers = watches.blockersByLit[lit]
     val key = packWatch(factorId, lit)
     val recorded = watches.pos.removeAndGet(key, -1)
     work += watches.pos.lastWork
     if (recorded < 0 && onlyIndexed) return
+    val posting = watches.postings[lit] ?: return
+    val list = posting.factors
+    val blockers = posting.blockers
     if (recorded < 0 || recorded >= list.size || list[recorded] != factorId) {
         // Index desync: linear scan, then resync this literal's positions.
         var pos = -1
@@ -59,7 +60,7 @@ internal fun PropagationState.removeBoolWatch(factorId: Int, lit: Int, onlyIndex
 }
 
 internal fun PropagationState.removeInlineBoolWatches(factor: Int, pairExpected: Boolean): Boolean {
-    val positions = watches.pos.detachInline(factor, pairExpected, watches.byLit)
+    val positions = watches.pos.detachInline(factor, pairExpected, watches.postings)
     work += watches.pos.lastWork
     if (positions == null) return false
     val firstLiteral = positions.firstKey
@@ -68,9 +69,10 @@ internal fun PropagationState.removeInlineBoolWatches(factor: Int, pairExpected:
     val secondPosition = positions.secondValue
     fun moved(literal: Int, position: Int): Int {
         if (literal < 0) return -1
-        val list = watches.byLit[literal]
+        val posting = checkNotNull(watches.postings[literal])
+        val list = posting.factors
         val movedFactor = if (position < list.size - 1) list[list.size - 1] else -1
-        swapPopWatch(list, watches.blockersByLit[literal], position)
+        swapPopWatch(list, posting.blockers, position)
         rewindWatchCleanup(literal, position)
         return movedFactor
     }
@@ -100,7 +102,7 @@ internal fun PropagationState.rewindWatchCleanup(lit: Int, index: Int) {
 }
 
 internal fun PropagationState.resyncBoolWatchPos(lit: Int) {
-    val list = watches.byLit[lit]
+    val list = watches.postings[lit]?.factors ?: return
     for (i in 0 until list.size) {
         work += watches.pos.put(packWatch(list[i], lit), i)
     }

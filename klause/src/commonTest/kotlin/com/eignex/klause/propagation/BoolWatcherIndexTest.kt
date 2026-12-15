@@ -18,15 +18,16 @@ class BoolWatcherIndexTest {
         val state = PropagationState(problem, Assumptions.None)
         val learned = ClausePropagator(literals.litVars(), IntArray(0), literals.copyOf())
         val factor = state.addLearnedClause(learned, 2)
-        val blockers = literals.map { state.watches.blockersByLit[it][1] }
+        val blockers = literals.map { checkNotNull(state.watches.postings[it]).blockers[1] }
 
         assertTrue(state.removeInlineBoolWatches(0, true))
 
         for (i in literals.indices) {
             val literal = literals[i]
-            assertEquals(1, state.watches.byLit[literal].size)
-            assertEquals(factor, state.watches.byLit[literal][0])
-            assertEquals(blockers[i], state.watches.blockersByLit[literal][0])
+            val posting = checkNotNull(state.watches.postings[literal])
+            assertEquals(1, posting.factors.size)
+            assertEquals(factor, posting.factors[0])
+            assertEquals(blockers[i], posting.blockers[0])
             assertEquals(0, state.watches.pos.getOrDefault(state.packWatch(factor, literal), -1))
             assertEquals(-1, state.watches.pos.getOrDefault(state.packWatch(0, literal), -1))
         }
@@ -34,8 +35,9 @@ class BoolWatcherIndexTest {
         state.removeBoolWatch(factor, literals[1])
         assertEquals(0, state.watches.pos.size)
         for (literal in literals) {
-            assertEquals(0, state.watches.byLit[literal].size)
-            assertEquals(0, state.watches.blockersByLit[literal].size)
+            val posting = checkNotNull(state.watches.postings[literal])
+            assertEquals(0, posting.factors.size)
+            assertEquals(0, posting.blockers.size)
         }
     }
 
@@ -51,8 +53,8 @@ class BoolWatcherIndexTest {
         assertTrue(state.pinBoolAsDecision(1, false))
         assertEquals(null, state.runToFixpoint(allFactors = false))
 
-        for (lit in state.watches.byLit.indices) {
-            assertEquals(state.watches.byLit[lit].size, state.watches.blockersByLit[lit].size)
+        for (posting in state.watches.postings) {
+            if (posting != null) assertEquals(posting.factors.size, posting.blockers.size)
         }
     }
 }

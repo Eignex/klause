@@ -7,6 +7,7 @@ import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.LongConstList
 import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.ir.floorOrNull
 import com.eignex.klause.localsearch.LocalSearchState
@@ -269,74 +270,34 @@ internal fun pbFalseFormAntecedents(
     return if (buf.isEmpty()) null else buf.toIntArray()
 }
 
-// A determined literal contributes 0 or `w`; a free one ranges over `[min(0, w), max(0, w)]`.
-internal class PbRanges(val litLo: LongArray, val litHi: LongArray, val sumLo: Long, val sumHi: Long)
-
-internal fun pbLitRanges(state: PropagationState, weights: LongArray, literals: IntArray): PbRanges {
-    val n = literals.size
-    val litLo = LongArray(n)
-    val litHi = LongArray(n)
-    var sumLo = 0L
-    var sumHi = 0L
-    for (i in 0 until n) {
-        val w = weights[i]
-        val b = state.boolValues[Lit.variable(literals[i])]
-        val lo: Long
-        val hi: Long
-        when {
-            b == null -> {
-                lo = minOf(0L, w)
-                hi = maxOf(0L, w)
-            }
-
-            Lit.evaluate(literals[i], b) -> {
-                lo = w
-                hi = w
-            }
-
-            else -> {
-                lo = 0L
-                hi = 0L
-            }
-        }
-        litLo[i] = lo
-        litHi[i] = hi
-        sumLo += lo
-        sumHi += hi
-    }
-    return PbRanges(litLo, litHi, sumLo, sumHi)
-}
-
 // extraLit threads a reif-var pin into each implied propagation's antecedents (Lit.NONE = none).
 internal fun propagatePbBounds(
     state: PropagationState,
-    weights: LongArray,
+    coefficients: LongConstList,
     literals: IntArray,
     op: PbOp,
     bound: Long,
     extraLit: Int = Lit.NONE,
 ): Boolean {
-    val r = pbLitRanges(state, weights, literals)
-    val sumLo = r.sumLo
-    val sumHi = r.sumHi
+    val range = pbSumRange(state, coefficients, literals)
+    val sumLo = range.lo
+    val sumHi = range.hi
     when (op) {
         PbOp.LE -> if (sumLo > bound) return false
         PbOp.GE -> if (sumHi < bound) return false
         PbOp.EQ -> if (sumLo > bound || sumHi < bound) return false
     }
-    // Every pin implied below is forced by the same pre-loop assignment: the feasibility tests all read
-    // the frozen pre-loop ranges [r], and each pinned var is free pre-loop so appears in no antecedent.
-    // So all pins in this fire share one false-form antecedent, built lazily once; rescanning the literals
-    // per pin would make a wide fire O(pins × literals).
+    // A variable still free was also free at the start of this fire. Its contribution to the frozen
+    // range is determined by its coefficient. The pins share one reason from that starting assignment.
     var ant: IntArray? = null
     var antReady = false
     for (i in 0 until literals.size) {
-        val w = weights[i]
+        val w = coefficients.at(i)
         if (w == 0L) continue
         val v = Lit.variable(literals[i])
         if (state.boolValues[v] != null) continue
-        val otherLo = sumLo - r.litLo[i]
-        val otherHi = sumHi - r.litHi[i]
+        val otherLo = sumLo - minOf(0L, w)
+        val otherHi = sumHi - maxOf(0L, w)
         val trueOk = pbFeasible(op, otherLo + w, otherHi + w, bound)
         val falseOk = pbFeasible(op, otherLo, otherHi, bound)
         if (!trueOk && !falseOk) return false
@@ -358,11 +319,13 @@ private fun pbFeasible(op: PbOp, lo: Long, hi: Long, bound: Long): Boolean = whe
     PbOp.EQ -> lo <= bound && hi >= bound
 }
 
-internal fun pbSumRange(state: PropagationState, weights: LongArray, literals: IntArray): LongArray {
+internal class PbSumRange(val lo: Long, val hi: Long)
+
+internal fun pbSumRange(state: PropagationState, coefficients: LongConstList, literals: IntArray): PbSumRange {
     var lo = 0L
     var hi = 0L
     for (i in literals.indices) {
-        val w = weights[i]
+        val w = coefficients.at(i)
         val v = Lit.variable(literals[i])
         val b = state.boolValues[v]
         when {
@@ -379,7 +342,7 @@ internal fun pbSumRange(state: PropagationState, weights: LongArray, literals: I
             else -> {}
         }
     }
-    return longArrayOf(lo, hi)
+    return PbSumRange(lo, hi)
 }
 
 internal fun buildParityByVar(boolVars: IntArray, literals: IntArray): CoeffLookup {

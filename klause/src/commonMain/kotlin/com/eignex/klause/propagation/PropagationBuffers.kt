@@ -156,11 +156,8 @@ internal class PropagationBuffers(
             yield(null)
             val atoms = AtomStore(problem.numIntVars)
             yield(null)
-            var watcherIndex: BoolWatcherIndex? = null
-            for (next in BoolWatcherIndex.preparation(problem.numBoolVars, problem.numFactors)) {
-                if (next != null) watcherIndex = next
-                yield(null)
-            }
+            val watcherIndex = BoolWatcherIndex(problem.numBoolVars, problem.numFactors)
+            yield(null)
             val refPayloadStore = ArrayList<Any?>(problem.numFactors)
             yield(null)
             repeat(problem.numFactors) { fid ->
@@ -205,7 +202,7 @@ internal class PropagationBuffers(
                 intMaxAntecedents,
                 boolPinPos,
                 atoms,
-                checkNotNull(watcherIndex),
+                watcherIndex,
                 refPayloadStore,
                 binaryClauseCount,
             ))

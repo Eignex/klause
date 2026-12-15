@@ -2,10 +2,9 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.ClausePropagator
-import com.eignex.klause.factor.bool.PseudoBooleanPropagator
+import com.eignex.klause.factor.bool.WatchedPseudoBooleanPropagator
 import com.eignex.klause.factor.litVars
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedStage
@@ -25,7 +24,7 @@ internal fun PropagationState.forEachBinaryPartner(lit: Int, action: (other: Int
         it.forEachBinaryPartner(lit, action)
         return
     }
-    val list = watches.byLit[lit]
+    val list = watches.postings[lit]?.factors ?: return
     for (i in 0 until list.size) {
         work++
         if (retiredLearnedFactor(list[i])) continue
@@ -86,20 +85,20 @@ internal fun PropagationState.addLearnedClause(
     val blockers = clause.initialBoolWatcherBlockers
     if (watchers.size == 2 && watchers[0] != watchers[1] &&
         watchers.all { Lit.variable(it) < problem.numBoolVars }) {
-        val first = watches.byLit[watchers[0]]
-        val second = watches.byLit[watchers[1]]
-        work += watches.pos.putPair(newFid, watchers[0], first.size, watchers[1], second.size)
-        first.add(newFid)
-        second.add(newFid)
-        watches.blockersByLit[watchers[0]].add(blockers?.getOrNull(0) ?: NO_BLOCKER)
-        watches.blockersByLit[watchers[1]].add(blockers?.getOrNull(1) ?: NO_BLOCKER)
+        val first = ensureBoolWatchPosting(watchers[0])
+        val second = ensureBoolWatchPosting(watchers[1])
+        work += watches.pos.putPair(newFid, watchers[0], first.factors.size, watchers[1], second.factors.size)
+        first.factors.add(newFid)
+        second.factors.add(newFid)
+        first.blockers.add(blockers?.getOrNull(0) ?: NO_BLOCKER)
+        second.blockers.add(blockers?.getOrNull(1) ?: NO_BLOCKER)
     } else {
         for (i in watchers.indices) installLitWatch(watchers[i], newFid, blockers?.getOrNull(i) ?: NO_BLOCKER)
     }
     return newFid
 }
 
-// Watches cover only the weighted covering set from PseudoBooleanPropagator.selectWatched.
+// Watches cover only the weighted covering set from WatchedPseudoBooleanPropagator.selectWatched.
 internal fun PropagationState.addLearnedPb(
     weights: LongArray,
     literals: IntArray,
@@ -108,14 +107,11 @@ internal fun PropagationState.addLearnedPb(
     permanent: Boolean = false,
 ): Int {
     learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Constructed)
-    val prop = PseudoBooleanPropagator(
+    val prop = WatchedPseudoBooleanPropagator(
         literals.litVars(),
-        emptyIntArray(),
         weights.copyOf(),
         literals.copyOf(),
-        PbOp.GE,
         degree,
-        watched = true,
     )
     val newFid = totalFactorCount
     addGeneralLearnedRow(prop, 0, lbd, permanent, OWN_ORIGIN)
@@ -333,10 +329,11 @@ internal fun PropagationState.forgetLearnedClauses(
         if (rows.isEmpty()) learned.integerRows = null
     }
 
-    for (lit in watches.byLit.indices) {
+    for (posting in watches.postings) {
         work++
-        val list = watches.byLit[lit]
-        val blockers = watches.blockersByLit[lit] // compacted in lockstep so indices stay aligned
+        if (posting == null) continue
+        val list = posting.factors
+        val blockers = posting.blockers // compacted in lockstep so indices stay aligned
         var wi = 0
         for (r in 0 until list.size) {
             work++
@@ -381,9 +378,9 @@ internal fun PropagationState.forgetLearnedClauses(
     // Renumbering learned fids and shifting list positions invalidates every back pointer.
     work++
     watches.pos = BoolWatchPositionIndex(baseFactorCount)
-    for (lit in watches.byLit.indices) {
+    for (lit in watches.postings.indices) {
         work++
-        val list = watches.byLit[lit]
+        val list = watches.postings[lit]?.factors ?: continue
         for (i in 0 until list.size) {
             work++
             work += watches.pos.put(packWatch(list[i], lit), i)
@@ -480,7 +477,7 @@ internal fun PropagationState.remapQueue(queue: IntArrayDeque, remap: IntArray, 
 }
 
 internal fun PropagationState.learnedKind(index: Int): LearnedKind = when (learned.store[index]) {
-    is PseudoBooleanPropagator, is LearnedExactPbPropagator -> LearnedKind.Pb
+    is WatchedPseudoBooleanPropagator, is LearnedExactPbPropagator -> LearnedKind.Pb
     is LearnedIntegerPropagator -> LearnedKind.Integer
     else -> LearnedKind.Clause
 }

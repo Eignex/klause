@@ -3,9 +3,11 @@ package com.eignex.klause.propagation
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearPropagator
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.model.PbOp
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SharingMemoryObservation
@@ -19,6 +21,19 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SharingMemoryTest {
+    @Test
+    fun `Boolean watch capacity should depend on subscribed literals`() {
+        val factor = PseudoBoolean(longArrayOf(2), intArrayOf(0), PbOp.GE, 2)
+
+        val capacities = listOf(2, 128).map { width ->
+            val session = PropagationSession(Problem(width, 0, emptyArray(), arrayOf(factor)))
+            session.addLearnedClause(Clause(intArrayOf(0, 2)), lbd = 2)
+            assertNotNull(session.sharingMemory().completeValues).getValue("sessionWatchCapacityBytes")
+        }
+
+        assertEquals(capacities[0], capacities[1])
+    }
+
     @Test
     fun `base clause watch capacity should fit a bounded observation on both stores`() {
         for (native in listOf(false, true)) {
@@ -228,8 +243,9 @@ class SharingMemoryTest {
                 state.watches.pos.primitiveCapacityBytes + state.learned.capRanking.primitiveBytes +
                 state.learned.store.primitiveBytes + 44L
             for (literal in listOf(0, 2)) {
-                dependencies += (state.watches.byLit[literal].borrowBackingArray().size.toLong() +
-                    state.watches.blockersByLit[literal].borrowBackingArray().size) * Int.SIZE_BYTES
+                val posting = checkNotNull(state.watches.postings[literal])
+                dependencies += (posting.factors.borrowBackingArray().size.toLong() +
+                    posting.blockers.borrowBackingArray().size) * Int.SIZE_BYTES
             }
             val sample = SharingMemoryObservation(1_000_000L, 4096, { false }, {})
             val before = assertNotNull(sample.snapshot { state.sharingMemory(sample) }.completeValues)
@@ -249,10 +265,12 @@ class SharingMemoryTest {
                 sample.owned(state.watches.pos, state.watches.pos.primitiveCapacityBytes, true)
                 sample.ownedReferences(state.watches.pos, state.watches.pos.referenceCapacity, true)
                 for (literal in listOf(0, 2)) {
-                    for (posting in listOf(state.watches.byLit[literal], state.watches.blockersByLit[literal])) {
+                    val posting = checkNotNull(state.watches.postings[literal])
+                    sample.ownedReferences(posting, 2L, true)
+                    for (list in listOf(posting.factors, posting.blockers)) {
                         sample.owned(
-                            posting.borrowBackingArray(),
-                            posting.borrowBackingArray().size.toLong() * Int.SIZE_BYTES,
+                            list.borrowBackingArray(),
+                            list.borrowBackingArray().size.toLong() * Int.SIZE_BYTES,
                             true,
                         )
                     }
@@ -264,7 +282,7 @@ class SharingMemoryTest {
             assertEquals(if (permanent) 0L else dependencies,
                 after.getValue("protectedPrimitiveBytes") - before.getValue("protectedPrimitiveBytes"))
             val references = state.learned.store.referenceCapacity + state.refPayloadStore.size +
-                state.watches.pos.referenceCapacity + 4L
+                state.watches.pos.referenceCapacity + 8L
             assertEquals(if (permanent) 0L else references,
                 after.getValue("protectedReferenceSlots") - before.getValue("protectedReferenceSlots"))
         }
@@ -308,8 +326,8 @@ class SharingMemoryTest {
         session.addLearnedClause(Clause(intArrayOf(0, 2)), 2, permanent = true)
         session.addLearnedClause(Clause(intArrayOf(4, 6)), 2)
         val state = session.explanationState
-        val posting = state.watches.byLit[4].borrowBackingArray()
-        val blockers = state.watches.blockersByLit[4].borrowBackingArray()
+        val posting = checkNotNull(state.watches.postings[4]).factors.borrowBackingArray()
+        val blockers = checkNotNull(state.watches.postings[4]).blockers.borrowBackingArray()
         val sample = SharingMemoryObservation(1_000_000L, 4096, { false }, {})
         val before = assertNotNull(sample.snapshot { state.sharingMemory(sample) }.completeValues)
 
