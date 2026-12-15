@@ -166,7 +166,7 @@ object Presolver {
                     val units = entrySize.units(current, token)
                     booleanPins.seed(entrySize.booleanPins)
                     invocation.recordEntries(units)
-                    if (!token.payPresolveEntry(pass, units, sourceFactors = current.numFactors)) {
+                    if (!token.payPresolveEntry(pass, entrySize.sourcePassUnits(pass, units))) {
                         return@observeRoundPass PassOutcome.UNFUNDED
                     }
                     if (token.presolveStopped()) return@observeRoundPass PassOutcome.UNCHANGED

@@ -20,22 +20,30 @@ import kotlin.time.TimeSource
 internal class PresolveEntrySize(private val budget: PresolveBudget?) {
     private var factors: Array<Factor>? = null
     private var entries = 0L
+    private var clauseOccurrences = 0L
     var booleanPins: IntHashSet? = null
         private set
 
     fun units(problem: Problem, token: ExecutionControl): Long? {
         if (budget == null && token.accounting == null) return 0L
         if (factors !== problem.factors) {
-            entries = if (budget != null) {
-                budget.entryUnits(problem.factors, token) ?: return null
+            if (budget != null) {
+                entries = budget.entryUnits(problem.factors, token) ?: return null
+                clauseOccurrences = budget.entryClauseOccurrences
             } else {
-                passBaseUnits(problem.factors)
+                val measured = measureFactorEntries(problem.factors)
+                entries = measured.units
+                clauseOccurrences = measured.clauseOccurrences
             }
             booleanPins = budget?.entryBooleanPins
             factors = problem.factors
         }
         return entries
     }
+
+    // The full source scan meters shallow-key visits and charges full clause keys on collisions.
+    fun sourcePassUnits(pass: PresolvePass, units: Long?): Long? =
+        if (pass == PresolvePass.REMOVE_REDUNDANT && units != null && units > 0L) units - clauseOccurrences else units
 
     fun isBooleanPinned(variable: Int): Boolean = booleanPins?.contains(variable) == true
 }
@@ -224,20 +232,13 @@ internal fun ExecutionControl.fitsPresolveEntry(work: Long): Boolean {
     return work < available
 }
 
-internal fun ExecutionControl.payPresolveEntry(pass: PresolvePass, units: Long?, sourceFactors: Int? = null): Boolean {
+internal fun ExecutionControl.payPresolveEntry(pass: PresolvePass, units: Long?): Boolean {
     if (units == null) return false
-    val work = if (pass == PresolvePass.REMOVE_REDUNDANT && sourceFactors != null) {
-        // The source scan meters row visits and materializes full keys only on shallow collisions.
-        minOf(units, sourceFactors.toLong()) * SOURCE_SUBSUME_ENTRY_WEIGHT
-    } else {
-        saturatedMul(pass.baseWorkWeight, units)
-    }
+    val work = saturatedMul(pass.baseWorkWeight, units)
     if (!fitsPresolveEntry(work)) return false
     charge(work)
     return true
 }
-
-private const val SOURCE_SUBSUME_ENTRY_WEIGHT = 32L
 
 internal fun PresolveInvocation?.recordEntries(units: Long?) {
     if (this == null || units == null) return
