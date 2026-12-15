@@ -39,6 +39,8 @@ class FactorProjectionProviders(
     ) : this(propagation, scoring, relaxation, BuiltInEncoderProvider)
 
     private val selectedEncodingTargets = EncodingTarget.entries.toSet() + encodingTargets
+    internal val usesBuiltInRoleProviders = propagation === BuiltInPropagationProjectionProvider &&
+        scoring === BuiltInScoringProjectionProvider && relaxation === BuiltInRelaxationProjectionProvider
 
     /** Consumer languages captured at preparation, including every built-in target. */
     val encodingTargets: Set<EncodingTarget> get() = selectedEncodingTargets.toSet()
@@ -53,9 +55,7 @@ class FactorProjectionProviders(
     fun prepare(problem: Problem): PreparedFactorProjections = PreparedFactorProjections(problem, this)
 
     internal fun capabilities(factor: Factor): FactorExecutionCapabilities {
-        if (propagation === BuiltInPropagationProjectionProvider && scoring === BuiltInScoringProjectionProvider &&
-            relaxation === BuiltInRelaxationProjectionProvider
-        ) return factor.defaultExecutionCapabilities()
+        if (usesBuiltInRoleProviders) return factor.defaultExecutionCapabilities()
         val deduction = propagation.select(factor)
         val score = scoring.select(factor)
         val rows = relaxation.select(factor)

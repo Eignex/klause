@@ -3,6 +3,7 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.solver.AssignmentCheckCapability
+import com.eignex.klause.solver.FactorExecutionCapabilities
 import com.eignex.klause.solver.ScoringCapability
 import com.eignex.klause.solver.defaultExecutionCapabilities
 
@@ -62,8 +63,9 @@ object BuiltInScoringProjectionProvider : ScoringProjectionProvider {
         }
     }
 
-    override fun select(factor: Factor): ScoringProjection? {
-        val capabilities = factor.defaultExecutionCapabilities()
+    override fun select(factor: Factor): ScoringProjection? = select(factor.defaultExecutionCapabilities())
+
+    internal fun select(capabilities: FactorExecutionCapabilities): ScoringProjection? {
         if (capabilities.scoring == ScoringCapability.UNSUPPORTED) return null
         return ScoringProjection(
             capabilities.scoring, capabilities.assignmentCheck, capabilities.inertReason,

@@ -337,6 +337,10 @@ strength or search guidance.
 
 `FactorProjectionProviders.prepare(problem)` captures immutable propagation,
 scoring, relaxation and theory encoder descriptors against one canonical `Problem`.
+Within a selection, built-in propagation, scoring and relaxation descriptors are
+shared by capability. Their factories receive the factor in the requested engine
+view when opened. Theory selection reads the integral row contract of weighted
+Boolean factors without building the linear view used by encoder installation.
 A null descriptor marks an unsupported role and an explicit inert descriptor a
 deliberate absence. A rewritten model selects against its own factors; a certified
 deletion may retain built-in descriptors through the checked
