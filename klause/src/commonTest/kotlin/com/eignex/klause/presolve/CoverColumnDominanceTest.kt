@@ -40,6 +40,26 @@ class CoverColumnDominanceTest {
     }
 
     @Test
+    fun `a cover pin should fit the allowance when positive weights follow negative weights`() {
+        val expensive = 1024
+        val cheap = 1025
+        val clause = Clause(intArrayOf(Lit.make(expensive, true), Lit.make(cheap, true)))
+        val weights = LongArray(1026)
+        weights.fill(-1, fromIndex = 2, toIndex = 768)
+        weights[expensive] = 2
+        weights[cheap] = 1
+        val problem = Problem(weights.size, 0, emptyArray(), listOf(clause))
+        val context = PresolveContext.of(LinearObjective(boolWeights = weights))
+        val budget = PresolveBudget(2300)
+
+        val pins = CoverColumnDominance.pins(
+            problem, context.objectiveBoolCoeffs, budget.orSpent(ExecutionControl.Never),
+        )
+
+        assertEquals(listOf(Lit.make(expensive, false)), pins.map { (it as Clause).literals.single() })
+    }
+
+    @Test
     fun `cover dominance should ignore a dropped unsupported reader`() {
         val blocker = Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true)))
         val covered = Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))
