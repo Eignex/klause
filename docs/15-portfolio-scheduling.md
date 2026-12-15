@@ -876,7 +876,8 @@ returns a core: a set of terms at least one of which must be violated. The worke
 the core's minimum residual weight to an exact lower bound and relaxes the core with a
 reified cardinality, replacing its violation count `s` by `1 + sum(k = 2..n, s >= k)`;
 only the first unspent threshold of each count is materialized. Weights and the bound
-use arbitrary-precision integers.
+use arbitrary-precision integers. Scalar proof admission debits Boolean magnitudes
+against the exact double-integer limit before including any wide integer terms.
 
 Objective terms, residual-core updates, weight scans, core projection and query-pin
 selection keep private cursors across slices, and a completed pin set stays with its

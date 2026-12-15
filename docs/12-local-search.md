@@ -383,6 +383,9 @@ preparation proceeds directly to the Boolean folds with the same inspection debi
 Without hints, absolute-value, product, power, quotient and remainder outputs are
 still maintained.
 
+Uniform built-in scoring with exact point checks needs no supplemental candidate
+check index. Scheduling windows apply only to models with integer domains.
+
 `PortfolioBuilder` requests the view only after composing the actual local-search or
 ALNS configurations, so a complete-only pool never builds it. Each worker constructs
 its own invariant network. Original coordinates map through the retained source plan

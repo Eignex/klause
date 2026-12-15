@@ -118,6 +118,9 @@ class PreparedFactorProjections internal constructor(
 
     internal val nativePropagation: Boolean = propagation.all { it?.builtIn == true }
     internal val builtInScoring: Boolean = scoring.all { it?.builtIn == true }
+    internal val uniformExactScoring: Boolean
+        get() = builtInScoring && declarations.isUniform &&
+            declarations.getOrNull(0)?.assignmentCheck == AssignmentCheckCapability.EXACT
     internal val builtInRelaxation: Boolean = providers.relaxation === BuiltInRelaxationProjectionProvider ||
         relaxation.indices.all(::usesBuiltInRelaxation)
 
