@@ -175,8 +175,9 @@ reduction can keep an optimum while losing source multiplicity, so successful
 reconstruction does not establish a bijection.
 
 The presolve context reads nonzero Boolean coefficients directly from the current
-linear objective's owned weight array. Protection-only contexts use the same view.
-An objective replacement binds the next context to its own Boolean coordinates.
+linear objective's owned weight array. A primitive index lets passes iterate
+only the nonzero columns. Protection-only contexts use the same view. An
+objective replacement binds the next context to its own Boolean coordinates.
 
 `SourceMapping` binds reconstruction to the actual source and reduced objects;
 composition requires one stage's target to be the next stage's source. Matching
