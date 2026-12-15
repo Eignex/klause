@@ -21,12 +21,15 @@ import com.eignex.klause.solver.result.LpRoute
 import com.eignex.klause.solver.result.LpStatsSink
 import com.eignex.klause.solver.selectedFactorProjections
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
+import com.eignex.klause.solver.validation.LeafToleranceModel
 import com.eignex.klause.solver.validation.floatingOptimumAcceptance
 import com.eignex.klause.solver.validation.permitsToleranceOptimum
 import com.eignex.klause.theory.finiteLinearModel
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.numbers.fitsLong
+import com.eignex.util.numbers.saturatedAdd
 
 internal fun ((Sample) -> Boolean)?.openLeafToleranceSolve(
     sample: () -> Sample,
@@ -48,12 +51,8 @@ internal fun ((Sample) -> Boolean)?.openLeafToleranceSolve(
             ?: return@LpSolveCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
         val leaf = sample()
         val pins = widened.reconstruct(leaf)
-        if (pins.exactInts?.any { !it.fitsLong() } == true || cancellation()) {
-            return@LpSolveCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
-        }
-        // Retained row assembly reads its root domains even though every recovery query has fixed integers.
-        val domains = Array(widened.problem.numIntVars) { id -> pins.intValue(id).let { IntDomain(it, it) } }
-        val pinned = widened.problem.withDeclaredIntDomains(SourceIntDomains.ofDomains(domains))
+        val pinned = widened.problem.pinLeafIntegers(pins, cancellation)
+            ?: return@LpSolveCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
         var restored: DoubleArray? = null
         val acceptance: (Sample) -> Boolean = { point ->
             val reals = widened.restoreReals(pins, point.reals, cancellation)
@@ -80,6 +79,53 @@ internal fun ((Sample) -> Boolean)?.openLeafToleranceSolve(
     }
 }
 
+internal fun openLeafInteriorPoint(
+    model: (ExecutionControl) -> LeafToleranceModel?,
+    leaf: Sample,
+    check: (Sample) -> Boolean,
+    cancellation: ExecutionControl,
+    context: LpSolveContext,
+    pricing: LpPricingOptions,
+    componentSplit: Boolean,
+    sink: LpStatsSink?,
+    onSetupWork: (Long) -> Unit,
+): LpSolveCursor<DoubleArray?> = LpSolveCursor {
+    var setupWork = 0L
+    val setup = cancellation.withAccounting(ExecutionControl(accounting = WorkMeter { units ->
+        setupWork = saturatedAdd(setupWork, units)
+    }))
+    val interior: LeafToleranceModel
+    val pins: Sample
+    val pinned = try {
+        interior = model(setup) ?: return@LpSolveCursor null
+        pins = interior.reconstruct(leaf)
+        setup.charge(interior.problem.numIntVars.toLong() + interior.problem.numRealVars + interior.problem.numBoolVars)
+        interior.problem.pinLeafIntegers(pins, setup) ?: return@LpSolveCursor null
+    } finally {
+        onSetupWork(setupWork)
+    }
+    // Carry the atomic build's debt across LP slices before starting the simplex.
+    checkpoint(setupWork)
+    if (cancellation()) return@LpSolveCursor null
+    var restored: DoubleArray? = null
+    LeafRealSolver(pinned, interior.objective, componentSplit, sink, context, pricing).use { solver ->
+        await(solver.openFloatPoint(pins, cancellation, onSetupWork) { point ->
+            val reals = interior.restoreReals(pins, point, cancellation) ?: return@openFloatPoint false
+            if (!check(leaf.copy(reals = reals, exactReals = null))) return@openFloatPoint false
+            restored = reals
+            true
+        })
+    }
+    restored.takeUnless { cancellation() }
+}
+
+private fun Problem.pinLeafIntegers(sample: Sample, cancellation: ExecutionControl): Problem? {
+    if (sample.exactInts?.any { !it.fitsLong() } == true || cancellation()) return null
+    // Retained row assembly reads its root domains even though every recovery query has fixed integers.
+    val domains = Array(numIntVars) { id -> sample.intValue(id).let { IntDomain(it, it) } }
+    return withDeclaredIntDomains(SourceIntDomains.ofDomains(domains))
+}
+
 internal class LeafRealSolver(
     private val problem: Problem,
     private val objective: LinearObjective?,
@@ -88,14 +134,14 @@ internal class LeafRealSolver(
     private val context: LpSolveContext = LpSolveContext.Production,
     private val pricing: LpPricingOptions = LpPricingOptions(),
 ) : AutoCloseable {
-    private val encoders = problem.selectedFactorProjections()
+    private val encoders by lazy { problem.selectedFactorProjections() }
     private val sources = LpRetainedSources(problem, CpToLpRelaxation(problem, objective, projections = null))
     private var trail = LpBoundTrail(LpRetainedSources.emptyModel())
     private val solvers = LpSolveSession(context, pricing, componentSplit)
     private var integers = arrayOfNulls<IntDomain>(problem.numIntVars)
     private var nextWitness = 0L
     private var closed = false
-    private var activeSolve: LpSolveCursor<LeafRealResult>? = null
+    private var activeSolve: LpSolveCursor<*>? = null
 
     fun solve(
         sample: Sample,
@@ -193,7 +239,38 @@ internal class LeafRealSolver(
         }.also { activeSolve = it }
     }
 
-    private fun relaxation(sample: Sample, cancellation: ExecutionControl): LpRelaxation? {
+    fun openFloatPoint(
+        sample: Sample,
+        cancellation: ExecutionControl,
+        onLayoutWork: (Long) -> Unit,
+        accept: (DoubleArray) -> Boolean,
+    ): LpSolveCursor<Unit> {
+        check(!closed && activeSolve == null && context.numericalDeductions)
+        return LpSolveCursor<Unit>(completed = { activeSolve = null }) {
+            if (cancellation()) return@LpSolveCursor
+            var layoutWork = 0L
+            val relaxation = try {
+                relaxation(sample, cancellation) { units -> layoutWork = saturatedAdd(layoutWork, units) }
+            } catch (_: LpAssemblyCancelled) {
+                null
+            } finally {
+                onLayoutWork(layoutWork)
+            } ?: return@LpSolveCursor
+            checkpoint(layoutWork)
+            if (cancellation()) return@LpSolveCursor
+            await(solvers.openSolveFloat(
+                relaxation.model, cancellation, sink?.certificationObserver(LpRoute.STANDALONE),
+                { result -> accept(relaxation.floatReals(result.primal, problem)) },
+                relaxation.objectiveConstant.toDouble(),
+            ))
+        }.also { activeSolve = it }
+    }
+
+    private fun relaxation(
+        sample: Sample,
+        cancellation: ExecutionControl,
+        onWork: ((Long) -> Unit)? = null,
+    ): LpRelaxation? {
         val pins = Array(problem.numIntVars) { variable ->
             val value = sample.intValue(variable)
             integers[variable]?.takeIf { it.min == value } ?: IntDomain(value, value)
@@ -203,7 +280,7 @@ internal class LeafRealSolver(
             override fun boolValue(varId: Int): Boolean = sample.boolValue(varId)
         }
         val staged = LpBoundTrail(trail.state)
-        var edit = sources.prepare(staged.state, domains, cancellation) ?: return null
+        var edit = sources.prepare(staged.state, domains, cancellation, onWork) ?: return null
         val weakens = (0 until staged.state.model.n).any { column ->
             val previous = staged.state.model.column(column).bounds
             val requested = edit.bounds[column]
@@ -212,8 +289,9 @@ internal class LeafRealSolver(
         }
         if (weakens) {
             if (!staged.resetRoot(cancellation)) return null
-            edit = sources.prepare(staged.state, domains, cancellation) ?: return null
+            edit = sources.prepare(staged.state, domains, cancellation, onWork) ?: return null
         }
+        onWork?.invoke(edit.columns.size.toLong() + edit.rows.size + edit.bounds.size)
         val assertions = edit.boundAssertions(nextWitness, cancellation) ?: return null
         val before = staged.state.assertions.size
         if (!staged.replaceRows(edit.retired, edit.columns, edit.rows, false, cancellation,
@@ -229,7 +307,9 @@ internal class LeafRealSolver(
         sources.prepareCompaction(trail.state, cancellation)?.let { compaction ->
             if (compaction.isCurrent() && trail.compact(compaction.remap, cancellation)) compaction.commit()
         }
-        return sources.relaxation(trail.state, domains)
+        return sources.relaxation(trail.state, domains, onWork?.let { charge ->
+            { work -> charge(saturatedAdd(work.structural, work.exact)) }
+        })
     }
 
     fun releaseSolvers() = release(false)

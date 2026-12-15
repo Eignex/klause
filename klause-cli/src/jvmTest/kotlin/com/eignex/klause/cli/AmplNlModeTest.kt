@@ -182,6 +182,48 @@ class AmplNlModeTest {
     }
 
     @Test
+    fun `numerical NL complementarity should recover witnesses inside the default bound tolerance`() {
+        val cases = listOf(
+            Triple("0 0 2", "5 3 1", "n-1"),
+            Triple("1 2", "5 2 1", "n-1"),
+            Triple("4 2", "5 3 1", "n1"),
+        )
+
+        for ((bound, complementarity, body) in cases) {
+            val fixed = bound == "4 2"
+            val file = File.createTempFile("klause-nl", ".nl").apply {
+                writeText(
+                    """
+                    g3 1 1 0
+                     1 ${if (fixed) 1 else 2} 0 0 0
+                     0 0 1 0 0 0
+                     0 0
+                     0 0 0
+                     0 0 0 1
+                     0 0 0 0 0
+                     ${if (fixed) 0 else 1} 0
+                     0 0
+                     0 0 0 0 0
+                    C0
+                    $body
+                    r
+                    $complementarity
+                    """.trimIndent() + if (fixed) "\nb\n$bound\n" else "\n4 2\nb\n$bound\nk0\nJ1 1\n0 1\n",
+                )
+                deleteOnExit()
+            }
+
+            val output = captureStdout {
+                assertEquals(0, runCli(arrayOf("-p", "1", "-e", "cp", "--param", "node-limit=1000", file.absolutePath)))
+            }
+
+            assertTrue("s SATISFIABLE" in output.lines(), output)
+            val point = output.lineSequence().single { it.startsWith("v ") }.removePrefix("v x0=").toBigDecimal()
+            assertTrue(point in "1.9999999".toBigDecimal().."2.0000001".toBigDecimal(), output)
+        }
+    }
+
+    @Test
     fun `an NL complementarity row should enforce its interior equality`() {
         val file = File.createTempFile("klause-nl", ".nl").apply {
             writeText(

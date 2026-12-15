@@ -81,23 +81,12 @@ private fun LinearSourceProblem.absoluteToleranceLeaf(stop: ExecutionControl): L
     val scale = toleranceRowScale(stop) ?: return null
     val residual = variableValues.size
     val rows = ArrayList<LinearSourceRow>()
-    fun add(row: LinearSourceRow, unit: SemanticRational) {
-        row.lower?.let {
-            rows += LinearSourceRow(row.termValues + LinearSourceTerm(residual, unit),
-                lower = it, indicator = row.indicator)
-        }
-        row.upper?.let {
-            val negative = SemanticRational.of(-unit.numerator, unit.denominator)
-            rows += LinearSourceRow(row.termValues + LinearSourceTerm(residual, negative),
-                upper = it, indicator = row.indicator)
-        }
-    }
     val variables = variableValues.mapIndexed { id, variable ->
         stop.charge(1L)
         if (stop()) return null
         val declaration = LinearSourceRow(listOf(LinearSourceTerm(id, SemanticRational.ONE)),
             variable.lower, variable.upper)
-        add(declaration, SemanticRational.of(cap.num, cap.den))
+        rows.addToleranceResidual(declaration, residual, SemanticRational.of(cap.num, cap.den))
         variable.copy(name = id.toString(), lower = null, upper = null).withinBinaryDomain(id in binaryColumns)
     } + LinearSourceVariable(residual.toString(), integer = false, SemanticRational.ZERO, SemanticRational.ONE)
     for ((id, row) in rowValues.withIndex()) {
@@ -107,10 +96,25 @@ private fun LinearSourceProblem.absoluteToleranceLeaf(stop: ExecutionControl): L
             rows += row
         } else {
             val unit = scale.absoluteSlack(cap, scale.exponent(id))
-            add(row, SemanticRational.of(unit.num, unit.den))
+            rows.addToleranceResidual(row, residual, SemanticRational.of(unit.num, unit.den))
         }
     }
     return LinearSourceProblem(variables, rows, null, semantics, binaryColumns, extensions).takeUnless { stop() }
+}
+
+internal fun MutableList<LinearSourceRow>.addToleranceResidual(
+    row: LinearSourceRow,
+    residual: Int,
+    unit: SemanticRational,
+) {
+    row.lower?.let {
+        add(LinearSourceRow(row.termValues + LinearSourceTerm(residual, unit), lower = it, indicator = row.indicator))
+    }
+    row.upper?.let {
+        val negative = SemanticRational.of(-unit.numerator, unit.denominator)
+        add(LinearSourceRow(row.termValues + LinearSourceTerm(residual, negative),
+            upper = it, indicator = row.indicator))
+    }
 }
 
 // The source with every side moved outward by the slack acceptance gives it: a bound by the absolute tolerance, and
