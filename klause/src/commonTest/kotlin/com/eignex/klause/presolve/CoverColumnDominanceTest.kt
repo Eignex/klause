@@ -60,6 +60,26 @@ class CoverColumnDominanceTest {
     }
 
     @Test
+    fun `indexed weights should fund comparisons for a wide positive cover`() {
+        val negativeCount = 128
+        val width = 90
+        val widthEnd = negativeCount + width
+        val cheapest = widthEnd - 1
+        val clause = Clause(IntArray(width) { Lit.make(negativeCount + it, true) })
+        val problem = Problem(widthEnd, 0, emptyArray(), listOf(clause))
+        val weights = LongArray(widthEnd) { if (it < negativeCount) -1 else 2 }
+        weights[cheapest] = 1
+        val context = PresolveContext.of(LinearObjective(boolWeights = weights))
+
+        val pins = CoverColumnDominance.pins(problem, context.objectiveBoolCoeffs, ExecutionControl.Never)
+
+        assertEquals(
+            (negativeCount until cheapest).map { Lit.make(it, false) },
+            pins.map { (it as Clause).literals.single() },
+        )
+    }
+
+    @Test
     fun `cover dominance should ignore a dropped unsupported reader`() {
         val blocker = Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true)))
         val covered = Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))
