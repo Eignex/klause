@@ -325,11 +325,13 @@ internal class LpScopedSolver(
             ?.let { LpClaimObservation(claim, it) }
         val proofObserver = observation ?: observer
         if (tryRetained) {
+            val current = state
             tryRetainedFeasibility(token, continuationLimits, fullContinuation, proofObserver, claim)?.let {
+                observation?.finish(it)
+                if (token() || state !== current) return null
                 lastResult = it
                 lastMetrics = LpSolveMetrics()
                 lastFloatTermination = null
-                observation?.finish(it)
                 return it
             }
             if (token()) {

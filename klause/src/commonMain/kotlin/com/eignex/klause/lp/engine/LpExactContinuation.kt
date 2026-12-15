@@ -157,6 +157,13 @@ internal fun continueRetainedExactLp(
     try {
         val entries = state.model.numVars.toLong() + state.model.m
         budget.step(entries * 8L, entries * 48L)
+        // Basis extension tests whether each double-sided seat is fixed before input capture.
+        repeat(state.model.numVars) { column ->
+            val bounds = state.model.column(column).bounds
+            val lower = bounds.lower?.number?.value ?: return@repeat
+            val upper = bounds.upper?.number?.value ?: return@repeat
+            budget.preflight(budget.fraction(lower), budget.fraction(upper))
+        }
         basis = Basis(headings.toIntArray(), statuses.toTypedArray(), captureEligible = false)
             .extended(previous.model, state.model)
         if (basis == null) throw ContinuationStop(ContinuationDecline.INVALID_BASIS)

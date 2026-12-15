@@ -283,6 +283,51 @@ class LpScopedSolverTest {
     }
 
     @Test
+    fun `cancellation during retained proof reporting should withhold the result`() {
+        var cancelled = false
+        val observer = object : LpCertificationObserver {
+            private var retained = false
+
+            override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) = Unit
+            override fun observeExactInput(accepted: Boolean) = Unit
+            override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
+            override fun observePhase(metrics: LpPhaseMetrics) {
+                if (metrics.outcome == "PREFLOAT_EXACT_RETAINED_ACCEPTED") retained = true
+                if (retained && metrics.phase == LpSolvePhase.CLAIM_FEASIBLE_COMPLETION) cancelled = true
+            }
+        }
+        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
+            override fun newPersistentSolver(
+                model: LpModel,
+                cancellation: ExecutionControl,
+                refactorUpdateLimit: Int,
+                iterationLimit: Int,
+                workLimit: Long,
+                trackDegeneracy: Boolean,
+                pricing: LpPricingOptions,
+            ): PersistentLpSolver {
+                val delegate = RevisedSimplex(model, cancellation)
+                return object : PersistentLpSolver by delegate {
+                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? = null
+                    override fun continuationBasis(model: LpModel): Basis =
+                        Basis(intArrayOf(1), arrayOf(VarStatus.AT_LOWER, VarStatus.BASIC))
+                }
+            }
+        }
+        LpScopedSolver(LpExactState(scopedLowerBoundModel()), ExecutionControl { cancelled },
+            context = LpSolveContext(engineFactory = factory), componentSplit = false).use { owner ->
+            assertNotNull(owner.solve(claim = LpClaim.FEASIBLE_COMPLETION)?.witness)
+            assertTrue(owner.push())
+            assertTrue(owner.assertBound(0, false, ExactLpSide(ExactLpNumber.of(2L)), 17L))
+
+            val result = owner.solve(observer = observer, claim = LpClaim.FEASIBLE_COMPLETION)
+
+            assertNull(result)
+            assertNull(owner.lastResult)
+        }
+    }
+
+    @Test
     fun `unprojectable bound conflicts should retain their witnesses and retract`() {
         val source = assertNotNull(LpBuilder().apply { addVar(0, 1) }.build(Sense.MINIMIZE).authoritativeModel())
         val huge = ExactLpNumber.of(BigFraction.of(BIG_ONE shl 2048, BIG_ONE))
