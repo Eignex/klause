@@ -1071,6 +1071,15 @@ class Portfolio(
 
         private val completedStats = arrayOfNulls<SolveStats>(workers.size)
         private val liveStats = arrayOfNulls<SolveStats>(workers.size)
+        private val propagationReadback = linkedMapOf<String, Long>()
+        private var propagationReadbackCloses = 0
+        private var propagationReadbackOmitted = 0L
+
+        private fun recordPropagationWork(key: String, stats: SolveStats?) {
+            propagationReadback["diagnosticPropagation.$key.work"] = stats?.search?.propagationWork?.sum?.toLong() ?: -1
+            propagationReadback["diagnosticPropagation.$key.root"] = stats?.search?.rootPropagationWork?.sum?.toLong() ?: -1
+        }
+
         private val busy = BooleanArray(workers.size)
         private val retired = BooleanArray(workers.size)
         private val firstWitnessArms = workers.indices.filter { workers[it].firstWitnessOnly }
@@ -1563,6 +1572,14 @@ class Portfolio(
             phase: String,
         ) {
             val arm = claim.arm
+            if (claim.segment <= 128) {
+                val key = "return.${claim.segment}.$arm"
+                recordPropagationWork(key, stats)
+                propagationReadback["diagnosticPropagation.$key.scheduler"] = work
+                propagationReadback["diagnosticPropagation.$key.cumulative"] = if (cumulative) 1L else 0L
+            } else {
+                propagationReadbackOmitted++
+            }
             val account = ledgerFor(arm)
             if (!heuristicSampled && arm in initialHeuristics) {
                 heuristicSampleWork[arm] += minOf(work.coerceAtLeast(0L), Long.MAX_VALUE - heuristicSampleWork[arm])
@@ -1728,6 +1745,12 @@ class Portfolio(
         fun folded(): SolveStats {
             val stats = (completedStats.filterNotNull() + liveStats.filterNotNull())
                 .fold(SolveStats.EMPTY) { acc, snapshot -> acc.mergedWith(snapshot) }
+            for (arm in workers.indices) {
+                recordPropagationWork("fold.completed.$arm", completedStats[arm])
+                recordPropagationWork("fold.live.$arm", liveStats[arm])
+            }
+            recordPropagationWork("fold.total", stats)
+            propagationReadback["diagnosticPropagation.omitted"] = propagationReadbackOmitted
             val lp = if (!numericalContinuationQueued) stats.lp else stats.lp.copy(
                 phases = stats.lp.phases + ("BRANCH_CONTINUATION_NODE" to LpPhaseStats(outcomes = mapOf(
                     "QUEUED" to 1L, "OFFERED" to if (numericalContinuationOffered) 1L else 0L,
@@ -1735,6 +1758,7 @@ class Portfolio(
                 ))),
             )
             return stats.copy(
+                search = stats.search.copy(learning = stats.search.learning + propagationReadback),
                 lp = lp,
                 run = stats.run.copy(wallMs = started.elapsedNow().inWholeMilliseconds),
                 portfolio = log.stats(ledger, proofLedger ?: ledger).copy(
@@ -1764,6 +1788,15 @@ class Portfolio(
             }
             // Closing can finalize counters; each handle contributes its last snapshot exactly once.
             val stats = final.getOrNull() ?: liveStats[arm]
+            val close = propagationReadbackCloses++
+            if (close < 128) {
+                val key = "close.$close.$arm"
+                recordPropagationWork("$key.live", liveStats[arm])
+                recordPropagationWork("$key.completed", completedStats[arm])
+                recordPropagationWork("$key.final", stats)
+            } else {
+                propagationReadbackOmitted++
+            }
             if (stats != null) completedStats[arm] = (completedStats[arm] ?: SolveStats.EMPTY).mergedWith(stats)
             liveStats[arm] = null
             handles[arm] = null
