@@ -11,6 +11,9 @@ plugins {
 
 eignexBuild { jvmToolchain.set(25) }
 
+// The JVM test job passes -Plint=false because the lint job owns detekt and KDoc checks.
+eignexLint { enabled.set(providers.gradleProperty("lint").map(String::toBoolean).orElse(true)) }
+
 eignexPublish {
     publish.set(false)
 }
