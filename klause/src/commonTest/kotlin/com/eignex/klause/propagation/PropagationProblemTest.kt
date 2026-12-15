@@ -56,6 +56,19 @@ class PropagationProblemTest {
     }
 
     @Test
+    fun `a one shot root wake leaves the shared bool occurrence table deferred`() {
+        val pin = Clause(intArrayOf(Lit.make(0, true)))
+        val pb = PseudoBoolean(longArrayOf(1, 2), intArrayOf(Lit.make(0, true), Lit.make(1, true)), PbOp.LE, 2L)
+        val projection = PropagationProblem(Problem(2, 0, emptyArray(), listOf(pb, pin)))
+        val root = PropagationState.root(projection, Assumptions.None)
+
+        assertNull(root.runToFixpoint(allFactors = true))
+
+        assertEquals(false, root.boolValues[1])
+        assertNull(projection.readyBoolOccurrences(0))
+    }
+
+    @Test
     fun `the event-filtered int list should drop a factor only for the variables it watches`() {
         val watching = AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 3, boundsConsistent = true)
         val plain = AllDifferent(intArrayOf(1, 2), domainMin = 0, domainSize = 3)
