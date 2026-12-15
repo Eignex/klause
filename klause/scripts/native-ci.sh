@@ -4,7 +4,7 @@ set -euo pipefail
 (($# > 0)) || { echo "usage: native-ci.sh <task>..." >&2; exit 2; }
 cache_option=${NATIVE_CACHE_OPTION:---build-cache}
 test_repeat=${NATIVE_TEST_REPEAT:-1}
-options=(--no-daemon --max-workers=1 --console=plain --info --stacktrace --refresh-dependencies "$cache_option")
+options=(--no-daemon --max-workers=1 --console=plain --info --stacktrace "$cache_option")
 tasks=("$@")
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT

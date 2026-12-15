@@ -79,10 +79,10 @@ jobs:
         run: bash klause-bench/scripts/run-verified-gradle.sh -p buildSrc test
 
       - name: Compile release library metadata
-        run: bash klause-bench/scripts/run-verified-gradle.sh --retry-buildsrc-metadata --refresh-dependencies -Ptargets.full :klause:compileCommonMainKotlinMetadata
+        run: bash klause-bench/scripts/run-verified-gradle.sh --retry-buildsrc-metadata -Ptargets.full :klause:compileCommonMainKotlinMetadata
 
       - name: Run JVM tests with coverage
-        run: bash klause-bench/scripts/run-verified-gradle.sh --retry-buildsrc-metadata --refresh-dependencies -Plint=false check -x :klause:linuxX64Test -x :klause-cli:linuxX64Test koverXmlReport :klause-cli:installJvmDist :klause:stageLpProfileJvm
+        run: bash klause-bench/scripts/run-verified-gradle.sh --retry-buildsrc-metadata -Plint=false check -x :klause:linuxX64Test -x :klause-cli:linuxX64Test koverXmlReport :klause-cli:installJvmDist :klause:stageLpProfileJvm
 
       - name: Start the installed JVM CLI
         run: klause-cli/build/install/klause-cli-jvm/bin/klause-cli --version
@@ -281,7 +281,7 @@ jobs:
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-konan-
 
       - name: Run linter
-        run: ./gradlew --refresh-dependencies lintDocs checkKdoc checkNativeSafeTestNames
+        run: ./gradlew lintDocs checkKdoc checkNativeSafeTestNames
 
       - name: Verify Kotlin sources are unchanged
         if: always()
