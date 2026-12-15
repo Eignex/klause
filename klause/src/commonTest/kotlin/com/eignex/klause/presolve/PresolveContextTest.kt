@@ -36,4 +36,14 @@ class PresolveContextTest {
         assertEquals(mapOf(1 to -7L, 3 to 11L), updated.objectiveBoolCoeffs)
         assertEquals(mapOf(0 to 7L, 2 to 9L), context.objectiveBoolCoeffs)
     }
+
+    @Test
+    fun `objective entries require matching key and value types`() {
+        val context = PresolveContext.of(LinearObjective(boolWeights = longArrayOf(0, 7)))
+        val entries: Set<Map.Entry<*, *>> = context.objectiveBoolCoeffs.entries
+
+        for (other in listOf(mapOf(1 to 7.5), mapOf(1 to null), mapOf("1" to 7L))) {
+            assertFalse(other.entries.single() in entries)
+        }
+    }
 }
