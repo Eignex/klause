@@ -24,6 +24,9 @@ class SharedIntOccurrence internal constructor(
         for (i in offsets[v] until offsets[v + 1]) action(flat[i])
     }
 
+    internal fun ownsLayout(factors: Array<Factor>, numIntVars: Int): Boolean =
+        sourceFactors === factors && offsets.size == numIntVars + 1
+
     internal fun matches(factors: Array<Factor>, numIntVars: Int, visit: () -> Unit): Boolean {
         if (offsets.size != numIntVars + 1 || factors.size != sourceFactors.size) return false
         if (factors === sourceFactors) return true

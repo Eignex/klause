@@ -181,6 +181,9 @@ internal class PresolveOccurrenceIndex(
 
     fun retainedIntegerRows(liveFactors: Array<Factor>): IndexedIntegerRows? = denseInt?.retainedIntegerRows(liveFactors)
 
+    fun retainedDenseIntegers(liveFactors: Array<Factor>, numIntVars: Int): SharedIntOccurrence? =
+        denseInt?.takeIf { it.ownsLayout(liveFactors, numIntVars) }
+
     // Both the pass input and this dense view visit live slots in stable order.
     fun denseIntegers(liveFactors: Array<Factor>): SharedIntOccurrence =
         checkNotNull(denseIntegers(liveFactors, null))

@@ -123,6 +123,9 @@ schedules the default round cap; an explicit zero round cap still suppresses the
 ### Rewrite representation controls
 
 Affine elimination orders pivots by estimated fill (Markowitz) by default.
+Source affine elimination borrows a completed integer reader view on the same
+factor layout. Without one it builds its rewrite workspace from the definitions
+and their readers within the same pass allowance.
 `AffinePivotOrder.REWRITE_COST` keeps that order between definitions but tries an
 equality's unit pivots by smallest rewrite payload: the sum of the current incident
 factors' `structuralKeyWeight`, excluding the definition, read through the maintained

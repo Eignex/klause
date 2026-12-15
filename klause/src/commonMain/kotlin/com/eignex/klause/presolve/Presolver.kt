@@ -218,7 +218,9 @@ object Presolver {
                 val context = ctx.withCancellation(token)
                 return pass.applyIndexedSource(current, context) {
                     when (pass) {
-                        PresolvePass.AGGREGATE_SUB_SUMS, PresolvePass.SPARSIFY_LINEAR_ROWS -> sourceOccurrences?.index
+                        PresolvePass.ELIMINATE_AFFINE_SINGLETONS, PresolvePass.AGGREGATE_SUB_SUMS,
+                        PresolvePass.SPARSIFY_LINEAR_ROWS,
+                        -> sourceOccurrences?.index
                         else -> (sourceOccurrences ?: SourcePresolveOccurrences.build(current, token)
                             ?.also { sourceOccurrences = it })?.index
                     }

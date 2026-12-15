@@ -24,7 +24,6 @@ import com.eignex.klause.presolve.protectedStructureColumns
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.ScanMeter
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
@@ -100,15 +99,8 @@ internal object AffineSingletons {
         preserveStructure: Boolean = false,
         occurrences: (() -> PresolveOccurrenceIndex?)? = null,
     ): SourceDelta {
-        val shared = if (occurrences == null) null else {
-            if (problem.numIntVars == 0 || problem.factors.size > maxFactors || cancellation()) return SourceDelta()
-            val index = occurrences() ?: return SourceDelta()
-            ScanMeter(cancellation).use { scan ->
-                val dense = index.denseIntegers(problem.factors, scan)
-                if (scan.stopped) cancellation()
-                dense
-            } ?: return SourceDelta()
-        }
+        if (problem.numIntVars == 0 || problem.factors.size > maxFactors || cancellation()) return SourceDelta()
+        val shared = occurrences?.invoke()?.retainedDenseIntegers(problem.factors, problem.numIntVars)
         val out = run(
             problem,
             ColumnRanges.of(problem.declaredIntDomains),
