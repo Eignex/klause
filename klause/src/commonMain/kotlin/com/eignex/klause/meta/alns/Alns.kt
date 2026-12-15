@@ -19,6 +19,7 @@ import com.eignex.klause.solver.ResumableOptimizer
 import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SearchInitializationCancelled
+import com.eignex.klause.solver.SliceWorkAccounting
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.incumbent.Verification
@@ -37,6 +38,7 @@ import com.eignex.klause.util.cancelledWhen
 import com.eignex.klause.util.workScheduled
 import com.eignex.kumulant.bandit.UnivariateBandit
 import com.eignex.kumulant.bandit.univariate.RouletteWheelBandit
+import com.eignex.util.numbers.saturatedAdd
 import kotlin.math.ceil
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.milliseconds
@@ -551,6 +553,7 @@ internal class Alns(
         private var cpAttempted = false
         private var lsAttempted = false
         private var cpFinished = backtrack == null
+        private var cpBootstrapDebt = 0L
         private var lsFinished = false
         private var bootstrapStats = SolveStats.EMPTY
         private var neighborhood: NeighborhoodSearch? = null
@@ -559,7 +562,7 @@ internal class Alns(
 
         override var chargedInstructions = 0L
             private set
-        override val auxiliaryWork: Long get() = telemetry.repairDebt
+        override val auxiliaryWork: Long get() = saturatedAdd(cpBootstrapDebt, telemetry.repairDebt)
 
         override val isDone: Boolean get() = verdict != null
         override val bootstrapPending: Boolean get() = neighborhood == null && !closed
@@ -618,9 +621,16 @@ internal class Alns(
             val before = telemetry.bootstrapLsMoves + telemetry.outerAllowance
             try {
                 if (token()) return null
-                if (neighborhood == null) {
-                    seeds.acquire(null, token)?.let { acceptBootstrap(it, onIncumbent) }
-                    if (neighborhood == null) bootstrapIncumbent(token, sliceInstructions, onIncumbent)
+                val cpWork = if (neighborhood == null) bootstrapCp(token, sliceWork, onIncumbent) else 0L
+                val remainingWork = if (cpWork == 0L) sliceWork else (sliceWork - cpWork).coerceAtLeast(0L)
+                val remainingInstructions = when {
+                    cpWork == 0L -> sliceInstructions
+                    remainingWork == 0L -> 0L
+                    else -> minOf(sliceInstructions, (remainingWork * instructionsPerWork).toLong().coerceAtLeast(1L))
+                }
+                val localBootstrap = neighborhood == null && remainingInstructions > 0L && !token() && !lsFinished
+                if (localBootstrap) {
+                    bootstrapLs(token, remainingInstructions, onIncumbent)
                 }
                 val search = neighborhood
                 if (search == null) {
@@ -631,13 +641,14 @@ internal class Alns(
                 }
                 closeBootstrap()
                 if (search.finished(params)) return finish(search.result())
-                if (token()) return null
+                // A local bootstrap following paid CP has the residual grant until the next slice.
+                if (remainingInstructions == 0L || (cpWork > 0L && localBootstrap) || token()) return null
                 val remaining = params.maxInstructions?.let {
                     (it - telemetry.outerAllowance).coerceAtLeast(0L)
                 } ?: Long.MAX_VALUE
                 search.advance(
-                    params.copy(cancellation = token, maxInstructions = minOf(sliceInstructions, remaining)),
-                    { onIncumbent(it.copy(stats = stats)) }, sliceWork, instructionsPerWork,
+                    params.copy(cancellation = token, maxInstructions = minOf(remainingInstructions, remaining)),
+                    { onIncumbent(it.copy(stats = stats)) }, remainingWork, instructionsPerWork,
                 )
                 return if (search.finished(params)) finish(search.result()) else null
             } catch (failure: Throwable) {
@@ -654,38 +665,54 @@ internal class Alns(
             }
         }
 
-        private fun bootstrapIncumbent(
+        private fun bootstrapCp(
+            token: ExecutionControl,
+            sliceWork: Long,
+            onIncumbent: (MinimizeResult.WithSample) -> Unit,
+        ): Long {
+            seeds.acquire(null, token)?.let { acceptBootstrap(it, onIncumbent) }
+            if (neighborhood != null || cpFinished) return 0L
+            val cpToken = token.shorten(BT_BOOTSTRAP_FRACTION) or ExecutionControl { neighborhood != null }
+            val started = TimeSource.Monotonic.markNow()
+            val bounded = sliceWork >= 0L && token.workScheduled()
+            val workBefore = if (bounded) cpBootstrap?.work ?: 0L else 0L
+            try {
+                val engine = checkNotNull(backtrack)
+                val bp = (backtrackParams ?: BacktrackParams()).withAssumptions(params.assumptions)
+                    .copy(maxDecisions = BOOTSTRAP_DECISIONS).withCancellation(cpToken)
+                if (!cpAttempted) {
+                    cpAttempted = true
+                    cpBootstrap = (engine as? ResumableOptimizer<BacktrackParams>)?.resumable(objective, bp)
+                }
+                val handle = cpBootstrap
+                val result = if (handle == null) {
+                    engine.minimize(objective, bp).also {
+                        telemetry.bootstrapCpNodes += it.stats.search.nodes.sum.toLong()
+                    }
+                } else {
+                    handle.runSlice(cpToken, Long.MAX_VALUE, if (bounded) sliceWork else -1L) {
+                        acceptBootstrap(it.sample, onIncumbent)
+                    }
+                }
+                result?.assignment?.let { acceptBootstrap(it, onIncumbent) }
+                cpFinished = result != null
+                if (!bounded || handle == null) return 0L
+                // The caller charged the offer up front. Settle atomic excess and later repayment once.
+                val repaid = minOf(cpBootstrapDebt, (handle as? SliceWorkAccounting)?.repaidWork ?: 0L)
+                val spent = saturatedAdd(handle.work - workBefore, repaid)
+                cpBootstrapDebt = saturatedAdd(cpBootstrapDebt - repaid, (spent - sliceWork).coerceAtLeast(0L))
+                return spent
+            } finally {
+                observeBootstrapWork()
+                telemetry.bootstrapCpMillis += started.elapsedNow().inWholeMilliseconds
+            }
+        }
+
+        private fun bootstrapLs(
             token: ExecutionControl,
             sliceInstructions: Long,
             onIncumbent: (MinimizeResult.WithSample) -> Unit,
         ) {
-            if (!cpFinished) {
-                val cpToken = token.shorten(BT_BOOTSTRAP_FRACTION) or ExecutionControl { neighborhood != null }
-                val started = TimeSource.Monotonic.markNow()
-                try {
-                    val engine = checkNotNull(backtrack)
-                    val bp = (backtrackParams ?: BacktrackParams()).withAssumptions(params.assumptions)
-                        .copy(maxDecisions = BOOTSTRAP_DECISIONS).withCancellation(cpToken)
-                    if (!cpAttempted) {
-                        cpAttempted = true
-                        cpBootstrap = (engine as? ResumableOptimizer<BacktrackParams>)?.resumable(objective, bp)
-                    }
-                    val handle = cpBootstrap
-                    val result = if (handle != null) {
-                        handle.runSlice(cpToken, Long.MAX_VALUE) { acceptBootstrap(it.sample, onIncumbent) }
-                    } else {
-                        engine.minimize(objective, bp).also {
-                            telemetry.bootstrapCpNodes += it.stats.search.nodes.sum.toLong()
-                        }
-                    }
-                    result?.assignment?.let { acceptBootstrap(it, onIncumbent) }
-                    cpFinished = result != null
-                } finally {
-                    observeBootstrapWork()
-                    telemetry.bootstrapCpMillis += started.elapsedNow().inWholeMilliseconds
-                }
-            }
-            if (neighborhood != null || token() || lsFinished) return
             val lsToken = token or ExecutionControl { neighborhood != null }
             val started = TimeSource.Monotonic.markNow()
             try {

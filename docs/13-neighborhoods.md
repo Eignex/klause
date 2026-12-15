@@ -394,6 +394,13 @@ eligible for a later slice, adoption closes the bootstrap handles once, and seed
 acquisition renews no allowance. Imported samples carry no worker state or proof
 authority.
 
+On the paid-work schedule, the retained CP bootstrap takes its caller's
+node-equivalent offer, with preparation included. It keeps its handle when the
+offer is exhausted. Local bootstrap can take the remainder and hands its
+incumbent off to repair in the next slice.
+The caller charges atomic CP excess when it occurs and credits later repayment
+against the next offer.
+
 When distinct variable-size rectangle factors share both origin columns of a
 rectangle, the automatic ALNS worker can spend part of its existing slice on
 a connected separation block. It charges the shared-origin scan to that slice

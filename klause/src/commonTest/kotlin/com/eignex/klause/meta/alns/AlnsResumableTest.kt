@@ -13,6 +13,14 @@ import com.eignex.klause.meta.alns.AlnsTestFixtures.bootstrapAt
 import com.eignex.klause.meta.alns.AlnsTestFixtures.selectObjective
 import com.eignex.klause.meta.alns.AlnsTestFixtures.selectOptimum
 import com.eignex.klause.meta.alns.AlnsTestFixtures.selectProblem
+import com.eignex.klause.portfolio.ArmFamily
+import com.eignex.klause.portfolio.Portfolio
+import com.eignex.klause.portfolio.PortfolioDiagnostics
+import com.eignex.klause.portfolio.PortfolioEvent
+import com.eignex.klause.portfolio.PortfolioWorker
+import com.eignex.klause.portfolio.TrackingResumableSearch
+import com.eignex.klause.portfolio.fixedBandit
+import com.eignex.klause.portfolio.trackingWorker
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.solver.IncumbentBootstrapSearch
 import com.eignex.klause.solver.InstructionSlicedSearch
@@ -40,8 +48,70 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TestTimeSource
 
 class AlnsResumableTest {
+    @Test
+    fun `paid CP bootstrap should yield to the next worker and resume`() {
+        val problem = selectProblem()
+        val clock = TestTimeSource()
+        val offer = 6L
+        var opened = 0
+        var bootstrapNodes = 0L
+        val backtrack = object : ResumableOptimizer<BacktrackParams>,
+            Optimizer<BacktrackParams> by BacktrackSolver(problem) {
+            override fun resumable(objective: LinearObjective, params: BacktrackParams): ResumableSearch {
+                opened++
+                return object : ResumableSearch {
+                    override val isDone: Boolean get() = false
+                    override val stats: SolveStats
+                        get() = SolveStats(search = SearchStats(nodes = SumResult(bootstrapNodes.toDouble())))
+
+                    override fun runSlice(
+                        global: ExecutionControl,
+                        sliceMillis: Long,
+                        sliceNodes: Long,
+                        onIncumbent: (MinimizeResult.WithSample) -> Unit,
+                    ): MinimizeResult? {
+                        val start = bootstrapNodes
+                        while (!global() && (sliceNodes < 0L || bootstrapNodes - start < sliceNodes)) {
+                            bootstrapNodes++
+                            clock += 1.milliseconds
+                        }
+                        return null
+                    }
+                }
+            }
+        }
+        val alns = Alns(inner = NoFeasibleLs(problem), backtrack = backtrack)
+        val lns = PortfolioWorker.of("alns", 0, alns.session(), LocalSearchParams(), selectObjective,
+            withInstructionBudget = { params, limit -> params.copy(maxInstructions = limit) },
+        ).also { it.family = ArmFamily.Lns }
+        var nodesAtSibling: Long? = null
+        val siblingSearch = object : ResumableSearch by TrackingResumableSearch(
+            null, onRun = { if (nodesAtSibling == null) nodesAtSibling = bootstrapNodes },
+        ) {
+            override val stats = SolveStats(ls = LocalSearchStats(moves = SumResult(1.0)))
+        }
+        val sibling = trackingWorker("sibling", 1, siblingSearch).also { it.family = ArmFamily.LocalSearch }
+        val charges = mutableListOf<Long>()
+        val diagnostics = PortfolioDiagnostics(3 * offer) { event ->
+            if (event is PortfolioEvent.Charged) charges += event.charge
+        }
+
+        Portfolio(listOf(lns, sibling), fixedBandit(2, 1), baseSliceWork = offer, maxSliceWork = offer,
+            diagnostics = diagnostics,
+        ).apply { runTimeSource = clock }.use {
+            it.minimize(ExecutionControl.until(clock.markNow() + 20.milliseconds))
+        }
+
+        assertEquals(offer, nodesAtSibling)
+        assertEquals(2 * offer, bootstrapNodes)
+        assertEquals(1, opened)
+        assertEquals(listOf(offer, offer, offer), charges)
+    }
+
     @Test
     fun `complete bootstrap should resume one search until its first incumbent`() {
         val problem = selectProblem()
@@ -65,6 +135,7 @@ class AlnsResumableTest {
                         sliceNodes: Long,
                         onIncumbent: (MinimizeResult.WithSample) -> Unit,
                     ): MinimizeResult? {
+                        assertEquals(-1L, sliceNodes)
                         slices++
                         if (slices == 1) return null
                         val result = MinimizeResult.BestFound(
@@ -86,9 +157,11 @@ class AlnsResumableTest {
         val callbacks = mutableListOf<Sample>()
         val handle = assertIs<InstructionSlicedSearch>(alns.resumable(selectObjective, LocalSearchParams()))
 
-        assertNull(handle.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 50) { callbacks += it.sample })
+        assertNull(
+            handle.runScheduledSlice(ExecutionControl.Never, Long.MAX_VALUE, 50, 40, 1.25) { callbacks += it.sample },
+        )
         val result = assertNotNull(
-            handle.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 50) { callbacks += it.sample },
+            handle.runScheduledSlice(ExecutionControl.Never, Long.MAX_VALUE, 50, 40, 1.25) { callbacks += it.sample },
         )
         handle.close()
 
