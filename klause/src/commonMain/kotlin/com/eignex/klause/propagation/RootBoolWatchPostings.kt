@@ -63,11 +63,9 @@ internal class RootBoolWatchPostings(numBoolVars: Int) {
     }
 
     inline fun forEach(literal: Int, charge: (Int) -> Unit, visit: (factor: Int, blocker: Int) -> Unit) {
-        val page = pages[literal shr WATCH_PAGE_SHIFT] ?: return
-        val offset = literal and WATCH_PAGE_MASK
-        val first = page.first[offset]
+        val first = firstAt(literal)
         if (first == 0L) return
-        val tail = page.tails?.get(offset)
+        val tail = tailAt(literal)
         val tailSize = tail?.size ?: 0
         charge(1 + tailSize)
         visit(factorOf(first), first.toInt())
@@ -78,6 +76,12 @@ internal class RootBoolWatchPostings(numBoolVars: Int) {
             }
         }
     }
+
+    private fun firstAt(literal: Int): Long =
+        pages[literal shr WATCH_PAGE_SHIFT]?.first?.get(literal and WATCH_PAGE_MASK) ?: 0L
+
+    private fun tailAt(literal: Int): LongArrayList? =
+        pages[literal shr WATCH_PAGE_SHIFT]?.tails?.get(literal and WATCH_PAGE_MASK)
 
     private fun factorOf(packed: Long): Int = ((packed ushr 32) - 1L).toInt()
 }
