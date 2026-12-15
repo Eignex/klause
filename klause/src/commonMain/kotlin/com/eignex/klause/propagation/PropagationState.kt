@@ -459,8 +459,10 @@ class PropagationState private constructor(
         projection.nonBoolWatcherBoolOccurrences
     }
     private val rootBoolWakeOccurrences = if (oneShotRoot) lazy(LazyThreadSafetyMode.NONE) {
-        RootBoolWakeOccurrences.build(problem, baseFactors)
+        RootBoolWakeOccurrences(problem, baseFactors)
     } else null
+    // At an all-factor root, every base factor beyond the dequeue frontier is already pending.
+    private var rootWakeThrough = Int.MAX_VALUE
     private val nonIntEventWatcherOcc: Array<IntArray> by lazy(LazyThreadSafetyMode.NONE) {
         projection.nonIntEventWatcherIntOccurrences
     }
@@ -1056,6 +1058,7 @@ class PropagationState private constructor(
         // Full propagation is one-shot, so it polls from the first fire. The per-node path defers the poll past
         // the fire floor, so a small fixpoint and resumable slicing are never cut mid-propagation.
         val floor = if (allFactors) 0 else cancelFloor
+        if (rootBoolWakeOccurrences != null) rootWakeThrough = if (allFactors) -1 else Int.MAX_VALUE
         seedQueue(allFactors, factorCount, initialFactor, initialFactors)
         enqueueLearnedAttachments()
         return fireQueue(pollable, floor, cancellation, skipExpensiveBake)
@@ -1132,6 +1135,7 @@ class PropagationState private constructor(
                 selected
             }
             propStamp[fid] = propGen - 1 // mark dequeued (≠ propGen) so it can re-enqueue
+            if (fid > rootWakeThrough) rootWakeThrough = fid
             if (retiredLearnedFactor(fid)) {
                 work++
                 continue
@@ -1202,7 +1206,7 @@ class PropagationState private constructor(
         while (true) {
             val v = pollDirtyBool()
             if (v < 0) break
-            enqueueForBoolChange(v)
+            if (!enqueueForBoolChange(v)) return
         }
         while (true) {
             val v = pollDirtyInt()
@@ -1233,16 +1237,21 @@ class PropagationState private constructor(
         }
     }
 
-    private fun enqueueForBoolChange(v: Int) {
+    private fun enqueueForBoolChange(v: Int): Boolean {
         val rootOccurrences = rootBoolWakeOccurrences
         if (rootOccurrences == null) {
             val occurrences = nonBoolWatcherOcc[v]
             work += occurrences.size
             for (fid in occurrences) propEnq(fid)
         } else {
-            rootOccurrences.value.forEach(v) { fid ->
-                work++
-                propEnq(fid)
+            try {
+                val occurrences = rootOccurrences.value
+                // Every source occurrence is charged, including repeated mentions and already queued factors.
+                work += occurrences.count(v)
+                occurrences.forEachWake(v, rootWakeThrough, finiteWork, { propStamp[it] == propGen }) { propEnq(it) }
+            } catch (_: FinitePropagationInterrupted) {
+                runCancelled = true
+                return false
             }
         }
         // Mid-life presolve factors waking via occurrence lists; null (no overlay) otherwise.
@@ -1252,7 +1261,7 @@ class PropagationState private constructor(
             for (i in 0 until list.size) propEnq(list[i])
         }
         // The literal opposing the pin just became false; the var is assigned, so read the packed bit unboxed.
-        val index = initializedWatches ?: return
+        val index = initializedWatches ?: return true
         val falseLit = Lit.make(v, !boolValueBits.get(v))
         val watchers = index.byLit[falseLit]
         val blockers = index.blockersByLit[falseLit]
@@ -1263,6 +1272,7 @@ class PropagationState private constructor(
             if (blocker != NO_BLOCKER && litTrue(blocker)) continue
             propEnq(watchers[i])
         }
+        return true
     }
 
     // [IntEvent.FIXED_BIT] is added for a singleton result, so a mutator passes only the kind it caused.

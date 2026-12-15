@@ -59,7 +59,8 @@ class PropagationProblemTest {
     fun `a one shot root wake leaves the shared bool occurrence table deferred`() {
         val pin = Clause(intArrayOf(Lit.make(0, true)))
         val pb = PseudoBoolean(longArrayOf(1, 2), intArrayOf(Lit.make(0, true), Lit.make(1, true)), PbOp.LE, 2L)
-        val projection = PropagationProblem(Problem(2, 0, emptyArray(), listOf(pb, pin)))
+        val endpoint = PseudoBoolean(longArrayOf(2), intArrayOf(Lit.make(0, true)), PbOp.LE, 2L)
+        val projection = PropagationProblem(Problem(2, 0, emptyArray(), listOf(endpoint, pb, endpoint, pin)))
         val root = PropagationState.root(projection, Assumptions.None)
 
         assertNull(root.runToFixpoint(allFactors = true))
