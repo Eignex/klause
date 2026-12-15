@@ -353,6 +353,7 @@ internal class LpHints(
     }
 
     fun tracePoint(variable: Int): Double = value(VarRef.IntVar(variable))
+    val traceCutoff: Double get() = cutoff
 
     private fun value(variable: VarRef): Double = if (!freshRecord) Double.NaN else when (variable) {
         is VarRef.IntVar -> if (intStamp.getOrElse(variable.varId) { -1 } == solveStamp) {

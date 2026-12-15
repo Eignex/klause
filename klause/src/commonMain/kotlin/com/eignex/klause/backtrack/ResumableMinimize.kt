@@ -557,10 +557,11 @@ internal class ResumableMinimize(
     private fun traceSplit(depth: Int, alternatives: List<SearchDecision>): Int {
         if (traceFrameId >= 4096) return 0
         val split = FiniteRestartedSibling.Split.of(alternatives) ?: return 0
-        val point = lpHints?.tracePoint(split.variable) ?: return 0
+        val hints = lpHints ?: return 0
+        val point = hints.tracePoint(split.variable)
         if (!split.contains(point)) return 0
         val id = ++traceFrameId
-        val cutoff = minOf(observedExternalCutoff ?: Double.POSITIVE_INFINITY, bestObj)
+        val cutoff = hints.traceCutoff
         val path = searchSession.decisionPrefix(0).hashCode()
         val work = slice.spent()
         val ordered = if (ordinarySplitOffer === alternatives) {

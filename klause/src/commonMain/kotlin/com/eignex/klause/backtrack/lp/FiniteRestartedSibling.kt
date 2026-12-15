@@ -54,18 +54,28 @@ internal class FiniteRestartedSibling(
         work: Long,
         alternatives: List<SearchDecision>,
     ): List<SearchDecision> {
-        if (depth !in live.indices || !cutoff.isFinite() || !pay(16L)) return alternatives
-        val earlier = abandoned[depth]
-        val offer = earlier != null && earlier.epoch == epoch - 1 && earlier.improvement == improvement &&
-            earlier.split == split && earlier.cutoff == cutoff && offeredEpoch != epoch
-        val source = if (offer) earlier?.id else null
-        live[depth] = Frame(id, split, cutoff, epoch, improvement, work, source)
-        if (source == null) return alternatives
+        if (depth !in live.indices || !cutoff.isFinite() || !pay(COMPARISON_WORK)) return alternatives
+        val earlier = if (offeredEpoch == epoch) null else nearestAbandonment(depth, split, cutoff, epoch)
+        live[depth] = Frame(id, split, cutoff, epoch, improvement, work, earlier?.id)
+        if (earlier == null) return alternatives
         offeredEpoch = epoch
         val reversed = listOf(alternatives[1], alternatives[0])
-        observe("offer id=$id from=$source trial=$apply charge=16 epoch=$epoch depth=$depth " +
+        observe("offer id=$id from=${earlier.id} trial=$apply charge=$COMPARISON_WORK epoch=$epoch depth=$depth " +
             "x=${split.variable} floor=${split.floor} lowerFirst=${split.lowerFirst} cutoff=$cutoff")
         return if (apply) reversed else alternatives
+    }
+
+    private fun nearestAbandonment(depth: Int, split: Split, cutoff: Double, epoch: Int): Frame? {
+        val firstDepth = (depth - 2).coerceAtLeast(0)
+        val lastDepth = (depth + 2).coerceAtMost(abandoned.lastIndex)
+        var recent: Frame? = null
+        for (index in firstDepth..lastDepth) {
+            val prior = abandoned[index] ?: continue
+            if (prior.epoch == epoch - 1 && prior.improvement == improvement &&
+                prior.split == split && prior.cutoff == cutoff && (recent == null || prior.id > recent.id)
+            ) recent = prior
+        }
+        return recent
     }
 
     fun child(id: Int, depth: Int, next: Int, disposition: String, work: Long) {
@@ -90,5 +100,9 @@ internal class FiniteRestartedSibling(
 
             "reset", "model-block", "backjump", "exhausted-frame" -> live[depth] = null
         }
+    }
+
+    private companion object {
+        const val COMPARISON_WORK = 24L
     }
 }
