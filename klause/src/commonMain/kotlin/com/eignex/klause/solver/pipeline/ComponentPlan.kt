@@ -58,15 +58,15 @@ enum class FactorOwner {
 class ComponentPlan internal constructor(
     private val source: Problem,
     private val intOwners: Array<IntVariableOwner>,
-    private val factorOwners: Array<FactorOwner>,
+    private val factorOwners: Array<FactorOwner>?,
     /** Theory route selected from its participating source relations. */
     val theoryPipeline: ProblemPipeline,
     /** What left the model without a route, or null when it has one. */
     val unplaceable: UnplaceableColumn? = null,
     internal val factorProjections: PreparedFactorProjections = (source as? BakedProblem)?.factorProjections
         ?: FactorProjectionProviders.Default.prepare(source),
-    private val encodingFactors: BooleanArray = BooleanArray(factorOwners.size) {
-        factorOwners[it] == FactorOwner.THEORY
+    private val encodingFactors: BooleanArray? = factorOwners?.let { owners ->
+        BooleanArray(owners.size) { owners[it] == FactorOwner.THEORY }
     },
     private val installedFragment: Problem? = null,
     internal val encodingDecline: EncoderDecline? = null,
@@ -81,12 +81,18 @@ class ComponentPlan internal constructor(
     fun intOwner(v: Int): IntVariableOwner = intOwners[v]
 
     /** Primary enforcing owner of source factor [i]; encoding participation is separate. */
-    fun factorOwner(i: Int): FactorOwner = factorOwners[i]
+    fun factorOwner(i: Int): FactorOwner = factorOwners?.get(i) ?: if (
+        source.factors[i] is Clause && factorProjections.usesBuiltInPropagation(i)
+    ) FactorOwner.SHARED else FactorOwner.CP
 
     /** Whether arithmetic installs this factor alongside its primary enforcing owner. */
-    fun factorEncoded(i: Int): Boolean = encodingFactors[i]
+    fun factorEncoded(i: Int): Boolean = encodingFactors?.get(i) ?: run {
+        if (i !in source.factors.indices) throw IndexOutOfBoundsException("factor $i outside the source")
+        false
+    }
 
-    internal val encodedFactorIndices: List<Int> get() = factorOwners.indices.filter { encodingFactors[it] }
+    internal val encodedFactorIndices: List<Int>
+        get() = encodingFactors?.let { mask -> ComponentIndices.select(mask.size) { mask[it] } }.orEmpty()
 
     /** Source integer ids requiring finite domains. */
     val cpIntVars: IntArray get() = intOwners.indices.filter { intOwners[it] == IntVariableOwner.CP }.toIntArray()
@@ -98,7 +104,7 @@ class ComponentPlan internal constructor(
 
     /** Whether the composition has finite-domain state. */
     val hasCpComponent: Boolean get() = intOwners.any { it == IntVariableOwner.CP } ||
-        factorOwners.any { it == FactorOwner.CP }
+        source.factors.indices.any { factorOwner(it) == FactorOwner.CP }
 
     /** Whether the composition needs a theory component. */
     val hasTheoryComponent: Boolean get() =
@@ -116,18 +122,18 @@ class ComponentPlan internal constructor(
     // subset of it. Retained factors must be the selected source factors by identity, and declarations may
     // only narrow their bounds. The resulting plan is bound to [spec].
     internal fun withoutAppendedFactor(spec: Problem): ComponentPlan {
-        requireSamePrefix(spec, factorOwners.size - 1)
-        require(spec.factors.size == factorOwners.size - 1) {
+        requireSamePrefix(spec, source.numFactors - 1)
+        require(spec.factors.size == source.numFactors - 1) {
             "dropping an appended factor needs the model the plan was selected from, minus that factor"
         }
         return ComponentPlan(
             spec,
             intOwners,
-            factorOwners.copyOfRange(0, factorOwners.size - 1),
+            factorOwners?.copyOfRange(0, spec.numFactors),
             theoryPipeline,
             unplaceable,
             factorProjections.projected(spec, IntArray(spec.numFactors) { it }),
-            encodingFactors.copyOfRange(0, spec.numFactors),
+            encodingFactors?.copyOfRange(0, spec.numFactors),
             installedFragment?.let { fragment ->
                 val kept = fragment.factors.indices.filter { index ->
                     (fragment.factors[index] as EncodedTheoryFactor).attribution.sourceFactorIndex < spec.numFactors
@@ -158,7 +164,7 @@ class ComponentPlan internal constructor(
         }
         val boolMap = IntArray(spec.numBoolVars) { it }
         val mapping = VarRemap(boolMap, sourceToCp)
-        val factorIds = factorOwners.indices.filter { factorOwners[it] == FactorOwner.CP }
+        val factorIds = ComponentIndices.select(source.numFactors) { factorOwner(it) == FactorOwner.CP }
         val factors = factorIds.map { factor ->
             if (cancellation()) return null
             val sourceFactor = spec.factors[factor]
@@ -211,10 +217,10 @@ class ComponentPlan internal constructor(
             spec.impliedFactorMask?.let { mask -> BooleanArray(kept.size) { mask[kept[it]] } })
     }
 
-    private fun selectedTheoryFactorIndices(): List<Int> = factorOwners.indices.filter {
-        encodingFactors[it] || (theoryPipeline != ProblemPipeline.FINITE_CP &&
+    private fun selectedTheoryFactorIndices(): List<Int> = ComponentIndices.select(source.numFactors) {
+        factorEncoded(it) || (theoryPipeline != ProblemPipeline.FINITE_CP &&
             installedTarget != EncodingTarget.DIFFERENCE &&
-            factorOwners[it] == FactorOwner.SHARED)
+            factorOwner(it) == FactorOwner.SHARED)
     }
 
     internal fun encodedTheoryFragment(spec: Problem): Problem? {
@@ -229,8 +235,8 @@ class ComponentPlan internal constructor(
         val kept = fragment.factors.indices.filterNot { index ->
             val factor = fragment.factors[index] as? EncodedTheoryFactor ?: return@filterNot false
             val origin = factor.attribution.sourceFactorIndex
-            factor.source is Clause && origin in factorOwners.indices &&
-                factorOwners[origin] == FactorOwner.SHARED && spec.factors[origin] === factor.source
+            factor.source is Clause && origin in source.factors.indices &&
+                factorOwner(origin) == FactorOwner.SHARED && spec.factors[origin] === factor.source
         }
         if (kept.size == fragment.numFactors) return fragment
         return fragment.rebindEncoding(spec, Array(kept.size) { fragment.factors[kept[it]] },
@@ -242,9 +248,9 @@ class ComponentPlan internal constructor(
         appended: Boolean,
         cancellation: ExecutionControl = ExecutionControl.Never,
     ): ComponentPlan {
-        val prefix = factorOwners.size - if (appended) 1 else 0
+        val prefix = source.numFactors - if (appended) 1 else 0
         requireSamePrefix(spec, prefix)
-        require(spec.factors.size == factorOwners.size) { "objective round changed the factor count" }
+        require(spec.numFactors == source.numFactors) { "objective round changed the factor count" }
         if (appended) {
             val selected = source.factors.last()
             val replacement = spec.factors.last()
@@ -400,10 +406,7 @@ internal fun Problem.buildComponentPlan(
         return ComponentPlan(
             source = this,
             intOwners = Array(numIntVars) { IntVariableOwner.CP },
-            factorOwners = Array(factors.size) { factor ->
-                if (factors[factor] is Clause && projections.usesBuiltInPropagation(factor)) FactorOwner.SHARED
-                else FactorOwner.CP
-            },
+            factorOwners = null,
             theoryPipeline = ProblemPipeline.FINITE_CP,
             factorProjections = projections,
         )

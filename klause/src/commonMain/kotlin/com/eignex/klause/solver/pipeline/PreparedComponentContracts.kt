@@ -98,7 +98,7 @@ internal fun Problem.finiteRealFactorSupported(index: Int, projections: Prepared
 }
 
 internal fun Problem.finiteComponentContract(
-    factors: List<Int>,
+    factors: Iterable<Int>,
     integers: List<Int>,
     ownership: ComponentPlan?,
     sourceCompletion: Boolean,

@@ -95,8 +95,8 @@ internal class PreparedSourceStructure(
     val sourceModel: Problem? = originalSource as? Problem ?: execution.model,
 ) {
     val components = components.toList()
-    val integerCoordinates = integerCoordinates.toList()
-    val realCoordinates = realCoordinates.toList()
+    val integerCoordinates = ComponentIndices.snapshot(integerCoordinates)
+    val realCoordinates = ComponentIndices.snapshot(realCoordinates)
     val operations = operations.toSet()
     private val factorOwners = IntArray(execution.model?.numFactors ?: 0) { -1 }
     val finiteFactorProjections: PreparedFactorProjections? = execution.polynomial?.let { polynomial ->

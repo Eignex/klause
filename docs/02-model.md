@@ -353,6 +353,10 @@ decide which consumer enforces the source. `factorOwner` names the primary
 enforcing path and `factorEncoded` records additional arithmetic participation, so
 one continuous relation cannot promote unrelated finite factors. Private
 temporaries have one acyclic definition and are stripped before publication.
+Forced finite plans derive factor ownership from the captured propagation selection
+and clause kind. Component descriptors retain contiguous index ranges or primitive
+index buffers, so the routing and rewritten plans can coexist without boxed copies
+of each factor and coordinate index.
 
 `PreparedFactorProjections.capabilities(factorId)` exposes the captured deduction,
 assignment-check, scoring and relaxation roles. `encoder(factorId, target)` exposes
