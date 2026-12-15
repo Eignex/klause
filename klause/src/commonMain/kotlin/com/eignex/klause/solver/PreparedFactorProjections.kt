@@ -46,7 +46,11 @@ class PreparedFactorProjections internal constructor(
     private val relaxation: Array<RelaxationProjection?> =
         Array(problem.numFactors) { providers.relaxation.select(problem.factors[it]) },
     private val encoders: Map<EncodingTarget, Array<Encoder>> = providers.encodingTargets.associateWith { target ->
-        Array(problem.numFactors) { providers.encoder.select(problem.factors[it], target) }
+        sourceSetupCensus("before-$target", problem.numFactors)
+        Array(problem.numFactors) {
+            if (it == problem.numFactors / 2) sourceSetupCensus("mid-$target", problem.numFactors)
+            providers.encoder.select(problem.factors[it], target)
+        }.also { sourceSetupCensus("after-$target", problem.numFactors) }
     },
     /** LP template retention, shared with the compatible views this selection was derived from. */
     internal val lpPreparation: LpPreparationCache = LpPreparationCache(),
@@ -84,6 +88,8 @@ class PreparedFactorProjections internal constructor(
             cancellation, completeFiniteConditions, onDecline, onFailure)
     }
 
+    init { sourceSetupCensus("encoder-capture-complete", problem.numFactors) }
+
     private val declarations = Array(problem.numFactors) { id ->
         FactorExecutionCapabilities(
             propagation[id]?.capability ?: PropagationCapability.UNSUPPORTED,
@@ -94,6 +100,8 @@ class PreparedFactorProjections internal constructor(
             propagation[id]?.inertReason ?: scoring[id]?.inertReason,
         )
     }
+
+    init { sourceSetupCensus("role-capture-complete", problem.numFactors) }
 
     internal val nativePropagation: Boolean = propagation.all { it?.builtIn == true }
     internal val builtInScoring: Boolean = scoring.all { it?.builtIn == true }
