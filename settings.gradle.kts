@@ -22,7 +22,7 @@ pluginManagement {
         gradlePluginPortal()
     }
     resolutionStrategy.eachPlugin {
-        if (requested.id.id in setOf("com.eignex.kmp", "com.eignex.jvm", "com.eignex.cli")) {
+        if (requested.id.id in setOf("com.eignex.kmp", "com.eignex.jvm", "com.eignex.cli", "com.eignex.publish.github", "org.jetbrains.kotlin.plugin.serialization")) {
             useModule("com.eignex:kbuild:$kbuildVersion")
         }
     }
