@@ -26,10 +26,16 @@ internal fun reduceSmtGroundArrays(input: SmtReduction, cancellation: ExecutionC
 private class SmtGroundArrayReducer(private val input: SmtReduction, private val cancellation: ExecutionControl) {
     private data class Term(val id: Int, val sort: SmtSort, val expression: SExpr)
     private data class Node(val head: SExpr, val arguments: List<Int>)
-    private data class ArrayTerm(val term: Term, val operator: String, val arguments: List<Term>)
+    private class ArrayTerm(val term: Term, val operator: String, val arguments: List<Term>) {
+        val reads = LinkedHashMap<Int, Read>()
+        val peers = ArrayList<ArrayTerm>()
+        val agreements = ArrayList<Equality>()
+    }
     private data class PairKey(val first: Int, val second: Int)
-    private data class Equality(val left: Term, val right: Term, val name: String, val witness: Term?)
-    private data class Read(val array: Term, val index: Term, val value: Term)
+    private class Equality(val left: ArrayTerm, val right: ArrayTerm, val flag: Term, val witness: Term)
+    private class Read(val array: ArrayTerm, val index: Term, val value: Term) {
+        var processed = false
+    }
     private data class Frame(val expression: SExpr, val combine: Boolean)
 
     private val output = ArrayList<SExpr>()
@@ -39,17 +45,12 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
     private val nodes = HashMap<Node, Term>()
     private val arrays = LinkedHashMap<Int, ArrayTerm>()
 
-    // Inner extensional witnesses must not create outer reads merely because their index sorts agree.
-    private val indexes = LinkedHashMap<SmtSort.Array, LinkedHashMap<Int, Term>>()
     private val atoms = HashMap<Pair<String, SmtSort>, Term>()
     private val equalities = LinkedHashMap<PairKey, Equality>()
-    private val reads = LinkedHashMap<PairKey, Read>()
+    private val pendingEqualities = ArrayDeque<Equality>()
+    private val pendingReads = ArrayDeque<Read>()
     private val captures = HashMap<Int, Term>()
     private val defaults = LinkedHashMap<SmtSort, Term>()
-    private val processedReads = HashSet<PairKey>()
-    private val processedWitnesses = HashSet<String>()
-    private val processedAgreements = HashSet<Pair<String, Int>>()
-    private val processedCongruences = HashSet<PairKey>()
     private val sourceBindings = input.bindings.associateByTo(LinkedHashMap()) { polynomialSymbol(it.key) }
     private val privateBindings = input.privateBindings.toMutableMap()
     private val usedNames = HashSet<String>()
@@ -79,47 +80,43 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
             }
         }
         close()
-        val allReads = reads.values.toList()
-        for ((_, array) in arrays) {
+        val checks = ArrayList<SmtSourceCheck>()
+        checks.addAll(input.checks)
+        for (equality in equalities.values) {
             step()
-            val sort = array.term.sort as SmtSort.Array
-            val entries = allReads.filter {
-                step()
-                it.array.id == array.term.id
-            }
-                .map {
-                    step()
-                    it.index.expressionName() to it.value.expressionName()
-                }
-            val name = array.term.expressionName()
-            val recipe = SmtArrayReconstruction(sort, defaults.getValue(sort.element).expressionName(), entries)
-            privateBindings[name] = recipe
-            sourceBindings[polynomialSymbol(name)]?.let {
-                sourceBindings[polynomialSymbol(name)] = it.copy(reconstruction = recipe)
-            }
+            checks += SmtArrayEqualityCheck(equality.flag.expressionName(),
+                equality.left.term.expressionName(), equality.right.term.expressionName())
+        }
+        val originalArrays = arrays.values.toList()
+        for (array in originalArrays) {
+            registerDefaults((array.term.sort as SmtSort.Array).element)
+        }
+        for (array in arrays.values) {
+            step()
+            reconstruct(array, checks)
         }
         output.addAll(queryPosition ?: output.size, axioms)
-        val checks = equalities.values.filter {
-            step()
-            it.witness != null
-        }.map { equality ->
-            step()
-            SmtArrayEqualityCheck(equality.name, equality.left.expressionName(), equality.right.expressionName())
+        return input.copy(commands = output, bindings = sourceBindings.values.toList(),
+            privateBindings = privateBindings, checks = checks)
+    }
+
+    private fun reconstruct(array: ArrayTerm, checks: MutableList<SmtSourceCheck>) {
+        val sort = array.term.sort as SmtSort.Array
+        val name = array.term.expressionName()
+        if (array.operator != "base") {
+            checks += SmtArrayOperationCheck(name, array.operator, array.arguments.map { it.expressionName() })
         }
-        val operationChecks = arrays.values.filter {
+        val entries = array.reads.values.map { read ->
             step()
-            it.operator != "base"
-        }.map { array ->
-            step()
-            SmtArrayOperationCheck(array.term.expressionName(), array.operator,
-                array.arguments.map { it.expressionName() })
+            val index = read.index.expressionName()
+            val value = read.value.expressionName()
+            checks += SmtArrayReadCheck(name, index, value)
+            index to value
         }
-        val readChecks = allReads.map { read ->
-            step()
-            SmtArrayReadCheck(read.array.expressionName(), read.index.expressionName(), read.value.expressionName())
-        }
-        return input.copy(commands = output.toList(), bindings = sourceBindings.values.toList(),
-            privateBindings = privateBindings.toMap(), checks = input.checks + checks + operationChecks + readChecks)
+        val recipe = SmtArrayReconstruction(sort, defaults.getValue(sort.element).expressionName(), entries)
+        privateBindings[name] = recipe
+        val key = polynomialSymbol(name)
+        sourceBindings[key]?.let { sourceBindings[key] = it.copy(reconstruction = recipe) }
     }
 
     private fun declare(command: SExpr.SList) {
@@ -173,12 +170,9 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
             smtUnsupported("a constant cannot be applied to arguments")
         }
         return when {
-            name == "select" -> read(args[0], capture(args[1]))
-            name == "store" -> {
-                val index = capture(args[1])
-                registerIndex(index, args[0].sort as SmtSort.Array)
-                array(resolved, listOf(args[0], index, capture(args[2])), args[0].sort as SmtSort.Array, "store")
-            }
+            name == "select" -> read(arrays.getValue(args[0].id), capture(args[1]))
+            name == "store" -> array(resolved, listOf(args[0], capture(args[1]), capture(args[2])),
+                args[0].sort as SmtSort.Array, "store")
             name == "ite" && args[1].sort is SmtSort.Array -> array(resolved,
                 listOf(capture(args[0]), args[1], args[2]), args[1].sort as SmtSort.Array, "ite")
             name in setOf("=", "distinct") && args[0].sort is SmtSort.Array -> {
@@ -197,104 +191,127 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
         val key = Node(head, args.map { it.id })
         nodes[key]?.let { return it }
         val term = fresh(sort)
-        arrays[term.id] = ArrayTerm(term, operator, args)
+        val array = ArrayTerm(term, operator, args)
+        arrays[term.id] = array
         nodes[key] = term
+        when (operator) {
+            "store" -> {
+                connect(array, arrays.getValue(args[0].id))
+                read(array, args[1])
+            }
+            "ite" -> {
+                connect(array, arrays.getValue(args[1].id))
+                if (args[1].id != args[2].id) connect(array, arrays.getValue(args[2].id))
+            }
+        }
         return term
     }
 
-    private fun registerIndex(index: Term, sort: SmtSort.Array) {
-        sort.checkpointStructure(cancellation)
-        indexes.getOrPut(sort) { LinkedHashMap() }[index.id] = index
-    }
-
-    private fun read(array: Term, index: Term): Term {
-        registerIndex(index, array.sort as SmtSort.Array)
-        val key = PairKey(array.id, index.id)
-        return reads.getOrPut(key) {
+    private fun read(array: ArrayTerm, index: Term): Term =
+        array.reads.getOrPut(index.id) {
             step()
-            val element = (array.sort as SmtSort.Array).element
+            val element = (array.term.sort as SmtSort.Array).element
             val value = fresh(element)
             if (element is SmtSort.Array) arrays[value.id] = ArrayTerm(value, "base", emptyList())
-            Read(array, index, value)
+            Read(array, index, value).also(pendingReads::addLast)
         }.value
-    }
 
     private fun equal(left: Term, right: Term): SExpr {
         if (left.id == right.id) return SExpr.Atom("true")
+        val sort = left.sort
+        if (sort !is SmtSort.Array) return form("=", left.expression, right.expression)
         val key = if (left.id < right.id) PairKey(left.id, right.id) else PairKey(right.id, left.id)
-        return SExpr.Atom(equalities.getOrPut(key) {
+        return equalities.getOrPut(key) {
             step()
             val flag = fresh(SmtSort.Bool)
-            val witness = if (left.sort is SmtSort.Array) fresh(left.sort.index).also {
-                if (it.sort is SmtSort.Array) arrays[it.id] = ArrayTerm(it, "base", emptyList())
-                registerIndex(it, left.sort)
-            } else null
-            if (witness == null) {
-                axioms += assertion(form("=", flag.expression, form("=", left.expression, right.expression)))
-            }
-            Equality(left, right, flag.expressionName(), witness)
-        }.name)
+            val witness = fresh(sort.index)
+            if (sort.index is SmtSort.Array) arrays[witness.id] = ArrayTerm(witness, "base", emptyList())
+            Equality(arrays.getValue(left.id), arrays.getValue(right.id), flag, witness)
+                .also(pendingEqualities::addLast)
+        }.flag.expression
     }
 
     private fun close() {
-        var previous = -1
-        while (previous != arrays.size + reads.size + equalities.size) {
-            previous = arrays.size + reads.size + equalities.size
-            for (array in arrays.values.toList()) {
-                val sort = array.term.sort as SmtSort.Array
-                default(sort.element)
-                sort.checkpointStructure(cancellation)
-                for (index in indexes[sort]?.values?.toList().orEmpty()) read(array.term, index)
-            }
-            for (read in reads.values.toList()) {
-                step()
-                if (!processedReads.add(PairKey(read.array.id, read.index.id))) continue
-                val array = arrays.getValue(read.array.id)
-                when (array.operator) {
-                    "store" -> {
-                        val same = equal(read.index, array.arguments[1])
-                        val base = read(array.arguments[0], read.index)
-                        axioms += assertion(form("ite", same,
-                            equal(read.value, array.arguments[2]), equal(read.value, base)))
-                    }
-                    "ite" -> axioms += assertion(form("ite", array.arguments[0].expression,
-                        equal(read.value, read(array.arguments[1], read.index)),
-                        equal(read.value, read(array.arguments[2], read.index))))
-                }
-            }
-            for (equality in equalities.values.toList()) {
-                val witness = equality.witness ?: continue
-                val flag = SExpr.Atom(equality.name)
-                if (processedWitnesses.add(equality.name)) axioms += assertion(form("=>", form("not", flag), form("not",
-                    equal(read(equality.left, witness), read(equality.right, witness)))))
-                equality.left.sort.checkpointStructure(cancellation)
-                for (index in indexes[equality.left.sort]?.values?.toList().orEmpty()) {
-                    step()
-                    if (processedAgreements.add(equality.name to index.id)) {
-                        axioms += assertion(form("=>", flag,
-                            equal(read(equality.left, index), read(equality.right, index))))
-                    }
-                }
-            }
-            val readList = reads.values.toList()
-            for (i in readList.indices) {
-                for (j in i + 1 until readList.size) {
-                    step()
-                    val left = readList[i]
-                    val right = readList[j]
-                    if (left.array.id == right.array.id &&
-                        processedCongruences.add(PairKey(left.value.id, right.value.id))) {
-                        axioms += assertion(form("=>", equal(left.index, right.index), equal(left.value, right.value)))
-                    }
-                }
-            }
+        while (pendingEqualities.isNotEmpty() || pendingReads.isNotEmpty()) {
+            step()
+            while (pendingEqualities.isNotEmpty()) expand(pendingEqualities.removeFirst())
+            pendingReads.removeFirstOrNull()?.let(::expand)
         }
     }
 
-    private fun default(sort: SmtSort): Term {
-        sort.checkpointStructure(cancellation)
-        return defaults.getOrPut(sort) {
-            fresh(sort).also { if (sort is SmtSort.Array) arrays[it.id] = ArrayTerm(it, "base", emptyList()) }
+    // Connected arrays must share the same finite support for pointwise comparison and reconstruction.
+    private fun connect(left: ArrayTerm, right: ArrayTerm) {
+        left.peers += right
+        right.peers += left
+        // FIFO expansion leaves the processed reads at the start of each insertion-ordered map.
+        for (read in left.reads.values) {
+            if (!read.processed) break
+            step()
+            read(right, read.index)
+        }
+        for (read in right.reads.values) {
+            if (!read.processed) break
+            step()
+            read(left, read.index)
+        }
+    }
+
+    private fun expand(equality: Equality) {
+        step()
+        connect(equality.left, equality.right)
+        equality.left.agreements += equality
+        val witness = equality.witness
+        axioms += assertion(form("=", equality.flag.expression,
+            equal(read(equality.left, witness), read(equality.right, witness))))
+        for (read in equality.left.reads.values) {
+            if (!read.processed) break
+            agree(equality, read)
+        }
+    }
+
+    private fun agree(equality: Equality, read: Read) {
+        step()
+        if (read.index.id == equality.witness.id) return
+        axioms += assertion(form("=>", equality.flag.expression,
+            equal(read.value, read(equality.right, read.index))))
+    }
+
+    private fun expand(read: Read) {
+        val array = read.array
+        val index = read.index
+        val value = read.value
+        for (peer in array.peers) {
+            step()
+            read(peer, index)
+        }
+        for (equality in array.agreements) agree(equality, read)
+        val args = array.arguments
+        when (array.operator) {
+            "store" -> axioms += assertion(form("ite", equal(index, args[1]),
+                equal(value, args[2]), equal(value, read(arrays.getValue(args[0].id), index))))
+            "ite" -> axioms += assertion(form("ite", args[0].expression,
+                equal(value, read(arrays.getValue(args[1].id), index)),
+                equal(value, read(arrays.getValue(args[2].id), index))))
+            // Stores and conditionals inherit congruence from their operands via the pointwise equations.
+            "base" -> for (previous in array.reads.values) {
+                if (!previous.processed) break
+                step()
+                axioms += assertion(form("=>", equal(previous.index, index), equal(previous.value, value)))
+            }
+        }
+        read.processed = true
+    }
+
+    private fun registerDefaults(element: SmtSort) {
+        var sort = element
+        while (true) {
+            sort.checkpointStructure(cancellation)
+            if (sort in defaults) return
+            val term = fresh(sort)
+            defaults[sort] = term
+            if (sort !is SmtSort.Array) return
+            arrays[term.id] = ArrayTerm(term, "base", emptyList())
+            sort = sort.element
         }
     }
 

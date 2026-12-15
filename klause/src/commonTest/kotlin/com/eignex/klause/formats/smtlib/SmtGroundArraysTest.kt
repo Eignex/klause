@@ -60,6 +60,29 @@ class SmtGroundArraysTest {
     }
 
     @Test
+    fun `independent arrays should reconstruct only their own reads`() {
+        val source = source("(declare-const a (Array Bool Bool)) (declare-const b (Array Bool Bool)) " +
+            "(assert (select a true)) (assert (select b false))")
+
+        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source.model).solve()).assignment
+        val model = source.reconstructModel(assignment)
+
+        val a = assertIs<SmtValue.Array>(model.values.single { it.first.name == "a" }.second)
+        assertEquals(listOf(SmtValue.Boolean(true) to SmtValue.Boolean(true)), a.entries)
+    }
+
+    @Test
+    fun `nested equality should connect reads that precede its discovery`() {
+        val source = source("(declare-const a (Array Bool (Array Bool Bool))) " +
+            "(declare-const i Bool) (declare-const j Bool) (assert (= i j)) " +
+            "(assert (select (select a i) false)) (assert (not (select (select a j) false)))")
+
+        val result = BacktrackSolver.source(source.model).solve()
+
+        assertIs<OpenTheoryResult.Unsat>(result)
+    }
+
+    @Test
     fun `array equality under negation should reject equal total witnesses`() {
         val source = source("(declare-const a (Array Bool Bool)) (declare-const b (Array Bool Bool)) " +
             "(assert (not (= a b)))")
