@@ -206,8 +206,13 @@ object Presolver {
             fun applySource(pass: PresolvePass, token: ExecutionControl): SourceDelta {
                 val context = ctx.withCancellation(token)
                 return pass.applyIndexedSource(current, context) {
-                    (sourceOccurrences ?: SourcePresolveOccurrences.build(current, token)
-                        ?.also { sourceOccurrences = it })?.index
+                    when (pass) {
+                        PresolvePass.ELIMINATE_AFFINE_SINGLETONS, PresolvePass.AGGREGATE_SUB_SUMS,
+                        PresolvePass.SPARSIFY_LINEAR_ROWS,
+                        -> sourceOccurrences?.index
+                        else -> (sourceOccurrences ?: SourcePresolveOccurrences.build(current, token)
+                            ?.also { sourceOccurrences = it })?.index
+                    }
                 }
             }
 
@@ -274,6 +279,14 @@ object Presolver {
         config: PresolveConfig,
         context: PresolveContext = PresolveContext.EMPTY,
         cancellation: ExecutionControl = ExecutionControl.Never,
+    ): Presolved = runWithInitialIndex(problem, config, context, cancellation, null)
+
+    internal fun runWithInitialIndex(
+        problem: BakedProblem,
+        config: PresolveConfig,
+        context: PresolveContext,
+        cancellation: ExecutionControl,
+        initialIntReaders: SharedIntOccurrence?,
     ): Presolved {
         val passes = problemPasses(problem, config, context, PresolvePass.Capability.FINITE)
         val maxRounds = config.maxRounds
@@ -322,6 +335,7 @@ object Presolver {
         if (passes.none { it.timing == PresolveTiming.EXHAUSTIVE }) {
             return runIncremental(
                 problem, passes, maxRounds, ctx, stop, config.abortFraction, config.structuralImpactLimit,
+                initialIntReaders,
             ).also { cancellation() }
         }
 
@@ -329,6 +343,11 @@ object Presolver {
             var current = problem
             val reconstructs = ArrayList<(Sample) -> Sample>()
             val rebuilds = ArrayList<SourceRebuilds>()
+            val probeReplay = if (PresolvePass.PROBE in passes && PresolvePass.IMPLICATION_GRAPH in passes) {
+                FiniteBooleanProbeReplay()
+            } else {
+                null
+            }
             var liftDescribedByRebuild = true
             var changed = 0L
             val entrySize = PresolveEntrySize(ctx.presolveBudget)
@@ -363,7 +382,9 @@ object Presolver {
                     if (ctx.presolveBudget.repeatsSource(pass, invocation)) return@observeRoundPass PassOutcome.SKIPPED
                     if (!token.payPresolveEntry(pass, units)) return@observeRoundPass PassOutcome.UNFUNDED
                     if (token.presolveStopped()) return@observeRoundPass PassOutcome.UNCHANGED
-                    val delta = pass.applyFinite(current, ctx.withCancellation(token))
+                    val passContext = ctx.withCancellation(token)
+                    val delta = if (probeReplay == null) pass.applyFinite(current, passContext)
+                    else pass.applyFiniteWithProbes(current, passContext, probeReplay)
                     if (delta.infeasible) return@observeRoundPass PassOutcome.INFEASIBLE
                     if (delta.isEmpty) {
                         trackAfterCompletedMiss(pass, invocation) { inputRevision(pass) }
@@ -383,6 +404,7 @@ object Presolver {
                         inputs.recordDelta(current.factors, delta.droppedIndices, delta.addedFactors)
                     }
                     current = current.withPassDelta(delta, ctx.bakeConfig)
+                    probeReplay?.clear()
                     ctx = ctx.withObjective(delta.objective)
                     PassOutcome.CHANGED
                 }
@@ -425,6 +447,7 @@ object Presolver {
         cancellation: ExecutionControl,
         abortFraction: Double,
         structuralImpactLimit: Int,
+        initialIntReaders: SharedIntOccurrence?,
     ): Presolved {
         var ctx = initialContext
         val session = ctx.presolveBudget.observePreparation(
@@ -434,7 +457,7 @@ object Presolver {
                 observation.preparationInterrupted()
                 return@observePreparation null
             }
-            PresolveSession(problem, ctx.bakeConfig, token).also {
+            PresolveSession(problem, ctx.bakeConfig, token, initialIntReaders).also {
                 if (it.infeasible) observation.preparationRefuted()
             }
         } ?: return Presolved(problem, { it }, infeasible = problem.baked is PropagationResult.Unsat).also {

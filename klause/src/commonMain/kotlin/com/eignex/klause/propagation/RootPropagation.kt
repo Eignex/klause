@@ -13,19 +13,25 @@ internal fun runRootPropagation(
     assumptions: Assumptions,
     cancellation: ExecutionControl,
     skipExpensiveBake: Boolean,
+    onIncomplete: (() -> Unit)? = null,
 ): PropagationResult? {
     val projection = PropagationProblem(problem)
     val meter = cancellation.accounting as? RootWorkMeter
     if (meter != null && projection.isNativeSatEligible && !meter.admitsNativeConstruction(problem, cancellation)) {
+        onIncomplete?.invoke()
         return null
     }
     val state = PropagationState.root(projection, assumptions)
     if (meter == null) {
-        return collectRootPropagation(assumptions, state, cancellation, skipExpensiveBake)
+        val result = collectRootPropagation(assumptions, state, cancellation, skipExpensiveBake)
+        if (state.runCancelled) onIncomplete?.invoke()
+        return result
     }
     val accounting = RootWorkAccounting(cancellation, state)
     try {
-        return collectRootPropagation(assumptions, state, accounting, skipExpensiveBake)
+        val result = collectRootPropagation(assumptions, state, accounting, skipExpensiveBake)
+        if (state.runCancelled) onIncomplete?.invoke()
+        return result
     } finally {
         accounting.flush()
     }

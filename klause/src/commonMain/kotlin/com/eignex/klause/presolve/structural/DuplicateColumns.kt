@@ -8,6 +8,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.ColumnRanges
 import com.eignex.klause.presolve.PassDelta
 import com.eignex.klause.presolve.Presolve
+import com.eignex.klause.presolve.PresolveOccurrenceIndex
 import com.eignex.klause.presolve.RebuildStep
 import com.eignex.klause.presolve.SharedIntOccurrence
 import com.eignex.klause.presolve.SourceDelta
@@ -152,22 +153,33 @@ internal object DuplicateColumns {
         problem: Problem,
         objectiveIntVars: Set<Int>,
         cancellation: ExecutionControl = ExecutionControl.Never,
+        occurrences: (() -> PresolveOccurrenceIndex?)? = null,
     ): SourceDelta {
         val scan = ScanMeter(cancellation)
         return try {
-            mergeSource(problem, objectiveIntVars, scan)
+            mergeSource(problem, objectiveIntVars, scan, occurrences)
         } catch (_: Interrupted) {
             SourceDelta()
         } finally {
             scan.flush()
+            if (scan.stopped) cancellation()
         }
     }
 
-    private fun mergeSource(problem: Problem, objectiveIntVars: Set<Int>, scan: ScanMeter): SourceDelta {
+    private fun mergeSource(
+        problem: Problem,
+        objectiveIntVars: Set<Int>,
+        scan: ScanMeter,
+        occurrences: (() -> PresolveOccurrenceIndex?)?,
+    ): SourceDelta {
         val n = problem.numIntVars
         if (n < 2 || !scan.check()) return SourceDelta()
         val ranges = ColumnRanges.of(problem.declaredIntDomains)
-        val classes = duplicateClasses(problem, ranges, objectiveIntVars, scan, sourceBounds = problem.intBounds)
+        val shared = if (occurrences == null) null else {
+            val index = occurrences() ?: return SourceDelta()
+            index.denseIntegers(problem.factors, scan) ?: return SourceDelta()
+        }
+        val classes = duplicateClasses(problem, ranges, objectiveIntVars, scan, shared, problem.intBounds)
         val factors = problem.factors
         val keepOf = IntArray(n) {
             visit(scan)

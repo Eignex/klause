@@ -18,6 +18,11 @@ the propagation fixpoint of the root model. Optional failed-literal and singleto
 arc consistency tiers extend it from the presolve lane,
 so the engine never depends on presolve. Finite rounds follow.
 
+When binary column substitution leaves the baked model intact, the incremental
+finite session borrows its ordered integer reader lists. Factor additions extend
+the lists with stable slots, and drops hide their slots from readers. A new
+namespace or factor layout uses its own reader index.
+
 Structural reduction and dual fixing share a column view over source declarations
 or root-propagated domains. Source ranges intersect the bounds with any declared
 value set, including its holes. Structural hooks require every integer column
@@ -118,6 +123,9 @@ schedules the default round cap; an explicit zero round cap still suppresses the
 ### Rewrite representation controls
 
 Affine elimination orders pivots by estimated fill (Markowitz) by default.
+Source affine elimination borrows a completed integer reader view on the same
+factor layout. Without one it builds its rewrite workspace from the definitions
+and their readers within the same pass allowance.
 `AffinePivotOrder.REWRITE_COST` keeps that order between definitions but tries an
 equality's unit pivots by smallest rewrite payload: the sum of the current incident
 factors' `structuralKeyWeight`, excluding the definition, read through the maintained

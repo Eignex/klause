@@ -1,6 +1,7 @@
 package com.eignex.klause.presolve.linear
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearForm
@@ -13,9 +14,12 @@ import com.eignex.klause.presolve.Presolve
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveContext
+import com.eignex.klause.presolve.PresolveOccurrenceIndex
 import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.presolve.PresolveShared.withPassDelta
 import com.eignex.klause.presolve.Presolver
+import com.eignex.klause.presolve.baseWorkWeight
+import com.eignex.klause.presolve.passBaseUnits
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.propagatorProjection
@@ -27,6 +31,7 @@ import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class LinearSubSumAggregationTest {
@@ -395,6 +400,49 @@ class LinearSubSumAggregationTest {
 
         assertTrue(delta.isEmpty)
         assertEquals(0L, budget.spent())
+    }
+
+    @Test
+    fun `opaque readers in a retained index should leave an affordable sparse rewrite available`() {
+        val equality = Linear(intArrayOf(2, 3, 5), intArrayOf(0, 1, 2), LinearOp.EQ, 7)
+        val target = Linear(intArrayOf(4, 6, 7), intArrayOf(0, 1, 2), LinearOp.LE, 12)
+        val opaque = AllDifferent(intArrayOf(0, 1, 2))
+        val factors = listOf(equality, target) + List(60) { opaque }
+        val problem = Problem(0, 3, Array(3) { IntDomain(-2, 2) }, factors)
+        val index = PresolveOccurrenceIndex(3, 0, problem.factors.asList())
+        assertNotNull(index.denseIntegers(problem.factors).integerRows {})
+        val budget = PresolveBudget(192L)
+
+        val delta = LinearSubSumAggregation.sparsifyRows(problem, budget.orSpent(ExecutionControl.Never), index)
+
+        assertEquals(listOf(1), delta.droppedIndices.toList())
+    }
+
+    @Test
+    fun `a rejected wide row should leave scheduled work for an independent sparse rewrite`() {
+        val width = 4097
+        val wide = Linear(IntArray(width) { 1 }, IntArray(width) { it }, LinearOp.LE, 0)
+        val variables = intArrayOf(width, width + 1, width + 2)
+        val equality = Linear(intArrayOf(2, 3, 5), variables, LinearOp.EQ, 7)
+        val target = Linear(intArrayOf(4, 6, 7), variables, LinearOp.LE, 12)
+        val factors = listOf(wide, equality, target)
+        val problem = Problem(0, width + 3, Array(width + 3) { IntDomain(-2, 2) }, factors)
+        val pass = PresolvePass.SPARSIFY_LINEAR_ROWS
+        val config = PresolveConfig.parse("off,+sparsify").withEffort(maxRounds = 1)
+        val entry = passBaseUnits(problem.factors) * pass.baseWorkWeight + problem.numFactors
+
+        val widthsByLane = PresolveLane.entries.map { lane ->
+            val budget = PresolveBudget(Long.MAX_VALUE)
+            val context = PresolveContext(presolveBudget = budget, solutionSetSensitive = true)
+            val stop = ExecutionControl { (budget.activeInvocation?.work ?: 0L) >= entry + 256L }
+            val reduced = when (lane) {
+                PresolveLane.SOURCE -> Presolver.runSource(problem, config, context, stop).problem
+                PresolveLane.FINITE -> Presolver.run(problem.bake(), config, context, stop).problem
+            }
+            reduced.factors.filterIsInstance<Linear>().map { it.vars.size }.sorted()
+        }
+
+        assertEquals(List(PresolveLane.entries.size) { listOf(1, 3, width) }, widthsByLane)
     }
 
     @Test

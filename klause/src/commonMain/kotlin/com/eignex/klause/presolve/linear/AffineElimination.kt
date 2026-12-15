@@ -12,6 +12,7 @@ import com.eignex.klause.presolve.AffinePivotOrder
 import com.eignex.klause.presolve.ColumnRanges
 import com.eignex.klause.presolve.PassDelta
 import com.eignex.klause.presolve.Presolve
+import com.eignex.klause.presolve.PresolveOccurrenceIndex
 import com.eignex.klause.presolve.PresolveShared
 import com.eignex.klause.presolve.RebuildStep
 import com.eignex.klause.presolve.SharedIntOccurrence
@@ -96,14 +97,17 @@ internal object AffineSingletons {
         pivotOrder: AffinePivotOrder = AffinePivotOrder.MARKOWITZ,
         objective: LinearObjective? = null,
         preserveStructure: Boolean = false,
+        occurrences: (() -> PresolveOccurrenceIndex?)? = null,
     ): SourceDelta {
+        if (problem.numIntVars == 0 || problem.factors.size > maxFactors || cancellation()) return SourceDelta()
+        val shared = occurrences?.invoke()?.retainedDenseIntegers(problem.factors, problem.numIntVars)
         val out = run(
             problem,
             ColumnRanges.of(problem.declaredIntDomains),
             domains = null,
             objectiveIntVars = objectiveIntVars,
             cancellation = cancellation,
-            sharedIntOcc = null,
+            sharedIntOcc = shared,
             capWide = false,
             incrementalTouchedVars = null,
             maxFactors = maxFactors,

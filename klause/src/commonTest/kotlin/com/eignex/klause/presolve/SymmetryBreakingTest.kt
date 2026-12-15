@@ -10,6 +10,7 @@ import com.eignex.klause.factor.global.ValuePrecede
 import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.factor.table.Regular
 import com.eignex.klause.factor.table.Table
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -88,6 +89,26 @@ class SymmetryBreakingTest {
     }
 
     private fun pos(v: Int) = Lit.make(v, true)
+
+    @Test
+    fun `symmetry incidence should see retained and appended readers after a root seed`() {
+        val removed = Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 4)
+        val retained = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 5)
+        val appended = Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 3)
+        val problem = Problem(0, 2, Array(2) { IntDomain(0, 4) }, listOf(removed, retained)).bake()
+        val seed = SharedIntOccurrence.build(problem.factors, problem.numIntVars)
+        val session = PresolveSession(problem, initialIntegers = seed)
+        session.passInput()
+        session.applyDelta(PassDelta(droppedIndices = intArrayOf(0), addedFactors = listOf(appended)))
+
+        val incidence = assertNotNull(SymmetryIncidence.build(session.passInput(), ExecutionControl.Never) {
+            session.occurrences
+        })
+
+        assertEquals(listOf(retained, appended), buildList<Factor> {
+            incidence.forEach(0, false) { _, factor -> add(factor) }
+        })
+    }
 
     @Test
     fun `unread finite columns should receive no symmetry factors`() {
@@ -657,6 +678,24 @@ class SymmetryBreakingTest {
 
         assertEquals(5, countFeasible(problem))
         assertEquals(3, after, "x <= y keeps one of each swapped pair")
+    }
+
+    @Test
+    fun `source symmetry should see a swap after its asymmetric reader drops`() {
+        val symmetric = openSum(openX = true, openY = true)
+        val blocker = Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 3)
+        val problem = symmetric.withFactors(arrayOf<Factor>(blocker) + symmetric.factors)
+        val token = ExecutionControl.Never
+        val occurrences = assertNotNull(SourcePresolveOccurrences.build(problem, token))
+        val remove = SourceDelta(droppedIndices = intArrayOf(0))
+        assertTrue(SymmetryBreaking.breakSourceSymmetries(problem, occurrences = { occurrences.index }).isEmpty)
+        assertTrue(occurrences.apply(remove, token))
+        val reduced = assertNotNull(problem.withSourcePassDelta(remove))
+
+        val delta = SymmetryBreaking.breakSourceSymmetries(reduced, occurrences = { occurrences.index })
+
+        val order = Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0)
+        assertEquals(order.structuralKey(), delta.addedFactors.single().structuralKey())
     }
 
     @Test

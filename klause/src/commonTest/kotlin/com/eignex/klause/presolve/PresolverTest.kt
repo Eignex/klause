@@ -33,6 +33,23 @@ import kotlin.test.assertTrue
 
 class PresolverTest {
     @Test
+    fun `source affine should retain an affordable rewrite with unused columns`() {
+        val width = 4096
+        val definition = Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0)
+        val problem = Problem(0, width, Array(width) { IntDomain(0, 5) }, listOf(definition))
+        val pass = PresolvePass.ELIMINATE_AFFINE_SINGLETONS
+        val config = PresolveConfig(
+            PresolveEmphasis.OFF, mapOf(pass to true), affinePivotOrder = AffinePivotOrder.STABLE_ID, maxRounds = 1,
+        )
+        val entry = passBaseUnits(problem.factors) * pass.baseWorkWeight + problem.numFactors
+        val budget = PresolveBudget(entry + 256L)
+
+        val reduced = Presolver.runSource(problem, config, PresolveContext(presolveBudget = budget))
+
+        assertTrue(reduced.problem.factors.none { it === definition })
+    }
+
+    @Test
     fun `parity should consume pins resolved by a later clause pass in either lane`() {
         val problem = Problem(6, 0, emptyArray(), listOf(
             Xor(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)), 0),

@@ -15,11 +15,17 @@ class SharedIntOccurrence internal constructor(
 ) {
     private var integerRows: IndexedIntegerRows? = null
 
+    internal fun retainedIntegerRows(factors: Array<Factor>): IndexedIntegerRows? =
+        integerRows.takeIf { factors === sourceFactors }
+
     internal fun count(v: Int): Int = offsets[v + 1] - offsets[v]
 
     internal inline fun forEach(v: Int, action: (Int) -> Unit) {
         for (i in offsets[v] until offsets[v + 1]) action(flat[i])
     }
+
+    internal fun ownsLayout(factors: Array<Factor>, numIntVars: Int): Boolean =
+        sourceFactors === factors && offsets.size == numIntVars + 1
 
     internal fun matches(factors: Array<Factor>, numIntVars: Int, visit: () -> Unit): Boolean {
         if (offsets.size != numIntVars + 1 || factors.size != sourceFactors.size) return false

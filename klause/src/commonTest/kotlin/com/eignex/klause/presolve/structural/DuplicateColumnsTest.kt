@@ -20,6 +20,7 @@ import com.eignex.klause.presolve.PresolveSession
 import com.eignex.klause.presolve.PresolveShared.withPassDelta
 import com.eignex.klause.presolve.Presolver
 import com.eignex.klause.presolve.SharedIntOccurrence
+import com.eignex.klause.presolve.SourcePresolveOccurrences
 import com.eignex.klause.presolve.retainedCoordinates
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
@@ -330,6 +331,28 @@ class DuplicateColumnsTest {
         val delta = DuplicateColumns.mergeDuplicateColumns(second, sharedIntOcc = occurrence)
 
         assertTrue(delta.isEmpty)
+    }
+
+    @Test
+    fun `source duplicate signatures should reuse a classified row`() {
+        val row = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10)
+        var classified = 0
+        val fixture = object : Factor by row {
+            override val linearForm: LinearForm
+                get() {
+                    classified++
+                    return row.linearForm
+                }
+        }
+        val source = Problem(0, 2, Array(2) { IntDomain(0, 5) }, listOf(fixture))
+        val token = ExecutionControl.Never
+        val owner = assertNotNull(SourcePresolveOccurrences.build(source, token))
+        assertNotNull(owner.index.denseIntegers(source.factors).integerRows {})
+        classified = 0
+
+        assertTrue(DuplicateColumns.mergeSourceDuplicateColumns(source, emptySet(), token) { owner.index }.isEmpty)
+
+        assertEquals(0, classified)
     }
 
     @Test

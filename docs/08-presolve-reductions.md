@@ -61,6 +61,9 @@ Rarest-partner incidence and row widths bound candidate scans by indexed size
 and an absolute work cap. Definitions store sorted signed-word partner terms
 and retain their traversal order for anchor selection and bounded matching.
 
+Aggregation and sparsification borrow complete integer column readers for the
+current layout when the requested buckets cost no more than collecting eligible
+rows. Cold passes collect readers from those rows within the pass allowance.
 Opt-in `+sparsify` subtracts retained unconditional integer equalities from complete
 single-row factors, accepting only fewer nonzero terms. Positive target scaling
 preserves the comparison; no domain, objective or variable elimination is involved.
@@ -245,6 +248,9 @@ including arithmetic-shared columns; counting needs no reconstruction.
 Implication harvesting and finite probing share the propagation sweep over live,
 unfixed Boolean candidates. An empty set builds no probe root. Implication
 harvesting supplies presolve, local search and linear relaxation consumers.
+The finite round can reuse the Boolean results of a completed, unchanged probe
+sweep for an implication graph on the same baked root. Retention uses space
+linear in the model size. A larger graph harvests its edges directly.
 Mutual-implication cycles merge representatives and transitive binary
 clauses drop. Interrupted reachability restores candidate edges, and unfinished SCC
 discovery publishes no merges.
@@ -291,7 +297,8 @@ Symmetry breaking verifies candidate transpositions by remapping every factor, t
 orders verified orbits while protecting objective columns. Source symmetry seeds
 live closed columns with the intersection of their model bounds and declared
 values. It charges for clipped declarations and carries those restrictions
-through the rewrite. Refinement and transposition checks share incidence.
+through the rewrite. Refinement and transposition checks use the session's live
+integer and Boolean readers, with one port per factor occurrence.
 Value precedence breaks
 value symmetry. Both lanes hold unread integer and Boolean columns fixed, including
 columns retained only for reconstruction. Value-orbit discovery ignores unread
