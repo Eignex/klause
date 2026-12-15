@@ -242,8 +242,8 @@ pins remain scoped premises.
 ### Weighted Boolean relations
 
 `Clause` exposes sorted distinct literals in its structural row and retains the
-first-occurrence order for watch traversal and search. Binary clauses share the
-literal buffer between both orders. The polynomial encoder emits the Boolean
+first-occurrence order for watch traversal and search. Two-literal inputs share
+one buffer between both orders. The polynomial encoder emits the Boolean
 disjunction directly, without private numeric indicator coordinates.
 
 `PseudoBoolean` and `ReifiedPseudoBoolean` retain exact integral coefficients,
