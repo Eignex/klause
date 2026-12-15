@@ -693,7 +693,10 @@ and work allowances. The [portfolio](15-portfolio-scheduling.md#roles-and-the-mi
 decides when the aggressive LP emphasis is seated.
 
 The structural half-cut separator orients integer rows and shifts columns by
-their declared lower bounds before rounding. Checked signed arithmetic discards
+their declared lower bounds before rounding. Its shared sparse rows store
+nonzero LP column coefficients and the shifted upper bound. Aggregation retains
+the original column insertion order, including zero sums, for the checked
+unshift and floating activity calculation. Checked signed arithmetic discards
 an orientation when its coefficients or shifted bound exceed the row width.
 
 Implied-bound separation probes Boolean literals under the active root or node
