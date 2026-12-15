@@ -462,6 +462,7 @@ class PropagationState private constructor(
     private val rootBoolWakeOccurrences = if (oneShotRoot) lazy(LazyThreadSafetyMode.NONE) {
         RootBoolWakeOccurrences(problem, baseFactors)
     } else null
+
     // At an all-factor root, every base factor beyond the dequeue frontier is already pending.
     private var rootWakeThrough = Int.MAX_VALUE
     private var rootWakeScan: ScanMeter? = null
