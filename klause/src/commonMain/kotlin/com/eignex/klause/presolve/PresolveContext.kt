@@ -43,18 +43,10 @@ data class PresolveContext(
 ) {
     internal fun withObjective(objective: LinearObjective?): PresolveContext {
         if (objective == null || linearObjective == null || objective === linearObjective) return this
-        val coefficients = HashMap<Int, Long>()
-        for (variable in objective.intCoefficientValues.indices) {
-            val coefficient = objective.intCoefficientValues[variable]
-            if (coefficient != 0L) coefficients[variable] = coefficient
-        }
-        val boolCoefficients = HashMap<Int, Long>()
-        for (variable in objective.boolWeightValues.indices) {
-            val weight = objective.boolWeightValues[variable]
-            if (weight != 0L) boolCoefficients[variable] = weight
-        }
         return copy(
-            objectiveIntCoeffs = coefficients, objectiveBoolCoeffs = boolCoefficients, linearObjective = objective,
+            objectiveIntCoeffs = objective.presolveIntegerCoefficients(),
+            objectiveBoolCoeffs = booleanObjectiveWeights(objective),
+            linearObjective = objective,
         )
     }
 
@@ -117,23 +109,22 @@ data class PresolveContext(
                     modelBreaksSymmetry = modelBreaksSymmetry,
                 )
             }
-            val intCoeffs = HashMap<Int, Long>()
-            for (i in objective.intCoefficientValues.indices) {
-                val c = objective.intCoefficientValues[i]
-                if (c != 0L) intCoeffs[i] = c
-            }
-            val boolCoeffs = HashMap<Int, Long>()
-            for (b in objective.boolWeightValues.indices) {
-                val w = objective.boolWeightValues[b]
-                if (w != 0L) boolCoeffs[b] = w
-            }
             return PresolveContext(
                 solutionSetSensitive,
-                intCoeffs,
-                boolCoeffs,
+                objective.presolveIntegerCoefficients(),
+                booleanObjectiveWeights(objective),
                 modelBreaksSymmetry,
                 linearObjective = objective.takeIf { transformObjective },
             )
         }
     }
+}
+
+private fun LinearObjective.presolveIntegerCoefficients(): Map<Int, Long> {
+    val coefficients = HashMap<Int, Long>()
+    for (variable in intCoefficientValues.indices) {
+        val coefficient = intCoefficientValues[variable]
+        if (coefficient != 0L) coefficients[variable] = coefficient
+    }
+    return coefficients
 }
