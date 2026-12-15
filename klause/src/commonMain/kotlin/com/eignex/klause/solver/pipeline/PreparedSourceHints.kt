@@ -101,7 +101,12 @@ internal fun PreparedSourceInvocation.heuristicHints(
     val captureBooleanCosts = sweep == null && ExecutionStrategy.LOCAL_SEARCH in strategies &&
         problem.semantics.effective.format == SourceFormat.WCNF &&
         problem.numBoolVars <= 1_000_000 && problem.numIntVars == 0 && problem.numRealVars == 0
-    val functional = objective?.let { gradient?.functionalObjective(it, stop, captureBooleanCosts) }
+    val functional = objective?.let {
+        gradient?.functionalObjective(
+            it, stop, captureBooleanCosts,
+            compactBoolean = clausesOnly && hints.isEmpty() && sweep == null && !captureBooleanCosts,
+        )
+    }
     return if (stop()) null else PreparedSourceHints(sweep, functional)
 }
 

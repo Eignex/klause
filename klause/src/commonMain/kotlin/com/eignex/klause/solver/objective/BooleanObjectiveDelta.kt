@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.objective
 
+import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.Move
@@ -14,7 +15,7 @@ internal class PreparedBooleanObjectiveDelta(val evaluator: BooleanObjectiveDelt
 internal class BooleanObjectiveDelta private constructor(
     private val terms: IntArray,
     private val coefficients: LongArray,
-    private val folds: Array<DefinitionalSweep.SweepNode.BoolFold?>,
+    private val folds: Array<BoolFoldDefinition?>,
     private val offsets: IntArray,
     private val readers: IntArray,
     private val minimize: Boolean,
@@ -90,7 +91,7 @@ internal class BooleanObjectiveDelta private constructor(
 
     private inline fun value(term: Int, poll: () -> Unit, boolOf: (Int) -> Boolean): Long {
         val fold = folds[term] ?: return if (boolOf(terms[term])) 1L else 0L
-        for (literal in fold.ins) {
+        for (literal in fold.literalValues) {
             poll()
             if (boolOf(Lit.variable(literal)) != Lit.isPositive(literal)) {
                 if (fold.isAnd) return 0L
@@ -102,29 +103,53 @@ internal class BooleanObjectiveDelta private constructor(
     }
 
     companion object {
+        private const val MAX_TERMS = 250_000
+
+        fun supportsTerms(terms: Int, definitions: Int): Boolean = terms <= MAX_TERMS && definitions <= MAX_TERMS
+
+        fun preparationFromFolds(
+            definitions: List<BoolFoldDefinition>,
+            terms: IntArray,
+            coefficients: LongArray,
+            minimize: Boolean,
+            numBooleans: Int,
+        ): Sequence<PreparedBooleanObjectiveDelta?> =
+            preparation(definitions.size, definitions::get, terms, coefficients, minimize, numBooleans)
+
         fun preparation(
             definitions: List<DefinitionalSweep.SweepNode>,
             terms: IntArray,
             coefficients: LongArray,
             minimize: Boolean,
             numBooleans: Int,
+        ): Sequence<PreparedBooleanObjectiveDelta?> =
+            preparation(definitions.size, { (definitions[it] as? DefinitionalSweep.SweepNode.BoolFold)?.definition },
+                terms, coefficients, minimize, numBooleans)
+
+        private fun preparation(
+            definitionCount: Int,
+            definitionAt: (Int) -> BoolFoldDefinition?,
+            terms: IntArray,
+            coefficients: LongArray,
+            minimize: Boolean,
+            numBooleans: Int,
         ): Sequence<PreparedBooleanObjectiveDelta?> = sequence {
-            if (numBooleans !in 0..1_000_000 || terms.size > 250_000 || definitions.size > 250_000) {
+            if (numBooleans !in 0..1_000_000 || !supportsTerms(terms.size, definitionCount)) {
                 yield(PreparedBooleanObjectiveDelta(null))
                 return@sequence
             }
-            for ((index, definition) in definitions.withIndex()) {
-                val fold = definition as? DefinitionalSweep.SweepNode.BoolFold
+            for (index in 0 until definitionCount) {
+                val fold = definitionAt(index)
                 if (fold == null || fold.out !in 0 until numBooleans) {
                     yield(PreparedBooleanObjectiveDelta(null))
                     return@sequence
                 }
                 if ((index + 1) % 256 == 0) yield(null)
             }
-            val outputs = arrayOfNulls<DefinitionalSweep.SweepNode.BoolFold>(numBooleans)
+            val outputs = arrayOfNulls<BoolFoldDefinition>(numBooleans)
             yield(null)
-            for ((index, definition) in definitions.withIndex()) {
-                val fold = definition as DefinitionalSweep.SweepNode.BoolFold
+            for (index in 0 until definitionCount) {
+                val fold = checkNotNull(definitionAt(index))
                 if (outputs[fold.out] != null) {
                     yield(PreparedBooleanObjectiveDelta(null))
                     return@sequence
@@ -136,7 +161,7 @@ internal class BooleanObjectiveDelta private constructor(
             yield(null)
             val seen = IntArray(numBooleans)
             yield(null)
-            val folds = arrayOfNulls<DefinitionalSweep.SweepNode.BoolFold>(terms.size)
+            val folds = arrayOfNulls<BoolFoldDefinition>(terms.size)
             yield(null)
             var visits = 0
             var entries = 0
@@ -152,7 +177,7 @@ internal class BooleanObjectiveDelta private constructor(
                     counts[variable]++
                     entries++
                 } else {
-                    for (literal in fold.ins) {
+                    for (literal in fold.literalValues) {
                         val input = Lit.variable(literal)
                         if (input !in outputs.indices || outputs[input] != null) {
                             yield(PreparedBooleanObjectiveDelta(null))
@@ -188,7 +213,7 @@ internal class BooleanObjectiveDelta private constructor(
                     val variable = terms[term]
                     readers[offsets[variable] + counts[variable]++] = term
                 } else {
-                    for (literal in fold.ins) {
+                    for (literal in fold.literalValues) {
                         val variable = Lit.variable(literal)
                         if (seen[variable] != term + 1) {
                             seen[variable] = term + 1

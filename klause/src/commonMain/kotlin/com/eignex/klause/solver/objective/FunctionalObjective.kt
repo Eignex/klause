@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.objective
 
 import com.eignex.klause.factor.arithmetic.saturatedIntegerPower
+import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.Move
@@ -42,6 +43,8 @@ internal class FunctionalObjective internal constructor(
     val boolLeafVars: IntArray = emptyIntArray(),
     definitions: List<DefinitionalSweep.SweepNode> = emptyList(),
     internal val booleanCostSweep: DefinitionalSweep? = null,
+    private val compactFolds: List<BoolFoldDefinition> = emptyList(),
+    private val booleanTerms: LinearObjective? = null,
 ) : IncrementalObjective {
 
     internal constructor(objectiveVar: Int, minimize: Boolean, nodes: List<Node>, leafVars: IntArray) :
@@ -113,29 +116,33 @@ internal class FunctionalObjective internal constructor(
     )
 
     private val coneMemo = ConeMemo(
-        nodes, terms, termCoeffs, constant, boolNodes, boolTerms, boolTermCoeffs, definitions,
+        nodes, terms, termCoeffs, constant, boolNodes, boolTerms, boolTermCoeffs, definitions, compactFolds,
+        booleanTerms?.boolWeightValues,
     )
 
-    internal fun prepareBooleanDelta(numBooleans: Int): Sequence<PreparedBooleanObjectiveDelta?> =
-        if (terms.isNotEmpty() || !coneMemo.hasSourceDefinitions) {
-            sequenceOf(PreparedBooleanObjectiveDelta(null))
-        } else {
-            BooleanObjectiveDelta.preparation(
-                coneMemo.sourceDefinitions, boolTerms, boolTermCoeffs, minimize, numBooleans,
-            )
-        }
+    internal fun prepareBooleanDelta(numBooleans: Int): Sequence<PreparedBooleanObjectiveDelta?> = when {
+        terms.isNotEmpty() || !coneMemo.hasSourceDefinitions -> sequenceOf(PreparedBooleanObjectiveDelta(null))
+        compactFolds.isNotEmpty() && boolTerms.isEmpty() -> sequenceOf(PreparedBooleanObjectiveDelta(null))
+        compactFolds.isNotEmpty() -> BooleanObjectiveDelta.preparationFromFolds(
+            compactFolds, boolTerms, boolTermCoeffs, minimize, numBooleans,
+        )
+        else -> BooleanObjectiveDelta.preparation(
+            coneMemo.sourceDefinitions, boolTerms, boolTermCoeffs, minimize, numBooleans,
+        )
+    }
 
     // Agrees with the cones wherever every cone variable holds its definition's value; null when a combined
     // coefficient leaves the Long range.
-    internal val termForm: LinearObjective? = termForm(terms, termCoeffs, constant, boolTerms, boolTermCoeffs)
+    internal val termForm: LinearObjective? =
+        booleanTerms ?: termForm(terms, termCoeffs, constant, boolTerms, boolTermCoeffs)
 
     internal fun conesMaintained(maintains: (DefinitionalSweep.SweepNode) -> Boolean): Boolean =
-        coneMemo.hasSourceDefinitions && coneMemo.sourceDefinitions.all(maintains)
+        compactFolds.isEmpty() && coneMemo.hasSourceDefinitions && coneMemo.sourceDefinitions.all(maintains)
 
     internal fun coneMaintenanceSteps(
         maintains: (DefinitionalSweep.SweepNode) -> Boolean,
     ): Sequence<Boolean?> = sequence {
-        if (!coneMemo.hasSourceDefinitions) {
+        if (compactFolds.isNotEmpty() || !coneMemo.hasSourceDefinitions) {
             yield(false)
             return@sequence
         }
@@ -186,27 +193,48 @@ internal class FunctionalObjective internal constructor(
         private val boolTerms: IntArray,
         private val boolTermCoeffs: LongArray,
         val sourceDefinitions: List<DefinitionalSweep.SweepNode>,
+        private val compactFolds: List<BoolFoldDefinition>,
+        private val weights: LongArray?,
     ) {
-        private val nativeDefinitions = if (sourceDefinitions.isNotEmpty()) emptyList() else
+        private val nativeDefinitions = if (sourceDefinitions.isNotEmpty() || compactFolds.isNotEmpty()) {
+            emptyList()
+        } else {
             nodes.map { node -> Definition(node.out, false) { intOf, _ -> node.compute(intOf) } } +
                 boolNodes.map { node ->
                     Definition(node.out, true) { _, boolOf -> if (node.compute(boolOf)) 1L else 0L }
                 }
+        }
         val hasSourceDefinitions: Boolean get() = nativeDefinitions.isEmpty()
-        private val definitionCount = sourceDefinitions.size + nativeDefinitions.size
+        private val definitionCount = sourceDefinitions.size + compactFolds.size + nativeDefinitions.size
         private val intSlots = slots(false)
         private val boolSlots = slots(true)
 
-        private fun slots(isBool: Boolean) = if (hasSourceDefinitions) {
-            definitionOutputSlots(sourceDefinitions) { if (it.outIsBool == isBool) it.out else null }
+        private fun slots(isBool: Boolean) = when {
+            compactFolds.isNotEmpty() -> definitionOutputSlots(compactFolds) { if (isBool) it.out else null }
+                .also { slots ->
+                    if (isBool) for ((i, fold) in compactFolds.withIndex()) slots[fold.out] = i
+                }
+            hasSourceDefinitions -> definitionOutputSlots(sourceDefinitions) {
+                if (it.outIsBool == isBool) it.out else null
+            }
                 .also { slots ->
                     for ((i, node) in sourceDefinitions.withIndex()) if (node.outIsBool == isBool) slots[node.out] = i
                 }
-        } else {
-            definitionOutputSlots(nativeDefinitions) { if (it.outIsBool == isBool) it.out else null }
+            else -> definitionOutputSlots(nativeDefinitions) { if (it.outIsBool == isBool) it.out else null }
                 .also { slots ->
                     for ((i, node) in nativeDefinitions.withIndex()) if (node.outIsBool == isBool) slots[node.out] = i
                 }
+        }
+
+        private inline fun forEachBooleanTerm(visit: (Int, Long) -> Unit) {
+            if (weights == null) {
+                for (i in boolTerms.indices) visit(boolTerms[i], boolTermCoeffs[i])
+            } else {
+                for (id in weights.indices) {
+                    val weight = weights[id]
+                    if (weight != 0L) visit(id, weight)
+                }
+            }
         }
 
         fun evaluate(intBase: (Int) -> Long, boolBase: (Int) -> Boolean): BigInt {
@@ -219,8 +247,12 @@ internal class FunctionalObjective internal constructor(
                 val slot = boolSlots[id]
                 if (slot >= 0) values[slot] != 0L else boolBase(id)
             }
-            for (i in sourceDefinitions.indices) {
-                values[i] = sourceDefinitions[i].objectiveValue(intOf, boolOf, intBase)
+            if (compactFolds.isEmpty()) {
+                for (i in sourceDefinitions.indices) {
+                    values[i] = sourceDefinitions[i].objectiveValue(intOf, boolOf, intBase)
+                }
+            } else {
+                for (i in compactFolds.indices) values[i] = compactFolds[i].objectiveValue(boolOf)
             }
             for (i in nativeDefinitions.indices) {
                 values[i] = nativeDefinitions[i].compute(intOf, boolOf)
@@ -228,12 +260,12 @@ internal class FunctionalObjective internal constructor(
             try {
                 var total = constant
                 for (k in terms.indices) total = addExact(total, mulExact(termCoeffs[k], intOf(terms[k])))
-                for (k in boolTerms.indices) if (boolOf(boolTerms[k])) total = addExact(total, boolTermCoeffs[k])
+                forEachBooleanTerm { id, weight -> if (boolOf(id)) total = addExact(total, weight) }
                 return bigIntOf(total)
             } catch (_: CheckedLongOverflowException) {
                 var total = bigIntOf(constant)
                 for (k in terms.indices) total += bigIntOf(termCoeffs[k]) * bigIntOf(intOf(terms[k]))
-                for (k in boolTerms.indices) if (boolOf(boolTerms[k])) total += bigIntOf(boolTermCoeffs[k])
+                forEachBooleanTerm { id, weight -> if (boolOf(id)) total += bigIntOf(weight) }
                 return total
             }
         }

@@ -2,19 +2,37 @@ package com.eignex.klause.solver.objective
 
 import com.eignex.klause.formats.flatzinc.linearObjective
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
+import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.EqualityPredicateDefinition
 import com.eignex.klause.localsearch.LiteralIntDefinition
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.solver.Assignment
 import com.eignex.klause.solver.Sample
+import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 
 class FunctionalObjectiveTest {
+    @Test
+    fun `borrowed Boolean folds should evaluate nested costs in dependency order`() {
+        val problem = Problem(3, 0, emptyArray(), emptyArray())
+        val folds = listOf(
+            BoolFoldDefinition(1, intArrayOf(Lit.make(0, true)), true),
+            BoolFoldDefinition(2, intArrayOf(Lit.make(1, false)), false),
+        )
+        val sweep = assertNotNull(DefinitionalSweep.infer(problem, boolFolds = folds))
+        val objective = assertNotNull(sweep.functionalObjective(
+            LinearObjective(longArrayOf(-2, 0, 11)), ExecutionControl.Never, compactBoolean = true,
+        ))
+
+        assertEquals(-13.0, objective.deltaIfApplied(Assignment(3, 0), Move.BoolFlip(0)))
+    }
+
     @Test
     fun `deltaIfApplied should keep wide endpoint differences`() {
         val half = 1L shl 62
