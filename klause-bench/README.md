@@ -356,6 +356,12 @@ retained memory. Full parsing and lowering are deferred until an in-process cons
 requests the model or objective. Classification counts a declared constant objective
 as optimization, matching the CLI source operation.
 
+The installed CLI reads LP and AMPL NL from the original files and reports
+their objective direction. Planning uses catalog objective metadata. AMPL NL
+includes both ASCII and IEEE binary inputs. Records retain declaration-order
+coordinates and the CLI's reported symbolic objective text when applicable.
+Select the producer fixtures with `suite=lp-producer-v1,ampl-nl-producer-v1`.
+
 MiniZinc subprocess resolution compiles to FlatZinc and scans its solve directive.
 Model construction, objective lowering and search-annotation conversion belong to
 lazy in-process access. Comments, strings and nested annotations do not supply

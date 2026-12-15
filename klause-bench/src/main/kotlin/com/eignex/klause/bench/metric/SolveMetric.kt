@@ -1,5 +1,6 @@
 package com.eignex.klause.bench.metric
 
+import com.eignex.klause.bench.catalog.Category
 import com.eignex.klause.bench.catalog.Format
 import com.eignex.klause.bench.catalog.ProblemRef
 import com.eignex.klause.bench.profile.SourcePreparationCapture
@@ -13,6 +14,7 @@ import com.eignex.klause.bench.runner.MiniZincIdentityFailure
 import com.eignex.klause.bench.runner.MiniZincRunner
 import com.eignex.klause.bench.runner.ResolvedProblem
 import com.eignex.klause.bench.runner.Runners
+import com.eignex.klause.bench.runner.SourceCliRunner
 import com.eignex.klause.bench.source.ProblemKind
 import com.eignex.klause.formats.flatzinc.UnsupportedFlatZincException
 import com.eignex.klause.formats.smtlib.UnsupportedSmtException
@@ -231,7 +233,8 @@ internal object SolveMetric {
         val optimize = timings.measure("harnessObjectiveMs") {
             SourcePreparationCapture.measure("model-objective") { entry.optimizes }
         }
-        val kind = if (optimize) "optimize" else "satisfy"
+        val catalogObjective = SourceCliRunner.supports(entry.ref) && entry.ref.category == Category.OPTIMIZATION
+        val kind = if (optimize || catalogObjective) "optimize" else "satisfy"
         var sourceHashes: Map<String, String> = emptyMap()
         var provenance: BuildProvenance? = null
         var compiler: MiniZincCompilerIdentity? = null
@@ -349,8 +352,19 @@ internal object SolveMetric {
         sha: String?,
         r: SolverInvocation.Result,
     ): SolveRecord {
-        val (firstFeasibleMs, bestMs) = timings(r, entry.maximize)
-        val (processFirstMs, processBestMs) = processTimings(r, entry.maximize)
+        val sourceSense = r.stats["sourceObjectiveSense"].takeIf { SourceCliRunner.supports(entry.ref) }
+        val maximize = when (sourceSense) {
+            "MAXIMIZE" -> true
+            "MINIMIZE", "SATISFY" -> false
+            else -> entry.maximize
+        }
+        val recordedKind = when (sourceSense) {
+            "MAXIMIZE", "MINIMIZE" -> "optimize"
+            "SATISFY" -> "satisfy"
+            else -> kind
+        }
+        val (firstFeasibleMs, bestMs) = timings(r, maximize)
+        val (processFirstMs, processBestMs) = processTimings(r, maximize)
         return SolveRecord(
             problem = entry.name,
             solver = SolverInvocation.KLAUSE,
@@ -358,8 +372,8 @@ internal object SolveMetric {
             processors = s.processors ?: 1,
             seed = s.seed,
             budgetMs = budget.timeoutMillis,
-            kind = kind,
-            maximize = entry.maximize,
+            kind = recordedKind,
+            maximize = maximize,
             feasible = r.feasible,
             objective = r.objective,
             exactObjective = r.exactObjective,

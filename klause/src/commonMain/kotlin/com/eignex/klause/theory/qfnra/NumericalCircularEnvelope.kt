@@ -15,21 +15,33 @@ import kotlin.math.nextUp
 internal fun Atan2.appendEnvelope(
     bounds: MutableList<NumericalEnvelopeInterval>,
     rows: MutableList<NumericalEnvelopeRow>,
+    strictSides: Map<Int, StrictZeroSide>,
     step: () -> Unit,
 ) {
-    val y = bounds[ordinate]
-    val x = bounds[abscissa]
-    if (y.lower > y.upper || x.lower > x.upper) {
+    val ordinateSide = strictSides[ordinate]
+    val abscissaSide = strictSides[abscissa]
+    val y = bounds[ordinate].onSide(ordinateSide)
+    val x = bounds[abscissa].onSide(abscissaSide)
+    if (y == null || x == null || y.lower > y.upper || x.lower > x.upper) {
         rows += NUMERICAL_DOMAIN_CONFLICT
         return
     }
     fun zeroSign(column: Int?): Boolean? = if (column == null) false else bounds[column].let {
         if (it.lower > 0.5) true else if (it.upper < 0.5) false else null
     }
-    val image = atan2Image(y.lower, y.upper, x.lower, x.upper, zeroSign(negativeZeroOrdinate),
-        zeroSign(negativeZeroAbscissa), step)
+    val image = atan2Image(
+        y.lower, y.upper, x.lower, x.upper, zeroSign(negativeZeroOrdinate), zeroSign(negativeZeroAbscissa),
+        ordinateIncludesZero = ordinateSide == null, abscissaIncludesZero = abscissaSide == null, step = step,
+    )
     val narrowed = bounds[result].intersect(NumericalEnvelopeInterval(image.lo, image.hi))
     if (narrowed.lower > narrowed.upper) rows += NUMERICAL_DOMAIN_CONFLICT else bounds[result] = narrowed
+}
+
+private fun NumericalEnvelopeInterval.onSide(side: StrictZeroSide?): NumericalEnvelopeInterval? = when (side) {
+    StrictZeroSide.NEGATIVE -> if (lower >= 0.0) null else copy(upper = minOf(upper, 0.0))
+    StrictZeroSide.POSITIVE -> if (upper <= 0.0) null else copy(lower = maxOf(lower, 0.0))
+    StrictZeroSide.CONFLICT -> null
+    null -> this
 }
 
 internal fun Circular.appendEnvelope(

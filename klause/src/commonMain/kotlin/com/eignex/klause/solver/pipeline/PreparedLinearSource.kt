@@ -125,8 +125,12 @@ internal fun prepareLinearSource(
         needsExtensionBands -> source.numericalSourceBands(source, stop) ?: return interrupted()
         integerEnvelope -> source.absoluteToleranceEnvelope(stop) ?: return interrupted()
         relativeIntegerRows -> source.withRelativeToleranceOnIntegers(stop) ?: return interrupted()
-        binary64Text && numerical && !covers && tolerance.relative == SemanticRational.ZERO ->
-            source.withAbsoluteToleranceOnIntegers(stop) ?: return interrupted()
+        binary64Text && !covers -> {
+            val projected = if (tolerance.relative == SemanticRational.ZERO) {
+                source.withAbsoluteToleranceOnIntegers(stop)
+            } else source.withRelativeToleranceOnConstantRows(stop)
+            projected ?: return interrupted()
+        }
         else -> source
     }
     val lowered = lowerLinearSource(

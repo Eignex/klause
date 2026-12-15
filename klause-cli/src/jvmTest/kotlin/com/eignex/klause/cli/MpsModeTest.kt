@@ -179,6 +179,33 @@ class MpsModeTest {
     }
 
     @Test
+    fun `a numerical MPS source should accept an empty row within tolerance`() {
+        for ((side, bound, relativeTolerance) in listOf(Triple("G", "5e-8", "1e-7"), Triple("L", "-1", "1"))) {
+            val text = solveEmptyMpsRow(side, bound, relativeTolerance)
+
+            assertTrue("s OPTIMUM FOUND" in text.lines(), text)
+            assertTrue(text.lines().any { it.startsWith("v X=") }, text)
+        }
+    }
+
+    @Test
+    fun `a numerical MPS source should refute an empty row outside tolerance`() {
+        val text = solveEmptyMpsRow("G", "2e-7", "1e-7")
+
+        assertTrue("s UNSATISFIABLE" in text.lines(), text)
+    }
+
+    private fun solveEmptyMpsRow(side: String, bound: String, relativeTolerance: String): String {
+        val source = File.createTempFile("mps-empty-row-tolerance", ".mps").apply {
+            writeText("ROWS\n N COST\n $side R\nCOLUMNS\n X COST 0\nRHS\n RHS R $bound\nENDATA\n")
+            deleteOnExit()
+        }
+        val arguments = arrayOf("-e", "cp", "-p", "1", "--source-absolute-tolerance", "1e-7",
+            "--source-relative-tolerance", relativeTolerance, "--source-tolerance-envelope", "false")
+        return captureStdout { assertEquals(0, runCli(arrayOf(*arguments, source.absolutePath))) }
+    }
+
+    @Test
     fun `a numerical MPS leaf should complete overlapping source tolerance bands`() {
         val text = toleranceBandLeaf("1.000000075", "0.999999925")
 

@@ -134,6 +134,8 @@ val Format.dir: String
         Format.XCSP3 -> "xcsp3"
         Format.SMTLIB -> "smtlib"
         Format.MPS -> "mps"
+        Format.LP -> "lp"
+        Format.AMPL_NL -> "nl"
         Format.IN_CODE -> error("IN_CODE has no corpus directory")
     }
 
@@ -148,5 +150,7 @@ val Format.ext: String
         Format.XCSP3 -> "xml"
         Format.SMTLIB -> "smt2"
         Format.MPS -> "mps"
+        Format.LP -> "lp"
+        Format.AMPL_NL -> "nl"
         Format.IN_CODE -> error("IN_CODE has no extension")
     }

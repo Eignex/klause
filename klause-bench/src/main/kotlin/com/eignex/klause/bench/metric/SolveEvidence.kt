@@ -96,7 +96,7 @@ internal object SolveEvidence {
 
             Format.XCSP3 -> raw.reader().useLines { xcspInstantiation(it, maxChars - 2) }?.let { "v $it" }
 
-            Format.OPB, Format.DIMACS, Format.WCNF, Format.MPS ->
+            Format.OPB, Format.DIMACS, Format.WCNF, Format.MPS, Format.LP, Format.AMPL_NL ->
                 raw.reader().useLines { lines -> lines.lastOrNull { it == "v" || it.startsWith("v ") } }
 
             else -> null

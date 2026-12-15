@@ -936,6 +936,16 @@ class AmplNlModeTest {
     }
 
     @Test
+    fun `a strictly negative ordinate should exclude the positive angle cut`() {
+        val output = solveSingleNlRow(
+            "o48\nv0\nn-1", "2 2", "0 -1 0", exact = false,
+            logical = "o22\nv0\nn0", nativeWorkLimit = 20000,
+        )
+
+        assertTrue("s UNSATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
     fun `an inactive numerical two argument arctangent should allow an undefined quotient`() {
         val expression = "o35\no29\nv0\nn0\no48\nn1\no3\nn1\nn0\nn2"
 

@@ -2896,6 +2896,7 @@ public final class com/eignex/klause/formats/lp/LpModel {
 	public final fun functionSource (Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/formats/MipFunctionSource;
 	public static synthetic fun functionSource$default (Lcom/eignex/klause/formats/lp/LpModel;Lcom/eignex/klause/ir/ProblemSettings;ILjava/lang/Object;)Lcom/eignex/klause/formats/MipFunctionSource;
 	public final fun getHasFunctionConstraints ()Z
+	public final fun getObjectiveSense ()Lcom/eignex/klause/ir/ObjectiveSense;
 	public final fun getRowNames ()Ljava/util/List;
 	public final fun getSemantics ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
 	public final fun getSource ()Lcom/eignex/klause/ir/LinearSourceProblem;

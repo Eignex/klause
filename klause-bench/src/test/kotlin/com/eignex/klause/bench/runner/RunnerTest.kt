@@ -5,6 +5,7 @@ import com.eignex.klause.bench.catalog.Expected
 import com.eignex.klause.bench.catalog.Format
 import com.eignex.klause.bench.catalog.ProblemRef
 import com.eignex.klause.bench.catalog.ProblemSource
+import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.klause.bench.source.ProblemKind
 import com.eignex.klause.formats.dimacs.DimacsFormatException
 import com.eignex.klause.formats.mps.MpsFormatException
@@ -38,6 +39,18 @@ class RunnerTest {
                 source.delete()
             }
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["lp/semi-continuous.lp", "nl/simple.nl"])
+    fun `subprocess input should select the source runner`(path: String) {
+        val source = CorpusFetcher.workspaceRoot().resolve("klause-bench/smoke-corpus/$path")
+        val format = if (path.endsWith(".lp")) Format.LP else Format.AMPL_NL
+        val ref = ProblemRef(source.nameWithoutExtension, format, ProblemSource.Prepared(source),
+            Category.OPTIMIZATION, Expected.Sat)
+
+        assertEquals(SourceCliRunner, Runners.runnerFor(ref))
+        assertTrue(ProblemKind.isCop(ref))
     }
 
     @Test

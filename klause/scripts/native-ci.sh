@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-options=(--no-daemon --max-workers=1 --console=plain --info --stacktrace --refresh-dependencies "$NATIVE_CACHE_OPTION")
-tasks=(:klause:linuxX64Test :klause-cli:linkReleaseExecutableLinuxX64 :klause:linkLpProfileReleaseExecutableLinuxX64)
+(($# > 0)) || { echo "usage: native-ci.sh <task>..." >&2; exit 2; }
+cache_option=${NATIVE_CACHE_OPTION:---build-cache}
+test_repeat=${NATIVE_TEST_REPEAT:-1}
+options=(--no-daemon --max-workers=1 --console=plain --info --stacktrace "$cache_option")
+tasks=("$@")
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
 
@@ -35,7 +38,7 @@ else
 fi
 
 # Separate processes give every iteration fresh test fixtures and runtime state.
-for ((iteration = 2; iteration <= NATIVE_TEST_REPEAT; iteration++)); do
-  printf '\nNative test process %s of %s\n' "$iteration" "$NATIVE_TEST_REPEAT"
+for ((iteration = 2; iteration <= test_repeat; iteration++)); do
+  printf '\nNative test process %s of %s\n' "$iteration" "$test_repeat"
   ./gradlew "${options[@]}" :klause:linuxX64Test --rerun
 done

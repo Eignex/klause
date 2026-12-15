@@ -73,6 +73,9 @@ class LpModel internal constructor(
     /** Effective interpretation captured for the full input. */
     val semantics: EffectiveSourceSemantics get() = affineSource.semantics
 
+    /** Source optimization direction, or null for a satisfaction model. */
+    val objectiveSense: ObjectiveSense? get() = affineSource.objective?.sense
+
     /** Whether the input contains an exact analytic relationship. */
     val hasFunctionConstraints: Boolean get() = functions.isNotEmpty() || expressions != null
 

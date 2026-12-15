@@ -15,6 +15,8 @@ internal fun atan2Image(
     abscissaUpper: Double,
     negativeZeroOrdinate: Boolean?,
     negativeZeroAbscissa: Boolean?,
+    ordinateIncludesZero: Boolean = true,
+    abscissaIncludesZero: Boolean = true,
     step: () -> Unit,
 ): FloatInterval {
     var lower = piBounds.hi
@@ -38,8 +40,8 @@ internal fun atan2Image(
 
     if (ordinateUpper > 0.0) includeHemisphere(maxOf(0.0, ordinateLower), ordinateUpper, negative = false)
     if (ordinateLower < 0.0) includeHemisphere(maxOf(0.0, -ordinateUpper), -ordinateLower, negative = true)
-    if (ordinateLower <= 0.0 && ordinateUpper >= 0.0) {
-        val origin = abscissaLower <= 0.0 && abscissaUpper >= 0.0
+    if (ordinateIncludesZero && ordinateLower <= 0.0 && ordinateUpper >= 0.0) {
+        val origin = abscissaIncludesZero && abscissaLower <= 0.0 && abscissaUpper >= 0.0
         if (abscissaUpper > 0.0 || (origin && negativeZeroAbscissa != true)) include(pointInterval(0.0))
         if (abscissaLower < 0.0 || (origin && negativeZeroAbscissa != false)) {
             if (negativeZeroOrdinate != true) include(piBounds)

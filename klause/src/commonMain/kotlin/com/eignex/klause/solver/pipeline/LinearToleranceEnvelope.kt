@@ -218,6 +218,37 @@ internal fun LinearSourceProblem.withAbsoluteToleranceOnIntegers(stop: Execution
     return if (changed) LinearSourceProblem(variables, rows, objective, semantics, binaryColumns, extensions) else this
 }
 
+internal fun LinearSourceProblem.withRelativeToleranceOnConstantRows(stop: ExecutionControl): LinearSourceProblem? {
+    val policy = requireNotNull(semantics.effective.feasibilityTolerance)
+    val absolute = BigFraction.of(policy.absolute.numerator, policy.absolute.denominator)
+    val scale = toleranceRowScale(stop) ?: return null
+    // At zero activity and magnitude, relative slack covers a nonzero miss exactly when relative >= 1.
+    val relativeCoversZero = policy.relative >= SemanticRational.ONE
+    var changed = false
+    val rows = buildList {
+        for ((index, row) in rowValues.withIndex()) {
+            stop.charge(1L)
+            if (stop()) return null
+            // Nonzero terms can contribute to relative magnitude even when their coefficients cancel.
+            val constant = row.termValues.all {
+                stop.charge(1L)
+                if (stop()) return null
+                it.coefficient == SemanticRational.ZERO
+            }
+            val reduced = when {
+                !constant -> row
+                relativeCoversZero -> null
+                else -> row.reduceConstant(scale.absoluteSlack(absolute, scale.exponent(index)))
+            }
+            if (reduced != null) add(reduced)
+            if (reduced !== row) changed = true
+        }
+    }
+    if (stop()) return null
+    return if (changed) LinearSourceProblem(variableValues, rows, objective, semantics, binaryColumns, extensions)
+    else this
+}
+
 private fun LinearSourceRow.reduceConstant(slack: BigFraction): LinearSourceRow? {
     val accepted = acceptsZero(slack)
     return when {
