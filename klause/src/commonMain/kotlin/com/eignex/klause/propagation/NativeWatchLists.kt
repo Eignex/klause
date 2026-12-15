@@ -83,17 +83,28 @@ internal class NativeWatchLists(factors: Array<out Factor>, val literalCount: In
         return if (index < capacity) initialAt(starts[lit] + index) else checkNotNull(tails[lit])[index - capacity]
     }
 
+    fun prefixWriteWork(lit: Int, index: Int): Long =
+        if (index < capacity(lit) && tails[lit] != null) 4L else 0L
+
     operator fun set(lit: Int, index: Int, entry: Long) {
-        val capacity = capacity(lit)
-        if (index < capacity) {
-            val offset = starts[lit] + index
+        val offset = starts[lit] + index
+        if (index < capacity(lit)) {
             val tail = tails[lit]
             if (tail != null) {
                 if (isLearned(initialAt(offset))) tail.learnedPrefixSize--
                 if (isLearned(entry)) tail.learnedPrefixSize++
             }
-            setInitial(offset, entry)
-        } else checkNotNull(tails[lit])[index - capacity] = entry
+        }
+        writePosting(lit, index, entry)
+    }
+
+    // Replacing a blocker keeps the handle and its prefix count.
+    fun refreshBlocker(lit: Int, index: Int, entry: Long) = writePosting(lit, index, entry)
+
+    private fun writePosting(lit: Int, index: Int, entry: Long) {
+        val capacity = capacity(lit)
+        if (index < capacity) setInitial(starts[lit] + index, entry)
+        else checkNotNull(tails[lit])[index - capacity] = entry
     }
 
     private fun isLearned(entry: Long): Boolean = entry.toInt() >= baseCount
@@ -110,7 +121,10 @@ internal class NativeWatchLists(factors: Array<out Factor>, val literalCount: In
         }
         if (index < capacity) {
             setInitial(starts[lit] + index, entry)
-            if (isLearned(entry)) checkNotNull(tail).learnedPrefixSize++
+            if (isLearned(entry)) {
+                checkNotNull(tail).learnedPrefixSize++
+                work += 2L
+            }
             work++
         } else work += checkNotNull(tail).append(entry)
         resize(lit, index + 1)
@@ -160,15 +174,6 @@ internal class NativeWatchLists(factors: Array<out Factor>, val literalCount: In
         if (tail.size == 0 && tail.learnedPrefixSize == 0) tails[lit] = null
     }
 
-    fun countPostings(sample: SharingMemoryObservation): Long {
-        var count = 0L
-        for (lit in 0 until literalCount) {
-            sample.step()
-            count += size(lit)
-        }
-        return count
-    }
-
     fun prepareReclamationStorage(budget: ReclamationPreparation) {
         for (lit in 0 until literalCount) {
             budget.visit()
@@ -184,11 +189,30 @@ internal class NativeWatchLists(factors: Array<out Factor>, val literalCount: In
         sample.ownedPool(this, bytes, bytes)
         sample.ownedReferences(initial, initial.size.toLong(), true)
         sample.ownedReferences(tails, tails.size.toLong(), true)
-        for (tail in tails) {
+        var postings = 0L
+        for (lit in tails.indices) {
             sample.step()
-            bytes += tail?.sharingMemory(sample, protected) ?: 0L
+            postings += size(lit)
+            val tail = tails[lit] ?: continue
+            bytes += tail.sharingMemory(sample, prefixProtected(lit, tail, sample, protected), protected)
         }
+        sample.record(mapOf("sessionWatchEntries" to postings))
         return bytes
+    }
+
+    private fun prefixProtected(
+        lit: Int,
+        tail: NativeWatchEntries,
+        sample: SharingMemoryObservation,
+        protected: (Long) -> Boolean,
+    ): Boolean {
+        if (tail.learnedPrefixSize == 0) return false
+        for (index in 0 until minOf(size(lit), capacity(lit))) {
+            sample.step()
+            val entry = initialAt(starts[lit] + index)
+            if (isLearned(entry) && protected(entry)) return true
+        }
+        return false
     }
 
     private companion object {
