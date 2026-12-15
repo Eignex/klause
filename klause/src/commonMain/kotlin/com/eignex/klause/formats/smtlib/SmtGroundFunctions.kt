@@ -143,8 +143,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
             val upper = atom((names.size - 1).toString()).expression
             for (name in names) {
                 step()
-                bounds += groundCommand("assert", expression("and", expression("<=", SExpr.Atom("0"), SExpr.Atom(name)),
-                    expression("<=", SExpr.Atom(name), upper)))
+                bounds += freeSortBound(SExpr.Atom(name), upper)
             }
         }
         val query = output.indexOfFirst {
@@ -407,9 +406,17 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
         val lookups = ArrayList<SExpr>()
         for ((function, table) in tables) {
             step()
-            val resultSort = function.declaration.result.let { if (it is SmtSort.Uninterpreted) SmtSort.Int else it }
-            val sort = sortExpression(resultSort)
-            table.emit(lookups) { SExpr.Atom(freshName()).also { lookups += groundCommand("declare-const", it, sort) } }
+            val result = function.declaration.result
+            val upper = (result as? SmtSort.Uninterpreted)?.let {
+                atom(identities.getValue(it).lastIndex.toString()).expression
+            }
+            val sort = sortExpression(if (upper == null) result else SmtSort.Int)
+            table.emit(lookups) {
+                val coordinate = SExpr.Atom(freshName())
+                lookups += groundCommand("declare-const", coordinate, sort)
+                if (upper != null) lookups += freeSortBound(coordinate, upper)
+                coordinate
+            }
         }
         return lookups
     }
@@ -545,6 +552,9 @@ private fun expression(head: String, vararg args: SExpr): SExpr.SList =
     SExpr.SList(listOf(SExpr.Atom(head)) + args)
 
 private fun groundCommand(head: String, vararg args: SExpr): SExpr.SList = expression(head, *args)
+
+private fun freeSortBound(coordinate: SExpr.Atom, upper: SExpr): SExpr.SList = groundCommand("assert",
+    expression("and", expression("<=", SExpr.Atom("0"), coordinate), expression("<=", coordinate, upper)))
 
 private fun sortExpression(sort: SmtSort): SExpr = SExprReader(sort.toSmtLib()).readAll().single()
 
