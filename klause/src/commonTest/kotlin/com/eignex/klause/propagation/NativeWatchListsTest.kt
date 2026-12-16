@@ -99,6 +99,26 @@ class NativeWatchListsTest {
         assertEquals(before, watchMemory(watches, "ownedPrimitiveBytes"))
     }
 
+    @Test
+    fun `consolidating watch counts should preserve the root retirement flag`() {
+        val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 256))), 260)
+        watches.markRootSourceRetired(0)
+
+        watches.append(256, packNativeWatch(0, 0))
+
+        assertTrue(watches.holdsRetired(0))
+    }
+
+    @Test
+    fun `consolidating watch counts should preserve the untouched source ranges`() {
+        val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 256)), Clause(intArrayOf(2, 256))), 260)
+        watches.removeLast(0)
+
+        watches.append(256, packNativeWatch(0, 0))
+
+        assertEquals(1, watches.size(2))
+    }
+
     private fun watchMemory(watches: NativeWatchLists, metric: String = "ownedReferenceSlots"): Long {
         val sample = SharingMemoryObservation(1_000L, 32, { false }, {})
         val memory = assertNotNull(sample.snapshot { watches.sharingMemory(sample) { false } }.completeValues)

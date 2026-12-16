@@ -12,6 +12,8 @@ internal class PagedPropagationInts(private val size: Int, private val default: 
     val isDense: Boolean get() = dense != null
     val hasTwoAllocatedPages: Boolean get() = pages.size == 2 && pageValues == size.toLong()
 
+    fun borrowDense(): IntArray? = dense
+
     operator fun get(index: Int): Int =
         dense?.get(index) ?: pages[index ushr PAGE_SHIFT]?.get(index and PAGE_MASK) ?: default
 
@@ -43,6 +45,24 @@ internal class PagedPropagationInts(private val size: Int, private val default: 
         dense?.let { return it }
         val array = IntArray(size) { default }
         for (index in pages.indices) pages[index]?.copyInto(array, index shl PAGE_SHIFT)
+        return installDense(array)
+    }
+
+    fun materializeDecodedPages(decode: (Int, Int) -> Int): IntArray {
+        check(hasTwoAllocatedPages)
+        val array = IntArray(size)
+        for (pageIndex in pages.indices) {
+            val page = checkNotNull(pages[pageIndex])
+            val start = pageIndex shl PAGE_SHIFT
+            for (slot in page.indices) {
+                val index = start + slot
+                array[index] = decode(index, page[slot])
+            }
+        }
+        return installDense(array)
+    }
+
+    private fun installDense(array: IntArray): IntArray {
         dense = array
         pages = emptyArray()
         live = IntArray(0)

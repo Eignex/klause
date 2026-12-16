@@ -43,18 +43,23 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
 
     private fun capacity(lit: Int): Int = seed.capacity(lit)
 
-    private fun sizeAndFlags(lit: Int, capacity: Int): Int = sizes[lit] xor capacity
-
-    private fun setSizeAndFlags(lit: Int, value: Int) {
-        sizes[lit] = value xor capacity(lit)
+    private inline fun sizeAndFlags(lit: Int, capacity: () -> Int): Int {
+        val dense = sizes.borrowDense()
+        return if (dense != null) dense[lit] else sizes[lit] xor capacity()
     }
 
-    fun size(lit: Int): Int = sizeAndFlags(lit, capacity(lit)) and Int.MAX_VALUE
+    private fun setSizeAndFlags(lit: Int, value: Int, capacity: Int = capacity(lit)) {
+        val dense = sizes.borrowDense()
+        if (dense != null) dense[lit] = value else sizes[lit] = value xor capacity
+    }
 
-    fun holdsRetired(lit: Int): Boolean = sizeAndFlags(lit, capacity(lit)) < 0 || tail(lit)?.holdsRetired == true
+    fun size(lit: Int): Int = sizeAndFlags(lit) { capacity(lit) } and Int.MAX_VALUE
+
+    fun holdsRetired(lit: Int): Boolean =
+        sizeAndFlags(lit) { capacity(lit) } < 0 || tail(lit)?.holdsRetired == true
 
     fun markRootSourceRetired(lit: Int) {
-        if (size(lit) != 0) setSizeAndFlags(lit, sizeAndFlags(lit, capacity(lit)) or Int.MIN_VALUE)
+        if (size(lit) != 0) setSizeAndFlags(lit, sizeAndFlags(lit) { capacity(lit) } or Int.MIN_VALUE)
     }
 
     // A learned posting has a sidecar even when it occupies a reserved source slot.
@@ -71,10 +76,10 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         lit: Int,
         size: Int,
         capacity: Int = capacity(lit),
-        previousSizeAndFlags: Int = if (size == 0) 0 else sizeAndFlags(lit, capacity),
+        previousSizeAndFlags: Int = if (size == 0) 0 else sizeAndFlags(lit) { capacity },
     ) {
         val flags = if (size == 0) 0 else previousSizeAndFlags and Int.MIN_VALUE
-        sizes[lit] = (size or flags) xor capacity
+        setSizeAndFlags(lit, size or flags, capacity)
     }
 
     private fun tail(lit: Int): NativeWatchEntries? =
@@ -161,7 +166,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
 
     fun append(lit: Int, entry: Long): Long {
         val capacity = capacity(lit)
-        val previousSizeAndFlags = sizeAndFlags(lit, capacity)
+        val previousSizeAndFlags = sizeAndFlags(lit) { capacity }
         val index = previousSizeAndFlags and Int.MAX_VALUE
         var work = 0L
         var tail = tail(lit)
@@ -179,8 +184,11 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
             work++
         } else work += checkNotNull(tail).append(entry)
         resize(lit, index + 1, capacity, previousSizeAndFlags)
-        // Charge the bounded copy on append, outside funded reclamation.
-        if (sizes.hasTwoAllocatedPages) work += sizes.materialize().size * 3L + 4L
+        if (sizes.hasTwoAllocatedPages) {
+            // Sparse defaults borrow the source capacity. Decode them during the paid copy.
+            val counts = sizes.materializeDecodedPages { index, encoded -> encoded xor capacity(index) }
+            work += counts.size * 5L + 4L
+        }
         return work
     }
 
@@ -197,7 +205,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
 
     fun removeLast(lit: Int) {
         val capacity = capacity(lit)
-        val previousSizeAndFlags = sizeAndFlags(lit, capacity)
+        val previousSizeAndFlags = sizeAndFlags(lit) { capacity }
         val size = previousSizeAndFlags and Int.MAX_VALUE
         val tail = tail(lit)
         if (tail != null) {
@@ -265,6 +273,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
             if (page != null) sample.owned(page, page.size.toLong() * Long.SIZE_BYTES, true)
         }
         sizes.observeDirectory(sample)
+        val pagedSizes = !sizes.isDense
         var bytes = seed.primitiveBytes + sizes.primitiveBytes + replacementBytes
         if (smallTails != null) sample.ownedReferences(smallTails, smallTails.size.toLong(), true)
         else sample.ownedReferences(tailPages, tailPages.size.toLong(), true)
@@ -280,7 +289,9 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
                 tail.sharingMemory(sample, prefixProtected(lit, tail, sample, protected), protected)
             }
             protectedPage = protectedPage || retained
-            protectedSizes = protectedSizes || (sizes[lit] != 0 && (capacity(lit) != 0 || retained))
+            if (pagedSizes) {
+                protectedSizes = protectedSizes || (sizes[lit] != 0 && (capacity(lit) != 0 || retained))
+            }
             if (sizes.endsPage(lit)) {
                 sizes.observePage(lit, sample, protectedSizes)
                 protectedSizes = false
