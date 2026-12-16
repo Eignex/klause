@@ -1,6 +1,7 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.lp.engine.Cut
+import com.eignex.klause.simplex.basis.BasicFtranTrace
 import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.simplex.basis.BasisBuildWork
 import com.eignex.klause.simplex.basis.BasisFactorCopy
@@ -13,6 +14,7 @@ import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.BasisUpdate
 import com.eignex.klause.simplex.basis.ColumnViews
 import com.eignex.klause.simplex.basis.IndexedVector
+import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.simplex.basis.RationalBasisOrder
 import com.eignex.klause.simplex.basis.SymbolicLu
 import com.eignex.klause.util.ExecutionControl
@@ -859,13 +861,20 @@ internal class RevisedSimplex(
         out: DoubleArray,
         carrier: IndexedVector,
         boundUpdateFtran: Boolean = false,
+        basicTrace: BasicFtranTrace? = null,
     ): DoubleArray {
         requireFiniteRhs(b)
         carrier.scatter(b)
         chargeSolve(carrier, SimplexBasisOperation.DENSE_FTRAN)
         val solver = solver()
         val before = operationWork(solver)
-        profiled(SimplexProfilePhase.FTRAN) { solver.ftran(carrier, expectedDensity = 1.0) }
+        profiled(SimplexProfilePhase.FTRAN) {
+            if (basicTrace != null && solver is KotlinBasisSolver) {
+                solver.traceBasicFtran(carrier, basicTrace)
+            } else {
+                solver.ftran(carrier, expectedDensity = 1.0)
+            }
+        }
         refactorPolicy.recordBasisSolve(
             operationDelta(before, operationWork(solver)) { it.ftran },
             boundUpdateFtran,
@@ -1905,16 +1914,19 @@ internal class RevisedSimplex(
         }
 
     // b − Σ_{j nonbasic at upper} A_j·u_j.
-    private fun adjustedRhs(out: DoubleArray) {
+    private fun adjustedRhs(out: DoubleArray, trace: BasicFtranTrace? = null) {
         work.add(m)
         for (i in 0 until m) out[i] = numerical.rhsD(i)
+        trace?.snapshot("source-rhs", out)
         for (j in 0 until numVars) {
             if (status[j] == VarStatus.BASIC) continue
             val u = currentSeat(status[j], j)
             if (u == 0.0) continue
             work.add(2 * (colPtr[j + 1] - colPtr[j]))
             sparseAxpy(out, -u, j)
+            trace?.rhsStep(j, -u, out)
         }
+        trace?.publishRhs()
     }
 
     private fun seat(source: LpScalingView, side: VarStatus, column: Int): Double = when (side) {
@@ -2860,8 +2872,14 @@ internal class RevisedSimplex(
     }
 
     private fun basicValues(out: DoubleArray): DoubleArray {
-        adjustedRhs(basicRhs)
-        return ftranDense(basicRhs, out, rhsVec)
+        val trace = if (m == 113 && workLimit == 1_000_000L && observations.pivots <= 72) {
+            pivotTrace?.let { BasicFtranTrace(observations.pivots, it) }
+        } else null
+        adjustedRhs(basicRhs, trace)
+        trace?.snapshot("adjusted-rhs", basicRhs)
+        val values = ftranDense(basicRhs, out, rhsVec, basicTrace = trace)
+        trace?.snapshot("basic-values", values)
+        return values
     }
 
     private fun primalFeasible(beta: DoubleArray): Boolean {

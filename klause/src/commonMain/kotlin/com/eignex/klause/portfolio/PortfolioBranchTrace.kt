@@ -137,7 +137,7 @@ internal class PortfolioBranchTrace(
             " ${scaled.version} $matrix $rhs:$cost:$lower:$upper")
         return { row ->
             if (slices.isEmpty()) {
-                if (rootRows++ < 1024) record("root-lp $owner $row") else omitted++
+                if (rootRows++ < 2048) record("root-lp $owner $row") else omitted++
             }
         }
     }

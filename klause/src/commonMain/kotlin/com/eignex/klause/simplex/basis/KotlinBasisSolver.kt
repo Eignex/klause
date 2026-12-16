@@ -426,9 +426,11 @@ internal class KotlinBasisSolver private constructor(
 
     override fun ftran(x: IndexedVector, expectedDensity: Double) = solve(x, expectedDensity, transpose = false)
 
+    fun traceBasicFtran(x: IndexedVector, trace: BasicFtranTrace) = solve(x, 1.0, transpose = false, trace = trace)
+
     override fun btran(x: IndexedVector, expectedDensity: Double) = solve(x, expectedDensity, transpose = true)
 
-    private fun solve(x: IndexedVector, expectedDensity: Double, transpose: Boolean) {
+    private fun solve(x: IndexedVector, expectedDensity: Double, transpose: Boolean, trace: BasicFtranTrace? = null) {
         requireOpen()
         val current = checkNotNull(cache) { "basis has no usable factors" }
         require(x.size == n)
@@ -467,16 +469,21 @@ internal class KotlinBasisSolver private constructor(
                 solveWorkspace.write(x, symbolic.rowOrder)
             } else {
                 solveWorkspace.load(x, symbolic.rowPosition)
+                trace?.snapshot("permuted-rhs", solveWorkspace.values)
+                trace?.matrix("upper-factors", current.ft.upper)
                 activeSolve = current.lower
                 first = checkNotNull(activeSolve).solve(solveWorkspace, expectedDensity)
+                trace?.snapshot("lower", solveWorkspace.values)
                 completedUnits = saturatedAdd(completedUnits, first.units)
                 activeSolve = null
                 transformStarted = true
-                transformEntries = current.ft.forward(solveWorkspace)
+                transformEntries = current.ft.forward(solveWorkspace, trace)
+                trace?.snapshot("transformed", solveWorkspace.values)
                 completedUnits = saturatedAdd(completedUnits, transformEntries)
                 transformStarted = false
                 activeSolve = current.upper
                 second = checkNotNull(activeSolve).solve(solveWorkspace, expectedDensity)
+                trace?.snapshot("upper", solveWorkspace.values)
                 completedUnits = saturatedAdd(completedUnits, second.units)
                 activeSolve = null
                 solveWorkspace.write(x, symbolic.columnOrder)

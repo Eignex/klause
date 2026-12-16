@@ -71,16 +71,17 @@ internal class ForrestTomlinFactors private constructor(
 
     private class CopyStopped : RuntimeException()
 
-    fun forward(work: BasisWorkspace): Long {
+    fun forward(work: BasisWorkspace, trace: BasicFtranTrace? = null): Long {
         lastSolveEntries = 0
         for (i in transforms.indices) {
             val transform = transforms[i]
             try {
-                transform.forward(work)
+                transform.forward(work, i, trace)
             } finally {
                 lastSolveEntries = saturatedAdd(lastSolveEntries, transform.lastWork)
             }
         }
+        trace?.publishTransforms()
         return lastSolveEntries
     }
 
@@ -320,9 +321,11 @@ internal class ForrestTomlinRow(val pivot: Int, val entries: BasisSlice, val vec
     var lastWork = 0L
         private set
 
-    fun forward(work: BasisWorkspace): Long {
+    fun forward(work: BasisWorkspace, index: Int, trace: BasicFtranTrace?): Long {
         lastWork = entries.count.toLong()
-        work.set(pivot, work.values[pivot] - koblas.dot(vector, work.dense))
+        val dot = koblas.dot(vector, work.dense)
+        trace?.transform(index, this, work, dot)
+        work.set(pivot, work.values[pivot] - dot)
         return lastWork
     }
 
