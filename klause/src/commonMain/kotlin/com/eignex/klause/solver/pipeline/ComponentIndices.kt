@@ -15,6 +15,9 @@ internal class ComponentIndices private constructor(
     companion object {
         fun range(size: Int): ComponentIndices = ComponentIndices(size, 0)
 
+        fun isFullRange(indices: List<Int>, size: Int): Boolean =
+            indices is ComponentIndices && indices.values == null && indices.first == 0 && indices.size == size
+
         fun snapshot(indices: List<Int>): ComponentIndices = when (indices) {
             is ComponentIndices -> indices
             else -> ComponentIndices(indices.size, 0, indices.toIntArray())

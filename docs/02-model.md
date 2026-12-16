@@ -291,6 +291,8 @@ Preparation selects the primary owner of every coordinate and factor before open
 engine state. Participation can overlap; primary ownership cannot.
 Preparation requires exactly one primary owner for every canonical factor and
 rejects foreign factor indices before constructing operation admission.
+When a component owns a contiguous range covering every factor, the plan uses
+that descriptor directly for ownership lookups.
 `SourceAttachment` retains the original model and semantics;
 [source setup](23-api.md#source-setup) binds the operation and prepares execution.
 Interrupted preparation exports no partial plan.

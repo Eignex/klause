@@ -98,7 +98,11 @@ internal class PreparedSourceStructure(
     val integerCoordinates = ComponentIndices.snapshot(integerCoordinates)
     val realCoordinates = ComponentIndices.snapshot(realCoordinates)
     val operations = operations.toSet()
-    private val factorOwners = IntArray(execution.model?.numFactors ?: 0) { -1 }
+    private val factorCount = execution.model?.numFactors ?: 0
+    private val wholeRangeOwner = this.components.indexOfFirst {
+        ComponentIndices.isFullRange(it.factorIndices, factorCount)
+    }
+    private val factorOwners = if (wholeRangeOwner < 0) IntArray(factorCount) { -1 } else null
     val finiteFactorProjections: PreparedFactorProjections? = execution.polynomial?.let { polynomial ->
         factorProjections?.projected(
             polynomial.completion.finite,
@@ -109,17 +113,21 @@ internal class PreparedSourceStructure(
     init {
         require(this.integerCoordinates.size == sourceIntCount && this.realCoordinates.size == sourceRealCount)
         execution.model?.let { factorProjections?.requireSource(it) }
+        val owners = factorOwners
         this.components.forEachIndexed { owner, component ->
-            for (factor in component.factorIndices) {
-                require(factor in factorOwners.indices) { "factor ownership is outside the canonical model" }
-                require(factorOwners[factor] == -1) { "factor $factor has multiple primary owners" }
-                factorOwners[factor] = owner
+            if (owner != wholeRangeOwner) {
+                for (factor in component.factorIndices) {
+                    require(factor in 0 until factorCount) { "factor ownership is outside the canonical model" }
+                    require(owners != null && owners[factor] == -1) { "factor $factor has multiple primary owners" }
+                    owners[factor] = owner
+                }
             }
-            require(component.participatingFactorIndices.all { it in factorOwners.indices }) {
+            require(component.participatingFactorIndices === component.factorIndices ||
+                component.participatingFactorIndices.all { it in 0 until factorCount }) {
                 "factor participation is outside the canonical model"
             }
         }
-        require(factorOwners.all { it >= 0 }) { "every canonical factor requires a primary owner" }
+        require(owners == null || owners.all { it >= 0 }) { "every canonical factor requires a primary owner" }
         when (execution) {
             is PreparedExecution.NonlinearInteger -> {
                 val projection = execution.projection
@@ -147,8 +155,8 @@ internal class PreparedSourceStructure(
     }
 
     fun factorOwner(index: Int): ExecutionComponentDescriptor {
-        require(index in factorOwners.indices) { "factor index is outside the canonical model" }
-        return components[factorOwners[index]]
+        require(index in 0 until factorCount) { "factor index is outside the canonical model" }
+        return components[factorOwners?.get(index) ?: wholeRangeOwner]
     }
 }
 
