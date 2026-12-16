@@ -2,6 +2,8 @@ package com.eignex.klause.meta.coreguided
 
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.propagation.DeducedRestrictions
+import com.eignex.util.collections.IntHashSet
 
 internal inline fun coreQueryPins(caller: Assumptions, softCount: Int, softAt: (Int) -> Int): Assumptions {
     if (softCount == 0) return caller
@@ -47,6 +49,14 @@ internal inline fun coreQueryPins(caller: Assumptions, softCount: Int, softAt: (
     return Assumptions(
         if (start == 0) keys else keys.copyOfRange(start, keys.size),
         if (start == 0) values else values.copyOfRange(start, values.size),
-        caller.intKeys, caller.intValues, caller.deductions,
+        caller.intKeys, caller.intValues, coreQueryDeductions(caller),
     )
+}
+
+internal fun coreQueryDeductions(caller: Assumptions): DeducedRestrictions {
+    val deductions = caller.deductions
+    if (caller.numInts == 0 || deductions.isEmpty) return deductions
+    val pinned = IntHashSet()
+    for (variable in caller.intKeys) pinned.add(variable)
+    return deductions.mergedWith(DeducedRestrictions.None, pinned)
 }

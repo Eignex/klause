@@ -103,7 +103,7 @@ internal class CoreGuidedSearch(
     private val weights: CoreResidualCosts get() = checkNotNull(residualCosts)
     private var tails = MutableIntObjectMap<Tail>()
     private var nextBool = base.numBoolVars
-    private var preparedCosts: LinearObjective? = objective
+    private var preparedIntCosts: LongArray? = objective.intCoefficientValues
     private var costsPrepared = false
     private var objectivePrepared = false
     private var lower = cheapest(base, objective)
@@ -281,15 +281,15 @@ internal class CoreGuidedSearch(
             if (!costsPrepared) {
                 costsPrepared = true
                 SeparableObjectiveView.create(base, objective, preparation)?.let {
-                    preparedCosts = it.objective
+                    preparedIntCosts = it.objective.intCoefficientValues
                     lower = cheapest(base, it.objective)
                 }
                 if (preparation()) continue
             }
             if (!objectivePrepared) {
-                val builder = objectivePreparation ?: prepareObjective(checkNotNull(preparedCosts)).also {
+                val builder = objectivePreparation ?: prepareObjective(checkNotNull(preparedIntCosts)).also {
                     objectivePreparation = it
-                    preparedCosts = null
+                    preparedIntCosts = null
                 }
                 if (!advancePreparation(builder, preparation)) continue
                 objectivePreparation = null
@@ -470,22 +470,23 @@ internal class CoreGuidedSearch(
             (activeTime + (activeSlice?.elapsedNow() ?: Duration.ZERO)).inWholeMilliseconds, remaining)
     }
 
-    private fun prepareObjective(costs: LinearObjective): Iterator<Unit> = sequence {
-        residualCosts = CoreResidualCosts(costs.boolWeightValues)
-        val boolTerms = costs.boolWeightValues.size
-        val objectiveTerms = boolTerms + costs.intCoefficientValues.size
+    private fun prepareObjective(intCosts: LongArray): Iterator<Unit> = sequence {
+        val boolCosts = objective.boolWeightValues
+        residualCosts = CoreResidualCosts(boolCosts)
+        val boolTerms = boolCosts.size
+        val objectiveTerms = boolTerms + intCosts.size
         for (id in 0 until objectiveTerms) {
             recordPreparation(1L)
             yield(Unit)
             if (id >= boolTerms) {
                 val variable = id - boolTerms
-                val coefficient = costs.intCoefficientValues[variable]
+                val coefficient = intCosts[variable]
                 if (coefficient == 0L) continue
                 val domain = base.rootIntDomain(variable)
                 appendFrontier(variable, coefficient, if (coefficient > 0L) domain.min else domain.max)
                 continue
             }
-            val weight = costs.boolWeightValues[id]
+            val weight = boolCosts[id]
             if (weight == 0L) continue
             val preferred = Lit.make(id, weight < 0L)
             if (params.assumptions.isFrozenBool(id)) {
@@ -554,13 +555,13 @@ internal class CoreGuidedSearch(
 
     private suspend fun SequenceScope<Unit>.maximumWeight(below: BigInt? = null): BigInt? {
         var maximum: BigInt? = null
+        var sourceMaximum = 0uL
+        val sourceBound = below?.let(::sourceMagnitudeBound) ?: ULong.MAX_VALUE
         val literals = weights.literals
         var write = 0
         for (index in 0 until literals.size) {
             val literal = literals[index]
-            val weight = weights[literal]
-            if (weight == BIG_ZERO) {
-                weights.forgetSpent(literal)
+            if (weights.isSpent(literal)) {
                 yield(Unit)
                 continue
             }
@@ -568,10 +569,20 @@ internal class CoreGuidedSearch(
             write++
             recordPreparation(1L)
             thresholdVisits = saturatedAdd(thresholdVisits, 1L)
-            if ((below == null || weight < below) && (maximum == null || weight > maximum)) maximum = weight
+            val weight = weights.changedWeight(literal)
+            if (weight == null) {
+                val magnitude = weights.sourceMagnitude(literal)
+                if (magnitude < sourceBound && magnitude > sourceMaximum) sourceMaximum = magnitude
+            } else if ((below == null || weight < below) && (maximum == null || weight > maximum)) {
+                maximum = weight
+            }
             yield(Unit)
         }
         weights.compact(write)
+        if (sourceMaximum != 0uL) {
+            val source = exactSourceMagnitude(sourceMaximum)
+            if (maximum == null || source > maximum) return source
+        }
         return maximum
     }
 
@@ -592,12 +603,20 @@ internal class CoreGuidedSearch(
         val cutoff = threshold ?: BIG_ZERO
         val literals = weights.literals
         val selected = if (cutoff > BIG_ONE) IntArrayList() else null
+        val sourceCutoff = sourceMagnitudeBound(cutoff)
         for (index in 0 until literals.size) {
             recordPreparation(1L)
             thresholdVisits = saturatedAdd(thresholdVisits, 1L)
-            if (selected == null || weights[literals[index]] >= cutoff) {
-                selected?.add(literals[index])
+            if (selected == null) {
                 recordPreparation(1L)
+            } else {
+                val literal = literals[index]
+                val weight = weights.changedWeight(literal)
+                val included = if (weight == null) weights.sourceMagnitude(literal) >= sourceCutoff else weight >= cutoff
+                if (included) {
+                    selected.add(literal)
+                    recordPreparation(1L)
+                }
             }
             yield(Unit)
         }
@@ -732,7 +751,7 @@ internal class CoreGuidedSearch(
             factorCount + coreLiterals.size + querySoftCount)
         tails = MutableIntObjectMap()
         residualCosts = null
-        preparedCosts = null
+        preparedIntCosts = null
         extraFactors = ArrayList()
         core = null
         candidate = null
