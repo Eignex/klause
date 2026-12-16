@@ -24,7 +24,7 @@ import kotlin.concurrent.Volatile
 /**
  * Disjunction of Boolean [literals].
  *
- * Local search scores it with two watched literals (Moskewicz et al., "Chaff: engineering an
+ * Propagation uses watched literals (Moskewicz et al., "Chaff: engineering an
  * efficient SAT solver", DAC 2001, https://doi.org/10.1145/378239.379017).
  *
  * Repeated literals are folded at construction. A variable occurring with both polarities makes the
@@ -45,6 +45,18 @@ class Clause(literals: IntArray) :
 
     init {
         require(literals.isNotEmpty()) { "Clause must have at least one literal" }
+    }
+
+    internal fun literalOn(variable: Int): Int {
+        if (literals.size <= 4) {
+            for (literal in literals) if (Lit.variable(literal) == variable) return literal
+            return Lit.NONE
+        }
+        val target = Lit.make(variable, positive = true)
+        val position = rowLiterals.binarySearchInt(target)
+        if (position >= 0) return target
+        val next = -position - 1
+        return if (next < rowLiterals.size && rowLiterals[next] == Lit.negate(target)) rowLiterals[next] else Lit.NONE
     }
 
     override fun structuralKey(): StructuralKey = materializeKey(FactorKind.CLAUSE) { key ->

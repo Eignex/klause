@@ -32,7 +32,7 @@ internal fun LocalSearchState.proposeRepairChains(
         it.setInvariants(invariants)
         it.setOwners(seeding.ownerInt)
     }
-    factors[seedFactor].proposeRepairMoves(this, seedFactor, firsts)
+    scoring[seedFactor].proposeRepairMoves(this, seedFactor, firsts)
     var emitted = sampleChainFirsts(firsts, firstMoveCap, maxDepth, propose, sink)
     // Some cost-1 orbits are closed under violated-factor repairs, so an escape must first perturb a satisfied
     // neighbour. Repair firsts keep their own budget so they are not crowded out.
@@ -78,7 +78,7 @@ internal fun LocalSearchState.neighbourPrimitives(fid: Int, sink: MoveSink) {
     val f = problem.factors[fid]
     val seenFactors = IntHashSet()
     for (v in f.intVars) for (nf in projection.intOccurrences[v]) emitFactorPrimitives(fid, nf, seenFactors, sink)
-    for (v in f.boolVars) for (nf in projection.boolOccurrences[v]) emitFactorPrimitives(fid, nf, seenFactors, sink)
+    for (v in f.boolVars) for (nf in projection.booleanOccurrences[v]) emitFactorPrimitives(fid, nf, seenFactors, sink)
 }
 
 // On successor encodings the min endpoint removes a node from the structure, a jump a neighbour step cannot express.
@@ -194,7 +194,7 @@ private fun LocalSearchState.runRepairChain(
 internal fun LocalSearchState.recordBaseDegrees(p: Move, base: RepairChainDegrees) {
     when (p) {
         is Move.BoolFlip -> {
-            for (fid in projection.boolOccurrences[p.varId]) recordFirstDegree(base, fid)
+            for (fid in projection.booleanOccurrences[p.varId]) recordFirstDegree(base, fid)
             recordConeDegrees(intSeeds = EMPTY_INTS, boolSeeds = intArrayOf(p.varId), base)
         }
 
@@ -217,7 +217,11 @@ internal fun LocalSearchState.recordConeDegrees(intSeeds: IntArray, boolSeeds: I
     val net = invariants ?: return
     for (idx in net.affectedNodes(intSeeds, boolSeeds)) {
         val n = net.node(idx)
-        val occ = if (n.outIsBool) projection.boolOccurrences[n.out] else projection.intOccurrences[n.out]
+        val occ = if (n.outIsBool) {
+            projection.booleanOccurrences[n.out]
+        } else {
+            FactorOccurrences(projection.intOccurrences[n.out])
+        }
         for (fid in occ) recordFirstDegree(base, fid)
     }
 }
@@ -229,7 +233,7 @@ internal fun LocalSearchState.worstRegressedFactor(base: RepairChainDegrees): In
 // Ties are broken uniformly; null ends the chain.
 internal fun LocalSearchState.pickChainRepair(target: Int, pinnedSlots: IntHashSet, propose: MoveSink): Move? {
     propose.clear()
-    factors[target].proposeRepairMoves(this, target, propose)
+    scoring[target].proposeRepairMoves(this, target, propose)
     var best: Move? = null
     var bestDelta = Long.MAX_VALUE
     var ties = 0

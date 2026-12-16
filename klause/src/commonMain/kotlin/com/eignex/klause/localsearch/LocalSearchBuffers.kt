@@ -14,8 +14,6 @@ internal class LocalSearchBuffers(
     val violated: IntSwapSet,
     val factorDegree: IntArray,
     val intPayload: IntArray,
-    val longPayload: LongArray,
-    val refPayload: Array<Any?>,
     val doublePayload: DoubleArray,
     val tabu: TabuBook,
     val cachedBoolBreakCount: IntArray,
@@ -41,10 +39,6 @@ internal class LocalSearchBuffers(
             val factorDegree = IntArray(problem.numFactors)
             yield(null)
             val intPayload = IntArray(problem.numFactors)
-            yield(null)
-            val longPayload = LongArray(problem.numFactors)
-            yield(null)
-            val refPayload = arrayOfNulls<Any>(problem.numFactors)
             yield(null)
             val doublePayload = if (problem.numRealVars == 0) emptyDoubleArray() else DoubleArray(problem.numFactors)
             yield(null)
@@ -85,8 +79,6 @@ internal class LocalSearchBuffers(
                 checkNotNull(violated),
                 factorDegree,
                 intPayload,
-                longPayload,
-                refPayload,
                 doublePayload,
                 checkNotNull(tabu),
                 cachedBoolBreakCount,

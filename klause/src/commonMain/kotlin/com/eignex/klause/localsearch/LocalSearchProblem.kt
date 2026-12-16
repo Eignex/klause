@@ -8,17 +8,15 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.util.arrays.emptyIntArray
 
-private const val PROJECTION_BATCH = 256
+internal const val PROJECTION_BATCH = 256
 
 /** Local-search-engine projection of an immutable `Problem`. */
 class LocalSearchProblem private constructor(
     /** Immutable model data compiled by this projection. */
     val problem: Problem,
-    /** One local-search invariant per model factor. */
-    val invariants: Array<out Invariant>,
+    internal val scoring: LocalSearchInvariantIndex,
     internal val selection: PreparedFactorProjections?,
-    /** Invariant occurrences indexed by Boolean variable. */
-    val boolOccurrences: Array<IntArray>,
+    internal val booleanOccurrences: BooleanOccurrenceIndex,
     /** Invariant occurrences indexed by integer variable. */
     val intOccurrences: Array<IntArray>,
     /** Invariant occurrences indexed by real variable; empty for a model with no continuous column. */
@@ -26,9 +24,15 @@ class LocalSearchProblem private constructor(
     internal val partitions: List<PartitionSequence>,
 ) {
     private constructor(compiled: LocalSearchProblem) : this(
-        compiled.problem, compiled.invariants, compiled.selection, compiled.boolOccurrences,
+        compiled.problem, compiled.scoring, compiled.selection, compiled.booleanOccurrences,
         compiled.intOccurrences, compiled.realOccurrences, compiled.partitions,
     )
+
+    /** One local-search invariant per model factor. */
+    val invariants: Array<out Invariant> get() = scoring.array
+
+    /** Invariant occurrences indexed by Boolean variable. */
+    val boolOccurrences: Array<IntArray> get() = booleanOccurrences.arrays
 
     /** Compile [problem], retaining exact linear rows when sums over [domains] can leave the 64-bit range. */
     constructor(problem: Problem, domains: Array<IntDomain>? = null) :
@@ -46,7 +50,7 @@ class LocalSearchProblem private constructor(
         ): Iterator<LocalSearchProblem?> =
             sequence<LocalSearchProblem?> {
                 selection?.requireSource(problem)
-                val invariants = arrayOfNulls<Invariant>(problem.numFactors)
+                val scoring = LocalSearchInvariantIndex(problem.numFactors)
                 val tableCaches = HashMap<Int, MutableMap<LongArray, TableGroupCache>>()
                 yield(null)
                 val boolCounts = IntArray(problem.numBoolVars)
@@ -64,7 +68,7 @@ class LocalSearchProblem private constructor(
                 for (from in 0 until problem.numFactors step PROJECTION_BATCH) {
                     for (fid in from until minOf(from + PROJECTION_BATCH, problem.numFactors)) {
                         val factor = problem.factors[fid]
-                        invariants[fid] = if (factor is Table && factor.hi == null &&
+                        val invariant = if (factor is Table && factor.hi == null &&
                             (selection == null || selection.usesBuiltInScoring(fid))
                         ) {
                             val cache = tableCaches.getOrPut(factor.arity) { HashMap() }.getOrPut(factor.tuples) {
@@ -74,17 +78,18 @@ class LocalSearchProblem private constructor(
                         } else {
                             selection?.invariant(fid, domains) ?: factor.invariantProjection(domains)
                         }
-                        if (invariants[fid] === NoInvariant) continue
+                        scoring.append(fid, invariant)
+                        if (invariant === NoInvariant) continue
                         factor.boolVars.forEachVariableOnce(boolSeen, fid) { boolCounts[it]++ }
                         factor.intVars.forEachVariableOnce(intSeen, fid) { intCounts[it]++ }
                         factor.variables.reals.forEachVariableOnce(realSeen, fid) { realCounts[it]++ }
                     }
                     yield(null)
                 }
-                val boolOccurrences = allocateOccurrences(boolCounts)
+                val boolOccurrences = with(BooleanOccurrenceIndex) { allocateBooleanOccurrences(boolCounts) }
                 val intOccurrences = allocateOccurrences(intCounts)
                 val realOccurrences = allocateOccurrences(realCounts)
-                for (counts in listOf(boolCounts, intCounts, realCounts, boolSeen, intSeen, realSeen)) {
+                for (counts in listOf(intCounts, realCounts, boolSeen, intSeen, realSeen)) {
                     for (from in counts.indices step PROJECTION_BATCH) {
                         counts.fill(0, from, minOf(from + PROJECTION_BATCH, counts.size))
                         yield(null)
@@ -92,10 +97,10 @@ class LocalSearchProblem private constructor(
                 }
                 for (from in 0 until problem.numFactors step PROJECTION_BATCH) {
                     for (fid in from until minOf(from + PROJECTION_BATCH, problem.numFactors)) {
-                        if (invariants[fid] === NoInvariant) continue
+                        if (scoring[fid] === NoInvariant) continue
                         val factor = problem.factors[fid]
                         factor.boolVars.forEachVariableOnce(boolSeen, fid) {
-                            boolOccurrences[it][boolCounts[it]++] = fid
+                            boolOccurrences.write(it, boolCounts[it]++, fid)
                         }
                         factor.intVars.forEachVariableOnce(intSeen, fid) { intOccurrences[it][intCounts[it]++] = fid }
                         factor.variables.reals.forEachVariableOnce(realSeen, fid) {
@@ -108,9 +113,8 @@ class LocalSearchProblem private constructor(
                 for (partition in partitionSequencePreparation(problem, domains, intOccurrences)) {
                     if (partition == null) yield(null) else partitions.add(partition)
                 }
-                @Suppress("UNCHECKED_CAST")
                 yield(LocalSearchProblem(
-                    problem, invariants as Array<Invariant>, selection,
+                    problem, scoring, selection,
                     boolOccurrences, intOccurrences, realOccurrences, partitions,
                 ))
             }.iterator()

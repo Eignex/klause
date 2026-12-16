@@ -261,9 +261,16 @@ those outputs into admissible searched-coordinate moves.
 
 The immutable local-search projection is prepared on demand and reused across
 draws; mixed-pool arms over the same model share it, including ALNS's inner local
-search. Each variable's occurrence index lists each active factor once, so a move
-updates every invariant reading the coordinate exactly once. Assignments, random
-generators, weights and invariant payloads belong to each live state.
+search. Cancellation pauses the shared cursor between batches. A throw during a
+batch ends projection preparation and active callers receive the original failure.
+Each variable's occurrence index lists each active factor once, so a move
+updates every invariant reading the coordinate exactly once. Boolean reader lists
+share packed pages, and a group of factors with the same scorer retains one
+reference to it. Assignments, weights and invariant payloads belong to each live
+state. Clauses share one scorer and keep only their count of true literals in the
+worker state. Long and reference payload arrays are allocated when first used.
+Weight smoothing reads its initial values from the factor classes and implied
+factor mask.
 
 Dense Cumulative profiles hold at most 1,048,576 time slots. Wider horizons and
 task ends outside the signed integer range use a sweep of start and end events

@@ -232,7 +232,7 @@ class IteratedLocalSearchRestart(
         val ints = LongArray(state.problem.numIntVars)
         val boolSet = BooleanArray(bools.size)
         val intSet = BooleanArray(ints.size)
-        for ((fid, _) in state.factors.withIndex()) {
+        for (fid in state.problem.factors.indices) {
             val pickA = rng.nextDouble() < probA
             val source = if (pickA) a else b
             val scope = state.problem.factors[fid]

@@ -15,7 +15,8 @@ class FactorWeightBook(private val problem: Problem) {
         internal set
 
     private var _factorWeights: DoubleArray? = null
-    private var _baseFactorWeights: DoubleArray? = null
+    private var baseSnapshot: DoubleArray? = null
+    private var dampedClasses: Map<KClass<*>, Double> = emptyMap()
 
     /** Live per-invariant weights. Implied invariants start at [IMPLIED_FACTOR_INITIAL_WEIGHT] so the implied bulk
      *  cannot dominate the first descent; bumping still raises one that persistently blocks progress. */
@@ -30,13 +31,21 @@ class FactorWeightBook(private val problem: Problem) {
      *  reactive bumping. */
     val baseFactorWeights: DoubleArray
         get() {
-            _baseFactorWeights?.let { return it }
-            factorWeights // forces allocation, which also assigns _baseFactorWeights
-            return _baseFactorWeights ?: error("baseFactorWeights is assigned when factorWeights is allocated")
+            baseSnapshot?.let { return it }
+            factorWeights
+            return DoubleArray(problem.numFactors, ::seedWeight).also { baseSnapshot = it }
         }
 
     /** True iff [factorWeights] has been allocated; probing it does not force the allocation. */
     val allocated: Boolean get() = _factorWeights != null
+
+    internal fun baseWeight(factor: Int): Double = baseSnapshot?.get(factor) ?: seedWeight(factor)
+
+    private fun seedWeight(factor: Int): Double {
+        if (problem.impliedFactorMask?.get(factor) == true) return IMPLIED_FACTOR_INITIAL_WEIGHT
+        if (dampedClasses.isEmpty()) return 1.0
+        return dampedClasses[problem.factors[factor]::class] ?: 1.0
+    }
 
     internal fun preparation(): Sequence<Unit> = sequence {
         if (_factorWeights != null) return@sequence
@@ -60,22 +69,17 @@ class FactorWeightBook(private val problem: Problem) {
             if (++classes % INITIALIZATION_BATCH == 0) yield(Unit)
         }
         val meanClassSize = if (counts.isEmpty()) 0.0 else total.toDouble() / counts.size
+        val damped = HashMap<KClass<*>, Double>()
+        var visited = 0
+        for ((kind, count) in counts) {
+            if (count > meanClassSize) damped[kind] = meanClassSize / count
+            if (++visited % INITIALIZATION_BATCH == 0) yield(Unit)
+        }
+        dampedClasses = damped
         for (i in 0 until n) {
             if (i % INITIALIZATION_BATCH == 0) yield(Unit)
-            w[i] = when {
-                implied != null && implied[i] -> IMPLIED_FACTOR_INITIAL_WEIGHT
-                counts.isNotEmpty() && counts.getValue(problem.factors[i]::class) > meanClassSize ->
-                    meanClassSize / counts.getValue(problem.factors[i]::class)
-                else -> 1.0
-            }
+            w[i] = seedWeight(i)
         }
-        val base = DoubleArray(n)
-        yield(Unit)
-        for (from in 0 until n step INITIALIZATION_BATCH) {
-            w.copyInto(base, from, from, minOf(from + INITIALIZATION_BATCH, n))
-            yield(Unit)
-        }
-        _baseFactorWeights = base
         _factorWeights = w
     }
 }
