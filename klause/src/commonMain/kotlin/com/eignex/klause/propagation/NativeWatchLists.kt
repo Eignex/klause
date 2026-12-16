@@ -122,26 +122,35 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
 
     fun prefixWriteWork(lit: Int, index: Int): Long {
         if (index >= capacity(lit)) return 0L
-        return (if (tail(lit) == null) 0L else 4L) +
-            if (prefixWriteScratchBytes(lit, index) == 0L) 0L else 1L
+        return prefixWriteWork(seed.start(lit) + index, tail(lit) != null)
     }
+
+    private fun prefixWriteWork(offset: Int, hasTail: Boolean): Long =
+        (if (hasTail) 4L else 0L) + if (prefixWriteScratchBytes(offset) == 0L) 0L else 1L
 
     fun prefixWriteScratchBytes(lit: Int, index: Int): Long {
         if (index >= capacity(lit)) return 0L
-        val page = (seed.start(lit) + index) ushr NATIVE_POSTING_SHIFT
+        return prefixWriteScratchBytes(seed.start(lit) + index)
+    }
+
+    private fun prefixWriteScratchBytes(offset: Int): Long {
+        val page = offset ushr NATIVE_POSTING_SHIFT
         return if (replacements[page] == null) seed.pageSize(page).toLong() * Long.SIZE_BYTES else 0L
     }
 
     operator fun set(lit: Int, index: Int, entry: Long) {
-        val offset = seed.start(lit) + index
-        if (index < capacity(lit)) {
-            val tail = tail(lit)
-            if (tail != null) {
-                if (isLearned(initialAt(lit, offset))) tail.learnedPrefixSize--
-                if (isLearned(entry)) tail.learnedPrefixSize++
-            }
+        val capacity = capacity(lit)
+        val tail = tail(lit)
+        if (index < capacity) setPrefix(lit, seed.start(lit) + index, entry, tail)
+        else checkNotNull(tail)[index - capacity] = entry
+    }
+
+    private fun setPrefix(lit: Int, offset: Int, entry: Long, tail: NativeWatchEntries?) {
+        if (tail != null) {
+            if (isLearned(initialAt(lit, offset))) tail.learnedPrefixSize--
+            if (isLearned(entry)) tail.learnedPrefixSize++
         }
-        writePosting(lit, index, entry)
+        setInitial(lit, offset, entry)
     }
 
     // Replacing a blocker keeps the handle and its prefix count.
@@ -184,7 +193,10 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
 
     fun removalWork(lit: Int): Long {
         val tail = tail(lit) ?: return 1L
-        val capacity = capacity(lit)
+        return removalWork(capacity(lit), tail)
+    }
+
+    private fun removalWork(capacity: Int, tail: NativeWatchEntries): Long {
         val directoryWork = if (smallTails == null && tail.size <= 1) 3L else 0L
         if (capacity == 0) return tail.removalWork + directoryWork
         return directoryWork + if (tail.size > 0) tail.removalWork + 2L else 4L
@@ -195,15 +207,35 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
 
     fun removeLast(lit: Int) {
         val capacity = capacity(lit)
-        val previousSizeAndFlags = sizeAndFlags(lit, capacity)
+        removeLast(lit, capacity, sizeAndFlags(lit, capacity), tail(lit))
+    }
+
+    private fun removeLast(lit: Int, capacity: Int, previousSizeAndFlags: Int, tail: NativeWatchEntries?) {
         val size = previousSizeAndFlags and Int.MAX_VALUE
-        val tail = tail(lit)
         if (tail != null) {
             if (size > capacity) tail.removeLast()
             else releasePrefix(lit, tail, size - 1, size)
             if (size == 1 || capacity != 0) releaseEmptyTail(lit, tail)
         }
         resize(lit, size - 1, capacity, previousSizeAndFlags)
+    }
+
+    fun swapPop(lit: Int, index: Int): Long {
+        val sourceStart = seed.start(lit)
+        val capacity = seed.start(lit + 1) - sourceStart
+        val previousSizeAndFlags = sizeAndFlags(lit, capacity)
+        val last = (previousSizeAndFlags and Int.MAX_VALUE) - 1
+        val tail = tail(lit)
+        var work = 4L + if (tail == null) 1L else removalWork(capacity, tail)
+        val entry = if (last < capacity) initialAt(lit, sourceStart + last)
+        else checkNotNull(tail)[last - capacity]
+        if (index < capacity) {
+            val offset = sourceStart + index
+            work += prefixWriteWork(offset, tail != null)
+            setPrefix(lit, offset, entry, tail)
+        } else checkNotNull(tail)[index - capacity] = entry
+        removeLast(lit, capacity, previousSizeAndFlags, tail)
+        return work
     }
 
     fun truncationWork(lit: Int, count: Int): Long {
