@@ -27,12 +27,15 @@ internal class TranscendentalObjectiveQuery(
 
     val hasNonrationalCutoff: Boolean get() = cutoff?.let { it.rational == null } == true
 
+    fun order(source: TranscendentalProblem): TranscendentalExpression? =
+        source.objectiveOrder?.takeIf { expression === source.objective }
+
     fun cutoffFormula(source: TranscendentalProblem, arithmetic: ExactRealArithmetic): TranscendentalFormula.Atom? {
         val value = cutoff ?: return null
         val step = arithmetic.transcendental::step
         val rational = value.rational
         val relation = if (sense == ObjectiveSense.MINIMIZE) PolynomialRelation.LT else PolynomialRelation.GT
-        val order = source.objectiveOrder?.takeIf { expression === source.objective }
+        val order = order(source)
         if (order != null) {
             val check = requireNotNull(incumbent).sourceCheck(arithmetic)
             evaluate(check, order)?.let {

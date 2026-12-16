@@ -209,7 +209,8 @@ operand's order. The original expression still determines the reported objective
 Direct exact inverse hyperbolic sine and tangent objectives also test strict
 improvement in the operand's order. Inverse hyperbolic tangent is strictly
 increasing on its open domain `(-1, 1)`. The original principal-root or quotient
-and logarithm graph determines the checked value.
+and logarithm graph determines the checked value. An endpoint proposal can
+reconstruct the graph's private coordinates before checking the source domains.
 Free algebraic rows impose no domain constraints.
 Function objectives use a private real coordinate linked to the source expression.
 Exact optimization carries the evaluated value through the strict cutoff and

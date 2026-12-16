@@ -818,8 +818,10 @@ logarithm of its odds as the comparison argument.
 Source lowering can retain an equivalent ordering expression for the whole
 objective. Its value on the checked incumbent supplies the strict cutoff.
 Witness checks and publication use the original objective.
-Declared endpoints can propose additional
-incumbents, which undergo the complete original-source check.
+Declared endpoints can propose additional incumbents. For a source with an
+equivalent ordering expression, endpoint repair can reconstruct private quotient
+and principal-root coordinates from required equality links. The repaired proposal
+undergoes the complete original-source check.
 The next query enforces that cutoff in the LP relaxation and checks it again on
 the repaired source point. Interpolation from an incumbent toward an LP proposal
 can supply additional candidates for the original-function check. Finite
