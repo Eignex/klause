@@ -56,8 +56,8 @@ kotlin {
             api("com.eignex:skema:$skemaPin") {
                 version { strictly(skemaPin) }
             }
-            implementation("com.eignex:koblas:0.1.1-20261215.104547-366") {
-                version { strictly("0.1.1-20261215.104547-366") }
+            implementation("com.eignex:koblas:0.1.1-ci.49844801507.1-20261216.162149-1") {
+                version { strictly("0.1.1-ci.49844801507.1-20261216.162149-1") }
             }
             implementation("com.eignex:kumulant:0.3.4-20261215.110238-156")
             implementation("com.eignex:kpermute:1.3.1-20261215.102541-9")
