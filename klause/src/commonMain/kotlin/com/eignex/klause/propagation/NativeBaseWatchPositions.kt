@@ -73,7 +73,8 @@ internal class NativeBaseWatchPositions(factors: Array<out Factor>) {
     private val wideBytes: Long get() = wideRows.size.toLong() * Long.SIZE_BYTES +
         (wideStarts.size.toLong() + wide.size) * Int.SIZE_BYTES
 
-    val primitiveBytes: Long get() = wideBytes + (contiguous?.size?.toLong() ?: checkNotNull(packedPages).primitiveBytes)
+    val primitiveBytes: Long get() = wideBytes +
+        (contiguous?.size?.toLong() ?: checkNotNull(packedPages).primitiveBytes)
 
     fun sharingMemory(sample: SharingMemoryObservation) {
         sample.ownedPool(this, wideBytes, wideBytes)
