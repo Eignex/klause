@@ -11,6 +11,7 @@ import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpObjective
 import com.eignex.klause.lp.engine.ExactLpRow
+import com.eignex.klause.lp.engine.ExactLpRowTerms
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.relaxation.LpRelaxation
@@ -105,7 +106,7 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
         val usesMir: Boolean,
     ) {
         fun scopedRow(id: Long, global: Boolean): LpScopedRow {
-            val terms = columns.indices.map { i -> columns[i] to ExactLpNumber.ofIeee(coefficients[i]) }
+            val terms = ExactLpRowTerms.fromColumns(columns) { ExactLpNumber.ofIeee(coefficients[it]) }
             val slack = ExactLpColumn(ExactLpBounds(lower = ExactLpSide(ExactLpNumber.of(0L))), integral = false)
             return LpScopedRow(id, terms, ExactLpNumber.ofIeee(rhs), slack, ExactLpRow(global = global))
         }

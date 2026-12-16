@@ -20,6 +20,7 @@ import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpObjective
 import com.eignex.klause.lp.engine.ExactLpRow
+import com.eignex.klause.lp.engine.ExactLpRowTerms
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.ExactLpWitness
 import com.eignex.klause.lp.engine.LpBoundAssertion
@@ -646,10 +647,12 @@ internal class LiveQfLraSystem(
             val next = state.model.numVars
             val appended = measureAssertion({ assertionCost.definitionNs += it }) {
                 if (observeAssertionCost) assertionCost.definitionAppends++
+                val terms = ExactLpRowTerms.Builder()
+                for ((column, coefficient) in coefficients) terms.add(column, ExactLpNumber.of(coefficient.negated()))
                 lp.append(
                     LpScopedRow(
                         id,
-                        coefficients.map { it.key to ExactLpNumber.of(it.value.negated()) },
+                        terms.build(),
                         ExactLpNumber.of(0L),
                         ExactLpColumn(ExactLpBounds(), integral = false),
                     ),

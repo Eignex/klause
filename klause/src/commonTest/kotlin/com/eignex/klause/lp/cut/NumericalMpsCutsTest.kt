@@ -230,8 +230,9 @@ class NumericalMpsCutsTest {
         val cut = assertNotNull(sourceObjectiveSplitRow(node.model, 0L, 0, 1.2.nextDown(), 0.7.nextDown()))
 
         for (point in points) {
-            val activity = cut.coefficients().fold(BigFraction.ZERO) { sum, (column, coefficient) ->
-                sum + coefficient.value * point[column]
+            var activity = BigFraction.ZERO
+            for (index in 0 until cut.terms.size) {
+                activity += cut.terms.coefficientAt(index).value * point[cut.terms.columnAt(index)]
             }
             assertTrue(activity <= cut.rhs.value)
         }

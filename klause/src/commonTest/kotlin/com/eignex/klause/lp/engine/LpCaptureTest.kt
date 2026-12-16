@@ -122,6 +122,42 @@ class LpCaptureTest {
     }
 
     @Test
+    fun `scoped row replay should retain fractional coefficients and signed zero`() {
+        val zero = ExactLpNumber.of(0L)
+        val third = ExactLpNumber.of(BigFraction.of(BIG_ONE, bigIntOf(3)))
+        val negativeZero = ExactLpNumber.ofIeee(-0.0)
+        val source = assertNotNull(LpBuilder().apply {
+            addVar(0L, 3L)
+            addVar(0L, 3L)
+        }.build(Sense.MINIMIZE).authoritativeModel())
+        val columns = intArrayOf(0, 1)
+        val coefficients = arrayOf(third, negativeZero)
+        val terms = ExactLpRowTerms.fromColumns(columns) { coefficients[it] }
+        val row = LpScopedRow(0L, terms, zero, ExactLpColumn(ExactLpBounds()))
+        columns.reverse()
+        coefficients.reverse()
+        val capture = LpExactCapture.capture(
+            source,
+            LpReplaySettings(
+                "scoped-row-terms",
+                1L,
+                componentSplit = false,
+                solverKind = LpReplaySolverKind.PERSISTENT,
+            ),
+            listOf(LpExactReplayEvent.Append(row, false)),
+        )
+
+        val decoded = LpExactCapture.decode(capture.encode())
+        val report = LpExactReplay.replay(decoded)
+
+        assertContentEquals(capture.encode(), decoded.encode())
+        assertNull(report.declinedEventIndex)
+        val model = report.steps.single().state.baseModel
+        assertEquals(ExactLpEntry(0, third), model.entries(0).single())
+        assertEquals(ExactLpEntry(0, negativeZero), model.entries(1).single())
+    }
+
+    @Test
     fun `row state keys should distinguish identity lifetime tombstones and retired high water`() {
         val zero = ExactLpNumber.of(0L)
         val source = ExactLpModel(

@@ -69,7 +69,7 @@ internal fun prepareSmtGmi(
     val premises = lp.explainConflict(cut.support, context) ?: return null
     if (budget()) return null
     onStage("GMI_SEPARATED", 1L)
-    if (cut.terms.isEmpty()) return SmtGmiFeasibility.Conflict(premises)
+    if (cut.terms.size == 0) return SmtGmiFeasibility.Conflict(premises)
     return SmtGmiFeasibility.Trial {
         tryCutTrial(lp, source, hint, cut, premises, context, solveContext, budget, onStage)
     }
