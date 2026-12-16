@@ -8,12 +8,17 @@ internal class PagedPropagationInts(private val size: Int, private val default: 
     private var live = IntArray(pages.size)
     private var dense: IntArray? = null
     private var pageValues = 0L
+    private val profile = if (pages.size == 1) Profile(size, default) else null
 
     val isDense: Boolean get() = dense != null
     val hasTwoAllocatedPages: Boolean get() = pages.size == 2 && pageValues == size.toLong()
 
-    operator fun get(index: Int): Int =
-        dense?.get(index) ?: pages[index ushr PAGE_SHIFT]?.get(index and PAGE_MASK) ?: default
+    operator fun get(index: Int): Int {
+        dense?.let { return it[index] }
+        val page = pages[index ushr PAGE_SHIFT]
+        profile?.read(page != null)
+        return page?.get(index and PAGE_MASK) ?: default
+    }
 
     operator fun set(index: Int, value: Int) {
         val array = dense
@@ -22,8 +27,12 @@ internal class PagedPropagationInts(private val size: Int, private val default: 
             return
         }
         val pageIndex = index ushr PAGE_SHIFT
-        val page = pages[pageIndex] ?: run {
-            if (value == default) return
+        val previous = pages[pageIndex]
+        val page = previous ?: run {
+            if (value == default) {
+                profile?.write(value, value, false, false, true, 0)
+                return
+            }
             IntArray(minOf(PAGE_SIZE, size - (pageIndex shl PAGE_SHIFT))) { default }.also {
                 pages[pageIndex] = it
                 pageValues += it.size
@@ -37,10 +46,12 @@ internal class PagedPropagationInts(private val size: Int, private val default: 
             pages[pageIndex] = null
             pageValues -= page.size
         }
+        if (profile != null) profile.write(old, value, previous == null, pages[pageIndex] == null, false, live[pageIndex])
     }
 
     fun materialize(): IntArray {
         dense?.let { return it }
+        profile?.materializing()
         val array = IntArray(size) { default }
         for (index in pages.indices) pages[index]?.copyInto(array, index shl PAGE_SHIFT)
         dense = array
@@ -93,6 +104,51 @@ internal class PagedPropagationInts(private val size: Int, private val default: 
         observeDirectory(sample)
         forEachStoredPage(sample::step) { _, page ->
             sample.owned(page, page.size.toLong() * Int.SIZE_BYTES, true)
+        }
+    }
+
+    private class Profile(private val size: Int, private val default: Int) {
+        private var reads = 0L
+        private var absentReads = 0L
+        private var writes = 0L
+        private var absentWrites = 0L
+        private var additions = 0L
+        private var removals = 0L
+        private var repeated = 0L
+        private var allocations = 0L
+        private var releases = 0L
+        private var maxLive = 0
+        private var caller = "unknown"
+
+        fun read(resident: Boolean) {
+            reads++
+            if (!resident) absentReads++
+        }
+
+        fun write(old: Int, value: Int, allocated: Boolean, released: Boolean, absent: Boolean, live: Int) {
+            writes++
+            if (absent) absentWrites++
+            if (old == default && value != default) additions++
+            if (old != default && value == default) removals++
+            if (old == value) repeated++
+            if (allocated) allocations++
+            if (released) releases++
+            maxLive = maxOf(maxLive, live)
+            if (writes == 1L) {
+                caller = Throwable().stackTraceToString().lineSequence()
+                    .firstOrNull { "PropagationState." in it }?.substringAfter("PropagationState.")?.trim()
+                    ?: "other"
+            }
+            if (writes <= 3L || (writes and 32767L) == 0L) {
+                println("c native-int-occupancy session=${hashCode()} size=$size default=$default caller=$caller " +
+                    "reads=$reads absentReads=$absentReads writes=$writes absentWrites=$absentWrites adds=$additions " +
+                    "removes=$removals repeated=$repeated allocations=$allocations releases=$releases " +
+                    "live=$live maxLive=$maxLive")
+            }
+        }
+
+        fun materializing() {
+            println("c native-int-materialized session=${hashCode()} size=$size default=$default caller=$caller")
         }
     }
 
