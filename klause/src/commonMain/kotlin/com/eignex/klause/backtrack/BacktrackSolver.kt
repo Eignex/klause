@@ -138,7 +138,7 @@ class BacktrackSolver internal constructor(
         val handle = ResumableMinimize(
             this,
             objective,
-            params.copy(objectiveBoundSupplier = { activeCutoff },
+            params.copy(objectiveBoundSupplier = { activeCutoff }, sharedIncumbents = null,
                 cancellation = handleCancellation.withLifetime(handleCancellation)),
             rebindable = true,
             exactObjectiveBoundSupplier = { activeExactCutoff.takeIf { exactCompletion } },

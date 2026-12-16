@@ -107,6 +107,7 @@ internal class BacktrackRepair(val label: String = "standard", val maxDecisions:
             .copy(
                 maxDecisions = maxDecisions,
                 objectiveBoundSupplier = { incumbentObjective },
+                sharedIncumbents = null,
                 cancellation = base.cancellation or context.params.cancellation,
             )
         val result = engine.minimize(context.objective, pinned)

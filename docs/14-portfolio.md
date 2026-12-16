@@ -288,7 +288,11 @@ store through a read-only callback that its lifecycle owner clears on close.
 
 Optimization exhaustion without an incumbent is an original-source refutation only
 when the installed complete worker routes objective cutoffs through the scheduler and
-used no finite shared cutoff. The scheduler retains observed cutoffs for proof
+used no finite shared cutoff. A backtrack worker reads the pooled incumbent both as
+that cutoff and as its verified assignment, which bounds its
+[objective cutoff row](09-search.md#traversal-and-branching); either read records the
+cutoff, so a worker whose row followed the pool never earns unrestricted exhaustion.
+The scheduler retains observed cutoffs for proof
 admission: a finite cutoff supports only its conditional bound, while unrestricted
 exhaustion with a checked incumbent establishes attainment. Heuristic arms gain no
 completion authority from exhaustion. Improvement-only and auxiliary proof arms never

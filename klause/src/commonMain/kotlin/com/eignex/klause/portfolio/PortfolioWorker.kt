@@ -16,6 +16,7 @@ import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.solver.incumbent.EvidenceKind
 import com.eignex.klause.solver.incumbent.IncumbentExchange
+import com.eignex.klause.solver.incumbent.IncumbentSource
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
@@ -36,7 +37,8 @@ class PortfolioWorker private constructor(
     private val solveFn: (ExecutionControl, Long?) -> SolveResult,
     private val improvementsFn: (() -> Double, Sample?, ExecutionControl, Long?) -> Sequence<MinimizeResult>,
     private val samplesFn: (ExecutionControl) -> Sequence<Sample>,
-    private val resumableFn: ((() -> Double, ExecutionControl?, Sample?) -> ResumableSearch?)?,
+    private val resumableFn: ((() -> Double, IncumbentSource<Sample, *>?, ExecutionControl?, Sample?) ->
+        ResumableSearch?)?,
     private val resumableSolveFn: ((ExecutionControl?) -> ResumableSolve?)?,
     private val withInstructions: Boolean,
     private val closeFn: () -> Unit,
@@ -151,13 +153,15 @@ class PortfolioWorker private constructor(
      * Opens a pause/resume handle over this worker's optimisation, or `null` when the engine cannot pause.
      * [readBound] exposes the portfolio's shared best objective for bound pruning.
      */
-    fun newResumableSearch(readBound: () -> Double): ResumableSearch? = resumableFn?.invoke(readBound, null, null)
+    fun newResumableSearch(readBound: () -> Double): ResumableSearch? =
+        resumableFn?.invoke(readBound, null, null, null)
 
     internal fun newResumableSearch(
         readBound: () -> Double,
         cancellation: ExecutionControl,
         warmStart: Sample? = null,
-    ): ResumableSearch? = resumableFn?.invoke(readBound, cancellation, warmStart)
+        sharedIncumbents: IncumbentSource<Sample, *>? = null,
+    ): ResumableSearch? = resumableFn?.invoke(readBound, sharedIncumbents, cancellation, warmStart)
 
     /** Opens a pause/resume handle over this worker's satisfaction search, or `null` when the engine cannot pause. */
     fun newResumableSolve(): ResumableSolve? = resumableSolveFn?.invoke(null)
@@ -207,8 +211,8 @@ class PortfolioWorker private constructor(
                 improvements({ Double.POSITIVE_INFINITY }, cancel, maxInstructions = limit).map(::checked)
             },
             samplesFn = { emptySequence() },
-            resumableFn = { _, cancel, _ ->
-                val search = resumableFn?.invoke({ Double.POSITIVE_INFINITY }, cancel, null)
+            resumableFn = { _, _, cancel, _ ->
+                val search = resumableFn?.invoke({ Double.POSITIVE_INFINITY }, null, cancel, null)
                 search?.let { child ->
                     object : ResumableSearch by child, InstructionSlicedSearch, ReseedGuard {
                         override val chargedInstructions: Long
@@ -289,8 +293,8 @@ class PortfolioWorker private constructor(
          * Wraps a typed [session] and base [params] as a type-erased worker. [objective] may be null for a
          * satisfaction-only worker, on which [improvements] fails fast. [withBound] injects the shared objective
          * bound and [withWarmStart] a portfolio incumbent into the params; pass null for an engine without that
-         * seam. [withInstructionBudget] installs a counted per-segment allowance; engines without a deterministic
-         * segment counter leave it null.
+         * seam. [withSharedIncumbents] injects the verified incumbents that bound rounds. [withInstructionBudget]
+         * installs a counted per-segment allowance; engines without a deterministic segment counter leave it null.
          */
         fun <P : SolverParams> of(
             label: String,
@@ -300,6 +304,7 @@ class PortfolioWorker private constructor(
             objective: LinearObjective? = null,
             withWarmStart: ((P, Sample) -> P)? = null,
             withInstructionBudget: ((P, Long) -> P)? = null,
+            withSharedIncumbents: ((P, IncumbentSource<Sample, *>) -> P)? = null,
             withBound: ((P, () -> Double) -> P)? = null,
         ): PortfolioWorker {
             // withCancellation declares a SolverParams return on the interface but every
@@ -311,11 +316,13 @@ class PortfolioWorker private constructor(
                 val budget = withInstructionBudget
                 return if (maxInstructions != null && budget != null) budget(p, maxInstructions) else p
             }
-            val resumableFn: ((() -> Double, ExecutionControl?, Sample?) -> ResumableSearch?)? =
+            val resumableFn: ((() -> Double, IncumbentSource<Sample, *>?, ExecutionControl?, Sample?) ->
+                ResumableSearch?)? =
                 if (objective != null) {
-                    { readBound, cancellation, warmStart ->
+                    { readBound, shared, cancellation, warmStart ->
                         val base = cancellation?.let(::withCancel) ?: params
                         var p = withBound?.invoke(base, readBound) ?: base
+                        if (shared != null && withSharedIncumbents != null) p = withSharedIncumbents(p, shared)
                         if (warmStart != null && withWarmStart != null) p = withWarmStart(p, warmStart)
                         session.resumable(objective, p)
                     }
@@ -381,7 +388,7 @@ class PortfolioWorker private constructor(
             solveFn = { _, _ -> error("PortfolioWorker '$label' only minimizes") },
             improvementsFn = improvements,
             samplesFn = { emptySequence() },
-            resumableFn = resumable?.let { open -> { readBound, _, _ -> open(readBound) } },
+            resumableFn = resumable?.let { open -> { readBound, _, _, _ -> open(readBound) } },
             resumableSolveFn = null,
             withInstructions = countsInstructions,
             closeFn = {},
