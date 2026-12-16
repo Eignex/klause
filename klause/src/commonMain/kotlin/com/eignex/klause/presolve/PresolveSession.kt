@@ -15,6 +15,7 @@ import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
+import com.eignex.util.process.printErrorLine
 
 // [domains] carries only the pass's own narrowings; tightenings the kept and added factors imply are
 // re-derived by propagation, which keeps the delta minimal.
@@ -121,6 +122,10 @@ internal class PresolveSession(
         } else if (propagate(allFactors = false) != null) {
             infeasible = true
         }
+        printErrorLine(
+            "% 5392 finite session initialized: indexedPositions=${state.initializedWatches?.pos?.size ?: 0}" +
+                " propagationWork=${state.work} propagationStopped=${state.runCancelled}",
+        )
     }
 
     // Append-only logs of every factor add / drop, in application order, so a pass holding a saved
