@@ -1217,8 +1217,11 @@ class Portfolio(
                 laneFailure?.let { throw it }
             }
             val primary = execution.exceptionOrNull()
-            // The lanes have joined. Only open native handles still need their borrowed postings.
-            for (i in workers.indices) workers[i].nativeProjection?.releaseNativeWatchSeed()
+            // After the lanes join, only open handles need their borrowed data.
+            for (worker in workers) {
+                worker.nativeProjection?.releaseNativeWatchSeed()
+                worker.sharedPropagationProjection?.release()
+            }
             val cleanup = runCatching { closeAll(primary) }
             val failure = primary ?: cleanup.exceptionOrNull()
             for (worker in workers) {
@@ -1730,7 +1733,16 @@ class Portfolio(
             diagnostics?.onEvent?.invoke(PortfolioEvent.Retired(arm))
             remaining--
             closeHandle(arm)
+            releaseRetiredProjection(arm)
             if (remaining == 0) finish()
+        }
+
+        private fun releaseRetiredProjection(arm: Int) {
+            val shared = workers[arm].sharedPropagationProjection ?: return
+            for (i in workers.indices) {
+                if (!retired[i] && workers[i].sharedPropagationProjection === shared) return
+            }
+            shared.release()
         }
 
         private fun emitExit(arm: Int, cause: String) {

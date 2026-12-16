@@ -268,6 +268,7 @@ internal class BacktrackWorkerConfig(
             (label == BacktrackArm.SatOptimized.label || label == BacktrackArm.SelectorSwitch.label)
         val solver = BacktrackSolver(
             problem, context, matchedPools?.nativeProjection, mixedIntegerBlockFastPath, scopeFirstIntegerRow,
+            sharedPropagationProjection = matchedPools?.sharedPropagationProjection,
         )
         val session = StatelessSession(solver)
         worker = PortfolioWorker.of(
@@ -291,6 +292,7 @@ internal class BacktrackWorkerConfig(
                 params.lubyRestartBase != null
             it.sharedPools = matchedPools
             it.nativeProjection = matchedPools?.nativeProjection
+            it.sharedPropagationProjection = matchedPools?.sharedPropagationProjection
             it.sharing = sharing
             it.sharingMeter = meter
             it.optimalityGap = params.optimalityGap

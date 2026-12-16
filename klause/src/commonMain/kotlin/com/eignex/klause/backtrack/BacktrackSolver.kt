@@ -9,6 +9,7 @@ import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.SharedPropagationProjection
 import com.eignex.klause.schema.VariableSchema
 import com.eignex.klause.solver.Optimizer
 import com.eignex.klause.solver.PullSearchStream
@@ -61,6 +62,7 @@ class BacktrackSolver internal constructor(
     private val nativeProjection: PropagationProblem?,
     internal val mixedIntegerBlockFastPath: Boolean,
     internal val scopeFirstIntegerRow: Boolean = false,
+    internal val sharedPropagationProjection: SharedPropagationProjection? = null,
 ) : Solver<BacktrackParams>,
     Optimizer<BacktrackParams>,
     ResumableOptimizer<BacktrackParams>,
@@ -69,8 +71,14 @@ class BacktrackSolver internal constructor(
     /** Solve a baked problem whose LP deductions are certified exactly. */
     constructor(problem: BakedProblem) : this(problem, LpSolveContext.Production)
 
-    internal constructor(problem: BakedProblem, lpSolveContext: LpSolveContext,
-        nativeProjection: PropagationProblem? = null) : this(problem, lpSolveContext, nativeProjection, false)
+    internal constructor(
+        problem: BakedProblem,
+        lpSolveContext: LpSolveContext,
+        nativeProjection: PropagationProblem? = null,
+        sharedPropagationProjection: SharedPropagationProjection? = null,
+    ) : this(
+        problem, lpSolveContext, nativeProjection, false, sharedPropagationProjection = sharedPropagationProjection,
+    )
 
     internal fun propagationProjection(nativeSat: Boolean, model: BakedProblem = problem): PropagationProblem =
         if (nativeSat && nativeProjection?.isNativeSatEligible == true && nativeProjection.problem === model) {

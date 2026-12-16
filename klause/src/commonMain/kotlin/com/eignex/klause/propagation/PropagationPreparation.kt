@@ -1,9 +1,48 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.solver.builtInExecutionCapabilities
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.concurrent.Mutex
 
 internal const val PROPAGATION_PREPARATION_BATCH_SIZE: Int = 256
+
+internal class SharedPropagationProjection private constructor(val problem: BakedProblem, private val lock: Mutex) {
+    private var steps: Iterator<PropagationProblem?>? = null
+    private var completed: PropagationProblem? = null
+
+    fun advance(): PropagationProblem? = lock.withLock {
+        completed ?: prepareBatch()
+    }
+
+    fun release() = lock.withLock {
+        steps = null
+        completed = null
+    }
+
+    @Suppress("TooGenericExceptionCaught") // A failed iterator cannot be resumed by another worker.
+    private fun prepareBatch(): PropagationProblem? {
+        val iterator = steps ?: PropagationProblem.preparation(problem).also { steps = it }
+        return try {
+            iterator.next()?.also {
+                completed = it
+                steps = null
+            }
+        } catch (failure: Throwable) {
+            steps = null
+            throw failure
+        }
+    }
+
+    companion object {
+        fun forBooleanOptimization(problem: BakedProblem, lock: Mutex): SharedPropagationProjection? {
+            if (problem.numBoolVars == 0 || problem.numIntVars != 0 || problem.numRealVars != 0) return null
+            if (problem.factorProjections?.nativePropagation == false) return null
+            if (problem.factors.any { it.builtInExecutionCapabilities() == null }) return null
+            return SharedPropagationProjection(problem, lock)
+        }
+    }
+}
 
 internal class PropagationPreparation(
     problem: Problem,
@@ -16,8 +55,10 @@ internal class PropagationPreparation(
     private val costAware: Boolean = false,
     private val reasonPreflight: Boolean = false,
     private val retainedRootClauses: List<RetainedBooleanClause> = emptyList(),
+    sharedProjection: SharedPropagationProjection? = null,
 ) {
-    private var projections: Iterator<PropagationProblem?>? = PropagationProblem.preparation(problem)
+    private val shared = sharedProjection?.takeIf { it.problem === problem }
+    private var projections = if (shared == null) PropagationProblem.preparation(problem) else null
     private var projection: PropagationProblem? = null
     private var state: PropagationState? = null
     private var states: Iterator<PropagationState?>? = null
@@ -40,7 +81,7 @@ internal class PropagationPreparation(
         result?.let { return it }
         if (cancellation()) return null
         val projected = projection ?: run {
-            projection = checkNotNull(projections).next()
+            projection = if (shared == null) checkNotNull(projections).next() else shared.advance()
             if (projection != null) projections = null
             return null
         }

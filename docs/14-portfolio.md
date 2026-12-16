@@ -272,7 +272,11 @@ Learned-store observations cover native arena or general payload, policy columns
 watch and queue capacity, pending attachments, antecedent arrays and their indexes,
 the undo journal and bound/hole histories. Pool payload belongs to the pool and is
 counted once by identity; reason arrays are deduplicated by identity within one
-observation and can alias learned payload. Native workers borrow the problem's
+observation and can alias learned payload. Backtrack and ALNS bootstrap arms in a
+mixed Boolean optimization portfolio share one resumable built-in propagation
+projection for their common source. Each arm keeps its own root and mutable state.
+The portfolio releases the shared projection after the last borrower retires or
+the lanes join. Native workers borrow the problem's
 immutable source clauses and their initial watch index. After the lanes join, the
 portfolio releases the cached index before closing its remaining handles. Each open
 native handle retains its borrow through retirement. Session watch capacity includes
