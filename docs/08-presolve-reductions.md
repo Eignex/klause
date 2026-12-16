@@ -39,7 +39,9 @@ The equality stays to enforce the remaining relation.
 
 Dependent-equality removal uses fraction-free elimination over unconditional exact
 integer, real and mixed equalities and refutes rationally inconsistent blocks. Tagged
-source coordinates keep the namespaces disjoint. Integral constants retain arbitrary
+source coordinates keep the namespaces disjoint. Each surviving coordinate receives
+a matrix column on its first encounter in a merged equality. The pass sorts each
+row by those matrix columns for sparse elimination. Integral constants retain arbitrary
 width; finite binary64 constants are read as exact rationals and their denominators
 are cleared. Nonzero source feasibility tolerance excludes the pass wherever the slack can
 relax a row: always for a source without a float interpretation, and for a source that types

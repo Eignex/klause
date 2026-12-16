@@ -14,6 +14,9 @@ import com.eignex.klause.lp.lattice.bareissEchelon
 import com.eignex.klause.presolve.PresolveScan
 import com.eignex.klause.presolve.SourceDelta
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.sortedRowColumns
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -41,7 +44,8 @@ internal object DependentEqualities {
 
     private fun dropImpliedWithin(problem: Problem, cancellation: PresolveScan): SourceDelta {
         if (problem.semantics.relaxesRows(problem.numRealVars)) return SourceDelta()
-        val columns = LinkedHashMap<Int, Int>()
+        val columns = MutableIntIntMap()
+        val references = IntArrayList()
         val droppableFactorOf = ArrayList<Int>()
         val rows = ArrayList<SparseIntRow>()
         val rhs = ArrayList<BigInt>()
@@ -65,11 +69,18 @@ internal object DependentEqualities {
                 entries += exact.first.size
                 if (entries > limits.maxTotalEntries) return SourceDelta()
                 val removeFactor = droppable && !isBinaryPartition(exact.first, exact.second, problem)
-                val indexed = exact.first.entries.map { (ref, value) ->
-                    columns.getOrPut(ref) { columns.size } to value
-                }.sortedBy { it.first }
+                val terms = exact.first
+                val indexed = sortedRowColumns(terms, columnOf = { ref ->
+                    val existing = columns.getOrDefault(ref, -1)
+                    if (existing >= 0) existing else {
+                        val next = references.size
+                        references.add(ref)
+                        columns.put(ref, next)
+                        next
+                    }
+                })
                 droppableFactorOf.add(if (removeFactor) i else -1)
-                rows.add(SparseIntRow(indexed.map { it.first }.toIntArray(), indexed.map { it.second }.toTypedArray()))
+                rows.add(SparseIntRow(indexed, Array(indexed.size) { terms.getValue(references[indexed[it]]) }))
                 rhs.add(exact.second)
             }
         }

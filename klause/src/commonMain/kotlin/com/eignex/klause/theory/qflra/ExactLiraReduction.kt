@@ -20,6 +20,7 @@ import com.eignex.klause.lp.exactColumnLower
 import com.eignex.klause.lp.exactColumnUpper
 import com.eignex.klause.lp.exactMixedEchelonHermite
 import com.eignex.klause.lp.exactMixedTriangularBounds
+import com.eignex.klause.lp.exactRow
 import com.eignex.klause.lp.satisfiesSourceRows
 import com.eignex.klause.lp.sourceDoubleBoundedSplit
 import com.eignex.klause.lp.sourceEqualityRows
@@ -29,6 +30,7 @@ import com.eignex.klause.solver.result.SmtStatsSink
 import com.eignex.klause.solver.result.SourceLpWorkStats
 import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.sortedRowColumns
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_TWO
 import com.eignex.util.numbers.BigFraction
@@ -440,13 +442,7 @@ private fun ExactLiraReduction.Bounded.extend(
                     coefficients[target] = coefficient
                 }
             }
-            val ordered = coefficients.entries.sortedBy { it.key }
-            ExactRationalInequality(
-                ordered.map { it.key }.toIntArray(),
-                ordered.map { it.value },
-                rhs,
-                transformedRow.strict,
-            )
+            exactRow(coefficients, rhs, transformedRow.strict)
         }
         val half = BigFraction.of(BIG_ONE, BIG_TWO)
         val shifted = extensionRows.map { row ->
@@ -480,15 +476,20 @@ private fun ExactLiraReduction.Bounded.extend(
 }
 
 private fun ExactMixedBoundedRow.asUpper(): ExactRationalInequality {
-    val ordered = coefficients.entries.sortedBy { it.key }
-    return ExactRationalInequality(ordered.map { it.key }.toIntArray(), ordered.map { it.value }, upper, upperStrict)
+    val columns = sortedRowColumns(coefficients)
+    return ExactRationalInequality(
+        columns,
+        List(columns.size) { coefficients.getValue(columns[it]) },
+        upper,
+        upperStrict,
+    )
 }
 
 private fun ExactMixedBoundedRow.asLower(): ExactRationalInequality {
-    val ordered = coefficients.entries.sortedBy { it.key }
+    val columns = sortedRowColumns(coefficients)
     return ExactRationalInequality(
-        ordered.map { it.key }.toIntArray(),
-        ordered.map { it.value.negated() },
+        columns,
+        List(columns.size) { coefficients.getValue(columns[it]).negated() },
         lower.negated(),
     )
 }

@@ -1,5 +1,6 @@
 package com.eignex.klause.theory.qflra
 
+import com.eignex.klause.lp.exactRow
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -63,9 +64,7 @@ internal fun prepareMixedEqualityRepair(
             if (previous == null) {
                 stop.charge(coefficients.size.toLong() * coefficients.size + 1L)
                 if (stop()) return null
-                val ordered = coefficients.keys.sorted()
-                pivots[pivot] = ExactRationalInequality(ordered.toIntArray(),
-                    ordered.map(coefficients::getValue), bound)
+                pivots[pivot] = exactRow(coefficients, bound)
                 onStage?.invoke("RECOVERY_EQUALITY_PIVOT")
                 break
             }
@@ -150,9 +149,7 @@ internal class MixedEqualityRepair(
             }
             stop.charge(coefficients.size.toLong() * coefficients.size + 1L)
             if (stop()) return null
-            val ordered = coefficients.keys.sorted()
-            residual += ExactRationalInequality(ordered.toIntArray(), ordered.map(coefficients::getValue), bound,
-                row.strict)
+            residual += exactRow(coefficients, bound, row.strict)
         }
         val free = realCompletion?.invoke(pivots.size, residual, stop) ?: return null
         if (stop()) return null

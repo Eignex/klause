@@ -5,6 +5,7 @@ import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.evidence.SourceInequality
 import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.sortedRowColumns
 import com.eignex.util.numbers.magnitudeBitLength
 
 internal class LinearAuthorityTemplate private constructor(
@@ -87,7 +88,7 @@ internal class LinearAuthorityTemplate private constructor(
             val rows = ArrayList<ExactRationalInequality>()
             for (premise in numeric.premises.values) {
                 if (cancellation()) return null
-                rows += premise.inequality.row(indices)
+                rows += premise.inequality.row(coordinates, indices)
             }
             val separated = if (cuts) {
                 LinearAuthorityCuts.prepare(numeric, cancellation, complementaryCuts, onCutWork) ?: return null
@@ -97,8 +98,16 @@ internal class LinearAuthorityTemplate private constructor(
     }
 }
 
-internal fun SourceInequality.row(indices: Map<SourceCoordinate, Int>): ExactRationalInequality {
-    val entries = coefficients.entries.sortedBy { indices.getValue(it.key) }
-    return ExactRationalInequality(entries.map { indices.getValue(it.key) }.toIntArray(),
-        entries.map { it.value }, rhs, strict)
+internal fun SourceInequality.row(
+    coordinates: List<SourceCoordinate>,
+    indices: Map<SourceCoordinate, Int>,
+): ExactRationalInequality {
+    val terms = coefficients
+    val columns = sortedRowColumns(terms, columnOf = { indices.getValue(it) })
+    return ExactRationalInequality(
+        columns,
+        List(columns.size) { terms.getValue(coordinates[columns[it]]) },
+        rhs,
+        strict,
+    )
 }

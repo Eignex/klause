@@ -38,6 +38,7 @@ import com.eignex.klause.solver.search.SearchRealValue
 import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
+import com.eignex.klause.util.sortedRowColumns
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
@@ -802,8 +803,8 @@ private class SmtTermKey(val columns: IntArray, private val coefficients: List<B
 
     companion object {
         fun of(expression: Map<Int, BigFraction>): SmtTermKey {
-            val entries = expression.entries.sortedBy { it.key }
-            return SmtTermKey(IntArray(entries.size) { entries[it].key }, entries.map { it.value })
+            val columns = sortedRowColumns(expression)
+            return SmtTermKey(columns, List(columns.size) { expression.getValue(columns[it]) })
         }
     }
 }
