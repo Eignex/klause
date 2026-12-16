@@ -1,9 +1,12 @@
 # Prospective source reservations; a name here does not establish untouched status.
 # Claim known related encodings with an owning issue before execution; retain eligibility evidence outside the repo.
 # Move executed sources to roadmap-exposed, including failed or unsuitable applicability screens.
-miplib2017/neos-3068746-nene
 # #3843 ordinary-arithmetic confirmation owns neos-3068746-nene and the underlying
 # subsetcard random4reg-75 group, including all related encodings and permutations.
+# Disposition: neos-3068746-nene stays reserved for #3843 and runs in the step 12 integer confirmation as one
+# extra lineage beside the six klause-generated-3843-v3 lineages, under the same usability rule; it does not
+# count toward the six.
+miplib2017/neos-3068746-nene
 pb-comp/normalized-PB24/DEC-LIN/nordstrom/CombinatorialBenchmarksPBsolvers/subsetcard/random4reg_opb_shuffle/normalized-subsetcard-geq-random4reg-75.shuf-3
 miplib2017/neos-3665875-lesum
 miplib2017/neos-4736745-arroux
@@ -24,3 +27,56 @@ klause-generated-4651-v1/thermal-duty
 # Local custody claim SHA-256: caaf7063a52c1835e2a2911f6cc3f8850c03675fd1e389fe7a31d4f7b10e9118
 klause-generated-3828-v2/power-ladders
 klause-generated-3828-v2/monotone-patches
+
+# #3843 holds these protocol v3 integer confirmation lineages and their related encodings: binpack, mdmkp and
+# lotsize, replicates 1 and 2, each a ladder of eight sizes (the mdmkp OPB twins <name>.opb belong to their
+# lineage). Step 12 uses one rung per lineage, chosen from the clause-only control alone.
+# Local custody claim SHA-256: 1f4c13e64be0ada1c4bb9bb1ce686b429f869d0e420aaec367197c63d33ce627
+klause-generated-3843-v3/binpack-t4b5-1
+klause-generated-3843-v3/binpack-t5b9-1
+klause-generated-3843-v3/binpack-t6b5-1
+klause-generated-3843-v3/binpack-t7b7-1
+klause-generated-3843-v3/binpack-t8b5-1
+klause-generated-3843-v3/binpack-t10b12-1
+klause-generated-3843-v3/binpack-t12b13-1
+klause-generated-3843-v3/binpack-t14b15-1
+klause-generated-3843-v3/binpack-t4b3-2
+klause-generated-3843-v3/binpack-t5b7-2
+klause-generated-3843-v3/binpack-t6b8-2
+klause-generated-3843-v3/binpack-t7b7-2
+klause-generated-3843-v3/binpack-t8b9-2
+klause-generated-3843-v3/binpack-t10b8-2
+klause-generated-3843-v3/binpack-t12b14-2
+klause-generated-3843-v3/binpack-t14b14-2
+klause-generated-3843-v3/mdmkp-n16-1
+klause-generated-3843-v3/mdmkp-n20-1
+klause-generated-3843-v3/mdmkp-n24-1
+klause-generated-3843-v3/mdmkp-n28-1
+klause-generated-3843-v3/mdmkp-n32-1
+klause-generated-3843-v3/mdmkp-n40-1
+klause-generated-3843-v3/mdmkp-n48-1
+klause-generated-3843-v3/mdmkp-n60-1
+klause-generated-3843-v3/mdmkp-n16-2
+klause-generated-3843-v3/mdmkp-n20-2
+klause-generated-3843-v3/mdmkp-n24-2
+klause-generated-3843-v3/mdmkp-n28-2
+klause-generated-3843-v3/mdmkp-n32-2
+klause-generated-3843-v3/mdmkp-n40-2
+klause-generated-3843-v3/mdmkp-n48-2
+klause-generated-3843-v3/mdmkp-n60-2
+klause-generated-3843-v3/lotsize-i2p4-1
+klause-generated-3843-v3/lotsize-i2p6-1
+klause-generated-3843-v3/lotsize-i3p5-1
+klause-generated-3843-v3/lotsize-i3p6-1
+klause-generated-3843-v3/lotsize-i4p6-1
+klause-generated-3843-v3/lotsize-i4p8-1
+klause-generated-3843-v3/lotsize-i5p8-1
+klause-generated-3843-v3/lotsize-i6p10-1
+klause-generated-3843-v3/lotsize-i2p4-2
+klause-generated-3843-v3/lotsize-i2p6-2
+klause-generated-3843-v3/lotsize-i3p5-2
+klause-generated-3843-v3/lotsize-i3p6-2
+klause-generated-3843-v3/lotsize-i4p6-2
+klause-generated-3843-v3/lotsize-i4p8-2
+klause-generated-3843-v3/lotsize-i5p8-2
+klause-generated-3843-v3/lotsize-i6p10-2
