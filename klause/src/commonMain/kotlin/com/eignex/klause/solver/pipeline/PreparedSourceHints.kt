@@ -17,6 +17,8 @@ import com.eignex.klause.util.ExecutionControl
 
 internal class PreparedSourceHints(val sweep: DefinitionalSweep?, val objective: IncrementalObjective?)
 
+private class ProjectedDefinitionHints(val hints: List<DefinitionHint>, val references: SourceDefinitionReferences?)
+
 internal fun PreparedSourceInvocation.heuristicHints(
     problem: Problem,
     objective: LinearObjective?,
@@ -53,6 +55,44 @@ internal fun PreparedSourceInvocation.heuristicHints(
         val functional = objective?.let { sweep.functionalObjective(it, stop) }
         return if (stop()) null else PreparedSourceHints(sweep, functional)
     }
+    val mapped = projectDefinitionHints(plan, projection, definitions, stop) ?: return null
+    val hints = mapped.hints
+    val references = mapped.references
+    if (references == null) {
+        val sweep = DefinitionalSweep.fromSource(problem, hints, stop)
+        if (stop()) return null
+        val functional = objective?.let { sweep?.functionalObjective(it, stop) }
+        return if (stop()) null else PreparedSourceHints(sweep, functional)
+    }
+    val moveFolds = references.foldsForMoves(objective, stop) ?: return null
+    val inferred = DefinitionalSweep.infer(problem, references.integers, moveFolds, stop, clausesOnly)
+    if (stop()) return null
+    val sweep = DefinitionalSweep.withSource(problem, inferred, hints, stop)
+    if (stop()) return null
+    val gradient = if (objective != null && references.folds.isNotEmpty()) {
+        val allFolds = DefinitionalSweep.infer(problem, references.integers, references.folds, stop, clausesOnly)
+        if (stop()) return null
+        DefinitionalSweep.withSource(problem, allFolds, hints, stop)
+    } else sweep
+    if (stop()) return null
+    val captureBooleanCosts = sweep == null && ExecutionStrategy.LOCAL_SEARCH in strategies &&
+        problem.semantics.effective.format == SourceFormat.WCNF &&
+        problem.numBoolVars <= 1_000_000 && problem.numIntVars == 0 && problem.numRealVars == 0
+    val functional = objective?.let {
+        gradient?.functionalObjective(
+            it, stop, captureBooleanCosts,
+            compactBoolean = clausesOnly && hints.isEmpty() && sweep == null && !captureBooleanCosts,
+        )
+    }
+    return if (stop()) null else PreparedSourceHints(sweep, functional)
+}
+
+private fun PreparedSourceInvocation.projectDefinitionHints(
+    plan: PreparedSourcePlan,
+    projection: SourceMapping,
+    definitions: List<DefinitionHint>,
+    stop: ExecutionControl,
+): ProjectedDefinitionHints? {
     val projected = projection.retainedCoordinates(stop) ?: return null
     val planned = plan.sourceCoordinates(stop) ?: return null
     val coordinates = planned.followedBy(projected, stop) ?: return null
@@ -81,33 +121,7 @@ internal fun PreparedSourceInvocation.heuristicHints(
         mapped?.let(hints::add)
     }
     val references = source.definitionReferences?.let { it.remapped(coordinates, stop) ?: return null }
-    if (references == null) {
-        val sweep = DefinitionalSweep.fromSource(problem, hints, stop)
-        if (stop()) return null
-        val functional = objective?.let { sweep?.functionalObjective(it, stop) }
-        return if (stop()) null else PreparedSourceHints(sweep, functional)
-    }
-    val moveFolds = references.foldsForMoves(objective, stop) ?: return null
-    val inferred = DefinitionalSweep.infer(problem, references.integers, moveFolds, stop, clausesOnly)
-    if (stop()) return null
-    val sweep = DefinitionalSweep.withSource(problem, inferred, hints, stop)
-    if (stop()) return null
-    val gradient = if (objective != null && references.folds.isNotEmpty()) {
-        val allFolds = DefinitionalSweep.infer(problem, references.integers, references.folds, stop, clausesOnly)
-        if (stop()) return null
-        DefinitionalSweep.withSource(problem, allFolds, hints, stop)
-    } else sweep
-    if (stop()) return null
-    val captureBooleanCosts = sweep == null && ExecutionStrategy.LOCAL_SEARCH in strategies &&
-        problem.semantics.effective.format == SourceFormat.WCNF &&
-        problem.numBoolVars <= 1_000_000 && problem.numIntVars == 0 && problem.numRealVars == 0
-    val functional = objective?.let {
-        gradient?.functionalObjective(
-            it, stop, captureBooleanCosts,
-            compactBoolean = clausesOnly && hints.isEmpty() && sweep == null && !captureBooleanCosts,
-        )
-    }
-    return if (stop()) null else PreparedSourceHints(sweep, functional)
+    return ProjectedDefinitionHints(hints, references)
 }
 
 private fun SourceDefinitionReferences.foldsForMoves(

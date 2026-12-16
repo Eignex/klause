@@ -194,7 +194,8 @@ Hint projection and affine reconstruction share one immutable retained-coordinat
 remap for the same source mapping. Preparation charges its construction once and
 charges the subsequent rebuild-step visits as they occur. Source-plan capture,
 retained-coordinate capture, and composition transfer their completed private
-tables to the remap.
+tables to the remap. Coordinate projection passes only mapped hints and references
+into definition construction, leaving the temporary remaps collectible before it begins.
 Boolean comparison hints can substitute unit-divisor affine inputs over retained
 columns while preserving their Boolean output, relation and strictness. Expansion
 charges the preparation allowance and declines cancellation or checked overflow;
