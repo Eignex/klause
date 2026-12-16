@@ -20,6 +20,7 @@ import com.eignex.klause.solver.result.PresolveSizeStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
 import com.eignex.klause.util.SparseLongRow
+import com.eignex.klause.util.linearRowActivity
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.numbers.CheckedLongOverflowException
@@ -271,17 +272,24 @@ internal class SubsetDomination(private val visitCap: Int = SUBSET_VISIT_CAP) {
             if (ratio <= 0L || (scale != 0L && scale != ratio)) return false
             scale = ratio
         }
-        var extra = 0L
         var narrowerIndex = 0
-        for (index in 0 until wider.size) {
-            val v = wider.columnAt(index)
-            if (narrowerIndex < narrower.size && narrower.columnAt(narrowerIndex) == v) {
-                narrowerIndex++
-                continue
-            }
-            val cb = wider.coefficientAt(index)
-            if (!ranges.isClosed(v)) return false
-            extra = addExact(extra, mulExact(cb, if (cb >= 0L) ranges.max(v) else ranges.min(v)))
+        val extra = linearRowActivity(
+            wider.size, 0L, maximum = true,
+            coefficient = { index ->
+                if (narrowerIndex < narrower.size && narrower.columnAt(narrowerIndex) == wider.columnAt(index)) {
+                    narrowerIndex++
+                    0L
+                } else {
+                    wider.coefficientAt(index)
+                }
+            },
+            bound = { index, upper ->
+                val v = wider.columnAt(index)
+                if (!ranges.isClosed(v)) return false
+                if (upper) ranges.max(v) else ranges.min(v)
+            },
+        ) { total, coefficient, endpoint ->
+            addExact(total, mulExact(coefficient, endpoint))
         }
         return addExact(mulExact(scale, checkNotNull(narrower.upper)), extra) <= checkNotNull(wider.upper)
     }
