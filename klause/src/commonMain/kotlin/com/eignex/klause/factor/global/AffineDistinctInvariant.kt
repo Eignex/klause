@@ -86,7 +86,7 @@ internal class AffineDistinctInvariant(private val vars: IntArray, private val o
         val variable = vars[occupant]
         val owner = state.seeding.ownerInt?.get(variable) ?: -1
         if (owner >= 0) {
-            (state.factors[owner] as? AllDifferentInvariant)?.proposeOwnedSwaps(state, owner, variable, sink)
+            (state.invariant(owner) as? AllDifferentInvariant)?.proposeOwnedSwaps(state, owner, variable, sink)
             return
         }
         proposeSourceSwaps(state, variable, sink)

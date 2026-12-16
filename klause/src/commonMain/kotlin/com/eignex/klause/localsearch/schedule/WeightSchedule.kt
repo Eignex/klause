@@ -1,5 +1,7 @@
 package com.eignex.klause.localsearch.schedule
 
+import com.eignex.klause.localsearch.FactorWeightBook
+import com.eignex.util.collections.IntSwapSet
 import kotlin.random.Random
 
 /**
@@ -61,6 +63,16 @@ class WeightSchedule(
         bumpAndRelax(weights, base, violated, rng)
     }
 
+    internal fun applyTo(weights: FactorWeightBook, violated: IntSwapSet, rng: Random) {
+        weights.ensureInitialized()
+        if (!pendingBump) return
+        pendingBump = false
+        val relaxNow = shouldRelax(rng)
+        if (relaxBeforeBump && relaxNow) weights.relax(relaxTargetScale, relaxKeep)
+        violated.forEach { weights.bump(it, increment) }
+        if (!relaxBeforeBump && relaxNow) weights.relax(relaxTargetScale, relaxKeep)
+    }
+
     /** Per-step convenience for strategies that maintain weights inline: stall-detect then apply. */
     fun maintain(step: Long, cost: Long, weights: DoubleArray, base: DoubleArray, violated: IntArray, rng: Random) {
         observeStep(step, cost)
@@ -69,12 +81,14 @@ class WeightSchedule(
 
     /** The unconditional bump and relax, for strategies with their own stall control flow. */
     fun bumpAndRelax(weights: DoubleArray, base: DoubleArray, violated: IntArray, rng: Random) {
-        val relaxNow = relaxKeep < 1.0 && relaxProbability > 0.0 &&
-            (relaxProbability >= 1.0 || rng.nextDouble() < relaxProbability)
+        val relaxNow = shouldRelax(rng)
         if (relaxBeforeBump && relaxNow) relax(weights, base)
         for (fid in violated) weights[fid] += increment
         if (!relaxBeforeBump && relaxNow) relax(weights, base)
     }
+
+    private fun shouldRelax(rng: Random): Boolean = relaxKeep < 1.0 && relaxProbability > 0.0 &&
+        (relaxProbability >= 1.0 || rng.nextDouble() < relaxProbability)
 
     private fun relax(weights: DoubleArray, base: DoubleArray) {
         for (i in weights.indices) {

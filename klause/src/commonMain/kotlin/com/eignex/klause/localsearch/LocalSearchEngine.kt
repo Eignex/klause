@@ -1287,8 +1287,7 @@ internal class LocalSearchEngine(
         stats?.recordCompletion(refuted = decided is Completion.Refuted, undecided = decided is Completion.Undecided,
             stage = refutationStage)
         if (decided is Completion.Refuted) {
-            val weights = state.weights.factorWeights
-            for (f in decided.factors) weights[f] += 1.0
+            for (f in decided.factors) state.weights.bump(f, 1.0)
         }
         return decided
     }
