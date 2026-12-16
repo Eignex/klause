@@ -770,6 +770,43 @@ class AmplNlModeTest {
     }
 
     @Test
+    fun `an exact NL inverse hyperbolic tangent objective should prove the fixed argument optimum`() {
+        for ((argument, fraction, odds) in listOf(Triple("0.6", "3/5", "4"), Triple("-0.6", "-3/5", "1/4"))) {
+            val output = optimizeUnary(47, "4 $argument", minimize = true)
+
+            assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+            assertTrue("o product(1/2,log($odds))" in output.lines(), output)
+            assertTrue("v x0=$fraction" in output.lines(), output)
+        }
+    }
+
+    @Test
+    fun `an exact NL inverse hyperbolic tangent objective should prove an attained negative maximum`() {
+        val output = optimizeUnary(47, "0 -0.75 -0.6")
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue("o product(1/2,log(1/4))" in output.lines(), output)
+        assertTrue("v x0=-3/5" in output.lines(), output)
+    }
+
+    @Test
+    fun `an exact NL inverse hyperbolic tangent objective should leave a strict upper bound unattained`() {
+        val output = optimizeUnary(47, "0 -0.75 -0.6", logical = "o22\nv0\nn-0.6",
+            options = listOf("--param", "nra-work-limit=50000"))
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `an exact NL inverse hyperbolic tangent objective should exclude both domain endpoints`() {
+        for (endpoint in listOf("-1", "1")) {
+            val output = optimizeUnary(47, "4 $endpoint")
+
+            assertTrue("s UNSATISFIABLE" in output.lines(), output)
+        }
+    }
+
+    @Test
     fun `an exact NL logistic objective should prove the fixed zero argument optimum`() {
         val output = optimizeUnary(79, "4 0", minimize = true)
 

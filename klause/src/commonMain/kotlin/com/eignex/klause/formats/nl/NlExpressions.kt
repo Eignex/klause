@@ -56,6 +56,13 @@ internal class NlExpressions(
     fun objectiveOrder(expression: PolynomialExpression): PolynomialExpression? =
         objectiveOrderArguments?.get(expression)
 
+    private fun recordObjectiveOrder(expression: PolynomialExpression, argument: PolynomialExpression) {
+        val orders = objectiveOrderArguments ?: HashMap<PolynomialExpression, PolynomialExpression>().also {
+            objectiveOrderArguments = it
+        }
+        orders[expression] = argument
+    }
+
     fun number(): NlExpressionValue.Number = read().numberValue()
 
     fun condition(): NlExpressionValue.Condition {
@@ -517,7 +524,9 @@ internal class NlExpressions(
             val domain = and(listOf(operand.domain, relation(numerator, PolynomialRelation.GT, ZERO),
                 relation(divisor, PolynomialRelation.GT, ZERO)))
             val value = logarithm(divide(numerator, divisor, domain))
-            return NlExpressionValue.Number(product(listOf(HALF, value.expression)), value.domain)
+            val result = product(listOf(HALF, value.expression))
+            recordObjectiveOrder(result, argument)
+            return NlExpressionValue.Number(result, value.domain)
         }
         val acosh = frame.opcode == 52
         if (!exact) return if (acosh) numericalInverseHyperbolicCosine(operand)
@@ -527,13 +536,7 @@ internal class NlExpressions(
         else operand.domain
         val root = squareRoot(NlExpressionValue.Number(radicand, domain))
         val value = logarithm(NlExpressionValue.Number(sum(listOf(argument, root.expression)), root.domain))
-        if (!acosh) {
-            // Inverse hyperbolic sine is strictly increasing on the entire real line.
-            val orders = objectiveOrderArguments ?: HashMap<PolynomialExpression, PolynomialExpression>().also {
-                objectiveOrderArguments = it
-            }
-            orders[value.expression] = argument
-        }
+        if (!acosh) recordObjectiveOrder(value.expression, argument)
         return value
     }
 
