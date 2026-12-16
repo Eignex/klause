@@ -1,16 +1,12 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.DEFAULT_VIOLATION_SOFT_CAP
-import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.objective.ObjectiveBoundFactor
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.randomValue
-import com.eignex.klause.localsearch.Invariant
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.movesource.ViolatedRepairs
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
@@ -28,8 +24,8 @@ import com.eignex.klause.util.WorkMeter
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayList
+
 import com.eignex.util.collections.MutableIntIntMap
-import com.eignex.util.collections.IntSwapSet
 import kotlin.random.Random
 
 // Hundreds of implied rows then weigh about as much as a handful of structural ones, so early descent follows
@@ -133,8 +129,12 @@ class LocalSearchState private constructor(
     }
 
     /** Per-factor `Long` scratch for weighted sums that can exceed the range of a 32-bit accumulator. */
-    val longPayload: LongArray by lazy(LazyThreadSafetyMode.NONE) { buffers.longPayload ?: LongArray(problem.numFactors) }
-    val refPayload: Array<Any?> by lazy(LazyThreadSafetyMode.NONE) { buffers.refPayload ?: arrayOfNulls(problem.numFactors) }
+    val longPayload: LongArray by lazy(LazyThreadSafetyMode.NONE) {
+        buffers.longPayload ?: LongArray(problem.numFactors)
+    }
+    val refPayload: Array<Any?> by lazy(LazyThreadSafetyMode.NONE) {
+        buffers.refPayload ?: arrayOfNulls(problem.numFactors)
+    }
 
     /** Per-factor `Double` scratch for rows over continuous columns, which keep their running sum in
      *  floating point; empty for a model with no continuous column. */
@@ -157,9 +157,8 @@ class LocalSearchState private constructor(
 
     // Clause degrees are binary, so their maintained break/make counts sum the exact raw delta.
     internal val repairChainClauseOnly: Boolean by lazy(LazyThreadSafetyMode.NONE) {
-        projection.clauseScoring != null || (projection.selection == null ||
-            projection.selection.builtInScoring) &&
-            problem.factors.all { it is Clause }
+        if (projection.clauseScoring != null) return true
+        projection.selection?.builtInScoring != false && problem.factors.all { it is Clause }
     }
 
     /** The problem's scoring invariants in factor order. */
@@ -240,7 +239,8 @@ class LocalSearchState private constructor(
     private var denseBoolConfChange = buffers.boolConfChange
     private var unchangedBools = if (denseBoolConfChange == null) Bits(problem.numBoolVars) else null
 
-    internal fun boolConfigurationChanged(id: Int): Boolean = denseBoolConfChange?.get(id) ?: !checkNotNull(unchangedBools)[id]
+    internal fun boolConfigurationChanged(id: Int): Boolean =
+        denseBoolConfChange?.get(id) ?: !checkNotNull(unchangedBools)[id]
 
     private var configurationJournal: MutableIntIntMap? = null
 
@@ -483,13 +483,39 @@ class LocalSearchState private constructor(
 
     /** Apply [move], updating cost and payloads incrementally; when [invariants] is set, the
      *  affected definitional cone is propagated afterwards through the same primitives. */
-    fun apply(move: Move) {
+    fun apply(move: Move) = commitMove { applyWithDefinitions(move, null) }
+
+    internal fun greedyBoolFlip(variable: Int) {
+        val scoring = projection.clauseScoring
+        val before = cost
+        if (scoring == null || invariants != null || boolScoresInitialized) {
+            val move = Move.BoolFlip(variable)
+            apply(move)
+            if (cost > before) apply(move)
+            return
+        }
+        check(repairInitializing)
+        commitMove {
+            applyGreedyClauseFlip(scoring, variable)
+            if (cost > before) applyGreedyClauseFlip(scoring, variable)
+        }
+    }
+
+    private fun applyGreedyClauseFlip(scoring: ClauseScoring, variable: Int) {
+        assignmentRevision++
+        assignment.flipBool(variable)
+        projection.booleanOccurrences.forEach(variable) { id ->
+            updateViolation(id, scoring[id].applyBoolFlipDegree(this, id, variable))
+        }
+    }
+
+    private inline fun commitMove(apply: () -> Unit) {
         check(!probe.active && !moveActive) { "local-search moves cannot be nested" }
         val revisionBefore = assignmentRevision
         moveActive = true
         trackedMoveStarted = false
         try {
-            applyWithDefinitions(move, null)
+            apply()
             if (cost < bestCostSeen) bestCostSeen = cost
         } finally {
             if (assignmentRevision != revisionBefore) boardCoverage.invalidate()
