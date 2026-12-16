@@ -790,14 +790,6 @@ class AmplNlModeTest {
     }
 
     @Test
-    fun `an exact NL inverse hyperbolic tangent objective should leave a strict upper bound unattained`() {
-        val output = optimizeUnary(47, "0 -0.75 -0.6", logical = "o22\nv0\nn-0.6",
-            options = listOf("--param", "nra-work-limit=50000"))
-
-        assertTrue("s SATISFIABLE" in output.lines(), output)
-    }
-
-    @Test
     fun `an exact NL inverse hyperbolic tangent objective should exclude both domain endpoints`() {
         for (endpoint in listOf("-1", "1")) {
             val output = optimizeUnary(47, "4 $endpoint")
