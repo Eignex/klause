@@ -7,13 +7,17 @@ internal class WarmState {
     private var retainedWeights: LiveFactorWeights? = null
     internal var factorWeights: DoubleArray?
         get() = retainedWeights?.array
-        set(value) { retainedWeights = value?.let { LiveFactorWeights.of(it) } }
+        set(value) {
+            retainedWeights = value?.let { LiveFactorWeights.of(it)
+        } }
 
     // Indexed like TabuBook.touchCount; read by the ALNS activity-biased destroy operator.
     private var retainedActivity: TabuActivity? = null
     internal var activityTouches: IntArray?
         get() = retainedActivity?.array()
-        set(value) { retainedActivity = value?.let { TabuActivity.dense(it) } }
+        set(value) {
+            retainedActivity = value?.let { TabuActivity.dense(it)
+        } }
 
     // Kept across calls so best-ever aspiration sees the session's full history.
     internal var bestCostSeen: Long = Long.MAX_VALUE

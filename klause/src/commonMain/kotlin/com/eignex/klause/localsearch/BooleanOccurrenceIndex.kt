@@ -74,18 +74,24 @@ internal class BooleanOccurrenceIndex private constructor(private val pages: Arr
 
     private class Absolute(ends: IntArray, private val ids: IntArray) : Page(ends) {
         override fun row(row: Int): FactorOccurrences = FactorOccurrences(ids, start(row), ends[row])
-        override fun write(row: Int, position: Int, factor: Int) { ids[position] = factor }
+        override fun write(row: Int, position: Int, factor: Int) {
+            ids[position] = factor
+        }
     }
 
     // Source regions whose factor IDs are close together need only a local offset per occurrence.
     private class Relative(ends: IntArray, private val ids: ShortArray, private val base: Int) : Page(ends) {
         override fun row(row: Int): FactorOccurrences = FactorOccurrences(ids, base, start(row), ends[row])
-        override fun write(row: Int, position: Int, factor: Int) { ids[position] = (factor - base).toShort() }
+        override fun write(row: Int, position: Int, factor: Int) {
+            ids[position] = (factor - base).toShort()
+        }
     }
 
     private class Separate(ends: IntArray, private val rows: Array<IntArray>) : Page(ends) {
         override fun row(row: Int): FactorOccurrences = FactorOccurrences(rows[row])
-        override fun write(row: Int, position: Int, factor: Int) { rows[row][position] = factor }
+        override fun write(row: Int, position: Int, factor: Int) {
+            rows[row][position] = factor
+        }
     }
 
     internal class Builder(private val variableCount: Int) {
