@@ -92,20 +92,39 @@ internal class BooleanOccurrenceIndex private constructor(
 
         suspend fun SequenceScope<LocalSearchProblem?>.allocate() {
             var scatteredCount = 0
+            var rangeCount = 0
             var rangePostings = 0L
+            var scatteredBytes = 0L
+            var rangeBytes = 0L
             for (from in positions.indices step PROJECTION_BATCH) {
                 for (variable in from until from + minOf(PROJECTION_BATCH, positions.size - from)) {
                     val count = counts[variable]
-                    if (count < 0) scatteredCount++ else rangePostings += count
+                    if (count < 0) {
+                        scatteredCount++
+                        scatteredBytes += estimatedArrayBytes(abs(count))
+                    } else if (count > 0) {
+                        rangeCount++
+                        rangePostings += count
+                        rangeBytes += estimatedArrayBytes(count)
+                    }
                 }
                 yield(null)
             }
             // Charge the range columns against the removed postings and row references, before array headers.
             ranges = rangePostings >= positions.size.toLong() + scatteredCount
+            val explicitBytes = estimatedArrayBytes(positions.size) + scatteredBytes + rangeBytes
+            val compactBytes = 2 * estimatedArrayBytes(positions.size) + estimatedArrayBytes(scatteredCount) + scatteredBytes
+            projectionHeapCensus(
+                "bool row shape vars=${positions.size} rangeRows=$rangeCount gapRows=$scatteredCount rangePostings=" +
+                    "$rangePostings ranges=$ranges explicitBytes=$explicitBytes compactBytes=$compactBytes",
+            )
             rows = arrayOfNulls(if (ranges) scatteredCount else positions.size)
             yield(null)
             var next = 0
             for (from in positions.indices step PROJECTION_BATCH) {
+                if (positions.size > 262_144 && from % 262_144 == 0) {
+                    projectionHeapCensus("row payloads next=$from total=${positions.size} arrays=$next")
+                }
                 for (variable in from until from + minOf(PROJECTION_BATCH, positions.size - from)) {
                     val count = counts[variable]
                     if (ranges && count >= 0) {
@@ -120,6 +139,8 @@ internal class BooleanOccurrenceIndex private constructor(
                 yield(null)
             }
         }
+
+        private fun estimatedArrayBytes(entries: Int): Long = 16L + ((4L * entries + 7L) and -8L)
 
         fun append(variable: Int, factor: Int) {
             val start = positions[variable]

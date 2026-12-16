@@ -48,6 +48,7 @@ class LocalSearchProblem private constructor(
         ): Iterator<LocalSearchProblem?> =
             sequence<LocalSearchProblem?> {
                 selection?.requireSource(problem)
+                projectionHeapCensus("scoring start factors=${problem.numFactors} vars=${problem.numBoolVars}")
                 val invariants = arrayOfNulls<Invariant>(problem.numFactors)
                 val tableCaches = HashMap<Int, MutableMap<LongArray, TableGroupCache>>()
                 yield(null)
@@ -81,14 +82,17 @@ class LocalSearchProblem private constructor(
                     yield(null)
                 }
                 with(boolOccurrences) { allocate() }
+                projectionHeapCensus("bool rows allocated")
                 val intOccurrences = allocateOccurrences(intCounts)
                 val realOccurrences = allocateOccurrences(realCounts)
+                projectionHeapCensus("scratch clearing start")
                 for (counts in listOf(intCounts, realCounts, intSeen, realSeen)) {
                     for (from in counts.indices step PROJECTION_BATCH) {
                         counts.fill(0, from, minOf(from + PROJECTION_BATCH, counts.size))
                         yield(null)
                     }
                 }
+                projectionHeapCensus("scratch cleared; postings fill start")
                 for (from in 0 until problem.numFactors step PROJECTION_BATCH) {
                     for (fid in from until minOf(from + PROJECTION_BATCH, problem.numFactors)) {
                         if (invariants[fid] === NoInvariant) continue
@@ -101,6 +105,7 @@ class LocalSearchProblem private constructor(
                     }
                     yield(null)
                 }
+                projectionHeapCensus("postings filled")
                 val partitions = ArrayList<PartitionSequence>()
                 for (partition in partitionSequencePreparation(problem, domains, intOccurrences)) {
                     if (partition == null) yield(null) else partitions.add(partition)
