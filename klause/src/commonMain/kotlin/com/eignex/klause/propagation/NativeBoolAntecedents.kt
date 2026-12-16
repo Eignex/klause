@@ -7,6 +7,15 @@ internal class NativeBoolAntecedents(private val size: Int) {
     private var pages = arrayOfNulls<Array<IntArray?>>(((size.toLong() + PAGE_MASK) ushr PAGE_SHIFT).toInt())
     private var live = IntArray(pages.size)
     private var dense: Array<IntArray?>? = null
+    private var profileAnchor = -1
+    private var profileWrites = 0L
+    private var profileAbsentWrites = 0L
+    private var profileAdds = 0L
+    private var profileRemovals = 0L
+    private var profileAllocations = 0L
+    private var profileReleases = 0L
+    private var profileAnchorChecks = 0L
+    private var profileAnchorSlots = 0L
 
     operator fun get(variable: Int): IntArray? {
         val array = dense
@@ -20,8 +29,15 @@ internal class NativeBoolAntecedents(private val size: Int) {
             return
         }
         val index = variable ushr PAGE_SHIFT
-        val page = pages[index] ?: run {
-            if (reason == null) return
+        val previous = pages[index]
+        val page = previous ?: run {
+            if (reason == null) {
+                if (pages.size == 1) {
+                    profileAbsentWrites++
+                    profileWrite()
+                }
+                return
+            }
             arrayOfNulls<IntArray>(minOf(PAGE_SIZE, size - (index shl PAGE_SHIFT))).also {
                 pages[index] = it
             }
@@ -32,6 +48,38 @@ internal class NativeBoolAntecedents(private val size: Int) {
         if (old == null && reason != null) live[index]++
         if (old != null && reason == null && --live[index] == 0) {
             pages[index] = null
+        }
+        if (pages.size == 1) {
+            if (previous == null) {
+                profileAllocations++
+                profileAnchor = offset
+            }
+            if (old == null && reason != null) profileAdds++
+            if (old != null && reason == null) profileRemovals++
+            if (pages[0] == null) profileReleases++
+            if (reason == null && offset == profileAnchor) {
+                profileAnchorChecks++
+                profileAnchor = -1
+                for (slot in page.indices) {
+                    profileAnchorSlots++
+                    if (page[slot] != null) {
+                        profileAnchor = slot
+                        break
+                    }
+                }
+                check((profileAnchor < 0) == (live[0] == 0))
+            }
+            profileWrite()
+        }
+    }
+
+    private fun profileWrite() {
+        profileWrites++
+        if (profileWrites <= 4L || (profileWrites and 65535L) == 0L) {
+            println("c native-antecedent-occupancy session=${hashCode()} size=$size writes=$profileWrites " +
+                "absent=$profileAbsentWrites adds=$profileAdds removals=$profileRemovals " +
+                "allocations=$profileAllocations releases=$profileReleases anchorChecks=$profileAnchorChecks " +
+                "anchorSlots=$profileAnchorSlots live=${live[0]}")
         }
     }
 
