@@ -19,6 +19,10 @@ class VarRemap private constructor(
         this(bools.copyOf(), ints.copyOf(), reals.copyOf(), bools.size, ints.size)
 
     internal companion object {
+        // The composer gives up its private tables when it publishes the remap.
+        internal fun takeCoordinates(bools: IntArray, ints: IntArray): VarRemap =
+            VarRemap(bools, ints, emptyIntArray(), bools.size, ints.size)
+
         // Refinement reads a mutable owner's tables only within one synchronous workspace operation.
         internal fun borrowed(bools: IntArray, ints: IntArray): VarRemap =
             VarRemap(bools, ints, emptyIntArray(), bools.size, ints.size)

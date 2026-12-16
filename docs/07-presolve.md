@@ -192,7 +192,8 @@ Definition hints can rename retained aliases and substitute a single affine
 reconstruction over retained columns; a rebuilt output passes to its single partner.
 Hint projection and affine reconstruction share one immutable retained-coordinate
 remap for the same source mapping. Preparation charges its construction once and
-charges the subsequent rebuild-step visits as they occur.
+charges the subsequent rebuild-step visits as they occur. A composed remap takes
+ownership of the private tables filled by its scan.
 Boolean comparison hints can substitute unit-divisor affine inputs over retained
 columns while preserving their Boolean output, relation and strictness. Expansion
 charges the preparation allowance and declines cancellation or checked overflow;
