@@ -28,7 +28,7 @@ internal class LocalSearchBuffers(
                 if (part == null) yield(null) else assignment = part
             }
             yield(null)
-            var violated = if (clauses != null) IntSwapSet.compact(problem.numFactors) else null
+            var violated: IntSwapSet? = null
             if (violated == null) {
                 val initial = if (problem.numIntVars == 0 && problem.numRealVars == 0) 0 else problem.numFactors
                 val violationSteps = prepareIntSwapSet(
