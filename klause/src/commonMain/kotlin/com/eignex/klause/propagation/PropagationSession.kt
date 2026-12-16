@@ -1277,13 +1277,12 @@ class PropagationSession private constructor(
     }
 
     /**
-     * Tighten the held objective cutoff to `activity ≤ bound` at the root and propagate it; a bound no tighter than
-     * the one in force changes nothing. The deductions join the root baseline. Returns [PropagationResult.Unsat]
-     * when the bound empties the root.
+     * Tighten the held objective cutoff to `activity ≤ bound` at the search root, which assumptions may place above
+     * level 0, and propagate it; a bound no tighter than the one in force changes nothing. The deductions join the
+     * current level's baseline. Returns [PropagationResult.Unsat] when the bound empties that level.
      */
     internal fun tightenObjectiveCutoff(bound: BigInt): PropagationResult {
         val row = checkNotNull(objectiveCutoff) { "no objective cutoff is held" }
-        check(decisionLevel == 0)
         bakedUnsat?.let { return it }
         val first = row.bound == null
         if (!row.tighten(bound)) return PropagationResult.Implied.EMPTY
