@@ -138,9 +138,9 @@ private class PartitionMove(
         if (state.assignment.boolValue(variable) == truth) return true
         if (!sink.allowsDefinedBool(variable)) return false
         if (sink.allowsBool(variable)) parts.add(Move.BoolFlip(variable))
-        for (id in state.projection.boolOccurrences[variable]) {
+        state.projection.booleanOccurrences[variable].forEach { id ->
             state.checkScoringWork()
-            val row = state.problem.factors[id] as? ReifiedLinear ?: continue
+            val row = state.problem.factors[id] as? ReifiedLinear ?: return@forEach
             if (!addBinaryChannel(row, truth)) return false
         }
         return true

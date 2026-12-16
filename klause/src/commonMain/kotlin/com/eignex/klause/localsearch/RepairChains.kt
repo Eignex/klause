@@ -78,7 +78,9 @@ internal fun LocalSearchState.neighbourPrimitives(fid: Int, sink: MoveSink) {
     val f = problem.factors[fid]
     val seenFactors = IntHashSet()
     for (v in f.intVars) for (nf in projection.intOccurrences[v]) emitFactorPrimitives(fid, nf, seenFactors, sink)
-    for (v in f.boolVars) for (nf in projection.boolOccurrences[v]) emitFactorPrimitives(fid, nf, seenFactors, sink)
+    for (v in f.boolVars) {
+        projection.booleanOccurrences[v].forEach { nf -> emitFactorPrimitives(fid, nf, seenFactors, sink) }
+    }
 }
 
 // On successor encodings the min endpoint removes a node from the structure, a jump a neighbour step cannot express.
@@ -194,7 +196,7 @@ private fun LocalSearchState.runRepairChain(
 internal fun LocalSearchState.recordBaseDegrees(p: Move, base: RepairChainDegrees) {
     when (p) {
         is Move.BoolFlip -> {
-            for (fid in projection.boolOccurrences[p.varId]) recordFirstDegree(base, fid)
+            projection.booleanOccurrences[p.varId].forEach { recordFirstDegree(base, it) }
             recordConeDegrees(intSeeds = EMPTY_INTS, boolSeeds = intArrayOf(p.varId), base)
         }
 
@@ -217,8 +219,11 @@ internal fun LocalSearchState.recordConeDegrees(intSeeds: IntArray, boolSeeds: I
     val net = invariants ?: return
     for (idx in net.affectedNodes(intSeeds, boolSeeds)) {
         val n = net.node(idx)
-        val occ = if (n.outIsBool) projection.boolOccurrences[n.out] else projection.intOccurrences[n.out]
-        for (fid in occ) recordFirstDegree(base, fid)
+        if (n.outIsBool) {
+            projection.booleanOccurrences[n.out].forEach { recordFirstDegree(base, it) }
+        } else {
+            for (fid in projection.intOccurrences[n.out]) recordFirstDegree(base, fid)
+        }
     }
 }
 
