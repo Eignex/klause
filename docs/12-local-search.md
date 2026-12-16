@@ -264,8 +264,18 @@ draws; mixed-pool arms over the same model share it, including ALNS's inner loca
 search. Cancellation pauses the shared cursor between batches. A throw during a
 batch ends projection preparation and active callers receive the original failure.
 Each variable's occurrence index lists each active factor once, so a move
-updates every invariant reading the coordinate exactly once. Assignments, random
-generators, weights and invariant payloads belong to each live state.
+updates every invariant reading the coordinate exactly once. Boolean reader lists
+share packed pages. When the smallest and largest factor IDs in a page differ by
+at most 65,535, postings store unsigned 16-bit offsets from the smallest ID. A
+group of factors with the same scorer retains one reference to it. Assignments,
+weights and invariant payloads belong to each live state. Clauses share one scorer and keep only their count of true literals in the
+worker state. Clause-only walks store binary degrees as bits and use byte counts
+when the source arities fit. Long and reference payload arrays are allocated when
+first used. Weight smoothing reads its initial values from the factor classes and
+implied factor mask. Live weights allocate pages on update, using exact integer
+entries when representable and widening a page for other values. Warm state
+shares weight pages until either owner changes them. Clause-only walks retain tabu
+stamps and activity counts only for touched coordinates while activity is sparse.
 
 Dense Cumulative profiles hold at most 1,048,576 time slots. Wider horizons and
 task ends outside the signed integer range use a sweep of start and end events
@@ -351,7 +361,9 @@ that minimizes the current cost: a Boolean flip is kept unless it raises the cos
 and an integer tries every value of a domain of at most 16 values or 16 sampled
 ones. It is one forward pass that never raises the cost; the aim is a low-violation
 start, not feasibility. Tabu and configuration marking are suppressed during it, and
-pinned, defined and implicitly owned coordinates are skipped.
+pinned, defined and implicitly owned coordinates are skipped. Clause-only walks visit
+coordinates through a seeded permutation cursor. When there are no maintained
+definitions, they grade flips from the occurrence lists before committing them.
 
 Implicit seeding gives elected structural globals a satisfying start. Implicit table
 moves select values from a support row intersected with root domains; frozen
