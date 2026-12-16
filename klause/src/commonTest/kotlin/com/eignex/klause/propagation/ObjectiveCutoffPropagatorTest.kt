@@ -86,6 +86,22 @@ class ObjectiveCutoffPropagatorTest {
     }
 
     @Test
+    fun `a non-improving bound at an assumption root keeps the row at its fixpoint`() {
+        val session = PropagationSession(Problem(0, 3, Array(3) { IntDomain(0, 10) }, emptyList()))
+        session.holdObjectiveCutoff(longArrayOf(), longArrayOf(1, 1))
+        session.seed(Assumptions(ints = mapOf(2 to 5L)))
+        session.tightenObjectiveCutoff(bigIntOf(8))
+        session.pinIntAtLeast(0, 6)
+        session.popToLevel(1)
+
+        val repeated = session.tightenObjectiveCutoff(bigIntOf(9))
+
+        assertIs<PropagationResult.Implied>(repeated)
+        assertEquals(8L, session.intDomain(0).max)
+        assertEquals(8L, session.intDomain(1).max)
+    }
+
+    @Test
     fun `cancellation inside the cutoff propagation stops it before its last deduction`() {
         val terms = 80
         var cancelled = false
