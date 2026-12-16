@@ -18,6 +18,7 @@ internal fun repairTranscendentalCandidate(
     coordinates: List<ExactRealValue>,
     bools: BooleanArray,
     arithmetic: ExactRealArithmetic,
+    auxiliaryStart: Int? = null,
 ): List<ExactRealValue> {
     val equalities = formula.requiredEqualities(arithmetic.transcendental::step)
     val values = coordinates.toMutableList()
@@ -29,7 +30,13 @@ internal fun repairTranscendentalCandidate(
                     is TranscendentalExpression.Variable -> target
                     is TranscendentalExpression.Function -> target.argument as? TranscendentalExpression.Variable
                     else -> null
-                } ?: continue
+                }
+                if (variable == null) {
+                    if (auxiliaryStart != null) {
+                        repairAuxiliary(target, expression, auxiliaryStart, values, bools, arithmetic)
+                    }
+                    continue
+                }
                 if (references(expression, variable.id.index, arithmetic)) continue
                 val proposal = try {
                     val desired = TranscendentalSourceCheck(arithmetic, values, bools).evaluate(expression)
@@ -45,6 +52,45 @@ internal fun repairTranscendentalCandidate(
         }
     }
     return values.toList()
+}
+
+// Required links can restore private coordinates after an endpoint changes their inputs.
+private fun repairAuxiliary(
+    target: TranscendentalExpression,
+    expression: TranscendentalExpression,
+    auxiliaryStart: Int,
+    values: MutableList<ExactRealValue>,
+    bools: BooleanArray,
+    arithmetic: ExactRealArithmetic,
+) {
+    val factors = (target as? TranscendentalExpression.Product)?.operands
+    // Quotient lowering puts the result after the divisor.
+    val variable = when (target) {
+        is TranscendentalExpression.Power -> target.base.takeIf { target.exponent == 2 }
+        is TranscendentalExpression.Product -> factors?.takeIf { it.size == 2 }?.last()
+        else -> null
+    } as? TranscendentalExpression.Variable ?: return
+    val id = variable.id.index
+    if (id < auxiliaryStart || references(expression, id, arithmetic)) return
+    val divisor = factors?.first()
+    if (divisor != null && references(divisor, id, arithmetic)) return
+    val check = TranscendentalSourceCheck(arithmetic, values, bools)
+    val proposal = try {
+        val desired = check.evaluate(expression)
+        if (divisor == null) {
+            desired.algebraic?.let(arithmetic.algebraic::principalRoot)?.let(arithmetic::scalar)
+        } else {
+            val denominator = check.evaluate(divisor).algebraic ?: return
+            if (arithmetic.algebraic.sign(denominator) == 0) return
+            val reciprocal = arithmetic.scalar(arithmetic.algebraic.reciprocal(denominator))
+            arithmetic.multiply(listOf(desired, reciprocal))
+        }
+    } catch (_: RealDomainInvalid) {
+        null
+    } catch (_: RealCertificationUnavailable) {
+        null
+    }
+    if (proposal != null) values[id] = proposal
 }
 
 internal fun TranscendentalFormula.requiredEqualities(step: () -> Unit): List<TranscendentalFormula.Atom> =

@@ -154,9 +154,16 @@ internal class TranscendentalTheoryService(
             return TranscendentalCheckResult.Refuted
         }
         val objective = condition.objective
-        if (objective?.hasNonrationalCutoff == true) {
-            endpointImprovement(condition, requireNotNull(objective.incumbent))?.let {
+        val ordered = objective?.order(source) != null
+        if (objective?.incumbent != null && (ordered || objective.hasNonrationalCutoff)) {
+            endpointImprovement(condition, objective.incumbent)?.let {
                 return TranscendentalCheckResult.Witness(it)
+            }
+            if (ordered && source.auxiliaryCount > 0) {
+                val auxiliaryStart = source.numericCount - source.auxiliaryCount
+                endpointImprovement(condition, objective.incumbent, auxiliaryStart)?.let {
+                    return TranscendentalCheckResult.Witness(it)
+                }
             }
         }
         val strict = buildList {
@@ -171,8 +178,10 @@ internal class TranscendentalTheoryService(
             addBounds(condition.upperStrict, pins.upper, PolynomialRelation.LT)
         }
         val cutoff = objective?.cutoffFormula(source, arithmetic)
-        if (objective != null && !objective.hasNonrationalCutoff && cutoff?.comparedApplications()?.ordered == true) {
-            endpointImprovement(condition, requireNotNull(objective.incumbent))?.let {
+        if (objective?.incumbent != null && !ordered && !objective.hasNonrationalCutoff &&
+            cutoff?.comparedApplications()?.ordered == true
+        ) {
+            endpointImprovement(condition, objective.incumbent)?.let {
                 return TranscendentalCheckResult.Witness(it)
             }
         }
@@ -302,6 +311,7 @@ internal class TranscendentalTheoryService(
     private fun endpointImprovement(
         condition: TranscendentalCondition,
         incumbent: TranscendentalWitness,
+        auxiliaryStart: Int? = null,
     ): TranscendentalWitness? {
         val values = incumbent.coordinates.toMutableList()
         val bools = incumbent.bools
@@ -312,16 +322,26 @@ internal class TranscendentalTheoryService(
         for (bound in bounds) {
             val coordinate = (bound.left as? TranscendentalExpression.Variable)
                 ?: (bound.right as? TranscendentalExpression.Variable) ?: continue
+            val id = coordinate.id.index
+            if (auxiliaryStart != null && id >= auxiliaryStart) continue
             val endpoint = ((if (coordinate == bound.left) bound.right else bound.left)
                 as? TranscendentalExpression.Constant)?.value ?: continue
             if (!attempted.add(coordinate.id to endpoint)) continue
             transcendental.step()
-            val id = coordinate.id.index
             val previous = values[id]
             val value = BigFraction.of(endpoint.numerator, endpoint.denominator)
             if (previous.rational == value) continue
             values[id] = arithmetic.rational(value)
-            certify(values, bools, condition)?.let { return it }
+            val witness = try {
+                certify(values, bools, condition, auxiliaryStart)
+            } catch (limit: PolynomialResourceLimit) {
+                if (auxiliaryStart == null) throw limit
+                null
+            } catch (limit: TranscendentalResourceLimit) {
+                if (auxiliaryStart == null) throw limit
+                null
+            }
+            if (witness != null) return witness
             values[id] = previous
         }
         return null
@@ -364,8 +384,9 @@ internal class TranscendentalTheoryService(
         proposal: List<ExactRealValue>,
         bools: BooleanArray,
         condition: TranscendentalCondition,
+        auxiliaryStart: Int? = null,
     ): TranscendentalWitness? {
-        val values = repairTranscendentalCandidate(source.formula, proposal, bools, arithmetic)
+        val values = repairTranscendentalCandidate(source.formula, proposal, bools, arithmetic, auxiliaryStart)
         val pins = condition.rational
         if (pins.bools.any { (id, value) -> bools[id] != value }) return null
         fun obey(bounds: Map<Int, BigFraction>, strict: Set<Int>, lower: Boolean): Boolean = bounds.all { (id, value) ->
