@@ -162,6 +162,25 @@ class LinearSourceExecutionTest {
     }
 
     @Test
+    fun `a fixed power result should recover a bounded base witness`() {
+        val slack = BigFraction.ofLong(10_000_000L).reciprocal()
+        val nominalResult = assertNotNull(BigFraction.ofDouble(1.0717734625))
+        val lower = BigFraction.ofLong(3L) * BigFraction.ofLong(2L).reciprocal() - slack
+        val upper = BigFraction.ofLong(5L) * BigFraction.ofLong(2L).reciprocal() + slack
+        for (format in listOf(SourceFormat.LP, SourceFormat.MPS)) {
+            val outcome = boundedPower(format, "1.5", "1.0717734625", "0.1", upperBase = "2.5")
+
+            val expected = if (format == SourceFormat.LP) LinearSourceConclusion.SATISFIABLE
+            else LinearSourceConclusion.OPTIMAL
+            assertEquals(expected, outcome.conclusion, format.name)
+            val (base, result) = assertNotNull(outcome.incumbent, format.name).values
+            assertTrue(base >= lower && base <= upper, format.name)
+            assertTrue(result >= nominalResult - slack && result <= nominalResult + slack, format.name)
+            assertTrue(abs(base.toDouble().pow(0.1) - result.toDouble()) <= 1e-7, format.name)
+        }
+    }
+
+    @Test
     fun `a bounded wide dyadic power should admit relative result slack`() {
         val overrides = SemanticOverrides(feasibilityTolerance = SourceTolerance(
             absolute = SemanticRational.ZERO,
@@ -216,13 +235,15 @@ class LinearSourceExecutionTest {
         exponent: String,
         overrides: SemanticOverrides = SemanticOverrides(),
         nodes: Long = 40,
+        upperBase: String = base,
     ): LinearSourceOutcome {
         val source = if (format == SourceFormat.LP) {
+            val baseBounds = if (base == upperBase) "x = $base" else "$base <= x <= $upperBase"
             Lp.parse(
                 """
                 Subject To
                 Bounds
-                 x = $base
+                 $baseBounds
                  y = $result
                 General Constraints
                  y = POW ( x ^ $exponent )
@@ -231,6 +252,8 @@ class LinearSourceExecutionTest {
                 overrides,
             ).numericalFunctionSource()
         } else {
+            val baseLower = if (base == upperBase) "FX B X $base" else "LO B X $base"
+            val baseUpper = if (base == upperBase) "" else "UP B X $upperBase"
             Mps.parse(
                 """
                 NAME POWER
@@ -240,7 +263,8 @@ class LinearSourceExecutionTest {
                  X OBJ 0
                  Y OBJ 0
                 BOUNDS
-                 FX B X $base
+                 $baseLower
+                 $baseUpper
                  FX B Y $result
                 GENCONS
                  POW CURVE

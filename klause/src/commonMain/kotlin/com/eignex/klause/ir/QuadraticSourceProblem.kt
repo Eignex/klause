@@ -63,12 +63,14 @@ internal class SourceEuclideanNorm(
 }
 
 internal class SourceRationalPower(
-    val input: Int,
+    override val input: Int,
     override val result: Int,
     override val expected: Int,
     val exponent: BigFraction,
     val logarithmic: Boolean = false,
-) : SourceNumericalFunction
+) : SourceAnalyticFunction {
+    override val base: BigFraction? get() = null
+}
 
 internal sealed interface SourceAnalyticFunction : SourceNumericalFunction {
     val input: Int
