@@ -13,6 +13,7 @@ internal class NativeWatchSeed(
     private val shared: Boolean = false,
 ) {
     val baseCount: Int get() = factors.size
+    private val diagnostic = startRootWatchDiagnostic(shared, factors.size, literalCount)
     private val starts = IntArray(literalCount + 1)
     private val handles: NativePostingHandles
     private val units = IntArrayList()
@@ -43,6 +44,7 @@ internal class NativeWatchSeed(
         }
         starts[literalCount] = end
         populatedLiterals = populated
+        if (diagnostic) rootWatchDiagnostic("counts starts=${starts.size} units=$unitCount postings=$postingCount", true)
         handles = NativePostingHandles(postingCount, compact = shared && baseCount <= (1 shl 24))
         for (handle in factors.indices) {
             val row = (factors[handle] as Clause).literals
@@ -53,6 +55,7 @@ internal class NativeWatchSeed(
         // The fill advanced each start to the end of its literal's range.
         starts.copyInto(starts, destinationOffset = 1, endIndex = literalCount)
         starts[0] = 0
+        if (diagnostic) rootWatchDiagnostic("published primitiveBytes=$primitiveBytes pages=$pageCount")
     }
 
     private fun add(literal: Int, handle: Int) {
@@ -126,3 +129,7 @@ internal class NativePostingHandles(private val count: Long, private val compact
 internal const val NATIVE_POSTING_SHIFT = 10
 internal const val NATIVE_POSTING_SIZE = 1 shl NATIVE_POSTING_SHIFT
 internal const val NATIVE_POSTING_MASK = NATIVE_POSTING_SIZE - 1
+
+internal expect fun startRootWatchDiagnostic(shared: Boolean, factors: Int, literals: Int): Boolean
+
+internal expect fun rootWatchDiagnostic(stage: String, histogram: Boolean = false)
