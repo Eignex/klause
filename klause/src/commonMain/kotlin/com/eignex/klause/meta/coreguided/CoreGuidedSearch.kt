@@ -91,13 +91,13 @@ internal class CoreGuidedSearch(
         params.lpPlan.hasDefaultNumericalSettings() && !params.integerRowLearning &&
         params.learnedMemoryBytes == null && retainedClauseLimit > 0
     ) CoreQueryLearning(retainedClauseLimit) else null
-    private var factors = ArrayList<Factor>().apply {
-        addAll(base.factors)
+    private var extraFactors = ArrayList<Factor>().apply {
         (base.rootDeductions as? PropagationResult.Implied)?.forEachBool { id, value ->
             add(Clause(intArrayOf(Lit.make(id, value))))
         }
     }
-    private val initialFactorCount = factors.size
+    private val initialExtraFactorCount = extraFactors.size
+    private val factorCount: Long get() = base.numFactors.toLong() + extraFactors.size
     private var weights = LinkedHashMap<Int, BigInt>()
     private var tails = HashMap<Int, Tail>()
     private var nextBool = base.numBoolVars
@@ -127,7 +127,7 @@ internal class CoreGuidedSearch(
     private val querySlice = cancelledWhen({ querySegment.deadline() }, { querySegment.workScheduled() }) {
         querySegment()
     }
-    private var preparationVisits = factors.size.toLong() + objectiveTerms
+    private var preparationVisits = factorCount + objectiveTerms
     internal val preparationWork: Long get() = preparationVisits
     internal var thresholdVisits = 0L
         private set
@@ -442,7 +442,7 @@ internal class CoreGuidedSearch(
         coreWeight = minimum
         core = selected
         coreLiterals = selected.copyOf()
-        factors.add(Clause(coreLiterals))
+        extraFactors.add(Clause(coreLiterals))
         refinementRemoved += original.size - selected.size
         queryLearning?.retireCore(coreLiterals, ::recordPreparation)
         lower += coreWeight
@@ -483,8 +483,8 @@ internal class CoreGuidedSearch(
             val violation = if (params.assumptions.isFrozenBool(id)) {
                 // Private assumptions must not overwrite a caller's source pin.
                 val selector = nextBool++
-                factors.add(Oll.relaxerClause(preferred, selector))
-                factors.add(Clause(intArrayOf(Lit.negate(preferred), Lit.make(selector, false))))
+                extraFactors.add(Oll.relaxerClause(preferred, selector))
+                extraFactors.add(Clause(intArrayOf(Lit.negate(preferred), Lit.make(selector, false))))
                 recordPreparation(6L)
                 Lit.make(selector, true)
             } else Lit.negate(preferred)
@@ -522,7 +522,7 @@ internal class CoreGuidedSearch(
     private fun appendThreshold(literals: IntArray, minimum: Int, weight: BigInt) {
         val aux = nextBool++
         val literal = Lit.make(aux, true)
-        factors.add(ReifiedCardinality(aux, literals, min = minimum, max = literals.size))
+        extraFactors.add(ReifiedCardinality(aux, literals, min = minimum, max = literals.size))
         weights[literal] = weight
         recordPreparation(1L + literals.size)
         // A latent higher threshold implies its frontier; spending the frontier exposes its successor.
@@ -536,7 +536,7 @@ internal class CoreGuidedSearch(
         val next = if (ascending) domain.higher(reached) else domain.lower(reached)
         val selector = nextBool++
         val op = if (ascending) LinearOp.GE else LinearOp.LE
-        factors.add(ReifiedLinear(selector, longArrayOf(1), intArrayOf(variable), op, next))
+        extraFactors.add(ReifiedLinear(selector, longArrayOf(1), intArrayOf(variable), op, next))
         val literal = Lit.make(selector, true)
         weights[literal] = bigIntOf(coefficient).abs() * (bigIntOf(next) - bigIntOf(reached)).abs()
         tails[literal] = FrontierTail(variable, coefficient, next)
@@ -585,7 +585,11 @@ internal class CoreGuidedSearch(
     private fun prepareQueryConstruction(): Iterator<Unit> = sequence {
         recordPreparation(nextBool.toLong() + base.numIntVars)
         yield(Unit)
-        for (factor in factors) {
+        for (factor in base.factors) {
+            recordPreparation(1L + factor.structuralKeyWeight)
+            yield(Unit)
+        }
+        for (factor in extraFactors) {
             recordPreparation(1L + factor.structuralKeyWeight)
             yield(Unit)
         }
@@ -631,9 +635,9 @@ internal class CoreGuidedSearch(
 
     private fun bakeQuery(): BakedProblem {
         // Residual assumptions do not change the immutable source projection or its root deductions.
-        if (nextBool == base.numBoolVars && factors.size == initialFactorCount) return base
-        recordPreparation(factors.size.toLong() + base.numIntVars)
-        return BakedProblem.fromAugmentedRoot(base, nextBool, factors.toTypedArray())
+        if (nextBool == base.numBoolVars && extraFactors.size == initialExtraFactorCount) return base
+        recordPreparation(factorCount + base.numIntVars)
+        return BakedProblem.fromAugmentedRoot(base, nextBool, base.factors + extraFactors)
     }
 
     private fun recordPreparation(units: Long) {
@@ -698,10 +702,10 @@ internal class CoreGuidedSearch(
         queryPreparation = null
         transitionPreparation = null
         queryLearning?.close(::recordPreparation)
-        recordPreparation(tails.size.toLong() + weights.size + factors.size + coreLiterals.size + querySofts.size)
+        recordPreparation(tails.size.toLong() + weights.size + factorCount + coreLiterals.size + querySofts.size)
         tails = HashMap()
         weights = LinkedHashMap()
-        factors = ArrayList()
+        extraFactors = ArrayList()
         core = null
         candidate = null
         coreLiterals = IntArray(0)
