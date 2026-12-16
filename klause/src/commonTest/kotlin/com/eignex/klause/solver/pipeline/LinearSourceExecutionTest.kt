@@ -150,7 +150,9 @@ class LinearSourceExecutionTest {
                 val outcome = boundedPower(format, "2", writtenResult, writtenExponent)
 
                 val context = "${format.name} exponent $writtenExponent"
-                assertEquals(LinearSourceConclusion.SATISFIABLE, outcome.conclusion, context)
+                val expected = if (format == SourceFormat.LP) LinearSourceConclusion.SATISFIABLE
+                else LinearSourceConclusion.OPTIMAL
+                assertEquals(expected, outcome.conclusion, context)
                 val (base, result) = assertNotNull(outcome.incumbent, context).values
                 assertTrue(base >= two - slack && base <= two + slack, context)
                 assertTrue(result >= nominalResult - slack && result <= nominalResult + slack, context)
@@ -166,12 +168,13 @@ class LinearSourceExecutionTest {
             relative = SemanticRational.of(BIG_ONE, bigIntOf(1000L)),
         ))
         for (format in listOf(SourceFormat.LP, SourceFormat.MPS)) {
-            val outcome = boundedPower(format, "2", "1.0714", "0.1", overrides)
+            val outcome = boundedPower(format, "2", "1.073", "0.1", overrides)
 
             val (base, result) = assertNotNull(outcome.incumbent, format.name).values
             val power = base.toDouble().pow(0.1)
             val y = result.toDouble()
-            assertTrue(abs(power - y) <= 0.001 * (power + abs(y)), format.name)
+            val residual = y - power
+            assertTrue(residual > 0.0 && residual <= 0.001 * (power + y), format.name)
         }
     }
 
@@ -187,7 +190,7 @@ class LinearSourceExecutionTest {
     @Test
     fun `a positive wide dyadic power should include the zero base`() {
         for (format in listOf(SourceFormat.LP, SourceFormat.MPS)) {
-            val outcome = boundedPower(format, "0", "0", "0.1")
+            val outcome = boundedPower(format, "0", "0", "0.1", nodes = 20)
 
             assertEquals(listOf(BigFraction.ZERO, BigFraction.ZERO), outcome.incumbent?.values, format.name)
         }
@@ -212,6 +215,7 @@ class LinearSourceExecutionTest {
         result: String,
         exponent: String,
         overrides: SemanticOverrides = SemanticOverrides(),
+        nodes: Long = 40,
     ): LinearSourceOutcome {
         val source = if (format == SourceFormat.LP) {
             Lp.parse(
@@ -247,11 +251,12 @@ class LinearSourceExecutionTest {
                 overrides,
             ).numericalFunctionSource()
         }
+        val operation = if (format == SourceFormat.LP) ExecutionOperation.SATISFY else ExecutionOperation.OPTIMIZE
         val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(assertNotNull(source), ProblemSettings()), ExecutionOperation.SATISFY, FiniteEngine.FIXED,
+            SourceAttachment(assertNotNull(source), ProblemSettings()), operation, FiniteEngine.FIXED,
         ))
         return assertNotNull(SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions(),
-            nodeBudget = NodeBudget(100))).linearSource)
+            nodeBudget = NodeBudget(nodes))).linearSource)
     }
 
     @Test
