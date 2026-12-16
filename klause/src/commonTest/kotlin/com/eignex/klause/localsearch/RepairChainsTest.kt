@@ -24,6 +24,20 @@ import kotlin.test.assertTrue
 class RepairChainsTest {
 
     @Test
+    fun `a chain without regressions should retain seeded scoring weights`() {
+        val problem = Problem(
+            2, 0, emptyArray(), arrayOf(Clause(intArrayOf(Lit.make(0, true)))),
+            impliedFactorMask = booleanArrayOf(true),
+        )
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
+        state.recompute()
+
+        state.buildRepairChain(Move.BoolFlip(1), maxDepth = 2, propose = MoveSink())
+
+        assertEquals(-IMPLIED_FACTOR_INITIAL_WEIGHT, state.inspectMove(Move.BoolFlip(0)).weightedNetDelta)
+    }
+
+    @Test
     fun `interrupted cumulative repair chains should restore the committed search state`() {
         val far = 1L shl 21
         val problem = Problem(

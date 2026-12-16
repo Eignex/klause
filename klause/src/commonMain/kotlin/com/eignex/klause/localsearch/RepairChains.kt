@@ -223,8 +223,10 @@ internal fun LocalSearchState.recordConeDegrees(intSeeds: IntArray, boolSeeds: I
 }
 
 // -1 when nothing regressed.
-internal fun LocalSearchState.worstRegressedFactor(base: RepairChainDegrees): Int =
-    base.worstRegressed(::degree, weights::weight)
+internal fun LocalSearchState.worstRegressedFactor(base: RepairChainDegrees): Int {
+    weights.ensureInitialized()
+    return base.worstRegressed(::degree, weights::weight)
+}
 
 // Ties are broken uniformly; null ends the chain.
 internal fun LocalSearchState.pickChainRepair(target: Int, pinnedSlots: IntHashSet, propose: MoveSink): Move? {
