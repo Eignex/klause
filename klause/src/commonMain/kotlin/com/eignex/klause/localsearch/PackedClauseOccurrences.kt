@@ -1,5 +1,7 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.util.arrays.emptyIntArray
+
 // Inline ranges carry their first factor and length. Exceptional rows carry either a
 // wide range or an offset into paged 24-bit postings, in the same factor order.
 internal class PackedClauseOccurrences(
@@ -9,8 +11,14 @@ internal class PackedClauseOccurrences(
     private val shift: Int,
     private val postings: ClausePostingPages,
 ) {
-    val size: Int get() = descriptors.size
     private val lengthMask = Int.MAX_VALUE ushr (Int.SIZE_BITS - 1 - shift)
+
+    fun toArrays(): Array<IntArray> = Array(descriptors.size) { variable ->
+        if (descriptors[variable] == 0) emptyIntArray() else {
+            val row = get(variable)
+            IntArray(row.size) { row[it] }
+        }
+    }
 
     operator fun get(variable: Int): FactorOccurrences {
         val descriptor = descriptors[variable]
