@@ -51,7 +51,7 @@ class SourceHintMappingTest {
     }
 
     @Test
-    fun `identity composition should stop while visiting a shareable Boolean prefix`() {
+    fun `identity composition should stop while visiting a shareable Boolean map`() {
         val source = VarRemap.takeWithBooleanIdentity(3, intArrayOf())
         val target = VarRemap(intArrayOf(1, 0, 2), intArrayOf())
         val budget = PresolveBudget(2)
@@ -64,11 +64,11 @@ class SourceHintMappingTest {
     @Test
     fun `identity composition should capture a borrowed Boolean table`() {
         val source = VarRemap.takeWithBooleanIdentity(2, intArrayOf())
-        val booleans = intArrayOf(1, 0, 2)
+        val booleans = intArrayOf(1, 0)
         val target = VarRemap.borrowed(booleans, intArrayOf())
 
         val composed = assertNotNull(source.followedBy(target, ExecutionControl.Never))
-        booleans[0] = 2
+        booleans[0] = 0
 
         assertEquals(1, composed.bool(0))
     }

@@ -93,7 +93,7 @@ private fun SourceMapping.translatedCoordinates(cancellation: ExecutionControl):
 
 internal fun VarRemap.followedBy(next: VarRemap, cancellation: ExecutionControl): VarRemap? {
     if (cancellation()) return null
-    val bools = if (hasBooleanIdentity && next.ownsBooleanCoordinates) null else IntArray(boolCount)
+    val bools = if (hasBooleanIdentity && next.canShareBooleanCoordinates(boolCount)) null else IntArray(boolCount)
     val ints = IntArray(intCount)
     for (id in 0 until boolCount) {
         cancellation.charge(1)
@@ -109,7 +109,7 @@ internal fun VarRemap.followedBy(next: VarRemap, cancellation: ExecutionControl)
         if (target >= next.intCount) return null
         ints[id] = if (target < 0) -1 else next.int(target)
     }
-    return if (bools == null) next.shareBooleanPrefix(boolCount, ints) else VarRemap.takeCoordinates(bools, ints)
+    return if (bools == null) next.shareBooleanCoordinates(boolCount, ints) else VarRemap.takeCoordinates(bools, ints)
 }
 
 private fun mappedRoles(ids: IntArray, count: Int, rename: (Int) -> Int, cancellation: ExecutionControl): IntArray? {

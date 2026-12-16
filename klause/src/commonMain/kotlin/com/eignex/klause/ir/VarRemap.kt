@@ -39,11 +39,12 @@ class VarRemap private constructor(
 
     internal val hasBooleanIdentity: Boolean get() = bools == null
 
-    internal val ownsBooleanCoordinates: Boolean get() = !borrowedBooleanCoordinates
+    internal fun canShareBooleanCoordinates(count: Int): Boolean = !borrowedBooleanCoordinates &&
+        count in 0..boolCount && (count == 0 || bools == null || count == boolCount)
 
-    // Share an immutable Boolean prefix and take ownership of the composed integer table.
-    internal fun shareBooleanPrefix(count: Int, ints: IntArray): VarRemap {
-        require(ownsBooleanCoordinates && count in 0..boolCount)
+    // Share an immutable Boolean mapping and take ownership of the composed integer table.
+    internal fun shareBooleanCoordinates(count: Int, ints: IntArray): VarRemap {
+        require(canShareBooleanCoordinates(count))
         return VarRemap(if (count == 0) null else bools, ints, emptyIntArray(), count, ints.size)
     }
 
@@ -57,11 +58,7 @@ class VarRemap private constructor(
     fun real(id: SourceRealId): SourceRealId? = real(id.index).takeIf { it >= 0 }?.let(::SourceRealId)
 
     /** The new id of Boolean variable [id]. */
-    fun bool(id: Int): Int = when {
-        bools == null -> identity(id, boolCount)
-        bools.size == boolCount -> bools[id]
-        else -> bools[identity(id, boolCount)]
-    }
+    fun bool(id: Int): Int = bools?.get(id) ?: identity(id, boolCount)
 
     /** The new id of integer column [id]. */
     fun int(id: Int): Int = ints?.get(id) ?: if (id == aliasSource) aliasTarget else identity(id, intCount)

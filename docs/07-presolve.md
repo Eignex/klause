@@ -193,8 +193,9 @@ reconstruction over retained columns; a rebuilt output passes to its single part
 Hint projection and affine reconstruction share one immutable retained-coordinate
 remap for the same source mapping. Preparation charges its construction once and
 charges the subsequent rebuild-step visits as they occur. The source plan represents
-its Boolean coordinates by identity. Composition of that identity can share the
-matching prefix of the immutable retained Boolean table. Both operations still
+its Boolean coordinates by identity. Composition of that identity can share an
+immutable retained Boolean table with the same width or preserve an implicit identity
+over the source's width. Both operations still
 charge coordinate visits and poll cancellation. Retained-coordinate capture and
 composition transfer their completed private tables to the remap. Coordinate
 projection passes only mapped hints and references into definition construction,
