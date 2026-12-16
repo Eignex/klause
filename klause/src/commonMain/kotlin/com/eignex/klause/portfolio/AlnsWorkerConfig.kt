@@ -187,7 +187,7 @@ internal class AlnsWorkerConfig private constructor(
             repairOperators = BacktrackRepair.Defaults,
             backtrack = context.backtrack,
             backtrackParams = repairParams(seed, meter, toleranceCheck?.let { check ->
-                { sample -> check(relaxation.sourceSample(sample)) }
+                { sample -> relaxation.sourceSample(sample, cancellation)?.let(check) == true }
             }),
             minDestroyFraction = profile.minDestroyFraction,
             maxDestroyFraction = profile.maxDestroyFraction,

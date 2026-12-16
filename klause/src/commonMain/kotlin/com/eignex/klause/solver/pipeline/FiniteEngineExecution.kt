@@ -285,7 +285,7 @@ private fun executeSourceWeightedMinimum(
             val params = controls.params.copy(
                 cancellation = stop,
                 toleranceCheck = request.toleranceCheck?.let { check ->
-                    { sample -> check(relaxation.sourceSample(sample)) }
+                    { sample -> relaxation.sourceSample(sample, stop)?.let(check) == true }
                 },
                 optimalityGap = request.optimalityGap,
             )
@@ -336,7 +336,7 @@ private fun executeFixed(request: FiniteExecutionRequest, callbacks: FiniteExecu
     val tolerance = request.toleranceCheck
     val params = plan.params.copy(
         toleranceCheck = if (relaxation == null || tolerance == null) tolerance
-        else { sample -> tolerance(relaxation.sourceSample(sample)) },
+        else { sample -> relaxation.sourceSample(sample, plan.params.cancellation)?.let(tolerance) == true },
         optimalityGap = request.optimalityGap,
     )
     val start = TimeSource.Monotonic.markNow()

@@ -27,9 +27,22 @@ internal class WeightedClauseRelaxation private constructor(
 ) {
     // Each original point extends at its exact cost. A guarded point can pay for extra relaxations.
     // Re-evaluating the projected point is therefore necessary before publishing a source incumbent.
-    fun sourceSample(sample: Sample): Sample =
-        Sample.fromOwned(BooleanArray(sourceWidth, sample::boolValue), emptyLongArray())
-            .withSourceSemantics(problem.semantics)
+    fun sourceSample(sample: Sample, cancellation: ExecutionControl): Sample? {
+        if (cancellation()) return null
+        val values = BooleanArray(sourceWidth)
+        var pending = 0L
+        for (variable in values.indices) {
+            values[variable] = sample.boolValue(variable)
+            if (++pending == PROJECTION_BATCH) {
+                cancellation.charge(pending)
+                pending = 0L
+                if (cancellation()) return null
+            }
+        }
+        cancellation.charge(pending)
+        return if (cancellation()) null
+        else Sample.fromOwned(values, emptyLongArray()).withSourceSemantics(problem.semantics)
+    }
 
     fun sourceResult(result: MinimizeResult, cancellation: ExecutionControl): MinimizeResult {
         if (result is MinimizeResult.Infeasible) return result.copy(core = null, evidence = null)
@@ -85,8 +98,7 @@ internal class WeightedClauseRelaxation private constructor(
     }
 
     private fun sourcePoint(result: MinimizeResult.WithSample, cancellation: ExecutionControl): SourcePoint? {
-        if (cancellation()) return null
-        val sample = sourceSample(result.sample)
+        val sample = sourceSample(result.sample, cancellation) ?: return null
         val cost = sourceObjective.evaluateExact(sample, cancellation) ?: return null
         return SourcePoint(sample, cost)
     }
@@ -111,6 +123,8 @@ internal class WeightedClauseRelaxation private constructor(
     }
 
     companion object {
+        private const val PROJECTION_BATCH = 1_024L
+
         fun prepare(
             hard: BakedProblem,
             sourceObjective: WeightedClauseObjective,
@@ -169,12 +183,13 @@ internal class WeightedClauseRelaxation private constructor(
                     val variable = hard.numBoolVars + offset
                     val literals = source.softLiterals[clause]
                     val guard = IntArray(literals.size + 1)
-                    guard[0] = Lit.make(variable, positive = true)
                     for (i in literals.indices) {
                         cancellation.charge(1)
                         if (cancellation()) return null
-                        guard[i + 1] = literals[i]
+                        guard[i] = literals[i]
                     }
+                    // Sorted input shares the clause's posting and linear literal arrays.
+                    guard[literals.size] = Lit.make(variable, positive = true)
                     weights[variable] = source.softWeights[clause]
                     Clause(guard)
                 }

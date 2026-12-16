@@ -17,6 +17,7 @@ import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.pipeline.WeightedClauseRelaxation
 import com.eignex.klause.solver.pipeline.WeightedClauseSearch
 import com.eignex.klause.solver.result.MinimizeResult
+import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
@@ -44,29 +45,36 @@ internal class WeightedAlns(
                 relaxation.sourceMinimum(it, params.cancellation)
             }
 
-        override fun resumable(objective: LinearObjective, params: BacktrackParams) =
-            WeightedClauseSearch(repair.resumable(relaxation.objective, params), { relaxation.sourceResult(it, lifetime) })
+        override fun resumable(objective: LinearObjective, params: BacktrackParams) = WeightedClauseSearch(
+            repair.resumable(relaxation.objective, params),
+            project = { relaxation.sourceResult(it, lifetime) },
+        )
     }
 
     fun openRepair(params: BacktrackParams): RepairSearch {
         val search = repair.openRepair(relaxation.objective, params)
         return object : RepairSearch by search {
             override fun runSlice(cancellation: ExecutionControl, millis: Long, work: Long) =
-                search.runSlice(cancellation, millis, work).project()
+                search.runSlice(cancellation, millis, work).project(cancellation)
 
             override fun repairStep(
                 assumptions: Assumptions,
                 decisionBudget: Long,
                 cutoff: Double,
                 cancellation: ExecutionControl,
-            ) = search.repairStep(assumptions, decisionBudget, cutoff, cancellation).project()
+            ) = search.repairStep(assumptions, decisionBudget, cutoff, cancellation).project(cancellation)
         }
     }
 
     val destroyOperators: List<DestroyOperator> =
         listOf(DestroyOperator.Random, ObjectiveDestroy(), DestroyOperator.AdjacencyRelated)
 
-    private fun RepairSearchStep.project(): RepairSearchStep = copy(sample = sample?.let(relaxation::sourceSample))
+    private fun RepairSearchStep.project(cancellation: ExecutionControl): RepairSearchStep {
+        val point = sample ?: return this
+        val projected = relaxation.sourceSample(point, cancellation)
+        return if (projected == null) RepairSearchStep(null, TerminationReason.Cancelled)
+        else copy(sample = projected)
+    }
 
     private inner class ObjectiveDestroy : DestroyOperator {
         override fun destroy(
@@ -95,13 +103,18 @@ internal class WeightedAlns(
                     ?: return FreedVars(emptyIntArray(), emptyIntArray())
                 if (!violated) continue
                 val weight = source.softWeights[i].toDouble()
-                for (literal in source.softLiterals[i]) values[Lit.variable(literal)] += weight
+                for (literal in source.softLiterals[i]) {
+                    if (cancellation()) return FreedVars(emptyIntArray(), emptyIntArray())
+                    cancellation.charge(1)
+                    values[Lit.variable(literal)] += weight
+                }
             }
             candidates.sortByIntKey(descending = true) {
                 cancellation.charge(1)
                 if (cancellation()) return FreedVars(emptyIntArray(), emptyIntArray())
                 values[it].toFloat().toBits()
             }
+            if (cancellation()) return FreedVars(emptyIntArray(), emptyIntArray())
             val width = (fraction * problem.numBoolVars).toInt().coerceAtLeast(1)
             return FreedVars(IntArray(minOf(width, candidates.size)) { candidates[it] }, emptyIntArray())
         }

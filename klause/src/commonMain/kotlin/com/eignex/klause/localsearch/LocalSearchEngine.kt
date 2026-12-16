@@ -1262,8 +1262,9 @@ internal class LocalSearchEngine(
         // Strategies consulting shapedBreakScore see the objective before feasibility.
         timing?.recordObjectiveScoring(if (objective is FunctionalObjective) "functional" else "plain")
         if (weightedOccurrences != null) {
-            state.weightedScoring =
-                WeightedClauseScoring(objective as WeightedClauseObjective, weightedOccurrences, state.assignment)
+            state.weightedScoring = WeightedClauseScoring(
+                objective as WeightedClauseObjective, weightedOccurrences, state.assignment, params.cancellation,
+            )
         }
         state.shaping.objective = state.weightedScoring ?: objective
         state.shaping.shapingLambda = (params.costShaping as? CostShaping.Linear)?.lambda ?: 0.0

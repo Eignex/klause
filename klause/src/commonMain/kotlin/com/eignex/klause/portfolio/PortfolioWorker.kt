@@ -212,7 +212,10 @@ class PortfolioWorker private constructor(
             },
             resumableSolveFn = null,
             withInstructions = withInstructions,
-            closeFn = ::close,
+            closeFn = {
+                projection.reset()
+                close()
+            },
         ).bindEvidence(model, provesResults = permitsSourceProofs).also { worker ->
             worker.family = family
             worker.restartingSearch = restartingSearch
