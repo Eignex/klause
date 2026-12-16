@@ -14,6 +14,7 @@ import com.eignex.klause.util.pollStop
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
+import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
@@ -40,7 +41,7 @@ internal class LocalSearchProbe(private val state: LocalSearchState) {
     private val assignmentRevision get() = state.assignmentRevision
 
     // Only first degree changes are saved; weighted scoring visits them in factor-id order.
-    private val savedDegrees = MutableIntIntMap()
+    private val savedDegrees = ProbeDegrees(state.problem.numFactors, state.projection.clauseScoring != null)
     private val touchedFactors = IntArrayList()
 
     // Definition outputs are saved even when the inverse definition cannot write a value.
@@ -251,7 +252,6 @@ internal class LocalSearchProbe(private val state: LocalSearchState) {
             }
             val affected = saveProbeCoordinates(move)
             touchedFactors.clear()
-            savedDegrees.clear()
             phase = Phase.APPLYING
             try {
                 state.applyWithDefinitions(move, affected)
@@ -263,7 +263,7 @@ internal class LocalSearchProbe(private val state: LocalSearchState) {
                 for (i in 0 until touchedFactors.size) {
                     val fid = touchedFactors[i]
                     val degree = state.degree(fid)
-                    val before = savedDegrees.getOrDefault(fid, 0)
+                    val before = savedDegrees.get(fid, 0)
                     if (degree > 0 && before == 0) newlyViolated++
                     if (degree > before) breakCount++
                     if (degree < before) makeCount++
@@ -289,9 +289,12 @@ internal class LocalSearchProbe(private val state: LocalSearchState) {
                 return Evaluation(breaks, makeCount, delta, weighted, objectiveDelta, cumulativeDelta, elementRepairs)
             } finally {
                 phase = Phase.RESTORING
-                restoreProbeCoordinates()
-                // Restoration returns every probed coordinate to its committed value, so the cached value stands.
-                if (oldExactObjective != null) committedObjectiveRevision = assignmentRevision
+                try {
+                    restoreProbeCoordinates()
+                    if (oldExactObjective != null) committedObjectiveRevision = assignmentRevision
+                } finally {
+                    for (i in 0 until touchedFactors.size) savedDegrees.remove(touchedFactors[i])
+                }
             }
         } finally {
             phase = Phase.IDLE
@@ -325,7 +328,7 @@ internal class LocalSearchProbe(private val state: LocalSearchState) {
         touchedFactors.borrowBackingArray().sort(0, touchedFactors.size)
         for (p in 0 until touchedFactors.size) {
             val i = touchedFactors[p]
-            val d = state.degree(i) - savedDegrees.getOrDefault(i, 0)
+            val d = state.degree(i) - savedDegrees.get(i, 0)
             if (d != 0) delta += weights.weight(i) * d
         }
         return delta
@@ -342,8 +345,7 @@ internal class LocalSearchProbe(private val state: LocalSearchState) {
     )
 
     fun recordDegreeChange(factorId: Int, oldDegree: Int) {
-        if (phase != Phase.APPLYING || savedDegrees.containsKey(factorId)) return
-        savedDegrees.put(factorId, oldDegree)
+        if (phase != Phase.APPLYING || !savedDegrees.record(factorId, oldDegree)) return
         touchedFactors.add(factorId)
     }
 
@@ -366,7 +368,7 @@ internal class LocalSearchProbe(private val state: LocalSearchState) {
                 val element = problem.factors[fid] as? Element ?: continue
                 if (!element.arrIsVars || element.idx != variable || !considered.add(fid)) continue
                 if (considered.size > MAX_PRESERVED_ELEMENT_SELECTIONS) return null
-                val previouslyViolated = savedDegrees.getOrDefault(fid, state.degree(fid)) > 0
+                val previouslyViolated = savedDegrees.get(fid, state.degree(fid)) > 0
                 if (previouslyViolated) continue
                 if (!preserveElementTarget(element, eligibility, targets)) return null
             }
@@ -415,5 +417,51 @@ internal class LocalSearchProbe(private val state: LocalSearchState) {
             delta += (if (useWeights) weights.weight(fid) else 1.0) * (cumulativeFraction(fid) - cumulativeFractions[i])
         }
         return delta
+    }
+}
+
+// A wide probe promotes once, while retirement still visits only factors the probe changed.
+private class ProbeDegrees(private val factors: Int, private val binary: Boolean) {
+    private var sparse: MutableIntIntMap? = MutableIntIntMap()
+    private var touched: Bits? = null
+    private var degrees: IntArray? = null
+    private var binaryDegrees: Bits? = null
+
+    fun get(id: Int, default: Int): Int {
+        sparse?.let { return it.getOrDefault(id, default) }
+        if (!checkNotNull(touched)[id]) return default
+        return degrees?.get(id) ?: if (checkNotNull(binaryDegrees)[id]) 1 else 0
+    }
+
+    fun record(id: Int, degree: Int): Boolean {
+        val entries = sparse
+        if (entries != null) {
+            if (entries.containsKey(id)) return false
+            entries.put(id, degree)
+            val group = if (binary) 64 else 8
+            if (entries.size > maxOf(16, factors / group)) promote(entries)
+        } else {
+            if (checkNotNull(touched)[id]) return false
+            store(id, degree)
+        }
+        return true
+    }
+
+    private fun promote(entries: MutableIntIntMap) {
+        touched = Bits(factors)
+        if (binary) binaryDegrees = Bits(factors) else degrees = IntArray(factors)
+        entries.forEach(::store)
+        sparse = null
+    }
+
+    private fun store(id: Int, degree: Int) {
+        val graded = degrees
+        if (graded != null) graded[id] = degree
+        else if (degree == 0) checkNotNull(binaryDegrees).clear(id) else checkNotNull(binaryDegrees).set(id)
+        checkNotNull(touched).set(id)
+    }
+
+    fun remove(id: Int) {
+        if (sparse?.remove(id) == null) checkNotNull(touched).clear(id)
     }
 }
