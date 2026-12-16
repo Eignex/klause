@@ -5,7 +5,7 @@ import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 
 internal fun PropagationState.logBoolPin(v: Int) {
-    boolPinPos[v] = undo.size
+    recordBoolPinPosition(v, undo.size)
     undo.tag.add(0)
     undo.varId.add(v)
     if (problem.numIntVars == 0) return
@@ -161,12 +161,11 @@ private fun PropagationState.replayVarUndo(undoSize: Int) {
             0 -> { // bool pin — prior state is always unassigned
                 val v = undo.varId[i]
                 retracting?.invoke(v)
-                recheckRetractedLearning(boolReason[v])
-                noteLearnedBoolReason(boolReason[v], -1)
+                val reason = boolReasonAt(v)
+                recheckRetractedLearning(reason)
+                noteLearnedBoolReason(reason, -1)
                 clearBoolValue(v)
-                boolLevel[v] = -1
-                boolReason[v] = -1
-                boolAntecedents[v] = null
+                clearBoolPinMetadata(v)
                 unassigned?.invoke(v)
             }
 

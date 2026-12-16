@@ -395,9 +395,10 @@ acquisition renews no allowance. Imported samples carry no worker state or proof
 authority.
 
 On the paid-work schedule, the retained CP bootstrap takes its caller's
-node-equivalent offer, with preparation included. It keeps its handle when the
-offer is exhausted. Local bootstrap can take the remainder and hands its
-incumbent off to repair in the next slice.
+node-equivalent offer, with preparation included. It keeps a paused handle across
+offers. A terminal CP bootstrap settles its work and closes before local
+bootstrap takes the remainder. Local bootstrap hands its incumbent off to
+repair in the next slice.
 The caller charges atomic CP excess when it occurs and credits later repayment
 against the next offer.
 

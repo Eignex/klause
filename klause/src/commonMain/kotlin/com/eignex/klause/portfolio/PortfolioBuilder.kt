@@ -364,7 +364,7 @@ object PortfolioBuilder {
             SharedVarBounds(problem.numIntVars, Mutex(concurrent), identity.forObjective(null)),
             IncumbentExchange.minimizing(),
             ContributionTally(Mutex(concurrent)),
-            nativeProjection = PropagationProblem(problem).takeIf { it.isNativeSatEligible },
+            nativeProjection = PropagationProblem.forNativeWorkers(problem),
             localSearchProjection = LocalSearchPreparation(
                 problem,
                 LocalSearchModel.of(problem).domains,

@@ -1,16 +1,18 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.util.SharingMemoryObservation
 
-// Initial posting ranges share storage across literals. A moving or learned watch can reuse a vacated
-// slot in a range. Growth beyond a range owns pages that can be released independently.
-internal class NativeWatchLists(factors: Array<out Factor>, val literalCount: Int) {
-    private val baseCount = factors.size
-    private val starts = IntArray(literalCount + 1)
-    private val sizes = IntArray(literalCount)
-    private val initial: Array<LongArray>
+// Each literal borrows its original source range. Mutations use private replacement pages and overflow.
+internal class NativeWatchLists(private val seed: NativeWatchSeed) {
+    constructor(factors: Array<out Factor>, literalCount: Int) : this(NativeWatchSeed(factors, literalCount))
+
+    val literalCount: Int get() = seed.literalCount
+    private val baseCount: Int get() = seed.baseCount
+    private val sizes = PagedPropagationInts(literalCount)
+    private val replacements = arrayOfNulls<LongArray>(seed.pageCount)
+    private var replacementValues = 0L
+
     private class TailPage(size: Int) {
         val entries = arrayOfNulls<NativeWatchEntries>(size)
         var used = 0
@@ -20,63 +22,53 @@ internal class NativeWatchLists(factors: Array<out Factor>, val literalCount: In
     private val tailPages: Array<TailPage?> = if (smallTails != null) emptyArray() else arrayOfNulls<TailPage>(
         ((literalCount.toLong() + TAIL_MASK) ushr TAIL_SHIFT).toInt(),
     )
-    val populatedLiterals: Int
-    val initialPostings: Long get() = starts[literalCount].toUInt().toLong()
 
-    init {
-        for (factor in factors) {
-            val row = (factor as Clause).literals
-            if (row.size < 2) continue
-            starts[row[0] + 1]++
-            starts[row[1] + 1]++
-        }
-        var populated = 0
-        for (lit in 0 until literalCount) {
-            if (starts[lit + 1] != 0) populated++
-            starts[lit + 1] += starts[lit]
-        }
-        populatedLiterals = populated
-        val pages = ((initialPostings + POSTING_MASK) ushr POSTING_SHIFT).toInt()
-        initial = Array(pages) { page ->
-            val start = page.toLong() shl POSTING_SHIFT
-            LongArray(minOf(POSTING_SIZE.toLong(), initialPostings - start).toInt())
-        }
-        for (handle in factors.indices) {
-            val row = (factors[handle] as Clause).literals
-            if (row.size < 2) continue
-            seed(row[0], packNativeWatch(handle, row[1]))
-            seed(row[1], packNativeWatch(handle, row[0]))
-        }
+    private fun initialAt(lit: Int, offset: Int): Long {
+        val replacement = replacements[offset ushr NATIVE_POSTING_SHIFT]?.get(offset and NATIVE_POSTING_MASK) ?: 0L
+        return if (replacement == 0L) seed.posting(lit, offset) else replacement and Long.MAX_VALUE
     }
 
-    private fun seed(lit: Int, entry: Long) {
-        setInitial(starts[lit] + sizes[lit], entry)
-        sizes[lit]++
+    private fun setInitial(lit: Int, offset: Int, entry: Long) {
+        val index = offset ushr NATIVE_POSTING_SHIFT
+        val page = replacements[index] ?: run {
+            if (seed.posting(lit, offset) == entry) return
+            LongArray(seed.pageSize(index)).also {
+                replacements[index] = it
+                replacementValues += it.size
+            }
+        }
+        // Valid packed watches have a nonnegative blocker and leave the high bit free.
+        page[offset and NATIVE_POSTING_MASK] = entry or Long.MIN_VALUE
     }
 
-    // Unsigned offsets fit two postings per factor even when the total crosses Int.MAX_VALUE.
-    private fun initialAt(offset: Int): Long = initial[offset ushr POSTING_SHIFT][offset and POSTING_MASK]
+    private fun capacity(lit: Int): Int = seed.capacity(lit)
 
-    private fun setInitial(offset: Int, entry: Long) {
-        initial[offset ushr POSTING_SHIFT][offset and POSTING_MASK] = entry
+    private fun sizeAndFlags(lit: Int): Int = sizes[lit] xor capacity(lit)
+
+    private fun setSizeAndFlags(lit: Int, value: Int) {
+        sizes[lit] = value xor capacity(lit)
     }
 
-    private fun capacity(lit: Int): Int = starts[lit + 1] - starts[lit]
+    fun size(lit: Int): Int = sizeAndFlags(lit) and Int.MAX_VALUE
 
-    fun size(lit: Int): Int = sizes[lit] and Int.MAX_VALUE
+    fun holdsRetired(lit: Int): Boolean = sizeAndFlags(lit) < 0 || tail(lit)?.holdsRetired == true
 
-    fun holdsRetired(lit: Int): Boolean = sizes[lit] < 0
+    fun markRootSourceRetired(lit: Int) {
+        if (size(lit) != 0) setSizeAndFlags(lit, sizeAndFlags(lit) or Int.MIN_VALUE)
+    }
 
-    fun markRetired(lit: Int) {
-        if (size(lit) != 0) sizes[lit] = sizes[lit] or Int.MIN_VALUE
+    // A learned posting has a sidecar even when it occupies a reserved source slot.
+    fun markLearnedRetired(lit: Int) {
+        tail(lit)?.holdsRetired = true
     }
 
     fun clearRetired(lit: Int) {
-        sizes[lit] = size(lit)
+        setSizeAndFlags(lit, size(lit))
+        tail(lit)?.holdsRetired = false
     }
 
     private fun resize(lit: Int, size: Int) {
-        sizes[lit] = if (size == 0) 0 else size or (sizes[lit] and Int.MIN_VALUE)
+        setSizeAndFlags(lit, if (size == 0) 0 else size or (sizeAndFlags(lit) and Int.MIN_VALUE))
     }
 
     private fun tail(lit: Int): NativeWatchEntries? =
@@ -118,18 +110,28 @@ internal class NativeWatchLists(factors: Array<out Factor>, val literalCount: In
 
     operator fun get(lit: Int, index: Int): Long {
         val capacity = capacity(lit)
-        return if (index < capacity) initialAt(starts[lit] + index) else checkNotNull(tail(lit))[index - capacity]
+        return if (index < capacity) initialAt(lit, seed.start(lit) + index)
+        else checkNotNull(tail(lit))[index - capacity]
     }
 
-    fun prefixWriteWork(lit: Int, index: Int): Long =
-        if (index < capacity(lit) && tail(lit) != null) 4L else 0L
+    fun prefixWriteWork(lit: Int, index: Int): Long {
+        if (index >= capacity(lit)) return 0L
+        return (if (tail(lit) == null) 0L else 4L) +
+            if (prefixWriteScratchBytes(lit, index) == 0L) 0L else 1L
+    }
+
+    fun prefixWriteScratchBytes(lit: Int, index: Int): Long {
+        if (index >= capacity(lit)) return 0L
+        val page = (seed.start(lit) + index) ushr NATIVE_POSTING_SHIFT
+        return if (replacements[page] == null) seed.pageSize(page).toLong() * Long.SIZE_BYTES else 0L
+    }
 
     operator fun set(lit: Int, index: Int, entry: Long) {
-        val offset = starts[lit] + index
+        val offset = seed.start(lit) + index
         if (index < capacity(lit)) {
             val tail = tail(lit)
             if (tail != null) {
-                if (isLearned(initialAt(offset))) tail.learnedPrefixSize--
+                if (isLearned(initialAt(lit, offset))) tail.learnedPrefixSize--
                 if (isLearned(entry)) tail.learnedPrefixSize++
             }
         }
@@ -137,11 +139,15 @@ internal class NativeWatchLists(factors: Array<out Factor>, val literalCount: In
     }
 
     // Replacing a blocker keeps the handle and its prefix count.
-    fun refreshBlocker(lit: Int, index: Int, entry: Long) = writePosting(lit, index, entry)
+    fun refreshBlocker(lit: Int, index: Int, entry: Long): Long {
+        val work = if (prefixWriteScratchBytes(lit, index) == 0L) 0L else 1L
+        writePosting(lit, index, entry)
+        return work
+    }
 
     private fun writePosting(lit: Int, index: Int, entry: Long) {
         val capacity = capacity(lit)
-        if (index < capacity) setInitial(starts[lit] + index, entry)
+        if (index < capacity) setInitial(lit, seed.start(lit) + index, entry)
         else checkNotNull(tail(lit))[index - capacity] = entry
     }
 
@@ -157,7 +163,8 @@ internal class NativeWatchLists(factors: Array<out Factor>, val literalCount: In
             work += installTail(lit, tail)
         }
         if (index < capacity) {
-            setInitial(starts[lit] + index, entry)
+            if (prefixWriteScratchBytes(lit, index) != 0L) work++
+            setInitial(lit, seed.start(lit) + index, entry)
             if (isLearned(entry)) {
                 checkNotNull(tail).learnedPrefixSize++
                 work += 2L
@@ -175,6 +182,9 @@ internal class NativeWatchLists(factors: Array<out Factor>, val literalCount: In
         if (capacity == 0) return tail.removalWork + directoryWork
         return directoryWork + if (size(lit) > capacity) tail.removalWork + 2L else 4L
     }
+
+    fun removalScratchBytes(lit: Int): Long =
+        if (size(lit) - 1 == capacity(lit)) 0L else sizes.unallocatedPageBytes(lit)
 
     fun removeLast(lit: Int) {
         val size = size(lit)
@@ -208,8 +218,8 @@ internal class NativeWatchLists(factors: Array<out Factor>, val literalCount: In
     }
 
     private fun releasePrefix(lit: Int, tail: NativeWatchEntries, start: Int, end: Int) {
-        val base = starts[lit]
-        for (index in start until end) if (isLearned(initialAt(base + index))) tail.learnedPrefixSize--
+        val base = seed.start(lit)
+        for (index in start until end) if (isLearned(initialAt(lit, base + index))) tail.learnedPrefixSize--
     }
 
     private fun releaseEmptyTail(lit: Int, tail: NativeWatchEntries) {
@@ -217,31 +227,52 @@ internal class NativeWatchLists(factors: Array<out Factor>, val literalCount: In
     }
 
     fun prepareReclamationStorage(budget: ReclamationPreparation) {
+        var sizePageBytes = 0L
         for (lit in 0 until literalCount) {
             budget.visit()
             val tail = tail(lit)
             val bytes = capacity(lit).toLong() * Long.SIZE_BYTES + (tail?.primitiveBytes ?: 0L)
             val refs = tail?.referenceSlots ?: 0L
             if (bytes != 0L) budget.atomic(bytes + refs, bytes + refs * Long.SIZE_BYTES)
+            if (sizePageBytes == 0L && (tail?.learnedPrefixSize ?: 0) > 0 && size(lit) == capacity(lit)) {
+                // Earlier truncations can return this page to defaults before the refilled slot shrinks.
+                sizePageBytes = sizes.pageCapacityBytes(lit)
+            }
+            if (sizePageBytes != 0L && sizes.endsPage(lit)) {
+                budget.atomic(sizePageBytes, sizePageBytes)
+                sizePageBytes = 0L
+            }
         }
     }
 
     fun sharingMemory(sample: SharingMemoryObservation, protected: (Long) -> Boolean): Long {
-        var bytes = (starts.size.toLong() + sizes.size) * Int.SIZE_BYTES + initialPostings * Long.SIZE_BYTES
-        sample.ownedPool(this, bytes, bytes)
-        sample.ownedReferences(initial, initial.size.toLong(), true)
+        seed.sharingMemory(sample)
+        val replacementBytes = replacementValues * Long.SIZE_BYTES
+        sample.ownedReferences(replacements, replacements.size.toLong(), true)
+        for (page in replacements) {
+            sample.step()
+            if (page != null) sample.owned(page, page.size.toLong() * Long.SIZE_BYTES, true)
+        }
+        sizes.observeDirectory(sample)
+        var bytes = seed.primitiveBytes + sizes.primitiveBytes + replacementBytes
         if (smallTails != null) sample.ownedReferences(smallTails, smallTails.size.toLong(), true)
         else sample.ownedReferences(tailPages, tailPages.size.toLong(), true)
         var postings = 0L
         var protectedPage = false
+        var protectedSizes = false
         for (lit in 0 until literalCount) {
             sample.step()
             postings += size(lit)
             val tail = tail(lit)
-            if (tail != null) {
-                val retained = tail.sharingMemory(sample, prefixProtected(lit, tail, sample, protected), protected)
-                protectedPage = protectedPage || retained
+            val retained = if (tail == null) false else {
                 bytes += tail.primitiveBytes
+                tail.sharingMemory(sample, prefixProtected(lit, tail, sample, protected), protected)
+            }
+            protectedPage = protectedPage || retained
+            protectedSizes = protectedSizes || (sizes[lit] != 0 && (capacity(lit) != 0 || retained))
+            if (sizes.endsPage(lit)) {
+                sizes.observePage(lit, sample, protectedSizes)
+                protectedSizes = false
             }
             if (smallTails == null && (lit and TAIL_MASK == TAIL_MASK || lit == literalCount - 1)) {
                 val page = tailPages[lit ushr TAIL_SHIFT]
@@ -267,7 +298,7 @@ internal class NativeWatchLists(factors: Array<out Factor>, val literalCount: In
         if (tail.learnedPrefixSize == 0) return false
         for (index in 0 until minOf(size(lit), capacity(lit))) {
             sample.step()
-            val entry = initialAt(starts[lit] + index)
+            val entry = initialAt(lit, seed.start(lit) + index)
             if (isLearned(entry) && protected(entry)) return true
         }
         return false
@@ -277,9 +308,6 @@ internal class NativeWatchLists(factors: Array<out Factor>, val literalCount: In
         const val TAIL_SHIFT = 6
         const val TAIL_SIZE = 1 shl TAIL_SHIFT
         const val TAIL_MASK = TAIL_SIZE - 1
-        const val POSTING_SHIFT = 15
-        const val POSTING_SIZE = 1 shl POSTING_SHIFT
-        const val POSTING_MASK = POSTING_SIZE - 1
     }
 }
 

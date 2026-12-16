@@ -10,6 +10,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.result.ValueOrderingStatsSink
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.PagedByteColumn
 import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.klause.util.SharingMemorySnapshot
 import com.eignex.klause.util.StopPolling
@@ -214,10 +215,10 @@ class PropagationSession private constructor(
         levelTop = 1
     }
 
-    // Decision pins only, primitive-encoded so a push is allocation- and boxing-free; implied facts are read from
-    // [state]. [trail] entries are `v` (bool) or `numBoolVars + v` (int).
+    // Decision pins only. Implied facts are read from [state].
+    // [trail] entries are `v` (bool) or `numBoolVars + v` (int).
     private val nativeBoolPins =
-        if (preparedBuffers == null && state.nativeEngine != null) ByteArray(problem.numBoolVars) else null
+        if (preparedBuffers == null && state.nativeEngine != null) PagedByteColumn(problem.numBoolVars) else null
     private val boolPinned = preparedBuffers?.boolPinned
         ?: if (nativeBoolPins == null) IntArray(problem.numBoolVars) { -1 } else null
 
@@ -727,7 +728,7 @@ class PropagationSession private constructor(
      */
     fun rootFixedVariableCount(): Int {
         var fixed = 0
-        for (v in 0 until problem.numBoolVars) if (state.boolValues[v] != null && state.boolLevel[v] <= 0) fixed++
+        for (v in 0 until problem.numBoolVars) if (state.boolValues[v] != null && state.boolLevelAt(v) <= 0) fixed++
         for (v in 0 until problem.numIntVars) {
             val d = state.intDomains[v]
             if (d.min == d.max && state.intLevel[v] <= 0) fixed++
@@ -1403,7 +1404,7 @@ class PropagationSession private constructor(
      * literal instead of stopping at it.
      */
     fun boolReasonClause(v: Int): IntArray? {
-        val antecedents = state.reasonOf(state.boolAntecedents[v]) ?: return null
+        val antecedents = state.reasonOf(state.boolAntecedentsAt(v)) ?: return null
         val assigned = state.boolValues[v] ?: return null
         val reason = IntArray(antecedents.size + 1)
         reason[0] = Lit.make(v, assigned)

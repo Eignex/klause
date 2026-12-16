@@ -1,6 +1,7 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
@@ -11,6 +12,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
@@ -22,6 +24,7 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotSame
 import kotlin.test.assertTrue
 
 class PortfolioTest {
@@ -55,6 +58,30 @@ class PortfolioTest {
         assertIs<SolveResult.Sat>(r)
         assertEquals(1, solver.opened.size)
         assertEquals(4, solver.opened.single().slices)
+    }
+
+    @Test
+    fun `an ALNS invocation should release its shared native posting index`() {
+        val clause = Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))
+        val problem = Problem(2, 0, emptyArray(), listOf(clause)).bake()
+        val projection = checkNotNull(PropagationProblem.forNativeWorkers(problem))
+        val seed = projection.nativeWatchSeed()
+        val worker = AlnsWorkerConfig(nodeBudget = NodeBudget(10)).materialize(
+            problem,
+            index = 0,
+            armId = 0,
+            seed = 0L,
+            lsLambda = 1.0,
+            objective = null,
+            lsObjective = null,
+            definitionalSweep = null,
+            onEvent = null,
+            pools = SharedPools(null, null, nativeProjection = projection),
+        )
+
+        Portfolio.thompson(listOf(worker)).use { it.solve() }
+
+        assertNotSame(seed, projection.nativeWatchSeed())
     }
 
     @Test

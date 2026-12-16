@@ -64,7 +64,7 @@ private class AssumptionCoreProjection(
 
     fun reason(variable: Int): IntArray? {
         val assigned = session.boolValue(variable) ?: return null
-        val antecedents = state.boolAntecedents[variable]
+        val antecedents = state.boolAntecedentsAt(variable)
         if (antecedents == null) {
             return if (roots?.boolValueOrNull(variable) == assigned) {
                 intArrayOf(Lit.make(variable, assigned))

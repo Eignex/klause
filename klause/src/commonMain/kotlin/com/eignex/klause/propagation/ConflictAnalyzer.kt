@@ -221,7 +221,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     fun analyzeDecisionConflict(conflictedVar: Int): AnalysisResult = boundedAnalysis {
         beginAnalysis()
         val priorValue = state.boolValues[conflictedVar] ?: return@boundedAnalysis AnalysisResult.NotApplicable
-        val priorAnt = state.reasonOf(state.boolAntecedents[conflictedVar])
+        val priorAnt = state.reasonOf(state.boolAntecedentsAt(conflictedVar))
         // False because the prior pin still holds.
         val decisionLit = Lit.make(conflictedVar, !priorValue)
         val seed = if (priorAnt == null) {
@@ -466,7 +466,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         for (i in scanFrom downTo 0) {
             val v = state.boolPinOrder[i]
             if (!resolvent.isFrontier(v)) continue
-            val lvl = if (v < numBoolVars) state.boolLevel[v] else cachedAtomLevel(v - numBoolVars)
+            val lvl = if (v < numBoolVars) state.boolLevelAt(v) else cachedAtomLevel(v - numBoolVars)
             if (lvl == currentLevel) return i
         }
         return -1
@@ -488,7 +488,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         for (i in state.boolPinOrder.size - 1 downTo 0) {
             val v = state.boolPinOrder[i]
             if (!resolvent.isFrontier(v)) continue
-            val lvl = if (v < numBoolVars) state.boolLevel[v] else cachedAtomLevel(v - numBoolVars)
+            val lvl = if (v < numBoolVars) state.boolLevelAt(v) else cachedAtomLevel(v - numBoolVars)
             if (lvl == currentLevel && antecedentsOf(v) != null) return v
         }
         val offTrail = resolvent.offTrailFrontier
@@ -505,7 +505,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     override fun antecedentsOf(v: Int): IntArray? {
         val numBoolVars = state.problem.numBoolVars
         return if (v < numBoolVars) {
-            if (v < 0) null else state.reasonOf(state.boolAntecedents[v])
+            if (v < 0) null else state.reasonOf(state.boolAntecedentsAt(v))
         } else {
             val atomId = v - numBoolVars
             if (atomId < state.atoms.intVar.size) state.atomAntecedentsDerived(atomId) else null
@@ -514,7 +514,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
 
     override fun knownLeaf(v: Int): Boolean {
         val bools = state.problem.numBoolVars
-        if (v < bools) return v >= 0 && state.boolAntecedents[v] == null
+        if (v < bools) return v >= 0 && state.boolAntecedentsAt(v) == null
         val atom = v - bools
         return atom < state.atoms.intVar.size && state.atoms.lvl[atom] >= 0 && state.atoms.ant[atom] == null
     }
@@ -523,7 +523,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         val bools = state.problem.numBoolVars
         val reason = if (v < bools) {
             if (v < 0) return false
-            state.boolAntecedents[v]
+            state.boolAntecedentsAt(v)
         } else {
             val atom = v - bools
             if (atom >= state.atoms.intVar.size || state.atoms.lvl[atom] < 0) return false
@@ -536,7 +536,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     override fun levelOf(v: Int): Int {
         val numBoolVars = state.problem.numBoolVars
         return if (v < numBoolVars) {
-            state.boolLevel[v]
+            state.boolLevelAt(v)
         } else {
             cachedAtomLevel(v - numBoolVars)
         }

@@ -1,6 +1,7 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.solver.InstructionSlicedSearch
 import com.eignex.klause.solver.ReseedGuard
 import com.eignex.klause.solver.ResumableSearch
@@ -45,6 +46,7 @@ class PortfolioWorker private constructor(
     fun solve(cancel: ExecutionControl, maxInstructions: Long? = null): SolveResult = solveFn(cancel, maxInstructions)
 
     internal var sharedPools: SharedPools? = null
+    internal var nativeProjection: PropagationProblem? = null
 
     // Each contribution earns this worker that contribution's signal.
     internal var sharing: Set<Contribution> = emptySet()

@@ -166,7 +166,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
     }
 
     private fun loadPivotReason(pivot: Int, fallbackReasonLits: IntArray): Boolean {
-        val forcingFid = state.boolReason[pivot]
+        val forcingFid = state.boolReasonAt(pivot)
         val forced = Lit.make(pivot, state.boolValueAt(pivot))
         if (loadFactor(forcingFid, reason, forced) && reason.coefOf(pivot) != BIG_ZERO) return true
         if (failed) return false
@@ -277,7 +277,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         val levels = IntArray(literals.size) { index ->
             budget.spend()
             val variable = Lit.variable(literals[index])
-            if (state.boolAssignedAt(variable)) state.boolLevel[variable].coerceAtLeast(0) else currentLevel
+            if (state.boolAssignedAt(variable)) state.boolLevelAt(variable).coerceAtLeast(0) else currentLevel
         }
         val order = literals.indices.sortedWith { left, right ->
             budget.spend()

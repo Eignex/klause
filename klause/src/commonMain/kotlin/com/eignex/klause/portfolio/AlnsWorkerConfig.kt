@@ -143,7 +143,7 @@ internal class AlnsWorkerConfig private constructor(
                 matchedPools?.localSearchInvariants?.let { engine.invariantNetwork = it }
             },
             repairOperators = BacktrackRepair.Defaults,
-            backtrack = BacktrackSolver(problem, LpSolveContext.finite(floatLp)),
+            backtrack = BacktrackSolver(problem, LpSolveContext.finite(floatLp), matchedPools?.nativeProjection),
             backtrackParams = BacktrackParams(
                 randomSeed = seed + index,
                 clauseExchange = PoolClauseExchange(repairClauses, skipPermanent = true,
@@ -181,6 +181,7 @@ internal class AlnsWorkerConfig private constructor(
             },
         ).bindEvidence(evidenceModel).also {
             it.family = ArmFamily.Lns
+            it.nativeProjection = matchedPools?.nativeProjection
             it.sharingMeter = meter
         }
     }

@@ -24,7 +24,7 @@ internal fun PropagationState.sharingMemory(sample: SharingMemoryObservation) {
             if (sample.retain(reasons, reason)) reasonBytes += reason.size.toLong() * Int.SIZE_BYTES
         }
     }
-    boolAntecedents.forEach(::add)
+    forEachBoolAntecedent(sample::step, ::add)
     intMinAntecedents.forEach(::add)
     intMaxAntecedents.forEach(::add)
     atoms.ant.forEach(::add)
@@ -115,7 +115,7 @@ private fun PropagationState.protectedLearnedMemory(
         val index = fid - baseFactorCount
         if (index in 0 until count) sample.retain(protected, index)
     }
-    boolReason.forEach(::protect)
+    forEachBoolReasonPage(sample::step) { it.forEach(::protect) }
     intMinReason.forEach(::protect)
     intMaxReason.forEach(::protect)
     for (i in 0 until undo.size) {
@@ -350,10 +350,12 @@ private fun PropagationState.reasonIndexMemory(sample: SharingMemoryObservation)
         historyBytes += index?.primitiveCapacityBytes ?: 0L
         if (index != null) sample.owned(index, index.primitiveCapacityBytes, true)
     }
-    for (array in listOf(boolReason, intMinReason, intMaxReason, boolPinPos)) {
+    val boolIndexBytes = boolReasonIndexMemory(sample)
+    for (array in listOf(intMinReason, intMaxReason)) {
         sample.owned(array, array.size.toLong() * Int.SIZE_BYTES, true)
     }
-    for (refs in listOf(boolAntecedents, intMinAntecedents, intMaxAntecedents)) {
+    boolAntecedentMemory(sample)
+    for (refs in listOf(intMinAntecedents, intMaxAntecedents)) {
         sample.ownedReferences(refs, refs.size.toLong(), true)
     }
     for (refs in listOf(atoms.ant, atoms.undoAnt, undo.minAnt, undo.maxAnt)) {
@@ -370,7 +372,7 @@ private fun PropagationState.reasonIndexMemory(sample: SharingMemoryObservation)
     sample.ownedReferences(undo.revTrail, undo.revTrail.size.toLong(), true)
     sample.record(mapOf(
         "reasonIndexCapacityBytes" to
-            (boolReason.size.toLong() + intMinReason.size + intMaxReason.size + boolPinPos.size) * Int.SIZE_BYTES,
+            boolIndexBytes + (intMinReason.size.toLong() + intMaxReason.size) * Int.SIZE_BYTES,
         "reasonJournalCapacityBytes" to journalBytes,
         "reasonHistoryCapacityBytes" to historyBytes,
         "reasonHistoryReferenceSlots" to boundMoves.size.toLong() + holeHistLvl.size + holeHistPos.size +

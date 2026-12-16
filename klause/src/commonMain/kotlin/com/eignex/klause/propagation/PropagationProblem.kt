@@ -13,6 +13,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntObjectMap
+import com.eignex.util.concurrent.Mutex
 
 /**
  * Propagation-engine projection of an immutable `Problem`. It owns the propagator table and shared
@@ -26,6 +27,7 @@ class PropagationProblem private constructor(
     internal val selection: PreparedFactorProjections? = null,
     private val retainAffineEnds: Boolean = true,
     private val preparedLinkedDiffnBoxes: LinkedDiffnBoxes? = null,
+    shareNativeWatchSeed: Boolean = false,
 ) {
     /** Construct a private propagation projection over [problem]. */
     constructor(problem: Problem) : this(problem, null, null, (problem as? BakedProblem)?.factorProjections)
@@ -52,6 +54,29 @@ class PropagationProblem private constructor(
     /** Whether this projection can use the packed native-SAT propagation lane. */
     val isNativeSatEligible: Boolean = (selection?.nativePropagation != false) &&
         (preparedIndexes?.nativeEligible ?: problem.isClausal())
+
+    private val nativeWatchSeedLock = if (shareNativeWatchSeed) Mutex() else null
+    private var sharedNativeWatchSeed: NativeWatchSeed? = null
+
+    internal fun nativeWatchSeed(): NativeWatchSeed {
+        val lock = nativeWatchSeedLock ?: return buildNativeWatchSeed(false)
+        return lock.withLock {
+            sharedNativeWatchSeed ?: buildNativeWatchSeed(true).also { sharedNativeWatchSeed = it }
+        }
+    }
+
+    internal fun releaseNativeWatchSeed() {
+        val lock = nativeWatchSeedLock ?: return
+        lock.enter()
+        try {
+            sharedNativeWatchSeed = null
+        } finally {
+            lock.exit()
+        }
+    }
+
+    private fun buildNativeWatchSeed(shared: Boolean): NativeWatchSeed =
+        NativeWatchSeed(problem.factors, 2 * problem.numBoolVars, shared)
 
     private val compiled by lazy {
         val preparation = FactorProjectionPreparation(problem.takeIf { retainAffineEnds })
@@ -186,6 +211,10 @@ class PropagationProblem private constructor(
         (preparedLinkedDiffnBoxes ?: compiled.linkedDiffnBoxes).hasPositiveArea(state, variable)
 
     internal companion object {
+        fun forNativeWorkers(problem: BakedProblem): PropagationProblem? =
+            PropagationProblem(problem, null, selection = problem.factorProjections, shareNativeWatchSeed = true)
+                .takeIf { it.isNativeSatEligible }
+
         fun forMutablePresolve(problem: BakedProblem): PropagationProblem =
             PropagationProblem(problem, null, selection = problem.factorProjections, retainAffineEnds = false)
 
