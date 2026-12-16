@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.factor.arithmetic.IndexedReifiedPseudoBooleanPropagator
 import com.eignex.klause.factor.bool.IndexedPseudoBooleanPropagator
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.factor.scheduling.DiffnPropagator
@@ -100,12 +101,15 @@ class PropagationProblem private constructor(
      */
     val propagators: Array<out Propagator> by lazy {
         val engine = enginePropagators
-        if (engine.none { it === IndexedPseudoBooleanPropagator }) engine else Array(engine.size) { index ->
+        if (engine.none(::requiresSourceBinding)) engine else Array(engine.size) { index ->
             val propagator = engine[index]
-            if (propagator === IndexedPseudoBooleanPropagator) problem.factors[index].propagatorProjection()
+            if (requiresSourceBinding(propagator)) problem.factors[index].propagatorProjection()
             else propagator
         }
     }
+
+    private fun requiresSourceBinding(propagator: Propagator): Boolean =
+        propagator === IndexedPseudoBooleanPropagator || propagator === IndexedReifiedPseudoBooleanPropagator
 
     private val boolOccurrenceIndex = lazy {
         preparedIndexes?.boolOccurrences ?: run {

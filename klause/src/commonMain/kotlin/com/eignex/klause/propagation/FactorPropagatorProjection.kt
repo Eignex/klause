@@ -172,10 +172,10 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
 
     is ReifiedPseudoBoolean -> {
         val words = integerConstants?.takeIf(::permitsLongPseudoBoolean)
-        if (words != null) {
-            ReifiedPseudoBooleanPropagator(auxBoolVar, words.coefficients, literals, op, words.bound)
-        } else {
-            ExactPseudoBooleanPropagator(constants, literals, op, auxBoolVar)
+        when {
+            words == null -> ExactPseudoBooleanPropagator(constants, literals, op, auxBoolVar)
+            preparation != null -> IndexedReifiedPseudoBooleanPropagator
+            else -> ReifiedPseudoBooleanPropagator(auxBoolVar, words.coefficients, literals, op, words.bound)
         }
     }
 

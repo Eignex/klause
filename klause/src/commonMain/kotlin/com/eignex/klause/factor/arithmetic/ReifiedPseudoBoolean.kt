@@ -37,8 +37,8 @@ class ReifiedPseudoBoolean private constructor(
 ) : ReifiedFactor, LinearRow {
 
     /** Sorted Boolean literals with like polarities coalesced by summing weights. */
-    val literals: IntArray = terms.literals
-    override val constants: IntegralConstants = terms.constants
+    val literals: IntArray get() = terms.literals
+    override val constants: IntegralConstants get() = terms.constants
     internal val sourceLiterals: IntArray get() = terms.sourceLiterals
     internal val sourceConstants: IntegralConstants get() = terms.sourceConstants
 
@@ -89,11 +89,7 @@ class ReifiedPseudoBoolean private constructor(
     }
     override val isIntegerOnly: Boolean get() = false
 
-    @Volatile
-    private var cachedForm: LinearForm? = null
-
-    override val linearForm: LinearForm
-        get() = cachedForm ?: terms.form(this).also { cachedForm = it }
+    override val linearForm: LinearForm get() = terms.form(this)
 
     override val variables: VarList = BoolVars(intArrayOf(auxBoolVar) + literals.sortedLitVars())
 

@@ -1,5 +1,7 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.factor.arithmetic.IndexedReifiedPseudoBooleanPropagator
+import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBooleanPropagator
 import com.eignex.klause.factor.bool.CardinalityPropagator
 import com.eignex.klause.factor.bool.ClausePropagator
@@ -186,6 +188,10 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         state.arithmeticLearningTrace?.record("pb.source", fid.toLong(), forcedLit.toLong())
         if (fid < 0 || fid >= state.totalFactorCount) return false
         return when (val f = state.factorAt(fid)) {
+            IndexedReifiedPseudoBooleanPropagator -> {
+                val source = state.problem.factors[fid] as ReifiedPseudoBoolean
+                admitSource(source.literals) && source.loadArithmeticReason(target, forcedLit, state, budget)
+            }
             is ReifiedPseudoBooleanPropagator ->
                 admitSource(f.literals) && f.loadArithmeticReason(target, forcedLit, state, budget)
             is ExactPseudoBooleanPropagator ->

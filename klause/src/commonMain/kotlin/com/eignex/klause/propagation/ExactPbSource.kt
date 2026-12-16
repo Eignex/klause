@@ -1,8 +1,10 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBooleanPropagator
 import com.eignex.klause.factor.bool.ExactPseudoBooleanPropagator
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.LongConstList
 import com.eignex.klause.model.PbOp
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -32,6 +34,28 @@ internal fun ReifiedPseudoBooleanPropagator.loadArithmeticReason(
     forced: Int,
     state: PropagationState,
     budget: ArithmeticLearningBudget,
+): Boolean = loadReifiedWordReason(target, forced, state, budget, coefficients, literals, bound, op, auxBoolVar)
+
+internal fun ReifiedPseudoBoolean.loadArithmeticReason(
+    target: PbAccumulator,
+    forced: Int,
+    state: PropagationState,
+    budget: ArithmeticLearningBudget,
+): Boolean {
+    val words = checkNotNull(integerConstants)
+    return loadReifiedWordReason(target, forced, state, budget, words.coefficients, literals, words.bound, op, auxBoolVar)
+}
+
+private fun loadReifiedWordReason(
+    target: PbAccumulator,
+    forced: Int,
+    state: PropagationState,
+    budget: ArithmeticLearningBudget,
+    coefficients: LongConstList,
+    literals: IntArray,
+    bound: Long,
+    op: PbOp,
+    auxBoolVar: Int,
 ): Boolean {
     budget.spend(bytes = literals.size.toLong() * 48 + 80)
     val exact = Array(coefficients.size) {

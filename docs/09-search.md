@@ -678,8 +678,9 @@ and leaves the factor queued to rebuild it. Completed deductions and their histo
 reasons survive; an incomplete fixpoint supplies no LP rounding witness or refutation.
 
 Signed-word pseudo-Boolean propagators borrow the source row's compact coefficient
-storage. The internal compiled dispatch for an unreified row resolves its payload
-by factor ID. The public projection exposes source-bound pseudo-Boolean propagators. Each
+storage. The internal compiled dispatch resolves the payload of a signed-word
+row by factor ID, including its activator for a reified row. Source-bound
+pseudo-Boolean propagators serve projections outside the compiled model. Each
 fire retains the total activity interval and tests a free literal by
 subtracting its contribution to that interval. Signed activity checks select the
 arithmetic width before propagation. Learned weighted watches keep their own ordered
