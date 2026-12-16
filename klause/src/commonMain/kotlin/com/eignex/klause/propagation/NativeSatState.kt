@@ -1239,7 +1239,9 @@ internal class NativeSatState(private val state: PropagationState) {
         if (len == 2) return -1
         if (len == 3) {
             val remaining = 3 - lIdx - otherIdx
-            return if (!litFalse(lits[remaining])) remaining else -1
+            val lit = lits[remaining]
+            state.work++
+            return if (watchTruth(lit, truthPage) != 1 + (lit and 1)) remaining else -1
         }
         var found = -1
         var inspected = 0L
