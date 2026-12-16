@@ -9,6 +9,9 @@ internal class PagedPropagationInts(private val size: Int, private val default: 
     private var dense: IntArray? = null
     private var pageValues = 0L
 
+    val isDense: Boolean get() = dense != null
+    val hasTwoAllocatedPages: Boolean get() = pages.size == 2 && pageValues == size.toLong()
+
     operator fun get(index: Int): Int =
         dense?.get(index) ?: pages[index ushr PAGE_SHIFT]?.get(index and PAGE_MASK) ?: default
 
@@ -63,7 +66,7 @@ internal class PagedPropagationInts(private val size: Int, private val default: 
     val scanWork: Long get() = storedValues + pages.size
     val primitiveBytes: Long get() = (storedValues + live.size) * Int.SIZE_BYTES
 
-    fun endsPage(index: Int): Boolean = index and PAGE_MASK == PAGE_MASK || index == size - 1
+    fun endsPage(index: Int): Boolean = index == size - 1 || (dense == null && index and PAGE_MASK == PAGE_MASK)
 
     fun pageCapacityBytes(index: Int): Long =
         minOf(PAGE_SIZE, size - (index and PAGE_MASK.inv())).toLong() * Int.SIZE_BYTES
@@ -72,6 +75,11 @@ internal class PagedPropagationInts(private val size: Int, private val default: 
         if (dense != null || pages[index ushr PAGE_SHIFT] != null) 0L else pageCapacityBytes(index)
 
     fun observePage(index: Int, sample: SharingMemoryObservation, protected: Boolean) {
+        val array = dense
+        if (array != null) {
+            sample.owned(array, array.size.toLong() * Int.SIZE_BYTES, true)
+            return
+        }
         val page = pages[index ushr PAGE_SHIFT] ?: return
         sample.owned(page, page.size.toLong() * Int.SIZE_BYTES, protected)
     }

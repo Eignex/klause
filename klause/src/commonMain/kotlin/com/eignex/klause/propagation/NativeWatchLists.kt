@@ -179,6 +179,8 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
             work++
         } else work += checkNotNull(tail).append(entry)
         resize(lit, index + 1, capacity, previousSizeAndFlags)
+        // Charge the bounded copy on append, outside funded reclamation.
+        if (sizes.hasTwoAllocatedPages) work += sizes.materialize().size * 3L + 4L
         return work
     }
 
@@ -235,6 +237,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     }
 
     fun prepareReclamationStorage(budget: ReclamationPreparation) {
+        val pagedSizes = !sizes.isDense
         var sizePageBytes = 0L
         for (lit in 0 until literalCount) {
             budget.visit()
@@ -242,7 +245,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
             val bytes = capacity(lit).toLong() * Long.SIZE_BYTES + (tail?.primitiveBytes ?: 0L)
             val refs = tail?.referenceSlots ?: 0L
             if (bytes != 0L) budget.atomic(bytes + refs, bytes + refs * Long.SIZE_BYTES)
-            if (sizePageBytes == 0L && (tail?.learnedPrefixSize ?: 0) > 0 && size(lit) == capacity(lit)) {
+            if (pagedSizes && sizePageBytes == 0L && (tail?.learnedPrefixSize ?: 0) > 0 && size(lit) == capacity(lit)) {
                 // Earlier truncations can return this page to defaults before the refilled slot shrinks.
                 sizePageBytes = sizes.pageCapacityBytes(lit)
             }
