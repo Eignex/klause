@@ -71,7 +71,7 @@ internal class NativeSatState(private val state: PropagationState) {
     val importUses = OriginCounts()
 
     private val watchPos = NativeBaseWatchPositions(baseFactors)
-    private val watchSeed = state.projection.nativeWatchSeed
+    private val watchSeed = state.projection.nativeWatchSeed()
     private val watches = NativeWatchLists(watchSeed)
 
     // Every literal in `boolPinOrder[0, bcpHead)` is propagated; backtrack truncates it to the trail size.
@@ -99,6 +99,7 @@ internal class NativeSatState(private val state: PropagationState) {
     init {
         state.preparationIndexWork += metadata.preparationWork
         state.preparationIndexWork += learnedPayloads.preparationWork
+        // Opening is charged for its logical model-sized setup even when a sibling built the seed.
         state.preparationIndexWork += 2L + watchSeed.populatedLiterals
         state.work += watchSeed.postingCount
     }
@@ -923,7 +924,7 @@ internal class NativeSatState(private val state: PropagationState) {
                 learnedPayloads.release(i)
             }
         }
-        state.forEachBoolReasonPage({ state.work++ }) { state.remapReasons(it, remap, baseCount) }
+        state.remapNativeBoolReasons(remap)
         var queued = 0
         for (i in recheckHead until rechecks.size) {
             state.work++

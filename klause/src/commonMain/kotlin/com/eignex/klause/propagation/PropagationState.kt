@@ -380,7 +380,21 @@ class PropagationState private constructor(
         get() = nativeBoolReasons?.scanWork ?: checkNotNull(boolReasons).size.toLong()
 
     internal fun forEachBoolReasonPage(visit: () -> Unit, action: (IntArray) -> Unit) {
-        nativeBoolReasons?.forEachStoredPage(visit, action) ?: action(checkNotNull(boolReasons))
+        nativeBoolReasons?.forEachStoredPage(visit) { _, page -> action(page) } ?: action(checkNotNull(boolReasons))
+    }
+
+    internal fun remapNativeBoolReasons(remap: IntArray) {
+        val reasons = checkNotNull(nativeBoolReasons)
+        reasons.forEachStoredPage({ work++ }) { start, page ->
+            for (offset in page.indices) {
+                work++
+                val factor = page[offset]
+                if (factor >= baseFactorCount) {
+                    val index = remap.getOrElse(factor - baseFactorCount) { -1 }
+                    reasons[start + offset] = if (index >= 0) baseFactorCount + index else -1
+                }
+            }
+        }
     }
 
     internal fun boolReasonIndexMemory(sample: SharingMemoryObservation): Long {
@@ -604,6 +618,7 @@ class PropagationState private constructor(
     internal fun clearBoolPinMetadata(variable: Int) {
         nativeBoolLevels?.set(variable, -1) ?: checkNotNull(boolLevels).set(variable, -1)
         nativeBoolReasons?.set(variable, -1) ?: checkNotNull(boolReasons).set(variable, -1)
+        nativeBoolPinPositions?.set(variable, 0)
         boolAntecedents[variable] = null
     }
 

@@ -7,7 +7,11 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.storage.borrowBackingArray
 
 // Source-order postings contain only the clause handle. The first pair supplies the original blocker.
-internal class NativeWatchSeed(private val factors: Array<out Factor>, val literalCount: Int) {
+internal class NativeWatchSeed(
+    private val factors: Array<out Factor>,
+    val literalCount: Int,
+    private val shared: Boolean = false,
+) {
     val baseCount: Int get() = factors.size
     private val starts = IntArray(literalCount + 1)
     private val handles: Array<IntArray>
@@ -74,7 +78,7 @@ internal class NativeWatchSeed(private val factors: Array<out Factor>, val liter
         (starts.size.toLong() + postingCount + units.borrowBackingArray().size) * Int.SIZE_BYTES
 
     fun sharingMemory(sample: SharingMemoryObservation) {
-        sample.owned(this, primitiveBytes, protected = true, shared = true)
+        sample.owned(this, primitiveBytes, protected = true, shared = shared)
         sample.ownedReferences(handles, handles.size.toLong(), true)
     }
 }

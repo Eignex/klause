@@ -5,6 +5,7 @@ import com.eignex.klause.util.SharingMemoryObservation
 // Untouched pages read as the column default. The last page fits the actual variable or literal range.
 internal class PagedPropagationInts(private val size: Int, private val default: Int = 0) {
     private var pages = arrayOfNulls<IntArray>(((size.toLong() + PAGE_MASK) ushr PAGE_SHIFT).toInt())
+    private var live = IntArray(pages.size)
     private var dense: IntArray? = null
     private var pageValues = 0L
 
@@ -25,7 +26,14 @@ internal class PagedPropagationInts(private val size: Int, private val default: 
                 pageValues += it.size
             }
         }
-        page[index and PAGE_MASK] = value
+        val offset = index and PAGE_MASK
+        val old = page[offset]
+        page[offset] = value
+        if (old == default && value != default) live[pageIndex]++
+        if (old != default && value == default && --live[pageIndex] == 0) {
+            pages[pageIndex] = null
+            pageValues -= page.size
+        }
     }
 
     fun materialize(): IntArray {
@@ -34,25 +42,26 @@ internal class PagedPropagationInts(private val size: Int, private val default: 
         for (index in pages.indices) pages[index]?.copyInto(array, index shl PAGE_SHIFT)
         dense = array
         pages = emptyArray()
+        live = IntArray(0)
         pageValues = 0L
         return array
     }
 
-    fun forEachStoredPage(visit: () -> Unit, action: (IntArray) -> Unit) {
+    fun forEachStoredPage(visit: () -> Unit, action: (Int, IntArray) -> Unit) {
         val array = dense
         if (array != null) {
-            action(array)
+            action(0, array)
             return
         }
-        for (page in pages) {
+        for (index in pages.indices) {
             visit()
-            if (page != null) action(page)
+            pages[index]?.let { action(index shl PAGE_SHIFT, it) }
         }
     }
 
     private val storedValues: Long get() = dense?.size?.toLong() ?: pageValues
     val scanWork: Long get() = storedValues + pages.size
-    val primitiveBytes: Long get() = storedValues * Int.SIZE_BYTES
+    val primitiveBytes: Long get() = (storedValues + live.size) * Int.SIZE_BYTES
 
     fun sharingMemory(sample: SharingMemoryObservation) {
         // A materialized column can also be observed through the Boolean reason or level array.

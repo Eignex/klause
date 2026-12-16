@@ -26,6 +26,7 @@ class PropagationProblem private constructor(
     internal val selection: PreparedFactorProjections? = null,
     private val retainAffineEnds: Boolean = true,
     private val preparedLinkedDiffnBoxes: LinkedDiffnBoxes? = null,
+    shareNativeWatchSeed: Boolean = false,
 ) {
     /** Construct a private propagation projection over [problem]. */
     constructor(problem: Problem) : this(problem, null, null, (problem as? BakedProblem)?.factorProjections)
@@ -53,9 +54,12 @@ class PropagationProblem private constructor(
     val isNativeSatEligible: Boolean = (selection?.nativePropagation != false) &&
         (preparedIndexes?.nativeEligible ?: problem.isClausal())
 
-    internal val nativeWatchSeed by lazy {
-        NativeWatchSeed(problem.factors, 2 * problem.numBoolVars)
-    }
+    private val sharedNativeWatchSeed = if (shareNativeWatchSeed) lazy { buildNativeWatchSeed(true) } else null
+
+    internal fun nativeWatchSeed(): NativeWatchSeed = sharedNativeWatchSeed?.value ?: buildNativeWatchSeed(false)
+
+    private fun buildNativeWatchSeed(shared: Boolean): NativeWatchSeed =
+        NativeWatchSeed(problem.factors, 2 * problem.numBoolVars, shared)
 
     private val compiled by lazy {
         val preparation = FactorProjectionPreparation(problem.takeIf { retainAffineEnds })
@@ -190,6 +194,10 @@ class PropagationProblem private constructor(
         (preparedLinkedDiffnBoxes ?: compiled.linkedDiffnBoxes).hasPositiveArea(state, variable)
 
     internal companion object {
+        fun forNativeWorkers(problem: BakedProblem): PropagationProblem? =
+            PropagationProblem(problem, null, selection = problem.factorProjections, shareNativeWatchSeed = true)
+                .takeIf { it.isNativeSatEligible }
+
         fun forMutablePresolve(problem: BakedProblem): PropagationProblem =
             PropagationProblem(problem, null, selection = problem.factorProjections, retainAffineEnds = false)
 
