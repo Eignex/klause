@@ -354,7 +354,18 @@ A finite corner gives a product envelope plane even when the box has an open sid
 Each split covers its parent with two closed intervals and rebuilds the envelopes over
 the child boxes. An incumbent closes a box when its LP bound reaches the source
 optimality gap. A box that needs an open side the LP cannot close, or a stop that
-leaves boxes in the frontier, withholds the completed verdict.
+leaves boxes in the frontier, withholds a completed verdict unless a checked
+improving ray establishes unboundedness.
+
+For a MIP source with affine rows and direct logistic constraints, an unbounded
+objective LP can propose a point and direction. The spatial adapter maps both
+back through the split columns. Source qualification fixes discrete values
+and logistic results, checks original bound sides and affine row slopes, and
+requires strict improvement in the original objective. A checked finite
+anchor starts beyond any zero crossings that could shrink relative row slack.
+Outward bounds on the logistic's displacement from its limiting value cover
+the monotone tail from the anchor. An unavailable or rejected ray leaves the
+ordinary frontier in charge.
 
 #### Conditioned theory service
 

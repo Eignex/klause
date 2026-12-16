@@ -428,12 +428,17 @@ internal fun executeLinearSource(
                         is OpenTheoryOptimum.Infeasible -> native = LinearSourceConclusion.UNSATISFIABLE
 
                         is OpenTheoryOptimum.Unbounded -> {
-                            assignment(optimum.witness)
-                            val base = (prepared.check(optimum.witness, stop) as? LinearSourceCheck.Accepted)?.witness
-                            unboundedBaseCovered = coversUnboundedBase(base)
-                            unboundedSourceRay = base != null && execution.numericalRecessionDirection?.let {
-                                checkLinearSourceRecession(base, it, stop, withinRounding = true)
-                            } == true
+                            val tail = execution.numericalLogisticRay?.base
+                            if (tail != null && tail.quadraticSource === prepared.quadratic) {
+                                accept(LinearSourceCheck.Accepted(tail))
+                                unboundedSourceRay = true
+                            } else {
+                                val base = assignment(optimum.witness)
+                                unboundedBaseCovered = coversUnboundedBase(base)
+                                unboundedSourceRay = base != null && execution.numericalRecessionDirection?.let {
+                                    checkLinearSourceRecession(base, it, stop, withinRounding = true)
+                                } == true
+                            }
                             native = LinearSourceConclusion.UNBOUNDED
                         }
 

@@ -133,6 +133,68 @@ class MipFunctionsModeTest {
     }
 
     @Test
+    fun `a numerical MPS logistic should prove an improving positive tail`() {
+        val output = solveNumerical(".mps", logisticArgument("FR B X"), "--param", "nra-work-limit=100000")
+
+        assertTrue("s UNBOUNDED" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical MPS logistic ray should preserve an affine link in source units`() {
+        val output = solveNumerical(
+            ".mps",
+            """
+            NAME LINKTAIL
+            OBJSENSE
+             MAX
+            ROWS
+             N OBJ
+             E LINK
+            COLUMNS
+             X LINK 1
+             Y OBJ 0
+             Z LINK -1 OBJ 1
+            BOUNDS
+             LO B X 17
+             FX B Y 1
+             FR B Z
+            GENCONS
+             LOGISTIC CURVE
+                X Y
+            ENDATA
+            """.trimIndent(),
+            "--param", "nra-work-limit=100000",
+        )
+
+        assertTrue("s UNBOUNDED" in output.lines(), output)
+    }
+
+    @Test
+    fun `a finite argument bound should cap a numerical logistic tail`() {
+        val output = solveNumerical(
+            ".mps", logisticArgument("LO B X 17", "UP B X 20"), "--param", "nra-work-limit=100000",
+        )
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+    }
+
+    @Test
+    fun `a fixed interior logistic result should exclude a positive tail`() {
+        val output = solveNumerical(
+            ".mps", logisticArgument("FR B X", result = "0.9"), "--param", "nra-work-limit=100000",
+        )
+
+        assertTrue("s SATISFIABLE" in output.lines() || "s OPTIMUM FOUND" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical logistic tail should withhold its verdict when work is exhausted`() {
+        val output = solveNumerical(".mps", logisticArgument("FR B X"), "--param", "nra-work-limit=0")
+
+        assertTrue("s UNKNOWN" in output.lines(), output)
+    }
+
+    @Test
     fun `a numerical LP exponential with a stated base should optimize in source units`() {
         val output = solveNumerical(
             ".lp",
@@ -909,6 +971,24 @@ class MipFunctionsModeTest {
         assertTrue("s SATISFIABLE" in output.lines(), output)
         assertTrue("v X=0 Y=1" in output.lines(), output)
     }
+
+    private fun logisticArgument(vararg bounds: String, result: String = "1"): String = """
+        |NAME LOGTAIL
+        |OBJSENSE
+        | MAX
+        |ROWS
+        | N OBJ
+        |COLUMNS
+        | X OBJ 1
+        | Y OBJ 0
+        |BOUNDS
+        | ${bounds.joinToString("\n| ")}
+        | FX B Y $result
+        |GENCONS
+        | LOGISTIC CURVE
+        |    X Y
+        |ENDATA
+    """.trimMargin()
 
     private fun solveNumerical(suffix: String, text: String, vararg args: String, engine: String = "cp"): String {
         val file = File.createTempFile("klause-function", suffix).apply {

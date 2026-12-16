@@ -19,6 +19,7 @@ import kotlin.math.sqrt
 internal enum class NumericalPolynomialCompletion {
     EXHAUSTED,
     WITNESS,
+    UNBOUNDED,
     UNDECIDED,
 }
 
@@ -40,6 +41,7 @@ internal class NumericalPolynomialFrontier(
         accept: (DoubleArray) -> Boolean,
         canClose: (Double) -> Boolean,
         objectiveGap: (Double) -> Double,
+        acceptRay: ((NumericalEnvelopeResult.Recession) -> Boolean)?,
     ): NumericalPolynomialCompletion {
         val pending = ArrayDeque<Child>()
         pending.addLast(Child(root, Double.NEGATIVE_INFINITY))
@@ -54,7 +56,10 @@ internal class NumericalPolynomialFrontier(
                 undecidedBound = minOf(undecidedBound, child.lowerBound)
                 continue
             }
-            val result = solve(node, costs)
+            val result = solve(node, costs, captureRecession = acceptRay != null)
+            if (result is NumericalEnvelopeResult.Recession && acceptRay?.invoke(result) == true) {
+                return NumericalPolynomialCompletion.UNBOUNDED
+            }
             if (result == NumericalEnvelopeResult.Infeasible) continue
             var point = result as? NumericalEnvelopeResult.Optimum
             var active = node
@@ -85,7 +90,7 @@ internal class NumericalPolynomialFrontier(
                     }
                     is Tightening.Box -> active = tightened.node
                 }
-                when (val tightened = solve(active, costs)) {
+                when (val tightened = solve(active, costs, captureRecession = acceptRay != null)) {
                     NumericalEnvelopeResult.Infeasible -> continue
                     is NumericalEnvelopeResult.Optimum -> {
                         point = tightened
@@ -98,6 +103,10 @@ internal class NumericalPolynomialFrontier(
                             }
                             if (canClose(value)) continue
                         }
+                    }
+                    is NumericalEnvelopeResult.Recession -> {
+                        if (acceptRay?.invoke(tightened) == true) return NumericalPolynomialCompletion.UNBOUNDED
+                        point = null
                     }
                     else -> point = null
                 }
@@ -117,13 +126,16 @@ internal class NumericalPolynomialFrontier(
                 exponential.refineExponential(proposal, arithmetic::step)
             }
             if (tangentRows.isNotEmpty()) {
-                when (val refined = solve(NumericalPolynomialNode(active.bounds, active.rows + tangentRows), costs)) {
+                val refinedNode = NumericalPolynomialNode(active.bounds, active.rows + tangentRows)
+                when (val refined = solve(refinedNode, costs, captureRecession = acceptRay != null)) {
                     NumericalEnvelopeResult.Infeasible -> continue
                     is NumericalEnvelopeResult.Optimum -> {
                         point = refined
                         if (accept(refined.point)) return NumericalPolynomialCompletion.WITNESS
                         if (canClose(refined.bound(objectiveConstant))) continue
                     }
+                    is NumericalEnvelopeResult.Recession ->
+                        if (acceptRay?.invoke(refined) == true) return NumericalPolynomialCompletion.UNBOUNDED
                     else -> Unit
                 }
             }
@@ -397,10 +409,13 @@ internal class NumericalPolynomialFrontier(
         return interior(rows)
     }
 
-    private fun solve(node: NumericalPolynomialNode, costs: DoubleArray): NumericalEnvelopeResult =
-        arithmetic.execution.handoff {
-            NumericalEnvelopeLp(node.bounds, node.rows, control, observer, remainingWork).solve(costs)
-        }
+    private fun solve(
+        node: NumericalPolynomialNode,
+        costs: DoubleArray,
+        captureRecession: Boolean = false,
+    ): NumericalEnvelopeResult = arithmetic.execution.handoff {
+        NumericalEnvelopeLp(node.bounds, node.rows, control, observer, remainingWork).solve(costs, captureRecession)
+    }
 
     private fun splitColumn(bounds: List<NumericalEnvelopeInterval>, point: DoubleArray): Int {
         var selected = -1
