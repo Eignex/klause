@@ -67,8 +67,12 @@ internal class NativeBaseWatchPositions(factors: Array<out Factor>) {
         (wideStarts.size.toLong() + wide.size) * Int.SIZE_BYTES
 
     fun sharingMemory(sample: SharingMemoryObservation) {
-        sample.ownedPool(this, primitiveBytes, primitiveBytes)
+        sample.ownedPool(this, primitiveBytes - packedBytes, primitiveBytes - packedBytes)
         sample.ownedReferences(packed, packed.size.toLong(), true)
+        for (page in packed) {
+            sample.step()
+            if (page != null) sample.owned(page, page.size.toLong(), true)
+        }
     }
 
     private companion object {

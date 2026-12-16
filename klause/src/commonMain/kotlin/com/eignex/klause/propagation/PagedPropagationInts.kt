@@ -65,13 +65,21 @@ internal class PagedPropagationInts(private val size: Int, private val default: 
 
     fun endsPage(index: Int): Boolean = index and PAGE_MASK == PAGE_MASK || index == size - 1
 
-    fun pageBytes(index: Int): Long = (pages[index ushr PAGE_SHIFT]?.size ?: 0).toLong() * Int.SIZE_BYTES
+    fun observePage(index: Int, sample: SharingMemoryObservation, protected: Boolean) {
+        val page = pages[index ushr PAGE_SHIFT] ?: return
+        sample.owned(page, page.size.toLong() * Int.SIZE_BYTES, protected)
+    }
 
-    fun sharingMemory(sample: SharingMemoryObservation, protectedPageBytes: Long = pageValues * Int.SIZE_BYTES) {
-        val array = dense
-        if (array != null) sample.owned(array, primitiveBytes, true)
-        else sample.ownedPool(this, primitiveBytes, protectedPageBytes + live.size.toLong() * Int.SIZE_BYTES)
+    fun observeDirectory(sample: SharingMemoryObservation) {
+        sample.owned(live, live.size.toLong() * Int.SIZE_BYTES, true)
         sample.ownedReferences(pages, pages.size.toLong(), true)
+    }
+
+    fun sharingMemory(sample: SharingMemoryObservation) {
+        observeDirectory(sample)
+        forEachStoredPage(sample::step) { _, page ->
+            sample.owned(page, page.size.toLong() * Int.SIZE_BYTES, true)
+        }
     }
 
     private companion object {

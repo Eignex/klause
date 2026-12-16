@@ -6,7 +6,6 @@ import com.eignex.klause.util.SharingMemoryObservation
 internal class NativeBoolAntecedents(private val size: Int) {
     private var pages = arrayOfNulls<Array<IntArray?>>(((size.toLong() + PAGE_MASK) ushr PAGE_SHIFT).toInt())
     private var live = IntArray(pages.size)
-    private var pageSlots = 0L
     private var dense: Array<IntArray?>? = null
 
     operator fun get(variable: Int): IntArray? {
@@ -25,7 +24,6 @@ internal class NativeBoolAntecedents(private val size: Int) {
             if (reason == null) return
             arrayOfNulls<IntArray>(minOf(PAGE_SIZE, size - (index shl PAGE_SHIFT))).also {
                 pages[index] = it
-                pageSlots += it.size
             }
         }
         val offset = variable and PAGE_MASK
@@ -34,7 +32,6 @@ internal class NativeBoolAntecedents(private val size: Int) {
         if (old == null && reason != null) live[index]++
         if (old != null && reason == null && --live[index] == 0) {
             pages[index] = null
-            pageSlots -= page.size
         }
     }
 
@@ -45,7 +42,6 @@ internal class NativeBoolAntecedents(private val size: Int) {
         dense = array
         pages = emptyArray()
         live = IntArray(0)
-        pageSlots = 0L
         return array
     }
 
@@ -62,9 +58,13 @@ internal class NativeBoolAntecedents(private val size: Int) {
     }
 
     fun sharingMemory(sample: SharingMemoryObservation) {
-        val referenceSlots = (dense?.size?.toLong() ?: pageSlots) + pages.size
-        sample.ownedReferencesPool(this, referenceSlots, referenceSlots)
         sample.owned(live, live.size.toLong() * Int.SIZE_BYTES, true)
+        sample.ownedReferences(pages, pages.size.toLong(), true)
+        dense?.let { sample.ownedReferences(it, it.size.toLong(), true) }
+        for (page in pages) {
+            sample.step()
+            if (page != null) sample.ownedReferences(page, page.size.toLong(), true)
+        }
     }
 
     private companion object {
