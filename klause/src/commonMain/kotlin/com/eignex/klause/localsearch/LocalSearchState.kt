@@ -24,7 +24,7 @@ import com.eignex.klause.util.WorkMeter
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayList
-
+import com.eignex.util.collections.IntSwapSet
 import com.eignex.util.collections.MutableIntIntMap
 import kotlin.random.Random
 
@@ -157,7 +157,7 @@ class LocalSearchState private constructor(
 
     // Clause degrees are binary, so their maintained break/make counts sum the exact raw delta.
     internal val repairChainClauseOnly: Boolean by lazy(LazyThreadSafetyMode.NONE) {
-        if (projection.clauseScoring != null) return true
+        if (projection.clauseScoring != null) return@lazy true
         projection.selection?.builtInScoring != false && problem.factors.all { it is Clause }
     }
 
