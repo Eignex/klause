@@ -250,8 +250,7 @@ class ConflictAnalyzerTest {
 
             val counts = session.learnedLifecycle()
             assertEquals(if (arithmetic) listOf(1L, 0L) else listOf(0L, 1L),
-                listOf(counts.getValue("learningAnalysisArithmeticSeeds"),
-                    counts.getValue("learningAnalysisFactorSeeds")))
+                listOf(counts["learningAnalysisArithmeticSeeds"] ?: 0L, counts["learningAnalysisFactorSeeds"] ?: 0L))
         }
     }
 

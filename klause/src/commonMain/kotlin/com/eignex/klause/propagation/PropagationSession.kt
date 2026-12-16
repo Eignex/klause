@@ -1575,6 +1575,7 @@ class PropagationSession private constructor(
         ) else counts
     } ?: retiredLifecycle
 
+    // Zero counts are omitted, so sessions that never analyse a conflict report no extra keys.
     private fun conflictAccounting(state: PropagationState): Map<String, Long> = mapOf(
         "learningAnalysisArithmeticSeeds" to state.analysisArithmeticSeeds,
         "learningAnalysisFactorSeeds" to state.analysisFactorSeeds,
@@ -1582,13 +1583,12 @@ class PropagationSession private constructor(
         "learningAnalysisDecisionSeeds" to state.analysisDecisionSeeds,
         "learningModelBlockDiscards" to state.modelBlockDiscards,
         "learningModelBlockBackjumpDiscards" to state.modelBlockBackjumpDiscards,
-    ) + if (!state.pbLearning) emptyMap() else mapOf(
         "learningPbAttempted" to state.pbDerivationsAttempted,
         "learningPbDerived" to state.pbDerivations,
         "learningPbDeclinedFailed" to state.pbDeclinesFailed,
         "learningPbDeclinedOverflow" to state.pbDeclinesOverflow,
         "learningPbDeclinedResource" to state.pbDeclinesResource,
-    )
+    ).filterValues { it != 0L }
 
     internal fun affineParityStatistics(factorId: Int): Map<String, Long> {
         val owner = retainedState ?: return emptyMap()
