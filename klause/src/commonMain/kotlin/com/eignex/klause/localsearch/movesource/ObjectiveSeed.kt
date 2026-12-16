@@ -2,6 +2,7 @@ package com.eignex.klause.localsearch.movesource
 
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.WeightedClauseScoring
 import com.eignex.klause.solver.objective.FunctionalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 
@@ -14,6 +15,7 @@ import com.eignex.klause.solver.objective.LinearObjective
  *  - [FunctionalObjective]: Boolean leaf flips and geometric integer steps on the searchable leaves
  *    (±1, ±2, ±4, … up to ±4096, plus the domain endpoints). Its gradient lives in `deltaIfApplied`,
  *    so a spread of jump sizes is seeded and the scoring keeps the best.
+ *  - weighted clauses: flips on the source variables that occur in a priced clause.
  *  - other objective shapes: nothing (no per-var direction without inspecting the shape).
  *
  * [Phase.Feasible]: the objective gradient only matters at `cost == 0`.
@@ -75,7 +77,18 @@ class ObjectiveSeed : MoveSource {
                 }
             }
 
+            is WeightedClauseScoring -> generateWeightedBatch(state, sink, obj.variables)
+
             else -> { /* no per-var direction without inspecting the objective shape */ }
+        }
+    }
+
+    private fun generateWeightedBatch(state: LocalSearchState, sink: MoveSink, variables: IntArray) {
+        repeat(minOf(variables.size, LEAVES_PER_PICK)) {
+            state.checkScoringWork()
+            val index = state.shaping.proposalLeafCursor % variables.size
+            state.shaping.proposalLeafCursor = (index + 1) % variables.size
+            sink.addBoolFlip(variables[index])
         }
     }
 

@@ -9,10 +9,14 @@ import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ExactIntegerSum
 import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BigFraction
 
-internal class WeightedClauseOccurrences private constructor(private val rows: Array<IntArray>) {
+internal class WeightedClauseOccurrences private constructor(
+    private val rows: Array<IntArray>,
+    val variables: IntArray,
+) {
     operator fun get(variable: Int): IntArray = rows.getOrNull(variable) ?: emptyIntArray()
 
     companion object {
@@ -33,9 +37,13 @@ internal class WeightedClauseOccurrences private constructor(private val rows: A
                 }
             }
             val rows = Array(counts.size) { emptyIntArray() }
+            val variables = IntArrayList()
             for (variable in counts.indices) {
                 val count = counts[variable]
-                if (count != 0) rows[variable] = IntArray(count)
+                if (count != 0) {
+                    rows[variable] = IntArray(count)
+                    variables.add(variable)
+                }
                 counts[variable] = 0
                 if (shouldStop()) return null
             }
@@ -47,7 +55,7 @@ internal class WeightedClauseOccurrences private constructor(private val rows: A
                 }
             }
             control.charge(pending)
-            return if (control()) null else WeightedClauseOccurrences(rows)
+            return if (control()) null else WeightedClauseOccurrences(rows, variables.toIntArray())
         }
     }
 }
@@ -63,6 +71,7 @@ internal class WeightedClauseScoring(
     private val flipped = IntHashSet()
     private val visited = IntHashSet()
     private var currentCostValid = false
+    val variables: IntArray get() = occurrences.variables
 
     override fun evaluate(sample: Sample): Double = objective.evaluate(sample)
 

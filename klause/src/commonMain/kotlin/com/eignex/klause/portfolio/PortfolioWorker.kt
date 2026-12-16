@@ -49,6 +49,7 @@ class PortfolioWorker private constructor(
 
     internal var sharedPools: SharedPools? = null
     internal var nativeProjection: PropagationProblem? = null
+    internal var weightedClauseProof: WeightedClauseProof? = null
 
     // Each contribution earns this worker that contribution's signal.
     internal var sharing: Set<Contribution> = emptySet()
@@ -190,35 +191,41 @@ class PortfolioWorker private constructor(
         model: ModelIdentity,
         relaxation: WeightedClauseRelaxation,
         lifetime: ExecutionControl,
-    ): PortfolioWorker = PortfolioWorker(
-        label = label,
-        armId = armId,
-        solveFn = { _, _ -> error("weighted-clause worker only minimizes") },
-        improvementsFn = { bound, warm, cancel, limit ->
-            val seed = warm?.let { relaxation.extend(it, cancel) }
-            improvements(bound, cancel, seed, limit).map { relaxation.sourceResult(it, lifetime) }
-        },
-        samplesFn = { emptySequence() },
-        resumableFn = resumableFn?.let { open ->
-            { bound, cancel, warm ->
-                val seed = warm?.let { relaxation.extend(it, cancel ?: lifetime) }
-                open(bound, cancel, seed)?.let { WeightedClauseSearch(it, relaxation, lifetime) }
-            }
-        },
-        resumableSolveFn = null,
-        withInstructions = withInstructions,
-        closeFn = ::close,
-    ).bindEvidence(model, provesResults = permitsSourceProofs).also { worker ->
-        worker.family = family
-        worker.restartingSearch = restartingSearch
-        worker.atomicOptimizationOpening = atomicOptimizationOpening
-        worker.controlsObjectiveCutoff = controlsObjectiveCutoff
-        worker.canonicalIncumbentIsCutoff = canonicalIncumbentIsCutoff
-        worker.auxiliaryProof = auxiliaryProof
-        worker.nativeProjection = nativeProjection
-        worker.sharingMeter = sharingMeter
-        worker.sharing = sharing
-        worker.optimalityGap = optimalityGap
+    ): PortfolioWorker {
+        val projection = WeightedClauseProof(this, relaxation, lifetime)
+        return PortfolioWorker(
+            label = label,
+            armId = armId,
+            solveFn = { _, _ -> error("weighted-clause worker only minimizes") },
+            improvementsFn = { bound, warm, cancel, limit ->
+                projection.reset()
+                val seed = warm?.let { relaxation.extend(it, cancel) }
+                improvements(bound, cancel, seed, limit).map(projection::finish)
+            },
+            samplesFn = { emptySequence() },
+            resumableFn = resumableFn?.let { open ->
+                { bound, cancel, warm ->
+                    projection.reset()
+                    val seed = warm?.let { relaxation.extend(it, cancel ?: lifetime) }
+                    open(bound, cancel, seed)?.let { WeightedClauseSearch(it, projection) }
+                }
+            },
+            resumableSolveFn = null,
+            withInstructions = withInstructions,
+            closeFn = ::close,
+        ).bindEvidence(model, provesResults = permitsSourceProofs).also { worker ->
+            worker.family = family
+            worker.restartingSearch = restartingSearch
+            worker.atomicOptimizationOpening = atomicOptimizationOpening
+            worker.controlsObjectiveCutoff = controlsObjectiveCutoff
+            worker.canonicalIncumbentIsCutoff = canonicalIncumbentIsCutoff
+            worker.auxiliaryProof = auxiliaryProof
+            worker.nativeProjection = nativeProjection
+            worker.sharingMeter = sharingMeter
+            worker.sharing = sharing
+            worker.optimalityGap = optimalityGap
+            worker.weightedClauseProof = projection
+        }
     }
 
     internal fun objectiveCoordinateProposals(

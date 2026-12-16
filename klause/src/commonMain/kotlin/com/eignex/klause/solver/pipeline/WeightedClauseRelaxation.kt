@@ -10,11 +10,12 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.result.MinimizeResult
+import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.addExactOrNull
 
 internal class WeightedClauseRelaxation private constructor(
@@ -33,15 +34,64 @@ internal class WeightedClauseRelaxation private constructor(
     fun sourceResult(result: MinimizeResult, cancellation: ExecutionControl): MinimizeResult {
         if (result is MinimizeResult.Infeasible) return result.copy(core = null, evidence = null)
         if (result !is MinimizeResult.WithSample) return result
-        val sample = sourceSample(result.sample)
-        val cost = sourceObjective.evaluateExact(sample, cancellation)
+        val point = sourcePoint(result, cancellation)
             ?: return MinimizeResult.Unknown(TerminationReason.Cancelled, result.stats)
         return when (result) {
-            is MinimizeResult.BestFound -> result.copy(sample = sample, objective = cost.toDouble(), evidence = null)
-            is MinimizeResult.Optimal -> result.copy(sample = sample, objective = cost.toDouble(), evidence = null)
+            is MinimizeResult.BestFound ->
+                result.copy(sample = point.sample, objective = point.cost.toDouble(), evidence = null)
+            is MinimizeResult.Optimal ->
+                result.copy(sample = point.sample, objective = point.cost.toDouble(), evidence = null)
             is MinimizeResult.Unbounded -> MinimizeResult.Unknown(TerminationReason.Unsupported, result.stats)
         }
     }
+
+    fun sourceMinimum(
+        improvements: Sequence<MinimizeResult>,
+        cancellation: ExecutionControl,
+        onImprovement: (Sample) -> Unit = {},
+    ): MinimizeResult {
+        var best: SourcePoint? = null
+        var stats = SolveStats.EMPTY
+        var stop = TerminationReason.BudgetExhausted
+        for (result in improvements) {
+            stats = result.stats
+            when (result) {
+                is MinimizeResult.Infeasible -> return result.copy(core = null, evidence = null)
+                is MinimizeResult.Unbounded -> return MinimizeResult.Unknown(TerminationReason.Unsupported, stats)
+                is MinimizeResult.Unknown -> {
+                    stop = result.reason
+                    break
+                }
+                is MinimizeResult.WithSample -> {
+                    stop = (result as? MinimizeResult.BestFound)?.reason ?: TerminationReason.Cancelled
+                    val point = sourcePoint(result, cancellation)
+                    if (point == null) {
+                        stop = if (cancellation.deadline()?.hasPassedNow() == true) TerminationReason.Timeout
+                        else TerminationReason.Cancelled
+                        break
+                    }
+                    if (best == null || point.cost < best.cost) {
+                        best = point
+                        onImprovement(point.sample)
+                    }
+                    if (result is MinimizeResult.Optimal) {
+                        return result.copy(sample = best.sample, objective = best.cost.toDouble(), evidence = null)
+                    }
+                }
+            }
+        }
+        return best?.let { MinimizeResult.BestFound(it.sample, it.cost.toDouble(), stop, stats) }
+            ?: MinimizeResult.Unknown(stop, stats)
+    }
+
+    private fun sourcePoint(result: MinimizeResult.WithSample, cancellation: ExecutionControl): SourcePoint? {
+        if (cancellation()) return null
+        val sample = sourceSample(result.sample)
+        val cost = sourceObjective.evaluateExact(sample, cancellation) ?: return null
+        return SourcePoint(sample, cost)
+    }
+
+    private class SourcePoint(val sample: Sample, val cost: BigFraction)
 
     fun extend(sample: Sample, cancellation: ExecutionControl): Sample? {
         require(sample.numBoolVars == sourceWidth)
@@ -129,20 +179,7 @@ internal class WeightedClauseRelaxation private constructor(
                     Clause(guard)
                 }
             }
-            val complete = BakedProblem(
-                numBoolVars = width,
-                numIntVars = 0,
-                intDomains = emptyArray(),
-                factors = factors,
-                numRealVars = 0,
-                realLower = emptyDoubleArray(),
-                realUpper = emptyDoubleArray(),
-                cancellation = cancellation,
-                alreadyFolded = true,
-                settings = hard.settings,
-                semantics = hard.semantics,
-                trustedRootDeductions = hard.rootDeductions,
-            )
+            val complete = BakedProblem.fromAugmentedRoot(hard, width, factors)
             val costs = LinearObjectiveSpec.takeBoolWeights(weights, constant).toLinearObjective()
             return WeightedClauseRelaxation(complete, costs, sourceObjective, hard.numBoolVars, guarded)
         }

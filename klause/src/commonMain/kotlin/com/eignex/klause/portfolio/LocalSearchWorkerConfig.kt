@@ -112,6 +112,7 @@ internal class LocalSearchWorkerConfig private constructor(
     ): PortfolioWorker {
         val solver = LocalSearchSolver(
             problem, strategy = recipe.strategy, optimizeStrategy = recipe.optimizeStrategy,
+            seedImplicitOnRestart = recipe.seedImplicitOnRestart,
         )
         if (projection != null) solver.engine.projection = projection
         val workerLabel = "ls/$label"

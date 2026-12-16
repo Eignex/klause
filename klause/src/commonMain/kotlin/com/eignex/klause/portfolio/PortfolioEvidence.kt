@@ -95,7 +95,9 @@ internal class PortfolioEvidence(
                 is Verification.Accepted -> Unit
             }
         }
-        return proof(identity, worker.certificateFor(kind, completion), kind, sample, value)
+        val weighted = worker.weightedClauseProof
+        return if (weighted != null && minimized != null) weighted.verify(kind, minimized)
+        else proof(identity, worker.certificateFor(kind, completion), kind, sample, value)
     }
 
     private fun proof(

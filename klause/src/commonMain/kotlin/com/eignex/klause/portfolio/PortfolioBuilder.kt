@@ -286,7 +286,7 @@ object PortfolioBuilder {
         objective,
     )
 
-    private fun bindRuntime(worker: PortfolioWorker, binding: EngineInvocation): PortfolioWorker = worker.bindSource(
+    internal fun bindRuntime(worker: PortfolioWorker, binding: EngineInvocation): PortfolioWorker = worker.bindSource(
         SourceWorkerBinding(
             EngineInvocation(
                 binding.preparedPlan,

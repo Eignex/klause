@@ -287,8 +287,8 @@ private fun executeSourceWeightedMinimum(
                 toleranceCheck = request.toleranceCheck?.let { check -> { sample -> check(relaxation.sourceSample(sample)) } },
                 optimalityGap = request.optimalityGap,
             )
-            val result = BacktrackSolver(relaxation.problem, request.lpSolveContext).minimize(relaxation.objective, params)
-            relaxation.sourceResult(result, stop)
+            val solver = BacktrackSolver(relaxation.problem, request.lpSolveContext)
+            solver.openImprovements(relaxation.objective, params).use { relaxation.sourceMinimum(it, stop) }
         }
 
         is SourceFiniteControls.LocalSearch -> {
@@ -331,13 +331,27 @@ private fun executeFixed(request: FiniteExecutionRequest, callbacks: FiniteExecu
     val solver = BacktrackSolver(relaxation?.problem ?: request.problem, request.lpSolveContext)
     if (plan.dryRun) return FiniteExecutionResult.DryRun("solver dry-run:", solver.describe(plan.params).lines())
 
-    val params = plan.params.copy(toleranceCheck = request.toleranceCheck, optimalityGap = request.optimalityGap)
+    val tolerance = request.toleranceCheck
+    val params = plan.params.copy(
+        toleranceCheck = if (relaxation == null || tolerance == null) tolerance
+        else { sample -> tolerance(relaxation.sourceSample(sample)) },
+        optimalityGap = request.optimalityGap,
+    )
     val start = TimeSource.Monotonic.markNow()
-    return if (request.optimize) {
-        executeFixedOptimize(solver, params, relaxation?.objective ?: requireNotNull(request.objective),
-            callbacks, start, relaxation, weighted)
-    } else {
-        executeFixedSatisfy(solver, params, request, callbacks, start)
+    return when {
+        relaxation != null -> {
+            var solutions = 0L
+            val result = solver.openImprovements(relaxation.objective, params).use { stream ->
+                relaxation.sourceMinimum(stream, params.cancellation) { sample ->
+                    solutions++
+                    callbacks.onSample(sample)
+                }
+            }
+            executePortfolioOptimize(result, solutions, callbacks, start, null)
+        }
+
+        request.optimize -> executeFixedOptimize(solver, params, requireNotNull(request.objective), callbacks, start)
+        else -> executeFixedSatisfy(solver, params, request, callbacks, start)
     }
 }
 
@@ -447,27 +461,19 @@ private fun executeFixedOptimize(
     objective: LinearObjective,
     callbacks: FiniteExecutionCallbacks,
     start: TimeMark,
-    relaxation: WeightedClauseRelaxation? = null,
-    weighted: WeightedClauseObjective? = null,
 ): FiniteExecutionResult.Completed {
     var solutions = 0L
     var stats = SolveStats.EMPTY
     var bestSample: Sample? = null
-    var bestCost: BigFraction? = null
     var reason: TerminationReason? = null
-    for (nativeStep in solver.improvements(objective, params)) {
-        val step = relaxation?.sourceResult(nativeStep, params.cancellation) ?: nativeStep
+    for (step in solver.improvements(objective, params)) {
         stats = step.stats
         reason = step.incompleteReason()
         when (step) {
             is MinimizeResult.WithSample -> {
-                val cost = weighted?.evaluateExact(step.sample)
-                if (cost == null || bestCost?.let { cost < it } != false) {
-                    callbacks.onSample(step.sample)
-                    bestSample = step.sample
-                    bestCost = cost
-                    solutions++
-                }
+                callbacks.onSample(step.sample)
+                bestSample = step.sample
+                solutions++
                 if (step is MinimizeResult.Optimal) {
                     return FiniteExecutionResult.Completed(
                         verdict = FiniteExecutionVerdict.OPTIMAL,
@@ -499,8 +505,7 @@ private fun executeFixedOptimize(
             )
 
             is MinimizeResult.Unknown -> return FiniteExecutionResult.Completed(
-                verdict = if (weighted != null && bestSample != null) FiniteExecutionVerdict.BEST_FOUND
-                    else FiniteExecutionVerdict.UNKNOWN,
+                verdict = FiniteExecutionVerdict.UNKNOWN,
                 stats = step.stats,
                 solutions = solutions,
                 bestSample = bestSample,
