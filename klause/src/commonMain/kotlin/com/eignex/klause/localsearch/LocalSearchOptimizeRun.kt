@@ -18,6 +18,7 @@ internal class LocalSearchOptimizeRun(
     private val semantics: EffectiveSourceSemantics,
 ) : LocalSearchRun<MinimizeResult>(sink, control, release), InstructionSlicedSearch {
     private var started = false
+    private var slices = 0
 
     override val work: Long get() = control.work
     override val auxiliaryWork: Long get() = control.auxiliaryWork
@@ -59,6 +60,7 @@ internal class LocalSearchOptimizeRun(
     ): MinimizeResult? = runCatching {
         advance(global, sliceMillis, sliceInstructions, sliceNodes, onIncumbent, instructionsPerWork)
     }.getOrElse {
+        println("% 5378 run=${hashCode()} failure=$it")
         close()
         throw it
     }
@@ -74,6 +76,8 @@ internal class LocalSearchOptimizeRun(
         verdict?.let { return it }
         checkOpen()
         val available = params.nodeBudget?.allowance?.movesLeft() ?: Long.MAX_VALUE
+        slices++
+        if (slices == 1) println("% 5378 run=${hashCode()} first slice millis=$sliceMillis instructions=$sliceInstructions available=$available")
         control.offer(global, sliceMillis, sliceInstructions, available, sliceNodes, instructionsPerWork)
         if (control.token() || sliceInstructions == 0L) return null
         if (available == 0L) {
@@ -97,7 +101,10 @@ internal class LocalSearchOptimizeRun(
         return verdict
     }
 
-    override fun close() = super<LocalSearchRun>.close()
+    override fun close() {
+        if (!closed) println("% 5378 run=${hashCode()} close slices=$slices moves=${control.instructions} finished=${control.finished} available=${params.nodeBudget?.allowance?.movesLeft()}")
+        super<LocalSearchRun>.close()
+    }
 
     override fun discardCursor() {
         cursor = null
