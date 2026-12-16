@@ -38,7 +38,7 @@ class ExactMixedEchelonHermiteTest {
         val factor = reduced.rows[1].lower * source[1].lower.reciprocal()
 
         assertEquals(source[1].lower * factor, reduced.rows[1].lower)
-        assertEquals(source[1].upper * factor, reduced.rows[1].upper)
+        assertEquals(source[1].inequality.rhs * factor, reduced.rows[1].upper)
         assertEquals(activity(source[1], recovered) * factor, activity(reduced.rows[1], transformed))
     }
 
