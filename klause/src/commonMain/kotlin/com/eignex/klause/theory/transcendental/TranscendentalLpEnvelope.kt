@@ -95,6 +95,9 @@ internal class TranscendentalLpEnvelope(
             }
         } else if (function == TranscendentalFunction.EXP || log) {
             addMonotoneLines(x) { slope, intercept, upper -> addLine(slope, intercept, upper) }
+        } else if (function == TranscendentalFunction.LOGISTIC) {
+            lo?.let { addLine(BigFraction.ZERO, round(evaluate(RationalEnclosure.point(it)).lower, false), false) }
+            hi?.let { addLine(BigFraction.ZERO, round(evaluate(RationalEnclosure.point(it)).upper, true), true) }
         }
         return TranscendentalCut(rows, box?.takeUnless { it.isPoint }?.let {
             application.argument to arithmetic.divide(arithmetic.add(it.lower, it.upper), BigFraction.ofLong(2))
@@ -130,7 +133,7 @@ internal class TranscendentalLpEnvelope(
             TranscendentalFunction.SIN -> arithmetic.trigRelaxation(domain, anchor, ENCLOSURE_TERMS, cosine = false)
             TranscendentalFunction.COS -> arithmetic.trigRelaxation(domain, anchor, ENCLOSURE_TERMS, cosine = true)
             TranscendentalFunction.ATAN -> arithmetic.atanRelaxation(domain, anchor, ENCLOSURE_TERMS)
-            TranscendentalFunction.ASIN, TranscendentalFunction.ACOS -> null
+            TranscendentalFunction.ASIN, TranscendentalFunction.ACOS, TranscendentalFunction.LOGISTIC -> null
         }
 
     private fun evaluate(box: RationalEnclosure): RationalEnclosure = when (function) {
@@ -141,6 +144,7 @@ internal class TranscendentalLpEnvelope(
         TranscendentalFunction.ATAN -> arithmetic.atan(box, ENCLOSURE_TERMS)
         TranscendentalFunction.ASIN -> arithmetic.asin(box, ENCLOSURE_TERMS)
         TranscendentalFunction.ACOS -> arithmetic.acos(box, ENCLOSURE_TERMS)
+        TranscendentalFunction.LOGISTIC -> arithmetic.logistic(box, ENCLOSURE_TERMS)
     }
 
     private fun defined(argument: BigFraction): Boolean = when {

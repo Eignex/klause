@@ -311,7 +311,7 @@ and operations; the source service owns formula truth and publication.
 ### Values and identity
 
 `ExactRealValue` captures an immutable `ExactRealExpression`: algebraic leaves, pi,
-circular, exponential and logarithmic applications, sums, products and integer powers.
+circular, exponential, logarithmic and logistic applications, sums, products and integer powers.
 Log requires a certified positive argument. Inverse sine and cosine require a
 certified unit-interval argument. Recognized identities include inverse pairs, zero
 special values, rational multiples of pi, symbolic cancellation and
@@ -325,7 +325,7 @@ uses the argument that gives zero. Overlapping enclosures give no verdict.
 `arithmetic.json.ExactRealJson` reads and writes these closed values directly. Rational
 leaves are fraction strings; `root` selects a one-based distinct real root using
 rational polynomial coefficients in ascending order. Structured `pi`, `exp`, `log`,
-`sin`, `cos`, `atan`, `asin`, `acos`, `add`, `multiply` and `power` nodes retain exact expression authority.
+`sin`, `cos`, `atan`, `asin`, `acos`, `logistic`, `add`, `multiply` and `power` nodes retain exact expression authority.
 Decoding checks root selection and function domains. Display approximations and
 isolating intervals are not part of the interchange identity. The same package owns
 the integer, rational and exact-real serializers that factor codecs and problem

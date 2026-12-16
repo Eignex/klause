@@ -84,16 +84,23 @@ internal class TranscendentalRelaxationModel(
     }
 
     private fun atom(source: TranscendentalFormula.Atom, guard: PolynomialRealFormula): PolynomialRealFormula {
-        val applications = source.comparedApplications()
+        var reduced = source
+        var applications = reduced.comparedApplications()
+        // Logistic is total and increasing, so its ordered argument can expose another function comparison.
+        while (applications?.function == TranscendentalFunction.LOGISTIC) {
+            numeric.step()
+            reduced = reduced.copy(left = applications.left, right = applications.right)
+            applications = reduced.comparedApplications()
+        }
         if (applications?.ordered == true) {
             val first = expression(applications.left, guard)
             val second = expression(applications.right, guard)
             for (bound in applications.function.argumentDomain(first) + applications.function.argumentDomain(second)) {
                 enforce(guard, bound)
             }
-            return comparison(first, source.relation, second)
+            return comparison(first, reduced.relation, second)
         }
-        return comparison(expression(source.left, guard), source.relation, expression(source.right, guard))
+        return comparison(expression(reduced.left, guard), reduced.relation, expression(reduced.right, guard))
     }
 
     private fun comparison(
@@ -122,12 +129,8 @@ internal class TranscendentalRelaxationModel(
                 PolynomialExpression.Product(source.operands.map { expression(it, guard) })
             is TranscendentalExpression.Power -> PolynomialExpression.Power(expression(source.base, guard),
                 source.exponent)
-            is TranscendentalExpression.Function -> {
-                val argument = expression(source.argument, guard)
-                functionValues.getOrPut(Triple(source.function, argument, guard)) {
-                    function(source.function, argument, guard)
-                }
-            }
+            is TranscendentalExpression.Function ->
+                functionValue(source.function, expression(source.argument, guard), guard)
             is TranscendentalExpression.Conditional -> {
                 val condition = boolean(source.condition, guard)
                 val firstGuard = and(listOf(guard, condition))
@@ -146,6 +149,13 @@ internal class TranscendentalRelaxationModel(
         conditions.add(relation(value, PolynomialRelation.GE, constant(enclosure.lower)))
         conditions.add(relation(value, PolynomialRelation.LE, constant(enclosure.upper)))
     }
+
+    private fun functionValue(
+        kind: TranscendentalFunction,
+        argument: PolynomialExpression,
+        guard: PolynomialRealFormula,
+    ): PolynomialExpression.Variable =
+        functionValues.getOrPut(Triple(kind, argument, guard)) { function(kind, argument, guard) }
 
     private fun function(
         kind: TranscendentalFunction,
@@ -169,6 +179,17 @@ internal class TranscendentalRelaxationModel(
                 range(value, RationalEnclosure(magnitude.negated(), magnitude))
             }
             TranscendentalFunction.ACOS -> range(value, RationalEnclosure(BigFraction.ZERO, BigFraction.ofLong(4L)))
+            TranscendentalFunction.LOGISTIC -> {
+                conditions += relation(value, PolynomialRelation.GT, constant(BigFraction.ZERO))
+                conditions += relation(value, PolynomialRelation.LT, constant(BigFraction.ONE))
+                val negated = PolynomialExpression.Product(listOf(constant(BigFraction.MINUS_ONE), argument))
+                val decay = functionValue(TranscendentalFunction.EXP, negated, guard)
+                val one = constant(BigFraction.ONE)
+                val denominator = PolynomialExpression.Sum(listOf(one, decay))
+                // Share the exponential column with source applications of exp(-x).
+                val scaled = PolynomialExpression.Product(listOf(denominator, value))
+                enforce(guard, relation(scaled, PolynomialRelation.EQ, one))
+            }
         }
         applications += TranscendentalApplication(kind, input.id.index, value.id.index,
             guard == PolynomialRealFormula.Constant(true))
@@ -184,7 +205,7 @@ internal fun TranscendentalFunction.argumentDomain(argument: PolynomialExpressio
             relation(argument, PolynomialRelation.LE, constant(BigFraction.ONE)),
         )
         TranscendentalFunction.EXP, TranscendentalFunction.SIN,
-        TranscendentalFunction.COS, TranscendentalFunction.ATAN,
+        TranscendentalFunction.COS, TranscendentalFunction.ATAN, TranscendentalFunction.LOGISTIC,
         -> emptyList()
     }
 
@@ -195,7 +216,7 @@ internal class ComparedTranscendentalApplications(
 ) {
     val ordered: Boolean get() = when (function) {
         TranscendentalFunction.EXP, TranscendentalFunction.LOG, TranscendentalFunction.ATAN,
-        TranscendentalFunction.ASIN, TranscendentalFunction.ACOS,
+        TranscendentalFunction.ASIN, TranscendentalFunction.ACOS, TranscendentalFunction.LOGISTIC,
         -> true
         TranscendentalFunction.SIN, TranscendentalFunction.COS -> false
     }

@@ -691,7 +691,7 @@ sectors with invariant source feasibility. Those cells justify the
 ## Transcendental real arithmetic
 
 The transcendental service gives sound incomplete satisfaction and optimization
-for exponential, logarithmic and circular function constraints. Certified relaxations
+for exponential, logarithmic, logistic and circular function constraints. Certified relaxations
 can refute a scope. Symbolic repairs and original function checks can establish witnesses.
 
 ### Scope and boundaries
@@ -720,6 +720,8 @@ comparison of the arguments. Decreasing functions reverse their order. The Boole
 of this model supply the active premises for each LP owner. Polynomial arguments
 use the shared square and product envelopes. Fixed arguments supply certified
 function ranges before the feasibility query.
+Logistic retains its strict range and defining product relation with the shared
+exponential of its negated argument.
 
 Rejected LP points can trigger affine cuts from
 [certified enclosures](22-exact-arithmetic.md#certified-transcendental-enclosures).
@@ -808,8 +810,9 @@ applications whose arguments are fixed by required equalities. Polynomial
 completion can bind an algebraic cutoff argument by its defining polynomial and
 isolating interval. A required source condition can select a branch of a cutoff
 argument. Identical functions require different arguments for strict improvement.
-Exponential and logarithmic
-comparisons also preserve the order of the arguments.
+Exponential, logarithmic and logistic comparisons preserve the order of the
+arguments. A rational logistic cutoff strictly between zero and one uses the
+logarithm of its odds as the comparison argument.
 Declared endpoints can propose additional
 incumbents, which undergo the complete original-source check.
 The next query enforces that cutoff in the LP relaxation and checks it again on

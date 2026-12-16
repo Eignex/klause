@@ -43,6 +43,12 @@ internal class ExactRealArithmetic(
         if (function == ExactRealFunction.EXP && node is ExactRealExpression.Function &&
             node.function == ExactRealFunction.LOG
         ) return ExactRealValue(node.argument)
+        if (function == ExactRealFunction.LOGISTIC && node is ExactRealExpression.Function &&
+            node.function == ExactRealFunction.LOG
+        ) {
+            val odds = ExactRealValue(node.argument).rational
+            if (odds != null) return rational(transcendental.divide(odds, transcendental.add(BigFraction.ONE, odds)))
+        }
         if (function == ExactRealFunction.EXP) {
             integerLogMultiple(node)?.let { (base, exponent) ->
                 var remaining = exponent.num
@@ -72,6 +78,8 @@ internal class ExactRealArithmetic(
             when (function) {
                 ExactRealFunction.SIN -> return rational(BigFraction.ZERO)
                 ExactRealFunction.EXP, ExactRealFunction.COS -> return rational(BigFraction.ONE)
+                ExactRealFunction.LOGISTIC ->
+                    return rational(transcendental.divide(BigFraction.ONE, BigFraction.ofLong(2)))
                 else -> Unit
             }
         }
@@ -183,6 +191,12 @@ internal class ExactRealArithmetic(
 
     fun negate(value: ExactRealValue): ExactRealValue = multiply(listOf(rational(BigFraction.MINUS_ONE), value))
 
+    fun logisticArgument(value: BigFraction): ExactRealValue? {
+        if (value.signum() <= 0 || value >= BigFraction.ONE) return null
+        val odds = transcendental.divide(value, transcendental.add(BigFraction.ONE, value.negated()))
+        return function(ExactRealFunction.LOG, rational(odds))
+    }
+
     fun compare(left: ExactRealValue, right: ExactRealValue, maximumTerms: Int = maximumComparisonTerms): Int? {
         transcendental.step()
         if (same(left.expression, right.expression)) return 0
@@ -193,8 +207,9 @@ internal class ExactRealArithmetic(
         val second = right.expression as? ExactRealExpression.Function
         if (first != null && second != null && first.function == second.function) {
             when (first.function) {
-                ExactRealFunction.EXP, ExactRealFunction.LOG, ExactRealFunction.ATAN, ExactRealFunction.ASIN ->
-                    return compare(ExactRealValue(first.argument), ExactRealValue(second.argument), maximumTerms)
+                ExactRealFunction.EXP, ExactRealFunction.LOG, ExactRealFunction.ATAN, ExactRealFunction.ASIN,
+                ExactRealFunction.LOGISTIC,
+                -> return compare(ExactRealValue(first.argument), ExactRealValue(second.argument), maximumTerms)
                 ExactRealFunction.ACOS ->
                     return compare(ExactRealValue(second.argument), ExactRealValue(first.argument), maximumTerms)
                 ExactRealFunction.SIN, ExactRealFunction.COS -> Unit
@@ -204,6 +219,12 @@ internal class ExactRealArithmetic(
         if (left.rational?.isZero == true) second?.compareWithZero(maximumTerms)?.let { return -it }
         if (first?.function == ExactRealFunction.EXP && right.rational?.signum()?.let { it <= 0 } == true) return 1
         if (second?.function == ExactRealFunction.EXP && left.rational?.signum()?.let { it <= 0 } == true) return -1
+        if (first?.function == ExactRealFunction.LOGISTIC && right.rational != null) {
+            return compareLogistic(first.argument, requireNotNull(right.rational), maximumTerms)
+        }
+        if (second?.function == ExactRealFunction.LOGISTIC && left.rational != null) {
+            return compareLogistic(second.argument, requireNotNull(left.rational), maximumTerms)?.let { -it }
+        }
         val difference = add(listOf(left, negate(right)))
         difference.algebraic?.let { return algebraic.sign(it) }
         var terms = 4
@@ -229,6 +250,12 @@ internal class ExactRealArithmetic(
         val actual = ExactRealValue(argument)
         return if (function == ExactRealFunction.ACOS) compare(zeroArgument, actual, maximumTerms)
         else compare(actual, zeroArgument, maximumTerms)
+    }
+
+    private fun compareLogistic(argument: ExactRealExpression, other: BigFraction, maximumTerms: Int): Int? {
+        if (other.signum() <= 0) return 1
+        if (other >= BigFraction.ONE) return -1
+        return compare(ExactRealValue(argument), requireNotNull(logisticArgument(other)), maximumTerms)
     }
 
     fun enclose(value: ExactRealValue, terms: Int): RationalEnclosure {
@@ -269,6 +296,7 @@ internal class ExactRealArithmetic(
                         ExactRealFunction.ATAN -> transcendental.atan(argument, terms)
                         ExactRealFunction.ASIN -> transcendental.asin(argument.unitArgument(), terms)
                         ExactRealFunction.ACOS -> transcendental.acos(argument.unitArgument(), terms)
+                        ExactRealFunction.LOGISTIC -> transcendental.logistic(argument, terms) { it.compactArgument(terms) }
                     }
                 }
                 is ExactRealExpression.Sum -> children.fold(RationalEnclosure.point(BigFraction.ZERO)) { sum, child ->

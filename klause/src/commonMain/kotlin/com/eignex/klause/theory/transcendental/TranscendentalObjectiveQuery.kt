@@ -14,6 +14,7 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalFunction
+import com.eignex.util.numbers.BigFraction
 import com.eignex.util.runtime.identityHash
 
 internal class TranscendentalObjectiveQuery(
@@ -25,17 +26,28 @@ internal class TranscendentalObjectiveQuery(
 
     val hasNonrationalCutoff: Boolean get() = cutoff?.let { it.rational == null } == true
 
-    fun cutoffFormula(source: TranscendentalFormula, step: () -> Unit): TranscendentalFormula.Atom? {
+    fun cutoffFormula(source: TranscendentalFormula, arithmetic: ExactRealArithmetic): TranscendentalFormula.Atom? {
         val value = cutoff ?: return null
+        val step = arithmetic.transcendental::step
         val rational = value.rational
         val relation = if (sense == ObjectiveSense.MINIMIZE) PolynomialRelation.LT else PolynomialRelation.GT
         if (rational == null) {
             return TranscendentalFormula.Atom(exposedObjective(source, step), relation,
                 value.expression.closedExpression(step))
         }
-        if (rational.isZero) {
+        if (rational.signum() >= 0 && rational < BigFraction.ONE) {
             val application = exposedObjective(source, step) as? TranscendentalExpression.Function
-            application?.zeroCutoff()?.let { return TranscendentalFormula.Atom(application, relation, it) }
+            if (application != null) {
+                val ordered = when {
+                    application.function == TranscendentalFunction.LOGISTIC ->
+                        arithmetic.logisticArgument(rational)?.expression?.closedExpression(step)?.let {
+                            application.copy(argument = it)
+                        }
+                    rational.isZero -> application.zeroCutoff()
+                    else -> null
+                }
+                if (ordered != null) return TranscendentalFormula.Atom(application, relation, ordered)
+            }
         }
         return TranscendentalFormula.Atom(expression, relation,
             TranscendentalExpression.Constant(PolynomialExpression.Constant.of(rational.num, rational.den)))
@@ -142,4 +154,5 @@ private fun ExactRealFunction.sourceFunction(): TranscendentalFunction = when (t
     ExactRealFunction.ATAN -> TranscendentalFunction.ATAN
     ExactRealFunction.ASIN -> TranscendentalFunction.ASIN
     ExactRealFunction.ACOS -> TranscendentalFunction.ACOS
+    ExactRealFunction.LOGISTIC -> TranscendentalFunction.LOGISTIC
 }

@@ -203,8 +203,9 @@ axis values directly. ASCII and IEEE binary values retain a written zero's sign
 for this branch selection, including through common expressions and selected branches.
 The reader rejects a branch-sensitive use when it cannot capture the zero sign.
 Inverse sine and cosine use their principal branches on the closed unit interval.
-Logistic uses the reciprocal of one plus the exponential of its
-negated operand.
+Exact logistic retains its strictly increasing function of the operand.
+An improvement beyond a checked logistic objective value can be tested in the
+operand's order. The original expression still determines the reported objective.
 Free algebraic rows impose no domain constraints.
 Function objectives use a private real coordinate linked to the source expression.
 Exact optimization carries the evaluated value through the strict cutoff and

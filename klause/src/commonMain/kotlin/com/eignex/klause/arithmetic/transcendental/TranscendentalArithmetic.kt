@@ -153,6 +153,22 @@ internal class TranscendentalArithmetic(
         return result
     }
 
+    fun logistic(
+        value: RationalEnclosure,
+        terms: Int,
+        outwardRound: ((RationalEnclosure) -> RationalEnclosure)? = null,
+    ): RationalEnclosure = execution.operation {
+        fun at(point: BigFraction): RationalEnclosure {
+            val negative = point.signum() < 0
+            val decay = expPoint(if (negative) point else point.negated(), terms, outwardRound)
+            val one = RationalEnclosure.point(BigFraction.ONE)
+            val positive = reciprocal(add(one, decay))
+            return if (negative) add(one, negate(positive)) else positive
+        }
+        val lower = at(value.lower)
+        if (value.isPoint) lower else RationalEnclosure(lower.lower, at(value.upper).upper)
+    }
+
     fun log(value: RationalEnclosure, terms: Int): RationalEnclosure = execution.operation {
         validateTerms(terms)
         require(value.lower.signum() > 0) { "log enclosure requires positive arguments" }

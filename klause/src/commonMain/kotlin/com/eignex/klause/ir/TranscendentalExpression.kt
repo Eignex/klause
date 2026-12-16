@@ -10,6 +10,7 @@ internal enum class TranscendentalFunction(val exactFunction: ExactRealFunction)
     ATAN(ExactRealFunction.ATAN),
     ASIN(ExactRealFunction.ASIN),
     ACOS(ExactRealFunction.ACOS),
+    LOGISTIC(ExactRealFunction.LOGISTIC),
 }
 
 internal sealed interface TranscendentalExpression {

@@ -577,8 +577,8 @@ internal class NlExpressions(
     private fun logistic(frame: Frame): NlExpressionValue.Number {
         val operand = frame.values.single().numberValue()
         if (exact) {
-            val exponential = function(TranscendentalFunction.EXP, negate(operand.expression))
-            return divide(ONE, sum(listOf(ONE, exponential)), operand.domain)
+            return NlExpressionValue.Number(function(TranscendentalFunction.LOGISTIC, operand.expression),
+                operand.domain)
         }
         val decay = exponentialDecay(operand, ONE)
         val positiveSide = divide(ONE, sum(listOf(ONE, decay.expression)), decay.domain)

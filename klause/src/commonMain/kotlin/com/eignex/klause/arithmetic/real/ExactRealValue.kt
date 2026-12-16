@@ -25,6 +25,9 @@ enum class ExactRealFunction {
 
     /** Principal inverse cosine in radians, defined on the closed unit interval. */
     ACOS,
+
+    /** Real logistic function, defined by `1 / (1 + exp(-x))`. */
+    LOGISTIC,
 }
 
 internal val ExactRealFunction.inverseCircularZeroArgument: BigFraction?
