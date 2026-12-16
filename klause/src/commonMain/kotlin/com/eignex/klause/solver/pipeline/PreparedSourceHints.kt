@@ -58,6 +58,7 @@ internal fun PreparedSourceInvocation.heuristicHints(
     val mapped = projectDefinitionHints(plan, projection, definitions, stop) ?: return null
     val hints = mapped.hints
     val references = mapped.references
+    collectHintRemapLifetime()
     if (references == null) {
         val sweep = DefinitionalSweep.fromSource(problem, hints, stop)
         if (stop()) return null
@@ -96,6 +97,7 @@ private fun PreparedSourceInvocation.projectDefinitionHints(
     val projected = projection.retainedCoordinates(stop) ?: return null
     val planned = plan.sourceCoordinates(stop) ?: return null
     val coordinates = planned.followedBy(projected, stop) ?: return null
+    noteHintRemapLifetime(projection.target.numFactors, projected, planned, coordinates)
     // Affine elimination keeps a reconstructed column's partner in its place, so a hint over that column
     // still holds on the reduced model once the reconstruction is substituted into it.
     val reconstructions = projection.affineReconstructions(projected, stop) ?: return null

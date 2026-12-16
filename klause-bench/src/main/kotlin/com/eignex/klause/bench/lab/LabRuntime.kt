@@ -41,6 +41,8 @@ internal object LabRuntime {
             p["jvm-tier"]?.let { add("-XX:TieredStopAtLevel=$it") }
             if (recordsJfr) {
                 add("-XX:FlightRecorderOptions=stackdepth=128")
+                add("-Dklause.hintRemapLifetime=true")
+                add("-Xlog:gc=info")
                 val compilation = if (measurement == "jfr") "" else ",jdk.Compilation#threshold=0ms"
                 add("-XX:StartFlightRecording=filename=$report/cli.jfr,settings=profile$compilation," +
                     "jdk.ClassLoad#enabled=true,jdk.ClassLoad#threshold=0ms,dumponexit=true")
