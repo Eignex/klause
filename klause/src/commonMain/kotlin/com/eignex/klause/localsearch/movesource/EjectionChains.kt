@@ -29,11 +29,11 @@ class EjectionChains(
     override val pool: Pool = Pool.ScoreOnly
 
     override fun generate(state: LocalSearchState, sink: MoveSink) {
-        if (cap <= 0 || state.violated.isEmpty()) return
+        if (cap <= 0 || state.violations.isEmpty()) return
         var budget = cap
-        repeat(minOf(cap, state.violated.size)) {
+        repeat(minOf(cap, state.violations.size)) {
             if (budget <= 0) return
-            val fid = state.violated.random(state.rng)
+            val fid = state.violations.random(state.rng)
             budget -= state.proposeRepairChains(
                 seedFactor = fid,
                 maxDepth = maxDepth,

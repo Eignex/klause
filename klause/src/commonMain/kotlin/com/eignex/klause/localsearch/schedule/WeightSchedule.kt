@@ -1,5 +1,7 @@
 package com.eignex.klause.localsearch.schedule
 
+import com.eignex.klause.localsearch.FactorWeightBook
+import com.eignex.klause.localsearch.LocalSearchViolations
 import kotlin.random.Random
 
 /**
@@ -61,6 +63,16 @@ class WeightSchedule(
         bumpAndRelax(weights, base, violated, rng)
     }
 
+    internal fun applyTo(book: FactorWeightBook, violated: LocalSearchViolations, rng: Random) {
+        val weights = book.activeWeights()
+        if (!pendingBump) return
+        pendingBump = false
+        val relaxNow = shouldRelax(rng)
+        if (relaxBeforeBump && relaxNow) relax(book)
+        violated.forEach { weights[it] += increment }
+        if (!relaxBeforeBump && relaxNow) relax(book)
+    }
+
     /** Per-step convenience for strategies that maintain weights inline: stall-detect then apply. */
     fun maintain(step: Long, cost: Long, weights: DoubleArray, base: DoubleArray, violated: IntArray, rng: Random) {
         observeStep(step, cost)
@@ -69,16 +81,28 @@ class WeightSchedule(
 
     /** The unconditional bump and relax, for strategies with their own stall control flow. */
     fun bumpAndRelax(weights: DoubleArray, base: DoubleArray, violated: IntArray, rng: Random) {
-        val relaxNow = relaxKeep < 1.0 && relaxProbability > 0.0 &&
-            (relaxProbability >= 1.0 || rng.nextDouble() < relaxProbability)
-        if (relaxBeforeBump && relaxNow) relax(weights, base)
+        val relaxNow = shouldRelax(rng)
+        if (relaxBeforeBump && relaxNow) relax(weights) { base[it] }
         for (fid in violated) weights[fid] += increment
-        if (!relaxBeforeBump && relaxNow) relax(weights, base)
+        if (!relaxBeforeBump && relaxNow) relax(weights) { base[it] }
     }
 
-    private fun relax(weights: DoubleArray, base: DoubleArray) {
+    private fun relax(book: FactorWeightBook) {
+        val weights = book.activeWeights()
+        for (i in 0 until weights.size) {
+            val old = weights[i]
+            val target = relaxTargetScale * book.baseWeight(i)
+            val next = target + (old - target) * relaxKeep
+            if (next.toRawBits() != old.toRawBits()) weights[i] = next
+        }
+    }
+
+    private fun shouldRelax(rng: Random): Boolean =
+        relaxes && (relaxProbability >= 1.0 || rng.nextDouble() < relaxProbability)
+
+    private inline fun relax(weights: DoubleArray, base: (Int) -> Double) {
         for (i in weights.indices) {
-            val target = relaxTargetScale * base[i]
+            val target = relaxTargetScale * base(i)
             weights[i] = target + (weights[i] - target) * relaxKeep
         }
     }
