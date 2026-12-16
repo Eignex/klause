@@ -310,6 +310,7 @@ internal class LocalSearchEngine(
         timing: LocalSearchPhaseTimer?,
     ): LocalSearchState {
         val prepared = preparedProjection(params, checkpoint)
+        projectionHeapCensus("engine=${hashCode()} projection ready; private state start")
         val state = preparedValue(
             LocalSearchState.preparation(model, Random(seed), effectiveAssumptions, prepared), params, checkpoint,
         )
@@ -319,6 +320,7 @@ internal class LocalSearchEngine(
         state.compoundTally = compoundTally
         state.violationSoftCap = params.violationSoftCap
         state.weights.normalizeWeightsByClass = params.normalizeWeightsByClass
+        projectionHeapCensus("engine=${hashCode()} private state ready; definition network start")
         installInvariants(state, params, checkpoint)
         if (state.invariants?.hasBooleanLiterals == true) {
             state.booleanRepairs = preparedValue(BooleanRepairClosure.preparation(state), params, checkpoint).closure
@@ -854,6 +856,7 @@ internal class LocalSearchEngine(
         var checkInitialCompletion = completesStarts
         // Before an incumbent, the model, assumptions and objective bound stay fixed within this run.
         var lastInitialCompletion: Sample? = null
+        var firstPick = true
 
         fun reportProgress() {
             (configuredRestart as? IteratedLocalSearchRestart)?.let {
@@ -1131,9 +1134,14 @@ internal class LocalSearchEngine(
                 continue
             }
             val costBefore = state.cost
+            if (firstPick) projectionHeapCensus("engine=${hashCode()} first infeasible selection start")
             val move = timing.inPhase("selection") {
                 if (unified) descentStrategy.pickMove(state, params.cancellation)
                 else strategy.pickMove(state, params.cancellation)
+            }
+            if (firstPick) {
+                projectionHeapCensus("engine=${hashCode()} first infeasible selection returned move=${move != null}")
+                firstPick = false
             }
             if (move == null) {
                 if (params.cancellation()) {
@@ -1220,10 +1228,13 @@ internal class LocalSearchEngine(
             }
         }
         val seeded = seedInitial(state, params, checkpoint, reconcile = true)
+        projectionHeapCensus("engine=${hashCode()} initial assignment start")
         if (!seeded) initialRestart(state, params, checkpoint)
+        projectionHeapCensus("engine=${hashCode()} initial assignment graded; greedy preparation start")
         // Greedy repair is objective-blind, so on a feasible warm seed it would wander across equal-cost
         // assignments and discard the seed's objective.
         if (greedyRepairOnRestart && isLargeEnoughForGreedy() && !seeded) greedyRepairPass(state, params, checkpoint)
+        projectionHeapCensus("engine=${hashCode()} initial assignment ready")
         state
     }
 
@@ -1363,6 +1374,7 @@ internal class LocalSearchEngine(
             return greedyInit.pass(state).advance { params.cancellation() }
         }
         val pass = preparedValue(greedyInit.preparation(state), params, checkpoint, onPause)
+        projectionHeapCensus("engine=${hashCode()} greedy pass start")
         while (!pass.advance { params.cancellation() }) {
             onPause()
             yield(null)
