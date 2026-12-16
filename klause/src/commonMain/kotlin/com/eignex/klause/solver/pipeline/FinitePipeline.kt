@@ -28,6 +28,7 @@ import com.eignex.klause.solver.result.PresolvePreparationStage
 import com.eignex.klause.solver.result.PresolveStats
 import com.eignex.klause.solver.withRealDifferenceSystem
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.process.processProperty
 import kotlin.time.Duration
 import kotlin.time.TimeSource
 
@@ -154,6 +155,14 @@ object FinitePipeline {
             finiteLane = true,
             transformObjective = request.transformObjective,
         )
+        if (processProperty("klause.bench.source.presolve.only") == "true") {
+            return FinitePipelinePreparation(
+                prepared.problem,
+                prepared.objective,
+                { prepared.mapping.reconstructFrom(prepared.problem, it) },
+                prepared.stats,
+            )
+        }
         // A source rewrite moves factor ownership with the factors, so the routing plan does not index the
         // model the engine is built from; an untouched model keeps the plan routing already built.
         val sourcePlan = if (prepared.changed) {

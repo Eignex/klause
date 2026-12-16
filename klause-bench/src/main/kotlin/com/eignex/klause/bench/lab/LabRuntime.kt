@@ -28,6 +28,7 @@ internal object LabRuntime {
             add("-Xmx${p.getValue("heap-mib")}m")
             add("-XX:ActiveProcessorCount=${case.resources.cpus}")
             add("-Dklause.presolve.budget.ms=45000")
+            add("-Dklause.bench.source.presolve.only=true")
             when (p.getValue("gc")) {
                 "serial" -> add("-XX:+UseSerialGC")
                 "parallel" -> add("-XX:+UseParallelGC")
