@@ -1218,7 +1218,7 @@ class Portfolio(
             }
             val primary = execution.exceptionOrNull()
             // The lanes have joined. Only open native handles still need their borrowed postings.
-            for (i in workers.indices) workers[i].sharedPools?.nativeProjection?.releaseNativeWatchSeed()
+            for (i in workers.indices) workers[i].nativeProjection?.releaseNativeWatchSeed()
             val cleanup = runCatching { closeAll(primary) }
             val failure = primary ?: cleanup.exceptionOrNull()
             for (worker in workers) {

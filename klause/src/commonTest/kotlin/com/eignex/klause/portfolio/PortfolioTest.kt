@@ -1,6 +1,7 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
@@ -60,16 +61,23 @@ class PortfolioTest {
     }
 
     @Test
-    fun `a completed invocation should release its shared native posting index`() {
+    fun `an ALNS invocation should release its shared native posting index`() {
         val clause = Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))
-        val projection = checkNotNull(PropagationProblem.forNativeWorkers(
-            Problem(2, 0, emptyArray(), listOf(clause)).bake(),
-        ))
+        val problem = Problem(2, 0, emptyArray(), listOf(clause)).bake()
+        val projection = checkNotNull(PropagationProblem.forNativeWorkers(problem))
         val seed = projection.nativeWatchSeed()
-        val solver = CountingResumableSolver(slicesToVerdict = 1)
-        val worker = PortfolioWorker.of("bt", 0, solver.session(), BacktrackParams()).also {
-            it.sharedPools = SharedPools(null, null, nativeProjection = projection)
-        }
+        val worker = AlnsWorkerConfig(nodeBudget = NodeBudget(10)).materialize(
+            problem,
+            index = 0,
+            armId = 0,
+            seed = 0L,
+            lsLambda = 1.0,
+            objective = null,
+            lsObjective = null,
+            definitionalSweep = null,
+            onEvent = null,
+            pools = SharedPools(null, null, nativeProjection = projection),
+        )
 
         Portfolio.thompson(listOf(worker)).use { it.solve() }
 

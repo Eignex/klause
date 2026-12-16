@@ -290,6 +290,7 @@ internal class BacktrackWorkerConfig(
             it.restartingSearch = params.modeSwitchingRestart || params.emaRestart || params.adaptiveRestart ||
                 params.lubyRestartBase != null
             it.sharedPools = matchedPools
+            it.nativeProjection = matchedPools?.nativeProjection
             it.sharing = sharing
             it.sharingMeter = meter
             it.optimalityGap = params.optimalityGap

@@ -181,6 +181,7 @@ internal class AlnsWorkerConfig private constructor(
             },
         ).bindEvidence(evidenceModel).also {
             it.family = ArmFamily.Lns
+            it.nativeProjection = matchedPools?.nativeProjection
             it.sharingMeter = meter
         }
     }
