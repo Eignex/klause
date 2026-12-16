@@ -12,23 +12,31 @@ import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 
 internal class ReifiedPseudoBooleanPropagator(
-    val auxBoolVar: Int,
-    val coefficients: LongConstList,
-    val literals: IntArray,
-    val op: PbOp,
-    val bound: Long,
+    private val source: ReifiedPseudoBoolean,
 ) : Propagator {
+    private val wordConstants get() = checkNotNull(source.integerConstants)
+    val auxBoolVar: Int get() = source.auxBoolVar
+    val coefficients: LongConstList get() = wordConstants.coefficients
+    val literals: IntArray get() = source.literals
+    val op: PbOp get() = source.op
+    val bound: Long get() = wordConstants.bound
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? {
+        val auxBoolVar = source.auxBoolVar
         val auxLit = state.boolValues[auxBoolVar]?.let { Lit.make(auxBoolVar, !it) } ?: Lit.NONE
         return pbFalseFormAntecedents(state, literals, excludeVar = -1, extraLit = auxLit)
     }
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
+        val words = wordConstants
+        val coefficients = words.coefficients
+        val literals = source.literals
+        val auxBoolVar = source.auxBoolVar
+        val op = source.op
         val range = pbSumRange(state, coefficients, literals)
         val sumLo = range.lo
         val sumHi = range.hi
-        val bnd = bound
+        val bnd = words.bound
         val alwaysHolds = when (op) {
             PbOp.LE -> sumHi <= bnd
             PbOp.GE -> sumLo >= bnd
@@ -76,7 +84,11 @@ internal class ReifiedPseudoBooleanPropagator(
         sumHi: Long,
         extraLit: Int,
     ): Boolean {
+        val words = wordConstants
+        val bound = words.bound
         if (sumLo == bound && sumHi == bound) return false
+        val literals = source.literals
+        val coefficients = words.coefficients
         for (i in literals.indices) {
             val w = coefficients.at(i)
             if (w == 0L) continue
