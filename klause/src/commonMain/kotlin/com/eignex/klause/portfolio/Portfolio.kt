@@ -600,6 +600,7 @@ class Portfolio(
                 cutoff
             }
             val setup = runTimeSource.markNow()
+            if (opening) sheepHeapCheckpoint("worker-opening", worker.label)
             val opened = runCatching {
                 // Native root setup is one operation. An expired probe must not discard a completed root.
                 val openingToken = if (worker.atomicOptimizationOpening) run.token else armToken
@@ -610,6 +611,7 @@ class Portfolio(
             }
             val handle = opened.getOrNull()
             val openingFailure = opened.exceptionOrNull()
+            if (opening) sheepHeapCheckpoint("worker-opened", worker.label)
             if (opening && (handle != null || openingFailure != null)) {
                 claim.initializationNanos = setup.elapsedNow().inWholeNanoseconds
                 claim.initializationWork = handle?.initialWork
@@ -650,6 +652,7 @@ class Portfolio(
                             return@withPublicationBatch null
                         }
                         if (atomicHandle) run.locked { run.firstQuery(arm) }
+                        sheepHeapCheckpoint("segment-start", worker.label)
                         offeredMillis = millis
                         val pausable = handle as? SlicePausableSearch
                         val pause = pausable?.let { claim.decisionPause() }
@@ -666,6 +669,7 @@ class Portfolio(
                         }
                     }
                 }
+                sheepHeapCheckpoint(if (outcome.isFailure) "segment-failure" else "segment-end", worker.label)
                 terminal = outcome.getOrNull()
                 failure = outcome.exceptionOrNull()
                 work = if (worker.acceptsInstructionBudget) {
