@@ -4,8 +4,8 @@
 # #3843 ordinary-arithmetic confirmation owns neos-3068746-nene and the underlying
 # subsetcard random4reg-75 group, including all related encodings and permutations.
 # Disposition: neos-3068746-nene stays reserved for #3843 and runs in the step 12 integer confirmation as one
-# extra lineage beside the six klause-generated-3843-v3 lineages, under the same usability rule; it does not
-# count toward the six.
+# extra lineage and its own family beside the six klause-generated-3843-v3 lineages, under the same rules; it does
+# not count toward the six, and if usable and passing it may be one of the two passing families.
 miplib2017/neos-3068746-nene
 pb-comp/normalized-PB24/DEC-LIN/nordstrom/CombinatorialBenchmarksPBsolvers/subsetcard/random4reg_opb_shuffle/normalized-subsetcard-geq-random4reg-75.shuf-3
 miplib2017/neos-3665875-lesum
@@ -29,8 +29,10 @@ klause-generated-3828-v2/power-ladders
 klause-generated-3828-v2/monotone-patches
 
 # #3843 holds these protocol v3 integer confirmation lineages and their related encodings: binpack, mdmkp and
-# lotsize, replicates 1 and 2, each a ladder of eight sizes (the mdmkp OPB twins <name>.opb belong to their
-# lineage). Step 12 uses one rung per lineage, chosen from the clause-only control alone.
+# lotsize, replicates 1 and 2, each a ladder of eight sizes in the order listed. Step 12 runs the largest rung the
+# clause-only control closes on 12 of 16 seeds and the rung below it, and evaluates the chosen rung unless clause-only
+# closes fewer than 12 seeds there in that job, then the rung below. The mdmkp OPB twins <name>.opb are the PB
+# fallback reserve: they run, in the same job as the mdmkp lineages, only if the step 11 PB confirmation does not pass.
 # Local custody claim SHA-256: 1f4c13e64be0ada1c4bb9bb1ce686b429f869d0e420aaec367197c63d33ce627
 klause-generated-3843-v3/binpack-t4b5-1
 klause-generated-3843-v3/binpack-t5b9-1
