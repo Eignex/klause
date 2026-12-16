@@ -960,7 +960,8 @@ class PropagationState private constructor(
             intEvents.dirtyMark.add(null)
         }
         if ((prop is ClausePropagator && prop.literals.size == 2) ||
-            (prop === IndexedPresolveClausePropagator && IndexedPresolveClausePropagator.literalsAt(this, fid).size == 2)
+            (prop === IndexedPresolveClausePropagator &&
+                IndexedPresolveClausePropagator.literalsAt(this, fid).size == 2)
         ) learned.binaryClauseCount++
         registerFactor(fid, prop)
         registerMidlifeOccurrences(fid, factor, prop)
