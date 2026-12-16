@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.util.ExecutionControl
@@ -18,7 +19,7 @@ internal fun runRootPropagation(
 ): PropagationResult? =
     when (val capture = captureRootPropagation(problem, assumptions, cancellation, skipExpensiveBake)) {
         null -> null
-        is RootPropagationCapture.Conflict -> capture.result
+        is RootPropagationCapture.Completed -> capture.result
         is RootPropagationCapture.Deductions -> capture.export(assumptions)
     }
 
@@ -30,8 +31,16 @@ private fun captureRootPropagation(
 ): RootPropagationCapture? {
     val projection = PropagationProblem(problem)
     val meter = cancellation.accounting as? RootWorkMeter
-    if (meter != null && projection.isNativeSatEligible && !meter.admitsNativeConstruction(problem, cancellation)) {
-        return null
+    if (projection.isNativeSatEligible) {
+        if (meter != null && !meter.admitsNativeConstruction(problem, cancellation)) return null
+        if (assumptions === Assumptions.None && (problem as? BakedProblem)?.rootDomainsRefuted != true &&
+            problem.factors.all { (it as Clause).literals.size >= 2 }
+        ) {
+            // Without a unit to seed the trail, no literal can wake a watch at this root.
+            meter?.construction(problem.rootConstructionEntries())
+            meter?.propagation(2L * problem.numFactors)
+            return RootPropagationCapture.Completed(PropagationResult.Implied.EMPTY)
+        }
     }
     val state = PropagationState.root(projection, assumptions)
     if (meter == null) {
@@ -53,7 +62,7 @@ private fun collectRootPropagation(
 ): RootPropagationCapture {
     if (!state.seeded) {
         val levels = state.conflictLevels ?: emptyIntArray()
-        return RootPropagationCapture.Conflict(
+        return RootPropagationCapture.Completed(
             PropagationResult.Unsat(state.extractConflictBools(levels), state.extractConflictInts(levels), levels),
         )
     }
@@ -63,7 +72,7 @@ private fun collectRootPropagation(
         skipExpensiveBake = skipExpensiveBake,
     )
     if (conflict != null) {
-        return RootPropagationCapture.Conflict(
+        return RootPropagationCapture.Completed(
             PropagationResult.Unsat(
                 state.extractConflictBools(conflict),
                 state.extractConflictInts(conflict),
@@ -77,7 +86,7 @@ private fun collectRootPropagation(
 }
 
 private sealed interface RootPropagationCapture {
-    class Conflict(val result: PropagationResult.Unsat) : RootPropagationCapture
+    class Completed(val result: PropagationResult) : RootPropagationCapture
 
     // Keep only the data that export reads so the fixpoint state can be collected before the arrays are allocated.
     class Deductions(
