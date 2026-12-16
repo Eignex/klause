@@ -327,7 +327,11 @@ endpoint and publishes the checked value in source units.
 An AMPL exponential or logarithm rebuilds its symbolic value at the reported argument.
 Source row checks retain upper bounds on symbolic residuals, and an objective
 uses the source value's outward endpoint when testing the float optimality gap.
-Outward dyadic rounding limits denominator growth in nested function arguments.
+The numerical source checker increases enclosure precision when cancellation
+obscures a domain or comparison. Outward dyadics bound denominator growth in
+nested arguments and during exponential range reduction. Refinement spends the
+same witness-check allowance and uses at most 128 series terms. A domain or
+comparison that cannot be certified within those limits withholds the witness.
 Circular image bounds use outward quarter-turn reduction and alternating series.
 Sine and cosine include any extrema in the box. Derivative bounds give an affine
 strip over a finite argument interval. Tangent leaves an open image when a pole

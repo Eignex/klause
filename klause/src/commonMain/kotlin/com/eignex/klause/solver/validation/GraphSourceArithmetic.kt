@@ -13,15 +13,23 @@ import com.eignex.klause.arithmetic.real.RealDomainInvalid
 import com.eignex.klause.arithmetic.transcendental.CircularFunction
 import com.eignex.klause.arithmetic.transcendental.RationalEnclosure
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
+import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
 internal class CheckedSymbolicObjective(val value: ExactRealValue, val bounds: RationalEnclosure)
 
+private const val SOURCE_ENCLOSURE_TERMS = 128
+
 internal class GraphSourceArithmetic(private val stop: ExecutionControl) {
     private val algebraic = AlgebraicArithmetic(PolynomialArithmetic(stop))
     private val symbolic by lazy(LazyThreadSafetyMode.NONE) {
-        ExactRealArithmetic(TranscendentalArithmetic(stop, compactArctangentEnclosure = true), algebraic)
+        ExactRealArithmetic(
+            TranscendentalArithmetic(stop, compactArctangentEnclosure = true),
+            algebraic,
+            maximumComparisonTerms = SOURCE_ENCLOSURE_TERMS,
+            compactExponentialSquaring = true,
+        )
     }
 
     fun rational(value: BigFraction): ExactRealValue = scalar(algebraic.rational(value))
@@ -50,6 +58,8 @@ internal class GraphSourceArithmetic(private val stop: ExecutionControl) {
     fun compareOrNull(left: ExactRealValue, right: ExactRealValue): Int? = try {
         compare(left, right)
     } catch (_: RealCertificationUnavailable) {
+        null
+    } catch (_: TranscendentalResourceLimit) {
         null
     }
 
@@ -122,10 +132,16 @@ internal class GraphSourceArithmetic(private val stop: ExecutionControl) {
 
     fun bounds(value: ExactRealValue): RationalEnclosure {
         value.algebraic?.let { return RationalEnclosure(it.lowerBound, it.upperBound) }
-        return try {
-            symbolic.enclose(value, 16)
-        } catch (_: RealCertificationUnavailable) {
-            symbolic.enclose(value, 32)
+        var terms = 16
+        while (true) {
+            try {
+                return symbolic.enclose(value, terms)
+            } catch (failure: RealCertificationUnavailable) {
+                if (terms == SOURCE_ENCLOSURE_TERMS) throw failure
+                terms *= 2
+            } catch (_: TranscendentalResourceLimit) {
+                throw RealCertificationUnavailable()
+            }
         }
     }
 
