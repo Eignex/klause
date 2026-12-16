@@ -271,6 +271,7 @@ propagation projection is eligible, and a custom clause projection makes it
 ineligible. Native SAT reads the problem's immutable clause literals in source order
 and uses the model's factor indices as clause handles. Compatible workers borrow one
 immutable index of source-order handles and units from their propagation projection.
+The shared index stores handles in three bytes when the factor indices fit.
 An untouched posting reads its blocker from the source clause's first watch pair.
 Workers keep their list sizes, retired flags, changed postings and overflow private.
 Size and replacement pages allocate on demand. Overflow reference pages release

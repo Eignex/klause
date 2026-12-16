@@ -14,12 +14,12 @@ internal class NativeWatchSeed(
 ) {
     val baseCount: Int get() = factors.size
     private val starts = IntArray(literalCount + 1)
-    private val handles: Array<IntArray>
+    private val handles: NativePostingHandles
     private val units = IntArrayList()
     val unitCount: Int get() = units.size
     val populatedLiterals: Int
     val postingCount: Long get() = starts[literalCount].toUInt().toLong()
-    val pageCount: Int get() = handles.size
+    val pageCount: Int get() = handles.pageCount
 
     init {
         for (handle in factors.indices) {
@@ -43,10 +43,7 @@ internal class NativeWatchSeed(
         }
         starts[literalCount] = end
         populatedLiterals = populated
-        handles = Array(((postingCount + NATIVE_POSTING_MASK) ushr NATIVE_POSTING_SHIFT).toInt()) { page ->
-            val start = page.toLong() shl NATIVE_POSTING_SHIFT
-            IntArray(minOf(NATIVE_POSTING_SIZE.toLong(), postingCount - start).toInt())
-        }
+        handles = NativePostingHandles(postingCount, compact = shared && baseCount <= (1 shl 24))
         for (handle in factors.indices) {
             val row = (factors[handle] as Clause).literals
             if (row.size < 2) continue
@@ -60,26 +57,69 @@ internal class NativeWatchSeed(
 
     private fun add(literal: Int, handle: Int) {
         val offset = starts[literal]++
-        handles[offset ushr NATIVE_POSTING_SHIFT][offset and NATIVE_POSTING_MASK] = handle
+        handles.writeFresh(offset, handle)
     }
 
     fun unitAt(index: Int): Int = units[index]
     fun start(literal: Int): Int = starts[literal]
     fun capacity(literal: Int): Int = starts[literal + 1] - starts[literal]
-    fun pageSize(page: Int): Int = handles[page].size
+    fun pageSize(page: Int): Int = handles.pageSize(page)
 
     fun posting(literal: Int, offset: Int): Long {
-        val handle = handles[offset ushr NATIVE_POSTING_SHIFT][offset and NATIVE_POSTING_MASK]
+        val handle = handles[offset]
         val row = (factors[handle] as Clause).literals
         return packNativeWatch(handle, row[if (row[0] == literal) 1 else 0])
     }
 
     val primitiveBytes: Long get() =
-        (starts.size.toLong() + postingCount + units.borrowBackingArray().size) * Int.SIZE_BYTES
+        (starts.size.toLong() + units.borrowBackingArray().size) * Int.SIZE_BYTES + handles.primitiveBytes
 
     fun sharingMemory(sample: SharingMemoryObservation) {
         sample.owned(this, primitiveBytes, protected = true, shared = shared)
-        sample.ownedReferences(handles, handles.size.toLong(), true)
+        handles.sharingMemory(sample)
+    }
+}
+
+internal class NativePostingHandles(private val count: Long, private val compact: Boolean) {
+    val pageCount: Int = ((count + NATIVE_POSTING_MASK) ushr NATIVE_POSTING_SHIFT).toInt()
+    private val pages = Array(pageCount) { page ->
+        val entries = pageSize(page)
+        IntArray(if (compact) (3 * entries + 3) ushr 2 else entries)
+    }
+
+    // A compact page starts on a word boundary. Only the last page can need padding.
+    val primitiveBytes: Long get() = if (compact) (3L * count + 3L) and -4L else Int.SIZE_BYTES * count
+
+    fun pageSize(page: Int): Int =
+        minOf(NATIVE_POSTING_SIZE.toLong(), count - (page.toLong() shl NATIVE_POSTING_SHIFT)).toInt()
+
+    fun writeFresh(offset: Int, handle: Int) {
+        val page = pages[offset ushr NATIVE_POSTING_SHIFT]
+        val entry = offset and NATIVE_POSTING_MASK
+        if (!compact) {
+            page[entry] = handle
+            return
+        }
+        val byte = 3 * entry
+        val word = byte ushr 2
+        val shift = (byte and 3) shl 3
+        page[word] = page[word] or (handle shl shift)
+        if (shift > 8) page[word + 1] = page[word + 1] or (handle ushr (32 - shift))
+    }
+
+    operator fun get(offset: Int): Int {
+        val page = pages[offset ushr NATIVE_POSTING_SHIFT]
+        val entry = offset and NATIVE_POSTING_MASK
+        if (!compact) return page[entry]
+        val byte = 3 * entry
+        val word = byte ushr 2
+        val shift = (byte and 3) shl 3
+        val head = page[word] ushr shift
+        return (if (shift > 8) head or (page[word + 1] shl (32 - shift)) else head) and 0xffffff
+    }
+
+    fun sharingMemory(sample: SharingMemoryObservation) {
+        sample.ownedReferences(pages, pageCount.toLong(), true)
     }
 }
 
