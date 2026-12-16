@@ -614,7 +614,7 @@ class PropagationState private constructor(
 
     private val watchIndex = lazy(LazyThreadSafetyMode.NONE) {
         prepared?.watches ?: BoolWatcherIndex(
-            problem.numBoolVars, baseFactorCount = baseFactorCount, compactRoot = oneShotRoot,
+            problem.numBoolVars, baseFactorCount = baseFactorCount, compactRoot = oneShotRoot || incremental,
         )
     }
     internal val watches: BoolWatcherIndex get() = watchIndex.value
