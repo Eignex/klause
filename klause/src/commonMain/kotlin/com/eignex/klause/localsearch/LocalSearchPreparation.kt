@@ -28,6 +28,7 @@ internal class LocalSearchPreparation(
         }
     }
 
+    @Suppress("TooGenericExceptionCaught") // Any throwable escaping the iterator leaves it unusable.
     private fun advance(): LocalSearchProblem? {
         failure?.let { throw it }
         val iterator = checkNotNull(steps)
