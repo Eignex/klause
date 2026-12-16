@@ -5,8 +5,9 @@ import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 
-// Every structure is empty when no factor opts in, so the common case allocates nothing. Incremental mode forces
-// them live so a mid-life factor that subscribes or consumes the delta wakes correctly.
+// Every structure is empty when no factor opts in. Incremental states reserve
+// slots for mid-life integer consumers. Clausal presolve has no integer events
+// to deliver.
 internal class IntEventMachinery private constructor(
     projection: PropagationProblem,
     incremental: Boolean,
@@ -21,9 +22,10 @@ internal class IntEventMachinery private constructor(
     ) : this(projection, incremental, null, null, null, null)
     private val problem: Problem = projection.problem
 
-    val on: Boolean = projection.usesIntEventWatchers || incremental
+    private val mutableIntEvents = incremental && !projection.clausalPresolve
+    val on: Boolean = projection.usesIntEventWatchers || mutableIntEvents
 
-    val deltaOn: Boolean = projection.usesIntEventDeltaConsumers || incremental
+    val deltaOn: Boolean = projection.usesIntEventDeltaConsumers || mutableIntEvents
 
     // Base subscriptions as a CSR built once: one list per `numIntVars * IntEvent.COUNT` slot would dominate
     // construction on a large model where most slots have no subscriber.

@@ -51,8 +51,8 @@ class BoolWatcherIndexTest {
             assertEquals(1, state.watches.byLit[literal].size)
             assertEquals(factor, state.watches.byLit[literal][0])
             assertEquals(blockers[i], state.watches.blockersByLit[literal][0])
-            assertEquals(0, state.watches.pos.getOrDefault(state.packWatch(factor, literal), -1))
-            assertEquals(-1, state.watches.pos.getOrDefault(state.packWatch(0, literal), -1))
+            assertEquals(0, state.watches.pos.getOrDefault(packWatch(factor, literal), -1))
+            assertEquals(-1, state.watches.pos.getOrDefault(packWatch(0, literal), -1))
         }
         state.removeBoolWatch(factor, literals[0])
         state.removeBoolWatch(factor, literals[1])

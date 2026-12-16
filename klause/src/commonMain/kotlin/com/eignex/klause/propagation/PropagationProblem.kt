@@ -1,5 +1,7 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.bool.IndexedPresolveClausePropagator
 import com.eignex.klause.factor.bool.IndexedPseudoBooleanPropagator
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.factor.scheduling.DiffnPropagator
@@ -25,7 +27,7 @@ class PropagationProblem private constructor(
     private val preparedPropagators: Array<out Propagator>?,
     private val preparedIndexes: PropagationIndexes? = null,
     internal val selection: PreparedFactorProjections? = null,
-    private val retainAffineEnds: Boolean = true,
+    internal val mutablePresolve: Boolean = false,
     private val preparedLinkedDiffnBoxes: LinkedDiffnBoxes? = null,
     shareNativeWatchSeed: Boolean = false,
 ) {
@@ -55,6 +57,8 @@ class PropagationProblem private constructor(
     val isNativeSatEligible: Boolean = (selection?.nativePropagation != false) &&
         (preparedIndexes?.nativeEligible ?: problem.isClausal())
 
+    internal val clausalPresolve: Boolean = mutablePresolve && isNativeSatEligible
+
     private val nativeWatchSeedLock = if (shareNativeWatchSeed) Mutex() else null
     private var sharedNativeWatchSeed: NativeWatchSeed? = null
 
@@ -79,11 +83,14 @@ class PropagationProblem private constructor(
         NativeWatchSeed(problem.factors, 2 * problem.numBoolVars, shared)
 
     private val compiled by lazy {
-        val preparation = FactorProjectionPreparation(problem.takeIf { retainAffineEnds })
+        val preparation = FactorProjectionPreparation(problem.takeUnless { mutablePresolve })
         val linkedDiffnBoxes = LinkedDiffnBoxes()
-        val propagators = Array(problem.numFactors) {
-            val propagator = selection?.propagator(it, preparation)
-                ?: problem.factors[it].propagatorProjection(preparation)
+        val propagators = Array(problem.numFactors) { id ->
+            val factor = problem.factors[id]
+            if (mutablePresolve && factor is Clause && selection?.usesBuiltInPropagation(id) != false) {
+                return@Array IndexedPresolveClausePropagator
+            }
+            val propagator = selection?.propagator(id, preparation) ?: factor.propagatorProjection(preparation)
             if (propagator is DiffnPropagator) {
                 propagator.forEachLinkedEnd { variable, box -> linkedDiffnBoxes.add(variable, propagator, box) }
             }
@@ -100,10 +107,13 @@ class PropagationProblem private constructor(
      */
     val propagators: Array<out Propagator> by lazy {
         val engine = enginePropagators
-        if (engine.none { it === IndexedPseudoBooleanPropagator }) engine else Array(engine.size) { index ->
+        if (engine.none { it === IndexedPseudoBooleanPropagator || it === IndexedPresolveClausePropagator }) {
+            engine
+        } else Array(engine.size) { index ->
             val propagator = engine[index]
-            if (propagator === IndexedPseudoBooleanPropagator) problem.factors[index].propagatorProjection()
-            else propagator
+            if (propagator === IndexedPseudoBooleanPropagator || propagator === IndexedPresolveClausePropagator) {
+                problem.factors[index].propagatorProjection()
+            } else propagator
         }
     }
 
@@ -138,7 +148,16 @@ class PropagationProblem private constructor(
 
     /** Boolean occurrences excluding factors with literal watchers. */
     val nonBoolWatcherBoolOccurrences: Array<IntArray> by lazy {
-        preparedIndexes?.nonBoolOccurrences ?: run {
+        preparedIndexes?.nonBoolOccurrences ?: if (clausalPresolve) {
+            Array(problem.numBoolVars) { emptyIntArray() }
+        } else if (mutablePresolve) {
+            val engine = enginePropagators
+            invert(problem.numBoolVars, { id ->
+                val propagator = engine[id]
+                propagator !== IndexedPresolveClausePropagator && propagator !== NoPropagator &&
+                    propagator.initialBoolWatchers == null
+            }) { it.boolVars }
+        } else {
             val watcherFid = BooleanArray(problem.numFactors)
             var any = false
             for (fid in enginePropagators.indices) {
@@ -216,7 +235,7 @@ class PropagationProblem private constructor(
                 .takeIf { it.isNativeSatEligible }
 
         fun forMutablePresolve(problem: BakedProblem): PropagationProblem =
-            PropagationProblem(problem, null, selection = problem.factorProjections, retainAffineEnds = false)
+            PropagationProblem(problem, null, selection = problem.factorProjections, mutablePresolve = true)
 
         fun preparation(
             problem: Problem,
