@@ -20,6 +20,14 @@ internal object SourceFormatSuites {
             vendored("mps-semiinteger-exponent", format = Format.MPS, expected = Expected.Opt(1),
                 relPath = "mip-power-operands-v1/semiinteger-exponent.mps")
         },
+        suite("mip-decimal-power-v1", "MIP power with a wide binary64 exponent") {
+            category = Category.OPTIMIZATION
+            license = "Apache-2.0 (self-authored Eignex Klause fixtures)"
+            vendored("lp-decimal-power", format = Format.LP, expected = Expected.Sat,
+                relPath = "mip-power-operands-v1/decimal-power.lp")
+            vendored("mps-decimal-power", format = Format.MPS, expected = Expected.Sat,
+                relPath = "mip-power-operands-v1/decimal-power.mps")
+        },
         suite("ampl-nl-complementarity-v1", "AMPL NL complementarity controls") {
             format = Format.AMPL_NL
             vendored("upper", relPath = "nl/complementarity/upper.nl", expected = Expected.Sat)

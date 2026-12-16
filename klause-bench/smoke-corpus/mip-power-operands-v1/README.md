@@ -9,3 +9,6 @@ optimum is 4. Under positive absolute tolerance, the real base can move.
 `semiinteger-exponent` has an active interval `[1.25, 1.75]` with no integer.
 Its inactive value is zero and the objective is 1 under both default numerical
 and exact feasibility.
+
+`decimal-power` binds the reported result of `x^0.1` near its value at 2 in
+both formats. The exponent is the binary64 value of the written decimal.
