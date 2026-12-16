@@ -1134,7 +1134,6 @@ internal class NativeSatState(private val state: PropagationState) {
         val polling = cancellation.stopPolling
         var fireCount = 0
         val trail = state.boolPinOrder
-        val truthPage = boolTruth.borrowSinglePage()
         while (bcpHead < trail.size) {
             if (pollable) {
                 val due = polling?.due(1) ?: ((fireCount and CANCEL_POLL_MASK) == 0)
@@ -1147,15 +1146,16 @@ internal class NativeSatState(private val state: PropagationState) {
             val v = trail[bcpHead]
             bcpHead++
             val falseLit = Lit.make(v, !state.boolValueAt(v))
-            if (!propagateFalse(falseLit, truthPage)) return state.conflictLevels
+            if (!propagateFalse(falseLit)) return state.conflictLevels
         }
         return null
     }
 
     // Returns false on conflict.
-    private fun propagateFalse(falseLit: Int, truthPage: ByteArray?): Boolean {
+    private fun propagateFalse(falseLit: Int): Boolean {
         if (watches.holdsRetired(falseLit)) dropRetiredPostings(falseLit)
         // Posting and truth reads are charged once per exit instead of one ledger write each.
+        val truth = boolTruth
         var work = 0L
         // A replacement is non-false, so moving a watch can only shrink this literal's list.
         var listSize = watches.size(falseLit)
@@ -1166,7 +1166,7 @@ internal class NativeSatState(private val state: PropagationState) {
             // A satisfied blocker settles the posting without reading the clause.
             val blocker = (entry ushr 32).toInt()
             work += 2L
-            if (watchTruth(blocker, truthPage) == 2 - (blocker and 1)) {
+            if (truth[Lit.variable(blocker)].toInt() == 2 - (blocker and 1)) {
                 wi++
                 continue
             }
@@ -1183,7 +1183,7 @@ internal class NativeSatState(private val state: PropagationState) {
             val lIdx = if (slot0IsFalse) i0 else i1
             val otherIdx = if (slot0IsFalse) i1 else i0
             val otherLit = lits[otherIdx]
-            val otherTruth = watchTruth(otherLit, truthPage)
+            val otherTruth = truth[Lit.variable(otherLit)].toInt()
             work++
             if (otherTruth == 2 - (otherLit and 1)) {
                 if (blocker != otherLit) work += watches.refreshBlocker(falseLit, wi, packNativeWatch(h, otherLit))
@@ -1192,7 +1192,7 @@ internal class NativeSatState(private val state: PropagationState) {
             }
             val scan = learnedWatch + NativeLearnedMetadata.SCAN - NativeLearnedMetadata.WATCH_FIRST
             val scanStart = learnedRow?.get(scan) ?: 0
-            val replacement = findNonFalse(lits, lIdx, otherIdx, scanStart, truthPage)
+            val replacement = findNonFalse(lits, lIdx, otherIdx, scanStart)
             if (replacement >= 0) {
                 val slot = if (slot0IsFalse) 0 else 1
                 if (learnedRow == null) {
@@ -1229,18 +1229,14 @@ internal class NativeSatState(private val state: PropagationState) {
         return true
     }
 
-    private fun watchTruth(lit: Int, truthPage: ByteArray?): Int {
-        val variable = Lit.variable(lit)
-        return (if (truthPage == null) boolTruth[variable] else truthPage[variable]).toInt()
-    }
-
-    private fun findNonFalse(lits: IntArray, lIdx: Int, otherIdx: Int, scanStart: Int, truthPage: ByteArray?): Int {
+    private fun findNonFalse(lits: IntArray, lIdx: Int, otherIdx: Int, scanStart: Int): Int {
         val len = lits.size
         if (len == 2) return -1
         if (len == 3) {
             val remaining = 3 - lIdx - otherIdx
             return if (!litFalse(lits[remaining])) remaining else -1
         }
+        val truth = boolTruth
         var found = -1
         var inspected = 0L
         var k = scanStart
@@ -1250,7 +1246,7 @@ internal class NativeSatState(private val state: PropagationState) {
             if (k != lIdx && k != otherIdx) {
                 val lit = lits[k]
                 inspected++
-                if (watchTruth(lit, truthPage) != 1 + (lit and 1)) {
+                if (truth[Lit.variable(lit)].toInt() != 1 + (lit and 1)) {
                     found = k
                     break
                 }
