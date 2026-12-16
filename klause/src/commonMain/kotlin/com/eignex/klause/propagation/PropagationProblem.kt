@@ -112,7 +112,7 @@ class PropagationProblem private constructor(
         propagator === IndexedPseudoBooleanPropagator || propagator === IndexedReifiedPseudoBooleanPropagator
 
     private val boolOccurrenceIndex = lazy {
-        preparedIndexes?.boolOccurrences ?: run {
+        preparedIndexes?.boolOccurrences?.rows() ?: run {
             if (isNativeSatEligible) {
                 invert(problem.numBoolVars, { true }) { it.boolVars }
             } else {
@@ -121,12 +121,27 @@ class PropagationProblem private constructor(
         }
     }
 
-    /** Propagator occurrences indexed by Boolean variable. */
+    /** Propagator occurrences indexed by Boolean variable. The returned arrays are read only. */
     val boolOccurrences: Array<IntArray> by boolOccurrenceIndex
 
-    internal fun readyBoolOccurrences(variable: Int): IntArray? {
-        val ready = preparedIndexes?.boolOccurrences ?: boolOccurrenceIndex.takeIf { it.isInitialized() }?.value
-        return ready?.get(variable)
+    internal fun boolOccurrenceCount(variable: Int): Int =
+        preparedIndexes?.boolOccurrences?.size(variable) ?: boolOccurrences[variable].size
+
+    internal fun boolOccurrenceAt(variable: Int, position: Int): Int =
+        preparedIndexes?.boolOccurrences?.factorAt(variable, position) ?: boolOccurrences[variable][position]
+
+    internal fun readyBoolOccurrenceCount(variable: Int): Int? =
+        preparedIndexes?.boolOccurrences?.size(variable)
+            ?: boolOccurrenceIndex.takeIf { it.isInitialized() }?.value?.get(variable)?.size
+
+    internal fun boolWakeCount(variable: Int): Int {
+        val prepared = preparedIndexes?.boolOccurrences ?: return nonBoolWatcherBoolOccurrences[variable].size
+        return prepared.filteredRow(variable)?.size ?: prepared.size(variable)
+    }
+
+    internal fun boolWakeAt(variable: Int, position: Int): Int {
+        val prepared = preparedIndexes?.boolOccurrences ?: return nonBoolWatcherBoolOccurrences[variable][position]
+        return prepared.filteredRow(variable)?.get(position) ?: prepared.factorAt(variable, position)
     }
 
     /** Propagator occurrences indexed by integer variable. */
@@ -140,9 +155,9 @@ class PropagationProblem private constructor(
         }
     }
 
-    /** Boolean occurrences excluding factors with literal watchers. */
+    /** Boolean occurrences excluding factors with literal watchers. The returned arrays are read only. */
     val nonBoolWatcherBoolOccurrences: Array<IntArray> by lazy {
-        preparedIndexes?.nonBoolOccurrences ?: run {
+        preparedIndexes?.boolOccurrences?.wakeRows(boolOccurrences) ?: run {
             val watcherFid = BooleanArray(problem.numFactors)
             var any = false
             for (fid in enginePropagators.indices) {

@@ -565,9 +565,6 @@ class PropagationState private constructor(
     internal val baseFactors: Array<out Propagator> by lazy(LazyThreadSafetyMode.NONE) { projection.enginePropagators }
     internal val baseFactorCount: Int = problem.factors.size
 
-    private val nonBoolWatcherOcc: Array<IntArray> by lazy(LazyThreadSafetyMode.NONE) {
-        projection.nonBoolWatcherBoolOccurrences
-    }
     private val rootBoolWakeOccurrences = if (oneShotRoot) lazy(LazyThreadSafetyMode.NONE) {
         RootBoolWakeOccurrences(problem, baseFactors)
     } else null
@@ -1106,9 +1103,9 @@ class PropagationState private constructor(
         while (true) {
             val v = pollDirtyBool()
             if (v < 0) break
-            for (fid in nonBoolWatcherOcc[v]) {
+            for (i in 0 until projection.boolWakeCount(v)) {
                 work++
-                propEnq(fid)
+                propEnq(projection.boolWakeAt(v, i))
                 if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
             }
             val falseLit = Lit.make(v, !boolValueBits.get(v))
@@ -1402,9 +1399,9 @@ class PropagationState private constructor(
     private fun enqueueForBoolChange(v: Int): Boolean {
         val rootOccurrences = rootBoolWakeOccurrences
         if (rootOccurrences == null) {
-            val occurrences = nonBoolWatcherOcc[v]
-            work += occurrences.size
-            for (fid in occurrences) propEnq(fid)
+            val count = projection.boolWakeCount(v)
+            work += count
+            for (i in 0 until count) propEnq(projection.boolWakeAt(v, i))
         } else {
             try {
                 val occurrences = rootOccurrences.value

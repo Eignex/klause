@@ -256,10 +256,10 @@ internal class RootSimplificationPass : InprocessingPass {
         val pins = session.explanationState.boolPinOrder
         while (pinCursor < pins.size && neighborhoodLeft > 0) {
             val variable = pins[pinCursor]
-            val occurrences = if (variable < session.problem.numBoolVars) {
-                session.projection.readyBoolOccurrences(variable)
+            val count = if (variable < session.problem.numBoolVars) {
+                session.projection.readyBoolOccurrenceCount(variable)
             } else null
-            if (variable < session.problem.numBoolVars && occurrences == null) {
+            if (variable < session.problem.numBoolVars && count == null) {
                 sourceNeighborhoodAvailable = false
                 pinCursor = pins.size
                 occurrenceCursor = 0
@@ -268,13 +268,13 @@ internal class RootSimplificationPass : InprocessingPass {
             }
             if (!budget.visit()) return null
             neighborhoodLeft--
-            if (occurrences == null || occurrenceCursor >= occurrences.size) {
+            if (count == null || occurrenceCursor >= count) {
                 pinCursor++
                 occurrenceCursor = 0
                 continue
             }
-            val factor = occurrences[occurrenceCursor++]
-            if (occurrenceCursor == occurrences.size) {
+            val factor = session.projection.boolOccurrenceAt(variable, occurrenceCursor++)
+            if (occurrenceCursor == count) {
                 pinCursor++
                 occurrenceCursor = 0
             }

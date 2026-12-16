@@ -701,9 +701,10 @@ Boolean deduction export counts and fills its result arrays from the packed
 assignments in variable order, omitting matching seed pins.
 The one-shot fixpoint releases its state before allocating the Boolean
 result arrays.
-Resumable propagation preparation shares each full Boolean occurrence row with
-its wakeup index when no literal-watched factor reads that variable. Mixed rows
-keep a filtered wakeup list in source order.
+Resumable propagation stores single Boolean readers inline by variable and
+allocates longer occurrence rows only for variables with multiple readers.
+The wakeup index uses the full row unless a literal-watched factor reads that
+variable. Both views keep source order.
 Built-in one-shot Boolean fixpoints in the general propagator keep the first
 FIFO pass as a range of pending factors. Later wakes enter the queue in their
 usual order with packed membership. The dirty-variable queue preserves pin

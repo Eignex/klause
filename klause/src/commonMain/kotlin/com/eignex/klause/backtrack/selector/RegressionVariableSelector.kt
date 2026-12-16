@@ -114,7 +114,7 @@ class RegressionVariableSelector private constructor(
         val problem = session.problem
         val isBool = c.ref is VarRef.Bool
         val degree = if (isBool) {
-            session.projection.boolOccurrences[c.ref.varId].size
+            session.projection.boolOccurrenceCount(c.ref.varId)
         } else {
             session.projection.intOccurrences[c.ref.varId].size
         }
@@ -142,7 +142,7 @@ class RegressionVariableSelector private constructor(
         activity = DoubleArray(n)
         lastConflict = LongArray(n) { -1L }
         var maxDegree = 1
-        for (v in 0 until problem.numBoolVars) maxDegree = maxOf(maxDegree, session.projection.boolOccurrences[v].size)
+        for (v in 0 until problem.numBoolVars) maxDegree = maxOf(maxDegree, session.projection.boolOccurrenceCount(v))
         for (v in 0 until problem.numIntVars) maxDegree = maxOf(maxDegree, session.projection.intOccurrences[v].size)
         degreeScale = maxDegree.toDouble()
         var maxDom = 2

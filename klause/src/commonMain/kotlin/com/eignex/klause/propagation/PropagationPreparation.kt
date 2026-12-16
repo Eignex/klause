@@ -17,7 +17,7 @@ internal class PropagationPreparation(
     private val reasonPreflight: Boolean = false,
     private val retainedRootClauses: List<RetainedBooleanClause> = emptyList(),
 ) {
-    private val projections = PropagationProblem.preparation(problem)
+    private var projections: Iterator<PropagationProblem?>? = PropagationProblem.preparation(problem)
     private var projection: PropagationProblem? = null
     private var state: PropagationState? = null
     private var states: Iterator<PropagationState?>? = null
@@ -40,7 +40,8 @@ internal class PropagationPreparation(
         result?.let { return it }
         if (cancellation()) return null
         val projected = projection ?: run {
-            projection = projections.next()
+            projection = checkNotNull(projections).next()
+            if (projection != null) projections = null
             return null
         }
         val live = state ?: run {

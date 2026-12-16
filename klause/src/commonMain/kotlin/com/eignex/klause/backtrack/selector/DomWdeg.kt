@@ -38,7 +38,7 @@ internal class DomWdeg : VariableSelector {
         val projection = session.projection
         for (v in 0 until numBool) {
             var sum = 0.0
-            for (fid in projection.boolOccurrences[v]) sum += factorWeights[fid]
+            for (i in 0 until projection.boolOccurrenceCount(v)) sum += factorWeights[projection.boolOccurrenceAt(v, i)]
             h.insert(v, sum)
         }
         for (v in 0 until numInt) {
