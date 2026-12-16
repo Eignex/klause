@@ -18,6 +18,7 @@ class ExactRealJsonTest : RuntimeInitializedTest() {
             """{"log":"2"}""",
             """{"sin":{"root":{"coefficients":["-2","0","1"],"index":2}}}""",
             """{"cos":{"exp":"1"}}""",
+            """{"logistic":"2"}""",
             """{"add":[{"pi":{}},{"multiply":["2",{"power":[{"log":"2"},3]}]}]}""",
         )) {
             val original = ExactRealJson.decodeFromString(text)

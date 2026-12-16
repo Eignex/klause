@@ -1,6 +1,7 @@
 package com.eignex.klause.theory.transcendental
 
 import com.eignex.klause.arithmetic.real.ExactRealArithmetic
+import com.eignex.klause.arithmetic.real.ExactRealExpression
 import com.eignex.klause.arithmetic.real.ExactRealFunction
 import com.eignex.klause.arithmetic.real.ExactRealValue
 import com.eignex.klause.arithmetic.real.RealCertificationUnavailable
@@ -106,6 +107,11 @@ private fun inverse(
     TranscendentalFunction.ATAN -> desired.takeIf { it.rational?.isZero == true }
     TranscendentalFunction.ASIN -> arithmetic.function(ExactRealFunction.SIN, desired)
     TranscendentalFunction.ACOS -> arithmetic.function(ExactRealFunction.COS, desired)
+    TranscendentalFunction.LOGISTIC -> {
+        val application = desired.expression as? ExactRealExpression.Function
+        if (application?.function == ExactRealFunction.LOGISTIC) ExactRealValue(application.argument)
+        else desired.rational?.let(arithmetic::logisticArgument)
+    }
     TranscendentalFunction.SIN, TranscendentalFunction.COS -> {
         val rational = desired.rational
         val zero = BigFraction.ZERO

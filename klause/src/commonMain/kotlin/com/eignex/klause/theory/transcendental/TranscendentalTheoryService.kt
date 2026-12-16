@@ -167,7 +167,7 @@ internal class TranscendentalTheoryService(
             addBounds(condition.lowerStrict, pins.lower, PolynomialRelation.GT)
             addBounds(condition.upperStrict, pins.upper, PolynomialRelation.LT)
         }
-        val cutoff = objective?.cutoffFormula(source.formula, transcendental::step)
+        val cutoff = objective?.cutoffFormula(source.formula, arithmetic)
         if (objective != null && !objective.hasNonrationalCutoff && cutoff?.comparedApplications()?.ordered == true) {
             endpointImprovement(condition, requireNotNull(objective.incumbent))?.let {
                 return TranscendentalCheckResult.Witness(it)

@@ -49,7 +49,7 @@ object ExactRealJson {
                     arithmetic.pi()
                 }
 
-                "exp", "log", "sin", "cos", "atan", "asin", "acos" -> arithmetic.function(
+                "exp", "log", "sin", "cos", "atan", "asin", "acos", "logistic" -> arithmetic.function(
                     ExactRealFunction.valueOf(key.uppercase()),
                     decode(payload, depth + 1),
                 )

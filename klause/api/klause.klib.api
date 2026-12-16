@@ -13,6 +13,7 @@ final enum class com.eignex.klause.arithmetic.real/ExactRealFunction : kotlin/En
     enum entry COS // com.eignex.klause.arithmetic.real/ExactRealFunction.COS|null[0]
     enum entry EXP // com.eignex.klause.arithmetic.real/ExactRealFunction.EXP|null[0]
     enum entry LOG // com.eignex.klause.arithmetic.real/ExactRealFunction.LOG|null[0]
+    enum entry LOGISTIC // com.eignex.klause.arithmetic.real/ExactRealFunction.LOGISTIC|null[0]
     enum entry SIN // com.eignex.klause.arithmetic.real/ExactRealFunction.SIN|null[0]
 
     final val entries // com.eignex.klause.arithmetic.real/ExactRealFunction.entries|#static{}entries[0]
