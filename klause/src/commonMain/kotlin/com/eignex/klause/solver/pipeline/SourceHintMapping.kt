@@ -111,7 +111,7 @@ internal fun VarRemap.followedBy(next: VarRemap, cancellation: ExecutionControl)
         if (target >= next.intCount) return null
         ints[id] = if (target < 0) -1 else next.int(target)
     }
-    return VarRemap(bools, ints)
+    return VarRemap.takeCoordinates(bools, ints)
 }
 
 private fun mappedRoles(ids: IntArray, count: Int, rename: (Int) -> Int, cancellation: ExecutionControl): IntArray? {
