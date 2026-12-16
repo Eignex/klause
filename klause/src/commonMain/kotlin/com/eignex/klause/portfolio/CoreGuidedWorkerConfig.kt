@@ -79,7 +79,7 @@ internal class CoreGuidedWorkerConfig(
             armId,
             CoreGuidedSolver(
                 problem, LpSolveContext.finite(numericalLp), maximumWork, maximumMillis, coreRefinement,
-                continueProductive,
+                continueProductive, sourceProjection = matched?.nativeProjection,
             ).session(),
             params,
             sourceObjective,
@@ -89,6 +89,7 @@ internal class CoreGuidedWorkerConfig(
         ).bindEvidence(identity, provesResults = CoreGuidedSearch.scalarProofs(problem, sourceObjective)).also {
             it.auxiliaryProof = maximumWork != null || maximumMillis != null
             it.sharedPools = matched
+            it.nativeProjection = matched?.nativeProjection
             it.sharingMeter = meter
             it.sharing = if (matched?.bounds != null) setOf(Contribution.Floor) else emptySet()
         }
