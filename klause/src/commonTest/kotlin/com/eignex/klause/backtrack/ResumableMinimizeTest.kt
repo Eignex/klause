@@ -41,13 +41,17 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.IncumbentExchange
+import com.eignex.klause.solver.incumbent.IncumbentSource
+import com.eignex.klause.solver.incumbent.VerifiedIncumbent
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.PreparingSearchComponent
+import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchContext
+import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.util.ExecutionControl
@@ -229,6 +233,79 @@ class ResumableMinimizeTest {
         val optimal = assertIs<MinimizeResult.Optimal>(result)
         assertEquals(0.0, optimal.objective)
         assertTrue((optimal.stats.search.learning["learningFailuresWithoutReason"] ?: 0L) > 0L)
+    }
+
+    @Test
+    fun `a shared incumbent better than the own should bound the cutoff row so its refutations are analysed`() {
+        val shared = IncumbentSource { VerifiedIncumbent(Sample(BooleanArray(0), longArrayOf(1, 1)), 2.0, 1L) }
+
+        val result = equalPairMinimize(BacktrackParams(randomSeed = 0L, variableSelector = InputOrder,
+            valueSelector = IndomainMax, objectiveBoundSupplier = { 2.0 }, sharedIncumbents = shared))
+
+        val found = assertIs<MinimizeResult.BestFound>(result)
+        assertEquals(0.0, found.objective)
+        assertNull(found.stats.search.learning["learningFailuresWithoutReason"])
+    }
+
+    @Test
+    fun `a shared incumbent arriving above the root should enter the cutoff row at the next root`() {
+        var arrived = false
+        val shared = IncumbentSource {
+            if (arrived) VerifiedIncumbent(Sample(BooleanArray(0), longArrayOf(1, 1)), 2.0, 1L) else null
+        }
+        val arrival = object : SearchBranchAttemptObserver {
+            override fun onAttempt(decision: SearchDecision, context: SearchContext) {
+                arrived = true
+            }
+        }
+
+        val result = equalPairMinimize(BacktrackParams(randomSeed = 0L, variableSelector = InputOrder,
+            valueSelector = IndomainMax, lubyRestartBase = 2L, branchObserver = arrival,
+            objectiveBoundSupplier = { if (arrived) 2.0 else Double.POSITIVE_INFINITY }, sharedIncumbents = shared))
+
+        val found = assertIs<MinimizeResult.BestFound>(result)
+        assertEquals(0.0, found.objective)
+        assertEquals(1L, found.stats.search.learning["learningFailuresWithoutReason"])
+    }
+
+    @Test
+    fun `a search exhausted under a shared incumbent should not claim its own incumbent optimal`() {
+        var arrived = false
+        val shared = IncumbentSource {
+            if (arrived) VerifiedIncumbent(Sample(BooleanArray(0), longArrayOf(0, 0)), 0.0, 1L) else null
+        }
+
+        val result = equalPairMinimize(BacktrackParams(randomSeed = 0L, variableSelector = InputOrder,
+            valueSelector = IndomainMax, improvedSolutionSink = { _, _ -> arrived = true }, sharedIncumbents = shared))
+
+        val found = assertIs<MinimizeResult.BestFound>(result)
+        assertEquals(6.0, found.objective)
+        assertEquals(TerminationReason.SearchExhausted, found.reason)
+    }
+
+    @Test
+    fun `an optimality gap should leave the shared cutoff row at the incumbent value minus one`() {
+        val problem = Problem(0, 2, Array(2) { IntDomain(0, 3) },
+            arrayOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0))).bake()
+        val gap = OptimalityGap(OptimalityTolerance(absolute = SemanticRational.of(bigIntOf(3), bigIntOf(1))),
+            integral = true)
+        val shared = IncumbentSource { VerifiedIncumbent(Sample(BooleanArray(0), longArrayOf(2, 2)), 4.0, 1L) }
+        val params = BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = IndomainMax,
+            optimalityGap = gap, objectiveBoundSupplier = { 4.0 }, sharedIncumbents = shared)
+
+        val applied = ResumableMinimize(BacktrackSolver(problem), LinearObjective(intCoefficients = longArrayOf(1, 1)),
+            params, pausable = false).use { search ->
+            assertIs<MinimizeResult.BestFound>(search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {})
+            search.appliedOptimalityGap
+        }
+
+        assertTrue(applied)
+    }
+
+    private fun equalPairMinimize(params: BacktrackParams): MinimizeResult {
+        val problem = Problem(0, 2, Array(2) { IntDomain(0, 3) },
+            arrayOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0)))
+        return BacktrackSolver(problem.bake()).minimize(LinearObjective(intCoefficients = longArrayOf(1, 1)), params)
     }
 
     @Test

@@ -202,6 +202,13 @@ data class BacktrackParams(
      */
     val objectiveBoundSupplier: (() -> Double)? = null,
     /**
+     * Verified incumbents of the pool [objectiveBoundSupplier] reads, in this search's coordinates. A
+     * minimization that holds an objective cutoff row bounds the row, at its search root, by the best of them as
+     * well as its own incumbent, evaluated exactly from the assignment. A search given these reports exhaustion as
+     * a search exhausted under a shared bound, never as optimality. `null` (default) disables it.
+     */
+    val sharedIncumbents: IncumbentSource<Sample, *>? = null,
+    /**
      * Sink for objective lower bounds this worker proves, such as the root LP relaxation bound. Every published
      * value is a sound lower bound on the optimum. `null` (default) disables lower-bound sharing.
      */

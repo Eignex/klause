@@ -144,6 +144,7 @@ class BacktrackSolver internal constructor(
             this,
             objective,
             params.copy(assumptions = Assumptions.None, objectiveBoundSupplier = { activeCutoff },
+                sharedIncumbents = null,
                 cancellation = handleCancellation.withLifetime(handleCancellation)),
             rebindable = true,
             exactObjectiveBoundSupplier = { activeExactCutoff.takeIf { exactCompletion } },
