@@ -40,6 +40,8 @@ internal class PolynomialArithmetic(
     var subresultantObserver: ((Polynomial, Polynomial, Int, Int?) -> Unit)? = null
     var divisionObserver: ((Polynomial, Polynomial) -> Unit)? = null
 
+    fun withControl(control: ExecutionControl): PolynomialArithmetic = PolynomialArithmetic(control, limits)
+
     fun step() = execution.step()
 
     fun step(left: BigFraction, right: BigFraction = BigFraction.ZERO) {

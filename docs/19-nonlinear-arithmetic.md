@@ -722,6 +722,11 @@ comparison of the arguments. Decreasing functions reverse their order. The Boole
 of this model supply the active premises for each LP owner. Polynomial arguments
 use the shared square and product envelopes. Fixed arguments supply certified
 function ranges before the feasibility query.
+Two circular applications can share a coordinate when a required univariate
+equation and its required unary predicates leave only the other application's
+closed algebraic argument. Root isolation and predicate signs certify the
+identity over the required source conjunction. The optional proof shares an
+8,192-unit allowance across the relaxation and charges the containing owner.
 Logistic retains its strict range and defining product relation with the shared
 exponential of its negated argument.
 
