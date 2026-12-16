@@ -264,8 +264,11 @@ draws; mixed-pool arms over the same model share it, including ALNS's inner loca
 search. Cancellation pauses the shared cursor between batches. A throw during a
 batch ends projection preparation and active callers receive the original failure.
 Each variable's occurrence index lists each active factor once, so a move
-updates every invariant reading the coordinate exactly once. Assignments, random
-generators, weights and invariant payloads belong to each live state.
+updates every invariant reading the coordinate exactly once. The Boolean index
+stores consecutive factor IDs as ranges when that reduces storage, with explicit
+postings for rows with gaps. Both preserve factor order. The public array view
+materializes on request. Assignments, random generators, weights and invariant
+payloads belong to each live state.
 
 The objective ratchet is a private scoring factor. With built-in propagation it
 shares the prepared root domains and deductions under a fresh factor selection
