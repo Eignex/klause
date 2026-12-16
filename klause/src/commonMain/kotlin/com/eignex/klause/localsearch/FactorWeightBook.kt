@@ -34,8 +34,9 @@ class FactorWeightBook internal constructor(private val problem: Problem, privat
         }
 
     /** True after a consumer has initialized weights, even when all weights remain at their defaults. */
-    var allocated: Boolean = false
-        private set
+    val allocated: Boolean get() = initialized
+
+    private var initialized: Boolean = false
 
     internal fun ensureInitialized() {
         if (!allocated) preparation().forEach { }
@@ -85,7 +86,7 @@ class FactorWeightBook internal constructor(private val problem: Problem, privat
     private fun relaxed(weight: Double, target: Double, keep: Double): Double = target + (weight - target) * keep
 
     internal fun snapshot(): FactorWeightBook = FactorWeightBook(problem, compact).also { copy ->
-        copy.allocated = allocated
+        copy.initialized = initialized
         copy.denseWeights = denseWeights?.copyOf()
         copy.clauseWeights = clauseWeights?.copy()
     }
@@ -108,7 +109,7 @@ class FactorWeightBook internal constructor(private val problem: Problem, privat
     internal fun preparation(): Sequence<Unit> = sequence {
         if (allocated) return@sequence
         if (compact) {
-            allocated = true
+            initialized = true
             return@sequence
         }
         val n = problem.numFactors
@@ -147,6 +148,6 @@ class FactorWeightBook internal constructor(private val problem: Problem, privat
         }
         denseBase = base
         denseWeights = w
-        allocated = true
+        initialized = true
     }
 }

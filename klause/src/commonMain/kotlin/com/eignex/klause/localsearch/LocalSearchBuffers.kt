@@ -28,13 +28,15 @@ internal class LocalSearchBuffers(
                 if (part == null) yield(null) else assignment = part
             }
             yield(null)
-            var violated: IntSwapSet? = null
-            val initialViolations = if (problem.numIntVars == 0 && problem.numRealVars == 0) 0 else problem.numFactors
-            val violationSteps = prepareIntSwapSet(
-                problem.numFactors, INITIALIZATION_BATCH, initialElements = initialViolations,
-            )
-            for (part in violationSteps) {
-                if (part == null) yield(null) else violated = part
+            var violated = if (clauses != null) IntSwapSet.compact(problem.numFactors) else null
+            if (violated == null) {
+                val initial = if (problem.numIntVars == 0 && problem.numRealVars == 0) 0 else problem.numFactors
+                val violationSteps = prepareIntSwapSet(
+                    problem.numFactors, INITIALIZATION_BATCH, initialElements = initial,
+                )
+                for (part in violationSteps) {
+                    if (part == null) yield(null) else violated = part
+                }
             }
             yield(null)
             val factorDegree = if (clauses == null) IntArray(problem.numFactors) else null
