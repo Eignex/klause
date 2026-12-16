@@ -64,7 +64,7 @@ internal class PackedPostingSlice(
     val size: Int,
 ) {
     operator fun get(index: Int): Int {
-        if (index !in 0 until size) throw IndexOutOfBoundsException()
+        if (index !in 0 until size) throw IndexOutOfBoundsException("Posting index $index outside 0 until $size")
         return postings[start + index]
     }
 
