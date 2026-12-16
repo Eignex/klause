@@ -909,8 +909,7 @@ class LocalSearchState private constructor(
             }
             markNeighborConfChange(touchedFactors)
             markMovedVar()
-            tabu.lastTouched[slot] = tabu.step
-            if (tabu.touchCount[slot] < Int.MAX_VALUE) tabu.touchCount[slot]++
+            tabu.mark(slot)
         }
     }
 

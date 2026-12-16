@@ -1,7 +1,9 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.factor.table.internals.TableGroupCache
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.BakedProblem
@@ -53,13 +55,13 @@ class LocalSearchProblem private constructor(
                 val scoring = LocalSearchInvariantIndex(problem.numFactors)
                 val tableCaches = HashMap<Int, MutableMap<LongArray, TableGroupCache>>()
                 yield(null)
-                val boolCounts = IntArray(problem.numBoolVars)
+                val booleanIndex = BooleanOccurrenceIndex.Builder(problem.numBoolVars)
                 yield(null)
                 val intCounts = IntArray(problem.numIntVars)
                 yield(null)
                 val realCounts = IntArray(problem.numRealVars)
                 yield(null)
-                val boolSeen = IntArray(problem.numBoolVars)
+                val boolSeen = SeenBooleans(problem.numBoolVars)
                 yield(null)
                 val intSeen = IntArray(problem.numIntVars)
                 yield(null)
@@ -80,16 +82,16 @@ class LocalSearchProblem private constructor(
                         }
                         scoring.append(fid, factor, invariant)
                         if (invariant === NoInvariant) continue
-                        factor.boolVars.forEachVariableOnce(boolSeen, fid) { boolCounts[it]++ }
+                        boolSeen.forEachVariableOnce(factor, fid) { booleanIndex.count(it, fid) }
                         factor.intVars.forEachVariableOnce(intSeen, fid) { intCounts[it]++ }
                         factor.variables.reals.forEachVariableOnce(realSeen, fid) { realCounts[it]++ }
                     }
                     yield(null)
                 }
-                val boolOccurrences = with(BooleanOccurrenceIndex) { allocateBooleanOccurrences(boolCounts) }
+                val boolOccurrences = with(booleanIndex) { allocate() }
                 val intOccurrences = allocateOccurrences(intCounts)
                 val realOccurrences = allocateOccurrences(realCounts)
-                for (counts in listOf(intCounts, realCounts, boolSeen, intSeen, realSeen)) {
+                for (counts in listOfNotNull(intCounts, realCounts, boolSeen.stamps, intSeen, realSeen)) {
                     for (from in counts.indices step PROJECTION_BATCH) {
                         counts.fill(0, from, minOf(from + PROJECTION_BATCH, counts.size))
                         yield(null)
@@ -99,9 +101,7 @@ class LocalSearchProblem private constructor(
                     for (fid in from until minOf(from + PROJECTION_BATCH, problem.numFactors)) {
                         if (scoring[fid] === NoInvariant) continue
                         val factor = problem.factors[fid]
-                        factor.boolVars.forEachVariableOnce(boolSeen, fid) {
-                            boolOccurrences.write(it, boolCounts[it]++, fid)
-                        }
+                        boolSeen.forEachVariableOnce(factor, fid) { boolOccurrences.append(it, fid) }
                         factor.intVars.forEachVariableOnce(intSeen, fid) { intOccurrences[it][intCounts[it]++] = fid }
                         factor.variables.reals.forEachVariableOnce(realSeen, fid) {
                             realOccurrences[it][realCounts[it]++] = fid
@@ -118,6 +118,21 @@ class LocalSearchProblem private constructor(
                     boolOccurrences, intOccurrences, realOccurrences, partitions,
                 ))
             }.iterator()
+
+        private class SeenBooleans(private val size: Int) {
+            var stamps: IntArray? = null
+                private set
+
+            inline fun forEachVariableOnce(factor: Factor, id: Int, action: (Int) -> Unit) {
+                val vars = factor.boolVars
+                if (factor is Clause || vars.size <= 1) {
+                    for (v in vars) action(v)
+                } else {
+                    val seen = stamps ?: IntArray(size).also { stamps = it }
+                    vars.forEachVariableOnce(seen, id, action)
+                }
+            }
+        }
 
         private inline fun IntArray.forEachVariableOnce(seen: IntArray, factorId: Int, action: (Int) -> Unit) {
             // The invariant updates all repeated positions itself; a move dispatches to it once.

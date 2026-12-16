@@ -145,8 +145,8 @@ private fun LocalSearchState.runRepairChain(
         val slot = slotOf(p)
         if (pinnedSlots.add(slot)) {
             savedSlots.add(slot)
-            savedTouched.add(tabu.lastTouched[slot])
-            savedCounts.add(tabu.touchCount[slot])
+            savedTouched.add(tabu.stamp(slot))
+            savedCounts.add(tabu.count(slot))
         }
         recordBaseDegrees(p, baseDegree)
         inverses.add(inverseOf(p))
@@ -181,8 +181,8 @@ private fun LocalSearchState.runRepairChain(
         for (i in inverses.indices.reversed()) apply(inverses[i])
         tabu.step = oldStep
         for (i in 0 until savedSlots.size) {
-            tabu.lastTouched[savedSlots[i]] = savedTouched[i]
-            tabu.touchCount[savedSlots[i]] = savedCounts[i]
+            tabu.setStamp(savedSlots[i], savedTouched[i])
+            tabu.setCount(savedSlots[i], savedCounts[i])
         }
         oldBoolConf.copyInto(boolConfChange)
         oldIntConf.copyInto(intConfChange)

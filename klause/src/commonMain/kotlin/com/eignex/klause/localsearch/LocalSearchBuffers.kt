@@ -43,7 +43,7 @@ internal class LocalSearchBuffers(
             val doublePayload = if (problem.numRealVars == 0) emptyDoubleArray() else DoubleArray(problem.numFactors)
             yield(null)
             var tabu: TabuBook? = null
-            for (part in TabuBook.preparation(problem)) {
+            for (part in TabuBook.preparation(problem, sparse = scoring.clauseOnly)) {
                 if (part == null) yield(null) else tabu = part
             }
             yield(null)
