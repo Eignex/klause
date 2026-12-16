@@ -123,7 +123,7 @@ internal fun SourceMapping.retainedCoordinates(cancellation: ExecutionControl = 
             }
         }
     }
-    return VarRemap(bools, ints)
+    return VarRemap.takeCoordinates(bools, ints)
 }
 
 internal fun List<PresolvePass>.transformationGuarantees(): TransformationGuarantees =
