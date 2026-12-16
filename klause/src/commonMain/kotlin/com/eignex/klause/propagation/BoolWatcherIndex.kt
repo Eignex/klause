@@ -32,7 +32,7 @@ internal class BoolWatcherIndex(
         if (rootPostings != null) return emptyArray()
         sheepHeapCheckpoint("watch-before", "immediate")
         return Array(2 * numBoolVars) {
-            if (it == numBoolVars / 8) sheepHeapCheckpoint("watch-early", "immediate")
+            if (it == numBoolVars / 32) sheepHeapCheckpoint("watch-early", "immediate")
             IntArrayList(initialCapacity = 2)
         }
     }
@@ -77,9 +77,10 @@ internal class BoolWatcherIndex(
             val watches = arrayOfNulls<IntArrayList>(2 * numBoolVars)
             yield(null)
             val blockers = arrayOfNulls<IntArrayList>(2 * numBoolVars)
+            sheepHeapCheckpoint("watch-columns", "retained")
             yield(null)
             for (lit in watches.indices) {
-                if (lit == watches.size / 16) sheepHeapCheckpoint("watch-early", "retained")
+                if (lit == watches.size / 64) sheepHeapCheckpoint("watch-early", "retained")
                 watches[lit] = IntArrayList(initialCapacity = 2)
                 blockers[lit] = IntArrayList(initialCapacity = 2)
                 if ((lit + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
