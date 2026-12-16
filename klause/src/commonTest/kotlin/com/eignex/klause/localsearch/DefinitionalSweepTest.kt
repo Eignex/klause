@@ -14,6 +14,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solver.Assignment
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.FunctionalObjective
 import com.eignex.klause.solver.objective.LinearObjective
@@ -21,6 +22,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import kotlin.random.Random
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -42,6 +44,38 @@ class DefinitionalSweepTest {
         }
 
         assertEquals(charged(clausesOnly = false), charged(clausesOnly = true))
+    }
+
+    @Test
+    fun `compact Boolean gradients should preserve the first visit to each leaf`() {
+        val problem = Problem(4, 0, emptyArray(), emptyArray())
+        val sweep = assertNotNull(DefinitionalSweep.infer(problem, boolFolds = listOf(
+            BoolFoldDefinition(2, intArrayOf(Lit.make(3, true), Lit.make(0, true)), true),
+        )))
+        val canonical = LinearObjective(longArrayOf(3, 5, 7))
+
+        val objective = assertIs<FunctionalObjective>(
+            sweep.functionalObjective(canonical, ExecutionControl.Never, compactBoolean = true),
+        )
+
+        assertContentEquals(intArrayOf(3, 0, 1), objective.boolLeafVars)
+    }
+
+    @Test
+    fun `indexed compact Boolean deltas should retain priced coefficients`() {
+        val problem = Problem(2, 0, emptyArray(), emptyArray())
+        val sweep = assertNotNull(DefinitionalSweep.infer(problem, boolFolds = listOf(
+            BoolFoldDefinition(1, intArrayOf(Lit.make(0, true)), true),
+        )))
+        val canonical = LinearObjective(longArrayOf(3, 7))
+        val objective = assertIs<FunctionalObjective>(
+            sweep.functionalObjective(canonical, ExecutionControl.Never, compactBoolean = true),
+        )
+        val indexed = assertNotNull(objective.prepareBooleanDelta(2).filterNotNull().last().evaluator)
+
+        val delta = indexed.delta(Assignment(2, 0), Move.BoolFlip(0)) { }
+
+        assertEquals(10.0, delta)
     }
 
     @Test
