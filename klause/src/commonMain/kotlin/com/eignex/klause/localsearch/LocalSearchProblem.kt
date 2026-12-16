@@ -1,5 +1,7 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.bool.ClauseInvariant
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.factor.table.internals.TableGroupCache
 import com.eignex.klause.ir.IntDomain
@@ -14,8 +16,8 @@ internal const val PROJECTION_BATCH = 256
 class LocalSearchProblem private constructor(
     /** Immutable model data compiled by this projection. */
     val problem: Problem,
-    /** One local-search invariant per model factor. */
-    val invariants: Array<out Invariant>,
+    private val denseInvariants: Array<out Invariant>?,
+    internal val clauseScoring: ClauseScoring?,
     internal val selection: PreparedFactorProjections?,
     internal val booleanOccurrences: BooleanOccurrenceIndex,
     /** Invariant occurrences indexed by integer variable. */
@@ -25,9 +27,19 @@ class LocalSearchProblem private constructor(
     internal val partitions: List<PartitionSequence>,
 ) {
     private constructor(compiled: LocalSearchProblem) : this(
-        compiled.problem, compiled.invariants, compiled.selection, compiled.booleanOccurrences,
+        compiled.problem, compiled.denseInvariants, compiled.clauseScoring, compiled.selection,
+        compiled.booleanOccurrences,
         compiled.intOccurrences, compiled.realOccurrences, compiled.partitions,
     )
+
+    /** One local-search invariant per model factor, materialized on request for clause-only scoring. */
+    val invariants: Array<out Invariant> by lazy {
+        denseInvariants ?: Array(problem.numFactors) { invariant(it) }
+    }
+
+    internal fun invariant(id: Int): Invariant = denseInvariants?.get(id) ?: checkNotNull(clauseScoring)[id]
+
+    internal val hasSteppedInvariants: Boolean get() = denseInvariants?.any { it is SteppedIntInvariant } == true
 
     /** Read-only invariant occurrences indexed by Boolean variable, materialized on first request. */
     val boolOccurrences: Array<IntArray> get() = booleanOccurrences.arrays
@@ -48,7 +60,8 @@ class LocalSearchProblem private constructor(
         ): Iterator<LocalSearchProblem?> =
             sequence<LocalSearchProblem?> {
                 selection?.requireSource(problem)
-                val invariants = arrayOfNulls<Invariant>(problem.numFactors)
+                val clauses = if (isBuiltInClauseModel(problem, selection)) ClauseScoring(problem.numFactors) else null
+                val invariants = if (clauses == null) arrayOfNulls<Invariant>(problem.numFactors) else null
                 val tableCaches = HashMap<Int, MutableMap<LongArray, TableGroupCache>>()
                 yield(null)
                 val boolOccurrences = booleanOccurrenceBuilder(problem.numBoolVars)
@@ -63,7 +76,12 @@ class LocalSearchProblem private constructor(
                 for (from in 0 until problem.numFactors step PROJECTION_BATCH) {
                     for (fid in from until minOf(from + PROJECTION_BATCH, problem.numFactors)) {
                         val factor = problem.factors[fid]
-                        invariants[fid] = if (factor is Table && factor.hi == null &&
+                        if (clauses != null) {
+                            clauses.add(fid, ClauseInvariant.of(factor as Clause))
+                            for (variable in factor.boolVars) boolOccurrences.count(variable, fid)
+                            continue
+                        }
+                        val invariant = if (factor is Table && factor.hi == null &&
                             (selection == null || selection.usesBuiltInScoring(fid))
                         ) {
                             val cache = tableCaches.getOrPut(factor.arity) { HashMap() }.getOrPut(factor.tuples) {
@@ -73,7 +91,8 @@ class LocalSearchProblem private constructor(
                         } else {
                             selection?.invariant(fid, domains) ?: factor.invariantProjection(domains)
                         }
-                        if (invariants[fid] === NoInvariant) continue
+                        checkNotNull(invariants)[fid] = invariant
+                        if (invariant === NoInvariant) continue
                         for (variable in factor.boolVars) boolOccurrences.count(variable, fid)
                         factor.intVars.forEachVariableOnce(intSeen, fid) { intCounts[it]++ }
                         factor.variables.reals.forEachVariableOnce(realSeen, fid) { realCounts[it]++ }
@@ -91,7 +110,7 @@ class LocalSearchProblem private constructor(
                 }
                 for (from in 0 until problem.numFactors step PROJECTION_BATCH) {
                     for (fid in from until minOf(from + PROJECTION_BATCH, problem.numFactors)) {
-                        if (invariants[fid] === NoInvariant) continue
+                        if (invariants?.get(fid) === NoInvariant) continue
                         val factor = problem.factors[fid]
                         for (variable in factor.boolVars) boolOccurrences.append(variable, fid)
                         factor.intVars.forEachVariableOnce(intSeen, fid) { intOccurrences[it][intCounts[it]++] = fid }
@@ -107,10 +126,22 @@ class LocalSearchProblem private constructor(
                 }
                 @Suppress("UNCHECKED_CAST")
                 yield(LocalSearchProblem(
-                    problem, invariants as Array<Invariant>, selection,
+                    problem, invariants as Array<Invariant>?, clauses, selection,
                     boolOccurrences.build(), intOccurrences, realOccurrences, partitions,
                 ))
             }.iterator()
+
+        private suspend fun SequenceScope<LocalSearchProblem?>.isBuiltInClauseModel(
+            problem: Problem,
+            selection: PreparedFactorProjections?,
+        ): Boolean {
+            if (problem.numIntVars != 0 || problem.numRealVars != 0 || selection?.builtInScoring == false) return false
+            for (id in 0 until problem.numFactors) {
+                if (problem.factors[id] !is Clause) return false
+                if ((id + 1) % PROJECTION_BATCH == 0) yield(null)
+            }
+            return true
+        }
 
         private inline fun IntArray.forEachVariableOnce(seen: IntArray, factorId: Int, action: (Int) -> Unit) {
             // The invariant updates all repeated positions itself; a move dispatches to it once.
