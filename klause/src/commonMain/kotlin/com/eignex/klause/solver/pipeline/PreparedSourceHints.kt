@@ -58,7 +58,7 @@ internal fun PreparedSourceInvocation.heuristicHints(
     val coordinates = planned.followedBy(projected, stop) ?: return null
     // Affine elimination keeps a reconstructed column's partner in its place, so a hint over that column
     // still holds on the reduced model once the reconstruction is substituted into it.
-    val reconstructions = projection.affineReconstructions(stop) ?: return null
+    val reconstructions = projection.affineReconstructions(projected, stop) ?: return null
     val aliased = if (reconstructions.isEmpty()) {
         coordinates
     } else {

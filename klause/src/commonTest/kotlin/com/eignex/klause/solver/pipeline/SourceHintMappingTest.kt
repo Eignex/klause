@@ -147,7 +147,8 @@ class SourceHintMappingTest {
         val source = Problem(0, 3, Array(3) { IntDomain(-10, 10) }, emptyArray())
         val mapping = SourceMapping(source, source, TransformationGuarantees.IDENTITY,
             SourceRebuilds(listOf(RebuildStep.AffineValue(1, 1, intArrayOf(2), longArrayOf(3), 2))))
-        val reconstructions = assertNotNull(mapping.affineReconstructions(ExecutionControl.Never))
+        val retained = assertNotNull(mapping.retainedCoordinates())
+        val reconstructions = assertNotNull(mapping.affineReconstructions(retained, ExecutionControl.Never))
         val row = arrayOf<DefinitionHint.Operand>(
             DefinitionHint.Operand.Variable(0), DefinitionHint.Operand.Variable(1),
         )
@@ -170,8 +171,9 @@ class SourceHintMappingTest {
             RebuildStep.AffineValue(0, 0, intArrayOf(1), longArrayOf(1), 1),
             RebuildStep.AffineValue(0, 0, intArrayOf(2), longArrayOf(1), 1),
         )))
+        val retained = assertNotNull(mapping.retainedCoordinates())
 
-        val reconstructions = assertNotNull(mapping.affineReconstructions(ExecutionControl.Never))
+        val reconstructions = assertNotNull(mapping.affineReconstructions(retained, ExecutionControl.Never))
 
         assertEquals(emptyMap(), reconstructions)
     }
@@ -183,8 +185,11 @@ class SourceHintMappingTest {
             SourceRebuilds(listOf(RebuildStep.AffineValue(1, 2, intArrayOf(0), longArrayOf(1), 1))))
         val hint = DefinitionHint.Linear(0, longArrayOf(1, -1),
             arrayOf(DefinitionHint.Operand.Variable(0), DefinitionHint.Operand.Variable(1)), -2)
+        val retained = assertNotNull(mapping.retainedCoordinates())
 
-        assertNull(hint.reconstructed(assertNotNull(mapping.affineReconstructions(ExecutionControl.Never))))
+        val reconstructions = assertNotNull(mapping.affineReconstructions(retained, ExecutionControl.Never))
+
+        assertNull(hint.reconstructed(reconstructions))
     }
 
     @Test
