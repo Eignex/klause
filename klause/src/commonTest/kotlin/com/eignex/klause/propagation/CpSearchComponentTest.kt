@@ -21,8 +21,8 @@ import com.eignex.klause.solver.search.SearchLearnedConflict
 import com.eignex.klause.solver.search.SearchLearnedConflictResult
 import com.eignex.klause.solver.search.SearchModelContinuation
 import com.eignex.klause.solver.search.SearchResult
-import com.eignex.klause.solver.search.SearchRunEvent
 import com.eignex.klause.solver.search.SearchRunDisposition
+import com.eignex.klause.solver.search.SearchRunEvent
 import com.eignex.klause.solver.search.SearchRunLifecycle
 import com.eignex.klause.solver.search.SearchRunObserver
 import com.eignex.klause.solver.search.SearchSession
@@ -452,7 +452,8 @@ class CpSearchComponentTest {
         val cp = CpSearchComponent(native, branching = CpBranching { session, sourceIntId ->
             (2 downTo 0).firstOrNull { session.intDomain(it).min < session.intDomain(it).max }?.let {
                 val max = session.intDomain(it).max
-                listOf(SearchDecision.IntAtLeast(sourceIntId(it), max), SearchDecision.IntAtMost(sourceIntId(it), max - 1))
+                listOf(SearchDecision.IntAtLeast(sourceIntId(it), max),
+                    SearchDecision.IntAtMost(sourceIntId(it), max - 1))
             }
         })
         val objectives = ArrayList<Long>()

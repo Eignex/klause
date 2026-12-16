@@ -224,7 +224,7 @@ class ResumableMinimizeTest {
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 5))
 
         val result = BacktrackSolver(problem.bake()).minimize(objective,
-            BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = IndomainMax))
+            BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = IndomainMin))
 
         val optimal = assertIs<MinimizeResult.Optimal>(result)
         assertEquals(0.0, optimal.objective)
