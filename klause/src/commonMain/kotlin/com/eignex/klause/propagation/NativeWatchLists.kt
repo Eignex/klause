@@ -13,6 +13,12 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     private val replacements = arrayOfNulls<LongArray>(seed.pageCount)
     private var replacementValues = 0L
 
+    private var watchSizeWrites = 0L
+    private var firstBothPagesPaid = 0L
+    private var bothPagesPaidWrites = 0L
+    private var dropsFromBothPagesPaid = 0L
+    private var firstPageWrites = 0L
+
     private class TailPage(size: Int) {
         val entries = arrayOfNulls<NativeWatchEntries>(size)
         var used = 0
@@ -46,7 +52,26 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     private fun sizeAndFlags(lit: Int, capacity: Int): Int = sizes[lit] xor capacity
 
     private fun setSizeAndFlags(lit: Int, value: Int) {
-        sizes[lit] = value xor capacity(lit)
+        writeSize(lit, value xor capacity(lit))
+    }
+
+    private fun writeSize(lit: Int, encoded: Int) {
+        val previouslyPaid = sizes.profileAllPagesPaid
+        sizes[lit] = encoded
+        if (sizes.profilePageCount != 2) return
+        val paid = sizes.profileAllPagesPaid
+        watchSizeWrites++
+        if (sizes.profilePage(lit) == 0) firstPageWrites++
+        if (previouslyPaid) bothPagesPaidWrites++
+        if (previouslyPaid && !paid) dropsFromBothPagesPaid++
+        val firstPaid = paid && firstBothPagesPaid == 0L
+        if (firstPaid) firstBothPagesPaid = watchSizeWrites
+        if (firstPaid || (watchSizeWrites and 16383L) == 0L) {
+            println("c watch-size-occupancy session=${hashCode()} literals=$literalCount clauses=$baseCount " +
+                "writes=$watchSizeWrites firstPaid=$firstBothPagesPaid paidWrites=$bothPagesPaidWrites " +
+                "paidDrops=$dropsFromBothPagesPaid page0Writes=$firstPageWrites " +
+                "live0=${sizes.profileLiveEntries(0)} live1=${sizes.profileLiveEntries(1)}")
+        }
     }
 
     fun size(lit: Int): Int = sizeAndFlags(lit, capacity(lit)) and Int.MAX_VALUE
@@ -74,7 +99,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         previousSizeAndFlags: Int = if (size == 0) 0 else sizeAndFlags(lit, capacity),
     ) {
         val flags = if (size == 0) 0 else previousSizeAndFlags and Int.MIN_VALUE
-        sizes[lit] = (size or flags) xor capacity
+        writeSize(lit, (size or flags) xor capacity)
     }
 
     private fun tail(lit: Int): NativeWatchEntries? =

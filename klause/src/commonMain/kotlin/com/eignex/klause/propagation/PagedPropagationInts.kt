@@ -9,6 +9,11 @@ internal class PagedPropagationInts(private val size: Int, private val default: 
     private var dense: IntArray? = null
     private var pageValues = 0L
 
+    val profilePageCount: Int get() = pages.size
+    val profileAllPagesPaid: Boolean get() = pageValues == size.toLong()
+    fun profilePage(index: Int): Int = index ushr PAGE_SHIFT
+    fun profileLiveEntries(page: Int): Int = live[page]
+
     operator fun get(index: Int): Int =
         dense?.get(index) ?: pages[index ushr PAGE_SHIFT]?.get(index and PAGE_MASK) ?: default
 
