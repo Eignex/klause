@@ -19,7 +19,7 @@ class VarRemap private constructor(
         this(bools.copyOf(), ints.copyOf(), reals.copyOf(), bools.size, ints.size)
 
     internal companion object {
-        // The composer gives up its private tables when it publishes the remap.
+        // The caller transfers exclusive ownership of the completed private tables.
         internal fun takeCoordinates(bools: IntArray, ints: IntArray): VarRemap =
             VarRemap(bools, ints, emptyIntArray(), bools.size, ints.size)
 
