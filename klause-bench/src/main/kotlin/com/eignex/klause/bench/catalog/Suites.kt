@@ -36,7 +36,8 @@ internal object Suites {
             SourceOwnershipSuite.suite + RewriteStructureSuite.suite + RewriteStructureSuite.canonicalSuite +
             ExactGlobalsSuite.suite +
             SourceEqualitySuite.suite +
-            IntegerAggregateSuite.suite + QuadraticProposalSuite.suite + CohortScreenSuite.suite
+            IntegerAggregateSuite.suite + QuadraticProposalSuite.suite + CohortScreenSuite.suite +
+            CohortScreenSuite.opbSuite
     }
 
     // Providers fetch the collection on first resolve.
