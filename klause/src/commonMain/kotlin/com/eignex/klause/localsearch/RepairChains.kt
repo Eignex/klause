@@ -106,8 +106,6 @@ internal fun LocalSearchState.buildRepairChain(first: Move, maxDepth: Int, propo
     val startCost = cost
     val oldStep = tabu.step
     val oldBest = bestCostSeen
-    val oldBoolConf = boolConfChange.copyOf()
-    val oldIntConf = intConfChange.copyOf()
     val parts = ArrayList<Move>(maxDepth + 1)
     val inverses = ArrayList<Move>(maxDepth + 1)
     val savedSlots = IntArrayList(maxDepth + 1)
@@ -118,11 +116,12 @@ internal fun LocalSearchState.buildRepairChain(first: Move, maxDepth: Int, propo
     // baseline that "newly regressed" is measured against.
     val baseDegree = repairChainDegrees.also { it.clear() }
 
-    return runRepairChain(
-        first, maxDepth, propose, parts, inverses, savedSlots, savedTouched,
-        savedCounts, pinnedSlots, baseDegree, startCost, oldStep, oldBest,
-        oldBoolConf, oldIntConf,
-    )
+    return withTemporaryConfiguration {
+        runRepairChain(
+            first, maxDepth, propose, parts, inverses, savedSlots, savedTouched,
+            savedCounts, pinnedSlots, baseDegree, startCost, oldStep, oldBest,
+        )
+    }
 }
 
 @Suppress("LongParameterList")
@@ -140,8 +139,6 @@ private fun LocalSearchState.runRepairChain(
     startCost: Long,
     oldStep: Long,
     oldBest: Long,
-    oldBoolConf: BooleanArray,
-    oldIntConf: BooleanArray,
 ): List<Move>? {
     fun applyPart(p: Move) {
         val slot = slotOf(p)
@@ -186,8 +183,6 @@ private fun LocalSearchState.runRepairChain(
             tabu.setStamp(savedSlots[i], savedTouched[i])
             tabu.setTouches(savedSlots[i], savedCounts[i])
         }
-        oldBoolConf.copyInto(boolConfChange)
-        oldIntConf.copyInto(intConfChange)
         bestCostSeen = oldBest
     }
 }
