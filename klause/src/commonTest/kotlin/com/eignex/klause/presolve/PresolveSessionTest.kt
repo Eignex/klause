@@ -342,6 +342,23 @@ class PresolveSessionTest {
     }
 
     @Test
+    fun `a dropped clause should not fire after its watch moved`() {
+        val literals = IntArray(4) { Lit.make(it, true) }
+        val dropped = Clause(intArrayOf(literals[0], literals[1], literals[2]))
+        val kept = Clause(intArrayOf(literals[0], literals[1], literals[3]))
+        val session = PresolveSession(Problem(4, 0, emptyArray(), listOf(dropped, kept)).bake())
+        val firstPin = Clause(intArrayOf(Lit.negate(literals[0])))
+        val secondPin = Clause(intArrayOf(Lit.negate(literals[1])))
+
+        assertTrue(session.apply(PresolveDelta(addedFactors = listOf(firstPin))))
+        assertTrue(session.apply(PresolveDelta(droppedIds = intArrayOf(0), addedFactors = listOf(secondPin))))
+
+        val input = session.passInput()
+        assertEquals(null, rootBool(input, 2))
+        assertEquals(true, rootBool(input, 3))
+    }
+
+    @Test
     fun `incremental and rebuilt complexity should agree across factor drops and domain narrowings`() {
         for (domains in listOf(
             emptyArray<IntDomain>(),

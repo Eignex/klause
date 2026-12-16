@@ -119,7 +119,7 @@ class GeneralWatchReclamationTest {
         session.addLearnedClause(Clause(intArrayOf(0, 2, 4)), 2, permanent = true)
         session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false }
         val state = session.explanationState
-        state.watches.pos.remove(state.packWatch(session.problem.numFactors + 1, 0))
+        state.watches.pos.remove(packWatch(session.problem.numFactors + 1, 0))
 
         session.forgetLearnedClauses { _, _ -> true }
 
