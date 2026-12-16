@@ -52,7 +52,7 @@ internal class ConditionalProductRepair(
     }
 
     private fun choices(channel: Int, indicator: Int, desired: Boolean) {
-        for (fid in state.projection.boolOccurrences[indicator]) {
+        for (fid in state.projection.booleanOccurrences[indicator]) {
             val row = state.problem.factors[fid] as? ReifiedLinear ?: continue
             if (row.op != LinearOp.EQ || row.vars.size != 1 || row.vars[0] == channel) continue
             val constants = row.integerConstants ?: continue
@@ -81,7 +81,7 @@ internal class ConditionalProductRepair(
         coordinated.add(Move.IntSet(channel, 0L))
         val current = state.assignment.intValue(variable)
         for (fid in state.projection.intOccurrences[variable]) {
-            state.factors[fid].contributeChanneling(state, fid, variable, current, target, coordinated)
+            state.scoring[fid].contributeChanneling(state, fid, variable, current, target, coordinated)
         }
         coordinated.carryBinaryChannels(state, sink)
         val move = coordinated.toMove() as Move.Compound

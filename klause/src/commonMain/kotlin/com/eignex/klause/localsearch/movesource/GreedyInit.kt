@@ -4,6 +4,7 @@ import com.eignex.klause.localsearch.INITIALIZATION_BATCH
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.kpermute.intPermutation
 
 /**
  * Greedy-repair restart initializer. Walks variables in randomized order; for each, commits the
@@ -30,6 +31,10 @@ class GreedyInit {
         eligibility.setAssumptions(state.assumptions)
         eligibility.setInvariants(state.invariants)
         eligibility.setOwners(state.seeding.ownerInt)
+        if (state.scoring.clauseOnly) {
+            yield(Pass(state, intPermutation(varCount, rng = state.rng).iterator(), eligibility))
+            return@sequence
+        }
         val order = IntArray(varCount)
         yield(null)
         for (i in order.indices) {
@@ -44,22 +49,20 @@ class GreedyInit {
             order[j] = tmp
             if (i % INITIALIZATION_BATCH == 0) yield(null)
         }
-        yield(Pass(state, order, eligibility))
+        yield(Pass(state, order.iterator(), eligibility))
     }
 
     internal inner class Pass(
         private val state: LocalSearchState,
-        private val order: IntArray,
+        private val order: IntIterator,
         private val eligibility: MoveSink,
     ) {
-        private var next = 0
-
         fun advance(stop: () -> Boolean): Boolean {
-            if (next == order.size) return true
+            if (!order.hasNext()) return true
             state.repairInitialization {
-                while (next < order.size && !stop()) repairCoordinate(state, order[next++], eligibility)
+                while (order.hasNext() && !stop()) repairCoordinate(state, order.nextInt(), eligibility)
             }
-            return next == order.size
+            return !order.hasNext()
         }
     }
 
@@ -68,9 +71,14 @@ class GreedyInit {
         if (v < numBoolVars) {
             val boolId = v
             if (!eligibility.allowsBool(boolId)) return
-            val baselineCost = state.cost
-            state.apply(Move.BoolFlip(boolId))
-            if (state.cost > baselineCost) state.apply(Move.BoolFlip(boolId))
+            val move = Move.BoolFlip(boolId)
+            if (state.scoring.clauseOnly && state.invariants == null) {
+                if (state.netDelta(move) <= 0L) state.apply(move)
+            } else {
+                val baselineCost = state.cost
+                state.apply(move)
+                if (state.cost > baselineCost) state.apply(move)
+            }
         } else {
             val intId = v - numBoolVars
             if (!eligibility.allowsInt(intId)) return
