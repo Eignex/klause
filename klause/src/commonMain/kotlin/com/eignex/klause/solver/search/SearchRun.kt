@@ -42,7 +42,6 @@ class SearchRun internal constructor(
     private var resumeAfterSolution = false
     private var lastModel: AssembledSearchModel? = null
     private var pendingModel: AssembledSearchModel? = null
-    private var consumedModel = false
     internal var excludeModelAtRoot: ((AssembledSearchModel) -> SearchRunDisposition?)? = null
 
     // Failures that reach the traversal as a prune without a reason, or as a conflict no component resolves into a
@@ -144,7 +143,6 @@ class SearchRun internal constructor(
         return when (session.blockModelAtRoot(model)) {
             ComponentResult.Consistent -> {
                 onConsistent()
-                consumedModel = true
                 lifecycle.onModelBlocked(session).toEvent(SearchComponentStop.Site.ModelBlocked)
             }
             is ComponentResult.Conflict -> onConflict()
@@ -519,7 +517,7 @@ class SearchRun internal constructor(
                 if (!decision.tightens(session)) continue
                 if (!session.executionControls.canCommitDecision()) return Advance.Budget
                 branchObserver?.onAttempt(decision, session)
-                result = if (consumedModel) session.pushAfterModelBlock(decision) else session.push(decision)
+                result = session.push(decision)
             }
             if (result == ComponentResult.Consistent && session.lastPushCreatedLevel()) {
                 when (val checked = finishDecision?.invoke(session)) {
@@ -640,15 +638,11 @@ class SearchRun internal constructor(
     }
 
     private fun resolveConflict(): Boolean {
-        val (resolver, resolution) = session.conflictResolution() ?: run {
+        val resolution = session.conflictResolution() ?: run {
             failuresWithoutReason++
             return false
         }
         if (resolution == SearchConflictResolution.Chronological) failuresWithoutReason++
-        if (consumedModel && !resolver.resolvesAfterModelBlock) {
-            resolver.discardedAfterModelBlock(resolution)
-            return false
-        }
         when (resolution) {
             SearchConflictResolution.Chronological -> return false
 
@@ -821,7 +815,7 @@ class SearchRun internal constructor(
         if (modelContinuation != SearchModelContinuation.Chronological || queryRoot != minimumDecisionLevel ||
             !started || terminal != null || sawIndeterminate || leafRetries?.pending == true ||
             pendingModel != null || lastModel != null ||
-            consumedModel || pendingCancellation || pendingCheck || retryingAssertion || unfinishedDecision != null ||
+            pendingCancellation || pendingCheck || retryingAssertion || unfinishedDecision != null ||
             learnedPropagationPending ||
             budgetInterrupted) return false
         val frame = frames.firstOrNull() ?: return false
@@ -872,7 +866,6 @@ class SearchRun internal constructor(
         resumeAfterSolution = false
         lastModel = null
         pendingModel = null
-        consumedModel = false
         terminal = null
         componentStop = null
         componentStopReplayed = false
