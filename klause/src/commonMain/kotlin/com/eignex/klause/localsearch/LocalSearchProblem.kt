@@ -122,6 +122,7 @@ class LocalSearchProblem private constructor(
                     }
                     yield(null)
                 }
+                with(boolOccurrences) { finish() }
                 val partitions = ArrayList<PartitionSequence>()
                 for (partition in partitionSequencePreparation(problem, domains, intOccurrences)) {
                     if (partition == null) yield(null) else partitions.add(partition)

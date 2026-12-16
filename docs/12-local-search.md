@@ -267,10 +267,11 @@ Each variable's occurrence index lists each active factor once, so a move
 updates every invariant reading the coordinate exactly once. The Boolean index
 stores consecutive factor IDs as ranges when that reduces storage, with explicit
 postings for rows with gaps. The built-in clause projection packs the start and
-length of short ranges into one word and stores scattered factor IDs in 24-bit
-pages when the IDs fit. Wide ranges retain their endpoints, and larger indexes
-use the general representation. Both preserve factor order. The public array
-view materializes on request. For built-in clause models, short clauses read the
+length of short ranges into one word. Scattered rows store short gaps or 24-bit
+IDs in byte pages, and wide ranges retain their endpoints. Larger indexes use
+the general representation. The index preserves factor order and materializes
+the public array view on request. Preparation releases counting columns before
+allocating the posting pages. For built-in clause models, short clauses read the
 assignment directly, and long clauses share indexed scopes and maintain exact
 true-literal counts. Each worker packs its binary degrees and configuration flags,
 keeps activity sparse until dense storage costs less, and reads
