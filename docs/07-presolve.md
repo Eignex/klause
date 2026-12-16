@@ -503,13 +503,13 @@ Each entry or propagation unit costs 53 phase units, charged once through native
 meters and flushed before polling. The presolve root bake and finite session admit
 construction only when its charge fits the active allowance. For a native clause
 bake, admission also covers the two initial watch postings per non-unit clause.
-An unconditioned clausal root without unit clauses has an empty Boolean fixpoint.
-It returns without building a watch seed and still charges construction and
-postings. Native probes and rebuilds use the same admission check and retain
-deductions already established when another construction cannot fit. If presolve
-defers a required root bake, the engine uses the containing solve allowance and reports
-its native work separately. An auxiliary objective view declines when its engine
-bake cannot fit its preparation allowance.
+For engine preparation with an objective, a clausal root without unit clauses
+has an empty Boolean fixpoint. It returns without building a watch seed and
+still charges construction and postings. Native probes and rebuilds use the same
+admission check and retain deductions already established when another construction
+cannot fit. If presolve defers a required root bake, the engine uses the containing
+solve allowance and reports its native work separately. An auxiliary objective
+view declines when its engine bake cannot fit its preparation allowance.
 Bounded integer probing admits its private propagation state against the active
 probe slice, including when preparation reuses a baked root. Refused startup keeps
 the baked root deductions.

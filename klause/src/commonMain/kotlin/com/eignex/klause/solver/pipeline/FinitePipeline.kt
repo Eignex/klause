@@ -17,6 +17,7 @@ import com.eignex.klause.presolve.preparationRefuted
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.propagation.bakeOptimizationRoot
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.reusesBake
 import com.eignex.klause.solver.FactorProjectionProviders
@@ -230,9 +231,13 @@ object FinitePipeline {
                     observation.preparationInterrupted()
                     return@observePreparation null
                 }
-                model.bake(projections, token).also {
-                    if (it.baked is PropagationResult.Unsat) observation.preparationRefuted()
+                val baked = if (objective == null) {
+                    model.bake(projections, token)
+                } else {
+                    model.bakeOptimizationRoot(projections, token)
                 }
+                if (baked.baked is PropagationResult.Unsat) observation.preparationRefuted()
+                baked
             }
         }
         if (bakedModel == null) {

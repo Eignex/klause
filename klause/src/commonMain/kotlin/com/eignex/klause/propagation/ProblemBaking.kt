@@ -1,9 +1,11 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.PreparedFactorProjections
+import com.eignex.klause.solver.isClausal
 import com.eignex.klause.util.ExecutionControl
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -43,6 +45,14 @@ fun Problem.bake(selection: PreparedFactorProjections, cancellation: ExecutionCo
     return bakeSelected(selection.providers, cancellation, selection)
 }
 
+internal fun Problem.bakeOptimizationRoot(
+    selection: PreparedFactorProjections,
+    cancellation: ExecutionControl,
+): BakedProblem {
+    selection.requireSource(this)
+    return bakeSelected(selection.providers, cancellation, selection, skipQuiescentNativeRoot = true)
+}
+
 internal fun BakedProblem.reusesBake(
     providers: FactorProjectionProviders?,
     selection: PreparedFactorProjections?,
@@ -54,10 +64,15 @@ private fun Problem.bakeSelected(
     providers: FactorProjectionProviders?,
     cancellation: ExecutionControl,
     selection: PreparedFactorProjections?,
+    skipQuiescentNativeRoot: Boolean = false,
 ): BakedProblem {
     if (this is BakedProblem && reusesBake(providers, selection)) return this
     val reader = RootIntDomainReader(this)
     val domains = Array(numIntVars, reader::domain)
+    val refuted = reader.refuted || (this as? BakedProblem)?.rootDomainsRefuted == true
+    val root = if (skipQuiescentNativeRoot && !refuted && selection?.nativePropagation == true) {
+        quiescentNativeRoot(cancellation)
+    } else null
     return BakedProblem(
         settings = this.settings,
         semantics = this.semantics,
@@ -72,12 +87,24 @@ private fun Problem.bakeSelected(
         realLower = realLower,
         realUpper = realUpper,
         modelBounds = intBounds,
-        rootDomainRefutation = reader.refuted || (this as? BakedProblem)?.rootDomainsRefuted == true,
+        rootDomainRefutation = refuted,
+        trustedRootDeductions = root,
         projectionProviders = providers,
         projectionSelection = selection?.let { captured ->
             { target -> captured.projected(target, IntArray(numFactors) { it }) }
         },
     )
+}
+
+private fun Problem.quiescentNativeRoot(cancellation: ExecutionControl): PropagationResult? {
+    if (!isClausal() || factors.any { (it as Clause).literals.size < 2 }) return null
+    // Without a unit to seed the trail, no literal can wake a watch at this root.
+    val meter = cancellation.accounting as? RootWorkMeter
+    if (meter != null && meter.admitsNativeConstruction(this, cancellation)) {
+        meter.construction(rootConstructionEntries())
+        meter.propagation(2L * numFactors)
+    }
+    return PropagationResult.Implied.EMPTY
 }
 
 // Keep the folded domains and merge the existing deductions into the extended root.

@@ -152,6 +152,7 @@ class BakedProblem private constructor(
         projectionSelection: ((Problem) -> PreparedFactorProjections)? = null,
         semantics: EffectiveSourceSemantics = defaultIrSemantics,
         rootDomainRefutation: Boolean? = null,
+        trustedRootDeductions: PropagationResult? = null,
     ) : this(
         settings = settings,
         semantics = semantics,
@@ -181,6 +182,7 @@ class BakedProblem private constructor(
         projectionProviders = projectionProviders,
         projectionSelection = projectionSelection,
         rootDomainRefutation = rootDomainRefutation,
+        trustedRootDeductions = trustedRootDeductions,
     )
 
     internal constructor(
