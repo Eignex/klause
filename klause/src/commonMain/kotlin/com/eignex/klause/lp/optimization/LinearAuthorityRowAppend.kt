@@ -4,6 +4,7 @@ import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
+import com.eignex.klause.lp.engine.ExactLpRowTerms
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpScopedSolver
@@ -68,7 +69,7 @@ internal class LinearAuthorityRowAppend(
         }
         val added = after.m - before.m
         if (!charge(added.toLong(), 128L + added * 192L)) return false
-        val coefficients = List(added) { ArrayList<Pair<Int, ExactLpNumber>>() }
+        val coefficients = List(added) { ExactLpRowTerms.Builder() }
         var entries = 0L
         for (column in 0 until before.n) {
             val old = before.columnEntries(column)
@@ -81,14 +82,14 @@ internal class LinearAuthorityRowAppend(
             for (index in old.size until next.size) {
                 val entry = next[index]
                 if (!charge(2L, 64L) || entry.row < before.m) return false
-                coefficients[entry.row - before.m] += column to entry.number
+                coefficients[entry.row - before.m].add(column, entry.number)
             }
             entries += next.size
         }
         // Append stages immutable layout copies while the warm owner remains live.
         if (!charge(1L, 1024L + (after.numVars.toLong() + after.m) * 64L + entries * 64L)) return false
         val rows = (before.m until after.m).map { row ->
-            LpScopedRow(row.toLong(), coefficients[row - before.m], after.rhs(row),
+            LpScopedRow(row.toLong(), coefficients[row - before.m].build(), after.rhs(row),
                 after.column(after.n + row), after.row(row), second.cost(after.n + row))
         }
         val previous = owner.metrics

@@ -112,22 +112,36 @@ internal class LpScopedRows(entries: List<LpRowIdentity>, val lastId: Long) {
 
 internal class LpScopedRow(
     val id: Long,
-    coefficients: List<Pair<Int, ExactLpNumber>>,
+    val terms: ExactLpRowTerms,
     val rhs: ExactLpNumber,
     val logical: ExactLpColumn,
     val metadata: ExactLpRow = ExactLpRow(),
     val cost: ExactLpNumber = ExactLpNumber.of(0L),
 ) {
-    private val terms = coefficients.toList()
+    constructor(
+        id: Long,
+        coefficients: List<Pair<Int, ExactLpNumber>>,
+        rhs: ExactLpNumber,
+        logical: ExactLpColumn,
+        metadata: ExactLpRow = ExactLpRow(),
+        cost: ExactLpNumber = ExactLpNumber.of(0L),
+    ) : this(id, captureTerms(coefficients), rhs, logical, metadata, cost)
+
     val coefficientCount: Int get() = terms.size
-    fun coefficients(): List<Pair<Int, ExactLpNumber>> = terms.toList()
 
     fun validFor(model: ExactLpModel): Boolean = validFor(model.n)
 
     fun validFor(structuralColumns: Int): Boolean = id >= 0L && logical.origin.value.isZero &&
-        terms.all { it.first in 0 until structuralColumns } &&
-        terms.zipWithNext().all { (a, b) -> a.first < b.first } &&
+        terms.validColumns(structuralColumns) &&
         (!metadata.strict || logical.bounds.lower?.number?.value?.isZero == true)
+
+    companion object {
+        private fun captureTerms(coefficients: List<Pair<Int, ExactLpNumber>>): ExactLpRowTerms {
+            val terms = ExactLpRowTerms.Builder()
+            for ((column, number) in coefficients) terms.add(column, number)
+            return terms.build()
+        }
+    }
 }
 
 internal data class LpStructuralColumn(val column: ExactLpColumn, val cost: ExactLpNumber = ExactLpNumber.of(0L))

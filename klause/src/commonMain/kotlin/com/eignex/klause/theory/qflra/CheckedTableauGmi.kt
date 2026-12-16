@@ -12,6 +12,7 @@ import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpRow
+import com.eignex.klause.lp.engine.ExactLpRowTerms
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LogicalBasisCore
 import com.eignex.klause.lp.engine.LpExactCitedSide
@@ -27,7 +28,7 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.floorDiv
 
 internal class CheckedTableauGmi(
-    val terms: List<Pair<Int, ExactLpNumber>>,
+    val terms: ExactLpRowTerms,
     val bound: ExactLpNumber,
     val support: LpExactSupport,
 )
@@ -255,10 +256,12 @@ private class TableauGmiSeparation(
             }
         }
         oppositeSidesRefuting(threshold, deviations, weights)?.let { opposite ->
-            return CheckedTableauGmi(emptyList(), ExactLpNumber.of(-1L), LpExactSupport(state, rows, sides + opposite))
+            return CheckedTableauGmi(
+                ExactLpRowTerms.Empty, ExactLpNumber.of(-1L), LpExactSupport(state, rows, sides + opposite),
+            )
         }
         var violation = bound.negated()
-        val terms = ArrayList<Pair<Int, ExactLpNumber>>()
+        val terms = ExactLpRowTerms.Builder()
         for (column in 0 until model.n) {
             val entries = authority.matrix[column]
             meter.charge(entries.size + 1L)
@@ -269,12 +272,12 @@ private class TableauGmiSeparation(
             }
             if (coefficient.isZero) continue
             meter.charge(bytes = 48L)
-            terms += column to ExactLpNumber.of(coefficient)
+            terms.add(column, ExactLpNumber.of(coefficient))
             violation = meter.subtractProduct(violation, coefficient.negated(), point[column])
         }
         meter.poll()
         if (violation.signum() <= 0) return null
-        return CheckedTableauGmi(terms, ExactLpNumber.of(bound), LpExactSupport(state, rows, sides))
+        return CheckedTableauGmi(terms.build(), ExactLpNumber.of(bound), LpExactSupport(state, rows, sides))
     }
 
     private fun oppositeSidesRefuting(

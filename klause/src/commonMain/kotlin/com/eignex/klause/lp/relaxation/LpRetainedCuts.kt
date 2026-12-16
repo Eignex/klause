@@ -10,6 +10,7 @@ import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpRow
+import com.eignex.klause.lp.engine.ExactLpRowTerms
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpLayoutRemap
@@ -208,10 +209,7 @@ internal class LpRetainedCuts(private val observe: (CutFamily, String) -> Unit =
         val columns = sortedNonzeroRowColumns(coefficients, BigFraction::isZero)
         return LpScopedRow(
             id,
-            List(columns.size) { index ->
-                val column = columns[index]
-                column to ExactLpNumber.of(coefficients.getValue(column))
-            },
+            ExactLpRowTerms.fromColumns(columns) { ExactLpNumber.of(coefficients.getValue(columns[it])) },
             ExactLpNumber.of(rhs),
             ExactLpColumn(ExactLpBounds(zero, if (cut.rel == Relation.EQ) zero else null), integral = integral),
             ExactLpRow(global = proof.global),

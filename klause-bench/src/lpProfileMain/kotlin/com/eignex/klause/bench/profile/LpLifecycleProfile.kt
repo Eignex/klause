@@ -9,6 +9,7 @@ import com.eignex.klause.lp.engine.ExactBasisMetrics
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpNumber
+import com.eignex.klause.lp.engine.ExactLpRowTerms
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpCertifier
@@ -262,7 +263,7 @@ private fun lifecycle(
                         current.append(
                             LpScopedRow(
                                 current.state.rows.lastId + 1L,
-                                listOf(column to ExactLpNumber.of(-1L)),
+                                ExactLpRowTerms.generate(1, { column }) { ExactLpNumber.of(-1L) },
                                 ExactLpNumber.of(side.number.value.negated()),
                                 ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)))),
                             ),

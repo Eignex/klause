@@ -9,6 +9,7 @@ import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpObjective
 import com.eignex.klause.lp.engine.ExactLpRow
+import com.eignex.klause.lp.engine.ExactLpRowTerms
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpBoundAssertion
 import com.eignex.klause.lp.engine.LpBoundBatchResult
@@ -453,7 +454,9 @@ internal class SourceLp(
                         current.append(
                             LpScopedRow(
                                 current.state.rows.entries().maxOfOrNull { it.id }?.plus(1L) ?: 0L,
-                                terms.map { it.first to ExactLpNumber.of(it.second) },
+                                ExactLpRowTerms.generate(terms.size, { terms[it].first }) {
+                                    ExactLpNumber.of(terms[it].second)
+                                },
                                 ExactLpNumber.of(0L),
                                 ExactLpColumn(ExactLpBounds(), integral = false),
                             ),

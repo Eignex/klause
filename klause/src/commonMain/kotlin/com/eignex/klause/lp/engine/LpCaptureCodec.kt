@@ -569,11 +569,11 @@ private fun CaptureReader.exactColumn(): ExactLpColumn =
 
 private fun CaptureWriter.scopedRow(row: LpScopedRow) {
     long(row.id)
-    val terms = row.coefficients()
+    val terms = row.terms
     int(terms.size)
-    terms.forEach { (column, number) ->
-        int(column)
-        exactNumber(number)
+    for (index in 0 until terms.size) {
+        int(terms.columnAt(index))
+        exactNumber(terms.coefficientAt(index))
     }
     exactNumber(row.rhs)
     exactColumn(row.logical)
@@ -585,7 +585,7 @@ private fun CaptureWriter.scopedRow(row: LpScopedRow) {
 
 private fun CaptureReader.scopedRow(): LpScopedRow {
     val id = long()
-    val terms = List(collectionCount()) { int() to exactNumber() }
+    val terms = ExactLpRowTerms.generate(collectionCount(), { int() }) { exactNumber() }
     val rhs = exactNumber()
     val logical = exactColumn()
     val metadata = ExactLpRow(bool(), bool(), exactPremises())

@@ -10,6 +10,7 @@ import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpObjective
+import com.eignex.klause.lp.engine.ExactLpRowTerms
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpBoundAssertion
 import com.eignex.klause.lp.engine.LpExactState
@@ -358,13 +359,13 @@ internal class LpRetainedSources(
                 }
             }
             epoch++
-            val rowTerms = Array(source.m) { ArrayList<Pair<Int, ExactLpNumber>>() }
+            val rowTerms = Array(source.m) { ExactLpRowTerms.Builder() }
             val rhs = List(source.m) { source.rhs(it) }.toMutableList()
             for (local in mapped.indices) {
                 val global = mapped[local]
                 val delta = source.column(local).origin.value - staged[global].source.origin.value
-                for (entry in source.entries(local)) {
-                    rowTerms[entry.row].add(global to entry.number)
+                for (entry in source.columnEntries(local)) {
+                    rowTerms[entry.row].add(global, entry.number)
                     if (!delta.isZero) {
                         rhs[entry.row] = ExactLpNumber.of(rhs[entry.row].value + entry.number.value * delta)
                     }
@@ -381,7 +382,7 @@ internal class LpRetainedSources(
                 check(lastId < Long.MAX_VALUE)
                 val id = ++lastId
                 val row = LpScopedRow(
-                    id, rowTerms[local].sortedBy { it.first }, rhs[local], source.column(source.n + local),
+                    id, rowTerms[local].buildInColumnOrder(), rhs[local], source.column(source.n + local),
                     source.row(local), source.objective.cost(source.n + local),
                 )
                 rows.add(row)

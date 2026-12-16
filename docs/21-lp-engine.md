@@ -17,6 +17,11 @@ interval width. Numerical assembly uses separate endpoint rows when the boxed
 form would change a shifted endpoint. Bound rebinding and neighborhood
 extraction carry rounded widths for exact authority.
 
+Scoped rows hold an immutable sparse term sequence with primitive LP columns
+and exact LP numbers, including IEEE input bits. Producers build terms in their
+required order. Scope admission checks that columns are in range and strictly
+ascending. Matrix append and replay encoding read the same sequence by index.
+
 ## Floating simplex and basis factors
 
 [SimplexWorkspace](../klause/src/commonMain/kotlin/com/eignex/klause/lp/engine/SimplexWorkspace.kt)

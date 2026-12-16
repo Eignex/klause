@@ -6,6 +6,7 @@ import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpRow
+import com.eignex.klause.lp.engine.ExactLpRowTerms
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.FloatDeductionCertificate
 import com.eignex.klause.lp.engine.FloatLpResult
@@ -216,15 +217,15 @@ internal fun sourceObjectiveSplitRow(
     val slope = if (highFaceBound == lowFaceBound) 0.0 else (highFaceBound - lowFaceBound).nextDown()
     val rhs = (model.objective.externalConstant.approximation - lowFaceBound).nextUp()
     if (!slope.isFinite() || !rhs.isFinite()) return null
-    val terms = ArrayList<Pair<Int, ExactLpNumber>>()
+    val terms = ExactLpRowTerms.Builder()
     for (j in 0 until model.n) {
         val objective = model.objective.cost(j).approximation
         val coefficient = if (j == column && slope != 0.0) (slope - objective).nextDown() else -objective
         if (!coefficient.isFinite()) return null
-        if (coefficient != 0.0) terms.add(j to ExactLpNumber.ofIeee(coefficient))
+        if (coefficient != 0.0) terms.add(j, ExactLpNumber.ofIeee(coefficient))
     }
     val slack = ExactLpColumn(ExactLpBounds(lower = ExactLpSide(ExactLpNumber.of(0L))), integral = false)
-    return LpScopedRow(id, terms, ExactLpNumber.ofIeee(rhs), slack, ExactLpRow(global = true))
+    return LpScopedRow(id, terms.build(), ExactLpNumber.ofIeee(rhs), slack, ExactLpRow(global = true))
 }
 
 // Perturb one-sided objective prices toward their missing endpoints, and certify the original
