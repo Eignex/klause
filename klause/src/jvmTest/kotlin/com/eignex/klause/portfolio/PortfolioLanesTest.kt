@@ -53,15 +53,13 @@ class PortfolioLanesTest {
         val original = object : Error() {
             override val message: String get() = throw reportingFailure
         }
-        val handle = TrackingResumableSearch(null, onRun = { throw original }, closeFailure = "close failure")
+        val handle = TrackingResumableSearch(null, onRun = { throw original })
         val portfolio = Portfolio.thompson(listOf(trackingWorker("failing", 0, handle)))
 
         val failure = assertFailsWith<Error> { portfolio.minimize() }
 
         assertTrue(original === failure)
-        assertSame(reportingFailure, failure.suppressedExceptions[0])
-        assertEquals("close failure", failure.suppressedExceptions[1].message)
-        assertEquals(1, handle.closes)
+        assertSame(reportingFailure, failure.suppressedExceptions.single())
     }
 
     @Test
@@ -78,7 +76,7 @@ class PortfolioLanesTest {
                 return 0L
             }
         }
-        val handle = TrackingResumableSearch(null)
+        val handle = TrackingResumableSearch(null, closeFailure = "close failure")
         val portfolio = Portfolio.thompson(
             listOf(trackingWorker("failing", 0, handle)),
             onProgress = {
@@ -92,7 +90,8 @@ class PortfolioLanesTest {
         val failure = assertFailsWith<Throwable> { portfolio.minimize() }
 
         assertSame(original, failure)
-        assertSame(accountingFailure, failure.suppressedExceptions.single())
+        assertSame(accountingFailure, failure.suppressedExceptions[0])
+        assertEquals("close failure", failure.suppressedExceptions[1].message)
         assertEquals(1, handle.closes)
     }
 
