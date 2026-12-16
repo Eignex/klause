@@ -281,6 +281,37 @@ class PbConflictResolventTest {
     }
 
     @Test
+    fun `cancellation during a PB derivation should withhold the row and keep the session usable`() {
+        val width = 20
+        val factors = buildList<Factor> {
+            add(Cardinality(intArrayOf(Lit.make(0, false), Lit.make(2, true)) +
+                IntArray(width) { Lit.make(it + 3, true) }, min = 2, max = width + 2))
+            repeat(width) { add(Clause(intArrayOf(Lit.make(1, true), Lit.make(it + 3, false)))) }
+        }
+        val native = PropagationSession(Problem(width + 3, 0, emptyArray(), factors.toTypedArray()), pbLearning = true)
+        val trace = ArithmeticLearningTrace(1024, 65536)
+        native.explanationState.arithmeticLearningTrace = trace
+        var armed = false
+        var polls = 0
+        val cp = CpSearchComponent(native)
+        val shared = SearchSession(listOf(cp), atoms = SearchAtomRegistry(width + 3),
+            cancellation = ExecutionControl { armed && ++polls >= 10 })
+        assertIs<ComponentResult.Consistent>(shared.initialize())
+        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(Lit.make(0, true))))
+        armed = true
+
+        assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.Bool(Lit.make(1, false))))
+
+        assertIs<ConflictAnalyzer.AnalysisResult.NotApplicable>(cp.lastConflict?.learnedClause)
+        assertTrue(trace.events.count { it.kind == "pb.reason" } > 1)
+        assertFalse(trace.events.any { it.kind == "pb.derived" })
+        shared.popTo(1)
+        armed = false
+        assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.Bool(Lit.make(1, false))))
+        assertIs<ConflictAnalyzer.AnalysisResult.LearnedPb>(cp.lastConflict?.learnedClause)
+    }
+
+    @Test
     fun `a conflict beyond sixty four decisions should learn a PB row`() {
         val native = PropagationSession(Problem(75, 0, emptyArray(), arrayOf(
             Cardinality(intArrayOf(Lit.make(0, false), Lit.make(2, true), Lit.make(3, true), Lit.make(4, true)),
