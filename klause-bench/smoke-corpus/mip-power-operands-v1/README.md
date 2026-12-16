@@ -12,3 +12,4 @@ and exact feasibility.
 
 `decimal-power` binds the reported result of `x^0.1` near its value at 2 in
 both formats. The exponent is the binary64 value of the written decimal.
+`bounded-base` keeps the same result and lets the base vary over `[1.5, 2.5]`.

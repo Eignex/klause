@@ -27,6 +27,10 @@ internal object SourceFormatSuites {
                 relPath = "mip-power-operands-v1/decimal-power.lp")
             vendored("mps-decimal-power", format = Format.MPS, expected = Expected.Sat,
                 relPath = "mip-power-operands-v1/decimal-power.mps")
+            vendored("lp-bounded-base", format = Format.LP, expected = Expected.Sat,
+                relPath = "mip-power-operands-v1/bounded-base.lp")
+            vendored("mps-bounded-base", format = Format.MPS, expected = Expected.Sat,
+                relPath = "mip-power-operands-v1/bounded-base.mps")
         },
         suite("ampl-nl-complementarity-v1", "AMPL NL complementarity controls") {
             format = Format.AMPL_NL
