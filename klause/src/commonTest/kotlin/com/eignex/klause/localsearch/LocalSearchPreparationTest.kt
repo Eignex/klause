@@ -164,4 +164,27 @@ class LocalSearchPreparationTest {
         assertContentEquals(intArrayOf(1), completed.realOccurrences[0])
         assertSame(NoInvariant, completed.invariants[3])
     }
+
+    @Test
+    fun `boolean rows should enumerate consecutive and scattered factors in order`() {
+        val a = Lit.make(0, true)
+        val b = Lit.make(1, true)
+        val factors = arrayOf<Factor>(
+            Clause(intArrayOf(a, b)),
+            Clause(intArrayOf(a)),
+            Clause(intArrayOf(a, b)),
+            Clause(intArrayOf(a)),
+        )
+        val expected = listOf(listOf(0, 1, 2, 3), listOf(0, 2), emptyList())
+
+        for (boolVars in listOf(3, 6)) {
+            val projection = LocalSearchProblem(Problem(boolVars, 0, emptyArray(), factors))
+
+            val observed = expected.indices.map { variable ->
+                buildList { projection.booleanOccurrences.forEach(variable) { add(it) } }
+            }
+
+            assertEquals(expected, observed)
+        }
+    }
 }

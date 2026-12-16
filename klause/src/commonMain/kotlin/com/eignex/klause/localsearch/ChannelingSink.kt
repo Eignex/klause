@@ -57,12 +57,12 @@ class ChannelingSink internal constructor(intVar: Int, newValue: Long) {
 
     private fun carryBinaryChannels(state: LocalSearchState, boolVar: Int, eligibility: MoveSink) {
         val desired = !state.assignment.boolValue(boolVar)
-        for (fid in state.projection.boolOccurrences[boolVar]) {
-            val row = state.problem.factors[fid] as? ReifiedLinear ?: continue
-            val value = binaryChannelValue(state, row, desired) ?: continue
+        state.projection.booleanOccurrences[boolVar].forEach { fid ->
+            val row = state.problem.factors[fid] as? ReifiedLinear ?: return@forEach
+            val value = binaryChannelValue(state, row, desired) ?: return@forEach
             val variable = row.vars[0]
-            if (isPinned(variable) || !eligibility.allowsInt(variable)) continue
-            if (value == state.assignment.intValue(variable)) continue
+            if (isPinned(variable) || !eligibility.allowsInt(variable)) return@forEach
+            if (value == state.assignment.intValue(variable)) return@forEach
             pin(variable)
             parts += Move.IntSet(variable, value)
         }

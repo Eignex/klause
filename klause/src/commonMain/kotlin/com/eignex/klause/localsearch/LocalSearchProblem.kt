@@ -8,7 +8,7 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.util.arrays.emptyIntArray
 
-private const val PROJECTION_BATCH = 256
+internal const val PROJECTION_BATCH = 256
 
 /** Local-search-engine projection of an immutable `Problem`. */
 class LocalSearchProblem private constructor(
@@ -17,8 +17,7 @@ class LocalSearchProblem private constructor(
     /** One local-search invariant per model factor. */
     val invariants: Array<out Invariant>,
     internal val selection: PreparedFactorProjections?,
-    /** Invariant occurrences indexed by Boolean variable. */
-    val boolOccurrences: Array<IntArray>,
+    internal val booleanOccurrences: BooleanOccurrenceIndex,
     /** Invariant occurrences indexed by integer variable. */
     val intOccurrences: Array<IntArray>,
     /** Invariant occurrences indexed by real variable; empty for a model with no continuous column. */
@@ -26,9 +25,12 @@ class LocalSearchProblem private constructor(
     internal val partitions: List<PartitionSequence>,
 ) {
     private constructor(compiled: LocalSearchProblem) : this(
-        compiled.problem, compiled.invariants, compiled.selection, compiled.boolOccurrences,
+        compiled.problem, compiled.invariants, compiled.selection, compiled.booleanOccurrences,
         compiled.intOccurrences, compiled.realOccurrences, compiled.partitions,
     )
+
+    /** Read-only invariant occurrences indexed by Boolean variable, materialized on first request. */
+    val boolOccurrences: Array<IntArray> get() = booleanOccurrences.arrays
 
     /** Compile [problem], retaining exact linear rows when sums over [domains] can leave the 64-bit range. */
     constructor(problem: Problem, domains: Array<IntDomain>? = null) :
@@ -49,13 +51,10 @@ class LocalSearchProblem private constructor(
                 val invariants = arrayOfNulls<Invariant>(problem.numFactors)
                 val tableCaches = HashMap<Int, MutableMap<LongArray, TableGroupCache>>()
                 yield(null)
-                val boolCounts = IntArray(problem.numBoolVars)
-                yield(null)
+                val boolOccurrences = booleanOccurrenceBuilder(problem.numBoolVars)
                 val intCounts = IntArray(problem.numIntVars)
                 yield(null)
                 val realCounts = IntArray(problem.numRealVars)
-                yield(null)
-                val boolSeen = IntArray(problem.numBoolVars)
                 yield(null)
                 val intSeen = IntArray(problem.numIntVars)
                 yield(null)
@@ -75,16 +74,16 @@ class LocalSearchProblem private constructor(
                             selection?.invariant(fid, domains) ?: factor.invariantProjection(domains)
                         }
                         if (invariants[fid] === NoInvariant) continue
-                        factor.boolVars.forEachVariableOnce(boolSeen, fid) { boolCounts[it]++ }
+                        for (variable in factor.boolVars) boolOccurrences.count(variable, fid)
                         factor.intVars.forEachVariableOnce(intSeen, fid) { intCounts[it]++ }
                         factor.variables.reals.forEachVariableOnce(realSeen, fid) { realCounts[it]++ }
                     }
                     yield(null)
                 }
-                val boolOccurrences = allocateOccurrences(boolCounts)
+                with(boolOccurrences) { allocate() }
                 val intOccurrences = allocateOccurrences(intCounts)
                 val realOccurrences = allocateOccurrences(realCounts)
-                for (counts in listOf(boolCounts, intCounts, realCounts, boolSeen, intSeen, realSeen)) {
+                for (counts in listOf(intCounts, realCounts, intSeen, realSeen)) {
                     for (from in counts.indices step PROJECTION_BATCH) {
                         counts.fill(0, from, minOf(from + PROJECTION_BATCH, counts.size))
                         yield(null)
@@ -94,9 +93,7 @@ class LocalSearchProblem private constructor(
                     for (fid in from until minOf(from + PROJECTION_BATCH, problem.numFactors)) {
                         if (invariants[fid] === NoInvariant) continue
                         val factor = problem.factors[fid]
-                        factor.boolVars.forEachVariableOnce(boolSeen, fid) {
-                            boolOccurrences[it][boolCounts[it]++] = fid
-                        }
+                        for (variable in factor.boolVars) boolOccurrences.append(variable, fid)
                         factor.intVars.forEachVariableOnce(intSeen, fid) { intOccurrences[it][intCounts[it]++] = fid }
                         factor.variables.reals.forEachVariableOnce(realSeen, fid) {
                             realOccurrences[it][realCounts[it]++] = fid
@@ -111,7 +108,7 @@ class LocalSearchProblem private constructor(
                 @Suppress("UNCHECKED_CAST")
                 yield(LocalSearchProblem(
                     problem, invariants as Array<Invariant>, selection,
-                    boolOccurrences, intOccurrences, realOccurrences, partitions,
+                    boolOccurrences.build(), intOccurrences, realOccurrences, partitions,
                 ))
             }.iterator()
 
@@ -123,6 +120,16 @@ class LocalSearchProblem private constructor(
                 seen[v] = stamp
                 action(v)
             }
+        }
+
+        private suspend fun SequenceScope<LocalSearchProblem?>.booleanOccurrenceBuilder(
+            variableCount: Int,
+        ): BooleanOccurrenceIndex.Builder {
+            val positions = IntArray(variableCount)
+            yield(null)
+            val counts = IntArray(variableCount)
+            yield(null)
+            return BooleanOccurrenceIndex.Builder(positions, counts)
         }
 
         private suspend fun SequenceScope<LocalSearchProblem?>.allocateOccurrences(counts: IntArray): Array<IntArray> {

@@ -1,5 +1,6 @@
 package com.eignex.klause.meta.alns
 
+import com.eignex.klause.localsearch.FactorOccurrences
 import com.eignex.klause.localsearch.LocalSearchProblem
 import com.eignex.klause.localsearch.LocalSearchSession
 import com.eignex.klause.localsearch.LocalSearchState
@@ -96,12 +97,12 @@ internal fun interface DestroyOperator {
                 freedCount++
                 if (freedCount >= k) break
                 val factorIds = if (v < problem.numBoolVars) {
-                    projection.boolOccurrences[v]
+                    projection.booleanOccurrences[v]
                 } else {
-                    projection.intOccurrences[v - problem.numBoolVars]
+                    FactorOccurrences(projection.intOccurrences[v - problem.numBoolVars])
                 }
-                for (fid in factorIds) {
-                    if (visitedFactors[fid]) continue
+                factorIds.forEach { fid ->
+                    if (visitedFactors[fid]) return@forEach
                     visitedFactors[fid] = true
                     val f = problem.factors[fid]
                     for (b in f.boolVars) enqueue(b)

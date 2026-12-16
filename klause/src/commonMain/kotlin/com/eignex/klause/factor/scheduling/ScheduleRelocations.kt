@@ -6,6 +6,7 @@ import com.eignex.klause.factor.scheduling.internals.applyCumulativeStartDelta
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.ir.randomValue
+import com.eignex.klause.localsearch.FactorOccurrences
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
@@ -288,7 +289,10 @@ internal class ScheduleRelocations(
         }
         for (part in parts) {
             when (part) {
-                is Move.BoolFlip -> if (cumulativeReads(state.projection.boolOccurrences[part.varId])) return null
+                is Move.BoolFlip -> {
+                    val readers = state.projection.booleanOccurrences[part.varId]
+                    if (readers.any { state.problem.factors[it] is Cumulative }) return null
+                }
                 is Move.IntSet -> {
                     if (!sink.allowsInt(part.varId) || cumulativeReads(state.projection.intOccurrences[part.varId])) {
                         return null
@@ -317,9 +321,9 @@ internal class ScheduleRelocations(
         for (index in net.affectedNodes(ints.toIntArray(), bools.toIntArray())) {
             val node = net.node(index)
             val readers = if (node.outIsBool) {
-                state.projection.boolOccurrences[node.out]
+                state.projection.booleanOccurrences[node.out]
             } else {
-                state.projection.intOccurrences[node.out]
+                FactorOccurrences(state.projection.intOccurrences[node.out])
             }
             for (fid in readers) {
                 if (state.problem.factors[fid] !is Cumulative) continue
