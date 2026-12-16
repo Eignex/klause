@@ -171,9 +171,8 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
     is ReifiedLinear -> propagationView()
 
     is ReifiedPseudoBoolean -> {
-        val words = integerConstants?.takeIf(::permitsLongPseudoBoolean)
-        if (words != null) {
-            ReifiedPseudoBooleanPropagator(auxBoolVar, words.coefficients, literals, op, words.bound)
+        if (permitsLongPseudoBoolean(constants)) {
+            ReifiedPseudoBooleanPropagator(this)
         } else {
             ExactPseudoBooleanPropagator(constants, literals, op, auxBoolVar)
         }
