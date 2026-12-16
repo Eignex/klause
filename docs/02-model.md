@@ -229,7 +229,9 @@ the selected exact linear or polynomial consumer.
 Linear comparisons keep optional lower and upper sides. A linear disequality
 excludes a point. Ranged MPS rows share one coefficient vector across both sides,
 while the source record retains the authored terms and endpoints for witness
-checking. Finite propagation computes an activity range once and records which
+checking. For exact intervals, tolerance checks reuse sides whose source scale
+matches the interval scale and rescale other sides with their own divisors.
+Finite propagation computes an activity range once and records which
 side justified each inference.
 Reified integer comparisons use wide propagation when their complement or
 the compact activity arithmetic can exceed its signed width.

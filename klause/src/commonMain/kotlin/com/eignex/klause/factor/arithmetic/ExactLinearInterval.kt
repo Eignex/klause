@@ -7,7 +7,6 @@ import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.KeySink
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.LinearRowSet
 import com.eignex.klause.ir.MixedVars
 import com.eignex.klause.ir.StructuralKey
@@ -62,26 +61,36 @@ internal class ExactLinearInterval private constructor(
 
     internal val coefficientStorage = constants(checkNotNull(interval.upper ?: interval.lower))
 
-    override val linearForm: LinearForm.Conjunction = if (lowerDivisor == BIG_ONE && upperDivisor == BIG_ONE) {
-        LinearForm.Conjunction(sideRows())
-    } else {
-        val sourceSides = lazy { sideRows(tolerance = true) }
-        LinearForm.Conjunction(sideRows()) { sourceSides.value }
+    override val linearForm: LinearForm.Conjunction = run {
+        val rows = sideRows()
+        if (lowerDivisor == BIG_ONE && upperDivisor == BIG_ONE) {
+            LinearForm.Conjunction(rows)
+        } else {
+            val sourceSides = lazy { rows.map(::sourceSide) }
+            LinearForm.Conjunction(rows) { sourceSides.value }
+        }
     }
 
-    private fun sideRows(tolerance: Boolean = false): List<LinearRow> = buildList {
+    private fun sideRows(): List<TaggedLinearRow> {
         val lower = interval.lower
         val upper = interval.upper
-        fun row(op: LinearOp, bound: BigInt, divisor: BigInt) {
-            val storage = if (tolerance && divisor != BIG_ONE) sourceConstants(bound, divisor) else constants(bound)
-            add(TaggedLinearRow(references, storage, op))
+        return when {
+            lower == null -> listOf(TaggedLinearRow(references, coefficientStorage, LinearOp.LE))
+            upper == null -> listOf(TaggedLinearRow(references, coefficientStorage, LinearOp.GE))
+            lower == upper -> listOf(TaggedLinearRow(references, coefficientStorage, LinearOp.EQ))
+            else -> listOf(
+                TaggedLinearRow(references, constants(lower), LinearOp.GE),
+                TaggedLinearRow(references, coefficientStorage, LinearOp.LE),
+            )
         }
-        if (lower != null && lower == upper) {
-            row(LinearOp.EQ, lower, lowerDivisor)
-        } else {
-            lower?.let { row(LinearOp.GE, it, lowerDivisor) }
-            upper?.let { row(LinearOp.LE, it, upperDivisor) }
-        }
+    }
+
+    private fun sourceSide(row: TaggedLinearRow): TaggedLinearRow {
+        val upperSide = row.relation == LinearOp.LE
+        val divisor = if (upperSide) upperDivisor else lowerDivisor
+        if (divisor == BIG_ONE) return row
+        val bound = checkNotNull(if (upperSide) interval.upper else interval.lower)
+        return TaggedLinearRow(references, sourceConstants(bound, divisor), row.relation)
     }
 
     // Absolute slack is applied in the individual side's denominator-cleared scale.
