@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.saturatedIntegerPower
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.localsearch.DefinitionalSweep
+import com.eignex.klause.localsearch.IndependentClauseEvaluation
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.definitionOutputSlots
 import com.eignex.klause.localsearch.objectiveValue
@@ -45,6 +46,7 @@ internal class FunctionalObjective internal constructor(
     internal val booleanCostSweep: DefinitionalSweep? = null,
     private val compactFolds: List<BoolFoldDefinition> = emptyList(),
     private val booleanTerms: LinearObjective? = null,
+    private val independentClauses: IndependentClauseEvaluation? = null,
 ) : IncrementalObjective {
 
     internal constructor(objectiveVar: Int, minimize: Boolean, nodes: List<Node>, leafVars: IntArray) :
@@ -115,19 +117,21 @@ internal class FunctionalObjective internal constructor(
         val compute: ((Int) -> Long, (Int) -> Boolean) -> Long,
     )
 
-    private val coneMemo = ConeMemo(
-        nodes, terms, termCoeffs, constant, boolNodes, boolTerms, boolTermCoeffs, definitions, compactFolds,
-        booleanTerms?.boolWeightValues,
-    )
+    private val coneMemo = if (independentClauses == null) {
+        ConeMemo(
+            nodes, terms, termCoeffs, constant, boolNodes, boolTerms, boolTermCoeffs, definitions, compactFolds,
+            booleanTerms?.boolWeightValues,
+        )
+    } else null
 
     internal fun prepareBooleanDelta(numBooleans: Int): Sequence<PreparedBooleanObjectiveDelta?> = when {
-        terms.isNotEmpty() || !coneMemo.hasSourceDefinitions -> sequenceOf(PreparedBooleanObjectiveDelta(null))
+        terms.isNotEmpty() || coneMemo?.hasSourceDefinitions == false -> sequenceOf(PreparedBooleanObjectiveDelta(null))
         compactFolds.isNotEmpty() && boolTerms.isEmpty() -> sequenceOf(PreparedBooleanObjectiveDelta(null))
         compactFolds.isNotEmpty() -> BooleanObjectiveDelta.preparationFromFolds(
             compactFolds, boolTerms, boolTermCoeffs, minimize, numBooleans,
         )
         else -> BooleanObjectiveDelta.preparation(
-            coneMemo.sourceDefinitions, boolTerms, boolTermCoeffs, minimize, numBooleans,
+            checkNotNull(coneMemo).sourceDefinitions, boolTerms, boolTermCoeffs, minimize, numBooleans,
         )
     }
 
@@ -137,12 +141,12 @@ internal class FunctionalObjective internal constructor(
         booleanTerms ?: termForm(terms, termCoeffs, constant, boolTerms, boolTermCoeffs)
 
     internal fun conesMaintained(maintains: (DefinitionalSweep.SweepNode) -> Boolean): Boolean =
-        compactFolds.isEmpty() && coneMemo.hasSourceDefinitions && coneMemo.sourceDefinitions.all(maintains)
+        compactFolds.isEmpty() && coneMemo?.hasSourceDefinitions == true && coneMemo.sourceDefinitions.all(maintains)
 
     internal fun coneMaintenanceSteps(
         maintains: (DefinitionalSweep.SweepNode) -> Boolean,
     ): Sequence<Boolean?> = sequence {
-        if (compactFolds.isNotEmpty() || !coneMemo.hasSourceDefinitions) {
+        if (compactFolds.isNotEmpty() || coneMemo?.hasSourceDefinitions != true) {
             yield(false)
             return@sequence
         }
@@ -178,7 +182,7 @@ internal class FunctionalObjective internal constructor(
     }
 
     private fun objValue(intBase: (Int) -> Long, boolBase: (Int) -> Boolean): BigInt {
-        val v = coneMemo.evaluate(intBase, boolBase)
+        val v = independentClauses?.evaluate(boolBase) ?: checkNotNull(coneMemo).evaluate(intBase, boolBase)
         return if (minimize) v else -v
     }
 

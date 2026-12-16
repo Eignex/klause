@@ -10,6 +10,11 @@ import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.Int128
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.shl
 
 internal sealed interface IndependentClauseProof {
     data object Declined : IndependentClauseProof
@@ -87,6 +92,7 @@ internal sealed interface IndependentClauseProof {
                 emptyIntArray(), emptyLongArray(), canonical.constant, true, emptyList(), emptyIntArray(),
                 termIds, coefficients, emptyList(), leaves.toIntArray(),
                 compactFolds = retained, booleanTerms = canonical,
+                independentClauses = IndependentClauseEvaluation(canonical, retained, outputs),
             )
             return if (cancellation()) null else result
         }
@@ -122,6 +128,28 @@ internal sealed interface IndependentClauseProof {
             }
             return if (cancellation()) Stopped else Ordered(folds, outputs)
         }
+    }
+}
+
+internal class IndependentClauseEvaluation(
+    private val canonical: LinearObjective,
+    private val pricedFolds: List<BoolFoldDefinition>,
+    private val outputs: Bits,
+) {
+    fun evaluate(boolOf: (Int) -> Boolean): BigInt {
+        // Each coordinate contributes at most one signed word, so the sum and every prefix fit in 128 bits.
+        val value = Int128()
+        value.addLong(canonical.constant)
+        val weights = canonical.boolWeightValues
+        for (id in weights.indices) {
+            val weight = weights[id]
+            if (weight != 0L && !outputs[id] && boolOf(id)) value.addLong(weight)
+        }
+        for (fold in pricedFolds) {
+            if (fold.objectiveValue(boolOf) != 0L) value.addLong(weights[fold.out])
+        }
+        if (value.fitsLong()) return bigIntOf(value.toLong())
+        return (bigIntOf(value.hi) shl 64) + bigIntOf(value.lo.toULong())
     }
 }
 
