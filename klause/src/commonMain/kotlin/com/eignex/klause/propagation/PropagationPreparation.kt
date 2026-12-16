@@ -1,6 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.portfolio.sheepHeapCheckpoint
 import com.eignex.klause.util.ExecutionControl
 
 internal const val PROPAGATION_PREPARATION_BATCH_SIZE: Int = 256
@@ -41,7 +42,10 @@ internal class PropagationPreparation(
         if (cancellation()) return null
         val projected = projection ?: run {
             projection = checkNotNull(projections).next()
-            if (projection != null) projections = null
+            if (projection != null) {
+                projections = null
+                sheepHeapCheckpoint("cp-indexes-ready")
+            }
             return null
         }
         val live = state ?: run {
