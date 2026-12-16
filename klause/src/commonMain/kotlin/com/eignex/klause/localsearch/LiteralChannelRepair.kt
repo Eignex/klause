@@ -105,7 +105,7 @@ internal class LiteralChannelRepair(
 
     private fun searchedChoices(channel: Int, indicator: Int, desired: Boolean, remaining: Int): Int {
         var added = 0
-        for (fid in state.projection.boolOccurrences[indicator]) {
+        for (fid in state.projection.booleanOccurrences[indicator]) {
             val row = state.problem.factors[fid] as? ReifiedLinear ?: continue
             if (row.op != LinearOp.EQ || row.vars.size != 1 || row.vars[0] == channel) continue
             val constants = row.integerConstants ?: continue

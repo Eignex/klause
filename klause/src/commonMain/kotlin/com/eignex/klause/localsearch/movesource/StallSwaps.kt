@@ -24,7 +24,7 @@ class StallSwaps(
     override val pool: Pool = Pool.ScoreOnly
 
     override fun generate(state: LocalSearchState, sink: MoveSink) {
-        if (cap <= 0 || state.violated.isEmpty()) return
+        if (cap <= 0 || state.violations.isEmpty()) return
         val rng = state.rng
         val problem = state.problem
         var budget = cap
@@ -32,7 +32,7 @@ class StallSwaps(
         // so allow a few attempts per requested swap before giving up.
         var attempts = cap * ATTEMPTS_PER_SWAP
         while (budget > 0 && attempts-- > 0) {
-            val fid = state.violated.random(rng)
+            val fid = state.violations.random(rng)
             val vars = state.problem.factors[fid].intVars
             if (vars.isEmpty()) continue
             val u = vars[rng.nextInt(vars.size)]
