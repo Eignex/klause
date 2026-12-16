@@ -35,17 +35,19 @@ internal fun forgetIfOverCap(
     }
 }
 
-private fun forgetWindow(
+internal fun forgetWindow(
     session: PropagationSession,
     params: BacktrackParams,
     cap: Int,
     startWork: Long,
     cancelled: () -> Boolean,
+    admittedBefore: Long = Long.MAX_VALUE,
 ) {
     val retired = session.maintainCapWindow(cap,
         (params.learnedMemoryWork - (session.work - startWork)).coerceAtLeast(0L),
         params.learnedMemoryScratchBytes, cancelled, { index ->
             !session.learnedClausePermanent(index) && session.learnedClauseLbd(index) > params.lbdGlueThreshold &&
+                (admittedBefore == Long.MAX_VALUE || session.learnedClauseAdmission(index) < admittedBefore) &&
                 (!params.tieredLearnedDb || (session.learnedClauseTier(index) == ClauseTier.LOCAL &&
                     !session.learnedClauseUsedSinceReduction(index)))
         }, nativePolicy = if (session.usesNativeSat) NativeCapConfiguration(
