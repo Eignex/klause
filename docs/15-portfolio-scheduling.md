@@ -386,11 +386,15 @@ terminal verdicts, a closed handle's totals merge into its arm once, and reseedi
 handle does not remove its worker.
 
 Ordinary arm exceptions retire their producer and leave siblings running; the
-schedule keeps one truncated diagnostic per arm. Output callback exceptions still
-propagate, and source-refuted claims remain quarantine faults. Source and quadratic
-publication records share an invocation-local observer: it installs the latest
-record and version before calling the output callback, retains a callback failure
-as the primary exception, and suppresses a distinct later execution failure.
+schedule keeps one truncated diagnostic per arm. If diagnostic construction fails,
+the original arm exception escapes the lane. The first failure captured from a lane
+stops the schedule and is rethrown after joining the lanes and closing their handles.
+Distinct cleanup and reporting failures are attached when memory permits.
+
+Output callback exceptions propagate, and source-refuted claims remain quarantine
+faults. The invocation-local observer for source and quadratic publications installs
+the latest record and version before calling the output callback. It retains a
+callback failure as primary and suppresses a distinct later execution failure.
 
 ### Incumbent guidance
 
