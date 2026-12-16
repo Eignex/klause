@@ -277,8 +277,8 @@ rejected flips so the violated-factor sampling order stays deterministic.
 Clause weights share exact values for each of the two seed baselines.
 A worker widens a page of factor weight codes as needed. Warm snapshots share
 weight-code pages until a writer changes them.
-The Boolean violated-factor set grows as grading adds violations. Its position column spans all
-factor IDs.
+Clause-only workers keep violated members in pages and index positions only for active
+members. Swap removal preserves sampling order.
 
 The objective ratchet is a private scoring factor. With built-in propagation it
 shares the prepared root domains and deductions under a fresh factor selection
