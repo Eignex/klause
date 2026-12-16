@@ -3,6 +3,7 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.propagatedImplicationGraph
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 
 /**
@@ -43,18 +44,24 @@ class ImplicitSeeding(
     }
 
     private fun electImplicitFactors(): IntArray {
+        if (projection.clauseScoring != null) return emptyIntArray()
         val out = IntArrayList()
         for (id in 0 until problem.numFactors) {
-            if (projection.invariants[id].providesImplicitNeighbourhood) out.add(id)
+            if (projection.invariant(id).providesImplicitNeighbourhood) out.add(id)
         }
         return IntArray(out.size) { out[it] }
     }
 
     private fun seedSetSteps(): Sequence<Unit> = sequence {
         if (preparedSeedFactors != null) return@sequence
+        if (projection.clauseScoring != null) {
+            preparedElected = emptyIntArray()
+            preparedSeedFactors = emptyIntArray()
+            return@sequence
+        }
         val elected = IntArrayList()
         for (id in 0 until problem.numFactors) {
-            if (projection.invariants[id].providesImplicitNeighbourhood) elected.add(id)
+            if (projection.invariant(id).providesImplicitNeighbourhood) elected.add(id)
             if ((id + 1) % INITIALIZATION_BATCH == 0) yield(Unit)
         }
         val electedIds = elected.toIntArray()
@@ -131,7 +138,7 @@ class ImplicitSeeding(
         for (fid in seeds) {
             yield(Unit)
             // A failed seed leaves its coordinates searchable by ordinary repair.
-            if (projection.invariants[fid].seedFeasible(state, fid)) {
+            if (projection.invariant(fid).seedFeasible(state, fid)) {
                 val scope = problem.factors[fid].intVars
                 for (i in scope.indices) {
                     owners[scope[i]] = fid
