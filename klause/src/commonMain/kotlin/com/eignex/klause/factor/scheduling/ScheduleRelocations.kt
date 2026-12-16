@@ -290,7 +290,8 @@ internal class ScheduleRelocations(
         for (part in parts) {
             when (part) {
                 is Move.BoolFlip -> {
-                    if (state.projection.booleanOccurrences[part.varId].any { state.problem.factors[it] is Cumulative }) {
+                    val readers = state.projection.booleanOccurrences[part.varId]
+                    if (readers.any { state.problem.factors[it] is Cumulative }) {
                         return null
                     }
                 }

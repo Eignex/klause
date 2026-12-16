@@ -217,7 +217,11 @@ internal fun LocalSearchState.recordConeDegrees(intSeeds: IntArray, boolSeeds: I
     val net = invariants ?: return
     for (idx in net.affectedNodes(intSeeds, boolSeeds)) {
         val n = net.node(idx)
-        val occ = if (n.outIsBool) projection.booleanOccurrences[n.out] else FactorOccurrences(projection.intOccurrences[n.out])
+        val occ = if (n.outIsBool) {
+            projection.booleanOccurrences[n.out]
+        } else {
+            FactorOccurrences(projection.intOccurrences[n.out])
+        }
         for (fid in occ) recordFirstDegree(base, fid)
     }
 }

@@ -492,7 +492,7 @@ class LocalSearchState private constructor(
         val old = assignment.intValue(intVar)
         if (old == newValue) return@sequence
         definitionValues?.intChanged(intVar)
-        val touched = projection.intOccurrences[intVar]
+        val touched = FactorOccurrences(projection.intOccurrences[intVar])
         retractForIntSet(touched)
         assignmentRevision++
         assignment.setInt(intVar, newValue)
@@ -917,7 +917,10 @@ class LocalSearchState private constructor(
 
     // Brute-force factors subtract their pre-move break/make contributions; incremental factors fold the whole
     // delta into their own update once the move is committed.
-    private inline fun retractBruteForce(touchedFactors: FactorOccurrences, maintainsIncrementally: (Invariant) -> Boolean) {
+    private inline fun retractBruteForce(
+        touchedFactors: FactorOccurrences,
+        maintainsIncrementally: (Invariant) -> Boolean,
+    ) {
         if (!boolScoresInitialized) return
         touchedFactors.forEach { factorId ->
             if (!maintainsIncrementally(scoring[factorId])) adjustBoolBreakMake(factorId, -1)
