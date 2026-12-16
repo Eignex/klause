@@ -54,11 +54,19 @@ internal class WeightedClauseWorkers(
             )
         }
         val relaxation = complete ?: return cancelled(config, armId)
+        if (config is AlnsWorkerConfig) {
+            val occurrences = scorer ?: return cancelled(config, armId)
+            return config.materializeWeighted(
+                hard, objective, occurrences, localProjection, relaxation, privatePools, armId, seed + index,
+                lsLambda, onEvent, cancellation,
+            )
+        }
         val invocation = privateInvocation ?: return cancelled(config, armId)
         val worker = config.materialize(
             relaxation.problem, index, armId, seed, lsLambda, relaxation.objective, null, null, onEvent, privatePools,
         )
-        return PortfolioBuilder.bindRuntime(worker, invocation).projectWeightedClauses(identity, relaxation, cancellation)
+        return PortfolioBuilder.bindRuntime(worker, invocation)
+            .projectWeightedClauses(identity, relaxation, cancellation)
     }
 
     private fun cancelled(config: WorkerConfig, armId: Int): PortfolioWorker =

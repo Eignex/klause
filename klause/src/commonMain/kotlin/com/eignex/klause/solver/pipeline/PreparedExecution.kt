@@ -8,6 +8,7 @@ import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.TranscendentalProblem
+import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.objective.LinearObjective
 
@@ -158,9 +159,15 @@ internal class PreparedOperationBinding(
     val quadraticObjective: QuadraticObjectiveSpec? = null,
     val quadraticSense: ObjectiveSense = ObjectiveSense.MINIMIZE,
     val workingLinearObjective: LinearObjective? = null,
+    val weightedClauses: WeightedClauseSource? = null,
 ) {
     fun supportedBy(source: PreparedSourceStructure): Boolean {
         val execution = source.execution
+        if (weightedClauses != null) {
+            return execution is PreparedExecution.FiniteLinear && source.sourceModel === weightedClauses.problem &&
+                execution.model.numBoolVars == source.sourceBoolCount &&
+                execution.model.numIntVars == 0 && execution.model.numRealVars == 0
+        }
         if (execution is PreparedExecution.Transcendental && execution.source.hasObjective) {
             return objective == null && quadraticObjective == null &&
                 requireNotNull(execution.source.objective).supportsTranscendentalObjective()

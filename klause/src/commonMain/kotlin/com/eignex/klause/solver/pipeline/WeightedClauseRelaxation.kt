@@ -104,8 +104,8 @@ internal class WeightedClauseRelaxation private constructor(
             values[variable] = sample.boolValue(variable)
         }
         for (index in guardedClauses.indices) {
-            values[sourceWidth + index] = sourceObjective.violated(guardedClauses[index], cancellation, sample::boolValue)
-                ?: return null
+            values[sourceWidth + index] =
+                sourceObjective.violated(guardedClauses[index], cancellation, sample::boolValue) ?: return null
         }
         return Sample.fromOwned(values, emptyLongArray()).withSourceSemantics(problem.semantics)
     }

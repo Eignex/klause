@@ -11,6 +11,7 @@ import com.eignex.klause.solver.Optimizer
 import com.eignex.klause.solver.RepairSearch
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.result.MinimizeResult
 import kotlin.math.abs
 import kotlin.random.Random
@@ -62,7 +63,10 @@ internal data class RepairContext(
     val bestObjective: Double = Double.POSITIVE_INFINITY,
     val recordInnerWork: ((nodes: Long, moves: Long) -> Unit)? = null,
     val recordRepairResult: ((MinimizeResult) -> Unit)? = null,
-)
+    val weightedObjective: WeightedClauseObjective? = null,
+) {
+    fun evaluate(sample: Sample): Double = weightedObjective?.evaluate(sample) ?: objective.evaluate(sample)
+}
 
 internal class InnerLsRepair(val label: String = "standard", val flipsOverride: Long? = null) : RepairOperator {
     override fun repair(context: RepairContext): Sample? {
@@ -94,14 +98,14 @@ internal class BacktrackRepair(val label: String = "standard", val maxDecisions:
             )
             record?.invoke(it.stats.search.nodes.sum.toLong() - before, 0L)
             context.recordRepairResult?.invoke(step.sample?.let { sample ->
-                MinimizeResult.BestFound(sample, context.objective.evaluate(sample),
+                MinimizeResult.BestFound(sample, context.evaluate(sample),
                     checkNotNull(step.reason), it.stats)
             } ?: MinimizeResult.Unknown(checkNotNull(step.reason), it.stats))
             return step.sample
         }
         val engine = context.backtrack ?: return null
         val base = context.backtrackParams ?: return null
-        val incumbentObjective = context.objective.evaluate(context.incumbent)
+        val incumbentObjective = context.evaluate(context.incumbent)
         val pinned = base
             .withAssumptions(context.pinAssumptions)
             .copy(

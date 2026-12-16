@@ -25,6 +25,7 @@ import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.lifetimeCancellation
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.ceilingDouble
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.solver.result.AlnsStats
 import com.eignex.klause.solver.result.MinimizeResult
@@ -38,6 +39,7 @@ import com.eignex.klause.util.cancelledWhen
 import com.eignex.klause.util.workScheduled
 import com.eignex.kumulant.bandit.UnivariateBandit
 import com.eignex.kumulant.bandit.univariate.RouletteWheelBandit
+import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.math.ceil
 import kotlin.random.Random
@@ -90,6 +92,7 @@ internal class Alns(
     val pooledIncumbents: IncumbentExchange<Sample, Double>? = null,
     private val literalSweep: DefinitionalSweep? = null,
     private val connectedRepairLp: LpConfig? = null,
+    private val weighted: WeightedAlns? = null,
 ) : ResumableOptimizer<LocalSearchParams> {
 
     init {
@@ -155,7 +158,8 @@ internal class Alns(
                 // Pooled incumbents are engine results; only this worker's own pins are a new obligation.
                 val point = fresh.assignment
                 if (point !== current && point.numBoolVars == problem.numBoolVars &&
-                    point.numIntVars == problem.numIntVars && fresh.objective.isFinite() && improves(point, best) &&
+                    point.numIntVars == problem.numIntVars && fresh.objective.isFinite() &&
+                    improves(point, best, cancellation) &&
                     checkPointRestrictions(point, assumptions, cancellation) == null
                 ) {
                     best = point
@@ -169,11 +173,18 @@ internal class Alns(
         private fun accepts(sample: Sample, current: Sample?, cancellation: ExecutionControl): Boolean {
             val checked = finiteWitnessVerifier(problem, objective, assumptions, cancellation, toleranceCheck)
                 .verify(Candidate(sample, null))
-            return checked is Verification.Accepted && !cancellation() && improves(sample, current)
+            return checked is Verification.Accepted && !cancellation() && improves(sample, current, cancellation)
         }
 
-        private fun improves(sample: Sample, current: Sample?): Boolean = objective.evaluate(sample).isFinite() &&
-            (current == null || objective.evaluateExact(sample) < objective.evaluateExact(current))
+        private fun improves(sample: Sample, current: Sample?, cancellation: ExecutionControl): Boolean {
+            val cost = weighted?.objective
+            if (cost != null) {
+                val value = cost.evaluateExact(sample, cancellation) ?: return false
+                return current == null || cost.evaluateExact(current, cancellation)?.let { value < it } == true
+            }
+            return objective.evaluate(sample).isFinite() &&
+                (current == null || objective.evaluateExact(sample) < objective.evaluateExact(current))
+        }
 
         fun publish(sample: Sample, value: Double) {
             val target = exchange ?: return
@@ -195,7 +206,11 @@ internal class Alns(
             val initialResult = bootstrapIncumbent(objective, params, telemetry)
             initialResult.assignment ?: return withTelemetry(initialResult, telemetry.snapshot())
         }
-        val search = NeighborhoodSearch(objective, params, initialSample, telemetry, seeds)
+        val initialCost = weighted?.let {
+            it.objective.evaluateExact(initialSample, params.cancellation)
+                ?: return MinimizeResult.Unknown(TerminationReason.Cancelled, SolveStats(alns = telemetry.snapshot()))
+        }
+        val search = NeighborhoodSearch(objective, params, initialSample, telemetry, seeds, initialCost)
         var primaryFailure: Throwable? = null
         try {
             return search.advance(params)
@@ -224,11 +239,13 @@ internal class Alns(
         initialSample: Sample,
         private val telemetry: AlnsStatsSink,
         private val pooled: IncumbentSeeds,
+        initialCost: BigFraction?,
     ) : AutoCloseable {
         var bestSample = initialSample
             private set
-        var bestObj = objective.evaluate(initialSample)
+        var bestObj = initialCost?.toDouble() ?: objective.evaluate(initialSample)
             private set
+        private var bestExact = initialCost
         private var incumbent = bestSample
         private var incumbentObj = bestObj
         private val acceptancePolicy = acceptanceFor?.invoke(bestObj) ?: acceptance
@@ -254,16 +271,25 @@ internal class Alns(
             pooled.publish(bestSample, bestObj)
         }
 
-        fun adopt(sample: Sample, publish: Boolean = true): Boolean {
-            val obj = objective.evaluate(sample)
-            if (objective.evaluateExact(sample) >= objective.evaluateExact(bestSample)) return false
+        fun adopt(
+            sample: Sample,
+            publish: Boolean = true,
+            cancellation: ExecutionControl = currentCancellation,
+        ): Boolean {
+            val exact = weighted?.let { it.objective.evaluateExact(sample, cancellation) ?: return false }
+            if (!improves(sample, exact)) return false
             bestSample = sample
-            bestObj = obj
+            bestExact = exact
+            bestObj = exact?.toDouble() ?: objective.evaluate(sample)
             incumbent = sample
-            incumbentObj = obj
-            if (publish) pooled.publish(sample, obj)
+            incumbentObj = bestObj
+            if (publish) pooled.publish(sample, bestObj)
             return true
         }
+
+        private fun improves(sample: Sample, exact: BigFraction?): Boolean =
+            if (exact != null) exact < checkNotNull(bestExact)
+            else objective.evaluateExact(sample) < objective.evaluateExact(bestSample)
 
         fun finished(params: LocalSearchParams): Boolean =
             iter >= maxIterations ||
@@ -293,10 +319,9 @@ internal class Alns(
             if (!repairOpened && !params.cancellation()) {
                 val started = TimeSource.Monotonic.markNow()
                 try {
-                    repairSearch = (backtrack as? BacktrackSolver)?.let { bt ->
-                        backtrackParams?.let { bp ->
-                            bt.openRepair(objective, bp.copy(cancellation = repairCancellation))
-                        }
+                    repairSearch = backtrackParams?.copy(cancellation = repairCancellation)?.let { repairParams ->
+                        weighted?.openRepair(repairParams)
+                            ?: (backtrack as? BacktrackSolver)?.openRepair(objective, repairParams)
                     }
                     telemetry.repairCpNodes += repairSearch?.stats?.search?.nodes?.sum?.toLong() ?: 0L
                     repairOpened = true
@@ -364,7 +389,7 @@ internal class Alns(
                 tracedRepair = attempt
                 if (attempt != null) {
                     attempt.scopeComplete = freed != null
-                    val exact = if (problem.numRealVars == 0) objective.evaluateExact(bestSample) else null
+                    val exact = bestExact ?: if (problem.numRealVars == 0) objective.evaluateExact(bestSample) else null
                     repairTrace?.recordBest(attempt, bestObj, bestSample, exact)
                 }
                 if (freed == null) {
@@ -384,7 +409,7 @@ internal class Alns(
                 val context = RepairContext(
                     inner, perIterParams, objective, pinAssumptions, incumbent, freed, rng, session,
                     backtrack = backtrack, backtrackParams = backtrackParams,
-                    repairSearch = repairSearch, bestObjective = bestObj,
+                    repairSearch = repairSearch, bestObjective = bestExact?.ceilingDouble() ?: bestObj,
                     recordInnerWork = { nodes, moves ->
                         telemetry.repairCpNodes += nodes
                         telemetry.repairLsMoves += moves
@@ -392,6 +417,7 @@ internal class Alns(
                     recordRepairResult = attempt?.let { entry ->
                         { result -> repairTrace?.recordResult(entry, result) }
                     },
+                    weightedObjective = weighted?.objective,
                 )
                 val repairStarted = TimeSource.Monotonic.markNow()
                 val repaired = repairOperators[repairIdx].repair(context)
@@ -403,11 +429,14 @@ internal class Alns(
                     iter++
                     continue
                 }
-                val repairedObj = objective.evaluate(repaired)
+                val repairedExact = weighted?.let {
+                    it.objective.evaluateExact(repaired, params.cancellation) ?: break
+                }
+                val repairedObj = repairedExact?.toDouble() ?: objective.evaluate(repaired)
                 repairTrace?.record(attempt, "repaired", repaired)
                 repairTrace?.finish(attempt, RepairEndpoint.Repaired)
 
-                val isNewBest = objective.evaluateExact(repaired) < objective.evaluateExact(bestSample)
+                val isNewBest = improves(repaired, repairedExact)
                 val accept = isNewBest || acceptancePolicy.accept(repairedObj, incumbentObj, rng)
                 val reward = when {
                     isNewBest -> newBestReward
@@ -431,6 +460,7 @@ internal class Alns(
                 if (isNewBest) {
                     bestSample = repaired
                     bestObj = repairedObj
+                    bestExact = repairedExact
                     pooled.publish(repaired, repairedObj)
                 }
                 if (accept) {
@@ -671,7 +701,7 @@ internal class Alns(
             sliceWork: Long,
             onIncumbent: (MinimizeResult.WithSample) -> Unit,
         ): Long {
-            seeds.acquire(null, token)?.let { acceptBootstrap(it, onIncumbent) }
+            seeds.acquire(null, token)?.let { acceptBootstrap(it, token, onIncumbent) }
             if (neighborhood != null || cpFinished) return 0L
             val cpToken = token.shorten(BT_BOOTSTRAP_FRACTION) or ExecutionControl { neighborhood != null }
             val started = TimeSource.Monotonic.markNow()
@@ -692,10 +722,10 @@ internal class Alns(
                     }
                 } else {
                     handle.runSlice(cpToken, Long.MAX_VALUE, if (bounded) sliceWork else -1L) {
-                        acceptBootstrap(it.sample, onIncumbent)
+                        acceptBootstrap(it.sample, token, onIncumbent)
                     }
                 }
-                result?.assignment?.let { acceptBootstrap(it, onIncumbent) }
+                result?.assignment?.let { acceptBootstrap(it, token, onIncumbent) }
                 cpFinished = result != null
                 if (!bounded || handle == null) return 0L
                 // The caller charged the offer up front. Settle atomic excess and later repayment once.
@@ -727,7 +757,7 @@ internal class Alns(
                 val result = when (handle) {
                     is InstructionSlicedSearch ->
                         handle.runInstructionSlice(lsToken, Long.MAX_VALUE, sliceInstructions) {
-                            acceptBootstrap(it.sample, onIncumbent)
+                            acceptBootstrap(it.sample, token, onIncumbent)
                         }
                     null -> {
                         val bounded = lp.copy(
@@ -742,9 +772,9 @@ internal class Alns(
                         lsToken, Long.MAX_VALUE,
                         if (sliceInstructions == Long.MAX_VALUE) -1L else
                             ceil(sliceInstructions / LS_INSTRUCTIONS_PER_WORK).toLong(),
-                    ) { acceptBootstrap(it.sample, onIncumbent) }
+                    ) { acceptBootstrap(it.sample, token, onIncumbent) }
                 }
-                result?.assignment?.let { acceptBootstrap(it, onIncumbent) }
+                result?.assignment?.let { acceptBootstrap(it, token, onIncumbent) }
                 lsFinished = result != null
             } finally {
                 observeBootstrapWork()
@@ -752,13 +782,18 @@ internal class Alns(
             }
         }
 
-        private fun acceptBootstrap(sample: Sample, onIncumbent: (MinimizeResult.WithSample) -> Unit) {
+        private fun acceptBootstrap(
+            sample: Sample,
+            cancellation: ExecutionControl,
+            onIncumbent: (MinimizeResult.WithSample) -> Unit,
+        ) {
             observeBootstrapWork()
             val search = neighborhood
             if (search == null) {
-                neighborhood = NeighborhoodSearch(objective, params, sample, telemetry, seeds)
+                val exact = weighted?.let { it.objective.evaluateExact(sample, cancellation) ?: return }
+                neighborhood = NeighborhoodSearch(objective, params, sample, telemetry, seeds, exact)
                 onIncumbent(checkNotNull(neighborhood).result().copy(stats = stats))
-            } else if (search.adopt(sample)) {
+            } else if (search.adopt(sample, cancellation = cancellation)) {
                 onIncumbent(search.result().copy(stats = stats))
             }
         }

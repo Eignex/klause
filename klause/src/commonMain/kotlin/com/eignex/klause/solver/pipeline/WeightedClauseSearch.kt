@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.portfolio.WeightedClauseProof
 import com.eignex.klause.solver.GapBoundedSearch
 import com.eignex.klause.solver.IncumbentBootstrapSearch
 import com.eignex.klause.solver.InstructionSlicedSearch
@@ -14,10 +13,12 @@ import com.eignex.klause.util.ExecutionControl
 
 internal class WeightedClauseSearch(
     private val child: ResumableSearch,
-    private val projection: WeightedClauseProof,
+    private val project: (MinimizeResult) -> MinimizeResult,
+    private val finish: (MinimizeResult) -> MinimizeResult = project,
 ) : ResumableSearch by child, SlicePausableSearch, InstructionSlicedSearch, IncumbentBootstrapSearch, GapBoundedSearch,
     ReseedGuard, SliceWorkAccounting {
-    override val chargedInstructions: Long get() = instructions?.chargedInstructions ?: child.stats.ls.moves.sum.toLong()
+    override val chargedInstructions: Long
+        get() = instructions?.chargedInstructions ?: child.stats.ls.moves.sum.toLong()
     override val auxiliaryWork: Long get() = instructions?.auxiliaryWork ?: 0L
     override val appliedOptimalityGap: Boolean get() = bounds?.appliedOptimalityGap == true
     override val gapFloor: Double get() = bounds?.gapFloor ?: Double.POSITIVE_INFINITY
@@ -56,7 +57,7 @@ internal class WeightedClauseSearch(
         val result = if (child is SlicePausableSearch) {
             child.runSliceWithPause(global, sliceMillis, sliceNodes, pause, report)
         } else child.runSlice(global, sliceMillis, sliceNodes, report)
-        return result?.let(projection::finish)
+        return result?.let(finish)
     }
 
     override fun runInstructionSlice(
@@ -69,7 +70,7 @@ internal class WeightedClauseSearch(
         val counted = instructions
         val result = if (counted == null) child.runSlice(global, sliceMillis, sliceInstructions, report)
         else counted.runInstructionSlice(global, sliceMillis, sliceInstructions, report)
-        return result?.let(projection::finish)
+        return result?.let(finish)
     }
 
     override fun runScheduledSlice(
@@ -84,9 +85,12 @@ internal class WeightedClauseSearch(
         val counted = instructions
         val result = if (counted == null) child.runSlice(global, sliceMillis, sliceWork, report)
         else counted.runScheduledSlice(global, sliceMillis, sliceInstructions, sliceWork, instructionsPerWork, report)
-        return result?.let(projection::finish)
+        return result?.let(finish)
     }
 
-    private fun sourcePublication(onIncumbent: (MinimizeResult.WithSample) -> Unit): (MinimizeResult.WithSample) -> Unit =
-        { point -> (projection.project(point) as? MinimizeResult.WithSample)?.let(onIncumbent) }
+    private fun sourcePublication(
+        onIncumbent: (MinimizeResult.WithSample) -> Unit,
+    ): (MinimizeResult.WithSample) -> Unit = { point ->
+        (project(point) as? MinimizeResult.WithSample)?.let(onIncumbent)
+    }
 }

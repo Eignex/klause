@@ -1,5 +1,7 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.backtrack.BacktrackPresets
+import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.formats.dimacs.Dimacs
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.Sample
@@ -31,11 +33,15 @@ class WeightedClauseProofTest {
             ModelIdentity.of(relaxation.problem, relaxation.objective),
         )
         val overpaid = Sample(booleanArrayOf(false, false, true, true, true), longArrayOf())
+        val backtrack = BacktrackSolver(relaxation.problem)
         val child = PortfolioWorker.ofMinimize("guarded", 0) { cutoff, _, _, _ ->
             sequence {
                 yield(MinimizeResult.BestFound(overpaid, 18.0, TerminationReason.BudgetExhausted))
                 assertEquals(7.0, cutoff())
-                yield(MinimizeResult.Unknown(TerminationReason.SearchExhausted))
+                val params = BacktrackPresets.satOptimized(randomSeed = 1L).copy(objectiveBoundSupplier = cutoff)
+                val exhaustion = assertIs<MinimizeResult.Unknown>(backtrack.minimize(relaxation.objective, params))
+                assertEquals(TerminationReason.SearchExhausted, exhaustion.reason)
+                yield(exhaustion)
             }
         }.bindSource(SourceWorkerBinding(native, sharingInvocation = native)).also { it.controlsObjectiveCutoff = true }
         val canonical = EngineInvocation(hard.prepareExecutionPlan(), ModelIdentity.of(source))

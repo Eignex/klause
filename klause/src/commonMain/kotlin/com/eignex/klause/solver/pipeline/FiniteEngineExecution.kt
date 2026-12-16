@@ -284,7 +284,9 @@ private fun executeSourceWeightedMinimum(
                 ?: return MinimizeResult.Unknown(TerminationReason.Cancelled)
             val params = controls.params.copy(
                 cancellation = stop,
-                toleranceCheck = request.toleranceCheck?.let { check -> { sample -> check(relaxation.sourceSample(sample)) } },
+                toleranceCheck = request.toleranceCheck?.let { check ->
+                    { sample -> check(relaxation.sourceSample(sample)) }
+                },
                 optimalityGap = request.optimalityGap,
             )
             val solver = BacktrackSolver(relaxation.problem, request.lpSolveContext)

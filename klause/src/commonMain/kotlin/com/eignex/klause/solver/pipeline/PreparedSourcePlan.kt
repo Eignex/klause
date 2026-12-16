@@ -13,6 +13,7 @@ import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SourceSemanticsOwner
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.TranscendentalProblem
+import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.presolve.SourceMapping
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.FactorProjectionProviders
@@ -183,6 +184,13 @@ class PreparedSourcePlan private constructor(
     internal val workingLinearObjective: LinearObjective?
         get() = operation.workingLinearObjective ?: operation.objective
 
+    internal val weightedClauses: WeightedClauseSource? get() = operation.weightedClauses
+
+    internal fun withWeightedClauses(source: WeightedClauseSource): PreparedSourcePlan {
+        require(sourceModel === source.problem) { "weighted clauses belong to another source" }
+        return PreparedSourcePlan(preparation, PreparedOperationBinding(weightedClauses = source), finiteSourceMapping)
+    }
+
     internal fun withWorkingLinearObjective(objective: LinearObjective?): PreparedSourcePlan = PreparedSourcePlan(
         preparation,
         PreparedOperationBinding(
@@ -191,6 +199,7 @@ class PreparedSourcePlan private constructor(
             quadraticObjective,
             quadraticSense,
             objective,
+            weightedClauses,
         ),
         finiteSourceMapping,
     )
@@ -263,7 +272,9 @@ class PreparedSourcePlan private constructor(
 
     /** Bind an immutable linear objective without reselecting source ownership. */
     fun withObjective(objective: LinearObjective, maximize: Boolean = false): PreparedSourcePlan {
-        require(!hasLinearSourceCoordinates) { "the source retains its embedded original objective" }
+        require(!hasLinearSourceCoordinates && weightedClauses == null) {
+            "the source retains its embedded original objective"
+        }
         return PreparedSourcePlan(preparation, PreparedOperationBinding(objective, maximize), finiteSourceMapping)
     }
 
@@ -272,7 +283,9 @@ class PreparedSourcePlan private constructor(
         objective: QuadraticObjectiveSpec,
         sense: ObjectiveSense = ObjectiveSense.MINIMIZE,
     ): PreparedSourcePlan {
-        require(!hasLinearSourceCoordinates) { "the source retains its embedded original objective" }
+        require(!hasLinearSourceCoordinates && weightedClauses == null) {
+            "the source retains its embedded original objective"
+        }
         return PreparedSourcePlan(
             preparation,
             PreparedOperationBinding(quadraticObjective = objective, quadraticSense = sense),

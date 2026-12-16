@@ -110,7 +110,8 @@ object PortfolioBuilder {
         weightedCancellation: ExecutionControl = ExecutionControl.Never,
     ): List<FinitePortfolioFactory> {
         val facts = ProblemFacts.of(
-            problem, profile, scenario.lpCeiling, objective, weightedClauses = (weightedSource?.numSoftClauses ?: 0) > 0,
+            problem, profile, scenario.lpCeiling, objective,
+            weightedClauses = (weightedSource?.numSoftClauses ?: 0) > 0,
         ) { recipe, eligibility ->
             onEvent?.invoke("portfolio", SearchEvent.WorkerAdmission(recipe, eligibility.admitted,
                 eligibility.requirements.toString(), eligibility.declines))
@@ -234,8 +235,9 @@ object PortfolioBuilder {
                         if (family == ArmFamily.Backtrack) WorkerObjectiveView.CANONICAL
                         else WorkerObjectiveView.CANONICAL_WITH_GUIDANCE,
                         authority, facts.construction,
-                        sourceMapping = if (privateCoordinates || weighted != null) WorkerSourceMapping.CHECKED_RECONSTRUCTION
-                        else WorkerSourceMapping.WORKING_COORDINATES)
+                        sourceMapping = if (privateCoordinates || weighted != null) {
+                            WorkerSourceMapping.CHECKED_RECONSTRUCTION
+                        } else WorkerSourceMapping.WORKING_COORDINATES)
                     observe("portfolio", SearchEvent.WorkerAdmission(config.label, true,
                         requirements.toString(), emptyList(), selected = true, role = plan.seats[armId]))
                 }

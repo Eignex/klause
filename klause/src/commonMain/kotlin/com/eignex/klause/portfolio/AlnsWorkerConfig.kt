@@ -7,7 +7,9 @@ import com.eignex.klause.localsearch.AcceptanceCriterion
 import com.eignex.klause.localsearch.CostShaping
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchParams
+import com.eignex.klause.localsearch.LocalSearchPreparation
 import com.eignex.klause.localsearch.LocalSearchSolver
+import com.eignex.klause.localsearch.WeightedClauseOccurrences
 import com.eignex.klause.localsearch.schedule.Geometric
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpTechnique
@@ -15,14 +17,18 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.meta.alns.Alns
 import com.eignex.klause.meta.alns.BacktrackRepair
 import com.eignex.klause.meta.alns.DiffnOrderScope
+import com.eignex.klause.meta.alns.WeightedAlns
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.WeightedClauseObjective
+import com.eignex.klause.solver.pipeline.WeightedClauseRelaxation
 import com.eignex.klause.solver.pipeline.finiteExactNeighborhoodWorker
 import com.eignex.klause.solver.pipeline.fixedDiscreteSample
 import com.eignex.klause.solver.result.SearchEvent
+import com.eignex.klause.util.ExecutionControl
 import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.random.Random
@@ -124,12 +130,6 @@ internal class AlnsWorkerConfig private constructor(
         val evidenceModel = ModelIdentity.of(problem, objective)
         val matchedPools = pools?.takeIf { it.identity?.matches(evidenceModel) != false }
         val workerLabel = "alns/${profile.label}"
-        // One pool carries globally-valid learned clauses across repair fragments. A repair learns under
-        // pins and an incumbent, so its permanent (objective-bound, blocking) clauses and LP Farkas nogoods
-        // hold only under those pins and are not shared.
-        val repairClauses = SharedClausePool(measureMemory = sharingMemory,
-            memorySampleWork = sharingMemoryWork, memorySampleScratchEntries = sharingMemoryScratch,
-            softLimitBytes = sharingMemoryBytes)
         val meter = SharingMeter()
         val alns = Alns(
             inner = LocalSearchSolver(
@@ -144,13 +144,7 @@ internal class AlnsWorkerConfig private constructor(
             },
             repairOperators = BacktrackRepair.Defaults,
             backtrack = BacktrackSolver(problem, LpSolveContext.finite(floatLp), matchedPools?.nativeProjection),
-            backtrackParams = BacktrackParams(
-                randomSeed = seed + index,
-                clauseExchange = PoolClauseExchange(repairClauses, skipPermanent = true,
-                    shareGlobalNogoods = false, meter = meter),
-                nodeBudget = nodeBudget,
-                toleranceCheck = toleranceCheck,
-            ),
+            backtrackParams = repairParams(seed + index, meter, toleranceCheck),
             minDestroyFraction = profile.minDestroyFraction,
             maxDestroyFraction = profile.maxDestroyFraction,
             pooledIncumbents = matchedPools?.solutions,
@@ -162,8 +156,79 @@ internal class AlnsWorkerConfig private constructor(
             },
             rng = Random(seed + index),
         )
+        return worker(alns, workerLabel, armId, seed + index, lsLambda, objective, lsObjective, onEvent)
+            .bindEvidence(evidenceModel).also {
+                it.nativeProjection = matchedPools?.nativeProjection
+                it.sharingMeter = meter
+            }
+    }
+
+    internal fun materializeWeighted(
+        hard: BakedProblem,
+        sourceObjective: WeightedClauseObjective,
+        occurrences: WeightedClauseOccurrences,
+        projection: LocalSearchPreparation,
+        relaxation: WeightedClauseRelaxation,
+        pools: SharedPools?,
+        armId: Int,
+        seed: Long,
+        lsLambda: Double,
+        onEvent: ((String, SearchEvent) -> Unit)?,
+        cancellation: ExecutionControl,
+    ): PortfolioWorker {
+        val meter = SharingMeter()
+        val workerLabel = "alns/${profile.label}"
+        val local = LocalSearchSolver(hard).apply { engine.projection = projection }
+        val repair = BacktrackSolver(relaxation.problem, LpSolveContext.finite(false), pools?.nativeProjection)
+        val context = WeightedAlns(sourceObjective, occurrences, relaxation, local, repair, cancellation)
+        val alns = Alns(
+            inner = context.inner,
+            destroyOperators = context.destroyOperators,
+            repairOperators = BacktrackRepair.Defaults,
+            backtrack = context.backtrack,
+            backtrackParams = repairParams(seed, meter, toleranceCheck?.let { check ->
+                { sample -> check(relaxation.sourceSample(sample)) }
+            }),
+            minDestroyFraction = profile.minDestroyFraction,
+            maxDestroyFraction = profile.maxDestroyFraction,
+            acceptanceFor = acceptanceFactory(),
+            rng = Random(seed),
+            weighted = context,
+        ).also { it.incumbentToleranceCheck = toleranceCheck }
+        return worker(alns, workerLabel, armId, seed, lsLambda, relaxation.objective, null, onEvent)
+            .bindEvidence(ModelIdentity.of(sourceObjective.source), provesResults = false).also {
+                it.nativeProjection = pools?.nativeProjection
+                it.sharingMeter = meter
+            }
+    }
+
+    private fun repairParams(seed: Long, meter: SharingMeter, tolerance: ((Sample) -> Boolean)?): BacktrackParams {
+        // Fragment pins and incumbent bounds stay local to each repair.
+        val clauses = SharedClausePool(measureMemory = sharingMemory,
+            memorySampleWork = sharingMemoryWork, memorySampleScratchEntries = sharingMemoryScratch,
+            softLimitBytes = sharingMemoryBytes)
+        return BacktrackParams(
+            randomSeed = seed,
+            clauseExchange = PoolClauseExchange(
+                clauses, skipPermanent = true, shareGlobalNogoods = false, meter = meter,
+            ),
+            nodeBudget = nodeBudget,
+            toleranceCheck = tolerance,
+        )
+    }
+
+    private fun worker(
+        alns: Alns,
+        workerLabel: String,
+        armId: Int,
+        seed: Long,
+        lsLambda: Double,
+        objective: LinearObjective?,
+        lsObjective: IncrementalObjective?,
+        onEvent: ((String, SearchEvent) -> Unit)?,
+    ): PortfolioWorker {
         val params = LocalSearchParams(
-            randomSeed = seed + index,
+            randomSeed = seed,
             costShaping = CostShaping.Linear(lambda = lsLambda),
             lsObjective = lsObjective,
             onEvent = onEvent?.let { sink -> { e -> sink(workerLabel, e) } },
@@ -179,10 +244,8 @@ internal class AlnsWorkerConfig private constructor(
             withInstructionBudget = { p, limit ->
                 p.copy(maxInstructions = minOf(p.maxInstructions ?: Long.MAX_VALUE, limit))
             },
-        ).bindEvidence(evidenceModel).also {
+        ).also {
             it.family = ArmFamily.Lns
-            it.nativeProjection = matchedPools?.nativeProjection
-            it.sharingMeter = meter
         }
     }
 

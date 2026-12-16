@@ -202,7 +202,8 @@ class PresolveConfig(
     internal fun forWeightedClauses(): PresolveConfig = PresolveConfig(
         emphasis,
         overrides + PresolvePass.entries.filter {
-            it.stage != PresolvePass.Stage.CONSTRUCTION && it != PresolvePass.PROBE && it != PresolvePass.SUBSUME_CLAUSES
+            it.stage != PresolvePass.Stage.CONSTRUCTION &&
+                it != PresolvePass.PROBE && it != PresolvePass.SUBSUME_CLAUSES
         }.associateWith { false },
         probeBudgetPerVarOverride, probeTotalBudgetOverride, affinePivotOrder, abortFraction, maxRounds,
         preserveStructure, structuralImpactLimit,

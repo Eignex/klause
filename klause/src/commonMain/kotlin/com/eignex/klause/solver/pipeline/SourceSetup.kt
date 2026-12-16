@@ -187,7 +187,11 @@ object SourceSetup {
                 request.operation == ExecutionOperation.ENUMERATE || problem.statesOpenRealComparison(),
             allowExtremumSelectors = request.operation in sourceOperations,
         )
-        return SourceRouteSelection(request, route, stop)
+        val weighted = request.source.weightedClauses
+        val selected = if (weighted != null && route is SourceProblemRoute.Finite) {
+            route.copy(preparedPlan = route.preparedPlan.withWeightedClauses(weighted))
+        } else route
+        return SourceRouteSelection(request, selected, stop)
     }
 }
 

@@ -421,9 +421,7 @@ internal fun FinitePipeline.solve(
         )
     }
     val preparationStart = TimeSource.Monotonic.markNow()
-    var preparation = if (request.shape.sourceInvocation?.source?.weightedClauses != null) {
-        prepare(request.preparationRequest(stop), optionalEngineBake = false, optimizationRoot = true)
-    } else prepare(request.preparationRequest(stop))
+    var preparation = prepare(request.preparationRequest(stop))
     var preparationElapsed = preparationStart.elapsedNow()
     if (request.prepareOnly) return result(preparation, preparationElapsed, FiniteSolveOutcome.PreparedOnly)
     if (preparation.presolve?.infeasible == true) {

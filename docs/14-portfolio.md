@@ -133,6 +133,14 @@ objective value. A native arithmetic publication from a private invocation is ch
 against the containing invocation's pins, which its producer did not enforce. A shared
 point keeps its producing publication instead of acquiring another worker's identity.
 
+Weighted-clause workers share native clauses, objective floors and guarded
+witnesses within their common relaxation coordinates. The portfolio verifies the
+private completion in those coordinates and checks the projected witness against
+the hard source. Exact source costs order the canonical exchange and supply the
+cutoff for the private complete workers. Local search and ALNS neighborhood
+selection stay in source coordinates. ALNS sends the fixed source variables to
+its native repair, which can choose the relaxation literals for that fragment.
+
 ### Owned assignments
 
 Incumbents carry immutable source coordinates in `Sample`, including exact integers

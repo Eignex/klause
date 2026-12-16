@@ -242,7 +242,7 @@ internal class LocalSearchProbe(
             } else null
             val oldObjective = if (
                 objective != null && objective !is LinearObjective && objective !is FunctionalObjective &&
-                    weightedClauseDelta == null
+                weightedClauseDelta == null
             ) {
                 objective.evaluate(assignment)
             } else {

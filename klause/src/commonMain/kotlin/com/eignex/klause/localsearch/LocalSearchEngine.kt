@@ -556,7 +556,8 @@ internal class LocalSearchEngine(
             params.objectiveGuidance == ObjectiveGuidance.Functional && perMoveInvariants && definitionalSweep != null
         }
         runMinimizeStream(
-            gradient ?: objective, objective, params, eff, warm, sink, checkpoint, onFinished, timing, weightedOccurrences,
+            gradient ?: objective, objective, params, eff, warm, sink, checkpoint, onFinished, timing,
+            weightedOccurrences,
         )
     }.withActiveLocalSearchTime(timing)
 
@@ -1261,7 +1262,8 @@ internal class LocalSearchEngine(
         // Strategies consulting shapedBreakScore see the objective before feasibility.
         timing?.recordObjectiveScoring(if (objective is FunctionalObjective) "functional" else "plain")
         if (weightedOccurrences != null) {
-            state.weightedScoring = WeightedClauseScoring(objective as WeightedClauseObjective, weightedOccurrences, state.assignment)
+            state.weightedScoring =
+                WeightedClauseScoring(objective as WeightedClauseObjective, weightedOccurrences, state.assignment)
         }
         state.shaping.objective = state.weightedScoring ?: objective
         state.shaping.shapingLambda = (params.costShaping as? CostShaping.Linear)?.lambda ?: 0.0

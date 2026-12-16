@@ -62,7 +62,7 @@ class WcnfModeTest {
     @Test
     fun `default weighted optimization should publish a source cost above double integer precision`() {
         val out = captureStdout {
-            main(arrayOf(wcnf("h -1 0\nh -2 0\n9007199254740993 1 2 0\n")))
+            main(arrayOf(wcnf("9007199254740993 1 2 0\n9007199254740994 -1 0\n9007199254740994 -2 0\n")))
         }
         assertTrue("s OPTIMUM FOUND" in out, out)
         assertTrue("o 9007199254740993" in out.lineSequence().toList(), out)

@@ -207,7 +207,7 @@ class PortfolioWorker private constructor(
                 { bound, cancel, warm ->
                     projection.reset()
                     val seed = warm?.let { relaxation.extend(it, cancel ?: lifetime) }
-                    open(bound, cancel, seed)?.let { WeightedClauseSearch(it, projection) }
+                    open(bound, cancel, seed)?.let { WeightedClauseSearch(it, projection::project, projection::finish) }
                 }
             },
             resumableSolveFn = null,

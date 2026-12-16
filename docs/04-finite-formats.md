@@ -45,12 +45,14 @@ weight. Tautologies carry zero cost. The combined fixed cost of empty soft
 clauses fits a signed 64-bit value, and assignment costs sum exactly even when
 they exceed that range.
 
-The WCNF CLI attaches that source objective. Local search scores violations
-directly. A worker that needs a linear objective uses a private view in which
-foldable unit costs enter the Boolean objective and each remaining soft clause
-gets a positively priced relaxation literal. Every source point extends at
-its exact cost, and any point in the private view projects to a source point of
-equal or lower cost. Complete workers can use their regular objective bounds.
+The WCNF CLI attaches that source objective even when the hard model has no
+clauses. Preparation retains the original Boolean coordinates for the weighted
+clauses. Local search scores violations directly. A worker that needs a linear
+objective uses a private view in which foldable unit costs enter the Boolean
+objective and each remaining soft clause gets a positively priced relaxation
+literal. Every source point extends at its exact cost. A point in the private
+view projects to a source point of equal or lower cost. Complete workers can
+use their regular objective bounds.
 Published points use original coordinates and their exact source costs.
 
 `Dimacs.parseWcnf` also exposes the document API. Its `toProblem` method gives

@@ -6,8 +6,8 @@ import com.eignex.klause.solver.Assignment
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.WeightedClauseObjective
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ExactIntegerSum
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -142,7 +142,9 @@ internal class WeightedClauseScoring(
                     break
                 }
             }
-            if (!otherSatisfied) sum.addDelta(source.softWeights[clause], if (previous) 0 else 1, if (previous) 1 else 0)
+            if (!otherSatisfied) {
+                sum.addDelta(source.softWeights[clause], if (previous) 0 else 1, if (previous) 1 else 0)
+            }
         }
     }
 
