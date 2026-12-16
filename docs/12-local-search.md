@@ -434,7 +434,9 @@ existing order and retains the sweep nodes for evaluation. This optional gradien
 view agrees with the canonical objective at every feasible assignment. Source
 factors stay enforced, and hints grant no feasibility or proof authority.
 On a clause-only source with no move sweep, a Boolean gradient retains the ordered
-source folds and borrows the objective's coefficient buffer.
+source folds and borrows the objective's coefficient buffer. Packed bits track
+priced coordinates and deduplicate leaves in the coefficient span. The gradient
+copies coefficients for indexed delta preparation and maintained cost sweeps.
 Native Element cones evaluate their selected constant or variable cell. An invalid
 index retains the stored result, matching the maintenance node's no-write behavior.
 Live-network scoring reads the canonical terms after the complete maintained probe,
