@@ -744,6 +744,15 @@ class AmplNlModeTest {
     }
 
     @Test
+    fun `an exact NL sine objective should prove the fixed principal root optimum`() {
+        val output = optimizeUnary(41, "4 2", argument = "o39\nv0", minimize = true)
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue("o sin(root(2;[-2,0,1]))" in output.lines(), output)
+        assertTrue("v x0=2" in output.lines(), output)
+    }
+
+    @Test
     fun `an exact NL inverse hyperbolic sine objective should prove the fixed argument optimum`() {
         val output = optimizeUnary(50, "4 0.75", minimize = true)
 

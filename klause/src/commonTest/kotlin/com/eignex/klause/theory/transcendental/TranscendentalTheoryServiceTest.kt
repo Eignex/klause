@@ -139,6 +139,28 @@ class TranscendentalTheoryServiceTest {
     }
 
     @Test
+    fun `an optional sign bound should leave a distinct sine argument available`() {
+        val x = TranscendentalExpression.Variable(SourceRealId(0))
+        val guard = TranscendentalFormula.BooleanVariable(SourceBoolId(0))
+        val square = atom(TranscendentalExpression.Power(x, 2), PolynomialRelation.EQ, constant(2))
+        val positive = atom(x, PolynomialRelation.GE, constant(0))
+        val polynomial = RationalPolynomial(listOf(BigFraction.ofLong(-2), BigFraction.ZERO, BigFraction.ONE))
+        val root = AlgebraicReal(polynomial, 2, RationalInterval(BigFraction.ONE, BigFraction.ofLong(2)))
+        val exact = TranscendentalExpression.ExactValue(ExactRealValue(ExactRealExpression.Algebraic(root)))
+        val comparison = atom(TranscendentalExpression.Function(TranscendentalFunction.SIN, x),
+            PolynomialRelation.LT, TranscendentalExpression.Function(TranscendentalFunction.SIN, exact))
+        val formula = TranscendentalFormula.And(listOf(square, TranscendentalFormula.Or(listOf(positive, guard)),
+            comparison))
+        val source = TranscendentalProblem(formula, emptyMap(), mapOf("x" to 0), mapOf("b" to 0))
+
+        val result = TranscendentalTheoryService(source).check(
+            TranscendentalCondition(PolynomialCondition(bools = mapOf(0 to true))),
+        )
+
+        assertIs<TranscendentalCheckResult.Witness>(result)
+    }
+
+    @Test
     fun `a source equality should bound a cosine argument in the relaxation`() {
         val x = TranscendentalExpression.Variable(SourceRealId(0))
         val y = TranscendentalExpression.Variable(SourceRealId(1))

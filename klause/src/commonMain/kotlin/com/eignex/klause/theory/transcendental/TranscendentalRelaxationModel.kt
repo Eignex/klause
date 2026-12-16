@@ -28,6 +28,7 @@ internal class TranscendentalRelaxationModel(
     private val minusOne = constant(BigFraction.MINUS_ONE)
     private val conditions = ArrayList<PolynomialRealFormula>()
     private val fixed = HashMap<SourceRealId, PolynomialExpression.Constant>()
+    private lateinit var fixedAlgebraicArguments: Lazy<FixedAlgebraicArguments>
     private val applications = ArrayList<TranscendentalApplication>()
     private val functionValues = HashMap<Triple<TranscendentalFunction, PolynomialExpression, PolynomialRealFormula>,
         PolynomialExpression.Variable>()
@@ -42,6 +43,9 @@ internal class TranscendentalRelaxationModel(
                 bind(equality.left, equality.right)
                 bind(equality.right, equality.left)
             }
+        }
+        fixedAlgebraicArguments = lazy(LazyThreadSafetyMode.NONE) {
+            FixedAlgebraicArguments(source, fixed, arithmetic.algebraic.arithmetic)
         }
         val result = boolean(source, PolynomialRealFormula.Constant(true))
         return and(listOf(result) + conditions)
@@ -101,6 +105,16 @@ internal class TranscendentalRelaxationModel(
                 enforce(guard, bound)
             }
             return comparison(first, reduced.relation, second)
+        }
+        if (applications != null &&
+            (applications.left is TranscendentalExpression.ExactValue ||
+                applications.right is TranscendentalExpression.ExactValue)
+        ) {
+            val shared = fixedAlgebraicArguments.value.shared(applications.left, applications.right)
+            if (shared != null) {
+                val value = functionValue(applications.function, expression(shared, guard), guard)
+                return comparison(value, reduced.relation, value)
+            }
         }
         return comparison(expression(reduced.left, guard), reduced.relation, expression(reduced.right, guard))
     }
