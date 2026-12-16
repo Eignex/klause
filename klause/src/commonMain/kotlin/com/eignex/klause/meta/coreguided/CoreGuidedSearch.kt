@@ -16,6 +16,7 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.presolve.SeparableObjectiveView
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.RootWorkMeter
@@ -77,6 +78,7 @@ internal class CoreGuidedSearch(
     private val coreRefinement: CoreRefinementMode = CoreRefinementMode.AUTO,
     continueProductive: Boolean = false,
     retainQueryLearning: Boolean = true,
+    private val sourceProjection: PropagationProblem? = null,
 ) : ResumableSearch,
     ReseedGuard {
     private val opened = timeSource.markNow()
@@ -655,7 +657,7 @@ internal class CoreGuidedSearch(
                 cutExchange = null,
                 objectiveBoundSupplier = if (continuation == null) params.objectiveBoundSupplier else null,
             )
-            val solver = BacktrackSolver(baked, lpSolveContext)
+            val solver = BacktrackSolver(baked, lpSolveContext, sourceProjection.takeIf { baked === base })
             val retained = queryLearning?.clauses.orEmpty()
             val capture = queryLearning?.let { learning ->
                 { session: PropagationSession, refuted: Boolean ->
