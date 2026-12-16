@@ -30,6 +30,11 @@ class GreedyInit {
         eligibility.setAssumptions(state.assumptions)
         eligibility.setInvariants(state.invariants)
         eligibility.setOwners(state.seeding.ownerInt)
+        if (state.projection.clauseScoring != null) {
+            yield(null)
+            yield(Pass(state, null, eligibility))
+            return@sequence
+        }
         val order = IntArray(varCount)
         yield(null)
         for (i in order.indices) {
@@ -49,17 +54,29 @@ class GreedyInit {
 
     internal inner class Pass(
         private val state: LocalSearchState,
-        private val order: IntArray,
+        private val order: IntArray?,
         private val eligibility: MoveSink,
     ) {
+        private val size = order?.size ?: state.problem.numBoolVars
+        private val booleanOrder = if (order == null) GreedyBooleanOrder(size) else null
         private var next = 0
 
         fun advance(stop: () -> Boolean): Boolean {
-            if (next == order.size) return true
+            if (next == size) return true
             state.repairInitialization {
-                while (next < order.size && !stop()) repairCoordinate(state, order[next++], eligibility)
+                while (next < size && !stop()) {
+                    val variable = order?.get(next) ?: drawBoolean()
+                    next++
+                    repairCoordinate(state, variable, eligibility)
+                }
             }
-            return next == order.size
+            return next == size
+        }
+
+        private fun drawBoolean(): Int {
+            val pending = checkNotNull(booleanOrder)
+            val rank = if (pending.remaining == 1) 0 else state.rng.nextInt(pending.remaining)
+            return pending.take(rank)
         }
     }
 
