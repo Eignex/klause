@@ -63,10 +63,14 @@ internal class PagedPropagationInts(private val size: Int, private val default: 
     val scanWork: Long get() = storedValues + pages.size
     val primitiveBytes: Long get() = (storedValues + live.size) * Int.SIZE_BYTES
 
-    fun sharingMemory(sample: SharingMemoryObservation) {
-        // A materialized column can also be observed through the Boolean reason or level array.
+    fun endsPage(index: Int): Boolean = index and PAGE_MASK == PAGE_MASK || index == size - 1
+
+    fun pageBytes(index: Int): Long = (pages[index ushr PAGE_SHIFT]?.size ?: 0).toLong() * Int.SIZE_BYTES
+
+    fun sharingMemory(sample: SharingMemoryObservation, protectedPageBytes: Long = pageValues * Int.SIZE_BYTES) {
         val array = dense
-        sample.owned(array ?: this, primitiveBytes, true)
+        if (array != null) sample.owned(array, primitiveBytes, true)
+        else sample.ownedPool(this, primitiveBytes, protectedPageBytes + live.size.toLong() * Int.SIZE_BYTES)
         sample.ownedReferences(pages, pages.size.toLong(), true)
     }
 

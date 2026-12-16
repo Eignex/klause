@@ -235,7 +235,6 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
 
     fun sharingMemory(sample: SharingMemoryObservation, protected: (Long) -> Boolean): Long {
         seed.sharingMemory(sample)
-        sizes.sharingMemory(sample)
         val replacementBytes = replacementValues * Long.SIZE_BYTES
         sample.ownedPool(this, replacementBytes, replacementBytes)
         sample.ownedReferences(replacements, replacements.size.toLong(), true)
@@ -244,14 +243,21 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         else sample.ownedReferences(tailPages, tailPages.size.toLong(), true)
         var postings = 0L
         var protectedPage = false
+        var protectedSizes = false
+        var protectedSizeBytes = 0L
         for (lit in 0 until literalCount) {
             sample.step()
             postings += size(lit)
             val tail = tail(lit)
-            if (tail != null) {
-                val retained = tail.sharingMemory(sample, prefixProtected(lit, tail, sample, protected), protected)
-                protectedPage = protectedPage || retained
+            val retained = if (tail == null) false else {
                 bytes += tail.primitiveBytes
+                tail.sharingMemory(sample, prefixProtected(lit, tail, sample, protected), protected)
+            }
+            protectedPage = protectedPage || retained
+            protectedSizes = protectedSizes || (sizes[lit] != 0 && (capacity(lit) != 0 || retained))
+            if (sizes.endsPage(lit)) {
+                if (protectedSizes) protectedSizeBytes += sizes.pageBytes(lit)
+                protectedSizes = false
             }
             if (smallTails == null && (lit and TAIL_MASK == TAIL_MASK || lit == literalCount - 1)) {
                 val page = tailPages[lit ushr TAIL_SHIFT]
@@ -264,6 +270,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
                 protectedPage = false
             }
         }
+        sizes.sharingMemory(sample, protectedSizeBytes)
         sample.record(mapOf("sessionWatchEntries" to postings))
         return bytes
     }

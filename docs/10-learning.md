@@ -281,7 +281,7 @@ neither search work nor source completion.
 
 Propagation is two-watched-literal unit propagation over a trail pointer, without
 per-factor dispatch or integer order literals, reading a per-session truth byte per
-variable; a satisfied blocker settles a posting before its clause is read. The lane
+variable; a satisfied blocker settles a posting before the clause is scanned. The lane
 shares the general trail, pins, antecedents and conflict analyzer. It wakes directly
 from the pin trail and tracks decision pins in a byte column. Boolean decision
 levels, reason handles, antecedents and pin positions use private pages for touched columns.

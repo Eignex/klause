@@ -757,7 +757,7 @@ class PropagationState private constructor(
 
     // Bool pins and atom establishments in pin order; 1UIP resolves against the most recently pinned variable.
     internal val boolPinOrder = IntArrayList(
-        initialCapacity = if (compactRootBools) 8 else problem.numBoolVars.coerceAtLeast(8),
+        initialCapacity = if (compactRootBools || usesNativeSat) 8 else problem.numBoolVars.coerceAtLeast(8),
     )
 
     /** Called with each variable [undoTo] unassigns; null when unsubscribed. */
