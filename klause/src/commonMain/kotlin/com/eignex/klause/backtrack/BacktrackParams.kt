@@ -126,10 +126,11 @@ data class BacktrackParams(
      */
     val solutionPhasing: Boolean = false,
     /**
-     * Cap on the learned-clause database size. Once exceeded, a forgetting pass at each restart keeps permanent
-     * clauses and glue clauses (LBD ≤ [lbdGlueThreshold]) and the lowest-LBD rest up to the cap (G. Audemard,
-     * L. Simon, "Predicting learnt clauses quality in modern SAT solvers", IJCAI 2009,
-     * https://www.ijcai.org/Proceedings/09/Papers/074.pdf). `null` (default) disables forgetting.
+     * Cap on the learned-clause database size. Once exceeded, a forgetting pass keeps permanent clauses and glue
+     * clauses (LBD ≤ [lbdGlueThreshold]) and the lowest-LBD rest up to the cap (G. Audemard, L. Simon, "Predicting
+     * learnt clauses quality in modern SAT solvers", IJCAI 2009, https://www.ijcai.org/Proceedings/09/Papers/074.pdf).
+     * Passes run at restarts and, outside the native SAT lane, at node boundaries once a tenth of the cap has been
+     * learned since the previous pass. `null` (default) disables forgetting.
      */
     val maxLearnedClauses: Int? = null,
     /** Optional modeled retained-byte soft limit; reclamation also runs without restarts. */

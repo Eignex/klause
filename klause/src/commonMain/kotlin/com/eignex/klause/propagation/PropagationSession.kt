@@ -1422,6 +1422,47 @@ class PropagationSession private constructor(
     internal val nativeCapContinuationHeap: Long get() = state.nativeEngine?.capContinuationHeap ?: 0L
     internal val nativeCapContinuationOperation: Long get() = state.nativeEngine?.capContinuationOperation ?: 0L
 
+    internal val generalCapWindowPending: Boolean
+        get() = retainedState?.let { it.nativeEngine == null && it.learned.capRanking.hasPending } == true
+    internal val generalCapPasses: Long
+        get() = retainedState?.takeIf { it.nativeEngine == null }?.learned?.capRanking?.passes ?: 0L
+
+    // Changes whenever a general window step moves its cursor, heap or pending operation.
+    internal val generalCapPosition: Triple<Long, Long, Long>?
+        get() = retainedState?.takeIf { it.nativeEngine == null }?.learned?.capRanking?.let {
+            Triple(it.continuationCursor, it.continuationHeap, it.continuationOperation)
+        }
+
+    /** Admission keys issued so far; each learned row takes the next one, so this counts admissions. */
+    internal val learnedAdmissions: Long get() = retainedState?.nextLearnedAdmissionKey ?: 0L
+
+    /** Admission key bound below which every own row was offered to the last glue export. */
+    internal val exportedLearnedAdmissions: Long get() = retainedState?.exportedLearnedAdmissions ?: 0L
+
+    internal fun learnedClauseAdmission(learnedIndex: Int): Long = state.learned.store.admission(learnedIndex)
+
+    /**
+     * Run the handle-preserving retired-row cleanup: integer-row cache entries, metadata pages and retired watch
+     * postings. It renumbers nothing, so it is valid at any decision level. True when nothing retired remains to clean.
+     */
+    internal fun sweepRetiredLearned(
+        maxWork: Long,
+        maxScratchBytes: Long,
+        cancelled: () -> Boolean,
+        polling: StopPolling? = null,
+    ): LearnedSweep {
+        val owner = retainedState ?: return LearnedSweep.Done
+        if (owner.nativeEngine != null || fixpointCancelled || inprocessingRootPending) return LearnedSweep.Stalled
+        val budget = ReclamationPreparation(maxWork, maxScratchBytes, cleanupCancellation(cancelled, polling)) {
+            owner.work += it
+        }
+        return when {
+            owner.sweepRetiredLearnedMemory(budget) -> LearnedSweep.Done
+            budget.progressed -> LearnedSweep.Advanced
+            else -> LearnedSweep.Stalled
+        }
+    }
+
     internal fun maintainCapWindow(
         cap: Int,
         maxWork: Long,
@@ -1432,8 +1473,10 @@ class PropagationSession private constructor(
         polling: StopPolling? = null,
         keep: (Int) -> Boolean,
     ): Int {
-        if (retainedState == null || decisionLevel != 0 || fixpointCancelled || isUnsatAtRoot ||
-            inprocessingRootPending
+        // The general policy protects every row a current or saved reason names, at any level; native protection
+        // covers root reasons only.
+        if (retainedState == null || (decisionLevel != 0 && state.nativeEngine != null) || fixpointCancelled ||
+            isUnsatAtRoot || inprocessingRootPending
         ) return 0
         val polled = cleanupCancellation(cancelled, polling)
         val retired = state.nativeEngine?.maintainCapWindow(cap, maxWork, maxScratchBytes, polled, canDrop, keep,
@@ -1797,7 +1840,9 @@ class PropagationSession private constructor(
                 SharedClause(exported, emptyLongArray(), lbd, key)
             } else asSharedClause(exported, lbd, key))
         }
-        return out.takeUnless { cancelled() }
+        if (cancelled()) return null
+        state.exportedLearnedAdmissions = state.nextLearnedAdmissionKey
+        return out
     }
 
     // Also publishes globally valid nogoods (LP Farkas certificates) outside the glue filter.

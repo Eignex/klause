@@ -641,8 +641,25 @@ while it advances, taking further attempts within the same slice; an unfunded
 attempt lets search proceed and stays retryable at later restarts. A completed pass
 waits for the next restart before aging tiers again, and reaching the active quota
 completes the pending pass without starting another tier epoch. Below the cap,
-retired-slot cleanup uses the containing grant without aging tier policy. The SAT
-preset enables capped tiered retention:
+retired-slot cleanup uses the containing grant without aging tier policy.
+
+The general store also reduces between restarts, so the cap holds in a search that
+rarely or never restarts. At each node boundary, after propagation reaches its
+fixpoint, a window a restart started runs to completion; otherwise a pass starts once
+the active store exceeds the cap and a tenth of the cap has been admitted since the
+previous completed pass, spreading one pass's work over a proportional number of
+conflicts. The pass takes funded steps until it completes, stops advancing or observes
+cancellation. A stalled pass waits for another tenth of the cap, and a cancelled one
+keeps its window pending. Passes run at any decision level: the general policy
+protects every row that a current Boolean reason, integer bound reason, saved undo
+reason or pending first attachment names, and permanent rows (model blockers,
+channeling clauses, the objective cutoff row) never enter the ranking. With a peer
+exchange, a pass between restarts retires only rows admitted before the last glue
+export, so every own row is still offered to export. A completed pass runs the
+handle-preserving retired-row cleanup; compaction stays at restarts and roots. The
+native lane reduces only at restart boundaries.
+
+The SAT preset enables capped tiered retention:
 
 | Tier | Initial classification | Lifetime |
 |---|---|---|
