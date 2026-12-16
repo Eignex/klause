@@ -35,6 +35,7 @@ import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.search.FiniteFactorEnforcer
 import com.eignex.klause.solver.withSourceSemantics
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.storage.primitiveCapacityBytes
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.random.Random
@@ -214,7 +215,7 @@ internal class LocalSearchEngine(
             }
         }
         state.finishRecompute()
-        projectionHeapCensus("engine=${hashCode()} graded violations=${state.violated.size}")
+        projectionHeapCensus("engine=${hashCode()} graded violations=${state.violated.size} swapBytes=${state.violated.primitiveCapacityBytes}")
     }
 
     private suspend fun <T> SequenceScope<T?>.preparedProjection(
@@ -319,7 +320,7 @@ internal class LocalSearchEngine(
         val state = preparedValue(
             LocalSearchState.preparation(model, Random(seed), effectiveAssumptions, prepared), params, checkpoint,
         )
-        projectionHeapCensus("engine=${hashCode()} private setup complete")
+        projectionHeapCensus("engine=${hashCode()} private setup complete swapBytes=${state.violated.primitiveCapacityBytes}")
         state.phaseTimer = timing
         state.inspectionWork = checkpoint
         state.repairWork = checkpoint?.repairWork
@@ -1376,7 +1377,7 @@ internal class LocalSearchEngine(
             onPause()
             yield(null)
         }
-        projectionHeapCensus("engine=${hashCode()} greedy end violations=${state.violated.size}")
+        projectionHeapCensus("engine=${hashCode()} greedy end violations=${state.violated.size} swapBytes=${state.violated.primitiveCapacityBytes}")
         return true
     }
 
