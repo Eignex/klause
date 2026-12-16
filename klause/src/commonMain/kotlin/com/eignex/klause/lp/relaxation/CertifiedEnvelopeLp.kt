@@ -9,6 +9,7 @@ import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpObjective
 import com.eignex.klause.lp.engine.ExactLpRow
+import com.eignex.klause.lp.engine.ExactLpRowTerms
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpBoundTrail
 import com.eignex.klause.lp.engine.LpCertificationGrant
@@ -180,7 +181,7 @@ internal class CertifiedEnvelopeLp private constructor(
 
     private fun scopedRow(row: ExactRationalInequality, id: Long): LpScopedRow = LpScopedRow(
         id,
-        row.columns.indices.map { row.columns[it] to ExactLpNumber.of(row.coefficients[it]) },
+        ExactLpRowTerms.fromColumns(row.columns) { ExactLpNumber.of(row.coefficients[it]) },
         ExactLpNumber.of(row.rhs),
         ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L), row.strict)), integral = false),
         ExactLpRow(strict = row.strict),

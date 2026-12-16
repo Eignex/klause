@@ -14,6 +14,25 @@ import kotlin.test.assertTrue
 
 class LpScopedRowsTest {
     @Test
+    fun `malformed term columns should leave the scoped layout unchanged`() {
+        val source = LpBuilder().apply {
+            addVar(0L, 3L)
+            addVar(0L, 3L)
+        }.build(Sense.MINIMIZE)
+        val trail = LpBoundTrail(assertNotNull(source.authoritativeModel()))
+        val before = trail.state
+        val one = ExactLpNumber.of(1L)
+        val logical = ExactLpColumn(ExactLpBounds())
+
+        for (columns in listOf(intArrayOf(-1), intArrayOf(2), intArrayOf(0, 0), intArrayOf(1, 0))) {
+            val row = LpScopedRow(0L, ExactLpRowTerms.fromColumns(columns) { one }, one, logical)
+
+            assertFalse(trail.append(row, scoped = false))
+            assertSame(before, trail.state)
+        }
+    }
+
+    @Test
     fun `layout compaction should remap assertions and keep suspended ancestor coordinates`() {
         val source = LpBuilder().apply {
             addVar(0L, 4L, cost = 1L)

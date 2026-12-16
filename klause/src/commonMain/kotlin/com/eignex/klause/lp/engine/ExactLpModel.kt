@@ -230,10 +230,12 @@ internal class ExactLpModel private constructor(
         for ((index, row) in addedRows.withIndex()) {
             require(row.logical.origin.value.isZero) { "slack origins must be zero" }
             val rowIndex = m + index
-            for ((column, number) in row.coefficients()) {
+            val terms = row.terms
+            for (term in 0 until terms.size) {
+                val column = terms.columnAt(term)
                 val entries = additions[column] ?: ArrayList<ExactLpEntry>().also { additions[column] = it }
                 require(entries.lastOrNull()?.row != rowIndex) { "duplicate structural coefficient in appended row" }
-                entries.add(ExactLpEntry(rowIndex, number))
+                entries.add(ExactLpEntry(rowIndex, terms.coefficientAt(term)))
             }
         }
         val appendedMatrix = List(additions.size) { column ->
