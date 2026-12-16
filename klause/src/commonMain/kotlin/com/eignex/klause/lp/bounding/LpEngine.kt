@@ -1666,6 +1666,10 @@ internal class LpEngine(
     // optimality gap; NaN fixes against the pruning cutoff.
     internal var fixingCutoff = Double.NaN
 
+    // The least objective value a propagating cutoff row held by the search refutes; NaN when no row is held. A node
+    // reaching it already failed propagation, so the domain-sum prune skips any cutoff at or above it.
+    internal var heldObjectiveCutoff = Double.NaN
+
     // A lower bound on every point of the last pruned node: positive infinity for a prune that read no
     // objective bound, the pruning cutoff where the arm records nothing tighter.
     internal var lastPruneBound = Double.NaN
@@ -2135,6 +2139,7 @@ internal class LpEngine(
             objectiveVar: Int,
             objectiveAscending: Boolean,
         ): Boolean {
+            if (effectiveBound >= heldObjectiveCutoff) return false
             if (!effectiveBound.isFinite() || abs(effectiveBound) >= EXACT_LONG_DOUBLE) {
                 return linearBoundDominates(session, effectiveBound)
             }

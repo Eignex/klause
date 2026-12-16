@@ -43,6 +43,15 @@ class SearchRun internal constructor(
     private var lastModel: AssembledSearchModel? = null
     private var pendingModel: AssembledSearchModel? = null
     private var consumedModel = false
+
+    // Failures that reach the traversal as a prune without a reason, or as a conflict no component resolves into a
+    // learned consequence; each steps back chronologically. Spans resets, like the session's learning counters.
+    internal var failuresWithoutReason = 0L
+        private set
+
+    // A zero count is omitted, as in the session's conflict accounting.
+    internal fun learningAccounting(): Map<String, Long> =
+        if (failuresWithoutReason == 0L) emptyMap() else mapOf("learningFailuresWithoutReason" to failuresWithoutReason)
     private var terminal: SearchRunEvent? = null
     internal var recordComponentStops = false
     internal var componentStop: SearchComponentStop? = null
@@ -266,6 +275,7 @@ class SearchRun internal constructor(
 
                 SearchNodeDisposition.Prune -> {
                     observer.onConflict(null)
+                    failuresWithoutReason++
                     if (!backtrack()) return stopAfterBacktrack()
                     continue
                 }
@@ -630,7 +640,11 @@ class SearchRun internal constructor(
     }
 
     private fun resolveConflict(): Boolean {
-        val (resolver, resolution) = session.conflictResolution() ?: return false
+        val (resolver, resolution) = session.conflictResolution() ?: run {
+            failuresWithoutReason++
+            return false
+        }
+        if (resolution == SearchConflictResolution.Chronological) failuresWithoutReason++
         if (consumedModel && !resolver.resolvesAfterModelBlock) {
             resolver.discardedAfterModelBlock(resolution)
             return false

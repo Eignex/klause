@@ -54,6 +54,7 @@ import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.compareTo
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -192,6 +193,31 @@ internal object FiniteCutoffKnapsackFixture {
 }
 
 class ResumableMinimizeTest {
+    @Test
+    fun `a cutoff row bound admits exactly the strictly improving assignments`() {
+        val objectives = listOf(
+            LinearObjective(intCoefficients = longArrayOf(2, 4), constant = 3),
+            LinearObjective(intCoefficients = longArrayOf(3, -2)),
+            LinearObjective(longArrayOf(-5), longArrayOf(1, 2)),
+        )
+        val samples = (0..3).flatMap { x ->
+            (0..3).flatMap { y ->
+                listOf(false, true).map { b -> Sample(booleanArrayOf(b), longArrayOf(x.toLong(), y.toLong())) }
+            }
+        }
+        for (objective in objectives) {
+            val incumbent = samples[13]
+
+            val bound = objectiveCutoffRowBound(objective, incumbent)
+
+            for (sample in samples) {
+                val terms = objective.evaluateLong(sample) - objective.constant
+                assertEquals(objective.evaluateLong(sample) < objective.evaluateLong(incumbent),
+                    bigIntOf(terms) <= bound, "$objective $sample")
+            }
+        }
+    }
+
     @Test
     fun `a selected source projection should keep an exactly checked completion that tolerance rejects`() {
         val problem = Problem(0, 0, emptyArray(), arrayOf<Factor>(
