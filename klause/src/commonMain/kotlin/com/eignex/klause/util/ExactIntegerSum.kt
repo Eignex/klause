@@ -1,6 +1,8 @@
 package com.eignex.klause.util
 
 import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.bigIntOf
@@ -35,4 +37,6 @@ internal class ExactIntegerSum {
     }
 
     fun toDouble(): Double = wide?.toDouble() ?: narrow.toDouble()
+
+    fun toFraction(): BigFraction = wide?.let { BigFraction.of(it, BIG_ONE) } ?: BigFraction.ofLong(narrow)
 }

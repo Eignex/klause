@@ -77,6 +77,7 @@ internal class ProblemFacts(
             profile: ProblemProfile,
             lpCeiling: LpConfig,
             objective: LinearObjective? = null,
+            weightedClauses: Boolean = false,
             observer: ((String, WorkerEligibility) -> Unit)? = null,
         ): ProblemFacts {
             val binary = problem.binaryIntegers
@@ -104,7 +105,7 @@ internal class ProblemFacts(
                         row.isLongUnconditional && (row.isIntegerOnly || binaryView)
                     }
                 },
-                booleanObjective = objective?.let {
+                booleanObjective = weightedClauses || objective?.let {
                     CoreGuidedSearch.eligible(problem, it) &&
                         it.boolWeightValues.any { weight -> weight != 0L }
                 } == true,

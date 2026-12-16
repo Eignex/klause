@@ -26,6 +26,7 @@ import com.eignex.klause.solver.executionCapabilities
 import com.eignex.klause.solver.objective.FunctionalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
+import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.result.CompletionRefutationStage
 import com.eignex.klause.solver.result.LocalSearchStatsSink
 import com.eignex.klause.solver.result.MinimizeResult
@@ -35,6 +36,7 @@ import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.search.FiniteFactorEnforcer
 import com.eignex.klause.solver.withSourceSemantics
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.random.Random
@@ -484,6 +486,15 @@ internal class LocalSearchEngine(
             .map { it.withSourceSemantics(problem.semantics) },
     )
 
+    internal fun improvementsWeighted(
+        objective: WeightedClauseObjective,
+        occurrences: WeightedClauseOccurrences,
+        params: LocalSearchParams,
+    ): Sequence<MinimizeResult> = guarded(
+        minimizeStream(objective, params, null, SolveStatsSink(backend = "ls"), weightedOccurrences = occurrences)
+            .filterNotNull().map { it.withSourceSemantics(problem.semantics) },
+    )
+
     fun openImprovements(
         objective: LinearObjective,
         params: LocalSearchParams,
@@ -507,13 +518,14 @@ internal class LocalSearchEngine(
 
     @Suppress("LongParameterList")
     private fun minimizeStream(
-        objective: LinearObjective,
+        objective: Objective,
         params: LocalSearchParams,
         warm: WarmState?,
         sink: SolveStatsSink,
         checkpoint: LocalSearchCheckpoint? = null,
         onFinished: () -> Unit = {},
         timing: LocalSearchPhaseTimer? = phaseTimer(params, sink),
+        weightedOccurrences: WeightedClauseOccurrences? = null,
     ): Sequence<MinimizeResult?> = sequence {
         sink.start()
         if (!localSearchSupports(model, completion != null)) {
@@ -543,22 +555,39 @@ internal class LocalSearchEngine(
         val gradient = params.lsObjective?.takeIf {
             params.objectiveGuidance == ObjectiveGuidance.Functional && perMoveInvariants && definitionalSweep != null
         }
-        runMinimizeStream(gradient ?: objective, objective, params, eff, warm, sink, checkpoint, onFinished, timing)
+        runMinimizeStream(
+            gradient ?: objective, objective, params, eff, warm, sink, checkpoint, onFinished, timing, weightedOccurrences,
+        )
     }.withActiveLocalSearchTime(timing)
 
-    fun resumable(objective: LinearObjective, params: LocalSearchParams, warm: WarmState? = null): ResumableSearch {
+    fun resumable(objective: LinearObjective, params: LocalSearchParams, warm: WarmState? = null): ResumableSearch =
+        resumableObjective(objective, params, warm, null)
+
+    internal fun resumableWeighted(
+        objective: WeightedClauseObjective,
+        occurrences: WeightedClauseOccurrences,
+        params: LocalSearchParams,
+    ): ResumableSearch = resumableObjective(objective, params, null, occurrences)
+
+    private fun resumableObjective(
+        objective: Objective,
+        params: LocalSearchParams,
+        warm: WarmState?,
+        weightedOccurrences: WeightedClauseOccurrences?,
+    ): ResumableSearch {
         val ownership = acquireSearch()
-        return runCatching { openResumable(objective, params, warm, ownership) }.getOrElse {
+        return runCatching { openResumable(objective, params, warm, ownership, weightedOccurrences) }.getOrElse {
             ownership.release()
             throw it
         }
     }
 
     private fun openResumable(
-        objective: LinearObjective,
+        objective: Objective,
         params: LocalSearchParams,
         warm: WarmState?,
         ownership: SearchOwnership,
+        weightedOccurrences: WeightedClauseOccurrences?,
     ): ResumableSearch {
         val sink = SolveStatsSink(backend = "ls")
         val control = LocalSearchRunControl(params.cancellation)
@@ -569,6 +598,7 @@ internal class LocalSearchEngine(
             sink,
             control,
             onFinished = control::finishStream,
+            weightedOccurrences = weightedOccurrences,
         ).iterator()
         return LocalSearchOptimizeRun(params, cursor, sink, control, ownership::release, problem.semantics)
     }
@@ -771,8 +801,10 @@ internal class LocalSearchEngine(
         checkpoint: LocalSearchCheckpoint? = null,
         onFinished: () -> Unit = {},
         timing: LocalSearchPhaseTimer? = null,
+        weightedOccurrences: WeightedClauseOccurrences? = null,
     ) {
-        val state = newMinimizeState(guide, params, effectiveAssumptions, warm, checkpoint, timing)
+        val state = newMinimizeState(guide, params, effectiveAssumptions, warm, checkpoint, timing, weightedOccurrences)
+        val weighted = state.weightedScoring
         state.circuitCompletion = (objective as? LinearObjective)?.singleIntObjective()?.let {
             CircuitMoveCompletion.create(state, it, checkpoint)
         }
@@ -784,6 +816,7 @@ internal class LocalSearchEngine(
 
         var bestObj = Double.POSITIVE_INFINITY
         var bestSample: Sample? = null
+        var bestWeightedCost: BigFraction? = null
         var bestCostInfeasible: Long = Long.MAX_VALUE
         var flipsSinceRestart = 0
         var totalFlips = 0L
@@ -798,7 +831,7 @@ internal class LocalSearchEngine(
         // Publishes each improvement and, before a restart, adopts a fresher and better peer assignment as the
         // anchor. Skipped under assumption pins a foreign assignment may violate.
         val pooled = PooledIncumbents(
-            exchange = params.pooledIncumbents,
+            exchange = params.pooledIncumbents.takeIf { weighted == null },
             importEnabled = effectiveAssumptions.isEmpty,
             evaluate = { objective.evaluate(it) },
             timing = timing,
@@ -961,14 +994,19 @@ internal class LocalSearchEngine(
                         continue
                     }
                 }
-                val obj = if (liveCompletion is Completion.Witness) {
+                val obj = if (weighted != null) {
+                    prepareSteps(weighted.prepareCost(), params, checkpoint, ::reportProgress)
+                    weighted.evaluate(state.assignment)
+                } else if (liveCompletion is Completion.Witness) {
                     objective.evaluate(liveCompletion.sample)
                 } else if (completion != null || wideObjective) {
                     objective.evaluate(state.assignment.snapshot())
                 } else {
                     objective.evaluate(state.assignment)
                 }
-                if ((liveCompletion is Completion.Witness || obj < bestObj) &&
+                val exactImprovement = weighted != null && obj == bestObj && obj >= 9_007_199_254_740_992.0 &&
+                    bestWeightedCost?.let { weighted.exactCost() < it } == true
+                if ((liveCompletion is Completion.Witness || obj < bestObj || exactImprovement) &&
                     state.intValuesInDomain()
                 ) {
                     val decided = liveCompletion ?: decide(
@@ -998,13 +1036,15 @@ internal class LocalSearchEngine(
                     if (completion != null) adoptReals(state, solution)
                     val solved = if (completion != null || wideObjective) objective.evaluate(solution) else obj
                     val previous = bestSample
-                    val improves = if (completion != null && objective is LinearObjective && previous != null &&
+                    val improves = if (exactImprovement) true else if (completion != null &&
+                        objective is LinearObjective && previous != null &&
                         solution.symbolicReals == null && solution.algebraicReals == null &&
                         previous.symbolicReals == null && previous.algebraicReals == null
                     ) objective.evaluateExact(solution) < objective.evaluateExact(previous) else solved < bestObj
                     if (improves) {
                         bestObj = solved
                         bestSample = solution
+                        bestWeightedCost = weighted?.exactCost()
                         bestFoundAtMs = sink.elapsedMs()
                         params.onEvent?.invoke(SearchEvent.Incumbent(solved))
                         pooled.publish(solution, solved)
@@ -1198,6 +1238,7 @@ internal class LocalSearchEngine(
         warm: WarmState?,
         checkpoint: LocalSearchCheckpoint?,
         timing: LocalSearchPhaseTimer? = null,
+        weightedOccurrences: WeightedClauseOccurrences? = null,
     ): LocalSearchState = timing.inPhase("seeding") {
         val seed = params.randomSeed ?: Random.Default.nextLong()
         val state = timing.inPhase("preparation") {
@@ -1208,7 +1249,10 @@ internal class LocalSearchEngine(
         configuredRestart.reset()
         // Strategies consulting shapedBreakScore see the objective before feasibility.
         timing?.recordObjectiveScoring(if (objective is FunctionalObjective) "functional" else "plain")
-        state.shaping.objective = objective
+        if (weightedOccurrences != null) {
+            state.weightedScoring = WeightedClauseScoring(objective as WeightedClauseObjective, weightedOccurrences, state.assignment)
+        }
+        state.shaping.objective = state.weightedScoring ?: objective
         state.shaping.shapingLambda = (params.costShaping as? CostShaping.Linear)?.lambda ?: 0.0
         state.shaping.feasibilityGated = params.costShaping.feasibilityGated
         timing.inPhase("preparation") {

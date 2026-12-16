@@ -254,6 +254,7 @@ class LocalSearchState private constructor(
     }
 
     internal fun initialAssignmentSteps(sample: Sample?): Sequence<Unit> = sequence {
+        weightedScoring?.invalidate()
         val carried = sample != null && sample.numBoolVars == problem.numBoolVars &&
             sample.numIntVars == problem.numIntVars
         if (carried) {
@@ -361,6 +362,7 @@ class LocalSearchState private constructor(
     internal fun finishRecompute() {
         boardCoverage.invalidate()
         assignmentRevision++
+        weightedScoring?.invalidate()
         definitionValues?.clear()
         // Initialize break/make vectors from factor deltas (payloads are current after initialize()).
         if (boolScoresInitialized) addAllBreakMake()
@@ -654,6 +656,7 @@ class LocalSearchState private constructor(
         if (feedsDefinitions(move)) return evaluateMove(move, scored).objectiveDelta
         return when (scored) {
             is LinearObjective -> probe.linearObjectiveDelta(move, scored)
+            is WeightedClauseScoring -> scored.delta(assignment, move, ::checkScoringWork)
             is FunctionalObjective -> {
                 val indexed = booleanDelta.takeIf { booleanDeltaOf === scored }
                 if (indexed != null) {
@@ -671,6 +674,7 @@ class LocalSearchState private constructor(
 
     private var booleanDeltaOf: FunctionalObjective? = null
     private var booleanDelta: BooleanObjectiveDelta? = null
+    internal var weightedScoring: WeightedClauseScoring? = null
 
     internal fun prepareObjectiveDelta(objective: Objective): Sequence<Unit> = sequence {
         val functional = objective as? FunctionalObjective ?: return@sequence
@@ -956,7 +960,10 @@ class LocalSearchState private constructor(
             touchedFactors = touched,
             slot = boolVar,
             retract = { retractForBoolFlip(touched) },
-            commit = { assignment.flipBool(boolVar) },
+            commit = {
+                weightedScoring?.let { if (!probe.active) it.beforeFlip(boolVar) }
+                assignment.flipBool(boolVar)
+            },
             refresh = { refreshForBoolFlip(touched, boolVar) },
             settle = { settleForBoolFlip(touched, boolVar) },
             markMovedVar = { boolConfChange[boolVar] = false },

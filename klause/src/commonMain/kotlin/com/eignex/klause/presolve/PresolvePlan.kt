@@ -198,6 +198,16 @@ class PresolveConfig(
         structuralImpactLimit,
     )
 
+    // Soft clauses read the original literals directly. Keep hard deductions that preserve that coordinate frame.
+    internal fun forWeightedClauses(): PresolveConfig = PresolveConfig(
+        emphasis,
+        overrides + PresolvePass.entries.filter {
+            it.stage != PresolvePass.Stage.CONSTRUCTION && it != PresolvePass.PROBE && it != PresolvePass.SUBSUME_CLAUSES
+        }.associateWith { false },
+        probeBudgetPerVarOverride, probeTotalBudgetOverride, affinePivotOrder, abortFraction, maxRounds,
+        preserveStructure, structuralImpactLimit,
+    )
+
     /** Predefined plans and parser. */
     companion object {
         /** The shipped default plan. */

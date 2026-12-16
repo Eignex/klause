@@ -400,8 +400,8 @@ admits exact alias and affine reconstruction where supported. Construction spend
 containing allowance, cancellation discards the whole view, and a declined view
 keeps ordinary heuristic execution.
 
-When no move sweep survives, a functional, self-owned optimization recipe over a
-WCNF source can use the complete Boolean cost sweep captured with its objective.
+When no move sweep survives, a functional, self-owned recipe over an explicitly
+lowered WCNF model can use the complete Boolean cost sweep captured with its objective.
 Every definition must be a priced flat Boolean fold over free leaves, and every priced term must have
 one unique definition. Capture admits at most one million Boolean coordinates,
 250,000 terms and two million literal readers, charging visits to preparation.
@@ -422,6 +422,13 @@ Native Element cones evaluate their selected constant or variable cell. An inval
 index retains the stored result, matching the maintenance node's no-write behavior.
 Live-network scoring reads the canonical terms after the complete maintained probe,
 including output-domain clamping.
+
+The [weighted-clause source](04-finite-formats.md#wcnf) shares one soft-clause
+occurrence index across local workers. Each worker tracks the exact cost of its
+current assignment. A move visits the clauses that contain its changed Boolean
+variables. Compound moves compare each affected clause in the committed and
+proposed assignments once. The worker keeps the exact incumbent cost for
+comparison when two costs round to the same score.
 
 Experimental channel views can leave admitted Boolean-value, Element-value or
 predicate outputs searched while retaining the other nodes in dependency order.

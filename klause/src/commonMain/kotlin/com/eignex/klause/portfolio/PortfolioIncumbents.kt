@@ -35,8 +35,10 @@ internal class PortfolioIncumbents<V>(
     }
 
     companion object {
-        fun exact(objective: LinearObjective): PortfolioIncumbents<BigFraction> = PortfolioIncumbents(
-            valueOf = { objective.evaluateExact(it.sample) },
+        fun exact(objective: LinearObjective): PortfolioIncumbents<BigFraction> = exact(objective::evaluateExact)
+
+        fun exact(evaluate: (Sample) -> BigFraction?): PortfolioIncumbents<BigFraction> = PortfolioIncumbents(
+            valueOf = { evaluate(it.sample) },
             improves = { candidate, standing -> candidate < standing },
             approximateValue = { it.toDouble() },
             gain = { standing, candidate -> (standing - candidate).toDouble() },

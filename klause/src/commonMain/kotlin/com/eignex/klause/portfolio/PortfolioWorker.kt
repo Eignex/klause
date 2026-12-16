@@ -19,6 +19,8 @@ import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
+import com.eignex.klause.solver.pipeline.WeightedClauseRelaxation
+import com.eignex.klause.solver.pipeline.WeightedClauseSearch
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SharingChannel
 import com.eignex.klause.solver.result.TerminationReason
@@ -182,6 +184,41 @@ class PortfolioWorker private constructor(
 
     override fun close() {
         closeFn()
+    }
+
+    internal fun projectWeightedClauses(
+        model: ModelIdentity,
+        relaxation: WeightedClauseRelaxation,
+        lifetime: ExecutionControl,
+    ): PortfolioWorker = PortfolioWorker(
+        label = label,
+        armId = armId,
+        solveFn = { _, _ -> error("weighted-clause worker only minimizes") },
+        improvementsFn = { bound, warm, cancel, limit ->
+            val seed = warm?.let { relaxation.extend(it, cancel) }
+            improvements(bound, cancel, seed, limit).map { relaxation.sourceResult(it, lifetime) }
+        },
+        samplesFn = { emptySequence() },
+        resumableFn = resumableFn?.let { open ->
+            { bound, cancel, warm ->
+                val seed = warm?.let { relaxation.extend(it, cancel ?: lifetime) }
+                open(bound, cancel, seed)?.let { WeightedClauseSearch(it, relaxation, lifetime) }
+            }
+        },
+        resumableSolveFn = null,
+        withInstructions = withInstructions,
+        closeFn = ::close,
+    ).bindEvidence(model, provesResults = permitsSourceProofs).also { worker ->
+        worker.family = family
+        worker.restartingSearch = restartingSearch
+        worker.atomicOptimizationOpening = atomicOptimizationOpening
+        worker.controlsObjectiveCutoff = controlsObjectiveCutoff
+        worker.canonicalIncumbentIsCutoff = canonicalIncumbentIsCutoff
+        worker.auxiliaryProof = auxiliaryProof
+        worker.nativeProjection = nativeProjection
+        worker.sharingMeter = sharingMeter
+        worker.sharing = sharing
+        worker.optimalityGap = optimalityGap
     }
 
     internal fun objectiveCoordinateProposals(
@@ -384,6 +421,23 @@ class PortfolioWorker private constructor(
             resumableFn = resumable?.let { open -> { readBound, _, _ -> open(readBound) } },
             resumableSolveFn = null,
             withInstructions = countsInstructions,
+            closeFn = {},
+        )
+
+        internal fun ofWeightedMinimize(
+            label: String,
+            armId: Int,
+            resumable: (ExecutionControl?, Sample?) -> ResumableSearch,
+            improvements: (Sample?, ExecutionControl, Long?) -> Sequence<MinimizeResult>,
+        ): PortfolioWorker = PortfolioWorker(
+            label = label,
+            armId = armId,
+            solveFn = { _, _ -> error("weighted-clause worker only minimizes") },
+            improvementsFn = { _, warm, cancel, limit -> improvements(warm, cancel, limit) },
+            samplesFn = { emptySequence() },
+            resumableFn = { _, cancel, warm -> resumable(cancel, warm) },
+            resumableSolveFn = null,
+            withInstructions = true,
             closeFn = {},
         )
     }

@@ -421,7 +421,9 @@ internal fun FinitePipeline.solve(
         )
     }
     val preparationStart = TimeSource.Monotonic.markNow()
-    var preparation = prepare(request.preparationRequest(stop))
+    var preparation = if (request.shape.sourceInvocation?.source?.weightedClauses != null) {
+        prepare(request.preparationRequest(stop), optionalEngineBake = false, optimizationRoot = true)
+    } else prepare(request.preparationRequest(stop))
     var preparationElapsed = preparationStart.elapsedNow()
     if (request.prepareOnly) return result(preparation, preparationElapsed, FiniteSolveOutcome.PreparedOnly)
     if (preparation.presolve?.infeasible == true) {
@@ -661,12 +663,14 @@ private fun FiniteSolveRequest.preparationRequest(
     val sourcePreparation = (sourceControls as? SourceFiniteControls.Backtrack)?.params?.let {
         it.lpConfig?.sourcePreparation ?: it.lpPlan.sourcePreparation
     } ?: lpConfig.sourcePreparation ?: LpSourcePreparation.ADMITTED
+    val weighted = shape.sourceInvocation?.source?.weightedClauses != null
     return FinitePipelineRequest(
         problem = shape.finiteProblem, componentPlan = shape.componentPlan, preparedPlan = shape.preparedPlan,
         engine = engine, objective = shape.linearObjective,
         transformObjective = !protectObjective && shape.localSearchObjective == null,
-        presolveConfig = presolveConfig, explicitPresolveConfig = explicitPresolveConfig,
-        solutionSetSensitive = solutionSetSensitive ||
+        presolveConfig = if (weighted) presolveConfig.forWeightedClauses() else presolveConfig,
+        explicitPresolveConfig = explicitPresolveConfig,
+        solutionSetSensitive = weighted || solutionSetSensitive ||
             (shape.sourceInvocation != null && operation == ExecutionOperation.ENUMERATE),
         cancellation = preparationStop,
         solveCancellation = if (protectObjective) {

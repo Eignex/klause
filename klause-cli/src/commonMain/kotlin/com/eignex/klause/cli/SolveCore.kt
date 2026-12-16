@@ -34,7 +34,10 @@ import com.eignex.klause.solver.result.PresolveStats
 import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.fitsLong
+import com.eignex.util.numbers.toLongExact
 import com.eignex.util.process.printErrorLine
 import com.eignex.util.process.processProperty
 import com.eignex.util.runtime.diagnostics.sampleHeap
@@ -514,6 +517,11 @@ internal object SolveCore {
 
     // Returns the objective pair so callers such as arm attribution need not re-evaluate it.
     private fun emit(output: OutputProtocol, solvable: Solvable, sample: Sample): Pair<Long?, Double?> {
+        solvable.exactObjectiveValue?.invoke(sample)?.let { exact ->
+            output.onExactSolution(solvable.render(sample), exact)
+            return if (exact.den == BIG_ONE && exact.num.fitsLong()) exact.num.toLongExact() to null
+            else null to exact.toDouble()
+        }
         val objective = solvable.objectiveValue?.invoke(sample)
         val continuousObjective = solvable.continuousObjectiveValue?.invoke(sample)
         output.onSolution(solvable.render(sample), objective, continuousObjective)
@@ -531,6 +539,9 @@ internal object SolveCore {
         if (sample == null || s.ls.incumbentObjective.isNaN()) return routed
         // The statistic is a Double, so it reports the continuous contribution where there is one
         // rather than the discrete part alone.
+        solvable.exactObjectiveValue?.let { exact ->
+            return routed.copy(ls = routed.ls.copy(incumbentObjective = exact(sample).toDouble()))
+        }
         solvable.continuousObjectiveValue?.let { exact ->
             return routed.copy(ls = routed.ls.copy(incumbentObjective = exact(sample)))
         }

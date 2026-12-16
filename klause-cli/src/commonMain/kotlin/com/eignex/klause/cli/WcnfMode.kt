@@ -1,15 +1,13 @@
 package com.eignex.klause.cli
 
 import com.eignex.klause.formats.dimacs.Dimacs
-import com.eignex.klause.formats.dimacs.toProblem
 import com.eignex.klause.formats.dimacs.wcnfSemantics
 import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.objective.toLinearObjective
+import com.eignex.klause.solver.objective.evaluateCost
+import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.util.io.openTextFile
 import com.eignex.util.io.useSource
 
-// Soft clauses are relaxed with a fresh indicator; both `h`-style and `p wcnf … <top>` headers are read.
-// The `v` line omits relaxation variables.
 internal object WcnfMode : CliMode {
     override val names = listOf("wcnf", "maxsat")
     override val extensions = listOf("wcnf")
@@ -20,18 +18,21 @@ internal object WcnfMode : CliMode {
 
         override fun load(path: String, common: CommonOptions): Solvable {
             val overrides = common.sourceOverrides(wcnfSemantics)
-            val parsed = openTextFile(path).useSource { Dimacs.parseWcnf(it) }.toProblem(
-                common.config.problemSettings(), semanticOverrides = overrides,
-            )
+            val parsed = openTextFile(path).useSource {
+                Dimacs.parseWcnfSource(it, common.config.problemSettings(), semanticOverrides = overrides)
+            }
             cliLogger(common.verbose).v {
                 "parsed ${fileName(path)}: vars=${parsed.numOriginalBoolVars} " +
-                    "auxiliaries=${parsed.problem.numBoolVars - parsed.numOriginalBoolVars} factors=${parsed.problem.numFactors}"
+                    "auxiliaries=${parsed.problem.numBoolVars - parsed.numOriginalBoolVars} " +
+                    "factors=${parsed.problem.numFactors} soft-clauses=${parsed.numSoftClauses}"
             }
             val render: (Sample) -> String = { s -> renderWcnfModel(parsed.numOriginalBoolVars, s) }
-            return sourceSolvable(
-                parsed.problem, parsed.objective.toLinearObjective(), false, common, render,
+            return attachedSourceSolvable(
+                SourceAttachment(parsed), common,
                 { assignment -> renderWcnfModel(parsed.numOriginalBoolVars, assignment::boolValue) },
-                boolFolds = parsed.boolFolds,
+                admissionElapsedMs = 0L,
+                renderFinite = render,
+                exactObjectiveValue = parsed::evaluateCost,
             )
         }
 

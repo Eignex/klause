@@ -235,11 +235,14 @@ internal class LocalSearchProbe(
         phase = Phase.PREPARING
         try {
             val oldCost = cost
+            val weightedClauseDelta = (objective as? WeightedClauseScoring)
+                ?.delta(assignment, move, ::checkObjectiveProbeWork)
             val oldExactObjective = if (indexed == null) {
                 (objective as? FunctionalObjective)?.let(::committedValue)
             } else null
             val oldObjective = if (
-                objective != null && objective !is LinearObjective && objective !is FunctionalObjective
+                objective != null && objective !is LinearObjective && objective !is FunctionalObjective &&
+                    weightedClauseDelta == null
             ) {
                 objective.evaluate(assignment)
             } else {
@@ -280,6 +283,7 @@ internal class LocalSearchProbe(
                 val weighted = if (weights.allocated) weightedDegreeDelta(checkNotNull(degBefore)) else delta.toDouble()
                 val objectiveDelta = when {
                     feasibleObjective && cost > 0L -> Double.POSITIVE_INFINITY
+                    weightedClauseDelta != null -> weightedClauseDelta
                     objective is LinearObjective -> probeLinearObjectiveDelta(objective)
                     indexed != null -> indexed.difference(
                         assignment, slots, savedValues, ::checkObjectiveProbeWork,

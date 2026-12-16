@@ -13,6 +13,7 @@ import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.ir.SourceSemanticsOwner
 import com.eignex.klause.ir.TranscendentalProblem
+import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.FactorProjectionProviders
 
@@ -26,6 +27,7 @@ class SourceAttachment private constructor(
     val settings: ProblemSettings,
     internal val definitionReferences: SourceDefinitionReferences? = null,
     internal val witnessValidators: List<SourceWitnessValidator> = emptyList(),
+    internal val weightedClauses: WeightedClauseSource? = null,
 ) : SourceSemanticsOwner {
     /** Attach the canonical factor model and its neutral construction hints. */
     constructor(
@@ -44,6 +46,11 @@ class SourceAttachment private constructor(
     ) : this(
         problem, null, definitionHints, searchHints, problem.settings,
         SourceDefinitionReferences(definedVars, boolFolds),
+    )
+
+    /** Attach a Boolean model whose objective is the cost of violated source clauses. */
+    constructor(source: WeightedClauseSource) : this(
+        source.problem, null, emptyList(), null, source.problem.settings, weightedClauses = source,
     )
 
     /** Attach original rational linear rows and their captured source-unit interpretation. */
@@ -85,7 +92,7 @@ class SourceAttachment private constructor(
     val embeddedObjectiveSense: ObjectiveSense? = when (formula) {
         is AttachedSourceFormula.Linear -> formula.problem.objective?.sense
         is AttachedSourceFormula.Functions -> formula.problem.takeIf { it.hasObjective }?.objectiveSense
-        else -> null
+        else -> weightedClauses?.let { ObjectiveSense.MINIMIZE }
     }
 
     /** Source orientations; their payloads retain the source's borrowed-read-only lifetime. */
@@ -97,6 +104,7 @@ class SourceAttachment private constructor(
     /** Add an original-source witness check, preserving this attachment and its source identity. */
     fun withWitnessValidator(validator: SourceWitnessValidator): SourceAttachment = SourceAttachment(
         factorSource, formula, definitions, search, settings, definitionReferences, witnessValidators + validator,
+        weightedClauses,
     )
 }
 

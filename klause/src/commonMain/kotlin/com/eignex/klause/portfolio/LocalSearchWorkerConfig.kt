@@ -6,9 +6,11 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.localsearch.CostShaping
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchParams
+import com.eignex.klause.localsearch.LocalSearchPreparation
 import com.eignex.klause.localsearch.LocalSearchSession
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.localsearch.ObjectiveGuidance
+import com.eignex.klause.localsearch.WeightedClauseOccurrences
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.localsearch.strategy.LocalSearchRecipe
 import com.eignex.klause.propagation.BakedProblem
@@ -18,6 +20,7 @@ import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.FunctionalObjective
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.pipeline.ObjectiveCoordinateView
 import com.eignex.klause.solver.pipeline.finiteExactNeighborhoodWorker
 import com.eignex.klause.solver.pipeline.fixedDiscreteSample
@@ -93,6 +96,50 @@ internal class LocalSearchWorkerConfig private constructor(
         view.proposal(sample)?.also { point ->
             onEvent?.invoke("ls/$label/objective-coordinates", SearchEvent.Incumbent(point.objective))
         }
+    }
+
+    internal fun materializeWeighted(
+        problem: BakedProblem,
+        objective: WeightedClauseObjective,
+        occurrences: WeightedClauseOccurrences,
+        projection: LocalSearchPreparation?,
+        index: Int,
+        armId: Int,
+        seed: Long,
+        lsLambda: Double,
+        onEvent: ((String, SearchEvent) -> Unit)?,
+        identity: ModelIdentity,
+    ): PortfolioWorker {
+        val solver = LocalSearchSolver(
+            problem, strategy = recipe.strategy, optimizeStrategy = recipe.optimizeStrategy,
+        )
+        if (projection != null) solver.engine.projection = projection
+        val workerLabel = "ls/$label"
+        val params = LocalSearchParams(
+            randomSeed = seed + index,
+            costShaping = CostShaping.Linear(lambda = lsLambda),
+            objectiveGuidance = recipe.objectiveGuidance,
+            onEvent = onEvent?.let { sink -> { event -> sink(workerLabel, event) } },
+            normalizeWeightsByClass = true,
+            reportResiduals = reportResiduals,
+            reportPhaseTimes = reportPhaseTimes,
+            nodeBudget = nodeBudget,
+        )
+        return PortfolioWorker.ofWeightedMinimize(
+            workerLabel,
+            armId,
+            resumable = { cancel, warm ->
+                solver.engine.resumableWeighted(
+                    objective, occurrences,
+                    params.copy(cancellation = cancel ?: params.cancellation, initialAssignment = warm),
+                )
+            },
+            improvements = { warm, cancel, limit ->
+                solver.engine.improvementsWeighted(objective, occurrences, params.copy(
+                    cancellation = cancel, initialAssignment = warm, maxInstructions = limit,
+                ))
+            },
+        ).bindEvidence(identity, provesResults = false)
     }
 
     override fun materialize(

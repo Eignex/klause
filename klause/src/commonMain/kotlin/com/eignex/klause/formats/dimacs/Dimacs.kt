@@ -1,9 +1,17 @@
 package com.eignex.klause.formats.dimacs
 
+import com.eignex.klause.config.KlauseConfig
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.formats.FormatException
 import com.eignex.klause.formats.splitWhitespace
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.ir.SemanticOverrides
+import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.LongArrayList
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
 import com.eignex.util.io.lineSequence
@@ -112,13 +120,69 @@ object Dimacs {
 
     /** Parse a `.wcnf` [source] into a [WcnfDocument], consuming it line by line. */
     fun parseWcnf(source: CharSource): WcnfDocument {
+        val hardClauses = mutableListOf<IntArray>()
+        val softClauses = mutableListOf<WeightedCnfClause>()
+        val counts = readWcnf(source, { hardClauses.add(it) }) { weight, literals ->
+            softClauses.add(WeightedCnfClause(weight, literals))
+        }
+        return WcnfDocument(counts.variables, hardClauses, softClauses, counts.unsatisfiable, counts.fixedCost)
+    }
+
+    /** Capture WCNF hard constraints and weighted soft clauses directly in source coordinates. */
+    fun parseWcnfSource(
+        source: CharSource,
+        settings: ProblemSettings = KlauseConfig.current.problemSettings(),
+        semanticOverrides: SemanticOverrides = SemanticOverrides(),
+    ): WeightedClauseSource {
+        val semantics = wcnfSemantics.resolve(semanticOverrides)
+        val hardClauses = ArrayList<Factor>()
+        val softLiterals = ArrayList<IntArray>()
+        val softWeights = LongArrayList()
+        val counts = readWcnf(source, { hardClauses.add(Clause(it)) }) { weight, literals ->
+            val normalized = normalizedSoftClause(literals)
+            if (normalized != null) {
+                softLiterals.add(normalized)
+                softWeights.add(weight)
+            }
+        }
+        val totalVars = counts.variables + if (counts.unsatisfiable) 1 else 0
+        if (counts.unsatisfiable) {
+            val marker = counts.variables
+            hardClauses.add(Clause(intArrayOf(Lit.make(marker, positive = true))))
+            hardClauses.add(Clause(intArrayOf(Lit.make(marker, positive = false))))
+        }
+        return WeightedClauseSource(
+            Problem(totalVars, 0, emptyArray(), hardClauses.toTypedArray(), settings = settings, semantics = semantics),
+            counts.variables, softLiterals.toTypedArray(), softWeights.toLongArray(), counts.fixedCost,
+        )
+    }
+
+    private class WcnfCounts(val variables: Int, val unsatisfiable: Boolean, val fixedCost: Long)
+
+    private fun normalizedSoftClause(literals: IntArray): IntArray? {
+        if (literals.size == 1) return literals
+        literals.sort()
+        var size = 1
+        for (i in 1 until literals.size) {
+            val literal = literals[i]
+            val previous = literals[size - 1]
+            if (literal == previous) continue
+            if (literal == Lit.negate(previous)) return null
+            literals[size++] = literal
+        }
+        return if (size == literals.size) literals else literals.copyOf(size)
+    }
+
+    private inline fun readWcnf(
+        source: CharSource,
+        hardClause: (IntArray) -> Unit,
+        softClause: (Long, IntArray) -> Unit,
+    ): WcnfCounts {
         var numVars = -1
         var declaredClauses = -1
         var parsedClauses = 0
         var top: Long? = null
         var hasOldHeader = false
-        val hardClauses = mutableListOf<IntArray>()
-        val softClauses = mutableListOf<WeightedCnfClause>()
         // An empty hard clause is unsatisfiable; an empty soft clause is always falsified, so its
         // weight is a fixed cost every solution pays.
         var triviallyUnsat = false
@@ -191,7 +255,7 @@ object Dimacs {
             when {
                 isHard && clauseLits.isEmpty() -> triviallyUnsat = true
 
-                isHard -> hardClauses.add(clauseLits)
+                isHard -> hardClause(clauseLits)
 
                 // A zero-weight soft clause contributes no cost and imposes no constraint.
                 weight == 0L -> Unit
@@ -203,7 +267,7 @@ object Dimacs {
                     fixedCost += weight
                 }
 
-                else -> softClauses.add(WeightedCnfClause(weight, clauseLits))
+                else -> softClause(weight, clauseLits)
             }
         }
         if (numVars < 0) numVars = 0
@@ -213,6 +277,6 @@ object Dimacs {
             }
         }
 
-        return WcnfDocument(numVars, hardClauses, softClauses, triviallyUnsat, fixedCost)
+        return WcnfCounts(numVars, triviallyUnsat, fixedCost)
     }
 }

@@ -130,7 +130,11 @@ object FinitePipeline {
     fun prepare(request: FinitePipelineRequest): FinitePipelinePreparation =
         prepare(request, optionalEngineBake = false)
 
-    internal fun prepare(request: FinitePipelineRequest, optionalEngineBake: Boolean): FinitePipelinePreparation {
+    internal fun prepare(
+        request: FinitePipelineRequest,
+        optionalEngineBake: Boolean,
+        optimizationRoot: Boolean = request.objective != null,
+    ): FinitePipelinePreparation {
         val start = TimeSource.Monotonic.markNow()
         val anchoredTour = request.anchoredTour()
         val requestedConfig = if (request.engine.pureLocalSearch && !request.explicitPresolveConfig) {
@@ -231,7 +235,7 @@ object FinitePipeline {
                     observation.preparationInterrupted()
                     return@observePreparation null
                 }
-                val baked = if (objective == null) {
+                val baked = if (objective == null && !optimizationRoot) {
                     model.bake(projections, token)
                 } else {
                     model.bakeOptimizationRoot(projections, token)
