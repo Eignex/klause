@@ -75,7 +75,6 @@ class SearchSession(
     private var activeComponent: SearchComponent? = null
     private var conflictResolver: SearchConflictResolver? = null
     private var conflictOwner: SearchComponent? = null
-    private var assertingAfterModelBlock = false
     private var lastPushCreatedLevel = false
     private var unassignListener: SearchUnassignListener? = null
     private val learnedUnassignments = SearchUnassignListener { variable ->
@@ -316,19 +315,6 @@ class SearchSession(
         return recordAndDispatch(decision, source = null)
     }
 
-    internal fun pushAfterModelBlock(decision: SearchDecision): ComponentResult {
-        val previous = assertingAfterModelBlock
-        assertingAfterModelBlock = true
-        return try {
-            push(decision)
-        } finally {
-            assertingAfterModelBlock = previous
-        }
-    }
-
-    internal fun withholdsNativeBackjumpFor(resolver: SearchConflictResolver): Boolean =
-        assertingAfterModelBlock && singleComponent === resolver && !resolver.resolvesAfterModelBlock
-
     internal fun lastPushCreatedLevel(): Boolean = lastPushCreatedLevel
 
     private fun recordAndDispatch(decision: SearchDecision, source: SearchComponent?): ComponentResult {
@@ -489,11 +475,11 @@ class SearchSession(
         return ComponentCheck.Feasible
     }
 
-    internal fun conflictResolution(): Pair<SearchConflictResolver, SearchConflictResolution>? {
+    internal fun conflictResolution(): SearchConflictResolution? {
         val resolver = conflictResolver ?: return null
         conflictResolver = null
         conflictOwner = null
-        return resolver to resolver.resolveConflict(this)
+        return resolver.resolveConflict(this)
     }
 
     internal val hasNativeConflictResolver: Boolean

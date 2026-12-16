@@ -659,7 +659,6 @@ internal class ResumableMinimize(
                     solver.scopeFirstIntegerRow && !rebindable &&
                         params.integerRowLearning && params.integerRowAdmission,
                 )
-                it.configureMixedIntegerBlockFastPath(solver.mixedIntegerBlockFastPath)
                 it.configureAttribution(params.propagationAttribution, params.historicalTableReasons,
                     params.costAwarePropagation, params.reasonPreflight)
             },

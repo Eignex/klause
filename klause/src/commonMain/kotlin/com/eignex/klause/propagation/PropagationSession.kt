@@ -1091,10 +1091,6 @@ class PropagationSession private constructor(
         scopeNextIntegerRow = enabled
     }
 
-    internal fun configureMixedIntegerBlockFastPath(enabled: Boolean) {
-        state.mixedIntegerBlockFastPath = enabled
-    }
-
     /** Enable exact mandatory integer-row learning for subsequent finite conflicts. */
     fun enableIntegerRowLearning() {
         check(!state.incremental)
@@ -1598,8 +1594,6 @@ class PropagationSession private constructor(
             "learningIntegerUnusable" to it.integerRowsUnusable,
             "learningIntegerSessions" to 1L,
             "learningIntegerDerived" to it.integerRowsDerived,
-            "learningIntegerModelBlockSkips" to it.integerRowModelBlockSkips,
-            "learningIntegerMixedModelBlockSkips" to it.integerRowMixedModelBlockSkips,
             "learningIntegerProbeSkips" to it.integerRowProbeSkips,
             "learningIntegerAdmissionDeclined" to it.integerRowAdmissionsDeclined,
             "learningIntegerAdmitted" to counts.getOrElse("learningIntegerAdmitted") { 0L },
@@ -1624,8 +1618,6 @@ class PropagationSession private constructor(
         "learningAnalysisFactorSeeds" to state.analysisFactorSeeds,
         "learningAnalysisClauseSeeds" to state.analysisClauseSeeds,
         "learningAnalysisDecisionSeeds" to state.analysisDecisionSeeds,
-        "learningModelBlockDiscards" to state.modelBlockDiscards,
-        "learningModelBlockBackjumpDiscards" to state.modelBlockBackjumpDiscards,
         "learningPbAttempted" to state.pbDerivationsAttempted,
         "learningPbDerived" to state.pbDerivations,
         "learningPbDeclinedFailed" to state.pbDeclinesFailed,
