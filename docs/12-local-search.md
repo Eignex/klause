@@ -261,7 +261,9 @@ those outputs into admissible searched-coordinate moves.
 
 The immutable local-search projection is prepared on demand and reused across
 draws; mixed-pool arms over the same model share it, including ALNS's inner local
-search. Each variable's occurrence index lists each active factor once, so a move
+search. Cancellation pauses the shared cursor between batches. A throw during a
+batch ends projection preparation and active callers receive the original failure.
+Each variable's occurrence index lists each active factor once, so a move
 updates every invariant reading the coordinate exactly once. Assignments, random
 generators, weights and invariant payloads belong to each live state.
 
