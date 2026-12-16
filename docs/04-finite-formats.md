@@ -46,17 +46,18 @@ clauses fits a signed 64-bit value, and assignment costs sum exactly even when
 they exceed that range.
 
 The WCNF CLI attaches that source objective even when the hard model has no
-clauses. A source composed entirely of equal-weight unit penalties uses the
-ordinary linear objective path when the coefficients and constant fit in a
-signed word. For other sources, preparation retains the original Boolean
-coordinates and local search scores violations directly. A worker that needs a linear
-objective uses a private view in which foldable unit costs enter the Boolean
-objective when all weights agree. Other unit costs use a positively priced
-literal with a two-way channel for branching and propagation. Each longer soft
-clause uses a positively priced guard. Every source point extends at its exact
-cost. A point in the private view projects to a source point of equal or lower
-cost. Complete workers can use their regular objective bounds.
-Published points use original coordinates and their exact source costs.
+clauses. A source composed entirely of unit penalties uses the ordinary
+linear objective path when the sum of its fixed cost and penalties is at
+most 2^53. For other sources, preparation retains the
+original Boolean coordinates and local search scores violations directly. A
+worker that needs a linear objective uses a private view in which foldable
+unit costs enter the Boolean objective when all weights agree. Other unit
+costs use a positively priced literal with a two-way channel for branching and
+propagation. Each longer soft clause uses a positively priced guard. Every
+source point extends at its exact cost. A point in the private view projects
+to a source point of equal or lower cost. Complete workers can use their
+regular objective bounds. Published points use original coordinates and their
+exact source costs.
 
 `Dimacs.parseWcnf` also exposes the document API. Its `toProblem` method gives
 callers the linear encoding with the equivalence clauses and Boolean fold
