@@ -38,10 +38,7 @@ internal class LocalSearchPreparation(
             steps = null
             throw cause
         }
-        if (result != null) {
-            completed = result
-            steps = null
-        }
+        completed = result
         return result
     }
 }
