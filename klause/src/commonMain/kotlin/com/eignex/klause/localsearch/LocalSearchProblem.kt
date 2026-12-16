@@ -46,6 +46,7 @@ class LocalSearchProblem private constructor(
         ): Iterator<LocalSearchProblem?> =
             sequence<LocalSearchProblem?> {
                 selection?.requireSource(problem)
+                projectionHeapCensus("scoring start factors=${problem.numFactors} vars=${problem.numBoolVars}")
                 val invariants = arrayOfNulls<Invariant>(problem.numFactors)
                 val tableCaches = HashMap<Int, MutableMap<LongArray, TableGroupCache>>()
                 yield(null)
@@ -81,15 +82,31 @@ class LocalSearchProblem private constructor(
                     }
                     yield(null)
                 }
+                var activeRows = 0
+                var postings = 0L
+                var jvmRowBytes = 0L
+                val sizes = IntArray(9)
+                for (count in boolCounts) {
+                    sizes[minOf(count, sizes.lastIndex)]++
+                    if (count == 0) continue
+                    activeRows++
+                    postings += count
+                    jvmRowBytes += 16L + ((4L * count + 7L) and -8L)
+                }
+                projectionHeapCensus("bool row shape active=$activeRows postings=$postings " +
+                    "rowBytes=$jvmRowBytes sizes=${sizes.joinToString(",")}")
                 val boolOccurrences = allocateOccurrences(boolCounts)
+                projectionHeapCensus("bool rows allocated")
                 val intOccurrences = allocateOccurrences(intCounts)
                 val realOccurrences = allocateOccurrences(realCounts)
+                projectionHeapCensus("scratch clearing start")
                 for (counts in listOf(boolCounts, intCounts, realCounts, boolSeen, intSeen, realSeen)) {
                     for (from in counts.indices step PROJECTION_BATCH) {
                         counts.fill(0, from, minOf(from + PROJECTION_BATCH, counts.size))
                         yield(null)
                     }
                 }
+                projectionHeapCensus("scratch cleared; postings fill start")
                 for (from in 0 until problem.numFactors step PROJECTION_BATCH) {
                     for (fid in from until minOf(from + PROJECTION_BATCH, problem.numFactors)) {
                         if (invariants[fid] === NoInvariant) continue
@@ -104,6 +121,7 @@ class LocalSearchProblem private constructor(
                     }
                     yield(null)
                 }
+                projectionHeapCensus("postings filled")
                 val partitions = ArrayList<PartitionSequence>()
                 for (partition in partitionSequencePreparation(problem, domains, intOccurrences)) {
                     if (partition == null) yield(null) else partitions.add(partition)
@@ -129,6 +147,9 @@ class LocalSearchProblem private constructor(
             val out = arrayOfNulls<IntArray>(counts.size)
             yield(null)
             for (from in counts.indices step PROJECTION_BATCH) {
+                if (counts.size > 262_144 && from % 262_144 == 0) {
+                    projectionHeapCensus("row payloads next=$from total=${counts.size}")
+                }
                 for (v in from until minOf(from + PROJECTION_BATCH, counts.size)) {
                     out[v] = if (counts[v] == 0) emptyIntArray() else IntArray(counts[v])
                 }
