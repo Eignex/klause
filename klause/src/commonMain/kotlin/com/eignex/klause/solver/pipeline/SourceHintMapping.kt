@@ -133,11 +133,14 @@ internal class AffineReconstruction(
     val divisor: Long,
 )
 
-// Integer columns [this] rebuilds by a single affine step that reads only columns it retains, keyed in its
-// source coordinates. Presolve preserves column slots, so the terms are direct target coordinates; a column
-// written by any other step, or rebuilt from a rebuilt column, has no direct reconstruction.
-internal fun SourceMapping.affineReconstructions(cancellation: ExecutionControl): Map<Int, AffineReconstruction>? {
-    val retained = retainedCoordinates(cancellation) ?: return null
+// An affine reconstruction can read only columns in this mapping's retained coordinates. Presolve preserves
+// their slots, so the terms are direct target coordinates. An output written more than once has no direct
+// reconstruction.
+internal fun SourceMapping.affineReconstructions(
+    retained: VarRemap,
+    cancellation: ExecutionControl,
+): Map<Int, AffineReconstruction>? {
+    if (cancellation()) return null
     val writes = MutableIntIntMap()
     val affine = HashMap<Int, RebuildStep.AffineValue>()
     for (stage in stages) {
