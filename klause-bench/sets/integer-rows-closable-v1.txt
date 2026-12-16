@@ -1,0 +1,18 @@
+# #3843 closable integer-row development cohort. One pinned satOptimized worker (cp, one core, bt-arm=satOptimized,
+# bt=1) proves each source in the clause-only and integer-row arms on at least 12 of seeds 1-16 within
+# node-limit=1000000. channel-* are general-integer siblings of klause-generated-3843-v1 lineage A; gap-* are 0-1
+# siblings of klause-generated-3843-v2 lineage B, each with an OPB twin <name>.opb in the same collection.
+klause-generated-3843-cohort-v1/channel-r2s7-1
+klause-generated-3843-cohort-v1/channel-r2s7-2
+klause-generated-3843-cohort-v1/channel-r2s7-3
+klause-generated-3843-cohort-v1/channel-r2s8-1
+klause-generated-3843-cohort-v1/channel-r2s8-2
+klause-generated-3843-cohort-v1/channel-r2s8-3
+klause-generated-3843-cohort-v1/channel-r3s7-1
+klause-generated-3843-cohort-v1/gap-m4n15-1
+klause-generated-3843-cohort-v1/gap-m4n15-2
+klause-generated-3843-cohort-v1/gap-m4n16-1
+klause-generated-3843-cohort-v1/gap-m5n14-1
+klause-generated-3843-cohort-v1/gap-m5n14-2
+klause-generated-3843-cohort-v1/gap-m5n14-3
+klause-generated-3843-cohort-v1/gap-m5n15-1

@@ -409,3 +409,21 @@ klause-generated-3843-v2/lineage-b
 # Protocol freeze SHA-256: b9acc4a61ce8f824762c9214b160203b816600a18f3005aabf48fca6dc2a0188
 klause-generated-3828-v1/folio-lines
 klause-generated-3828-v1/district-spectrum
+
+# #3843 closable development cohort: every screened sibling of the exposed v1 lineage A and v2 lineage B families.
+# The OPB twins, unpublished local sizing draws and all other sizes or seeds of both generators share exposure.
+klause-generated-3843-cohort-v1/channel-r2s7-1
+klause-generated-3843-cohort-v1/channel-r2s7-2
+klause-generated-3843-cohort-v1/channel-r2s7-3
+klause-generated-3843-cohort-v1/channel-r2s8-1
+klause-generated-3843-cohort-v1/channel-r2s8-2
+klause-generated-3843-cohort-v1/channel-r2s8-3
+klause-generated-3843-cohort-v1/channel-r3s7-1
+klause-generated-3843-cohort-v1/gap-m4n15-1
+klause-generated-3843-cohort-v1/gap-m4n15-2
+klause-generated-3843-cohort-v1/gap-m4n15-3
+klause-generated-3843-cohort-v1/gap-m4n16-1
+klause-generated-3843-cohort-v1/gap-m5n14-1
+klause-generated-3843-cohort-v1/gap-m5n14-2
+klause-generated-3843-cohort-v1/gap-m5n14-3
+klause-generated-3843-cohort-v1/gap-m5n15-1
