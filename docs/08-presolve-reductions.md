@@ -77,6 +77,8 @@ for an exact definition, and widening a replacement row does not preserve the in
 source bands. Typed integer relations remain eligible even in a model with real coordinates.
 
 Bound fusion combines matching sides into an equality or refutes crossing bounds.
+Its compact and wide normalization paths use the shared coefficient-gcd
+divisibility check to skip indivisible input equalities.
 These reductions preserve the solution set. Affine singleton elimination and
 singleton inequality projection require reconstruction; projection stays off for
 solution-set-sensitive queries.

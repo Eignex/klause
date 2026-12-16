@@ -16,6 +16,7 @@ import com.eignex.klause.presolve.PresolveShared
 import com.eignex.klause.presolve.integralLinear
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
+import com.eignex.klause.util.equalityIsIndivisible
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
@@ -183,7 +184,7 @@ internal object LinearBoundFusion {
         if (row.strict && row.relation == LinearOp.GE) bound = addExact(bound, 1L)
         val negate = row.relation == LinearOp.GE
         if (negate) bound = subExact(0L, bound)
-        if (row.relation == LinearOp.EQ && bound % gcd != 0L) return null
+        if (row.relation == LinearOp.EQ && equalityIsIndivisible(bound, gcd)) return null
         val reducedBound = bound.floorDiv(gcd)
         val flip = (compact[0] < 0L) != negate
         for (k in compact.indices) {
@@ -222,7 +223,7 @@ internal object LinearBoundFusion {
         if (row.strict && row.relation == LinearOp.GE) bound += BIG_ONE
         val sign = if (row.relation == LinearOp.GE) -BIG_ONE else BIG_ONE
         bound *= sign
-        if (row.relation == LinearOp.EQ && bound.remainderOf(gcd) != BIG_ZERO) return null
+        if (row.relation == LinearOp.EQ && equalityIsIndivisible(bound, gcd)) return null
         val quotient = bound / gcd
         val reducedBound = if (bound < BIG_ZERO && bound.remainderOf(gcd) != BIG_ZERO) {
             quotient - BIG_ONE
