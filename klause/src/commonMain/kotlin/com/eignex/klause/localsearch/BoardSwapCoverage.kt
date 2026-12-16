@@ -29,7 +29,7 @@ internal class BoardSwapCoverage {
     fun request(state: LocalSearchState): Boolean {
         syncAssumptions(state)
         if (!checked) {
-            val boards = state.seeding.electedImplicit.filter { state.factors[it] is AllDifferentInvariant }
+            val boards = state.seeding.electedImplicit.filter { state.scoring[it] is AllDifferentInvariant }
             if (boards.isNotEmpty()) cursor = Cursor(boards.toIntArray(), state.seeding.electedImplicit)
             checked = true
         }
@@ -157,7 +157,7 @@ internal class BoardSwapCoverage {
 
         fun visit(state: LocalSearchState, id: Int, sink: MoveSink) {
             val fid = boards[id]
-            val invariant = state.factors[fid] as AllDifferentInvariant
+            val invariant = state.scoring[fid] as AllDifferentInvariant
             val size = invariant.swapCoordinateCount
             val pairs = size.toLong() * (size - 1) / 2
             if (initialized[id] != epoch) {
