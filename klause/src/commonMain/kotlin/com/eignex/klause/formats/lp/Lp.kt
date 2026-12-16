@@ -8,10 +8,7 @@ import com.eignex.klause.formats.finishMipFunctionSource
 import com.eignex.klause.formats.mipFunctionSource
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearObjectiveSpec
-import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceProblem
-import com.eignex.klause.ir.LinearSourceRow
-import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.NumericAuthority
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
@@ -25,7 +22,9 @@ import com.eignex.klause.ir.UndeclaredIntegerBounds
 import com.eignex.klause.ir.UndeclaredRealBounds
 import com.eignex.klause.ir.numericalOptimalityTolerance
 import com.eignex.klause.ir.numericalSourceTolerance
+import com.eignex.klause.lowering.QuadraticSourceActivities
 import com.eignex.klause.lowering.QuadraticSourceBuilder
+import com.eignex.klause.lowering.QuadraticSourceTerm
 import com.eignex.klause.lowering.lowerLinearSource
 import com.eignex.klause.lowering.lowerQuadraticSource
 import com.eignex.klause.util.ExecutionControl
@@ -46,8 +45,6 @@ val lpSemantics: SourceSemantics = SourceSemantics(
     optimalityTolerance = numericalOptimalityTolerance,
 )
 
-internal data class LpQuadraticTerm(val first: Int, val second: Int, val coefficient: SemanticRational)
-
 /** An exact factor model and the corresponding objective and original LP columns. */
 class LpQuadraticModel internal constructor(
     /** Factor model with shared lifted products. */
@@ -66,8 +63,8 @@ class LpModel internal constructor(
     /** Row labels in source order. Unnamed rows have generated labels. */
     val rowNames: List<String>,
     private val functions: List<MipFunctionalConstraint> = emptyList(),
-    private val quadraticRows: Map<Int, List<LpQuadraticTerm>> = emptyMap(),
-    private val quadraticObjective: List<LpQuadraticTerm> = emptyList(),
+    private val quadraticRows: Map<Int, List<QuadraticSourceTerm>> = emptyMap(),
+    private val quadraticObjective: List<QuadraticSourceTerm> = emptyList(),
     private val expressions: MipExpressionSections? = null,
 ) {
     /** Effective interpretation captured for the full input. */
@@ -100,7 +97,7 @@ class LpModel internal constructor(
             throw LpFormatException("function constraints require zero feasibility tolerance")
         }
         val view = if (isQuadratic) {
-            val source = captureQuadraticSource(cancellation) ?: return null
+            val source = captureQuadraticSource(cancellation, foldDeclarations = true) ?: return null
             lowerQuadraticSource(source, source.linearized, settings, cancellation)
         } else {
             lowerLinearSource(affineSource, settings, numerical = false, cancellation,
@@ -126,7 +123,9 @@ class LpModel internal constructor(
         cancellation: ExecutionControl = ExecutionControl.Never,
     ): LpQuadraticModel? {
         require(!semantics.relaxesFeasibility) { "an exact quadratic model requires zero feasibility tolerance" }
-        val source = toQuadraticSourceProblem(cancellation) ?: return null
+        if (hasFunctionConstraints) throw LpFormatException("function constraints require functionSource")
+        if (!isQuadratic) return null
+        val source = captureQuadraticSource(cancellation, foldDeclarations = true) ?: return null
         val view = lowerQuadraticSource(source, source.linearized, settings, cancellation) ?: return null
         return LpQuadraticModel(view.model, view.objective, affineSource.objective?.sense ?: ObjectiveSense.MINIMIZE,
             originalColumns(view.columns))
@@ -146,23 +145,19 @@ class LpModel internal constructor(
         stop: ExecutionControl,
         numericalFunctions: List<MipFunctionalConstraint> = emptyList(),
         numericalExpressions: MipExpressionSections? = null,
+        foldDeclarations: Boolean = false,
     ): QuadraticSourceProblem? {
         if (stop()) return null
         val expansion = QuadraticSourceBuilder(affineSource)
-        fun lift(terms: List<LpQuadraticTerm>): List<LinearSourceTerm>? = terms.map { term ->
-            stop.charge(1L)
-            if (stop()) return null
-            LinearSourceTerm(expansion.product(term.first, term.second), term.coefficient)
-        }
+        val activities = QuadraticSourceActivities(affineSource, expansion, stop, foldDeclarations)
         val rows = affineSource.rowValues.mapIndexed { index, row ->
             stop.charge(1L)
             if (stop()) return null
             val terms = quadraticRows[index] ?: return@mapIndexed row
-            LinearSourceRow(row.termValues + (lift(terms) ?: return null), row.lower, row.upper)
+            activities.row(row, terms) { it } ?: return null
         }
         val objective = affineSource.objective?.let { objective ->
-            LinearSourceObjective(objective.termValues + (lift(quadraticObjective) ?: return null),
-                objective.constant, objective.sense)
+            activities.objective(objective, quadraticObjective) { it } ?: return null
         }
         return expansion.finishMipFunctionSource(rows, objective, affineSource.extensions, numericalFunctions, stop,
             numericalExpressions)
