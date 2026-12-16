@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack.lp
 
+import com.eignex.klause.backtrack.LpBranchTraceObserver
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpHintSink
 import com.eignex.klause.lp.engine.ExactLpModel
@@ -468,6 +469,12 @@ internal class LpHints(
 
     // Pseudo-cost × distance of the fresh LP value to the nearest integer; NaN without a fresh LP value.
     fun branchScore(varRef: VarRef): Double = branchScore(varRef.varId, varRef is VarRef.Bool)
+
+    fun traceIntScore(id: Int, available: Boolean, score: Double, observer: LpBranchTraceObserver) {
+        val value = if (recorded && componentValues == null && intStamp[id] == solveStamp) intVal[id]
+        else Double.NaN
+        observer.onScore(id, available, value, intRc[id], score)
+    }
 
     fun branchScore(id: Int, isBool: Boolean): Double {
         if (!recorded || componentValues != null) return Double.NaN

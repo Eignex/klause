@@ -2,6 +2,7 @@ package com.eignex.klause.backtrack
 
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.solver.search.VarRef
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.magnitudeBitLength
 
@@ -24,6 +25,14 @@ internal data class PooledGuidanceObservation(
 internal interface PooledGuidanceObserver : SearchBranchAttemptObserver {
     fun accepts(kind: PooledGuidanceKind): Boolean
     fun onGuidance(observation: PooledGuidanceObservation)
+}
+
+internal interface LpBranchTraceObserver : PooledGuidanceObserver {
+    val traceSelection: Boolean
+    fun tracesScore(variable: Int): Boolean
+    fun onScore(variable: Int, available: Boolean, value: Double, cost: Double, score: Double)
+    fun onNomination(highestScore: VarRef?, nominated: VarRef?)
+    fun onSelection(guided: VarRef?, baseline: VarRef, selected: VarRef, replayed: Long?)
 }
 
 internal inline fun SearchBranchAttemptObserver?.observeGuidance(

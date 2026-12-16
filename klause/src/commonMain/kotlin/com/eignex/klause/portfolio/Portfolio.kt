@@ -1631,6 +1631,8 @@ class Portfolio(
             val observer = if (workers[arm].auxiliaryProof) checkNotNull(proofProgress) else progress
             if (newSearch) observer.startSearch(arm)
             if (stats != null) {
+                workers[arm].branchTrace?.settle(claim.segment, stats,
+                    if (cumulative && !newSearch) liveStats[arm] ?: SolveStats.EMPTY else SolveStats.EMPTY)
                 if (cumulative) {
                     liveStats[arm] = stats
                 } else {

@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack.lp
 
+import com.eignex.klause.backtrack.LpBranchTraceObserver
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpNodeOverhead
 import com.eignex.klause.propagation.PropagationSession
@@ -8,7 +9,11 @@ import com.eignex.klause.solver.search.VarRef
 // The unassigned variable with the highest reduced-cost × fractionality score. Advisory only: on null the
 // descent uses the configured selector, and any chosen variable is a sound branch. It lives in the search
 // layer because it reads VarRef and the search-owned LpHints; the engine only records LP solutions.
-internal fun LpEngine.lpBranchPick(session: PropagationSession, hints: LpHints?): VarRef? {
+internal fun LpEngine.lpBranchPick(
+    session: PropagationSession,
+    hints: LpHints?,
+    trace: LpBranchTraceObserver? = null,
+): VarRef? {
     hints ?: return null
     if (problem.numBoolVars + problem.numIntVars > LP_BRANCH_SCAN_CAP) return null
     if (hints.hasComponentValues) {
@@ -27,15 +32,20 @@ internal fun LpEngine.lpBranchPick(session: PropagationSession, hints: LpHints?)
         }
     }
     for (i in 0 until problem.numIntVars) {
-        if (session.intDomain(i).isFixed) continue
+        val observer = trace?.takeIf { it.tracesScore(i) }
+        if (session.intDomain(i).isFixed) {
+            if (observer != null) hints.traceIntScore(i, false, Double.NaN, observer)
+            continue
+        }
         val s = hints.branchScore(i, isBool = false)
+        if (observer != null) hints.traceIntScore(i, true, s, observer)
         if (!s.isNaN() && s > bestScore) {
             bestScore = s
             best = VarRef.IntVar(i)
         }
     }
-    if (!hints.hasDirectionalCandidates) return best.also { hints.selected(null) }
-    return hints.pickVariable(best, LP_BRANCH_MIN_SCORE,
+    val nominated = if (!hints.hasDirectionalCandidates) best.also { hints.selected(null) }
+    else hints.pickVariable(best, LP_BRANCH_MIN_SCORE,
         available = { variable ->
             when (variable) {
                 is VarRef.Bool -> session.boolValue(variable.varId) == null
@@ -43,6 +53,8 @@ internal fun LpEngine.lpBranchPick(session: PropagationSession, hints: LpHints?)
             }
         },
         cancelled = { params.cancellation() })
+    trace?.onNomination(best, nominated)
+    return nominated
 }
 
 // Below this a variable is effectively LP-integral or cost-free, so the configured selector decides.

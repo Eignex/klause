@@ -76,10 +76,8 @@ internal class BacktrackBrancher(
     }
 
     override fun nextBranch(context: SearchContext): List<SearchDecision>? {
-        val baseline = branching.pick(session)
-            ?.takeIf(::isOpen)
-            ?: variables.pick(session, rng)
-            ?: return null
+        val guided = branching.pick(session)?.takeIf(::isOpen)
+        val baseline = guided ?: variables.pick(session, rng) ?: return null
         val variable = if (hint == null) branching.refineVariable(session, baseline).takeIf(::isOpen) ?: baseline
         else baseline
         if (restart.phaseMode() != PhaseMode.UNMANAGED) phase.setManagedMode(restart.phaseMode())
@@ -89,6 +87,8 @@ internal class BacktrackBrancher(
             phase.applyPhase(variable, values.values(session, variable, rng), rng),
         )
         val replayed = hint?.let { hintedValue(variable, it) }
+        (branchObserver as? LpBranchTraceObserver)?.takeIf { it.traceSelection }
+            ?.onSelection(guided, baseline, variable, replayed)
         val ordered = if (replayed == null) preferred else sequenceOf(replayed) + preferred.filter { it != replayed }
         val alternatives = when (variable) {
             is VarRef.Bool -> ordered.map { value ->

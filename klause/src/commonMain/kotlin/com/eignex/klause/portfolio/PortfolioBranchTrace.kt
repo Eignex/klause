@@ -1,14 +1,17 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.backtrack.LpBranchTraceObserver
 import com.eignex.klause.backtrack.PooledGuidanceKind
 import com.eignex.klause.backtrack.PooledGuidanceObservation
 import com.eignex.klause.backtrack.PooledGuidanceObserver
 import com.eignex.klause.lp.bounding.LpRootPointObserver
 import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.solver.result.SearchEvent
+import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.solver.search.VarRef
 
 internal class PortfolioBranchTrace(
     seed: Long,
@@ -19,6 +22,7 @@ internal class PortfolioBranchTrace(
     private val positions = IntArray(decisions.size)
     private val metadata = ArrayList<String>()
     private val owners = ArrayList<Any>()
+    private val slices = ArrayList<SliceSnapshot>()
     private var sequence = 0
     private var count = 0
     private var queries = 0
@@ -32,7 +36,25 @@ internal class PortfolioBranchTrace(
 
     fun observer(delegate: SearchBranchAttemptObserver?): SearchBranchAttemptObserver {
         val guidance = delegate as? PooledGuidanceObserver
-        val observer = object : PooledGuidanceObserver {
+        val observer = object : LpBranchTraceObserver {
+            override var traceSelection: Boolean = true
+                private set
+
+            override fun tracesScore(variable: Int): Boolean = variable == 25 || variable == 155
+
+            override fun onScore(variable: Int, available: Boolean, value: Double, cost: Double, score: Double) {
+                record("lp-score $variable $available $value $cost $score")
+            }
+
+            override fun onNomination(highestScore: VarRef?, nominated: VarRef?) {
+                record("lp-nomination $highestScore $nominated")
+            }
+
+            override fun onSelection(guided: VarRef?, baseline: VarRef, selected: VarRef, replayed: Long?) {
+                record("selection $guided $baseline $selected $replayed")
+                traceSelection = false
+            }
+
             override fun onAttempt(decision: SearchDecision, context: SearchContext) {
                 branch(decision, context.decisionLevel)
                 delegate?.onAttempt(decision, context)
@@ -55,7 +77,7 @@ internal class PortfolioBranchTrace(
             }
         }
         return if (delegate is LpRootPointObserver) {
-            object : PooledGuidanceObserver by observer, LpRootPointObserver by delegate {}
+            object : LpBranchTraceObserver by observer, LpRootPointObserver by delegate {}
         } else observer
     }
 
@@ -109,6 +131,11 @@ internal class PortfolioBranchTrace(
 
     fun enter(segment: Long) = record("segment $segment")
 
+    fun settle(segment: Long, stats: SolveStats, previous: SolveStats) {
+        val position = sequence++
+        if (slices.size < 32) slices.add(SliceSnapshot(position, segment, stats, previous)) else omitted++
+    }
+
     fun incumbent(value: Double) {
         record("incumbent ${value.toBits()}")
     }
@@ -119,7 +146,7 @@ internal class PortfolioBranchTrace(
     }
 
     fun emitJournal() {
-        emit(SearchEvent.PortfolioDiagnostic(PortfolioEvent.BranchJournalEnd(count, metadata.size, omitted)))
+        emit(SearchEvent.PortfolioDiagnostic(PortfolioEvent.BranchJournalEnd(count, metadata.size + slices.size, omitted)))
         for (start in 0 until count step 64) {
             val rows = (start until minOf(start + 64, count)).joinToString("|") { index ->
                 "${positions[index]} branch ${levels[index]} ${decisions[index]}"
@@ -128,6 +155,39 @@ internal class PortfolioBranchTrace(
         }
         for (batch in metadata.chunked(64)) {
             emit(SearchEvent.PortfolioDiagnostic(PortfolioEvent.BranchJournal(batch.joinToString("|"))))
+        }
+        for (slice in slices) {
+            emit(SearchEvent.PortfolioDiagnostic(PortfolioEvent.BranchJournal(slice.render())))
+        }
+    }
+
+    private data class SliceSnapshot(
+        val position: Int,
+        val segment: Long,
+        val current: SolveStats,
+        val previous: SolveStats,
+    ) {
+        fun render(): String = buildString {
+            append("$position settled $segment")
+            append(" nodes=${current.search.nodes.sum - previous.search.nodes.sum}")
+            append(" propagation=${current.search.propagationWork.sum - previous.search.propagationWork.sum}")
+            append(" rootOps=${current.lp.rootWorkOps.sum - previous.lp.rootWorkOps.sum}")
+            append(" rootPivots=${current.lp.rootPivots.sum - previous.lp.rootPivots.sum}")
+            append(" nodeOps=${current.lp.workOps.sum - previous.lp.workOps.sum}")
+            append(" overhead=${current.lp.overheadOps.sum - previous.lp.overheadOps.sum}")
+            for ((name, value) in current.lp.phases.entries.sortedBy { it.key }) {
+                if (!name.endsWith("_ROOT")) continue
+                val old = previous.lp.phases[name]
+                val work = value.work - (old?.work ?: 0L)
+                val calls = value.calls - (old?.calls ?: 0L)
+                val pivots = value.pivots - (old?.pivots ?: 0L)
+                if (work == 0L && calls == 0L && pivots == 0L) continue
+                append(" $name:$work:$calls:$pivots")
+                for ((outcome, total) in value.outcomes.entries.sortedBy { it.key }) {
+                    val delta = total - (old?.outcomes?.get(outcome) ?: 0L)
+                    if (delta != 0L) append(",$outcome=$delta")
+                }
+            }
         }
     }
 }

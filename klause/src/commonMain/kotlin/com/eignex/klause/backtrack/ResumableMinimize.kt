@@ -1795,7 +1795,8 @@ internal class ResumableMinimize(
                     return it
                 }
             }
-            return lpEngine.lpBranchPick(session, lpHints)
+            return lpEngine.lpBranchPick(session, lpHints,
+                (params.branchObserver as? LpBranchTraceObserver)?.takeIf { it.traceSelection })
         }
 
         override fun refineVariable(session: PropagationSession, baseline: VarRef): VarRef =
