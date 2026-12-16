@@ -35,14 +35,66 @@ import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlin.time.AbstractLongTimeSource
 import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration
+import kotlin.time.DurationUnit
 import kotlin.time.TimeSource
 
 @OptIn(ExperimentalAtomicApi::class)
 class PortfolioLanesTest {
+    @Test
+    fun `a lane should rethrow the original error when arm failure reporting runs out of heap`() {
+        val reportingFailure = OutOfMemoryError("failure while rendering the arm diagnostic")
+        val original = object : Error() {
+            override val message: String get() = throw reportingFailure
+        }
+        val handle = TrackingResumableSearch(null, onRun = { throw original })
+        val portfolio = Portfolio.thompson(listOf(trackingWorker("failing", 0, handle)))
+
+        val failure = assertFailsWith<Error> { portfolio.minimize() }
+
+        assertTrue(original === failure)
+        assertSame(reportingFailure, failure.suppressedExceptions.single())
+    }
+
+    @Test
+    fun `a segment failure should remain primary when lane accounting fails`() {
+        val original = IllegalStateException("segment failure")
+        val accountingFailure = OutOfMemoryError("failure while closing the segment clock")
+        var failNextRead = false
+        val clock = object : AbstractLongTimeSource(DurationUnit.NANOSECONDS) {
+            override fun read(): Long {
+                if (failNextRead) {
+                    failNextRead = false
+                    throw accountingFailure
+                }
+                return 0L
+            }
+        }
+        val handle = TrackingResumableSearch(null, closeFailure = "close failure")
+        val portfolio = Portfolio.thompson(
+            listOf(trackingWorker("failing", 0, handle)),
+            onProgress = {
+                if (it is PortfolioEvent.Lifecycle && it.kind == PortfolioLifecycleKind.FIRST_QUERY) {
+                    failNextRead = true
+                    throw original
+                }
+            },
+        ).also { it.runTimeSource = clock }
+
+        val failure = assertFailsWith<Throwable> { portfolio.minimize() }
+
+        assertSame(original, failure)
+        assertSame(accountingFailure, failure.suppressedExceptions[0])
+        assertEquals("close failure", failure.suppressedExceptions[1].message)
+        assertEquals(1, handle.closes)
+    }
+
     @Test
     fun `a lane's unbounded ray should end the minimize`() {
         // x in [0,3], r >= 0 with x - r <= 1: minimizing -r descends without limit.

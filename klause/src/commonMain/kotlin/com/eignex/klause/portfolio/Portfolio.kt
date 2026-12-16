@@ -42,6 +42,7 @@ import com.eignex.util.concurrent.Mutex
 import com.eignex.util.concurrent.parallelRun
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.concurrent.atomics.AtomicBoolean
+import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.math.ceil
 import kotlin.random.Random
@@ -259,6 +260,7 @@ class Portfolio(
     private fun qualify(result: MinimizeResult.WithSample): MinimizeResult.WithSample =
         sourceSemantics()?.let { result.withSourceSemantics(it) } ?: result
 
+    @Suppress("TooGenericExceptionCaught")
     private fun solveRun(cancellation: ExecutionControl): SolveResult {
         val run = Schedule(cancellation, arrayOfNulls<ResumableSolve>(workers.size))
         lastBooleanProofTasks = 0
@@ -281,7 +283,8 @@ class Portfolio(
         }
         val verdicts = ArrayList<SolveResult>()
         var decided: SolveResult? = null
-        val execution = runCatching {
+        var runFailure: Throwable? = null
+        try {
             run.execute { claim ->
                 val arm = claim.arm
                 val worker = workers[arm]
@@ -399,8 +402,15 @@ class Portfolio(
                     }
                 }
             }
+        } catch (caught: Throwable) {
+            runFailure = caught
         }
-        val cleanup = runCatching { proofTasks?.close() }
+        try {
+            proofTasks?.close()
+        } catch (caught: Throwable) {
+            val primary = runFailure
+            if (primary == null) runFailure = caught else primary.suppressPortfolioFailure(caught)
+        }
         lastBooleanProofTasks = proofTasks?.size ?: 0
         lastBooleanProofCompleted = proofTasks?.completed ?: 0
         lastBooleanProofWork = proofTasks?.work ?: 0L
@@ -408,11 +418,7 @@ class Portfolio(
         lastBooleanProofProbeSegments = proofTasks?.probeSegments ?: 0
         lastBooleanProofRetainedProbes = proofTasks?.retainedProbes ?: 0
         lastBooleanProofPartitionLiteral = proofTasks?.partitionLiteral
-        execution.exceptionOrNull()?.let { failure ->
-            cleanup.exceptionOrNull()?.takeUnless { it === failure }?.let(failure::addSuppressed)
-            throw failure
-        }
-        cleanup.getOrThrow()
+        if (runFailure != null) throw runFailure
         val stats = run.folded().let { folded ->
             val reportAttempt = disjointBooleanProof && (!automaticBooleanProof || proofTasks != null)
             if (!reportAttempt) folded else folded.copy(portfolio = folded.portfolio.copy(
@@ -1194,7 +1200,8 @@ class Portfolio(
 
         // Rethrows the first failure a lane hit after closing every open handle, a close failure suppressed into it.
         fun execute(segment: (Claim) -> Unit) {
-            val execution = runCatching {
+            var failure: Throwable? = null
+            try {
                 for ((arm, worker) in workers.withIndex()) {
                     worker.onLifecycle = { kind, version ->
                         if (kind == PortfolioLifecycleKind.INCUMBENT_READ) incumbentRead(arm, version)
@@ -1214,47 +1221,65 @@ class Portfolio(
                     }
                 }
                 parallelRun(List(lanes) { index -> { lane(index, segment) } })
-                laneFailure?.let { throw it }
+            } catch (caught: Throwable) {
+                failure = caught
             }
-            val primary = execution.exceptionOrNull()
+            val firstLaneFailure = laneFailure.load()
+            if (firstLaneFailure != null) {
+                if (failure != null) firstLaneFailure.suppressPortfolioFailure(failure)
+                failure = firstLaneFailure
+            }
             // The lanes have joined. Only open native handles still need their borrowed postings.
             for (i in workers.indices) workers[i].nativeProjection?.releaseNativeWatchSeed()
-            val cleanup = runCatching { closeAll(primary) }
-            val failure = primary ?: cleanup.exceptionOrNull()
-            for (worker in workers) {
+            try {
+                closeAll(failure)
+            } catch (caught: Throwable) {
+                val primary = failure
+                if (primary == null) failure = caught else primary.suppressPortfolioFailure(caught)
+            }
+            for (i in workers.indices) {
+                val worker = workers[i]
                 worker.sharingMeter?.onImport = null
                 worker.onLifecycle = null
             }
-            val finished = PortfolioEvent.Finished(when {
-                failure != null -> "failure"
-                stopped.load() && remaining > 0 -> "completed"
-                remaining == 0 -> "retired"
-                workLimitReached -> "work-limit"
-                else -> "external-stop"
-            }, chargedWork)
-            val notification = runCatching {
+            try {
+                val finished = PortfolioEvent.Finished(when {
+                    failure != null -> "failure"
+                    stopped.load() && remaining > 0 -> "completed"
+                    remaining == 0 -> "retired"
+                    workLimitReached -> "work-limit"
+                    else -> "external-stop"
+                }, chargedWork)
                 diagnostics?.onEvent?.invoke(finished)
                 onProgress?.invoke(finished)
+            } catch (reporting: Throwable) {
+                val primary = failure ?: throw reporting
+                primary.suppressPortfolioFailure(reporting)
             }
-            if (failure != null) {
-                notification.exceptionOrNull()?.takeUnless { it === failure }?.let(failure::addSuppressed)
-                throw failure
-            }
-            notification.getOrThrow()
+            if (failure != null) throw failure
         }
 
-        // The first failure any lane hit; it ends the run and is rethrown once every lane has joined.
-        private var laneFailure: Throwable? = null
+        private val laneFailure = AtomicReference<Throwable?>(null)
 
-        // Never throws: a native lane cannot hand an exception back, so a failure is recorded for execute to rethrow.
+        // The handler can run with an exhausted heap. Publishing the original requires no capturing lambda.
+        private fun failLane(failure: Throwable) {
+            laneFailure.compareAndSet(null, failure)
+            finish()
+        }
+
         private fun lane(index: Int, segment: (Claim) -> Unit) {
             try {
                 while (!token() && (diagnostics == null || chargedWork < diagnostics.workLimit)) {
                     val claim = claim(index) ?: break
                     val started = runTimeSource.markNow()
+                    var segmentFailure: Throwable? = null
                     try {
                         segment(claim)
-                    } finally {
+                    } catch (failure: Throwable) {
+                        segmentFailure = failure
+                        failLane(failure)
+                    }
+                    try {
                         val spent = started.elapsedNow().inWholeNanoseconds
                         locked {
                             busy[claim.arm] = false
@@ -1263,11 +1288,13 @@ class Portfolio(
                             progressLog.active(claim.arm, spent)
                             totalNanos += spent
                         }
+                    } catch (failure: Throwable) {
+                        val primary = segmentFailure ?: throw failure
+                        primary.suppressPortfolioFailure(failure)
                     }
                 }
             } catch (failure: Throwable) {
-                locked { if (laneFailure == null) laneFailure = failure }
-                finish()
+                failLane(failure)
             }
         }
 
@@ -1783,7 +1810,8 @@ class Portfolio(
             handles[arm] = null
             val failure = closed.exceptionOrNull()
             if (failure != null) {
-                final.exceptionOrNull()?.let(failure::addSuppressed)
+                val statsFailure = final.exceptionOrNull()
+                if (statsFailure != null) failure.suppressPortfolioFailure(statsFailure)
                 throw failure
             }
             final.getOrThrow()
@@ -1802,11 +1830,15 @@ class Portfolio(
                         closeHandle(i)
                     }
                 } catch (failure: Throwable) {
-                    closeFailure?.addSuppressed(failure) ?: run { closeFailure = failure }
+                    val primary = closeFailure
+                    if (primary == null) closeFailure = failure else primary.suppressPortfolioFailure(failure)
                 }
                 handles[i] = null
             }
-            closeFailure?.let { failure -> primaryFailure?.addSuppressed(failure) ?: throw failure }
+            if (closeFailure != null) {
+                if (primaryFailure == null) throw closeFailure
+                primaryFailure.suppressPortfolioFailure(closeFailure)
+            }
         }
 
         private fun rewardFor(progress: PortfolioProgress): Double =
@@ -1933,6 +1965,16 @@ class Portfolio(
             rewardPolicy = rewardPolicy,
             onProgress = onProgress,
         )
+    }
+}
+
+@Suppress("TooGenericExceptionCaught")
+internal fun Throwable.suppressPortfolioFailure(secondary: Throwable) {
+    if (this === secondary) return
+    try {
+        addSuppressed(secondary)
+    } catch (_: Throwable) {
+        // Suppression may also allocate under heap pressure.
     }
 }
 
