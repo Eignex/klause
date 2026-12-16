@@ -104,7 +104,7 @@ class PropagationState private constructor(
         }
         compactRootBools = compact
         val compactQueue = compact && !usesNativeSat && problem.numIntVars == 0 && problem.numRealVars == 0
-        rootQueued = if (compactQueue) DynamicBits(problem.numFactors) else null
+        rootQueued = if (compactQueue || incremental) DynamicBits(problem.numFactors) else null
         keepsBoolPinOrder = !compactQueue || scansPinOrder
         baseBinaryClauseCount = prepared?.binaryClauseCount ?: binaries
     }
@@ -173,7 +173,7 @@ class PropagationState private constructor(
     // Primitive ring buffers avoid autoboxing on every push and poll.
     internal val dirtyBools: IntArrayDeque =
         prepared?.dirtyBools ?: IntArrayDeque(
-            initialCapacity = if (compactRootBools || usesNativeSat) 8 else problem.numBoolVars.coerceAtLeast(8),
+            initialCapacity = if (compactRootBools || usesNativeSat || incremental) 8 else problem.numBoolVars.coerceAtLeast(8),
         )
     internal val dirtyInts: IntArrayDeque =
         prepared?.dirtyInts ?: (IntArrayDeque(initialCapacity = problem.numIntVars.coerceAtLeast(8)))
@@ -781,7 +781,7 @@ class PropagationState private constructor(
 
     // Bool pins and atom establishments in pin order; 1UIP resolves against the most recently pinned variable.
     internal val boolPinOrder = IntArrayList(
-        initialCapacity = if (compactRootBools || usesNativeSat) 8 else problem.numBoolVars.coerceAtLeast(8),
+        initialCapacity = if (compactRootBools || usesNativeSat || incremental) 8 else problem.numBoolVars.coerceAtLeast(8),
     )
 
     /** Called with each variable [undoTo] unassigns; null when unsubscribed. */
@@ -860,37 +860,37 @@ class PropagationState private constructor(
     init {
         // The native lane owns its watches and skips general base-factor registration.
         if (prepared == null && nativeEngine == null) {
-            if (incremental) {
-                samplePresolveHeap("before watch registration")
-                if (problem.numBoolVars > 0) {
-                    watches.postingSize(0)
-                    samplePresolveHeap("after watch directory setup")
-                }
-            }
+            if (incremental) measurePackedPresolveWatches()
             for (fid in 0 until problem.numFactors) {
-                val factor = problem.factors[fid]
-                if (incremental && factor is Clause &&
-                    projection.selection?.usesBuiltInPropagation(fid) != false
-                ) {
-                    val literals = factor.literals
-                    if (literals.size == 1) {
-                        installLitWatch(literals[0], fid, preparation = true)
-                    } else {
-                        installLitWatch(literals[0], fid, literals[1], preparation = true)
-                        installLitWatch(literals[1], fid, literals[0], preparation = true)
-                    }
-                } else {
-                    registerFactor(fid, projection.enginePropagators[fid], preparation = true)
-                }
-                if (incremental && (fid + 1) % 1_000_000 == 0) samplePresolveHeap("registered ${fid + 1} factors")
+                registerFactor(fid, projection.enginePropagators[fid], preparation = true)
             }
-            // A one-shot fixpoint only needs the watch index when a base factor registers a watch.
             if (!oneShotRoot || initializedWatches != null) reserveWatchPositions()
-            if (incremental) {
-                samplePresolveHeap("after watch registration")
-                error("5392 diagnostic stop before seeding assumptions")
-            }
         }
+    }
+
+    private fun measurePackedPresolveWatches(): Nothing {
+        samplePresolveHeap("before packed watch registration")
+        check(projection.isNativeSatEligible)
+        val offsets = IntArray(2 * problem.numBoolVars + 1)
+        for (factor in problem.factors) {
+            val literals = (factor as Clause).literals
+            offsets[literals[0]]++
+            if (literals.size > 1) offsets[literals[1]]++
+        }
+        var entries = 0
+        for (literal in offsets.indices) {
+            entries += offsets[literal]
+            offsets[literal] = entries
+        }
+        val postings = IntArray(entries)
+        for (fid in problem.factors.indices.reversed()) {
+            val literals = (problem.factors[fid] as Clause).literals
+            postings[--offsets[literals[0]]] = fid
+            if (literals.size > 1) postings[--offsets[literals[1]]] = fid
+        }
+        samplePresolveHeap("after packed watch registration")
+        println("% 5392 registered ${offsets.last()} postings first=${postings.first()} last=${postings.last()}")
+        error("5392 diagnostic stop before seeding assumptions")
     }
 
     internal companion object {

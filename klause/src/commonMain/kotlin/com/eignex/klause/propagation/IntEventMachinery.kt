@@ -21,9 +21,9 @@ internal class IntEventMachinery private constructor(
     ) : this(projection, incremental, null, null, null, null)
     private val problem: Problem = projection.problem
 
-    val on: Boolean = projection.usesIntEventWatchers || incremental
+    val on: Boolean = projection.usesIntEventWatchers || (incremental && !projection.isNativeSatEligible)
 
-    val deltaOn: Boolean = projection.usesIntEventDeltaConsumers || incremental
+    val deltaOn: Boolean = projection.usesIntEventDeltaConsumers || (incremental && !projection.isNativeSatEligible)
 
     // Base subscriptions as a CSR built once: one list per `numIntVars * IntEvent.COUNT` slot would dominate
     // construction on a large model where most slots have no subscriber.
