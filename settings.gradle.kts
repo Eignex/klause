@@ -35,7 +35,7 @@ plugins {
 
 include(":klause", ":klause-bench", ":klause-cli")
 
-val previewRevision = "01ed63f74d6ac90cb44b728eeedff7edcb1973e8"
+val previewRevision = "efee9eb6ecd4f0049da849b28682da81762b990f"
 val previewSource = file("build/lab-koblas-preview/$previewRevision")
 if (!previewSource.resolve(".git").isDirectory) {
     previewSource.mkdirs()
