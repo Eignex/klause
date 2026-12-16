@@ -1157,8 +1157,10 @@ internal class NativeSatState(private val state: PropagationState) {
         // Posting and truth reads are charged once per exit instead of one ledger write each.
         val truth = boolTruth
         var work = 0L
+        // A replacement is non-false, so moving a watch can only shrink this literal's list.
+        var listSize = watches.size(falseLit)
         var wi = 0
-        while (wi < watches.size(falseLit)) {
+        while (wi < listSize) {
             val entry = watches[falseLit, wi]
             val h = entry.toInt()
             // A satisfied blocker settles the posting without reading the clause.
@@ -1207,9 +1209,10 @@ internal class NativeSatState(private val state: PropagationState) {
                     removeWatchAt(falseLit, wi)
                 } else {
                     work += watches.removalWork(falseLit) + 4L + watches.prefixWriteWork(falseLit, wi)
-                    watches[falseLit, wi] = watches[falseLit, watches.size(falseLit) - 1]
+                    watches[falseLit, wi] = watches[falseLit, listSize - 1]
                     watches.removeLast(falseLit)
                 }
+                listSize--
                 addWatch(newLit, h, otherLit)
                 continue
             }
