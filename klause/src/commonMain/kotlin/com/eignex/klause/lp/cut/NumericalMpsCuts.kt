@@ -19,6 +19,8 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongHashSet
+import com.eignex.util.collections.MutableIntDoubleMap
+import com.eignex.util.collections.sortedKeys
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -631,18 +633,18 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
         val alignment = -coefficients.entries.sumOf { (index, coefficient) -> coefficient * input.objective[index] } /
             (norm * input.objectiveNorm)
         val score = efficacy + (alignment.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0) ?: 0.0)
-        val mapped = LinkedHashMap<Int, Double>()
+        val mapped = MutableIntDoubleMap(coefficients.size)
         for ((source, coefficient) in coefficients) {
             val first = coordinates.first[source]
             if (first < 0) return null
-            mapped[first] = coefficient * coordinates.signs[first]
+            mapped.put(first, coefficient * coordinates.signs[first])
             val second = coordinates.second[source]
-            if (second >= 0) mapped[second] = coefficient * coordinates.signs[second]
+            if (second >= 0) mapped.put(second, coefficient * coordinates.signs[second])
         }
         val ids = if (second == null) intArrayOf(first.side.id) else intArrayOf(first.side.id, second.side.id)
         val weights = if (second == null) doubleArrayOf(first.weight) else doubleArrayOf(first.weight, second.weight)
-        val ordered = mapped.entries.sortedBy { it.key }
-        return Selected(ids, weights, ordered.map { it.key }.toIntArray(), ordered.map { it.value }.toDoubleArray(),
+        val columns = mapped.sortedKeys()
+        return Selected(ids, weights, columns, DoubleArray(columns.size) { mapped.getOrDefault(columns[it], 0.0) },
             rhs, score, usesMir)
     }
 

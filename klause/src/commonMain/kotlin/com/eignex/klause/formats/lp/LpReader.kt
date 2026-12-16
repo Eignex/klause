@@ -28,6 +28,7 @@ import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.lowering.QuadraticSourceTerm
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -141,13 +142,13 @@ private class Expression {
 internal class LpReader(private val tokens: LpTokens, private val semantics: EffectiveSourceSemantics) {
     private val columns = LinkedHashMap<String, Column>()
     private val rows = ArrayList<LinearSourceRow>()
-    private val quadraticRows = HashMap<Int, List<LpQuadraticTerm>>()
+    private val quadraticRows = HashMap<Int, List<QuadraticSourceTerm>>()
     private val orderedSets = ArrayList<MipOrderedSet>()
     private val generalConstraints = ArrayList<MipGeneralRelation>()
     private val functionConstraints = ArrayList<MipFunctionalConstraint>()
     private val labels = ArrayList<String?>()
     private var objective: LinearSourceObjective? = null
-    private var quadraticObjective = emptyList<LpQuadraticTerm>()
+    private var quadraticObjective = emptyList<QuadraticSourceTerm>()
     private var nonlinearObjective: MipExpressionTree? = null
     private val nonlinearRows = ArrayList<MipExpressionRow>()
     private var emptyObjective: LpToken? = null
@@ -422,10 +423,10 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
             if (coefficient == BigFraction.ZERO) null else LinearSourceTerm(index, coefficient.semantic())
         }
 
-    private fun quadraticTerms(expression: Expression): List<LpQuadraticTerm> =
+    private fun quadraticTerms(expression: Expression): List<QuadraticSourceTerm> =
         expression.products.mapNotNull { (pair, sum) ->
             val coefficient = project(sum)
-            if (coefficient.isZero) null else LpQuadraticTerm(pair.first, pair.second, coefficient.semantic())
+            if (coefficient.isZero) null else QuadraticSourceTerm(pair.first, pair.second, coefficient.semantic())
         }
 
     private fun readBounds() {

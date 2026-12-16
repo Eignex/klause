@@ -502,9 +502,15 @@ established when another construction cannot fit. If presolve defers a required
 root bake, the engine uses the containing solve allowance and reports
 its native work separately. An auxiliary objective view declines when its engine
 bake cannot fit its preparation allowance.
+Bounded integer probing admits its private propagation state against the active
+probe slice, including when preparation reuses a baked root. Refused startup keeps
+the baked root deductions.
 Optional probes and tiers stop at the next polling boundary; a
 completed failed probe keeps its deduction, while an interrupted hypothetical
 branch contributes none. Atomic work can overrun the allowance.
+
+Finite difference posting admits the extended root construction before appending
+the system. It keeps the baked model when the rebuild cannot fit the active allowance.
 
 ### Observations
 

@@ -64,13 +64,7 @@ internal class ExactMixedEchelonHermite(
                 if (next.isZero) coefficients.remove(transformed) else coefficients[transformed] = next
             }
         }
-        val ordered = coefficients.entries.sortedBy { it.key }
-        return ExactRationalInequality(
-            ordered.map { it.key }.toIntArray(),
-            ordered.map { it.value },
-            row.rhs,
-            row.strict,
-        )
+        return exactRow(coefficients, row.rhs, row.strict)
     }
 }
 

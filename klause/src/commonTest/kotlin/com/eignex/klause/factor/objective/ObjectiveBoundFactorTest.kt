@@ -12,16 +12,59 @@ import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
+import com.eignex.klause.propagation.PropagationProjection
+import com.eignex.klause.propagation.PropagationProjectionProvider
+import com.eignex.klause.propagation.PropagationResult
+import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.propagation.baked
+import com.eignex.klause.solver.AssignmentCheckCapability
+import com.eignex.klause.solver.FactorProjectionProviders
+import com.eignex.klause.solver.PropagationCapability
 import com.eignex.klause.solver.objective.LinearObjective
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class ObjectiveBoundFactorTest {
+
+    @Test
+    fun `built in objective overlay should retain the prepared root deductions`() {
+        val source = Problem(1, 0, emptyArray(), listOf(Clause(intArrayOf(Lit.make(0, true)))))
+        val base = source.bake(FactorProjectionProviders.Default)
+
+        val (overlay) = assertNotNull(objectiveBoundOverlay(base, LinearObjective(boolWeights = longArrayOf(1))))
+
+        assertSame(base.baked, overlay.baked)
+    }
+
+    @Test
+    fun `objective overlay should apply deductions from a custom propagation provider`() {
+        val source = Problem(2, 0, emptyArray(), listOf(Clause(intArrayOf(Lit.make(0, true)))))
+        val providers = FactorProjectionProviders(propagation = PropagationProjectionProvider { factor ->
+            if (factor is ObjectiveBoundFactor) {
+                PropagationProjection(PropagationCapability.SOUND_FILTERING, AssignmentCheckCapability.UNSUPPORTED) {
+                    object : Propagator {
+                        override fun propagate(state: PropagationState, factorId: Int): Boolean =
+                            state.pinBool(1, false)
+                    }
+                }
+            } else {
+                BuiltInPropagationProjectionProvider.select(factor)
+            }
+        })
+        val base = source.bake(providers)
+
+        val (overlay) = assertNotNull(objectiveBoundOverlay(base, LinearObjective(boolWeights = longArrayOf(0, 1))))
+
+        assertEquals(false, assertIs<PropagationResult.Implied>(overlay.baked).boolValueOrNull(1))
+    }
 
     @Test
     fun `Boolean objective bound repairs should backsolve maintained unit penalties`() {

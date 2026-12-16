@@ -8,6 +8,7 @@ import com.eignex.klause.ir.complemented
 import com.eignex.klause.ir.indices
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.lp.ExactRowForm
+import com.eignex.klause.lp.exactRow
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.search.RegisteredTheoryDecision
 import com.eignex.klause.solver.search.SearchAtomPremise
@@ -189,22 +190,15 @@ internal data class NamedDisjunctDecision(val owner: Any, val address: RowAddres
     SearchTheoryDecision
 
 internal fun SourceBoundAtom.sourceRows(realColumns: Int): List<ExactRationalInequality> {
-    val columns = terms.associate { term ->
+    val coefficients = terms.associate { term ->
         val column = when (val key = term.source) {
             is SearchIntValue -> realColumns + key.variable
             is SearchRealValue -> key.variable
             else -> error("unsupported registered source")
         }
         column to if (upper) term.coefficient else term.coefficient.negated()
-    }.entries.sortedBy { it.key }
-    return listOf(
-        ExactRationalInequality(
-            columns.map { it.key }.toIntArray(),
-            columns.map { it.value },
-            if (upper) threshold else threshold.negated(),
-            strict,
-        ),
-    )
+    }
+    return listOf(exactRow(coefficients, if (upper) threshold else threshold.negated(), strict))
 }
 
 internal fun BigFraction.isInteger(): Boolean = den == BIG_ONE

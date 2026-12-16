@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.factor.objective.ObjectiveBoundFactor
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
@@ -229,6 +230,39 @@ class BakedProblem private constructor(
     )
 
     internal companion object {
+        fun withObjectiveBound(base: BakedProblem, bound: ObjectiveBoundFactor): BakedProblem {
+            val selection = base.factorProjections
+            if (selection != null && selection.providers.propagation !== BuiltInPropagationProjectionProvider) {
+                return base.withAppendedFactor(bound)
+            }
+            // Built-in deduction ignores the ratchet, including after local search tightens it.
+            return BakedProblem(
+                numBoolVars = base.numBoolVars,
+                numIntVars = base.numIntVars,
+                foldedIntDomains = base.rootIntDomainsInPlace,
+                alreadyFolded = true,
+                factors = base.factors + bound,
+                seedDeductions = PropagationResult.Implied.EMPTY,
+                impliedFactorMask = base.impliedFactorMask?.let { it + false },
+                hasSymmetryBreaking = base.hasSymmetryBreaking,
+                numRealVars = base.numRealVars,
+                realLower = base.realLower,
+                realUpper = base.realUpper,
+                openIntLo = null,
+                openIntHi = null,
+                packedOpenIntLo = base.intBounds.openLowerBits,
+                packedOpenIntHi = base.intBounds.openUpperBits,
+                modelBounds = base.intBounds,
+                cancellation = base.cancellation,
+                settings = base.settings,
+                projectionProviders = base.projectionProviders,
+                projectionSelection = selection?.let { captured -> { view -> captured.appended(view) } },
+                semantics = base.semantics,
+                trustedRootDeductions = base.rootDeductions,
+                rootDomainRefutation = base.rootDomainsRefuted,
+            )
+        }
+
         fun fromAugmentedRoot(base: BakedProblem, booleans: Int, factors: Array<Factor>): BakedProblem = BakedProblem(
             numBoolVars = booleans,
             numIntVars = base.numIntVars,

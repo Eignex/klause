@@ -31,30 +31,16 @@ class MpsQuadraticModeTest {
 
     @Test
     fun `triangular and symmetric matrices should add to the same objective`() {
-        val output = solve(
-            """
-            NAME QP
-            ROWS
-             N OBJ
-            COLUMNS
-                MARK0 'MARKER' 'INTORG'
-                X OBJ 1
-                Y OBJ -2
-                MARK1 'MARKER' 'INTEND'
-            BOUNDS
-             FX B X 1
-             FX B Y 2
-            QUADOBJ
-                X X 2
-                Y X -1
-            QMATRIX
-                X X 4
-                X Y 3
-                Y X 3
-                Y Y 2
-            ENDATA
-            """.trimIndent(),
-        )
+        val output = solve(combinedObjective)
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue("o 8" in output.lines(), output)
+        assertTrue("v X=1 Y=2" in output.lines(), output)
+    }
+
+    @Test
+    fun `a fixed quadratic objective should finish within the exact work allowance`() {
+        val output = solve(combinedObjective, "--exact", "--param", "nra-work-limit=10000")
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
         assertTrue("o 8" in output.lines(), output)
@@ -309,4 +295,27 @@ class MpsQuadraticModeTest {
             assertEquals(0, runCli(arrayOf("-p", "1", "-e", "cp", *args, file.absolutePath)))
         }
     }
+
+    private val combinedObjective = """
+        NAME QP
+        ROWS
+         N OBJ
+        COLUMNS
+            MARK0 'MARKER' 'INTORG'
+            X OBJ 1
+            Y OBJ -2
+            MARK1 'MARKER' 'INTEND'
+        BOUNDS
+         FX B X 1
+         FX B Y 2
+        QUADOBJ
+            X X 2
+            Y X -1
+        QMATRIX
+            X X 4
+            X Y 3
+            Y X 3
+            Y Y 2
+        ENDATA
+    """.trimIndent()
 }

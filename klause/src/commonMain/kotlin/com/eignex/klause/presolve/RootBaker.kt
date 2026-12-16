@@ -42,16 +42,24 @@ object RootBaker {
         return fold(problem, extra)
     }
 
-    internal fun reseedBounded(problem: BakedProblem, config: BakeConfig): BakedProblem {
+    internal fun reseedBounded(
+        problem: BakedProblem,
+        config: BakeConfig,
+        cancellation: ExecutionControl = problem.cancellation,
+    ): BakedProblem {
         val base = problem.baked
         if (base !is PropagationResult.Implied) return problem
-        val extra = observeTier(problem, PresolvePass.PROBE_INT_HOLES, base) { initial, token ->
+        val extra = observeTier(problem, PresolvePass.PROBE_INT_HOLES, base, cancellation) { initial, token ->
             BoundedIntegerProbing.bake(problem, initial, config, token)
         }
-        return fold(problem, extra)
+        return fold(problem, extra, cancellation)
     }
 
-    private fun fold(problem: BakedProblem, extra: PropagationResult): BakedProblem {
+    private fun fold(
+        problem: BakedProblem,
+        extra: PropagationResult,
+        cancellation: ExecutionControl = problem.cancellation,
+    ): BakedProblem {
         if (extra === problem.baked) return problem
         return BakedProblem(
             settings = problem.settings,
@@ -61,7 +69,7 @@ object RootBaker {
             intDomains = problem.rootIntDomains(),
             factors = problem.factors,
             seedDeductions = extra,
-            cancellation = problem.cancellation,
+            cancellation = cancellation,
             impliedFactorMask = problem.impliedFactorMask,
             hasSymmetryBreaking = problem.hasSymmetryBreaking,
             numRealVars = problem.numRealVars,
@@ -113,10 +121,11 @@ object RootBaker {
         problem: BakedProblem,
         pass: PresolvePass,
         base: PropagationResult,
+        cancellation: ExecutionControl = problem.cancellation,
         action: (PropagationResult.Implied, ExecutionControl) -> PropagationResult,
     ): PropagationResult {
-        val budget = problem.cancellation.presolveBudget()
-        val token = budget?.observeStops(problem.cancellation) ?: problem.cancellation
+        val budget = cancellation.presolveBudget()
+        val token = budget?.observeStops(cancellation) ?: cancellation
         return budget.observe(pass, PresolveLane.FINITE, { problem.presolveSize() }) { invocation ->
             when {
                 !pass.namespaceEligible(problem) -> {

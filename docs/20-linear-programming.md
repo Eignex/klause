@@ -52,9 +52,10 @@ finite filtering and numerical emission. Compact coefficients use the integer LP
 builder; wider coefficients use an exact positive row normalization whose rational
 entries remain certificate authority beside the floating projection. A
 normalization that cannot project to finite nonzero floating values declines.
-Exact rational projections and lattice rows use the same coefficient-map
-conversion. It sorts columns with nonzero coefficients and copies their values
-at the original arithmetic width.
+Exact rational projections, lattice rows and cut projections share coefficient-map
+ordering. The conversion can map source coordinates to private matrix columns
+before sorting, and each caller chooses whether to retain zero entries. Coefficients
+are copied at their original arithmetic width.
 
 The compact builder combines duplicate terms in source order with checked
 arithmetic. It counts the resulting nonzeros before writing the compressed
