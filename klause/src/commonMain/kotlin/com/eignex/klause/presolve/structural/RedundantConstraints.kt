@@ -23,6 +23,7 @@ import com.eignex.klause.presolve.SubsumeState
 import com.eignex.klause.presolve.asSourceDelta
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
+import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntLongMap
@@ -116,25 +117,7 @@ internal object RedundantConstraints {
 
     private fun survivorsOfPhases1And2(problem: Problem, scan: ScanMeter): List<Factor> {
         if (!scan.check()) throw Interrupted()
-        val factors = problem.factors
-        // Phase 1 is two-tier: a cheap [shallowKey] buckets the factors, and the full structural key (a
-        // Table's embeds its whole tuple set) is built only on a collision. True duplicates always collide.
-        val deduped = ArrayList<Factor>(factors.size)
-        val firstByShallow = MutableLongObjectMap<Factor>(factors.size)
-        val keysByShallow = MutableLongObjectMap<HashSet<StructuralKey>>()
-        for (f in factors) {
-            visit(scan)
-            val sk = shallowKey(f, scan)
-            val first = firstByShallow[sk]
-            if (first == null) {
-                firstByShallow.put(sk, f)
-                deduped.add(f)
-                continue
-            }
-            // Shallow collision: the full keys decide. The first factor's key is built once, here.
-            val keys = keysByShallow[sk] ?: hashSetOf(fullKey(first, scan)).also { keysByShallow.put(sk, it) }
-            if (keys.add(fullKey(f, scan))) deduped.add(f)
-        }
+        val deduped = withoutDuplicates(problem.factors, scan)
         // Unit-coefficient clause rows have the same bound; their duplicates were removed by keys.
         if (deduped.all {
                 visit(scan)
@@ -144,7 +127,7 @@ internal object RedundantConstraints {
         }
         // Phase 2: bucket the ≤-normalised Linear inequalities by coefficient vector; the bucket's
         // tightest bound (and whether an `=` provides it) decides which inequalities are implied.
-        val buckets = HashMap<TermKey, Tightest>(deduped.size)
+        val buckets = HashMap<TermKey, Tightest>()
         fun offer(key: TermKey, bound: Long, fromEq: Boolean) {
             val cur = buckets[key]
             if (cur == null) {
@@ -190,6 +173,65 @@ internal object RedundantConstraints {
         return out
     }
 
+    private fun withoutDuplicates(factors: Array<Factor>, scan: ScanMeter): List<Factor> {
+        val duplicates = duplicateOccurrences(factors, scan) ?: return factors.asList()
+        val retained = ArrayList<Factor>(factors.size - duplicates.cardinality())
+        for (index in factors.indices) {
+            visit(scan, 0L)
+            if (!duplicates[index]) retained.add(factors[index])
+        }
+        return retained
+    }
+
+    private fun duplicateOccurrences(factors: Array<Factor>, scan: ScanMeter): Bits? {
+        val index = ShallowOccurrences(factors)
+        val keysByShallow = MutableLongObjectMap<HashSet<StructuralKey>>()
+        var duplicates: Bits? = null
+        for (occurrence in factors.indices) {
+            visit(scan)
+            val factor = factors[occurrence]
+            val key = shallowKey(factor, scan)
+            val first = index.findOrInsert(key, occurrence, scan)
+            if (first < 0) continue
+            // A full key can include a whole table. Only equal shallow keys need full keys.
+            val keys = keysByShallow[key] ?: hashSetOf(fullKey(factors[first], scan)).also {
+                keysByShallow.put(key, it)
+            }
+            if (!keys.add(fullKey(factor, scan))) {
+                val dropped = duplicates ?: Bits(factors.size).also { duplicates = it }
+                dropped.set(occurrence)
+            }
+        }
+        return duplicates
+    }
+
+    private class ShallowOccurrences(private val factors: Array<Factor>) {
+        private val indexBits = Int.SIZE_BITS - maxOf(factors.size, 1).countLeadingZeroBits()
+        private val indexMask = -1 ushr (Int.SIZE_BITS - indexBits)
+        private val heads = IntArray(maxOf(factors.size / 2, 1))
+        private val links = IntArray(factors.size)
+
+        fun findOrInsert(key: Long, occurrence: Int, scan: ScanMeter): Int {
+            val bucket = (key ushr 33).toInt() % heads.size
+            val fingerprint = key.toInt() shl indexBits
+            var link = heads[bucket]
+            while (link != 0) {
+                visit(scan, 0L)
+                val previous = link - 1
+                val entry = links[previous]
+                // The fingerprint shares a word with the link. Verify against the borrowed factor
+                // before treating a fingerprint match as a shallow-key collision.
+                if (entry and indexMask.inv() == fingerprint && shallowKey(factors[previous], scan, 0L) == key) {
+                    return previous
+                }
+                link = entry and indexMask
+            }
+            links[occurrence] = fingerprint or heads[bucket]
+            heads[bucket] = occurrence + 1
+            return -1
+        }
+    }
+
     // [out] holds the phase-1/2 survivors in `Problem.factors` order.
     private fun finishAfterPhase2(
         problem: Problem,
@@ -203,7 +245,7 @@ internal object RedundantConstraints {
         val out4 = dropCliqueImpliedKnapsacks(out3, cancellation)
         // Phase 5: drop globals the current ranges make vacuously satisfied; removing one frees
         // a variable contained only in it, which the affine pass then projects out (implied-free).
-        val out5 = out4.filterNot { isVacuousGlobal(it, ranges) }
+        val out5 = if (problem.numIntVars == 0) out4 else out4.filterNot { isVacuousGlobal(it, ranges) }
         if (out5.size == factors.size) return PassDelta()
         // Survivors are identity-equal to input factors in input order, so a two-pointer walk recovers the
         // dropped indices.
@@ -631,14 +673,14 @@ internal object RedundantConstraints {
 
     // Order-invariant so full structural-key equality implies it: a Linear's key compares its terms as a
     // var→coeff map, not positionally. Collisions only fall through to the full-key comparison.
-    private fun shallowKey(f: Factor, scan: ScanMeter? = null): Long {
+    private fun shallowKey(f: Factor, scan: ScanMeter? = null, units: Long = SUBSUME_WORK_WEIGHT): Long {
         var vsum = 0L
         for (v in f.intVars) {
-            visit(scan)
+            visit(scan, units)
             vsum += splitmix64(v.toLong())
         }
         for (v in f.boolVars) {
-            visit(scan)
+            visit(scan, units)
             vsum += splitmix64(v.toLong() or BOOL_VAR_MARK)
         }
         return vsum * 31 + f.structuralKeyWeight

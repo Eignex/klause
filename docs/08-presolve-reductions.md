@@ -164,7 +164,10 @@ copying the retained prefix once; unchanged tables keep their tuple payload.
 Redundancy and subsumption use indexes maintained across rounds. Duplicate removal and index
 retraction identify stable factor occurrences, so repeated references to one immutable
 factor retain one representative. Source subsumption charges a clause's entry per factor.
-Its scan meters literal visits and charges the full structural key on shallow collisions.
+Its scan meters variable visits. The scan-local index stores occurrence links and
+fingerprints, verifies matching shallow keys against the source factors, and
+charges the full structural key on shallow collisions. A duplicate-free scan
+borrows the original factor array in source order.
 Clique-implied subsumption admits
 only unconditional positive Boolean knapsacks and derives activity bounds from
 retained clauses/cardinalities, so a dropped row cannot justify its own removal.
