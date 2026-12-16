@@ -2,10 +2,11 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
+import com.eignex.klause.util.PagedByteColumn
 import com.eignex.klause.util.SharingMemoryObservation
 
 internal class NativeBaseWatchPositions(factors: Array<out Factor>) {
-    private val packed = NativeByteColumn(factors.size)
+    private val packed = PagedByteColumn(factors.size)
     private var wideRows = LongArray(0)
     private var wideStarts = IntArray(0)
     private val wide: IntArray

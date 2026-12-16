@@ -3,6 +3,7 @@ package com.eignex.klause.backtrack
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.search.VarRef
+import com.eignex.klause.util.PagedByteColumn
 import kotlin.random.Random
 
 // Phase-saving and target-phasing state for one search, persisting across restarts: the saved value of each
@@ -12,18 +13,13 @@ import kotlin.random.Random
 // Satisfiability Solvers", SAT 2007 (https://doi.org/10.1007/978-3-540-72788-0_28); target phases follow
 // Biere and Fleury, "Chasing Target Phases", POS 2020 (https://fmv.jku.at/papers/BiereFleury-POS20.pdf).
 //
-// Arrays exist only for enabled features: Boolean saves when phaseSaving or targetPhasing is on (targetPhasing's
-// SAVED mode falls back to them), integer saves on phaseSaving alone, target arrays on targetPhasing. A disabled
-// feature degrades every method to a no-op or the identity ordering.
-internal class PhaseSaving(numBoolVars: Int, numIntVars: Int, private val params: BacktrackParams) {
-    private val boolPhaseTracking = params.phaseSaving || params.targetPhasing
-    private val boolPhase: BooleanArray? = if (boolPhaseTracking) BooleanArray(numBoolVars) else null
-    private val boolPhaseSet: BooleanArray? = if (boolPhaseTracking) BooleanArray(numBoolVars) else null
+// Target phasing can fall back to saved polarities, so both modes keep Boolean saves.
+internal class PhaseSaving(private val numBoolVars: Int, numIntVars: Int, private val params: BacktrackParams) {
+    private val boolPhase = if (params.phaseSaving || params.targetPhasing) PagedByteColumn(numBoolVars) else null
     private val intPhase: LongArray? = if (params.phaseSaving) LongArray(numIntVars) else null
     private val intPhaseSet: BooleanArray? = if (params.phaseSaving) BooleanArray(numIntVars) else null
-    private val boolTarget: BooleanArray? = if (params.targetPhasing) BooleanArray(numBoolVars) else null
-    private val boolTargetSet: BooleanArray? = if (params.targetPhasing) BooleanArray(numBoolVars) else null
-    private val solutionBools: BooleanArray? = if (params.solutionPhasing) BooleanArray(numBoolVars) else null
+    private val boolTarget = if (params.targetPhasing) PagedByteColumn(numBoolVars) else null
+    private var solutionBools: BooleanArray? = null
     private val solutionInts: LongArray? = if (params.solutionPhasing) LongArray(numIntVars) else null
     private var hasSolution = false
 
@@ -44,13 +40,10 @@ internal class PhaseSaving(numBoolVars: Int, numIntVars: Int, private val params
     fun applyPhase(varRef: VarRef, values: Sequence<Long>, rng: Random? = null): Sequence<Long> = when (varRef) {
         is VarRef.Bool -> {
             val v = varRef.varId
-            val savedFirst: Long? = if (boolPhase != null && boolPhaseSet != null && boolPhaseSet[v]) {
-                if (boolPhase[v]) 1L else 0L
-            } else {
-                null
-            }
-            val solutionFirst: Long? = if (solutionBools != null && hasSolution && v < solutionBools.size) {
-                if (solutionBools[v]) 1L else 0L
+            val savedFirst = boolPhase?.phaseAt(v)
+            val solution = solutionBools
+            val solutionFirst: Long? = if (solution != null && hasSolution && v < solution.size) {
+                if (solution[v]) 1L else 0L
             } else {
                 null
             }
@@ -65,11 +58,7 @@ internal class PhaseSaving(numBoolVars: Int, numIntVars: Int, private val params
             val preferred: Long? = when (source) {
                 RephaseMode.SOLUTION -> solutionFirst ?: savedFirst
 
-                RephaseMode.TARGET -> if (boolTarget != null && boolTargetSet != null && boolTargetSet[v]) {
-                    if (boolTarget[v]) 1L else 0L
-                } else {
-                    savedFirst
-                }
+                RephaseMode.TARGET -> boolTarget?.phaseAt(v) ?: savedFirst
 
                 RephaseMode.SAVED -> savedFirst
 
@@ -99,8 +88,9 @@ internal class PhaseSaving(numBoolVars: Int, numIntVars: Int, private val params
     }
 
     fun onSolution(sample: Sample) {
-        if (solutionBools == null && solutionInts == null) return
-        solutionBools?.let { sample.copyBoolsInto(it, minOf(it.size, sample.numBoolVars)) }
+        if (!params.solutionPhasing) return
+        val bools = solutionBools ?: BooleanArray(numBoolVars).also { solutionBools = it }
+        sample.copyBoolsInto(bools, minOf(bools.size, sample.numBoolVars))
         solutionInts?.let { sample.copyIntsInto(it, minOf(it.size, sample.numIntVars)) }
         hasSolution = true
     }
@@ -115,10 +105,9 @@ internal class PhaseSaving(numBoolVars: Int, numIntVars: Int, private val params
 
     fun capture(variable: Int, session: PropagationSession) {
         if (variable < session.problem.numBoolVars) {
-            if (boolPhase == null || boolPhaseSet == null) return
+            if (boolPhase == null) return
             val value = session.boolValue(variable) ?: return
-            boolPhase[variable] = value
-            boolPhaseSet[variable] = true
+            boolPhase[variable] = encodePhase(value)
         } else {
             if (intPhase == null || intPhaseSet == null) return
             val id = variable - session.problem.numBoolVars
@@ -131,13 +120,19 @@ internal class PhaseSaving(numBoolVars: Int, numIntVars: Int, private val params
 
     // Unpinned variables keep their previous target entry; a deeper later descent fills them in.
     fun captureTargetIfDeeper(session: PropagationSession, trailSize: Int) {
-        if (boolTarget == null || boolTargetSet == null || trailSize <= bestTrailSize) return
+        if (boolTarget == null || trailSize <= bestTrailSize) return
         bestTrailSize = trailSize
-        for (v in boolTarget.indices) {
+        for (v in 0 until numBoolVars) {
             val value = session.boolValue(v) ?: continue
-            boolTarget[v] = value
-            boolTargetSet[v] = true
+            boolTarget[v] = encodePhase(value)
         }
+    }
+
+    private fun encodePhase(value: Boolean): Byte = if (value) 2 else 1
+
+    private fun PagedByteColumn.phaseAt(variable: Int): Long? {
+        val code = this[variable].toInt()
+        return if (code == 0) null else (code - 1).toLong()
     }
 
     // A mode change takes effect on the next fresh descent: rephasing only reorders which polarity a new

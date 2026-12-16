@@ -1,9 +1,7 @@
-package com.eignex.klause.propagation
+package com.eignex.klause.util
 
-import com.eignex.klause.util.SharingMemoryObservation
-
-// Zero encodes the unopened state for native truth, decision pins and source watch positions.
-internal class NativeByteColumn(private val size: Int) {
+// An untouched page reads as zero. The final page covers only the declared range.
+internal class PagedByteColumn(private val size: Int) {
     private val pages = arrayOfNulls<ByteArray>(((size.toLong() + PAGE_MASK) ushr PAGE_SHIFT).toInt())
     var primitiveBytes: Long = 0L
         private set
