@@ -174,7 +174,7 @@ arithmetic source, `learningAnalysisClauseSeeds` for external conflict clauses a
 `learningAnalysisDecisionSeeds` for a decision against a prior pin.
 `learningModelBlockDiscards` counts resolutions discarded after a model block and
 `learningModelBlockBackjumpDiscards` those among them that carried an asserting
-backjump.
+backjump. These and the PB counters below omit a zero count from the report.
 
 ## Learned-object authority and lifetime
 
