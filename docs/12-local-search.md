@@ -272,6 +272,8 @@ assignment directly, and long clauses share indexed scopes and maintain exact
 true-literal counts. Each worker packs its binary degrees and configuration flags,
 keeps activity sparse until dense storage costs less, and reads
 Boolean flip scores from occurrences. Probes save only the degrees they touch.
+The greedy clause initializer traverses those postings directly and replays
+rejected flips so the violated-factor sampling order stays deterministic.
 Clause weights share exact values for each of the two seed baselines.
 A worker widens a page of factor weight codes as needed. Warm snapshots share
 weight-code pages until a writer changes them.

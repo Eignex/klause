@@ -14,6 +14,7 @@ import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.propagation.Assumptions
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -94,6 +95,30 @@ class GreedyInitTest {
         GreedyInit().run(state)
 
         assertEquals(seeded, state.assignment.snapshot())
+    }
+
+    @Test
+    fun `a rejected clause flip should preserve the sampling order of flip and revert`() {
+        val problem = Problem(
+            5, 0, emptyArray(),
+            arrayOf<Factor>(
+                Clause(intArrayOf(Lit.make(0, false))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true), Lit.make(3, true), Lit.make(4, true))),
+                Clause(intArrayOf(Lit.make(2, true))),
+            ),
+        )
+        val expected = freshState(problem, 7L)
+        val actual = freshState(problem, 7L)
+        val move = Move.BoolFlip(0)
+        expected.repairInitialization {
+            expected.apply(move)
+            expected.apply(move)
+        }
+
+        actual.repairInitialization { actual.greedyBoolFlip(move.varId) }
+
+        assertContentEquals(expected.violated.toIntArray(), actual.violated.toIntArray())
     }
 
     private fun problem(): Problem = Problem(
