@@ -51,12 +51,11 @@ internal class PagedPropagationInts(private val size: Int, private val default: 
     inline fun materializeDecodedPages(decode: (Int, Int) -> Int): IntArray {
         check(hasTwoAllocatedPages)
         val array = IntArray(size)
-        for (pageIndex in pages.indices) {
-            val page = checkNotNull(pages[pageIndex])
-            val start = pageIndex shl PAGE_SHIFT
-            for (slot in page.indices) {
-                val index = start + slot
-                array[index] = decode(index, page[slot])
+        var index = 0
+        for (page in pages) {
+            for (value in checkNotNull(page)) {
+                array[index] = decode(index, value)
+                index++
             }
         }
         return installDense(array)
