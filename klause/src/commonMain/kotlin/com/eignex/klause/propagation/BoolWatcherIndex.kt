@@ -28,11 +28,14 @@ internal class BoolWatcherIndex(
     // scan on mismatch, so a desynced index never removes the wrong watcher.
     var pos: BoolWatchPositionIndex = preparedPositions ?: BoolWatchPositionIndex(baseFactorCount)
 
-    private fun densePostings(numBoolVars: Int): Array<IntArrayList> =
-        if (rootPostings == null) Array(2 * numBoolVars) {
-            if (it == numBoolVars / 2) sheepHeapCheckpoint("watch-quarter", "immediate")
+    private fun densePostings(numBoolVars: Int): Array<IntArrayList> {
+        if (rootPostings != null) return emptyArray()
+        sheepHeapCheckpoint("watch-before", "immediate")
+        return Array(2 * numBoolVars) {
+            if (it == numBoolVars / 8) sheepHeapCheckpoint("watch-early", "immediate")
             IntArrayList(initialCapacity = 2)
-        } else emptyArray()
+        }
+    }
 
     fun postingSize(literal: Int): Int = rootPostings?.size(literal) ?: byLit[literal].size
 
@@ -70,12 +73,13 @@ internal class BoolWatcherIndex(
 
     companion object {
         fun preparation(numBoolVars: Int, baseFactorCount: Int): Sequence<BoolWatcherIndex?> = sequence {
+            sheepHeapCheckpoint("watch-before", "retained")
             val watches = arrayOfNulls<IntArrayList>(2 * numBoolVars)
             yield(null)
             val blockers = arrayOfNulls<IntArrayList>(2 * numBoolVars)
             yield(null)
             for (lit in watches.indices) {
-                if (lit == watches.size / 4) sheepHeapCheckpoint("watch-quarter", "retained")
+                if (lit == watches.size / 16) sheepHeapCheckpoint("watch-early", "retained")
                 watches[lit] = IntArrayList(initialCapacity = 2)
                 blockers[lit] = IntArrayList(initialCapacity = 2)
                 if ((lit + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
