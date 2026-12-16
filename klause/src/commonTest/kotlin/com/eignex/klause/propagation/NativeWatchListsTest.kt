@@ -23,6 +23,27 @@ class NativeWatchListsTest {
     }
 
     @Test
+    fun `sessions sharing source postings should own their watch updates`() {
+        val seed = NativeWatchSeed(arrayOf(
+            Clause(intArrayOf(0, 2, 4)),
+            Clause(intArrayOf(0, 6)),
+        ), 8)
+        val first = NativeWatchLists(seed)
+        val second = NativeWatchLists(seed)
+
+        first[0, 0] = first[0, 1]
+        first.removeLast(0)
+        first.append(4, packNativeWatch(0, 2))
+
+        assertContentEquals(longArrayOf(packNativeWatch(1, 6)), LongArray(first.size(0)) { first[0, it] })
+        assertContentEquals(
+            longArrayOf(packNativeWatch(0, 2), packNativeWatch(1, 6)),
+            LongArray(second.size(0)) { second[0, it] },
+        )
+        assertEquals(0, second.size(4))
+    }
+
+    @Test
     fun `a learned posting should carry its retirement epoch after moving into a source slot`() {
         val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2, 4))), 6)
         val learned = packNativeWatch(1, 4)

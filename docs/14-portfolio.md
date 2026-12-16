@@ -273,8 +273,9 @@ watch and queue capacity, pending attachments, antecedent arrays and their index
 the undo journal and bound/hole histories. Pool payload belongs to the pool and is
 counted once by identity; reason arrays are deduplicated by identity within one
 observation and can alias learned payload. Native workers borrow the problem's
-immutable source clauses. Session watch capacity includes the packed source posting
-ranges and the overflow pages that grow and release with each literal's postings. Modeled bytes exclude object headers, spare collection
+immutable source clauses and their initial watch index. Session watch capacity includes
+the shared source posting ranges, private replacement pages and the overflow pages
+that grow and release with each literal's postings. Modeled bytes exclude object headers, spare collection
 capacity and allocator overhead; resident memory needs an external measurement. A
 pool cap bounds entries, not cumulative seen keys, learned stores or pinned reasons.
 ALNS repair pools are worker-private, skip search-conditioned permanent clauses and

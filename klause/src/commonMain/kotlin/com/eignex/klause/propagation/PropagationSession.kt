@@ -727,7 +727,7 @@ class PropagationSession private constructor(
      */
     fun rootFixedVariableCount(): Int {
         var fixed = 0
-        for (v in 0 until problem.numBoolVars) if (state.boolValues[v] != null && state.boolLevel[v] <= 0) fixed++
+        for (v in 0 until problem.numBoolVars) if (state.boolValues[v] != null && state.boolLevelAt(v) <= 0) fixed++
         for (v in 0 until problem.numIntVars) {
             val d = state.intDomains[v]
             if (d.min == d.max && state.intLevel[v] <= 0) fixed++

@@ -173,7 +173,7 @@ class CpSearchComponent(
             ) {
                 return false
             }
-            val freed = !state.boolAssignedAt(variable) || state.boolLevel[variable] > nativeTarget
+            val freed = !state.boolAssignedAt(variable) || state.boolLevelAt(variable) > nativeTarget
             if (freed || state.boolValueAt(variable) == Lit.isPositive(literal)) available += learned.weights[i]
             if (freed) maxFree = maxOf(maxFree, learned.weights[i])
         }

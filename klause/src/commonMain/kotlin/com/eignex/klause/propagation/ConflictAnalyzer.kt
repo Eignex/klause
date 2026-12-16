@@ -466,7 +466,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         for (i in scanFrom downTo 0) {
             val v = state.boolPinOrder[i]
             if (!resolvent.isFrontier(v)) continue
-            val lvl = if (v < numBoolVars) state.boolLevel[v] else cachedAtomLevel(v - numBoolVars)
+            val lvl = if (v < numBoolVars) state.boolLevelAt(v) else cachedAtomLevel(v - numBoolVars)
             if (lvl == currentLevel) return i
         }
         return -1
@@ -488,7 +488,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         for (i in state.boolPinOrder.size - 1 downTo 0) {
             val v = state.boolPinOrder[i]
             if (!resolvent.isFrontier(v)) continue
-            val lvl = if (v < numBoolVars) state.boolLevel[v] else cachedAtomLevel(v - numBoolVars)
+            val lvl = if (v < numBoolVars) state.boolLevelAt(v) else cachedAtomLevel(v - numBoolVars)
             if (lvl == currentLevel && antecedentsOf(v) != null) return v
         }
         val offTrail = resolvent.offTrailFrontier
@@ -536,7 +536,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     override fun levelOf(v: Int): Int {
         val numBoolVars = state.problem.numBoolVars
         return if (v < numBoolVars) {
-            state.boolLevel[v]
+            state.boolLevelAt(v)
         } else {
             cachedAtomLevel(v - numBoolVars)
         }

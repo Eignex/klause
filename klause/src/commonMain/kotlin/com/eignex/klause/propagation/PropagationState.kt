@@ -11,6 +11,7 @@ import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.difference.DifferenceSystem
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
+import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.klause.util.monotonicNanos
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.Bits
@@ -238,15 +239,18 @@ class PropagationState private constructor(
         }
     }
 
+    private val nativeBoolLevels = if (usesNativeSat &&
+        (!compactRootBools || !assumptions.isEmpty || !assumptions.deductions.isEmpty)
+    ) PagedPropagationInts(problem.numBoolVars, -1) else null
     private val boolLevels = prepared?.boolLevel
-        ?: if (compactRootBools && assumptions.isEmpty && assumptions.deductions.isEmpty) null
+        ?: if (usesNativeSat || (compactRootBools && assumptions.isEmpty && assumptions.deductions.isEmpty)) null
         else IntArray(problem.numBoolVars) { -1 }
 
     /** Decision level when each bool was first pinned (-1 = unpinned). */
-    val boolLevel: IntArray get() = checkNotNull(boolLevels)
+    val boolLevel: IntArray get() = nativeBoolLevels?.materialize() ?: checkNotNull(boolLevels)
 
     internal fun boolLevelAt(variable: Int): Int =
-        boolLevels?.get(variable) ?: if (boolAssignedAt(variable)) 0 else -1
+        nativeBoolLevels?.get(variable) ?: boolLevels?.get(variable) ?: if (boolAssignedAt(variable)) 0 else -1
 
     /** Deepest decision level contributing to this int var's current domain (-1 = untouched). */
     val intLevel: IntArray = prepared?.intLevel ?: (IntArray(problem.numIntVars) { -1 })
@@ -289,10 +293,17 @@ class PropagationState private constructor(
 
     // Per Boolean variable, the undo-log size when its current pin was logged, so a lazy reason can tell a pin
     // that predates its deduction from a later one ([boolPinnedAt]). Meaningful only while the variable is pinned.
-    private val boolPinPositions = prepared?.boolPinPos ?: if (compactRootBools) null else IntArray(problem.numBoolVars)
-    internal val boolPinPos: IntArray get() = checkNotNull(boolPinPositions)
+    private val nativeBoolPinPositions =
+        if (usesNativeSat && !compactRootBools) PagedPropagationInts(problem.numBoolVars) else null
+    private val boolPinPositions =
+        prepared?.boolPinPos ?: if (compactRootBools || usesNativeSat) null else IntArray(problem.numBoolVars)
 
-    internal fun boolPinPositionAt(variable: Int): Int = boolPinPositions?.get(variable) ?: 0
+    internal fun boolPinPositionAt(variable: Int): Int =
+        nativeBoolPinPositions?.get(variable) ?: boolPinPositions?.get(variable) ?: 0
+
+    internal fun recordBoolPinPosition(variable: Int, position: Int) {
+        nativeBoolPinPositions?.set(variable, position) ?: checkNotNull(boolPinPositions).set(variable, position)
+    }
 
     // Index `lvl-1` holds a bool var id or `numBoolVars + intVar`.
     internal val levelToDecisionVar: IntArrayList =
@@ -353,14 +364,34 @@ class PropagationState private constructor(
     @Suppress("DoubleMutabilityForCollection") // lazily allocated on conflict
     internal var conflictLevels: IntArray? = null
 
+    private val nativeBoolReasons =
+        if (usesNativeSat && !compactRootBools) PagedPropagationInts(problem.numBoolVars, -1) else null
     private val boolReasons = prepared?.boolReason
-        ?: if (compactRootBools) null else IntArray(problem.numBoolVars) { -1 }
+        ?: if (compactRootBools || usesNativeSat) null else IntArray(problem.numBoolVars) { -1 }
     private val rootBoolReasons = if (compactRootBools) RootBoolReasons(problem.numBoolVars) else null
 
     /** Factor that most recently forced each bool, `-1` for a decision or assumption. */
-    val boolReason: IntArray get() = checkNotNull(boolReasons)
+    val boolReason: IntArray get() = nativeBoolReasons?.materialize() ?: checkNotNull(boolReasons)
 
-    internal fun boolReasonAt(variable: Int): Int = boolReasons?.get(variable) ?: rootBoolReasons?.get(variable) ?: -1
+    internal fun boolReasonAt(variable: Int): Int =
+        nativeBoolReasons?.get(variable) ?: boolReasons?.get(variable) ?: rootBoolReasons?.get(variable) ?: -1
+
+    internal val boolReasonScanWork: Long
+        get() = nativeBoolReasons?.scanWork ?: checkNotNull(boolReasons).size.toLong()
+
+    internal fun forEachBoolReasonPage(visit: () -> Unit, action: (IntArray) -> Unit) {
+        nativeBoolReasons?.forEachStoredPage(visit, action) ?: action(checkNotNull(boolReasons))
+    }
+
+    internal fun boolReasonIndexMemory(sample: SharingMemoryObservation): Long {
+        nativeBoolReasons?.sharingMemory(sample)
+        nativeBoolPinPositions?.sharingMemory(sample)
+        for (array in listOfNotNull(boolReasons, boolPinPositions)) {
+            sample.owned(array, array.size.toLong() * Int.SIZE_BYTES, true)
+        }
+        return (nativeBoolReasons?.primitiveBytes ?: (boolReasons?.size?.toLong() ?: 0L) * Int.SIZE_BYTES) +
+            (nativeBoolPinPositions?.primitiveBytes ?: (boolPinPositions?.size?.toLong() ?: 0L) * Int.SIZE_BYTES)
+    }
 
     /** Factor that most recently tightened this int var's lower bound, `-1` for a decision or the initial domain. */
     val intMinReason: IntArray = prepared?.intMinReason ?: (IntArray(problem.numIntVars) { -1 })
@@ -564,10 +595,16 @@ class PropagationState private constructor(
     val boolAntecedents: Array<IntArray?> get() = checkNotNull(boolPremises)
 
     internal fun recordBoolPinMetadata(variable: Int, level: Int, antecedents: IntArray?) {
-        boolLevels?.set(variable, level)
-        boolReasons?.set(variable, currentFactor)
+        nativeBoolLevels?.set(variable, level) ?: boolLevels?.set(variable, level)
+        nativeBoolReasons?.set(variable, currentFactor) ?: boolReasons?.set(variable, currentFactor)
         rootBoolReasons?.set(variable, currentFactor)
         boolPremises?.set(variable, antecedents)
+    }
+
+    internal fun clearBoolPinMetadata(variable: Int) {
+        nativeBoolLevels?.set(variable, -1) ?: checkNotNull(boolLevels).set(variable, -1)
+        nativeBoolReasons?.set(variable, -1) ?: checkNotNull(boolReasons).set(variable, -1)
+        boolAntecedents[variable] = null
     }
 
     /**

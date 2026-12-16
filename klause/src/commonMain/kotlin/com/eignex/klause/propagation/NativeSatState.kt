@@ -71,10 +71,8 @@ internal class NativeSatState(private val state: PropagationState) {
     val importUses = OriginCounts()
 
     private val watchPos = NativeBaseWatchPositions(baseFactors)
-    private val watches = NativeWatchLists(baseFactors, 2 * state.problem.numBoolVars)
-
-    // Base unit clauses, pinned once at root during the initial full propagation.
-    private val baseUnits = IntArrayList()
+    private val watchSeed = state.projection.nativeWatchSeed
+    private val watches = NativeWatchLists(watchSeed)
 
     // Every literal in `boolPinOrder[0, bcpHead)` is propagated; backtrack truncates it to the trail size.
     var bcpHead = 0
@@ -101,9 +99,8 @@ internal class NativeSatState(private val state: PropagationState) {
     init {
         state.preparationIndexWork += metadata.preparationWork
         state.preparationIndexWork += learnedPayloads.preparationWork
-        state.preparationIndexWork += 2L + watches.populatedLiterals
-        for (h in 0 until baseCount) if (clauseLen(h) == 1) baseUnits.add(h)
-        state.work += watches.initialPostings
+        state.preparationIndexWork += 2L + watchSeed.populatedLiterals
+        state.work += watchSeed.postingCount
     }
 
     private fun IntArrayList.growTo(n: Int) {
@@ -281,7 +278,10 @@ internal class NativeSatState(private val state: PropagationState) {
             budget.visit(0L)
             watchCleanupScan = if (read + 1 == size) read + 1 else (read + 1).inv()
         } else {
-            budget.visit(4L + watches.prefixWriteWork(lit, watchCleanupIndex) + watches.prefixWriteWork(lit, read))
+            budget.visit(
+                4L + watches.prefixWriteWork(lit, watchCleanupIndex) + watches.prefixWriteWork(lit, read),
+                watches.prefixWriteScratchBytes(lit, watchCleanupIndex) + watches.prefixWriteScratchBytes(lit, read),
+            )
             budget.visit(0L)
             val retired = watches[lit, watchCleanupIndex]
             watches[lit, watchCleanupIndex] = entry
@@ -482,11 +482,6 @@ internal class NativeSatState(private val state: PropagationState) {
             metadata[index, NativeLearnedMetadata.PERMANENT] == 1 || sample.contains(protected, index)
         }
         watchPos.sharingMemory(sample)
-        sample.owned(
-            baseUnits.borrowBackingArray(),
-            baseUnits.borrowBackingArray().size.toLong() * Int.SIZE_BYTES,
-            true,
-        )
         sample.ownedPool(this, 33L, (if (protectedRows) 12L else 0L) +
             (if (watchCleanupEpoch >= 0) 17L else 0L) +
             (if (metadata.hasRetiredRows) 4L else 0L))
@@ -507,9 +502,7 @@ internal class NativeSatState(private val state: PropagationState) {
             "learnedCleanupCursorCapacityBytes" to 21L,
             "learnedCapIndexStateBytes" to capRanking.modeledBytes + state.learned.capRanking.modeledBytes +
                 Long.SIZE_BYTES + (defaultCapIndex?.modeledBytes ?: 0L),
-            "sessionWatchCapacityBytes" to watchBytes +
-                watchPos.primitiveBytes +
-                baseUnits.borrowBackingArray().size.toLong() * Int.SIZE_BYTES,
+            "sessionWatchCapacityBytes" to watchBytes + watchPos.primitiveBytes,
             "rootRetiredSourceCapacityBytes" to (retiredRootSources?.primitiveCapacityBytes ?: 0L),
             "pendingAttachments" to (rechecks.size - recheckHead).toLong(),
             "importUseCapacityBytes" to importUses.allocatedBytes,
@@ -930,7 +923,7 @@ internal class NativeSatState(private val state: PropagationState) {
                 learnedPayloads.release(i)
             }
         }
-        state.remapReasons(state.boolReason, remap, baseCount)
+        state.forEachBoolReasonPage({ state.work++ }) { state.remapReasons(it, remap, baseCount) }
         var queued = 0
         for (i in recheckHead until rechecks.size) {
             state.work++
@@ -954,8 +947,11 @@ internal class NativeSatState(private val state: PropagationState) {
                 val h = entry.toInt()
                 val newH = if (h < baseCount) h else remap[h - baseCount].let { if (it < 0) -1 else baseCount + it }
                 if (newH < 0) continue
-                state.work += watches.prefixWriteWork(lit, w)
-                watches[lit, w++] = packNativeWatch(newH, (entry ushr 32).toInt())
+                if (w != r || newH != h) {
+                    state.work += watches.prefixWriteWork(lit, w)
+                    watches[lit, w] = packNativeWatch(newH, (entry ushr 32).toInt())
+                }
+                w++
             }
             state.work += watches.truncationWork(lit, w)
             watches.truncateTo(lit, w)
@@ -1112,8 +1108,8 @@ internal class NativeSatState(private val state: PropagationState) {
         if (allFactors && !initialized) {
             initialized = true
             state.currentLevel = 0
-            for (i in 0 until baseUnits.size) {
-                val h = baseUnits[i]
+            for (i in 0 until watchSeed.unitCount) {
+                val h = watchSeed.unitAt(i)
                 val lit = litOf(h, 0)
                 if (litFalse(lit)) {
                     recordConflict(h)
@@ -1183,7 +1179,7 @@ internal class NativeSatState(private val state: PropagationState) {
             val otherTruth = truth[Lit.variable(otherLit)].toInt()
             work++
             if (otherTruth == 2 - (otherLit and 1)) {
-                watches.refreshBlocker(falseLit, wi, packNativeWatch(h, otherLit))
+                if (blocker != otherLit) work += watches.refreshBlocker(falseLit, wi, packNativeWatch(h, otherLit))
                 wi++
                 continue
             }

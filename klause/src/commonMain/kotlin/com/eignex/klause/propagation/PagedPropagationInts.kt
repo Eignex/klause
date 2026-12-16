@@ -1,0 +1,69 @@
+package com.eignex.klause.propagation
+
+import com.eignex.klause.util.SharingMemoryObservation
+
+// Untouched pages read as the column default. The last page fits the actual variable or literal range.
+internal class PagedPropagationInts(private val size: Int, private val default: Int = 0) {
+    private var pages = arrayOfNulls<IntArray>(((size.toLong() + PAGE_MASK) ushr PAGE_SHIFT).toInt())
+    private var dense: IntArray? = null
+    private var pageValues = 0L
+
+    operator fun get(index: Int): Int =
+        dense?.get(index) ?: pages[index ushr PAGE_SHIFT]?.get(index and PAGE_MASK) ?: default
+
+    operator fun set(index: Int, value: Int) {
+        val array = dense
+        if (array != null) {
+            array[index] = value
+            return
+        }
+        val pageIndex = index ushr PAGE_SHIFT
+        val page = pages[pageIndex] ?: run {
+            if (value == default) return
+            IntArray(minOf(PAGE_SIZE, size - (pageIndex shl PAGE_SHIFT))) { default }.also {
+                pages[pageIndex] = it
+                pageValues += it.size
+            }
+        }
+        page[index and PAGE_MASK] = value
+    }
+
+    fun materialize(): IntArray {
+        dense?.let { return it }
+        val array = IntArray(size) { default }
+        for (index in pages.indices) pages[index]?.copyInto(array, index shl PAGE_SHIFT)
+        dense = array
+        pages = emptyArray()
+        pageValues = 0L
+        return array
+    }
+
+    fun forEachStoredPage(visit: () -> Unit, action: (IntArray) -> Unit) {
+        val array = dense
+        if (array != null) {
+            action(array)
+            return
+        }
+        for (page in pages) {
+            visit()
+            if (page != null) action(page)
+        }
+    }
+
+    private val storedValues: Long get() = dense?.size?.toLong() ?: pageValues
+    val scanWork: Long get() = storedValues + pages.size
+    val primitiveBytes: Long get() = storedValues * Int.SIZE_BYTES
+
+    fun sharingMemory(sample: SharingMemoryObservation) {
+        // A materialized column can also be observed through the Boolean reason or level array.
+        val array = dense
+        sample.owned(array ?: this, primitiveBytes, true)
+        sample.ownedReferences(pages, pages.size.toLong(), true)
+    }
+
+    private companion object {
+        const val PAGE_SHIFT = 8
+        const val PAGE_SIZE = 1 shl PAGE_SHIFT
+        const val PAGE_MASK = PAGE_SIZE - 1
+    }
+}

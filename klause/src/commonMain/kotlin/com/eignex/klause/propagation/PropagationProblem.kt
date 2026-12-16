@@ -53,6 +53,10 @@ class PropagationProblem private constructor(
     val isNativeSatEligible: Boolean = (selection?.nativePropagation != false) &&
         (preparedIndexes?.nativeEligible ?: problem.isClausal())
 
+    internal val nativeWatchSeed by lazy {
+        NativeWatchSeed(problem.factors, 2 * problem.numBoolVars)
+    }
+
     private val compiled by lazy {
         val preparation = FactorProjectionPreparation(problem.takeIf { retainAffineEnds })
         val linkedDiffnBoxes = LinkedDiffnBoxes()
