@@ -114,7 +114,11 @@ internal fun FinitePipeline.portfolioExecutor(
     require(scenario.diagnosticWorkLimit == null || problem.numRealVars == 0) {
         "portfolio-work requires a finite Boolean/integer source without numerical companions"
     }
-    val profile = ProblemProfile.of(problem, scenario.kind == Kind.COP)
+    val hardProfile = ProblemProfile.of(problem, scenario.kind == Kind.COP)
+    // A soft-only WCNF has clausal structure even though its hard model is empty.
+    val profile = if (problem.numFactors == 0 && (weightedSource?.numSoftClauses ?: 0) > 0) {
+        hardProfile.copy(problemClass = ProblemClass.Sat)
+    } else hardProfile
     val curatedPortfolio = scenario.cores == 1 && scenario.kind == Kind.COP && scenario.engine == EngineMix.MIXED &&
         !scenario.explicitArms && scenario.arms == PortfolioScenario.DEFAULT_ARMS &&
         scenario.btPool == null && scenario.lsPool == null && scenario.btEdit == null

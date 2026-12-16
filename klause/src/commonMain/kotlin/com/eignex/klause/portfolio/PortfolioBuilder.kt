@@ -109,12 +109,16 @@ object PortfolioBuilder {
         weightedSource: WeightedClauseSource? = null,
         weightedCancellation: ExecutionControl = ExecutionControl.Never,
     ): List<FinitePortfolioFactory> {
-        val facts = ProblemFacts.of(
-            problem, profile, scenario.lpCeiling, objective,
-            weightedClauses = (weightedSource?.numSoftClauses ?: 0) > 0,
-        ) { recipe, eligibility ->
+        val observe: (String, WorkerEligibility) -> Unit = { recipe, eligibility ->
             onEvent?.invoke("portfolio", SearchEvent.WorkerAdmission(recipe, eligibility.admitted,
                 eligibility.requirements.toString(), eligibility.declines))
+        }
+        val facts = if (weightedSource == null) {
+            ProblemFacts.of(problem, profile, scenario.lpCeiling, objective, observe)
+        } else {
+            ProblemFacts.ofWeightedClauses(
+                problem, profile, scenario.lpCeiling, weightedSource.numSoftClauses > 0, observe,
+            )
         }
         val plan = PortfolioComposition.plan(scenario, facts)
         if (weightedSource == null && scenario.btPool != null &&

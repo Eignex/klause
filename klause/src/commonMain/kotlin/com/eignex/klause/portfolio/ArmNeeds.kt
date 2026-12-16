@@ -77,8 +77,24 @@ internal class ProblemFacts(
             profile: ProblemProfile,
             lpCeiling: LpConfig,
             objective: LinearObjective? = null,
-            weightedClauses: Boolean = false,
             observer: ((String, WorkerEligibility) -> Unit)? = null,
+        ): ProblemFacts = capture(problem, profile, lpCeiling, objective, false, observer)
+
+        fun ofWeightedClauses(
+            problem: BakedProblem,
+            profile: ProblemProfile,
+            lpCeiling: LpConfig,
+            hasSoftClauses: Boolean,
+            observer: ((String, WorkerEligibility) -> Unit)?,
+        ): ProblemFacts = capture(problem, profile, lpCeiling, null, hasSoftClauses, observer)
+
+        private fun capture(
+            problem: BakedProblem,
+            profile: ProblemProfile,
+            lpCeiling: LpConfig,
+            objective: LinearObjective?,
+            weightedClauses: Boolean,
+            observer: ((String, WorkerEligibility) -> Unit)?,
         ): ProblemFacts {
             val binary = problem.binaryIntegers
             val binarySource = objective?.binaryIntegerSource

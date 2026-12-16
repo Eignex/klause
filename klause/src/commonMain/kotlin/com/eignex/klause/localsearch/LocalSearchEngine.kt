@@ -997,8 +997,8 @@ internal class LocalSearchEngine(
                 }
                 val obj = if (weighted != null) {
                     for (completed in weighted.prepareCost()) {
-                        params.cancellation.charge(completed)
-                        while (params.cancellation() && checkpoint != null) {
+                        weighted.charge(completed)
+                        while (checkpoint != null && (params.cancellation() || checkpoint.shouldPause(totalFlips))) {
                             reportProgress()
                             yield(null)
                         }
@@ -1264,7 +1264,9 @@ internal class LocalSearchEngine(
         if (weightedOccurrences != null) {
             state.weightedScoring = WeightedClauseScoring(
                 objective as WeightedClauseObjective, weightedOccurrences, state.assignment, params.cancellation,
+                checkpoint,
             )
+            state.inspectionWork = checkpoint ?: params.cancellation.accounting
         }
         state.shaping.objective = state.weightedScoring ?: objective
         state.shaping.shapingLambda = (params.costShaping as? CostShaping.Linear)?.lambda ?: 0.0

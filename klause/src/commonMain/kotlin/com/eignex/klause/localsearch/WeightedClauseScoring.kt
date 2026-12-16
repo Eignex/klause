@@ -65,6 +65,7 @@ internal class WeightedClauseScoring(
     private val occurrences: WeightedClauseOccurrences,
     private val current: Assignment,
     private val cancellation: ExecutionControl = ExecutionControl.Never,
+    private val checkpoint: LocalSearchCheckpoint? = null,
 ) : IncrementalObjective {
     private val source = objective.source
     private val cost = ExactIntegerSum()
@@ -116,16 +117,20 @@ internal class WeightedClauseScoring(
         var pending = 0L
         flipDelta(cost, current, variable) {
             if (++pending == INITIALIZATION_BATCH.toLong()) {
-                cancellation.charge(pending)
+                charge(pending)
                 pending = 0L
-                if (cancellation()) {
+                if (cancellation() || checkpoint?.inspectionBudgetExhausted == true) {
                     // The move still commits. A partial cost is rebuilt before the assignment can publish.
                     invalidate()
                     return
                 }
             }
         }
-        if (pending > 0) cancellation.charge(pending)
+        if (pending > 0) charge(pending)
+    }
+
+    fun charge(units: Long) {
+        if (checkpoint == null) cancellation.charge(units) else checkpoint.charge(units)
     }
 
     override fun deltaIfApplied(assignment: Assignment, move: Move): Double = delta(assignment, move) {}
