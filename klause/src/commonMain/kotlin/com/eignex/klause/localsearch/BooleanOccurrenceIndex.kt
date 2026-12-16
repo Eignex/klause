@@ -51,12 +51,7 @@ internal class BooleanOccurrenceIndex private constructor(
     private val clauseRows: PackedClauseOccurrences? = null,
 ) {
     val arrays: Array<IntArray> by lazy {
-        clauseRows?.let { packed ->
-            return@lazy Array(packed.size) { variable ->
-                val row = packed[variable]
-                IntArray(row.size) { row[it] }
-            }
-        }
+        clauseRows?.let { return@lazy it.toArrays() }
         if (starts == null) rows else Array(starts.size) { variable ->
             val start = starts[variable]
             if (start < 0) rows[start.inv()] else {
