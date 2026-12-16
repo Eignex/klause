@@ -887,10 +887,16 @@ against the exact double-integer limit before including any wide integer terms.
 
 Objective terms, residual-core updates, weight scans, core projection and query-pin
 selection keep private cursors across slices, and a completed pin set stays with its
-query model across interrupted openings. Preparation and private retirement spend the
+query model across interrupted openings. Source Boolean costs borrow the objective's
+coefficients. The worker keeps active literal order and stores exact residual weights
+for changed terms and auxiliary selectors. A query covering every active term reuses
+that order for core projection and builds only its sorted assumption arrays.
+Preparation and private retirement spend the
 same cumulative allowance as query traversal. Augmented queries keep the source's
 established root domains, deductions and captured projections; their additional
-constraints propagate in the query session. General query sessions keep projection
+constraints propagate in the query session. Queries with no added constraints share
+the baked source, and augmented queries snapshot the source factor prefix and
+private factors in factor order. General query sessions keep projection
 construction, root propagation and assumption seeding across slices. Native clausal
 opening is atomic, so an interrupted opening keeps its charges, model and pins and
 retries with the retained general preparer rather than repeating native construction
