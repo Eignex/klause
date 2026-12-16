@@ -57,7 +57,9 @@ cause; committed moves reconcile cost and violated membership from the exact
 post-move degrees. The immutable invariant projection is shared; mutable payloads,
 the assignment, weights and random state belong to each `LocalSearchState`. Its
 `LocalSearchProbe` owns reversible scoring and restoration through the same
-primitive mutation paths as committed moves.
+primitive mutation paths as committed moves. Clause-only states index violated
+factors with packed membership and block counts. A uniform random rank resolves
+to one violated clause, and the mutable index belongs to the individual walk.
 
 Unguarded unit-integer `Distinct` maintains multiplicities of exact offset values.
 A source move updates every operand reading that coordinate, including aliases;

@@ -78,7 +78,7 @@ class SatisfiedStructured private constructor(
                     if (retainCoverage && draw == 0 && elected != null && state.cost == 0L &&
                         state.boardCoverage.generate(state, fid, sink, cancellation)
                     ) return@repeat
-                    if (!state.violated.contains(fid)) proposeAsOwner(state, fid, sink, cancellation)
+                    if (!state.violations.contains(fid)) proposeAsOwner(state, fid, sink, cancellation)
                 }
             }
 
@@ -92,7 +92,7 @@ class SatisfiedStructured private constructor(
                 if (n == 0) return
                 repeat(minOf(sampleCount, n)) {
                     val fid = elected[state.rng.nextInt(n)]
-                    if (!state.violated.contains(fid)) proposeAsOwner(state, fid, sink, cancellation)
+                    if (!state.violations.contains(fid)) proposeAsOwner(state, fid, sink, cancellation)
                 }
             }
         }

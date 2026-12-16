@@ -172,7 +172,7 @@ internal class BoardSwapCoverage {
                 savedRemaining.add(remaining[id])
                 savedFinished.add(finished[id])
             }
-            if (remaining[id] > 0L && !state.violated.contains(fid)) {
+            if (remaining[id] > 0L && !state.violations.contains(fid)) {
                 val left = leftCoordinate(size, position[id])
                 val right = left + 1 + (position[id] - pairsBefore(size, left)).toInt()
                 sink.proposer = fid

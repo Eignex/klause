@@ -37,13 +37,13 @@ class ArgminJump(
     override val pool: Pool = Pool.NoiseEligible
 
     override fun generate(state: LocalSearchState, sink: MoveSink) {
-        if (state.violated.isEmpty()) return
+        if (state.violations.isEmpty()) return
         val candidates = MoveSink(state.assumptions).also {
             it.setInvariants(state.invariants)
             it.setOwners(state.seeding.ownerInt)
         }
         repeat(candidateVars) {
-            val fid = state.violated.random(state.rng)
+            val fid = state.violations.random(state.rng)
             val scope = state.problem.factors[fid]
             val nInt = scope.intVars.size
             val nBool = scope.boolVars.size

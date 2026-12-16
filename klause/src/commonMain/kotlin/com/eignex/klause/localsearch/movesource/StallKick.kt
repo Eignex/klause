@@ -37,9 +37,9 @@ class StallKick(
     private val scratch: MoveSink = MoveSink()
 
     override fun generate(state: LocalSearchState, sink: MoveSink) {
-        if (state.violated.isEmpty()) return
+        if (state.violations.isEmpty()) return
         val problem = state.problem
-        var factorId = state.violated.random(state.rng)
+        var factorId = state.violations.random(state.rng)
         // Private scratch so frozen/defined filtering applies during the walk; channeling keeps
         // indicator bools consistent with kicked int values.
         scratch.clear()

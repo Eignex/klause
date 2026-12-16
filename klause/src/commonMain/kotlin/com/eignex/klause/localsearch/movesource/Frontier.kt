@@ -29,12 +29,12 @@ class Frontier(
     override val pool: Pool = Pool.NoiseEligible
 
     override fun generate(state: LocalSearchState, sink: MoveSink) {
-        if (state.violated.isEmpty()) return
+        if (state.violations.isEmpty()) return
         val problem = state.problem
         var budget = moveCap
-        repeat(minOf(violatedSampleCount, state.violated.size)) {
+        repeat(minOf(violatedSampleCount, state.violations.size)) {
             if (budget <= 0) return
-            val fid = state.violated.random(state.rng)
+            val fid = state.violations.random(state.rng)
             val f = state.problem.factors[fid]
             for (v in f.intVars) {
                 for (nf in state.projection.intOccurrences[v]) {

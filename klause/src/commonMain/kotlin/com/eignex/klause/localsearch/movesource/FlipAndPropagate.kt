@@ -41,12 +41,12 @@ class FlipAndPropagate(
     override val pool: Pool = Pool.ScoreOnly
 
     override fun generate(state: LocalSearchState, sink: MoveSink) {
-        if (cap <= 0 || state.violated.isEmpty()) return
+        if (cap <= 0 || state.violations.isEmpty()) return
         val graph = state.seeding.implicationGraph
         var budget = cap
-        repeat(minOf(cap, state.violated.size)) {
+        repeat(minOf(cap, state.violations.size)) {
             if (budget <= 0) return
-            val fid = state.violated.random(state.rng)
+            val fid = state.violations.random(state.rng)
             val seeds = state.problem.factors[fid].boolVars
             if (seeds.isEmpty()) return@repeat
             val seedVar = seeds[state.rng.nextInt(seeds.size)]

@@ -91,8 +91,10 @@ class LocalSearchState private constructor(
     /** The current variable assignment. */
     val assignment: Assignment = buffers.assignment
 
+    internal val violations = buffers.violations
+
     /** Invariant ids currently violated (degree > 0). */
-    val violated: IntSwapSet = buffers.violated
+    val violated: IntSwapSet get() = violations.asSwapSet()
 
     internal val degrees: LocalSearchDegreeState = buffers.degrees
     internal val intScratch: LocalSearchIntPayload = buffers.intPayload
@@ -368,7 +370,7 @@ class LocalSearchState private constructor(
     // The passes of [recompute] are separate methods: each loops over every factor or variable, and one body
     // holding them all is compiled again on-stack for each loop it enters.
     internal fun clearViolationState() {
-        for (i in 0 until problem.numFactors) violated.remove(i)
+        violations.clear()
         cost = 0L
         if (boolScoresInitialized) {
             cachedBoolBreakCount.fill(0)
@@ -383,7 +385,7 @@ class LocalSearchState private constructor(
             val deg = factor.violationDegree(this, id)
             degrees[id] = deg
             if (deg > 0) {
-                violated.add(id)
+                violations.add(id)
                 cost += deg
             }
         }
@@ -781,15 +783,18 @@ class LocalSearchState private constructor(
      */
     fun inspectMove(move: Move, objective: Objective? = null): LocalSearchMoveInspection {
         var sample: Sample? = null
-        val violatedOrder = violated.toIntArray()
+        val denseViolations = violations.dense
+        val violatedOrder = denseViolations?.toIntArray()
         val evaluation = try {
             evaluateMove(move, objective, capture = {
                 sample = assignment.snapshot()
             })
         } finally {
             // Dense-set order determines which factor a later random index selects.
-            violated.clear()
-            for (id in violatedOrder) violated.add(id)
+            if (denseViolations != null && violatedOrder != null) {
+                denseViolations.clear()
+                for (id in violatedOrder) denseViolations.add(id)
+            }
         }
         return LocalSearchMoveInspection(
             checkNotNull(sample), evaluation.netDelta,
@@ -1074,7 +1079,7 @@ class LocalSearchState private constructor(
 
     /** Repair moves of a uniformly random violated factor, or null when none is violated or it proposed none. */
     fun proposeMovesFromRandomViolated(): List<Move>? {
-        if (violated.isEmpty()) return null
+        if (violations.isEmpty()) return null
         moveSink.clear()
         ViolatedRepairs.SINGLE.generate(this, moveSink)
         val raw = moveSink.list
@@ -1132,9 +1137,8 @@ class LocalSearchState private constructor(
     }
 
     internal fun completionCandidate(work: WorkMeter? = null): Sample? {
-        for (index in 0 until violated.size) {
+        violations.forEach { id ->
             work?.charge(1L)
-            val id = violated[index]
             val factor = problem.factors[id]
             if (factor.variables.reals.isEmpty() &&
                 (projection.selection?.capabilities(id) ?: factor.executionCapabilities()).assignmentCheck ==
@@ -1170,7 +1174,7 @@ class LocalSearchState private constructor(
         probe.recordDegreeChange(factorId, oldDegree)
         degrees[factorId] = newDegree
         cost += delta
-        if (newDegree > 0) violated.add(factorId) else violated.remove(factorId)
+        if (newDegree > 0) violations.add(factorId) else violations.remove(factorId)
     }
 
     // Reconciles one factor after an external change that left its payload untouched, such as the ratchet tightening

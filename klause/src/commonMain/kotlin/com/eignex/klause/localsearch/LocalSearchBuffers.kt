@@ -11,7 +11,7 @@ internal const val INITIALIZATION_BATCH: Int = 256
 
 internal class LocalSearchBuffers(
     val assignment: Assignment,
-    val violated: IntSwapSet,
+    val violations: LocalSearchViolations,
     val degrees: LocalSearchDegreeState,
     val intPayload: LocalSearchIntPayload,
     val doublePayload: DoubleArray,
@@ -32,9 +32,12 @@ internal class LocalSearchBuffers(
             }
             yield(null)
             var violated: IntSwapSet? = null
-            for (part in prepareIntSwapSet(problem.numFactors, INITIALIZATION_BATCH)) {
-                if (part == null) yield(null) else violated = part
+            if (!scoring.clauseOnly) {
+                for (part in prepareIntSwapSet(problem.numFactors, INITIALIZATION_BATCH)) {
+                    if (part == null) yield(null) else violated = part
+                }
             }
+            val violations = LocalSearchViolations(problem.numFactors, violated)
             yield(null)
             val degrees = LocalSearchDegreeState(problem.numFactors, scoring.clauseOnly)
             yield(null)
@@ -65,7 +68,7 @@ internal class LocalSearchBuffers(
             }
             yield(LocalSearchBuffers(
                 checkNotNull(assignment),
-                checkNotNull(violated),
+                violations,
                 degrees,
                 intPayload,
                 doublePayload,

@@ -1,7 +1,7 @@
 package com.eignex.klause.localsearch.schedule
 
 import com.eignex.klause.localsearch.FactorWeightBook
-import com.eignex.util.collections.IntSwapSet
+import com.eignex.klause.localsearch.LocalSearchViolations
 import kotlin.random.Random
 
 /**
@@ -63,7 +63,7 @@ class WeightSchedule(
         bumpAndRelax(weights, base, violated, rng)
     }
 
-    internal fun applyTo(book: FactorWeightBook, violated: IntSwapSet, rng: Random) {
+    internal fun applyTo(book: FactorWeightBook, violated: LocalSearchViolations, rng: Random) {
         val weights = book.activeWeights()
         if (!pendingBump) return
         pendingBump = false

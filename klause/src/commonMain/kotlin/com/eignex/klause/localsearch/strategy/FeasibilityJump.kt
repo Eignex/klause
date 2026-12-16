@@ -82,8 +82,8 @@ class StallPerturbation(private val perturbAfter: Int) : (LocalSearchState) -> M
     }
 
     private fun randomHotSpotJump(state: LocalSearchState): Move? {
-        if (state.violated.isEmpty()) return null
-        val fid = state.violated.random(state.rng)
+        if (state.violations.isEmpty()) return null
+        val fid = state.violations.random(state.rng)
         val scope = state.problem.factors[fid]
         val nInt = scope.intVars.size
         val nBool = scope.boolVars.size

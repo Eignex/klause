@@ -23,7 +23,7 @@ internal class UnusedValueEntries(private val ownerCap: Int) : MoveSource {
             if (consulted >= ownerCap) return
             val fid = elected[(start + offset) % elected.size]
             val invariant = state.scoring[fid] as? AllDifferentInvariant ?: continue
-            if (state.violated.contains(fid)) continue
+            if (state.violations.contains(fid)) continue
             consulted++
             invariant.proposeUnusedValueMoves(state, fid, sink)
         }
