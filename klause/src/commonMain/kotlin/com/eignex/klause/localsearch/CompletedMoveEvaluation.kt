@@ -72,7 +72,7 @@ internal class CompletedMoveEvaluation(
         coordinate = (coordinate + 1) % count
         if (coordinate == 0) direction = (direction + 1) % 4
         if (selected < problem.numBoolVars) {
-            val occurrences = state.projection.boolOccurrences[selected]
+            val occurrences = state.projection.booleanOccurrences[selected]
             if (occurrences.none { problem.factors[it].variables.reals.isNotEmpty() }) return
             sink.addChannelingBoolFlip(state, selected)
         } else {

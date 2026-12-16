@@ -106,7 +106,7 @@ internal class NValueClauseCompletion(
         val desired = Lit.isPositive(literal)
         if (state.assumptions.isFrozenBool(b) || b in pinnedBools) return null
         if (!network.isDefinedBool(b)) return if (sink.allowsBool(b)) Move.BoolFlip(b) else null
-        for (fid in state.projection.boolOccurrences[b]) {
+        for (fid in state.projection.booleanOccurrences[b]) {
             val row = state.problem.factors[fid] as? ReifiedLinear ?: continue
             if (row.auxBoolVar == b) predicateRepair(row, desired)?.let { return it }
         }
@@ -314,7 +314,7 @@ internal class NValueClauseCompletion(
     }
 
     private fun enqueue(boolVar: Int) {
-        for (fid in state.projection.boolOccurrences[boolVar]) enqueueFactor(fid)
+        for (fid in state.projection.booleanOccurrences[boolVar]) enqueueFactor(fid)
     }
 
     private fun enqueueFactor(fid: Int) {

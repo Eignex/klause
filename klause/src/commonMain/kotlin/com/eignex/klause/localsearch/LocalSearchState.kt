@@ -1,8 +1,6 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.DEFAULT_VIOLATION_SOFT_CAP
-import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.ir.IntDomain
@@ -97,10 +95,9 @@ class LocalSearchState private constructor(
     val factorDegree: IntArray = buffers.factorDegree
     val intPayload: IntArray = buffers.intPayload
 
-    /** Per-factor `Long` scratch: running sums of the weighted-sum family ([Linear], [ReifiedLinear]) that a 32-bit
-     *  accumulator could wrap, and the two watched-literal indices of a clause. */
-    val longPayload: LongArray = buffers.longPayload
-    val refPayload: Array<Any?> = buffers.refPayload
+    /** Per-factor `Long` scratch for running sums that can exceed the 32-bit range. */
+    val longPayload: LongArray by lazy(LazyThreadSafetyMode.NONE) { LongArray(problem.numFactors) }
+    val refPayload: Array<Any?> by lazy(LazyThreadSafetyMode.NONE) { arrayOfNulls(problem.numFactors) }
 
     /** Per-factor `Double` scratch for rows over continuous columns, which keep their running sum in
      *  floating point; empty for a model with no continuous column. */
@@ -128,9 +125,10 @@ class LocalSearchState private constructor(
             problem.factors.all { it is Clause }
     }
 
-    /** The problem's invariants, aliased so the hot LS loops read `factors` directly. */
-    val factors: Array<out Invariant> = projection.invariants
-    internal val hasSteppedInvariants: Boolean = factors.any { it is SteppedIntInvariant }
+    /** The problem's invariants, with one entry per model factor. */
+    val factors: Array<out Invariant> get() = projection.invariants
+    internal val scoring get() = projection.scoring
+    internal val hasSteppedInvariants: Boolean get() = scoring.hasSteppedInvariants
 
     internal var phaseTimer: LocalSearchPhaseTimer? = null
     internal var inspectionWork: WorkMeter? = null
@@ -311,7 +309,7 @@ class LocalSearchState private constructor(
     private fun realFactorIds(): IntArray {
         val ids = IntArrayList()
         for (fid in 0 until problem.numFactors) {
-            if (factors[fid] !== NoInvariant && problem.factors[fid].variables.reals.isNotEmpty()) ids.add(fid)
+            if (scoring[fid] !== NoInvariant && problem.factors[fid].variables.reals.isNotEmpty()) ids.add(fid)
         }
         return ids.toIntArray()
     }
@@ -322,7 +320,7 @@ class LocalSearchState private constructor(
         realMovesSinceRefresh = 0
         for (fid in realFactors) {
             adjustBoolBreakMake(fid, -1)
-            factors[fid].initialize(this, fid)
+            scoring[fid].initialize(this, fid)
             updateViolation(fid)
             adjustBoolBreakMake(fid, +1)
         }
@@ -380,7 +378,7 @@ class LocalSearchState private constructor(
 
     internal fun initializeFactors(from: Int = 0, end: Int = problem.numFactors) {
         for (id in from until end) {
-            val factor = factors[id]
+            val factor = scoring[id]
             factor.initialize(this, id)
             val deg = factor.violationDegree(this, id)
             factorDegree[id] = deg
@@ -499,7 +497,7 @@ class LocalSearchState private constructor(
         assignmentRevision++
         assignment.setInt(intVar, newValue)
         for (factorId in touched) {
-            val factor = factors[factorId]
+            val factor = scoring[factorId]
             if (factor is SteppedIntInvariant) {
                 yieldAll(factor.applyIntSetSteps(this@LocalSearchState, factorId, intVar, old))
                 updateViolation(factorId, factor.violationDegree(this@LocalSearchState, factorId))
@@ -744,7 +742,7 @@ class LocalSearchState private constructor(
         if (cur == newValue) return Move.IntSet(intVar, newValue)
         val sink = ChannelingSink(intVar, newValue)
         for (fid in projection.intOccurrences[intVar]) {
-            factors[fid].contributeChanneling(this, fid, intVar, cur, newValue, sink)
+            scoring[fid].contributeChanneling(this, fid, intVar, cur, newValue, sink)
         }
         sink.carryBinaryChannels(this, moveSink)
         return sink.toMove()
@@ -850,9 +848,9 @@ class LocalSearchState private constructor(
 
     private fun canScoreWithoutCumulativeProbe(move: Move): Boolean {
         val occurrences = when (move) {
-            is Move.BoolFlip -> projection.boolOccurrences[move.varId]
-            is Move.IntSet -> projection.intOccurrences[move.varId]
-            is Move.RealSet -> projection.realOccurrences[move.varId]
+            is Move.BoolFlip -> projection.booleanOccurrences[move.varId]
+            is Move.IntSet -> FactorOccurrences(projection.intOccurrences[move.varId])
+            is Move.RealSet -> FactorOccurrences(projection.realOccurrences[move.varId])
             is Move.Compound -> return false
         }
         if (feedsDefinitions(move)) return false
@@ -873,7 +871,7 @@ class LocalSearchState private constructor(
     @Suppress("NOTHING_TO_INLINE")
     private inline fun adjustBoolBreakMake(factorId: Int, sign: Int) {
         if (!boolScoresInitialized) return
-        val f = factors[factorId]
+        val f = scoring[factorId]
         for (w in problem.factors[factorId].boolVars) {
             val d = f.deltaIfBoolFlipped(this, factorId, w)
             if (d > 0) {
@@ -888,7 +886,7 @@ class LocalSearchState private constructor(
     // whole move on-stack for each loop it enters.
     @Suppress("LongParameterList")
     private inline fun applyMove(
-        touchedFactors: IntArray,
+        touchedFactors: FactorOccurrences,
         slot: Int,
         retract: () -> Unit,
         commit: () -> Unit,
@@ -904,7 +902,7 @@ class LocalSearchState private constructor(
         trackMove(touchedFactors, slot, markMovedVar)
     }
 
-    private inline fun trackMove(touchedFactors: IntArray, slot: Int, markMovedVar: () -> Unit) {
+    private inline fun trackMove(touchedFactors: FactorOccurrences, slot: Int, markMovedVar: () -> Unit) {
         if (!repairInitializing && !probe.active) {
             if (!trackedMoveStarted) {
                 tabu.step++
@@ -919,29 +917,29 @@ class LocalSearchState private constructor(
 
     // Brute-force factors subtract their pre-move break/make contributions; incremental factors fold the whole
     // delta into their own update once the move is committed.
-    private inline fun retractBruteForce(touchedFactors: IntArray, maintainsIncrementally: (Invariant) -> Boolean) {
+    private inline fun retractBruteForce(touchedFactors: FactorOccurrences, maintainsIncrementally: (Invariant) -> Boolean) {
         if (!boolScoresInitialized) return
-        for (factorId in touchedFactors) {
-            if (!maintainsIncrementally(factors[factorId])) adjustBoolBreakMake(factorId, -1)
+        touchedFactors.forEach { factorId ->
+            if (!maintainsIncrementally(scoring[factorId])) adjustBoolBreakMake(factorId, -1)
         }
     }
 
     // Each factor updates its own payload and supplies an exact degree; apply* status deltas are not cost inputs.
-    private inline fun refreshFactors(touchedFactors: IntArray, applyToFactor: (factorId: Int) -> Int) {
-        for (factorId in touchedFactors) {
+    private inline fun refreshFactors(touchedFactors: FactorOccurrences, applyToFactor: (factorId: Int) -> Int) {
+        touchedFactors.forEach { factorId ->
             updateViolation(factorId, applyToFactor(factorId))
         }
     }
 
     // Incremental factors apply their O(1) / O(arity) update; brute-force factors add post-move contributions.
     private inline fun settleBreakMake(
-        touchedFactors: IntArray,
+        touchedFactors: FactorOccurrences,
         maintainsIncrementally: (Invariant) -> Boolean,
         updateIncremental: (factorId: Int) -> Unit,
     ) {
         if (!boolScoresInitialized) return
-        for (factorId in touchedFactors) {
-            if (maintainsIncrementally(factors[factorId])) {
+        touchedFactors.forEach { factorId ->
+            if (maintainsIncrementally(scoring[factorId])) {
                 updateIncremental(factorId)
             } else {
                 adjustBoolBreakMake(factorId, +1)
@@ -951,7 +949,7 @@ class LocalSearchState private constructor(
 
     private fun applyBoolFlip(boolVar: Int) {
         definitionValues?.boolChanged(boolVar)
-        val touched = projection.boolOccurrences[boolVar]
+        val touched = projection.booleanOccurrences[boolVar]
         applyMove(
             touchedFactors = touched,
             slot = boolVar,
@@ -963,11 +961,11 @@ class LocalSearchState private constructor(
         )
     }
 
-    private fun retractForBoolFlip(touched: IntArray) =
+    private fun retractForBoolFlip(touched: FactorOccurrences) =
         retractBruteForce(touched) { it.maintainsBreakMakeIncrementally }
 
-    private fun refreshForBoolFlip(touched: IntArray, boolVar: Int) = refreshFactors(touched) {
-        val factor = factors[it]
+    private fun refreshForBoolFlip(touched: FactorOccurrences, boolVar: Int) = refreshFactors(touched) {
+        val factor = scoring[it]
         if (factor is DegreeUpdatingInvariant) {
             factor.applyBoolFlipDegree(this, it, boolVar)
         } else {
@@ -976,17 +974,17 @@ class LocalSearchState private constructor(
         }
     }
 
-    private fun settleForBoolFlip(touched: IntArray, boolVar: Int) = settleBreakMake(
+    private fun settleForBoolFlip(touched: FactorOccurrences, boolVar: Int) = settleBreakMake(
         touched,
         { it.maintainsBreakMakeIncrementally },
-        { factors[it].updateBoolBreakMakeForFlip(this, it, boolVar) },
+        { scoring[it].updateBoolBreakMakeForFlip(this, it, boolVar) },
     )
 
     private fun applyIntSet(intVar: Int, newValue: Long) {
         val old = assignment.intValue(intVar)
         if (old == newValue) return
         definitionValues?.intChanged(intVar)
-        val touched = projection.intOccurrences[intVar]
+        val touched = FactorOccurrences(projection.intOccurrences[intVar])
         applyMove(
             touchedFactors = touched,
             slot = problem.numBoolVars + intVar,
@@ -998,15 +996,15 @@ class LocalSearchState private constructor(
         )
     }
 
-    private fun retractForIntSet(touched: IntArray) =
+    private fun retractForIntSet(touched: FactorOccurrences) =
         retractBruteForce(touched) { it.maintainsIntBreakMakeIncrementallyForIntSet }
 
-    private fun refreshForIntSet(touched: IntArray, intVar: Int, old: Long) = refreshFactors(touched) {
+    private fun refreshForIntSet(touched: FactorOccurrences, intVar: Int, old: Long) = refreshFactors(touched) {
         refreshIntFactor(it, intVar, old)
     }
 
     private fun refreshIntFactor(factorId: Int, intVar: Int, old: Long): Int {
-        val factor = factors[factorId]
+        val factor = scoring[factorId]
         return if (factor is DegreeUpdatingInvariant) {
             factor.applyIntSetDegree(this, factorId, intVar, old)
         } else {
@@ -1015,16 +1013,16 @@ class LocalSearchState private constructor(
         }
     }
 
-    private fun settleForIntSet(touched: IntArray, intVar: Int, old: Long) = settleBreakMake(
+    private fun settleForIntSet(touched: FactorOccurrences, intVar: Int, old: Long) = settleBreakMake(
         touched,
         { it.maintainsIntBreakMakeIncrementallyForIntSet },
-        { factors[it].updateIntBreakMakeForIntSet(this, it, intVar, old) },
+        { scoring[it].updateIntBreakMakeForIntSet(this, it, intVar, old) },
     )
 
     private fun applyRealSet(realVar: Int, newValue: Double) {
         val old = assignment.realValue(realVar)
         if (old.toRawBits() == newValue.toRawBits()) return
-        val touched = projection.realOccurrences[realVar]
+        val touched = FactorOccurrences(projection.realOccurrences[realVar])
         applyMove(
             touchedFactors = touched,
             slot = problem.numBoolVars + problem.numIntVars + realVar,
@@ -1032,8 +1030,8 @@ class LocalSearchState private constructor(
             commit = { assignment.setReal(realVar, newValue) },
             refresh = {
                 refreshFactors(touched) {
-                    factors[it].applyRealSet(this, it, realVar, old)
-                    factors[it].violationDegree(this, it)
+                    scoring[it].applyRealSet(this, it, realVar, old)
+                    scoring[it].violationDegree(this, it)
                 }
             },
             settle = { settleBreakMake(touched, { false }, {}) },
@@ -1042,32 +1040,32 @@ class LocalSearchState private constructor(
         if (!probe.active && ++realMovesSinceRefresh >= REAL_REFRESH_INTERVAL) refreshRealRows()
     }
 
-    private fun markNeighborConfChange(factorIds: IntArray) {
-        for (factorId in factorIds) {
-            if (!confNeighbours[factorId]) continue
+    private fun markNeighborConfChange(factorIds: FactorOccurrences) {
+        factorIds.forEach { factorId ->
+            if (!confNeighbours[factorId]) return@forEach
             for (v in problem.factors[factorId].boolVars) boolConfChange[v] = true
             for (v in problem.factors[factorId].intVars) intConfChange[v] = true
         }
     }
 
     internal inline fun forEachBoolFactorDelta(v: Int, action: (factorId: Int, delta: Int) -> Unit) {
-        for (factorId in projection.boolOccurrences[v]) {
+        projection.booleanOccurrences[v].forEach { factorId ->
             checkScoringWork()
-            action(factorId, factors[factorId].deltaIfBoolFlipped(this, factorId, v))
+            action(factorId, scoring[factorId].deltaIfBoolFlipped(this, factorId, v))
         }
     }
 
     internal inline fun forEachIntFactorDelta(v: Int, newValue: Long, action: (factorId: Int, delta: Int) -> Unit) {
         for (factorId in projection.intOccurrences[v]) {
             checkScoringWork()
-            action(factorId, factors[factorId].deltaIfIntSet(this, factorId, v, newValue))
+            action(factorId, scoring[factorId].deltaIfIntSet(this, factorId, v, newValue))
         }
     }
 
     internal inline fun forEachRealFactorDelta(v: Int, newValue: Double, action: (factorId: Int, delta: Int) -> Unit) {
         for (factorId in projection.realOccurrences[v]) {
             checkScoringWork()
-            action(factorId, factors[factorId].deltaIfRealSet(this, factorId, v, newValue))
+            action(factorId, scoring[factorId].deltaIfRealSet(this, factorId, v, newValue))
         }
     }
 
@@ -1162,7 +1160,7 @@ class LocalSearchState private constructor(
     }
 
     // Reconcile exact degrees independently of apply status deltas; fused updates avoid a second degree read.
-    private fun updateViolation(factorId: Int, newDegree: Int = factors[factorId].violationDegree(this, factorId)) {
+    private fun updateViolation(factorId: Int, newDegree: Int = scoring[factorId].violationDegree(this, factorId)) {
         val oldDegree = factorDegree[factorId]
         val delta = newDegree - oldDegree
         if (delta == 0) return
@@ -1175,7 +1173,7 @@ class LocalSearchState private constructor(
     // Reconciles one factor after an external change that left its payload untouched, such as the ratchet tightening
     // its bound. No flip drives an incremental update, so the factor must maintain break/make brute-force.
     internal fun reevaluateFactor(factorId: Int) {
-        require(!factors[factorId].maintainsBreakMakeIncrementally) {
+        require(!scoring[factorId].maintainsBreakMakeIncrementally) {
             "reevaluateFactor expects a brute-force break/make factor (no flip to drive an incremental update)"
         }
         adjustBoolBreakMake(factorId, -1)
