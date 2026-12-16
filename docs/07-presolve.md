@@ -192,8 +192,9 @@ Definition hints can rename retained aliases and substitute a single affine
 reconstruction over retained columns; a rebuilt output passes to its single partner.
 Hint projection and affine reconstruction share one immutable retained-coordinate
 remap for the same source mapping. Preparation charges its construction once and
-charges the subsequent rebuild-step visits as they occur. The source plan represents
-its Boolean coordinates by identity. Composition of that identity can share the
+charges the subsequent rebuild-step visits as they occur. The source plan and retained
+mappings without rebuild steps represent their Boolean coordinates by identity.
+Composition with an identity source can share the
 matching prefix of the immutable retained Boolean table. Both operations still
 charge coordinate visits and poll cancellation. Retained-coordinate capture and
 composition transfer their completed private tables to the remap. Coordinate

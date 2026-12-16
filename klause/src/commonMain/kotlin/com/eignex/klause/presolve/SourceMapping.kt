@@ -75,6 +75,7 @@ internal class SourceMapping(
 internal fun SourceMapping.retainedCoordinates(cancellation: ExecutionControl = ExecutionControl.Never): VarRemap? {
     if (cancellation()) return null
     val captured = stages
+    var hasRebuildSteps = false
     for (stage in captured) {
         cancellation.charge(1)
         if (cancellation() || stage.opaqueReconstruction ||
@@ -84,19 +85,21 @@ internal fun SourceMapping.retainedCoordinates(cancellation: ExecutionControl = 
         ) {
             return null
         }
+        hasRebuildSteps = hasRebuildSteps || stage.rebuild.steps.isNotEmpty()
     }
-    val bools = IntArray(source.numBoolVars)
+    val bools = if (hasRebuildSteps) IntArray(source.numBoolVars) else null
     val ints = IntArray(source.numIntVars)
-    for (id in bools.indices) {
+    for (id in 0 until source.numBoolVars) {
         cancellation.charge(1)
         if (cancellation()) return null
-        bools[id] = id
+        if (bools != null) bools[id] = id
     }
     for (id in ints.indices) {
         cancellation.charge(1)
         if (cancellation()) return null
         ints[id] = id
     }
+    if (bools == null) return VarRemap.takeWithBooleanIdentity(source.numBoolVars, ints)
     for (stage in captured) {
         // Presolve preserves column slots; reconstructed columns are not direct execution coordinates.
         for (step in stage.rebuild.steps) {
