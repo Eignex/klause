@@ -161,15 +161,23 @@ internal class BooleanOccurrenceIndex private constructor(
             val lengthMask = Int.MAX_VALUE ushr (Int.SIZE_BITS - 1 - shift)
             var explicit = 0
             var payloadBytes = 0L
+            var absolutePayloadBytes = 0L
             for (from in counts.indices step PROJECTION_BATCH) {
                 for (variable in from until from + minOf(PROJECTION_BATCH, counts.size - from)) {
                     val count = counts[variable]
                     if (count !in 0..lengthMask) explicit++
-                    if (count < 0) payloadBytes += postingBytes(variable, -count)
+                    if (count < 0) {
+                        payloadBytes += postingBytes(variable, -count)
+                        absolutePayloadBytes += ClausePostingPages.ABSOLUTE_BYTES * -count.toLong()
+                    }
                 }
                 yield(null)
             }
             if (payloadBytes > Int.MAX_VALUE) return false
+            projectionHeapCensus(
+                "posting plan variables=${positions.size} exceptionalRows=$explicit " +
+                    "payloadBytes=$payloadBytes absolutePayloadBytes=$absolutePayloadBytes",
+            )
 
             val starts = IntArray(explicit)
             yield(null)
@@ -202,6 +210,7 @@ internal class BooleanOccurrenceIndex private constructor(
             yield(null)
             clausePrevious = IntArray(explicit)
             yield(null)
+            projectionHeapCensus("posting allocation entry scratchBytes=${explicit.toLong() * Int.SIZE_BYTES}")
             val postings = with(ClausePostingPages) { allocatePostingPages(payloadBytes.toInt()) }
             clauseRows = PackedClauseOccurrences(positions, starts, sizes, shift, postings)
             return true
