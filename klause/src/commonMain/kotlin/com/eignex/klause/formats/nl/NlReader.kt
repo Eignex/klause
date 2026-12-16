@@ -314,7 +314,8 @@ internal class NlReader(
         }
         if (functions.hasFunctions) {
             conditionals.forEach(functions::capture)
-            return model.finishFunctions(objective, objectiveSense, semantics, functions)
+            val order = objective?.let(expressions::objectiveOrder)
+            return model.finishFunctions(objective, objectiveSense, semantics, functions, order)
         }
         return model.finish(objective, objectiveSense, semantics)
     }

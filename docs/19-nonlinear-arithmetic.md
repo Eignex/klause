@@ -815,6 +815,9 @@ argument. Identical functions require different arguments for strict improvement
 Exponential, logarithmic and logistic comparisons preserve the order of the
 arguments. A rational logistic cutoff strictly between zero and one uses the
 logarithm of its odds as the comparison argument.
+Source lowering can retain an equivalent ordering expression for the whole
+objective. Its value on the checked incumbent supplies the strict cutoff.
+Witness checks and publication use the original objective.
 Declared endpoints can propose additional
 incumbents, which undergo the complete original-source check.
 The next query enforces that cutoff in the LP relaxation and checks it again on

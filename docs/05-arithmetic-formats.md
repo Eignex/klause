@@ -206,6 +206,8 @@ Inverse sine and cosine use their principal branches on the closed unit interval
 Exact logistic retains its strictly increasing function of the operand.
 An improvement beyond a checked logistic objective value can be tested in the
 operand's order. The original expression still determines the reported objective.
+A direct exact inverse hyperbolic sine objective can also test strict improvement
+in the operand's order. Its principal root and logarithm determine the checked value.
 Free algebraic rows impose no domain constraints.
 Function objectives use a private real coordinate linked to the source expression.
 Exact optimization carries the evaluated value through the strict cutoff and

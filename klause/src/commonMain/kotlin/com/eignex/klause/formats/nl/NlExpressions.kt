@@ -47,10 +47,14 @@ internal class NlExpressions(
     private val numericalDefinitions = HashMap<PolynomialRealFormula, NlNumericalDefinition>()
     private val numericalDomainBranches = HashMap<PolynomialRealFormula, NlDomainBranches>()
     private val totalDomains = HashMap<PolynomialRealFormula, Boolean>()
+    private var objectiveOrderArguments: MutableMap<PolynomialExpression, PolynomialExpression>? = null
 
     fun numericalDefinition(domain: PolynomialRealFormula): NlNumericalDefinition? = numericalDefinitions[domain]
 
     fun numericalBranches(domain: PolynomialRealFormula): NlDomainBranches? = numericalDomainBranches[domain]
+
+    fun objectiveOrder(expression: PolynomialExpression): PolynomialExpression? =
+        objectiveOrderArguments?.get(expression)
 
     fun number(): NlExpressionValue.Number = read().numberValue()
 
@@ -522,7 +526,15 @@ internal class NlExpressions(
         val domain = if (acosh) and(listOf(operand.domain, relation(argument, PolynomialRelation.GE, ONE)))
         else operand.domain
         val root = squareRoot(NlExpressionValue.Number(radicand, domain))
-        return logarithm(NlExpressionValue.Number(sum(listOf(argument, root.expression)), root.domain))
+        val value = logarithm(NlExpressionValue.Number(sum(listOf(argument, root.expression)), root.domain))
+        if (!acosh) {
+            // Inverse hyperbolic sine is strictly increasing on the entire real line.
+            val orders = objectiveOrderArguments ?: HashMap<PolynomialExpression, PolynomialExpression>().also {
+                objectiveOrderArguments = it
+            }
+            orders[value.expression] = argument
+        }
+        return value
     }
 
     private fun numericalInverseHyperbolicSine(operand: NlExpressionValue.Number): NlExpressionValue.Number {
