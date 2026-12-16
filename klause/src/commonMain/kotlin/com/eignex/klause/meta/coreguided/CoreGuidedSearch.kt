@@ -651,6 +651,7 @@ internal class CoreGuidedSearch(
                 clauseExchange = null,
                 cutExchange = null,
                 objectiveBoundSupplier = if (continuation == null) params.objectiveBoundSupplier else null,
+                sharedIncumbents = if (continuation == null) params.sharedIncumbents else null,
             )
             val solver = BacktrackSolver(baked, lpSolveContext)
             val retained = queryLearning?.clauses.orEmpty()

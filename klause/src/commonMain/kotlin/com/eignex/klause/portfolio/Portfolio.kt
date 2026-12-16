@@ -21,8 +21,10 @@ import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.CompletedEngineResult
 import com.eignex.klause.solver.incumbent.EvidenceKind
+import com.eignex.klause.solver.incumbent.IncumbentSource
 import com.eignex.klause.solver.incumbent.Publication
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.incumbent.VerifiedIncumbent
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
@@ -650,20 +652,24 @@ class Portfolio(
             claim.hadIncumbent = incumbent.current() != null
             val opening = run.handles[arm] == null
             val armToken = segmentToken(worker, run.token, claim, run.activeTurn)
-            val workerBound = {
-                val current = incumbent.current()
+
+            // Every incumbent the arm reads, as a cutoff or as an assignment, records the cutoff it implies, so an arm
+            // that read one never has its exhaustion promoted to optimality of its own incumbent.
+            fun observe(current: VerifiedIncumbent<Sample, V>?): Double {
                 val cutoff = incumbents.bound(current)
                 run.exits?.cutoff(arm, cutoff, current?.version ?: 0L)
                 observedCutoffs[arm] = cutoff.takeIf(Double::isFinite)
                 if (current != null) run.incumbentRead(arm, current.version)
-                cutoff
+                return cutoff
             }
+            val workerBound = { observe(incumbent.current()) }
+            val workerIncumbents = IncumbentSource { incumbent.current().also(::observe) }
             val setup = runTimeSource.markNow()
             val opened = runCatching {
                 // Native root setup is one operation. An expired probe must not discard a completed root.
                 val openingToken = if (worker.atomicOptimizationOpening) run.token else armToken
                 run.handles[arm] ?: worker.newResumableSearch(
-                    workerBound, openingToken, incumbent.current()?.assignment,
+                    workerBound, openingToken, incumbent.current()?.assignment, workerIncumbents,
                 )
                     ?.also { run.handles[arm] = it }
             }
