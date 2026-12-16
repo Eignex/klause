@@ -14,9 +14,10 @@ internal class TabuActivity(val size: Int, private var slots: IntArray?, private
 
     fun restoreSteps(put: (Int, Int) -> Unit): Sequence<Unit> = sequence {
         val indices = checkNotNull(slots)
+        val values = counts
         for (i in indices.indices) {
             if (i % INITIALIZATION_BATCH == 0) yield(Unit)
-            put(indices[i], counts[i])
+            put(indices[i], values[i])
         }
     }
 

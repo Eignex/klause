@@ -265,10 +265,10 @@ search. Cancellation pauses the shared cursor between batches. A throw during a
 batch ends projection preparation and active callers receive the original failure.
 Each variable's occurrence index lists each active factor once, so a move
 updates every invariant reading the coordinate exactly once. Boolean reader lists
-share packed pages and use unsigned 16-bit offsets when the factor IDs fit one
-page base, and a group of factors with the same scorer retains one
-reference to it. Assignments, weights and invariant payloads belong to each live
-state. Clauses share one scorer and keep only their count of true literals in the
+share packed pages. When the smallest and largest factor IDs in a page differ by
+at most 65,535, postings store unsigned 16-bit offsets from the smallest ID. A
+group of factors with the same scorer retains one reference to it. Assignments,
+weights and invariant payloads belong to each live state. Clauses share one scorer and keep only their count of true literals in the
 worker state. Clause-only walks store binary degrees as bits and use byte counts
 when the source arities fit. Long and reference payload arrays are allocated when
 first used. Weight smoothing reads its initial values from the factor classes and
