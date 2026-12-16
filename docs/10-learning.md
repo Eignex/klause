@@ -95,20 +95,20 @@ shared conflict with usable reasons asserts and backjumps, while a sound resolve
 that cannot assert keeps chronological fallback. Unexplained component
 publications cannot supply missing antecedents.
 
-After a traversal blocks a consumed model at root, a resolver that does not declare
-`resolvesAfterModelBlock` applies no native resolution: the run discards it and
-backtracks chronologically. The CP component declares it only for a model without
-integer columns or factors. When discrete single-variable optimization excludes a
-consumed model at root through the tightened objective bound alone, no point
-blocker is posted and native conflict resolution stays active.
+A traversal that blocks a consumed model at root keeps resolving conflicts the same
+way: optimization, satisfaction and enumeration apply an asserting learned
+consequence at its level and step back one level on any other failure. The blocker
+is a clause in the search scope, never an arithmetic source, so learned clauses,
+PB rows and integer rows derived after it follow from the source constraints, the
+objective cutoff and the blockers.
+Discrete single-variable optimization excludes a consumed model at root through the
+tightened objective bound alone and posts no point blocker.
 
 Native analyses are counted by seed: `learningAnalysisArithmeticSeeds` and
 `learningAnalysisFactorSeeds` for factor conflicts with and without an integer
 arithmetic source, `learningAnalysisClauseSeeds` for external conflict clauses and
-`learningAnalysisDecisionSeeds` for a decision against a prior pin.
-`learningModelBlockDiscards` counts resolutions discarded after a model block and
-`learningModelBlockBackjumpDiscards` those among them that carried an asserting
-backjump. These and the PB counters below omit a zero count from the report.
+`learningAnalysisDecisionSeeds` for a decision against a prior pin. These and the PB
+counters below omit a zero count from the report.
 
 ## Learned-object authority and lifetime
 
@@ -133,7 +133,11 @@ refutations import only into conditions that imply their recorded support.
 The objective cutoff row of a minimization belongs to that scope too. The session
 registers it permanent ahead of every learned object and outside the lifecycle
 stages; compaction keeps it and every object before it, so its lazy reasons keep
-naming it.
+naming it. A clause a minimization worker learns from its cutoff or its blockers
+excludes only points no better than an incumbent that worker has already offered
+to the portfolio. A worker that exhausts after importing such a clause reports its
+search exhausted under a shared bound, and the portfolio reads optimality from its
+own incumbent pool once every lane has checked its pending incumbents.
 
 Retraction removes assignments, not admitted deductions. Learned units and objects
 whose implications retract are examined again after undo. Pending attachments survive

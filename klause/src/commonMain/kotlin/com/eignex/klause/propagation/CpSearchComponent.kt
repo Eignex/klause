@@ -85,15 +85,6 @@ class CpSearchComponent(
 
     internal var conflictStats: ConflictAnalysisStatsSink? = null
 
-    override val resolvesAfterModelBlock: Boolean
-        get() = session.problem.numIntVars == 0 && session.problem.factors.isEmpty()
-
-    override fun discardedAfterModelBlock(resolution: SearchConflictResolution) {
-        val state = session.explanationState
-        state.modelBlockDiscards++
-        if (resolution is SearchConflictResolution.Backjump) state.modelBlockBackjumpDiscards++
-    }
-
     override val prefersNativeConflictAnalysis: Boolean
         get() = session.problem.numIntVars == 0 || when (val learned = lastConflict?.learnedClause) {
             is ConflictAnalyzer.AnalysisResult.LearnedPb -> usableMixedPb(learned)
@@ -294,13 +285,7 @@ class CpSearchComponent(
         decision: SearchDecision,
         context: com.eignex.klause.solver.search.SearchContext,
     ): ComponentResult = session.withCancellation(context.executionControls.cancellation) {
-        if (sharedRootLevel == 0 && (context as? SearchSession)?.withholdsNativeBackjumpFor(this) == true) {
-            session.explanationState.conflictAnalyzer.withoutUnappliedIntegerRows {
-                assertDecision(decision, context)
-            }
-        } else {
-            assertDecision(decision, context)
-        }
+        assertDecision(decision, context)
     }
 
     private fun assertDecision(
