@@ -209,7 +209,7 @@ internal class LpRetainedCuts(private val observe: (CutFamily, String) -> Unit =
         val columns = sortedNonzeroRowColumns(coefficients, BigFraction::isZero)
         return LpScopedRow(
             id,
-            ExactLpRowTerms.fromColumns(columns) { ExactLpNumber.of(coefficients.getValue(columns[it])) },
+            ExactLpRowTerms.fromOwnedColumns(columns) { ExactLpNumber.of(coefficients.getValue(columns[it])) },
             ExactLpNumber.of(rhs),
             ExactLpColumn(ExactLpBounds(zero, if (cut.rel == Relation.EQ) zero else null), integral = integral),
             ExactLpRow(global = proof.global),

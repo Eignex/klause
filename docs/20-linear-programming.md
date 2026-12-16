@@ -227,7 +227,8 @@ connected dominant component remains subject to the ordinary size and work guard
 Derived rows are plain rows. Linear consequences of nonlinear factors, McCormick and
 other product envelopes, Boolean RLT rows, rounded wide rows, gated real atoms and
 retained cuts carry their exact coefficients, strictness and validity premises, and no
-tolerance of their own. Conditional rows keep their Boolean or integer-bound validity
+tolerance of their own. Both sides of a fixed-product equality share the sorted column
+sequence. Conditional rows keep their Boolean or integer-bound validity
 premises through rebinding, row scopes, layout changes and exact capture. Under numerical
 deductions the float LP checks every row, source or derived, under its own feasibility
 tolerance on its scaled working rows; exact deductions read the exact rows at zero
@@ -686,6 +687,7 @@ Cuts and tableau input rows share sparse integer term storage for strictly ascen
 LP columns with nonzero coefficients. Other cuts retain the authored term sequence,
 including repeated columns and zeros, for binary64 accumulation and installation
 keys. Tableau input rows keep their rational right side and premise snapshots.
+Scoped rows adopt freshly sorted retained-cut columns and snapshot borrowed arrays.
 A cut pool can retain a mapping's arithmetic
 validation and a projected column layout for an immutable source definition within
 its 262,144-unit ceiling, but every mapping still checks the current namespace,
