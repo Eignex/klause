@@ -85,7 +85,7 @@ class CpSearchComponent(
     internal var conflictStats: ConflictAnalysisStatsSink? = null
 
     override val resolvesAfterModelBlock: Boolean
-        get() = session.problem.numIntVars == 0 && session.problem.factors.isEmpty()
+        get() = true
 
     override fun discardedAfterModelBlock(resolution: SearchConflictResolution) {
         val state = session.explanationState
