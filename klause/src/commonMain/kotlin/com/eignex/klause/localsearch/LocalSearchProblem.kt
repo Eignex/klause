@@ -63,7 +63,9 @@ class LocalSearchProblem private constructor(
                 yield(null)
                 val realSeen = IntArray(problem.numRealVars)
                 yield(null)
+                val sampleFrom = (problem.numFactors / 32 / PROJECTION_BATCH) * PROJECTION_BATCH
                 for (from in 0 until problem.numFactors step PROJECTION_BATCH) {
+                    if (from == sampleFrom) sheepHeapCheckpoint("ls-factors-built-prefix", "$from")
                     for (fid in from until minOf(from + PROJECTION_BATCH, problem.numFactors)) {
                         val factor = problem.factors[fid]
                         invariants[fid] = if (factor is Table && factor.hi == null &&

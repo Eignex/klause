@@ -2,6 +2,7 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.portfolio.sheepHeapCheckpoint
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
@@ -86,6 +87,7 @@ internal class PropagationBuffers(
             yield(null)
             val propStamp = IntArray(problem.numFactors.coerceAtLeast(8))
             yield(null)
+            sheepHeapCheckpoint("cp-metadata-start")
             val boolLevel = IntArray(problem.numBoolVars)
             yield(null)
             for (v in boolLevel.indices) {

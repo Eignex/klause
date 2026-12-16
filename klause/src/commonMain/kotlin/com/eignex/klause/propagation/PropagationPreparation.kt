@@ -1,6 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.portfolio.sheepHeapCheckpoint
 import com.eignex.klause.solver.builtInExecutionCapabilities
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.concurrent.Mutex
@@ -84,7 +85,10 @@ internal class PropagationPreparation(
         if (cancellation()) return null
         val projected = projection ?: run {
             projection = if (shared == null) checkNotNull(projections).next() else shared.advance()
-            if (projection != null) projections = null
+            if (projection != null) {
+                projections = null
+                sheepHeapCheckpoint("cp-indexes-ready")
+            }
             return null
         }
         val live = state ?: run {
