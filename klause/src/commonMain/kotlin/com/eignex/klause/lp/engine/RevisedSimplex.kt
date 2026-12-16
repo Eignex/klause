@@ -3074,7 +3074,7 @@ internal class RevisedSimplex(
     }
 }
 
-private val ROOT_TRANSFORM_DOT = DiagnosticTransformDot.FIRST_GAP
+private val ROOT_TRANSFORM_DOT = DiagnosticTransformDot.SCALAR
 
 private enum class IterationResult {
     CONTINUE,
