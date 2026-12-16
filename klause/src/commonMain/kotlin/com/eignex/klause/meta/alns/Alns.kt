@@ -622,6 +622,7 @@ internal class Alns(
             try {
                 if (token()) return null
                 val cpWork = if (neighborhood == null) bootstrapCp(token, sliceWork, onIncumbent) else 0L
+                if (cpFinished) closeCpBootstrap()
                 val remainingWork = if (cpWork == 0L) sliceWork else (sliceWork - cpWork).coerceAtLeast(0L)
                 val remainingInstructions = when {
                     cpWork == 0L -> sliceInstructions
@@ -789,6 +790,12 @@ internal class Alns(
             cpBootstrap = null
             lsBootstrap = null
             return searches
+        }
+
+        private fun closeCpBootstrap() {
+            val cp = cpBootstrap ?: return
+            cpBootstrap = null
+            closeSearches(listOf(cp)) { observeBootstrapWork(cp, null) }
         }
 
         private fun closeBootstrap() {

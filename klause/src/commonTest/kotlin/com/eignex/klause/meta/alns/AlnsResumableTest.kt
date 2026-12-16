@@ -173,6 +173,47 @@ class AlnsResumableTest {
     }
 
     @Test
+    fun `terminal CP bootstrap should close before local bootstrap`() {
+        val problem = selectProblem()
+        val terminal = MinimizeResult.Unknown(TerminationReason.BudgetExhausted, SolveStats.EMPTY)
+        var cpClosed = false
+        var cpClosedAtLocalStart = false
+        val backtrack = object :
+            ResumableOptimizer<BacktrackParams>,
+            Optimizer<BacktrackParams> by BacktrackSolver(problem) {
+            override fun resumable(objective: LinearObjective, params: BacktrackParams) = object : ResumableSearch {
+                override var isDone = false
+                    private set
+                override val stats: SolveStats get() = terminal.stats
+                override fun runSlice(
+                    global: ExecutionControl,
+                    sliceMillis: Long,
+                    sliceNodes: Long,
+                    onIncumbent: (MinimizeResult.WithSample) -> Unit,
+                ): MinimizeResult {
+                    isDone = true
+                    return terminal
+                }
+
+                override fun close() {
+                    cpClosed = true
+                }
+            }
+        }
+        val inner = object : Optimizer<LocalSearchParams> by NoFeasibleLs(problem) {
+            override fun minimize(objective: LinearObjective, params: LocalSearchParams): MinimizeResult {
+                cpClosedAtLocalStart = cpClosed
+                return terminal
+            }
+        }
+        val handle = Alns(inner = inner, backtrack = backtrack).resumable(selectObjective, LocalSearchParams())
+
+        handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE) {}
+
+        assertTrue(cpClosedAtLocalStart)
+    }
+
+    @Test
     fun `local bootstrap should retain its walk across instruction slices`() {
         val problem = selectProblem()
         val sample = selectOptimum()
