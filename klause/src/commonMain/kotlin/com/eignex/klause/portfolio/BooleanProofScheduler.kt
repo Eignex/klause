@@ -91,8 +91,9 @@ internal class BooleanProofScheduler(
             require(params.assumptions.bools == context.scope.condition.bools && params.assumptions.numInts == 0 &&
                 params.assumptions.deductions.isEmpty)
             require(params.componentFactory == null && params.objectiveBoundSupplier == null &&
-                params.objectiveLowerBoundSupplier == null && params.globalVarLowerSupplier == null &&
-                params.globalVarUpperSupplier == null && params.toleranceCheck == null &&
+                params.sharedIncumbents == null && params.objectiveLowerBoundSupplier == null &&
+                params.globalVarLowerSupplier == null && params.globalVarUpperSupplier == null &&
+                params.toleranceCheck == null &&
                 params.cutExchange == null &&
                 (params.clauseExchange == null || params.clauseExchange is ConditionedClauseExchange) &&
                 params.improvedSolutionSink == null && params.pooledIncumbents == null)

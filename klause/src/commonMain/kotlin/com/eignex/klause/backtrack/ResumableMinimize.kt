@@ -282,12 +282,14 @@ internal class ResumableMinimize(
     private var singleObj: SingleIntObjective? = null
     private var discreteObjective = true
     private var objVarBest: Long? = null
-    private val externalShared = params.objectiveBoundSupplier != null
+    private val externalShared = params.objectiveBoundSupplier != null || params.sharedIncumbents != null
     private var lastExternalCutoff = Double.POSITIVE_INFINITY
     private var observedExternalCutoff: Double? = null
     private var lastObjBoundAsserted: Long? = null
     private var cutoffRow = false
     private var lastCutoffBound: BigInt? = null
+    private var sharedCutoffVersion = 0L
+    private var sharedCutoffBound: BigInt? = null
     private var lastOpenCutoff: Long? = null
 
     private fun externalCutoff(): Double {
@@ -1344,10 +1346,16 @@ internal class ResumableMinimize(
         return session.assertObjectiveBound(objectiveVar, threshold, atMost = ascending) is PropagationResult.Unsat
     }
 
-    // Holds the strict improvement over the incumbent on the session's cutoff row. True iff it empties the root.
+    // Holds the strict improvement over the best incumbent this search knows, its own or a shared one, on the
+    // session's cutoff row. True iff it empties the root.
     private fun tightenCutoffRowAtRoot(): Boolean {
-        val sample = incumbents.current()?.assignment ?: return false
-        val bound = objectiveCutoffRowBound(objective, sample)
+        val own = incumbents.current()?.assignment?.let { objectiveCutoffRowBound(objective, it) }
+        val shared = sharedCutoffRowBound()
+        val bound = when {
+            own == null -> shared ?: return false
+            shared == null || own <= shared -> own
+            else -> shared
+        }
         val last = lastCutoffBound
         // A model that improves nothing still re-runs the row, so the root it is blocked at holds the row's fixpoint,
         // which the skipped domain-sum prune relies on.
@@ -1358,6 +1366,31 @@ internal class ResumableMinimize(
         val refuted = bound + BIG_ONE + bigIntOf(objective.constant)
         lpEngine.heldObjectiveCutoff = if (refuted.abs() <= EXACT_DOUBLE_INTEGER) refuted.toDouble() else Double.NaN
         return session.tightenObjectiveCutoff(bound) is PropagationResult.Unsat
+    }
+
+    // The row bound of the best shared incumbent, evaluated exactly from its verified assignment, so neither the
+    // rounded cutoff the bound supplier reports nor any optimality gap reaches the row. Null until a shared incumbent
+    // assigns every problem variable.
+    private fun sharedCutoffRowBound(): BigInt? {
+        val shared = params.sharedIncumbents?.current() ?: return sharedCutoffBound
+        if (shared.version == sharedCutoffVersion) return sharedCutoffBound
+        sharedCutoffVersion = shared.version
+        val sample = shared.assignment
+        if (sample.numBoolVars < problem.numBoolVars || sample.numIntVars < problem.numIntVars) return sharedCutoffBound
+        val bound = objectiveCutoffRowBound(objective, sample)
+        val standing = sharedCutoffBound
+        if (standing == null || bound < standing) sharedCutoffBound = bound
+        return sharedCutoffBound
+    }
+
+    // A shared incumbent better than the row's bound enters the row at the search root, where no open level holds a
+    // deduction made under the old bound. True iff it empties the root.
+    private fun followSharedIncumbentAtRoot(): Boolean {
+        if (!cutoffRow) return false
+        val shared = sharedCutoffRowBound() ?: return false
+        val last = lastCutoffBound
+        if (last != null && shared >= last) return false
+        return tightenCutoffRowAtRoot()
     }
 
     // Bounds open columns from the incumbent cutoff at level 0; see objectiveCutoffBounds. Re-runs only after an
@@ -1852,6 +1885,7 @@ internal class ResumableMinimize(
                 SearchRunDisposition.Indeterminate -> return SearchNodeDisposition.Indeterminate
                 SearchRunDisposition.Continue -> Unit
             }
+            if (context.decisionLevel == 0 && followSharedIncumbentAtRoot()) return SearchNodeDisposition.Prune
             val externalBound = externalCutoff()
             val effectiveBound = if (externalBound < bestObj) externalBound else bestObj
             if (rebindable && discreteObjective) {

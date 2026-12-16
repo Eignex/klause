@@ -343,6 +343,7 @@ internal class BacktrackWorkerConfig(
             params,
             objective = objective,
             withBound = withBound,
+            withSharedIncumbents = if (objective != null) { p, shared -> p.copy(sharedIncumbents = shared) } else null,
         ).bindEvidence(evidenceModel).also {
             if (objective == null) it.booleanProofRecipe = BooleanProofRecipe(solver, params) { cancellation, open ->
                 session.openOwnedSolve(params.withCancellation(cancellation)) { scoped ->
