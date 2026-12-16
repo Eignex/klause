@@ -143,8 +143,8 @@ internal class LinearAuthorityQuery private constructor(
                 }
             }
             val indices = template?.indices ?: coordinates.withIndex().associate { it.value to it.index }
-            val rows = if (template == null) cited.map { it.first.row(indices) }
-            else template.rows + cited.drop(template.rows.size).map { it.first.row(indices) }
+            val rows = if (template == null) cited.map { it.first.row(coordinates, indices) }
+            else template.rows + cited.drop(template.rows.size).map { it.first.row(coordinates, indices) }
             val sign = if (source.scope.objective?.sense == ObjectiveSense.MINIMIZE) BigFraction.ONE
             else BigFraction.MINUS_ONE
             val costs = coordinates.map { sign * (numeric.objective[it] ?: BigFraction.ZERO) }

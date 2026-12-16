@@ -5,18 +5,30 @@ import com.eignex.util.collections.MutableIntLongMap
 
 internal inline fun <reified T> sortedRowTerms(
     coefficients: Map<Int, T>,
-    noinline isZero: (T) -> Boolean,
+    isZero: (T) -> Boolean,
 ): Pair<IntArray, Array<T>> {
-    val columns = sortedNonzeroColumns(coefficients, isZero)
+    val columns = sortedRowColumns(coefficients, isZero)
     return columns to Array(columns.size) { coefficients.getValue(columns[it]) }
 }
 
-private fun <T> sortedNonzeroColumns(coefficients: Map<Int, T>, isZero: (T) -> Boolean): IntArray {
-    val columns = IntArrayList()
-    for ((column, coefficient) in coefficients) {
-        if (!isZero(coefficient)) columns.add(column)
+internal inline fun <T> sortedRowColumns(
+    coefficients: Map<Int, T>,
+    isZero: (T) -> Boolean = { false },
+): IntArray = sortedRowColumns(coefficients, isZero) { it }
+
+// Map keys in traversal order so a caller can assign first-seen columns before sorting.
+internal inline fun <K, T> sortedRowColumns(
+    coefficients: Map<K, T>,
+    isZero: (T) -> Boolean = { false },
+    columnOf: (K) -> Int,
+): IntArray {
+    val columns = IntArray(coefficients.size)
+    var size = 0
+    for ((key, coefficient) in coefficients) {
+        if (!isZero(coefficient)) columns[size++] = columnOf(key)
     }
-    return columns.toIntArray().apply { sort() }
+    columns.sort(0, size)
+    return if (size == columns.size) columns else columns.copyOf(size)
 }
 
 internal fun sortedRowTerms(coefficients: MutableIntLongMap): Pair<IntArray, LongArray> {

@@ -16,6 +16,7 @@ import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.sortedRowColumns
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongHashSet
@@ -641,8 +642,8 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
         }
         val ids = if (second == null) intArrayOf(first.side.id) else intArrayOf(first.side.id, second.side.id)
         val weights = if (second == null) doubleArrayOf(first.weight) else doubleArrayOf(first.weight, second.weight)
-        val ordered = mapped.entries.sortedBy { it.key }
-        return Selected(ids, weights, ordered.map { it.key }.toIntArray(), ordered.map { it.value }.toDoubleArray(),
+        val columns = sortedRowColumns(mapped)
+        return Selected(ids, weights, columns, DoubleArray(columns.size) { mapped.getValue(columns[it]) },
             rhs, score, usesMir)
     }
 
