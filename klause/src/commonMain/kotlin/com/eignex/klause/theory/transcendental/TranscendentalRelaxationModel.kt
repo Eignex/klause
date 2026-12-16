@@ -131,7 +131,11 @@ internal class TranscendentalRelaxationModel(
                 PolynomialExpression.Product(source.operands.map { expression(it, guard) })
             is TranscendentalExpression.Power -> PolynomialExpression.Power(expression(source.base, guard),
                 source.exponent)
-            is TranscendentalExpression.Function -> functionExpression(source, guard)
+            is TranscendentalExpression.Function -> if (source.argument is TranscendentalExpression.Function) {
+                functionChain(source, guard)
+            } else {
+                functionValue(source.function, expression(source.argument, guard), guard)
+            }
             is TranscendentalExpression.Conditional -> {
                 val condition = boolean(source.condition, guard)
                 val firstGuard = and(listOf(guard, condition))
@@ -146,15 +150,11 @@ internal class TranscendentalRelaxationModel(
         }
     }
 
-    private fun functionExpression(
+    private fun functionChain(
         source: TranscendentalExpression.Function,
         guard: PolynomialRealFormula,
     ): PolynomialExpression.Variable {
         var argument = source.argument
-        if (argument !is TranscendentalExpression.Function) {
-            return functionValue(source.function, expression(argument, guard), guard)
-        }
-
         val nestedFunctions = ArrayList<TranscendentalFunction>()
         while (argument is TranscendentalExpression.Function) {
             numeric.step()
