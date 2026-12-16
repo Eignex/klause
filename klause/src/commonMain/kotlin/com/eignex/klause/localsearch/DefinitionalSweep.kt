@@ -40,9 +40,15 @@ class DefinitionalSweep internal constructor(
 ) {
     private val intOutputs = DefinitionOutputRange()
     private val boolOutputs = DefinitionOutputRange()
+    private val allBooleanFolds: Boolean
 
     init {
-        for (node in nodes) (if (node.outIsBool) boolOutputs else intOutputs).include(node.out)
+        var onlyFolds = true
+        for (node in nodes) {
+            (if (node.outIsBool) boolOutputs else intOutputs).include(node.out)
+            onlyFolds = onlyFolds && node is SweepNode.BoolFold
+        }
+        allBooleanFolds = onlyFolds
     }
 
     private val maintainedBools: (Int) -> Boolean = run {
@@ -427,9 +433,7 @@ class DefinitionalSweep internal constructor(
             if (cancellation()) return null
             if (objective.intCoefficientValues[id] != 0L) integers.add(id)
         }
-        val compact = objective.takeIf {
-            compactBoolean && integers.size == 0 && nodes.all { it is SweepNode.BoolFold }
-        }
+        val compact = objective.takeIf { compactBoolean && integers.size == 0 && allBooleanFolds }
         val booleans = pricedBooleanTerms(objective.boolWeightValues, compact != null, cancellation) ?: return null
         val boolCoefficients = if (compact != null) emptyLongArray()
         else LongArray(booleans.size) { objective.boolWeightValues[booleans[it]] }
@@ -453,13 +457,26 @@ class DefinitionalSweep internal constructor(
     ): IntArray? {
         val priced = if (compact) Bits(weights.size) else null
         val terms = if (priced == null) IntArrayList() else null
+        var pricedCount = 0
         for (id in weights.indices) {
             cancellation.charge(1)
             if (cancellation()) return null
             if (weights[id] == 0L) continue
-            if (priced == null) checkNotNull(terms).add(id) else priced.set(id)
+            if (priced == null) {
+                checkNotNull(terms).add(id)
+            } else {
+                priced.set(id)
+                pricedCount++
+            }
         }
-        return priced?.toIntArray() ?: checkNotNull(terms).toIntArray()
+        if (priced == null) return checkNotNull(terms).toIntArray()
+        val retained = IntArray(pricedCount)
+        var next = 0
+        priced.forEachSet { id ->
+            if (next % INITIALIZATION_BATCH == 0 && cancellation()) return null
+            retained[next++] = id
+        }
+        return retained
     }
 
     /**
@@ -602,7 +619,7 @@ class DefinitionalSweep internal constructor(
             BooleanObjectiveDelta.supportsTerms(boolTerms.size, compactFolds.size)
         val coefficients = when {
             compactBooleanObjective == null -> boolTermCoeffs
-            deltaTermsFit || captureBooleanCosts -> LongArray(boolTerms.size) {
+            deltaTermsFit -> LongArray(boolTerms.size) {
                 compactBooleanObjective.boolWeightValues[boolTerms[it]]
             }
             else -> emptyLongArray()
