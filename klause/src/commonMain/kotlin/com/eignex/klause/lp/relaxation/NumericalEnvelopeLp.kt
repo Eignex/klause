@@ -30,6 +30,7 @@ internal class NumericalEnvelopeRow(
 
 internal sealed interface NumericalEnvelopeResult {
     class Optimum(val point: DoubleArray, val value: Double) : NumericalEnvelopeResult
+    class Recession(val point: DoubleArray, val direction: DoubleArray) : NumericalEnvelopeResult
     data object Infeasible : NumericalEnvelopeResult
     data object Unbounded : NumericalEnvelopeResult
     data object Unavailable : NumericalEnvelopeResult
@@ -43,7 +44,7 @@ internal class NumericalEnvelopeLp(
     private val observer: LpCertificationObserver?,
     private val remainingWork: () -> Long?,
 ) {
-    fun solve(costs: DoubleArray): NumericalEnvelopeResult {
+    fun solve(costs: DoubleArray, captureRecession: Boolean = false): NumericalEnvelopeResult {
         val builder = LpBuilder()
         val positive = IntArray(bounds.size)
         val negative = IntArray(bounds.size) { -1 }
@@ -98,19 +99,31 @@ internal class NumericalEnvelopeLp(
             when {
                 cancellation() -> NumericalEnvelopeResult.Unavailable
                 owner.lastTermination == LpFloatTermination.INFEASIBLE_CANDIDATE -> NumericalEnvelopeResult.Infeasible
-                owner.lastTermination == LpFloatTermination.UNBOUNDED_CANDIDATE -> NumericalEnvelopeResult.Unbounded
+                owner.lastTermination == LpFloatTermination.UNBOUNDED_CANDIDATE -> {
+                    val ray = if (captureRecession) owner.floatRecession else null
+                    if (ray == null) NumericalEnvelopeResult.Unbounded else {
+                        cancellation.charge(2L * bounds.size)
+                        val point = project(ray.point.primal, positive, negative)
+                        val direction = project(ray.direction, positive, negative)
+                        if (point == null || direction == null || cancellation()) NumericalEnvelopeResult.Unavailable
+                        else NumericalEnvelopeResult.Recession(point, direction)
+                    }
+                }
                 solved?.optimal != true || !solved.objective.isFinite() -> NumericalEnvelopeResult.Unavailable
                 else -> {
-                    val point = DoubleArray(bounds.size) { column ->
-                        val minus = negative[column]
-                        solved.primal[positive[column]] - if (minus < 0) 0.0 else solved.primal[minus]
-                    }
-                    if (point.all { it.isFinite() }) NumericalEnvelopeResult.Optimum(point, solved.objective)
-                    else NumericalEnvelopeResult.Unavailable
+                    val point = project(solved.primal, positive, negative)
+                    if (point == null) NumericalEnvelopeResult.Unavailable
+                    else NumericalEnvelopeResult.Optimum(point, solved.objective)
                 }
             }
         }
     }
+
+    private fun project(values: DoubleArray, positive: IntArray, negative: IntArray): DoubleArray? =
+        DoubleArray(positive.size) { column ->
+            val minus = negative[column]
+            values[positive[column]] - if (minus < 0) 0.0 else values[minus]
+        }.takeIf { point -> point.all { it.isFinite() } }
 
     private fun addColumn(builder: LpBuilder, lower: Double, upper: Double, cost: Double): Int =
         if (upper.isFinite()) builder.addRealVar(lower, upper, cost)

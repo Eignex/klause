@@ -7,6 +7,7 @@ import com.eignex.klause.ir.QuadraticSourceDefinition.Circular
 import com.eignex.klause.ir.QuadraticSourceDefinition.Exponential
 import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.relaxation.NumericalEnvelopeInterval
+import com.eignex.klause.lp.relaxation.NumericalEnvelopeResult
 import com.eignex.klause.util.ExecutionControl
 
 // Boolean conditioning provides the regional formula. Only the float frontier decides its arithmetic.
@@ -30,6 +31,7 @@ internal class NumericalPolynomialSearch(
         canClose: (Double) -> Boolean,
         objectiveGap: (Double) -> Double,
         integerPins: Map<Int, Long> = emptyMap(),
+        acceptRay: ((NumericalEnvelopeResult.Recession) -> Boolean)? = null,
     ): NumericalPolynomialCompletion {
         val conditioned = PolynomialBooleanCondition.apply(service.formula, bools, arithmetic::step, integerPins)
         val formula = PolynomialFormula.normalize(conditioned, arithmetic, sharePredicates = false)
@@ -54,8 +56,9 @@ internal class NumericalPolynomialSearch(
                 val frontier = NumericalPolynomialFrontier(
                     envelope, arithmetic, control, observer, enterNode, remainingWork,
                 )
-                when (frontier.search(boxes, costs, constant, accept, canClose, objectiveGap)) {
-                    NumericalPolynomialCompletion.WITNESS -> return NumericalPolynomialCompletion.WITNESS
+                when (val completion = frontier.search(boxes, costs, constant, accept, canClose, objectiveGap,
+                    acceptRay)) {
+                    NumericalPolynomialCompletion.WITNESS, NumericalPolynomialCompletion.UNBOUNDED -> return completion
                     NumericalPolynomialCompletion.UNDECIDED -> undecided = true
                     NumericalPolynomialCompletion.EXHAUSTED -> Unit
                 }

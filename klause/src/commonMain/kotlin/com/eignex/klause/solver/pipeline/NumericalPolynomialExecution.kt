@@ -18,6 +18,7 @@ import com.eignex.klause.ir.SourceLogisticFunction
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.relaxation.NumericalEnvelopeInterval
+import com.eignex.klause.lp.relaxation.NumericalEnvelopeResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceValue
@@ -27,8 +28,10 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.LpRoute
 import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.validation.CheckedLogisticSourceRay
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.LinearSourceWitness
+import com.eignex.klause.solver.validation.NumericalLogisticRecession
 import com.eignex.klause.solver.validation.RealToleranceScope
 import com.eignex.klause.solver.validation.compareSourceWitnessObjectives
 import com.eignex.klause.theory.qfnra.NumericalPolynomialCompletion
@@ -100,6 +103,10 @@ private class NumericalPolynomialExecution(
         BigFraction.of(it.numerator, it.denominator).toDouble()
     } ?: 0.0
     private val quadraticSource = invocation.linearSource?.takeIf { it.quadratic != null }
+    private val logisticRecession = quadraticSource?.quadratic?.takeIf { objective != null }?.let {
+        NumericalLogisticRecession.prepare(it, stop)
+    }
+    private var unbounded: Pair<Sample, CheckedLogisticSourceRay>? = null
     private val acceptance = if (quadraticSource == null) RealToleranceScope.of(model.source) else null
     private val feasibility = requireNotNull(model.source.semantics.effective.feasibilityTolerance)
     private val absoluteFeasibility by lazy(LazyThreadSafetyMode.NONE) {
@@ -139,6 +146,7 @@ private class NumericalPolynomialExecution(
                             is Verification.Indeterminate -> complete = false
                             is Verification.Accepted -> when (solveLeaf(spatial, next.sample)) {
                                 NumericalPolynomialCompletion.WITNESS -> return true
+                                NumericalPolynomialCompletion.UNBOUNDED -> return false
                                 NumericalPolynomialCompletion.EXHAUSTED -> Unit
                                 NumericalPolynomialCompletion.UNDECIDED -> complete = false
                             }
@@ -172,8 +180,45 @@ private class NumericalPolynomialExecution(
         val bools = (0 until leaf.numBoolVars).associateWith(leaf::boolValue)
         val discreteCost = (objective?.evaluate(leaf) ?: 0.0) * sign
         if (!discreteCost.isFinite()) return NumericalPolynomialCompletion.UNDECIDED
+        val acceptRay = logisticRecession?.let { plan ->
+            { ray: NumericalEnvelopeResult.Recession -> considerRay(leaf, ray, plan) }
+        }
         return search.search(bools, boxes, costs, discreteCost, { consider(leaf, it) },
-            ::closeBound, ::objectiveGap, integerPins)
+            ::closeBound, ::objectiveGap, integerPins, acceptRay)
+    }
+
+    private fun considerRay(
+        leaf: Sample,
+        ray: NumericalEnvelopeResult.Recession,
+        plan: NumericalLogisticRecession,
+    ): Boolean {
+        val source = checkNotNull(quadraticSource)
+        val columns = source.view.columns
+        stop.charge(2L * columns.size)
+        if (stop()) return false
+        val point = DoubleArray(columns.size)
+        val direction = DoubleArray(columns.size)
+        for ((column, term) in columns.withIndex()) {
+            if (Term.isReal(term)) {
+                val id = Term.realVar(term)
+                point[column] = ray.point[id]
+                direction[column] = ray.direction[id]
+            } else {
+                point[column] = leaf.intValue(Term.intVar(term)).toDouble()
+            }
+        }
+        fun candidate(anchor: DoubleArray): Sample {
+            val reals = ray.point.copyOf(model.source.numRealVars)
+            for ((column, term) in columns.withIndex()) {
+                if (Term.isReal(term)) reals[Term.realVar(term)] = anchor[column]
+            }
+            return leaf.copy(reals = reals, exactReals = null)
+        }
+        val checked = plan.check(point, direction, { source.check(candidate(it), stop) }, stop) ?: return false
+        val sample = source.originalNumericalSample(candidate(checked.anchor))
+        if (stop()) return false
+        unbounded = sample to checked
+        return true
     }
 
     private fun enterNode(): Boolean {
@@ -377,7 +422,12 @@ private class NumericalPolynomialExecution(
         val nonrational = checkedSourcePoint?.nonrationalObjectiveBounds != null
         val gapBound = closedBound.takeIf { it < value }?.let { BigFraction.ofDouble(it) }
         val nonrationalBound = if (complete && nonrational) BigFraction.ofDouble(closedBound) else null
+        val recession = unbounded?.takeUnless { stop() }
         val result = when {
+            recession != null -> OpenTheoryOptimum.Unbounded(
+                OpenTheoryAssignment.Sampled(recession.first.withSourceSemantics(semantics)),
+                checkNotNull(recession.second.base.objective), stats, semantics = semantics,
+            )
             complete && point != null && goal != null && !nonrational ->
                 OpenTheoryOptimum.Optimal(point, goal, stats, semantics = semantics, gapBound = gapBound)
             complete && point == null -> OpenTheoryOptimum.Infeasible(stats, semantics = semantics)
@@ -388,6 +438,7 @@ private class NumericalPolynomialExecution(
         return SourceExecutionResult.Linear(invocation, OpenTheoryExecution.Optimize(result).also {
             it.retainPublication(publication.latest)
             it.numericalNonrationalGapBound = nonrationalBound
+            it.numericalLogisticRay = recession?.second
         })
     }
 }

@@ -19,6 +19,7 @@ import com.eignex.klause.solver.result.PresolveStats
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.result.hasActivity
+import com.eignex.klause.solver.validation.CheckedLogisticSourceRay
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
@@ -148,6 +149,7 @@ sealed interface OpenTheoryExecution {
     ) : OpenTheoryExecution {
         private var retainedPublication: SourceIncumbentPublication? = null
         internal var terminalValueMinimized: Boolean = false
+        internal var numericalLogisticRay: CheckedLogisticSourceRay? = null
         internal var numericalRecessionDirection: List<BigFraction>? = null
         internal var numericalNonrationalGapBound: BigFraction? = null
 
@@ -161,6 +163,7 @@ sealed interface OpenTheoryExecution {
         internal fun retainResultMetadata(source: Optimize) {
             retainPublication(source.acceptedIncumbent)
             terminalValueMinimized = source.terminalValueMinimized
+            numericalLogisticRay = source.numericalLogisticRay
             numericalRecessionDirection = source.numericalRecessionDirection
             numericalNonrationalGapBound = source.numericalNonrationalGapBound
         }
