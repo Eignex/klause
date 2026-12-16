@@ -83,13 +83,16 @@ internal class CoreResidualCosts(private val sourceWeights: LongArray, sourceOrd
             private set
 
         fun next(): Int {
-            check(advance())
+            check(advance() && literal != Lit.NONE)
             return literal
         }
 
         fun advance(): Boolean {
-            literal = source?.next() ?: Lit.NONE
-            if (literal != Lit.NONE) return true
+            val sourceCursor = source
+            if (sourceCursor != null && sourceCursor.advance()) {
+                literal = sourceCursor.literal
+                return true
+            }
             source = null
             if (index >= literals.size) {
                 if (retired != null) {
