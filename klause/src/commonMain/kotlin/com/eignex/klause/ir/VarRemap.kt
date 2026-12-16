@@ -13,6 +13,7 @@ class VarRemap private constructor(
     val intCount: Int,
     private val aliasSource: Int = -1,
     private val aliasTarget: Int = -1,
+    private val borrowedBooleanCoordinates: Boolean = false,
 ) {
     /** Capture the caller's source renumbering tables. */
     constructor(bools: IntArray, ints: IntArray, reals: IntArray = emptyIntArray()) :
@@ -23,14 +24,27 @@ class VarRemap private constructor(
         internal fun takeCoordinates(bools: IntArray, ints: IntArray): VarRemap =
             VarRemap(bools, ints, emptyIntArray(), bools.size, ints.size)
 
+        internal fun takeWithBooleanIdentity(boolCount: Int, ints: IntArray): VarRemap =
+            VarRemap(null, ints, emptyIntArray(), boolCount, ints.size)
+
         // Refinement reads a mutable owner's tables only within one synchronous workspace operation.
         internal fun borrowed(bools: IntArray, ints: IntArray): VarRemap =
-            VarRemap(bools, ints, emptyIntArray(), bools.size, ints.size)
+            VarRemap(bools, ints, emptyIntArray(), bools.size, ints.size, borrowedBooleanCoordinates = true)
 
         internal fun intAlias(boolCount: Int, intCount: Int, source: Int, target: Int): VarRemap {
             require(source in 0 until intCount && target in 0 until intCount)
             return VarRemap(null, null, emptyIntArray(), boolCount, intCount, source, target)
         }
+    }
+
+    internal val hasBooleanIdentity: Boolean get() = bools == null
+
+    internal val ownsBooleanCoordinates: Boolean get() = !borrowedBooleanCoordinates
+
+    // Share an immutable Boolean prefix and take ownership of the composed integer table.
+    internal fun shareBooleanPrefix(count: Int, ints: IntArray): VarRemap {
+        require(ownsBooleanCoordinates && count in 0..boolCount)
+        return VarRemap(if (count == 0) null else bools, ints, emptyIntArray(), count, ints.size)
     }
 
     /** Renumber a source Boolean, or null when the variable is absent from the target. */
@@ -43,7 +57,11 @@ class VarRemap private constructor(
     fun real(id: SourceRealId): SourceRealId? = real(id.index).takeIf { it >= 0 }?.let(::SourceRealId)
 
     /** The new id of Boolean variable [id]. */
-    fun bool(id: Int): Int = bools?.get(id) ?: identity(id, boolCount)
+    fun bool(id: Int): Int = when {
+        bools == null -> identity(id, boolCount)
+        bools.size == boolCount -> bools[id]
+        else -> bools[identity(id, boolCount)]
+    }
 
     /** The new id of integer column [id]. */
     fun int(id: Int): Int = ints?.get(id) ?: if (id == aliasSource) aliasTarget else identity(id, intCount)
