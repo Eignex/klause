@@ -347,7 +347,7 @@ object PortfolioBuilder {
         val nativeProjection = PropagationProblem.forNativeWorkers(problem)
         val sharedPropagationProjection = if (objective != null && scenario.engine == EngineMix.MIXED &&
             nativeProjection == null
-        ) SharedPropagationProjection.forBooleanOptimization(problem, Mutex(concurrent)) else null
+        ) SharedPropagationProjection.forBooleanOptimization(problem) else null
         // The bound managers are always present; on a CSP no arm publishes to them.
         return SharedPools(
             if (clausePeers) {

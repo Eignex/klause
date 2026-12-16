@@ -4,18 +4,20 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.builtInExecutionCapabilities
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.concurrent.Mutex
+import com.eignex.util.concurrent.guarded
 
 internal const val PROPAGATION_PREPARATION_BATCH_SIZE: Int = 256
 
-internal class SharedPropagationProjection private constructor(val problem: BakedProblem, private val lock: Mutex) {
+internal class SharedPropagationProjection private constructor(val problem: BakedProblem) {
+    private val lock = Mutex()
     private var steps: Iterator<PropagationProblem?>? = null
     private var completed: PropagationProblem? = null
 
-    fun advance(): PropagationProblem? = lock.withLock {
+    fun advance(): PropagationProblem? = lock.guarded {
         completed ?: prepareBatch()
     }
 
-    fun release() = lock.withLock {
+    fun release() = lock.guarded {
         steps = null
         completed = null
     }
@@ -35,11 +37,11 @@ internal class SharedPropagationProjection private constructor(val problem: Bake
     }
 
     companion object {
-        fun forBooleanOptimization(problem: BakedProblem, lock: Mutex): SharedPropagationProjection? {
+        fun forBooleanOptimization(problem: BakedProblem): SharedPropagationProjection? {
             if (problem.numBoolVars == 0 || problem.numIntVars != 0 || problem.numRealVars != 0) return null
             if (problem.factorProjections?.nativePropagation == false) return null
             if (problem.factors.any { it.builtInExecutionCapabilities() == null }) return null
-            return SharedPropagationProjection(problem, lock)
+            return SharedPropagationProjection(problem)
         }
     }
 }
