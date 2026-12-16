@@ -173,8 +173,10 @@ private fun PropagationState.learnedSharingMemory(
         val propagator = learned.store[i]
         add(propagator.boolVars)
         add(propagator.intVars)
-        add(propagator.initialBoolWatchers)
-        add(propagator.initialBoolWatcherBlockers)
+        if (propagator !is ClausePropagator) {
+            add(propagator.initialBoolWatchers)
+            add(propagator.initialBoolWatcherBlockers)
+        }
         add(propagator.initialIntEventWatches)
         when (propagator) {
             is ClausePropagator -> add(propagator.literals)

@@ -29,15 +29,15 @@ internal class ClausePropagator(
         return allBool
     }
 
-    override val initialBoolWatchers: IntArray =
-        if (literals.size == 1) {
+    override val initialBoolWatchers: IntArray
+        get() = if (literals.size == 1) {
             intArrayOf(literals[0])
         } else {
             intArrayOf(literals[0], literals[1])
         }
 
-    override val initialBoolWatcherBlockers: IntArray? =
-        if (literals.size == 1) null else intArrayOf(literals[1], literals[0])
+    override val initialBoolWatcherBlockers: IntArray?
+        get() = if (literals.size == 1) null else intArrayOf(literals[1], literals[0])
 
     // Two-watched-literal propagation (Moskewicz et al., "Chaff: engineering an efficient SAT solver",
     // DAC 2001, https://doi.org/10.1145/378239.379017). Watches are not snapshotted across push/pop: the

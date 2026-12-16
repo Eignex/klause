@@ -189,8 +189,10 @@ internal fun PropagationState.ownLearned(sample: com.eignex.klause.util.SharingM
     }
     ints(prop.boolVars)
     ints(prop.intVars)
-    ints(prop.initialBoolWatchers)
-    ints(prop.initialBoolWatcherBlockers)
+    if (prop !is ClausePropagator) {
+        ints(prop.initialBoolWatchers)
+        ints(prop.initialBoolWatcherBlockers)
+    }
     ints(prop.initialIntEventWatches)
     when (prop) {
         is ClausePropagator -> ints(prop.literals)

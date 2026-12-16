@@ -1,7 +1,28 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.factor.bool.ClausePropagator
 import com.eignex.klause.ir.Lit
 import com.eignex.util.collections.IntArrayList
+
+internal val Propagator.hasInitialBoolWatchers: Boolean
+    get() = this is ClausePropagator || initialBoolWatchers != null
+
+internal inline fun Propagator.forEachInitialBoolWatch(visit: (literal: Int, blocker: Int) -> Unit) {
+    if (this is ClausePropagator) {
+        val first = literals[0]
+        if (literals.size == 1) {
+            visit(first, NO_BLOCKER)
+        } else {
+            val second = literals[1]
+            visit(first, second)
+            visit(second, first)
+        }
+    } else {
+        val watchers = initialBoolWatchers ?: return
+        val blockers = initialBoolWatcherBlockers
+        for (i in watchers.indices) visit(watchers[i], blockers?.getOrNull(i) ?: NO_BLOCKER)
+    }
+}
 
 internal fun PropagationState.packWatch(fid: Int, lit: Int): Long =
     (fid.toLong() shl 32) or (lit.toLong() and 0xFFFFFFFFL)

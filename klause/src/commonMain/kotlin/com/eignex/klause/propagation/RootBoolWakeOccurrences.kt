@@ -155,6 +155,6 @@ internal class RootBoolWakeOccurrences(
 }
 
 private fun isWakeSource(propagator: Propagator): Boolean =
-    propagator !== NoPropagator && propagator.initialBoolWatchers == null
+    propagator !== NoPropagator && !propagator.hasInitialBoolWatchers
 
 private fun windowWidth(first: Int, last: Int): Int = (last - first) / Int.SIZE_BITS + 1

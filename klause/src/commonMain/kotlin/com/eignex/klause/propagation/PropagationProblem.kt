@@ -142,7 +142,7 @@ class PropagationProblem private constructor(
             val watcherFid = BooleanArray(problem.numFactors)
             var any = false
             for (fid in enginePropagators.indices) {
-                if (enginePropagators[fid].initialBoolWatchers != null) {
+                if (enginePropagators[fid].hasInitialBoolWatchers) {
                     watcherFid[fid] = true
                     any = true
                 }

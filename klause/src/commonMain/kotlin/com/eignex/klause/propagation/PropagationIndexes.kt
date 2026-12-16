@@ -47,7 +47,7 @@ internal class PropagationIndexes(
                 if (prop !== NoPropagator) {
                     for (v in problem.factors[fid].boolVars) {
                         boolCounts[v]++
-                        if (prop.initialBoolWatchers == null) nonBoolCounts[v]++
+                        if (!prop.hasInitialBoolWatchers) nonBoolCounts[v]++
                         if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
                     }
                     for (v in problem.factors[fid].intVars) {
@@ -85,7 +85,7 @@ internal class PropagationIndexes(
                 if (prop !== NoPropagator) {
                     for (v in problem.factors[fid].boolVars) {
                         checkNotNull(bools[v])[boolCounts[v]++] = fid
-                        if (prop.initialBoolWatchers == null) checkNotNull(nonBools[v])[nonBoolCounts[v]++] = fid
+                        if (!prop.hasInitialBoolWatchers) checkNotNull(nonBools[v])[nonBoolCounts[v]++] = fid
                         if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
                     }
                     for (v in problem.factors[fid].intVars) {

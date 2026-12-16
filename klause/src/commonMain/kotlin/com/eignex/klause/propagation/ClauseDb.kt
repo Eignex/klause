@@ -82,18 +82,15 @@ internal fun PropagationState.addLearnedClause(
     if (clause.literals.size == 1) learned.units.add(newFid)
     work += learned.trackCapObject(learned.size - 1, permanent)
     if (clause.literals.size == 2) learned.binaryClauseCount++ // keep the binary-resolution gate current
-    val watchers = clause.initialBoolWatchers
-    val blockers = clause.initialBoolWatcherBlockers
-    if (watchers.size == 2 && watchers[0] != watchers[1] &&
-        watchers.all { Lit.variable(it) < problem.numBoolVars }) {
+    val first = clause.literals[0]
+    val second = clause.literals.getOrElse(1) { first }
+    if (first != second && Lit.variable(first) < problem.numBoolVars && Lit.variable(second) < problem.numBoolVars) {
         val index = watches
-        val first = watchers[0]
-        val second = watchers[1]
         work += index.pos.putPair(newFid, first, index.postingSize(first), second, index.postingSize(second))
-        index.append(first, newFid, blockers?.getOrNull(0) ?: NO_BLOCKER)
-        index.append(second, newFid, blockers?.getOrNull(1) ?: NO_BLOCKER)
+        index.append(first, newFid, second)
+        index.append(second, newFid, first)
     } else {
-        for (i in watchers.indices) installLitWatch(watchers[i], newFid, blockers?.getOrNull(i) ?: NO_BLOCKER)
+        clause.forEachInitialBoolWatch { literal, blocker -> installLitWatch(literal, newFid, blocker) }
     }
     return newFid
 }

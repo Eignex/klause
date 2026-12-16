@@ -860,14 +860,9 @@ class PropagationState private constructor(
             var visits = 0
             for (fid in projection.enginePropagators.indices) {
                 val propagator = projection.enginePropagators[fid]
-                val watchers = propagator.initialBoolWatchers
-                if (watchers != null) {
-                    val blockers = propagator.initialBoolWatcherBlockers
-                    for (i in watchers.indices) {
-                        state.installLitWatch(watchers[i], fid, blockers?.getOrNull(i) ?: NO_BLOCKER,
-                            preparation = true)
-                        if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
-                    }
+                propagator.forEachInitialBoolWatch { literal, blocker ->
+                    state.installLitWatch(literal, fid, blocker, preparation = true)
+                    if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
                 }
                 if (state.intEvents.deltaOn && propagator.consumesIntEventDelta) {
                     state.intEvents.dirtyVars[fid] = IntArrayList()
@@ -886,12 +881,8 @@ class PropagationState private constructor(
 
     // Shared by construction and by an incremental session registering a factor mid-run.
     private fun registerFactor(fid: Int, propagator: Propagator, preparation: Boolean = false) {
-        val watchers = propagator.initialBoolWatchers
-        if (watchers != null) {
-            val blockers = propagator.initialBoolWatcherBlockers
-            for (i in watchers.indices) {
-                installLitWatch(watchers[i], fid, blockers?.getOrNull(i) ?: NO_BLOCKER, preparation)
-            }
+        propagator.forEachInitialBoolWatch { literal, blocker ->
+            installLitWatch(literal, fid, blocker, preparation)
         }
         // Base factors' int-event subscriptions are prebuilt into the CSR at [IntEventMachinery]
         // construction; only mid-life factors (fid past the base count) subscribe here, into the overflow.
@@ -940,7 +931,7 @@ class PropagationState private constructor(
     // excluded only when the factor subscribes to a typed event on it.
     private fun registerMidlifeOccurrences(fid: Int, factor: Factor, prop: Propagator) {
         if (prop === NoPropagator) return
-        if (prop.initialBoolWatchers == null) {
+        if (!prop.hasInitialBoolWatchers) {
             val occ = midlife.boolOccurrences ?: Array(
                 problem.numBoolVars,
             ) { IntArrayList() }.also { midlife.boolOccurrences = it }

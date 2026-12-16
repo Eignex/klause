@@ -684,6 +684,9 @@ fire retains the total activity interval and tests a free literal by
 subtracting its contribution to that interval. Signed activity checks select the
 arithmetic width before propagation. Learned weighted watches keep their own ordered
 cover and update its live membership in the propagation state.
+General clause registration reads the first two literals in source order and uses
+each as the other's blocker. A unit registers its sole literal without a blocker.
+The clause projection retains only the literal array for these subscriptions.
 One-shot root preparation allocates literal watch pages on demand. A page
 stores each literal's first factor and blocker together, growing a posting
 only when more watches share that literal. It uses the same append, blocker
