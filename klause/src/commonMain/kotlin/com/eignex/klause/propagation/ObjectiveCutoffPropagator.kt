@@ -30,8 +30,8 @@ import com.eignex.util.numbers.toLongExact
 
 /**
  * A minimize session's incumbent cutoff `Σ weights(k)·bool(boolVars(k)) + Σ coefficients(j)·int(intVars(j)) ≤ bound`,
- * held as one permanent row. It holds nothing until the first [tighten]. The bound only tightens, and only at the
- * root, where every deduction is reason-free, so each reason recorded under one bound is built under that bound.
+ * held as one permanent row. It holds nothing until the first [tighten], and the bound only tightens. No reason reads
+ * the bound: each cites term bounds and lifting slack alone, so it stays valid under every tighter bound.
  */
 internal class ObjectiveCutoffPropagator(
     override val boolVars: IntArray,
