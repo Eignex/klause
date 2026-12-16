@@ -65,7 +65,7 @@ class LocalSearchProblem private constructor(
                 val tableCaches = HashMap<Int, MutableMap<LongArray, TableGroupCache>>()
                 yield(null)
                 val boolOccurrences = booleanOccurrenceBuilder(
-                    problem.numBoolVars, problem.numFactors.takeIf { clauses != null },
+                    problem.numBoolVars, null,
                 )
                 val intCounts = IntArray(problem.numIntVars)
                 yield(null)
