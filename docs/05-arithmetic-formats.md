@@ -80,6 +80,8 @@ captured exponent times the natural logarithm of the base. A positive exponent
 also admits the zero base with result zero. Finite working input bands give
 outward graph bounds. The power witness checker uses the captured exponent to
 compare the original base with the endpoints of the admissible result band.
+A numerical witness proposal for a logarithmic power evaluates the power or its
+inverse in the original coordinates and checks the resulting source point.
 A Euclidean norm
 links a nonnegative coordinate to the sum of input squares before applying
 the result band. Witness checks compare the sum of squares with the squared

@@ -16,6 +16,7 @@ import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceAnalyticFunction
 import com.eignex.klause.ir.SourceFormat
+import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.LinearSourceView
 import com.eignex.klause.lowering.lowerLinearSource
@@ -46,7 +47,9 @@ internal class PreparedLinearSource(
     val workingToleranceDeclarations: List<LinearSourceVariable>? = null,
     val recoverNumericalBoundary: Boolean = false,
 ) {
-    val analyticFunctions = quadratic?.functions.orEmpty().filterIsInstance<SourceAnalyticFunction>()
+    val analyticFunctions = quadratic?.functions.orEmpty().filterIsInstance<SourceAnalyticFunction>().filter {
+        it !is SourceRationalPower || it.logarithmic
+    }
 
     private val hasNumericalAuxiliaries =
         workingToleranceDeclarations != null || !quadratic?.functions.isNullOrEmpty() ||

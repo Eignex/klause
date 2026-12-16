@@ -15,6 +15,7 @@ import com.eignex.klause.ir.SourceCircularFunction
 import com.eignex.klause.ir.SourceExponentialFunction
 import com.eignex.klause.ir.SourceLogarithmFunction
 import com.eignex.klause.ir.SourceLogisticFunction
+import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.relaxation.NumericalEnvelopeInterval
@@ -307,6 +308,7 @@ private class NumericalPolynomialExecution(
                 }
                 is SourceCircularFunction -> if (inverse) function.function.inverseNear(value, reals[id])
                 else function.function.approximate(value)
+                is SourceRationalPower -> function.approximateCoordinate(value, inverse)
             }
             if (!proposed.isFinite()) continue
             val halfSlack = absoluteFeasibility * 0.5
@@ -441,4 +443,12 @@ private class NumericalPolynomialExecution(
             it.numericalLogisticRay = recession?.second
         })
     }
+}
+
+private fun SourceRationalPower.approximateCoordinate(value: Double, inverse: Boolean): Double {
+    val power = exponent.toDouble()
+    if (value == 0.0 && power > 0.0) return 0.0
+    if (value <= 0.0) return Double.NaN
+    val logarithm = ln(value)
+    return exp(if (inverse) logarithm / power else logarithm * power)
 }
