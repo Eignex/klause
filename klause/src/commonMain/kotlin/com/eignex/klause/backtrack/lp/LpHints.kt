@@ -473,7 +473,8 @@ internal class LpHints(
     fun traceIntScore(id: Int, available: Boolean, score: Double, observer: LpBranchTraceObserver) {
         val value = if (recorded && componentValues == null && intStamp[id] == solveStamp) intVal[id]
         else Double.NaN
-        observer.onScore(id, available, value, intRc[id], score)
+        val cost = if (score.isFinite()) intRc[id] else Double.NaN
+        observer.onScore(id, available, value, cost, score)
     }
 
     fun branchScore(id: Int, isBool: Boolean): Double {

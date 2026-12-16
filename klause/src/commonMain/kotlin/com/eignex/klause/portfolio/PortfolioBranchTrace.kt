@@ -181,12 +181,13 @@ internal class PortfolioBranchTrace(
                 val work = value.work - (old?.work ?: 0L)
                 val calls = value.calls - (old?.calls ?: 0L)
                 val pivots = value.pivots - (old?.pivots ?: 0L)
-                if (work == 0L && calls == 0L && pivots == 0L) continue
-                append(" $name:$work:$calls:$pivots")
-                for ((outcome, total) in value.outcomes.entries.sortedBy { it.key }) {
+                val outcomes = value.outcomes.entries.sortedBy { it.key }.mapNotNull { (outcome, total) ->
                     val delta = total - (old?.outcomes?.get(outcome) ?: 0L)
-                    if (delta != 0L) append(",$outcome=$delta")
+                    if (delta == 0L) null else "$outcome=$delta"
                 }
+                if (work == 0L && calls == 0L && pivots == 0L && outcomes.isEmpty()) continue
+                append(" $name:$work:$calls:$pivots")
+                for (outcome in outcomes) append(",$outcome")
             }
         }
     }
