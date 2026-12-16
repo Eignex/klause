@@ -21,7 +21,8 @@ object BacktrackPresets {
      *
      * [inprocess] enables clause subsumption, self-subsumption and vivification every
      * [inprocessingCadence] restarts, amortizing their probing cost.
-     * [maxLearnedClauses] caps the database; reductions run once it exceeds the cap, whether or not the search restarts.
+     * [maxLearnedClauses] caps the database; reductions run once it exceeds the cap, whether or not the search
+     * restarts.
      * [randomSeed] seeds the RNG, or uses a fresh seed when null.
      * [cancellation] and [onEvent] supply cancellation and observation hooks.
      */
