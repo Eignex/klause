@@ -83,7 +83,7 @@ class SatisfiedStructured private constructor(
             }
 
             Scope.All -> for (fid in 0 until total) {
-                if (!state.factors[fid].isViolated(state, fid)) proposeAsOwner(state, fid, sink, cancellation)
+                if (!state.scoring[fid].isViolated(state, fid)) proposeAsOwner(state, fid, sink, cancellation)
             }
 
             Scope.Elected -> {
@@ -101,7 +101,7 @@ class SatisfiedStructured private constructor(
     // Attributing the proposer keeps [fid]'s moves on variables it owns past the implicit-solving owner filter.
     private fun proposeAsOwner(state: LocalSearchState, fid: Int, sink: MoveSink, cancellation: ExecutionControl) {
         sink.proposer = fid
-        val f = state.factors[fid]
+        val f = state.scoring[fid]
         when {
             extended -> f.proposeExtendedStructuredMoves(state, fid, sink)
             f is CircuitInvariant -> f.proposeRelocations(state, fid, sink, cancellation)
