@@ -17,15 +17,21 @@ import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchIntValue
 import com.eignex.klause.solver.search.SearchIntegerBound
+import com.eignex.klause.solver.search.SearchLearnedConflict
 import com.eignex.klause.solver.search.SearchLearnedConflictResult
+import com.eignex.klause.solver.search.SearchModelContinuation
 import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.solver.search.SearchRunEvent
+import com.eignex.klause.solver.search.SearchRunDisposition
+import com.eignex.klause.solver.search.SearchRunLifecycle
+import com.eignex.klause.solver.search.SearchRunObserver
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.solver.search.explainAtoms
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -364,6 +370,155 @@ class CpSearchComponentTest {
             assertSame(conflicts.single(), cp.lastConflict)
             assertEquals(setOf(0, 1, 3), conflicts.single().conflictBools.toSet())
         }
+    }
+
+    @Test
+    fun `a backjump after a root model block should be applied`() {
+        val native = PropagationSession(Problem(0, 3, arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)),
+            arrayOf(
+                Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+                Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+            )), pbLearning = false)
+        var modelReturned = false
+        val cp = CpSearchComponent(native, branching = CpBranching { session, sourceIntId ->
+            val target = session.intDomain(2)
+            val x = session.intDomain(0)
+            when {
+                modelReturned && target.min <= 7 && target.max > 7 ->
+                    listOf(SearchDecision.IntAtMost(2, 7), SearchDecision.IntAtLeast(2, 8))
+                modelReturned && x.min < 2 && x.max >= 2 ->
+                    listOf(SearchDecision.IntAtLeast(0, 2), SearchDecision.IntAtMost(0, 1))
+                else -> CpBranching.Middle.alternatives(session, sourceIntId)
+            }
+        })
+        val appliedLevels = ArrayList<Int>()
+        val run = SearchSession(listOf(cp), atoms = SearchAtomRegistry(0)).openRun(0,
+            modelContinuation = SearchModelContinuation.BlockAtRoot,
+            observer = object : SearchRunObserver {
+                override fun onLearnedConflict(conflict: SearchLearnedConflict) {
+                    if (modelReturned) appliedLevels += conflict.decisionLevel
+                }
+            })
+        assertIs<SearchRunEvent.Satisfied>(run.next())
+        modelReturned = true
+
+        assertIs<SearchRunEvent.Satisfied>(run.next())
+
+        assertEquals(listOf(1), appliedLevels)
+    }
+
+    @Test
+    fun `a cancellation while applying a conflict after a root model block should end indeterminate`() {
+        val native = PropagationSession(Problem(0, 3, arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)),
+            arrayOf(
+                Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+                Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+            )), pbLearning = false)
+        var modelReturned = false
+        var armed = false
+        val cp = CpSearchComponent(native, branching = CpBranching { session, sourceIntId ->
+            val target = session.intDomain(2)
+            val x = session.intDomain(0)
+            when {
+                modelReturned && target.min <= 7 && target.max > 7 ->
+                    listOf(SearchDecision.IntAtMost(2, 7), SearchDecision.IntAtLeast(2, 8))
+                modelReturned && x.min < 2 && x.max >= 2 ->
+                    listOf(SearchDecision.IntAtLeast(0, 2), SearchDecision.IntAtMost(0, 1))
+                else -> CpBranching.Middle.alternatives(session, sourceIntId)
+            }
+        })
+        val run = SearchSession(listOf(cp), cancellation = ExecutionControl { armed },
+            atoms = SearchAtomRegistry(0)).openRun(0,
+            modelContinuation = SearchModelContinuation.BlockAtRoot,
+            observer = object : SearchRunObserver {
+                override fun onLearnedConflict(conflict: SearchLearnedConflict) {
+                    if (modelReturned) armed = true
+                }
+            })
+        assertIs<SearchRunEvent.Satisfied>(run.next())
+        modelReturned = true
+
+        val event = run.next()
+
+        assertIs<SearchRunEvent.Indeterminate>(event)
+    }
+
+    @Test
+    fun `a learned conflict after a root cutoff tightening should keep shared and native levels aligned`() {
+        val coefficients = longArrayOf(2, 3, 4)
+        val native = PropagationSession(Problem(0, 3, Array(3) { IntDomain(0, 3) },
+            arrayOf(Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.GE, 4))), pbLearning = false)
+        native.holdObjectiveCutoff(longArrayOf(), coefficients)
+        val cp = CpSearchComponent(native, branching = CpBranching { session, sourceIntId ->
+            (2 downTo 0).firstOrNull { session.intDomain(it).min < session.intDomain(it).max }?.let {
+                val max = session.intDomain(it).max
+                listOf(SearchDecision.IntAtLeast(sourceIntId(it), max), SearchDecision.IntAtMost(sourceIntId(it), max - 1))
+            }
+        })
+        val objectives = ArrayList<Long>()
+        var learnedAfterModel = 0
+        val misaligned = ArrayList<Int>()
+        val run = SearchSession(listOf(cp), atoms = SearchAtomRegistry(0)).openRun(0,
+            modelContinuation = SearchModelContinuation.BlockAtRoot,
+            observer = object : SearchRunObserver {
+                override fun onLearnedConflict(conflict: SearchLearnedConflict) {
+                    if (objectives.isNotEmpty()) learnedAfterModel++
+                }
+
+                override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
+                    if (learnedAfterModel > 0 && cp.sharedLevelForNative(native.decisionLevel) != decisionLevel) {
+                        misaligned += decisionLevel
+                    }
+                }
+            },
+            lifecycle = object : SearchRunLifecycle {
+                override fun onModelBlocked(context: SearchContext): SearchRunDisposition =
+                    if (native.tightenObjectiveCutoff(bigIntOf(objectives.last() - 1)) is PropagationResult.Unsat) {
+                        SearchRunDisposition.Exhausted
+                    } else {
+                        SearchRunDisposition.Continue
+                    }
+            })
+
+        while (true) {
+            val model = run.next() as? SearchRunEvent.Satisfied ?: break
+            val sample = checkNotNull(model.model.valueOf(cp.assignmentKey))
+            objectives += (0 until 3).sumOf { coefficients[it] * sample.intValue(it) }
+        }
+
+        assertTrue(learnedAfterModel > 0)
+        assertEquals(9L to emptyList<Int>(), objectives.last() to misaligned)
+    }
+
+    @Test
+    fun `enumeration with learning after the first model should report every solution once`() {
+        val domains = arrayOf(IntDomain(0, 1), IntDomain(0, 3), IntDomain(0, 5))
+        val native = PropagationSession(Problem(0, 3, domains, arrayOf(
+            Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+            Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+        )), pbLearning = false)
+        val cp = CpSearchComponent(native)
+        val models = ArrayList<List<Long>>()
+        var learnedAfterModel = 0
+        val run = SearchSession(listOf(cp), atoms = SearchAtomRegistry(0)).openRun(0,
+            modelContinuation = SearchModelContinuation.BlockAtRoot,
+            observer = object : SearchRunObserver {
+                override fun onLearnedConflict(conflict: SearchLearnedConflict) {
+                    if (models.isNotEmpty()) learnedAfterModel++
+                }
+            })
+        val expected = (0L..1L).flatMap { x -> (0L..3L).flatMap { y -> (0L..5L).map { z -> listOf(x, y, z) } } }
+            .filter { (x, y, z) -> 2 * x + y - z <= 0 && 2 * x - y <= 0 }
+
+        while (true) {
+            val model = run.next() as? SearchRunEvent.Satisfied ?: break
+            val sample = checkNotNull(model.model.valueOf(cp.assignmentKey))
+            models += (0 until 3).map { sample.intValue(it) }
+        }
+
+        assertTrue(learnedAfterModel > 0)
+        assertEquals(expected.sortedWith(compareBy({ it[0] }, { it[1] }, { it[2] })),
+            models.sortedWith(compareBy({ it[0] }, { it[1] }, { it[2] })))
     }
 
     @Test

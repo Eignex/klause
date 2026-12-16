@@ -309,10 +309,7 @@ class PropagationState private constructor(
     internal var integerRowLearning = false
     internal var integerRowAdmission = true
     internal var integerRowReuse = true
-    internal var mixedIntegerBlockFastPath = false
     internal var integerRowsDerived = 0L
-    internal var integerRowModelBlockSkips = 0L
-    internal var integerRowMixedModelBlockSkips = 0L
     internal var integerRowProbeSkips = 0L
     internal var integerRowAdmissionsDeclined = 0L
     internal var integerRowAnalysisWork = 0L
@@ -331,8 +328,6 @@ class PropagationState private constructor(
     internal var analysisFactorSeeds = 0L
     internal var analysisClauseSeeds = 0L
     internal var analysisDecisionSeeds = 0L
-    internal var modelBlockDiscards = 0L
-    internal var modelBlockBackjumpDiscards = 0L
     internal var pbDerivationsAttempted = 0L
     internal var pbDerivations = 0L
     internal var pbDeclinesFailed = 0L
