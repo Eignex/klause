@@ -323,6 +323,45 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `cancellation during a row derivation should withhold the row and keep the session usable`() {
+        val width = 24
+        val factors = Array<com.eignex.klause.ir.Factor>(width + 1) { index ->
+            if (index == width) Linear(IntArray(width + 1) { if (it == width) -1 else 1 },
+                IntArray(width + 1) { it + 1 }, LinearOp.LE, 0)
+            else Linear(intArrayOf(2, -1), intArrayOf(0, index + 1), LinearOp.LE, 0)
+        }
+        val native = PropagationSession(Problem(0, width + 2,
+            Array(width + 2) {
+                IntDomain(0, when (it) {
+                    0 -> 6
+                    width + 1 -> 288
+                    else -> 12
+                })
+            }, factors),
+            pbLearning = false).apply { enableIntegerRowLearning() }
+        val trace = ArithmeticLearningTrace(1024, 65536)
+        native.explanationState.arithmeticLearningTrace = trace
+        var armed = false
+        var polls = 0
+        val cp = CpSearchComponent(native)
+        val shared = SearchSession(listOf(cp), atoms = SearchAtomRegistry(0),
+            cancellation = ExecutionControl { armed && ++polls >= 20 })
+        assertIs<ComponentResult.Consistent>(shared.initialize())
+        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtMost(width + 1, 200)))
+        armed = true
+
+        assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.IntAtLeast(0, 5)))
+
+        assertIs<ConflictAnalyzer.AnalysisResult.NotApplicable>(cp.lastConflict?.learnedClause)
+        assertTrue(trace.events.any { it.kind == "integer.pivot-row" })
+        assertFalse(trace.events.any { it.kind == "integer.derived" })
+        shared.popTo(1)
+        armed = false
+        assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.IntAtLeast(0, 5)))
+        assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(cp.lastConflict?.learnedClause)
+    }
+
+    @Test
     fun `a conflict beyond sixty four decisions should learn an arithmetic row`() {
         val native = PropagationSession(Problem(70, 3,
             arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)), arrayOf(
