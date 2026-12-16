@@ -161,17 +161,6 @@ class DefinitionalSweep internal constructor(
             return if (cancellation() || ordered.isEmpty()) null else DefinitionalSweep(ordered)
         }
 
-        private fun ExecutionControl.emptyDefinitionScans(visits: Long): Boolean {
-            if (accounting == null && !workScheduled) return this()
-            // A work owner can cancel on any visit, so charge one unit and check before advancing.
-            var remaining = visits
-            while (remaining > 0) {
-                if (definitionStopped()) return true
-                remaining--
-            }
-            return this()
-        }
-
         internal fun withSource(
             problem: Problem,
             inferred: DefinitionalSweep?,

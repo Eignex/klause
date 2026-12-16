@@ -118,3 +118,14 @@ internal fun ExecutionControl.definitionStopped(): Boolean {
     charge(1)
     return this()
 }
+
+internal fun ExecutionControl.emptyDefinitionScans(visits: Long): Boolean {
+    if (accounting == null && !workScheduled) return this()
+    // A work owner can cancel on any visit, so charge one unit and check before advancing.
+    var remaining = visits
+    while (remaining > 0) {
+        if (definitionStopped()) return true
+        remaining--
+    }
+    return this()
+}

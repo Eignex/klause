@@ -438,6 +438,9 @@ On a clause-only source with no move sweep, a Boolean gradient retains the order
 source folds and borrows the objective's coefficient buffer. Packed bits track
 priced coordinates and deduplicate leaves in the coefficient span. The gradient
 copies coefficients for indexed delta preparation and maintained cost sweeps.
+When all source folds have unique outputs and read free Boolean coordinates, the
+gradient selects priced folds directly in source order using a packed output set.
+Dependent or competing folds go through the general definition order.
 Native Element cones evaluate their selected constant or variable cell. An invalid
 index retains the stored result, matching the maintenance node's no-write behavior.
 Live-network scoring reads the canonical terms after the complete maintained probe,

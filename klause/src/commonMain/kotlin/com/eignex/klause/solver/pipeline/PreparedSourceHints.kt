@@ -6,6 +6,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.localsearch.DefinitionalSweep
+import com.eignex.klause.localsearch.IndependentClauseProof
 import com.eignex.klause.localsearch.unhintedDefinitionSweep
 import com.eignex.klause.presolve.SourceMapping
 import com.eignex.klause.presolve.retainedCoordinates
@@ -69,19 +70,30 @@ internal fun PreparedSourceInvocation.heuristicHints(
     if (stop()) return null
     val sweep = DefinitionalSweep.withSource(problem, inferred, hints, stop)
     if (stop()) return null
+    val captureBooleanCosts = sweep == null && ExecutionStrategy.LOCAL_SEARCH in strategies &&
+        problem.semantics.effective.format == SourceFormat.WCNF &&
+        problem.numBoolVars <= 1_000_000 && problem.numIntVars == 0 && problem.numRealVars == 0
+    val compactBoolean = clausesOnly && hints.isEmpty() && sweep == null && !captureBooleanCosts
+    if (compactBoolean && objective != null && references.integers.isEmpty()) {
+        when (val proof = IndependentClauseProof.prove(problem.numBoolVars, references.folds, objective, stop)) {
+            IndependentClauseProof.Declined -> Unit
+            IndependentClauseProof.Stopped -> return null
+            is IndependentClauseProof.Ordered -> {
+                val functional = proof.objective(objective, problem.numFactors, stop)
+                return if (stop()) null else PreparedSourceHints(sweep, functional)
+            }
+        }
+    }
     val gradient = if (objective != null && references.folds.isNotEmpty()) {
         val allFolds = DefinitionalSweep.infer(problem, references.integers, references.folds, stop, clausesOnly)
         if (stop()) return null
         DefinitionalSweep.withSource(problem, allFolds, hints, stop)
     } else sweep
     if (stop()) return null
-    val captureBooleanCosts = sweep == null && ExecutionStrategy.LOCAL_SEARCH in strategies &&
-        problem.semantics.effective.format == SourceFormat.WCNF &&
-        problem.numBoolVars <= 1_000_000 && problem.numIntVars == 0 && problem.numRealVars == 0
     val functional = objective?.let {
         gradient?.functionalObjective(
             it, stop, captureBooleanCosts,
-            compactBoolean = clausesOnly && hints.isEmpty() && sweep == null && !captureBooleanCosts,
+            compactBoolean = compactBoolean,
         )
     }
     return if (stop()) null else PreparedSourceHints(sweep, functional)
