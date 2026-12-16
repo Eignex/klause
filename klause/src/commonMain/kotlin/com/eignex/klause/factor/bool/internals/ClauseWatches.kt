@@ -36,32 +36,6 @@ internal fun litTrueInLsState(state: LocalSearchState, literals: IntArray, idx: 
     return Lit.evaluate(lit, state.assignment.boolValue(Lit.variable(lit)))
 }
 
-// Reconstructs the pre-flip value from the post-flip assignment.
-internal fun wasLitTrueInLsState(state: LocalSearchState, literals: IntArray, idx: Int, flippedVar: Int): Boolean {
-    if (idx < 0) return false
-    val lit = literals[idx]
-    val v = Lit.variable(lit)
-    val post = state.assignment.boolValue(v)
-    val pre = if (v == flippedVar) !post else post
-    return Lit.evaluate(lit, pre)
-}
-
-internal fun anyOtherLitTrue(state: LocalSearchState, literals: IntArray, excludeIdx: Int): Boolean {
-    for (i in literals.indices) {
-        if (i == excludeIdx) continue
-        if (litTrueInLsState(state, literals, i)) return true
-    }
-    return false
-}
-
-internal fun findTrueLitExcept(state: LocalSearchState, literals: IntArray, exclude1: Int, exclude2: Int): Int {
-    for (i in literals.indices) {
-        if (i == exclude1 || i == exclude2) continue
-        if (litTrueInLsState(state, literals, i)) return i
-    }
-    return -1
-}
-
 internal fun findTrueLitExceptIndex(state: LocalSearchState, literals: IntArray, excludeIdx: Int): Int {
     for (i in literals.indices) {
         if (i == excludeIdx) continue

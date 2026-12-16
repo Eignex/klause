@@ -173,12 +173,7 @@ class SourceDrivenStrategy(
         }
         // Weight maintenance first, so the bumped gradient scores this pick's candidates.
         schedule.weights?.observeStep(state.step, state.cost, fraction)
-        schedule.weights?.applyTo(
-            state.weights.factorWeights,
-            state.weights.baseFactorWeights,
-            state.violated.toIntArray(),
-            state.rng,
-        )
+        schedule.weights?.applyTo(state.weights, state.violated, state.rng)
         // The stall signal: advance the no-progress window, then gate the plateau-escape sources and
         // the effective noise on it. A StallSchedule is the noise member and the gate at once.
         stall?.update(state.step, state.cost, fraction)
@@ -383,7 +378,7 @@ class SourceDrivenStrategy(
     }
 
     private fun confChanged(state: LocalSearchState, move: Move): Boolean = when (move) {
-        is Move.BoolFlip -> state.boolConfChange[move.varId]
+        is Move.BoolFlip -> state.boolConfigurationChanged(move.varId)
         is Move.IntSet -> state.intConfChange[move.varId]
         is Move.RealSet -> true
         is Move.Compound -> move.parts.all { confChanged(state, it) }

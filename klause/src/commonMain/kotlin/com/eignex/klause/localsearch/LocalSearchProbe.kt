@@ -12,9 +12,11 @@ import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.pollStop
 import com.eignex.util.arrays.emptyDoubleArray
+import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
+import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.storage.borrowBackingArray
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
@@ -23,11 +25,7 @@ import com.eignex.util.numbers.toDouble
 
 private const val MAX_PRESERVED_ELEMENT_SELECTIONS: Int = 32
 
-internal class LocalSearchProbe(
-    private val state: LocalSearchState,
-    private val touched: BooleanArray,
-    private val wasViolated: BooleanArray,
-) {
+internal class LocalSearchProbe(private val state: LocalSearchState) {
     private enum class Phase { IDLE, PREPARING, APPLYING, READING, RESTORING }
 
     private var phase = Phase.IDLE
@@ -37,13 +35,12 @@ internal class LocalSearchProbe(
     private val problem get() = state.problem
     private val assignment get() = state.assignment
     private val projection get() = state.projection
-    private val factorDegree get() = state.factorDegree
     private val weights get() = state.weights
     private val cost get() = state.cost
     private val assignmentRevision get() = state.assignmentRevision
 
     // Only first degree changes are saved; weighted scoring visits them in factor-id order.
-    private var savedDegrees: IntArray? = null
+    private val savedDegrees = MutableIntIntMap()
     private val touchedFactors = IntArrayList()
 
     // Definition outputs are saved even when the inverse definition cannot write a value.
@@ -52,12 +49,13 @@ internal class LocalSearchProbe(
     private var savedValues: LongArray = emptyLongArray()
 
     private val cumulativeFactors: IntArray by lazy(LazyThreadSafetyMode.NONE) {
-        problem.factors.indices.filter { problem.factors[it] is Cumulative }.toIntArray()
+        if (problem.numIntVars == 0) emptyIntArray()
+        else problem.factors.indices.filter { problem.factors[it] is Cumulative }.toIntArray()
     }
     val hasCumulativeFactors: Boolean get() = cumulativeFactors.isNotEmpty()
     private var cumulativeFractions: DoubleArray = emptyDoubleArray()
     val hasVariableElements: Boolean by lazy(LazyThreadSafetyMode.NONE) {
-        problem.factors.any { it is Element && it.arrIsVars }
+        problem.numIntVars != 0 && problem.factors.any { it is Element && it.arrIsVars }
     }
 
     private var scoringCancellation: ExecutionControl = ExecutionControl.Never
@@ -245,11 +243,6 @@ internal class LocalSearchProbe(
             } else {
                 0.0
             }
-            val degBefore = if (weights.allocated || move !is Move.Compound) {
-                (savedDegrees ?: IntArray(factorDegree.size)).also { savedDegrees = it }
-            } else {
-                null
-            }
             if (refineCumulative) {
                 if (cumulativeFractions.size < cumulativeFactors.size) {
                     cumulativeFractions = DoubleArray(cumulativeFactors.size)
@@ -258,6 +251,7 @@ internal class LocalSearchProbe(
             }
             val affected = saveProbeCoordinates(move)
             touchedFactors.clear()
+            savedDegrees.clear()
             phase = Phase.APPLYING
             try {
                 state.applyWithDefinitions(move, affected)
@@ -268,16 +262,14 @@ internal class LocalSearchProbe(
                 var newlyViolated = 0
                 for (i in 0 until touchedFactors.size) {
                     val fid = touchedFactors[i]
-                    val degree = factorDegree[fid]
-                    if (degree > 0 && !wasViolated[fid]) newlyViolated++
-                    if (degBefore != null) {
-                        val before = degBefore[fid]
-                        if (degree > before) breakCount++
-                        if (degree < before) makeCount++
-                    }
+                    val degree = state.degree(fid)
+                    val before = savedDegrees.getOrDefault(fid, 0)
+                    if (degree > 0 && before == 0) newlyViolated++
+                    if (degree > before) breakCount++
+                    if (degree < before) makeCount++
                 }
                 val delta = cost - oldCost
-                val weighted = if (weights.allocated) weightedDegreeDelta(checkNotNull(degBefore)) else delta.toDouble()
+                val weighted = if (weights.allocated) weightedDegreeDelta() else delta.toDouble()
                 val objectiveDelta = when {
                     feasibleObjective && cost > 0L -> Double.POSITIVE_INFINITY
                     objective is LinearObjective -> probeLinearObjectiveDelta(objective)
@@ -300,7 +292,6 @@ internal class LocalSearchProbe(
                 restoreProbeCoordinates()
                 // Restoration returns every probed coordinate to its committed value, so the cached value stands.
                 if (oldExactObjective != null) committedObjectiveRevision = assignmentRevision
-                for (i in 0 until touchedFactors.size) touched[touchedFactors[i]] = false
             }
         } finally {
             phase = Phase.IDLE
@@ -328,15 +319,14 @@ internal class LocalSearchProbe(
         return objectiveDeltaSum.toDouble() + realDelta
     }
 
-    private fun weightedDegreeDelta(degBefore: IntArray): Double {
-        val w = weights.factorWeights
+    private fun weightedDegreeDelta(): Double {
         var delta = 0.0
         // Keep factor-id order so floating-point accumulation matches a full degree scan.
         touchedFactors.borrowBackingArray().sort(0, touchedFactors.size)
         for (p in 0 until touchedFactors.size) {
             val i = touchedFactors[p]
-            val d = factorDegree[i] - degBefore[i]
-            if (d != 0) delta += w[i] * d
+            val d = state.degree(i) - savedDegrees.getOrDefault(i, 0)
+            if (d != 0) delta += weights.weight(i) * d
         }
         return delta
     }
@@ -352,10 +342,8 @@ internal class LocalSearchProbe(
     )
 
     fun recordDegreeChange(factorId: Int, oldDegree: Int) {
-        if (phase != Phase.APPLYING || touched[factorId]) return
-        touched[factorId] = true
-        wasViolated[factorId] = oldDegree > 0
-        savedDegrees?.set(factorId, oldDegree)
+        if (phase != Phase.APPLYING || savedDegrees.containsKey(factorId)) return
+        savedDegrees.put(factorId, oldDegree)
         touchedFactors.add(factorId)
     }
 
@@ -378,7 +366,7 @@ internal class LocalSearchProbe(
                 val element = problem.factors[fid] as? Element ?: continue
                 if (!element.arrIsVars || element.idx != variable || !considered.add(fid)) continue
                 if (considered.size > MAX_PRESERVED_ELEMENT_SELECTIONS) return null
-                val previouslyViolated = if (touched[fid]) wasViolated[fid] else factorDegree[fid] > 0
+                val previouslyViolated = savedDegrees.getOrDefault(fid, state.degree(fid)) > 0
                 if (previouslyViolated) continue
                 if (!preserveElementTarget(element, eligibility, targets)) return null
             }
@@ -420,11 +408,11 @@ internal class LocalSearchProbe(
     }
 
     private fun cumulativeFractionDelta(weighted: Boolean): Double {
-        val w = if (weighted && weights.allocated) weights.factorWeights else null
+        val useWeights = weighted && weights.allocated
         var delta = 0.0
         for (i in cumulativeFactors.indices) {
             val fid = cumulativeFactors[i]
-            delta += (w?.get(fid) ?: 1.0) * (cumulativeFraction(fid) - cumulativeFractions[i])
+            delta += (if (useWeights) weights.weight(fid) else 1.0) * (cumulativeFraction(fid) - cumulativeFractions[i])
         }
         return delta
     }

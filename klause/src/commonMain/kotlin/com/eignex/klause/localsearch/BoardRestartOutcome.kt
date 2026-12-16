@@ -83,7 +83,7 @@ internal class BoardRestartInputs private constructor(
             val boards = state.seeding.electedImplicit.filter { fid ->
                 val factor = state.problem.factors[fid] as? AllDifferent
                 factor != null && factor.presents.isEmpty() && factor.exceptSet.isEmpty() &&
-                    state.factors[fid] is AllDifferentInvariant
+                    state.invariant(fid) is AllDifferentInvariant
             }
             val owners = IntHashSet()
             val unique = IntHashSet()

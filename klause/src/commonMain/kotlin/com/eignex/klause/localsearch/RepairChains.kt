@@ -32,7 +32,7 @@ internal fun LocalSearchState.proposeRepairChains(
         it.setInvariants(invariants)
         it.setOwners(seeding.ownerInt)
     }
-    factors[seedFactor].proposeRepairMoves(this, seedFactor, firsts)
+    invariant(seedFactor).proposeRepairMoves(this, seedFactor, firsts)
     var emitted = sampleChainFirsts(firsts, firstMoveCap, maxDepth, propose, sink)
     // Some cost-1 orbits are closed under violated-factor repairs, so an escape must first perturb a satisfied
     // neighbour. Repair firsts keep their own budget so they are not crowded out.
@@ -147,8 +147,8 @@ private fun LocalSearchState.runRepairChain(
         val slot = slotOf(p)
         if (pinnedSlots.add(slot)) {
             savedSlots.add(slot)
-            savedTouched.add(tabu.lastTouched[slot])
-            savedCounts.add(tabu.touchCount[slot])
+            savedTouched.add(tabu.stamp(slot))
+            savedCounts.add(tabu.touches(slot))
         }
         recordBaseDegrees(p, baseDegree)
         inverses.add(inverseOf(p))
@@ -183,8 +183,8 @@ private fun LocalSearchState.runRepairChain(
         for (i in inverses.indices.reversed()) apply(inverses[i])
         tabu.step = oldStep
         for (i in 0 until savedSlots.size) {
-            tabu.lastTouched[savedSlots[i]] = savedTouched[i]
-            tabu.touchCount[savedSlots[i]] = savedCounts[i]
+            tabu.setStamp(savedSlots[i], savedTouched[i])
+            tabu.setTouches(savedSlots[i], savedCounts[i])
         }
         oldBoolConf.copyInto(boolConfChange)
         oldIntConf.copyInto(intConfChange)
@@ -212,7 +212,7 @@ internal fun LocalSearchState.recordBaseDegrees(p: Move, base: RepairChainDegree
 }
 
 internal fun LocalSearchState.recordFirstDegree(base: RepairChainDegrees, fid: Int) {
-    base.record(fid, factorDegree[fid])
+    base.record(fid, degree(fid))
 }
 
 internal fun LocalSearchState.recordConeDegrees(intSeeds: IntArray, boolSeeds: IntArray, base: RepairChainDegrees) {
@@ -229,12 +229,12 @@ internal fun LocalSearchState.recordConeDegrees(intSeeds: IntArray, boolSeeds: I
 
 // -1 when nothing regressed.
 internal fun LocalSearchState.worstRegressedFactor(base: RepairChainDegrees): Int =
-    base.worstRegressed(factorDegree, weights.factorWeights)
+    base.worstRegressed(::degree, weights::weight)
 
 // Ties are broken uniformly; null ends the chain.
 internal fun LocalSearchState.pickChainRepair(target: Int, pinnedSlots: IntHashSet, propose: MoveSink): Move? {
     propose.clear()
-    factors[target].proposeRepairMoves(this, target, propose)
+    invariant(target).proposeRepairMoves(this, target, propose)
     var best: Move? = null
     var bestDelta = Long.MAX_VALUE
     var ties = 0
@@ -248,7 +248,8 @@ internal fun LocalSearchState.pickChainRepair(target: Int, pinnedSlots: IntHashS
             else -> if (slotOf(m) in pinnedSlots) continue@outer
         }
         val d = if (m is Move.BoolFlip && repairChainClauseOnly && invariants?.readsBool(m.varId) != true) {
-            boolBreakCount[m.varId].toLong() - boolMakeCount[m.varId]
+            if (projection.clauseScoring != null) netDelta(m)
+            else boolBreakCount[m.varId].toLong() - boolMakeCount[m.varId]
         } else {
             netDelta(m)
         }

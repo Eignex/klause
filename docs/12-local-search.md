@@ -267,9 +267,12 @@ Each variable's occurrence index lists each active factor once, so a move
 updates every invariant reading the coordinate exactly once. The Boolean index
 stores consecutive factor IDs as ranges when that reduces storage, with explicit
 postings for rows with gaps. Both preserve factor order. The public array view
-materializes on request. Assignments, random generators, weights and invariant
-payloads belong to each live state. On Boolean models the violated-factor set
-grows its member list as grading adds violations. Its position column spans all
+materializes on request. For built-in clause models, short clauses read the
+assignment directly, and long clauses share indexed scopes and maintain exact
+true-literal counts. Each worker packs its binary degrees and configuration flags,
+keeps activity and weight changes sparse until dense storage costs less, and reads
+Boolean flip scores from occurrences. Probes save only the degrees they touch.
+The Boolean violated-factor set grows as grading adds violations. Its position column spans all
 factor IDs.
 
 The objective ratchet is a private scoring factor. With built-in propagation it
