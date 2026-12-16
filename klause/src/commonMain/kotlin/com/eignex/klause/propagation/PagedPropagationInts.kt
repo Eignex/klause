@@ -12,8 +12,15 @@ internal class PagedPropagationInts(private val size: Int, private val default: 
     val isDense: Boolean get() = dense != null
     val hasTwoAllocatedPages: Boolean get() = pages.size == 2 && pageValues == size.toLong()
 
-    operator fun get(index: Int): Int =
-        dense?.get(index) ?: pages[index ushr PAGE_SHIFT]?.get(index and PAGE_MASK) ?: default
+    operator fun get(index: Int): Int {
+        val array = dense
+        return if (array == null) getPaged(index) else array[index]
+    }
+
+    private fun getPaged(index: Int): Int {
+        val page = pages[index ushr PAGE_SHIFT] ?: return default
+        return page[index and PAGE_MASK]
+    }
 
     operator fun set(index: Int, value: Int) {
         val array = dense
