@@ -3,11 +3,21 @@ package com.eignex.klause.propagation
 import com.eignex.klause.util.SharingMemoryObservation
 
 // Untouched pages read as the column default. The last page fits the actual variable or literal range.
-internal class PagedPropagationInts(private val size: Int, private val default: Int = 0) {
+internal class PagedPropagationInts(
+    private val size: Int,
+    private val default: Int = 0,
+    trackSolePageBySlot: Boolean = true,
+) {
     private var pages = arrayOfNulls<IntArray>(((size.toLong() + PAGE_MASK) ushr PAGE_SHIFT).toInt())
-    private var live = IntArray(pages.size)
+    private var occupancy = IntArray(pages.size)
     private var dense: IntArray? = null
     private var pageValues = 0L
+
+    init {
+        // A live slot stays valid across ordinary trail writes and retractions until that slot clears.
+        // Its complement distinguishes the sole-page representation from a population count.
+        if (trackSolePageBySlot && pages.size == 1) occupancy[0] = -1
+    }
 
     val isDense: Boolean get() = dense != null
     val hasTwoAllocatedPages: Boolean get() = pages.size == 2 && pageValues == size.toLong()
@@ -21,6 +31,32 @@ internal class PagedPropagationInts(private val size: Int, private val default: 
             array[index] = value
             return
         }
+        val slotMarker = if (pages.size == 1) occupancy[0] else 0
+        if (slotMarker < 0) setSolePage(index, value, slotMarker.inv()) else setCountedPage(index, value)
+    }
+
+    private fun setSolePage(index: Int, value: Int, liveSlot: Int) {
+        val page = pages[0] ?: run {
+            if (value == default) return
+            val allocated = IntArray(size) { default }
+            allocated[index] = value
+            occupancy[0] = index.inv()
+            pageValues = allocated.size.toLong()
+            pages[0] = allocated
+            return
+        }
+        page[index] = value
+        if (value == default && index == liveSlot) {
+            val next = page.indexOfFirst { it != default }
+            if (next >= 0) occupancy[0] = next.inv()
+            else {
+                pages[0] = null
+                pageValues = 0L
+            }
+        }
+    }
+
+    private fun setCountedPage(index: Int, value: Int) {
         val pageIndex = index ushr PAGE_SHIFT
         val page = pages[pageIndex] ?: run {
             if (value == default) return
@@ -32,8 +68,8 @@ internal class PagedPropagationInts(private val size: Int, private val default: 
         val offset = index and PAGE_MASK
         val old = page[offset]
         page[offset] = value
-        if (old == default && value != default) live[pageIndex]++
-        if (old != default && value == default && --live[pageIndex] == 0) {
+        if (old == default && value != default) occupancy[pageIndex]++
+        if (old != default && value == default && --occupancy[pageIndex] == 0) {
             pages[pageIndex] = null
             pageValues -= page.size
         }
@@ -45,7 +81,7 @@ internal class PagedPropagationInts(private val size: Int, private val default: 
         for (index in pages.indices) pages[index]?.copyInto(array, index shl PAGE_SHIFT)
         dense = array
         pages = emptyArray()
-        live = IntArray(0)
+        occupancy = IntArray(0)
         pageValues = 0L
         return array
     }
@@ -64,7 +100,7 @@ internal class PagedPropagationInts(private val size: Int, private val default: 
 
     private val storedValues: Long get() = dense?.size?.toLong() ?: pageValues
     val scanWork: Long get() = storedValues + pages.size
-    val primitiveBytes: Long get() = (storedValues + live.size) * Int.SIZE_BYTES
+    val primitiveBytes: Long get() = (storedValues + occupancy.size) * Int.SIZE_BYTES
 
     fun endsPage(index: Int): Boolean = index == size - 1 || (dense == null && index and PAGE_MASK == PAGE_MASK)
 
@@ -85,7 +121,7 @@ internal class PagedPropagationInts(private val size: Int, private val default: 
     }
 
     fun observeDirectory(sample: SharingMemoryObservation) {
-        sample.owned(live, live.size.toLong() * Int.SIZE_BYTES, true)
+        sample.owned(occupancy, occupancy.size.toLong() * Int.SIZE_BYTES, true)
         sample.ownedReferences(pages, pages.size.toLong(), true)
     }
 
