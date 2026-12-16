@@ -125,7 +125,7 @@ class LocalSearchProblem private constructor(
                     if (partition == null) yield(null) else partitions.add(partition)
                 }
                 projectionHeapCensus("scoring publish factors=${problem.numFactors} vars=${problem.numBoolVars} " +
-                    "clauseScoring=${clauses != null} indexedClauses=${clauses?.indexedCount}")
+                    "clauseScoring=${clauses != null} indexedClauses=${clauses?.indexedCount} indexedPages=${clauses?.usedPages}")
                 @Suppress("UNCHECKED_CAST")
                 yield(LocalSearchProblem(
                     problem, invariants as Array<Invariant>?, clauses, selection,
