@@ -23,7 +23,8 @@ internal class IntEventMachinery private constructor(
     private val problem: Problem = projection.problem
 
     private val mutableIntEvents = incremental && !projection.clausalPresolve
-    val on: Boolean = projection.usesIntEventWatchers || mutableIntEvents
+    var on: Boolean = projection.usesIntEventWatchers || mutableIntEvents
+        private set
 
     val deltaOn: Boolean = projection.usesIntEventDeltaConsumers || mutableIntEvents
 
@@ -91,7 +92,7 @@ internal class IntEventMachinery private constructor(
     }
 
     inline fun forEachWatcher(packed: Int, charge: (Long) -> Unit, action: (Int) -> Unit) {
-        for (k in baseOffsets[packed] until baseOffsets[packed + 1]) action(baseFlat[k])
+        if (baseOffsets.isNotEmpty()) for (k in baseOffsets[packed] until baseOffsets[packed + 1]) action(baseFlat[k])
         val index = overflow
         val list = index?.get(packed)
         if (index != null) charge(index.lookupWork)
@@ -101,7 +102,16 @@ internal class IntEventMachinery private constructor(
     // Kinds that occurred since the variable was last drained. Over-setting only over-wakes; under-setting drops
     // a wake. The driver marks and undoes only between propagation cycles, when every mask is clear, so no
     // stale bits survive a backtrack.
-    val dirtyKinds: IntArray = if (on) IntArray(problem.numIntVars) else emptyIntArray()
+    var dirtyKinds: IntArray = if (on) IntArray(problem.numIntVars) else emptyIntArray()
+        private set
+
+    // A mid-life subscriber on a projection whose base factors watch no typed events. The base index stays empty, so
+    // only overflow subscriptions dispatch.
+    fun switchOn() {
+        if (on) return
+        on = true
+        dirtyKinds = IntArray(problem.numIntVars)
+    }
 
     // Per delta-consuming factor, the subscribed variables that fired since it last drained. Never cleared on
     // backtrack, so it is a superset of the real changes: a stale entry is harmless because the consumer diffs

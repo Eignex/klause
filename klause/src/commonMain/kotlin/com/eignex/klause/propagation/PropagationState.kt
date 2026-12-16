@@ -530,6 +530,9 @@ class PropagationState private constructor(
     internal var pbDeclinesFailed = 0L
     internal var pbDeclinesOverflow = 0L
     internal var pbDeclinesResource = 0L
+
+    // Learned index of the session's objective cutoff row, or -1. Every index up to it survives compaction.
+    internal var objectiveCutoffIndex = -1
     internal var subtreeIntegerRowIndex = -1
     internal var expiredSubtreeIntegerRowIndex = -1
     internal var arithmeticLearningLimits = ArithmeticLearningLimits()
@@ -1361,7 +1364,7 @@ class PropagationState private constructor(
                 val mask = intEvents.dirtyKinds[v]
                 intEvents.dirtyKinds[v] = 0
                 for (kind in 0 until IntEvent.COUNT) {
-                    if (mask and (1 shl kind) == 0) continue
+                    if (mask and (1 shl kind) == 0 || intEvents.baseOffsets.isEmpty()) continue
                     val packed = IntEvent.pack(v, kind)
                     for (k in intEvents.baseOffsets[packed] until intEvents.baseOffsets[packed + 1]) {
                         val fid = intEvents.baseFlat[k]

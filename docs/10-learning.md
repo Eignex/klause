@@ -118,6 +118,10 @@ compatible problem and objective contexts; repair pools filter permanent asserti
 Clauses attributed to another origin keep it and are not re-exported. PB and integer
 rows are not clause-portable. Shared component clauses remain session-local; source
 refutations import only into conditions that imply their recorded support.
+The objective cutoff row of a minimization belongs to that scope too. The session
+registers it permanent ahead of every learned object and outside the lifecycle
+stages; compaction keeps it and every object before it, so its lazy reasons keep
+naming it.
 
 Retraction removes assignments, not admitted deductions. Learned units and objects
 whose implications retract are examined again after undo. Pending attachments survive
@@ -138,6 +142,8 @@ its retained lifetime. Native and shared reports remain separate. Source asserti
 means a checked application in a compatible condition, and a returned unit can still
 be declined by traversal before consumption. These counters describe ownership and
 use, not proof coverage or independent validation.
+`learningFailuresWithoutReason` counts the traversal's node prunes and the conflicts
+that no component resolves into a learned consequence; it is omitted while zero.
 
 ### Learned memory
 
@@ -268,6 +274,9 @@ resolved endpoint must name a historical arithmetic source with its exact guard
 false-literal and historical guard truth. Compact lazy markers retain their deduction
 boundary; eager arithmetic endpoints reconstruct that boundary from the bound journal.
 Original and retained arithmetic rows can supply both conflict seeds and endpoint reasons.
+The objective cutoff row of an all-integer objective supplies both through its compact
+or arbitrary-precision linear projection. A cutoff row with Boolean terms explains its
+deductions to clause analysis but declines as a seed and endpoint.
 Resolution checks violation on the merged integer terms before normalizing the
 conflicting row. The activity is a multiple of the coefficient divisor, so flooring
 the normalized bound preserves the comparison.
@@ -287,10 +296,10 @@ and does not itself enable integer learning.
 
 `learningIntegerDecline{Cause}` counts derivations that produced no row, one counter
 per cause: `Root`, `FallbackNonasserting`, `FallbackEmpty`, `FallbackTarget`,
-`AssertionUnavailable`, `SeedSource`, `SeedNormalization`, `SeedNotConflicting`,
-`NoQualifiedEndpoint`, `CombinationLostConflict`, the allowance causes `Work` and
-`Allocation`, and `Overflow`. `learningIntegerUnusable` counts derived rows whose
-mapped assertion or shared premises are unavailable, once per row.
+`AssertionUnavailable`, `SeedSource`, `SeedBooleanTerms`, `SeedNormalization`,
+`SeedNotConflicting`, `NoQualifiedEndpoint`, `CombinationLostConflict`, the allowance
+causes `Work` and `Allocation`, and `Overflow`. `learningIntegerUnusable` counts derived
+rows whose mapped assertion or shared premises are unavailable, once per row.
 
 `integerRowReuse=false` keeps retained rows' propagation, historical clausal
 explanations and lifetime, and excludes those rows as arithmetic seeds and endpoint
