@@ -287,7 +287,9 @@ immutable index of source-order handles and units from their propagation project
 The shared index stores handles in three bytes when the factor indices fit.
 An untouched posting reads its blocker from the source clause's first watch pair.
 Workers keep their list sizes, retired flags, changed postings and overflow private.
-Size and replacement pages allocate on demand. Overflow reference pages release
+Size and replacement pages allocate on demand. If both pages of a two-page size
+column are allocated, an append consolidates them into one retained array and
+charges the copy to propagation. Overflow reference pages release
 when their last list empties. Base watch positions use byte pages for short rows
 that move a watch and a compact wide-position table for longer rows. Satisfaction traversals count constructed
 sessions by their actual propagation backend; a constructed session alone establishes
