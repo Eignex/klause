@@ -596,14 +596,20 @@ internal class ResumableMinimize(
         var intWeighted = false
         var single = -1
         var multiple = false
+        // The cutoff row reads only terms over the problem's own variables; any integer term among them rules out the
+        // native SAT lane, which only takes problems without integer variables.
+        var rowBools = 0
+        var rowInts = 0
         for (v in objective.boolWeightValues.indices) {
             boolWeighted = boolWeighted || objective.boolWeightValues[v] != 0L
+            if (objective.boolWeightValues[v] != 0L && v < problem.numBoolVars) rowBools++
             if ((v + 1) % 256 == 0) yield(Unit)
         }
         for (v in objective.intCoefficientValues.indices) {
             if (objective.intCoefficientValues[v] != 0L) {
                 intWeighted = true
                 if (single >= 0) multiple = true else single = v
+                if (v < problem.numIntVars) rowInts++
             }
             if ((v + 1) % 256 == 0) yield(Unit)
         }
@@ -614,7 +620,7 @@ internal class ResumableMinimize(
         if (!boolWeighted && discreteObjective && single >= 0 && !multiple) {
             singleObj = SingleIntObjective(single, objective.intCoefficientValues[single] > 0L)
         }
-        cutoffRow = !rebindable && discreteObjective && intWeighted && (multiple || boolWeighted)
+        cutoffRow = !rebindable && discreteObjective && rowInts > 0 && rowBools + rowInts > 1 && singleObj == null
         if (params.objectiveGuidedValues && (boolWeighted || intWeighted)) {
             params = params.copy(valueSelector = SolutionGuided(IndomainBest(objective)))
         }
@@ -1340,7 +1346,9 @@ internal class ResumableMinimize(
         val sample = incumbents.current()?.assignment ?: return false
         val bound = objectiveCutoffRowBound(objective, sample)
         val last = lastCutoffBound
-        if (last != null && bound >= last) return false
+        // A model that improves nothing still re-runs the row, so the root it is blocked at holds the row's fixpoint,
+        // which the skipped domain-sum prune relies on.
+        if (last != null && bound >= last) return session.tightenObjectiveCutoff(last) is PropagationResult.Unsat
         lastCutoffBound = bound
         // From the incumbent's objective value on, every node already fails the row, so the domain-sum prune would
         // repeat it.
