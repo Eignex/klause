@@ -19,6 +19,7 @@ import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.numbers.BIG_ZERO
+import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.minus
@@ -1257,6 +1258,45 @@ class PropagationSession private constructor(
     fun assertObjectiveBound(v: Int, bound: Long, atMost: Boolean): PropagationResult {
         val atom = if (atMost) state.atomVarLe(v, bound) else state.atomVarGe(v, bound)
         return addLearnedClause(Clause(intArrayOf(Lit.make(atom, true))), lbd = 1, permanent = true)
+    }
+
+    private var objectiveCutoff: ObjectiveCutoffPropagator? = null
+    private var objectiveCutoffFactor = -1
+
+    // Registered before search, ahead of every learned object, and bound only by [tightenObjectiveCutoff].
+    internal fun holdObjectiveCutoff(boolWeights: LongArray, intCoefficients: LongArray) {
+        check(objectiveCutoff == null && decisionLevel == 0)
+        val bools = (0 until minOf(problem.numBoolVars, boolWeights.size)).filter { boolWeights[it] != 0L }
+        val ints = (0 until minOf(problem.numIntVars, intCoefficients.size)).filter { intCoefficients[it] != 0L }
+        val row = ObjectiveCutoffPropagator(
+            bools.toIntArray(), LongArray(bools.size) { boolWeights[bools[it]] },
+            ints.toIntArray(), LongArray(ints.size) { intCoefficients[ints[it]] },
+        )
+        objectiveCutoffFactor = state.addObjectiveCutoff(row)
+        objectiveCutoff = row
+    }
+
+    /**
+     * Tighten the held objective cutoff to `activity ≤ bound` at the root and propagate it; a bound no tighter than
+     * the one in force changes nothing. The deductions join the root baseline. Returns [PropagationResult.Unsat]
+     * when the bound empties the root.
+     */
+    internal fun tightenObjectiveCutoff(bound: BigInt): PropagationResult {
+        val row = checkNotNull(objectiveCutoff) { "no objective cutoff is held" }
+        check(decisionLevel == 0)
+        bakedUnsat?.let { return it }
+        val first = row.bound == null
+        if (!row.tighten(bound)) return PropagationResult.Implied.EMPTY
+        recordScopedAssertion()
+        state.finiteWork.cancellation = cancellation
+        val base = state.undoTop
+        if (first) state.subscribeObjectiveCutoff(row, objectiveCutoffFactor)
+        val conflict = state.runToFixpoint(allFactors = false, initialFactor = objectiveCutoffFactor,
+            cancellation = cancellation)
+        if (conflict != null) return revertAndUnsat(conflict)
+        if (state.runCancelled) return PropagationResult.Implied.EMPTY
+        setLevelMark(levelTop - 1, state.mark())
+        return impliedSince(base)
     }
 
     /**

@@ -210,6 +210,20 @@ cutoff at a root even when other integer coordinates remain. Signed normalizatio
 uses exact arithmetic; a cutoff outside the learned word-sized kernel declines
 without changing ordinary objective bounds.
 
+A non-rebindable minimization whose discrete objective has more than one term with
+at least one integer term holds one objective cutoff row in its propagation session.
+The session registers the row before search, inactive, and binds it only at a root
+after an improvement: `Σ terms ≤ T - 1`, where `T` is the objective's working terms
+at the incumbent without the constant, evaluated exactly. Like the single-variable
+root bound it reads neither the gap nor an external cutoff, and each later bound only
+tightens it. The row filters term domains and pins heavy Boolean terms through the
+shared linear interval kernel, explains every deduction lazily, and feeds conflict
+analysis like any CP factor. Node pruning then skips the domain-sum objective bound
+for any cutoff at or above the incumbent's objective, which the row already
+enforces, and keeps it for a tighter gap or external cutoff. `SearchRun` counts every
+node prune and every conflict that no component resolves into a learned consequence
+as a failure without a reason.
+
 Branch proposals determine the next exhaustive split. Component hints order its
 alternatives; source-bound atoms give arithmetic decisions stable Boolean names.
 

@@ -576,6 +576,34 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `an integer objective cutoff should seed a learned row`() {
+        val native = PropagationSession(Problem(0, 3,
+            arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 8)), arrayOf(
+                Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+            )), pbLearning = false).apply { enableIntegerRowLearning() }
+        native.holdObjectiveCutoff(longArrayOf(), longArrayOf(2, 1, -1))
+        native.tightenObjectiveCutoff(bigIntOf(0))
+        assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 7))
+
+        val conflict = assertIs<PropagationResult.Unsat>(native.pinIntAtLeast(0, 2))
+
+        assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(conflict.learnedClause)
+    }
+
+    @Test
+    fun `an objective cutoff over Boolean and integer terms should decline as a row seed`() {
+        val native = PropagationSession(Problem(1, 2, Array(2) { IntDomain(0, 5) }, arrayOf(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2),
+        )), pbLearning = false).apply { enableIntegerRowLearning() }
+        native.holdObjectiveCutoff(longArrayOf(2), longArrayOf(1, 1))
+        native.tightenObjectiveCutoff(bigIntOf(3))
+
+        assertIs<PropagationResult.Unsat>(native.pinBool(0, true))
+
+        assertEquals(1L, native.learnedLifecycle()["learningIntegerDeclineSeedBooleanTerms"])
+    }
+
+    @Test
     fun `a cascaded row with an unavailable shared premise should retain clause fallback`() {
         val native = PropagationSession(Problem(0, 6,
             arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24),
