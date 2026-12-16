@@ -38,17 +38,23 @@ internal class LocalSearchBuffers(
             val violationSteps = prepareIntSwapSet(
                 problem.numFactors, INITIALIZATION_BATCH, initialElements = initialViolations,
             )
+            projectionHeapCensus("private violated set start universe=${problem.numFactors} initial=$initialViolations")
             for (part in violationSteps) {
                 if (part == null) yield(null) else violated = part
             }
+            projectionHeapCensus("private violated set ready")
             yield(null)
             val factorDegree = IntArray(problem.numFactors)
+            projectionHeapCensus("private factor degree ready")
             yield(null)
             val intPayload = IntArray(problem.numFactors)
+            projectionHeapCensus("private int payload ready")
             yield(null)
             val longPayload = LongArray(problem.numFactors)
+            projectionHeapCensus("private long payload ready")
             yield(null)
             val refPayload = arrayOfNulls<Any>(problem.numFactors)
+            projectionHeapCensus("private reference payload ready")
             yield(null)
             val doublePayload = if (problem.numRealVars == 0) emptyDoubleArray() else DoubleArray(problem.numFactors)
             yield(null)

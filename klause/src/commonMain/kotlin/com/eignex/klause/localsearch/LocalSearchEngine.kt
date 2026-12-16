@@ -1230,7 +1230,7 @@ internal class LocalSearchEngine(
         val seeded = seedInitial(state, params, checkpoint, reconcile = true)
         projectionHeapCensus("engine=${hashCode()} initial assignment start")
         if (!seeded) initialRestart(state, params, checkpoint)
-        projectionHeapCensus("engine=${hashCode()} initial assignment graded; greedy preparation start")
+        projectionHeapCensus("engine=${hashCode()} initial assignment graded violated=${state.violated.size}")
         // Greedy repair is objective-blind, so on a feasible warm seed it would wander across equal-cost
         // assignments and discard the seed's objective.
         if (greedyRepairOnRestart && isLargeEnoughForGreedy() && !seeded) greedyRepairPass(state, params, checkpoint)
