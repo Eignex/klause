@@ -612,7 +612,7 @@ class PropagationState private constructor(
         get() = if (watchIndex.isInitialized()) watchIndex.value else null
 
     private val nativeBoolPremises =
-        if (usesNativeSat && !compactRootBools) NativeBoolAntecedents(problem.numBoolVars) else null
+        if (usesNativeSat && !compactRootBools) NativeBoolAntecedents(problem.numBoolVars).also { it.materialize() } else null
     private val boolPremises = prepared?.boolAntecedents
         ?: if (compactRootBools || usesNativeSat) null else arrayOfNulls<IntArray>(problem.numBoolVars)
 
