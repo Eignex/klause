@@ -159,11 +159,15 @@ internal class BooleanOccurrenceIndex private constructor(
                 yield(null)
             }
             if (postingCount > Int.MAX_VALUE) return false
+            projectionHeapCensus(
+                "posting plan variables=${positions.size} exceptionalRows=$explicit payloadBytes=${3L * postingCount}",
+            )
 
             val starts = IntArray(explicit)
             yield(null)
             val sizes = IntArray(explicit)
             yield(null)
+            projectionHeapCensus("posting allocation entry scratchBytes=${counts.size.toLong() * Int.SIZE_BYTES}")
             val postings = with(ClausePostingPages) { allocatePostingPages(postingCount.toInt()) }
             var row = 0
             var offset = 0
