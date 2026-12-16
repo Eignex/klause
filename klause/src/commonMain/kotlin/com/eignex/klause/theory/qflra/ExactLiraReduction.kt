@@ -328,8 +328,11 @@ internal class ExactReducedLiraSystem(private val reduction: ExactLiraReduction.
     fun model(node: SearchNode): List<ExactRationalInequality> {
         val rows = ArrayList<ExactRationalInequality>(reduction.system.rows.size * 2 + node.reducedBranches.size * 2)
         for (row in reduction.system.rows) {
-            rows.add(row.asUpper())
-            rows.add(row.asLower())
+            val columns = sortedRowColumns(row.coefficients)
+            val coefficients = List(columns.size) { row.coefficients.getValue(columns[it]) }
+            rows.add(ExactRationalInequality(columns, coefficients, row.upper, row.upperStrict))
+            val lowerCoefficients = coefficients.map { it.negated() }
+            rows.add(ExactRationalInequality(columns, lowerCoefficients, row.lower.negated()))
         }
         for (branch in node.reducedBranches) {
             val column = realColumns + branch.variable
@@ -473,23 +476,4 @@ private fun ExactLiraReduction.Bounded.extend(
         val recovered = system.recover(completed)
         recovered.takeIf { values -> values.satisfiesSourceRows(sourceRows, token) }
     }
-}
-
-private fun ExactMixedBoundedRow.asUpper(): ExactRationalInequality {
-    val columns = sortedRowColumns(coefficients)
-    return ExactRationalInequality(
-        columns,
-        List(columns.size) { coefficients.getValue(columns[it]) },
-        upper,
-        upperStrict,
-    )
-}
-
-private fun ExactMixedBoundedRow.asLower(): ExactRationalInequality {
-    val columns = sortedRowColumns(coefficients)
-    return ExactRationalInequality(
-        columns,
-        List(columns.size) { coefficients.getValue(columns[it]).negated() },
-        lower.negated(),
-    )
 }
