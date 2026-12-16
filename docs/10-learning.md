@@ -163,18 +163,18 @@ shared conflict with usable reasons asserts and backjumps, while a sound resolve
 that cannot assert keeps chronological fallback. Unexplained component
 publications cannot supply missing antecedents.
 
-After a traversal blocks a consumed model at root, a resolver that does not declare
-`resolvesAfterModelBlock` applies no native resolution: the run discards it and
-backtracks chronologically. The CP component declares it only for a model without
-integer columns or factors.
+A traversal that blocks a consumed model at root keeps resolving conflicts the same
+way: optimization, satisfaction and enumeration apply an asserting learned
+consequence at its level and step back one level on any other failure. The blocker
+is a clause in the search scope, never an arithmetic source, so learned clauses,
+PB rows and integer rows derived after it follow from the source constraints, the
+objective cutoff and the blockers.
 
 Native analyses are counted by seed: `learningAnalysisArithmeticSeeds` and
 `learningAnalysisFactorSeeds` for factor conflicts with and without an integer
 arithmetic source, `learningAnalysisClauseSeeds` for external conflict clauses and
-`learningAnalysisDecisionSeeds` for a decision against a prior pin.
-`learningModelBlockDiscards` counts resolutions discarded after a model block and
-`learningModelBlockBackjumpDiscards` those among them that carried an asserting
-backjump. These and the PB counters below omit a zero count from the report.
+`learningAnalysisDecisionSeeds` for a decision against a prior pin. These and the PB
+counters below omit a zero count from the report.
 
 ## Learned-object authority and lifetime
 
@@ -199,7 +199,11 @@ refutations import only into conditions that imply their recorded support.
 The objective cutoff row of a minimization belongs to that scope too. The session
 registers it permanent ahead of every learned object and outside the lifecycle
 stages; compaction keeps it and every object before it, so its lazy reasons keep
-naming it.
+naming it. A clause a minimization worker learns from its cutoff or its blockers
+excludes only points no better than an incumbent that worker has already offered
+to the portfolio. A worker that exhausts after importing such a clause reports its
+search exhausted under a shared bound, and the portfolio reads optimality from its
+own incumbent pool once every lane has checked its pending incumbents.
 
 Retraction removes assignments, not admitted deductions. Learned units and objects
 whose implications retract are examined again after undo. Pending attachments survive
@@ -424,15 +428,6 @@ deductions to clause analysis but declines as a seed and endpoint.
 Resolution checks violation on the merged integer terms before normalizing the
 conflicting row. The activity is a multiple of the coefficient divisor, so flooring
 the normalized bound preserves the comparison.
-
-After a model is blocked at root, branch assertion keeps the clausal analysis when
-the sole native component cannot apply a backjump in that traversal. The
-`satOptimized` and `selector-switch` optimization workers can omit a mixed integer
-derivation when the fallback includes a native integer atom, the seed cannot enter
-PB analysis and alternate table reasons are disabled.
-The native integer atom prevents the fallback from becoming a shared Boolean
-explanation. `learningIntegerModelBlockSkips` counts supported asserting seeds
-withheld there.
 
 Integer value probes in an integer-only session keep their completed clausal
 refutation and omit an arithmetic proof the caller cannot attach. The probe

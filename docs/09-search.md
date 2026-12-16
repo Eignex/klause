@@ -125,6 +125,9 @@ discards it through root reset; engine retirement releases it during cleanup.
 
 When cancellation pauses before root-model blocking, the completed model and trail
 remain for the next slice. Resuming blocks that model before exploring another.
+After the block the traversal resumes at the root with conflict resolution
+unchanged: an asserting learned consequence backjumps to its level and any other
+failure steps back one level, for optimization, satisfaction and enumeration alike.
 
 Optional component-terminal observations retain the first terminal boundary,
 its visible stop and cancellation state, unresolved coverage and decision level. A

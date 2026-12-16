@@ -161,12 +161,6 @@ interface SearchConflictResolver : SearchComponent {
     /** Whether this conflict should use native analysis before shared Boolean first-UIP analysis. */
     val prefersNativeConflictAnalysis: Boolean get() = true
 
-    /** Whether this resolver can safely backjump after a consumed model was blocked at root. */
-    val resolvesAfterModelBlock: Boolean get() = false
-
-    /** Observe a [resolution] the traversal discarded because a consumed model was blocked at root. */
-    fun discardedAfterModelBlock(resolution: SearchConflictResolution) {}
-
     /** Analyse the most recent native conflict. */
     fun resolveConflict(context: SearchContext): SearchConflictResolution
 }
