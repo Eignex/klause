@@ -27,6 +27,7 @@ class Cardinality private constructor(private val terms: CountedLiterals, val mi
     /** The sorted input literals with multiplicity, for counting consumers. */
     val literals: IntArray get() = terms.withMultiplicity()
 
+    internal val distinctLiterals: IntArray get() = terms.distinct
     internal val hasRepeatedLiterals: Boolean get() = terms.distinct.size != terms.count
 
     constructor(literals: IntArray, min: Int, max: Int) : this(CountedLiterals.of(literals), min, max)

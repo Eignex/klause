@@ -108,6 +108,23 @@ class AmoCliqueMergeTest {
     }
 
     @Test
+    fun `a compact repeated cardinality should still fund clique merging`() {
+        val repeated = Cardinality.atMostOne(IntArray(257) { if (it == 0) pos(1) else pos(0) })
+        val problem = Problem(
+            3,
+            0,
+            emptyArray(),
+            listOf(repeated, clause(neg(0), neg(2)), clause(neg(1), neg(2))),
+        )
+        val budget = PresolveBudget(3_000L)
+        val config = PresolveConfig.parse("off,+amo-clique")
+
+        val prepared = PresolvePipeline.prepareSource(problem, config, presolveBudget = budget)
+
+        assertEquals(0, clauses(prepared.problem))
+    }
+
+    @Test
     fun `a triangle of binary clauses should merge into one at-most-one`() {
         val reduced = checkMerge(3, listOf(clause(pos(0), pos(1)), clause(pos(0), pos(2)), clause(pos(1), pos(2))))
         assertEquals(0, clauses(reduced))

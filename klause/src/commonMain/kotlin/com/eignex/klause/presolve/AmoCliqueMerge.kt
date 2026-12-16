@@ -35,6 +35,10 @@ internal object AmoCliqueMerge {
     ): PassDelta {
         val factors = problem.factors
         val fundWork = cancellation.workFunding()
+        val fundMatch: (Long) -> Boolean = if (source) fundWork else { work ->
+            cancellation.charge(work)
+            true
+        }
         val cliques = maximalPersistentAmoCliques(factors.asList(), cancellation, fundWork.takeIf { source })
             .filter { it.size >= MIN_CLIQUE_SIZE }
         if (cancellation() || cliques.isEmpty()) return PassDelta()
@@ -63,17 +67,13 @@ internal object AmoCliqueMerge {
                 if (!fundWork(f.literals.size * INDEX_WORK_PER_LITERAL)) return PassDelta()
                 atLeastOne.getOrPut(f.literals.toHashSet()) { i }
             }
-            cancellation.charge(MATCH_WORK_WEIGHT)
+            if (!fundMatch(MATCH_WORK_WEIGHT)) return PassDelta()
             val fp = footprint(f) { literals ->
                 if (source && !fundWork(literals * FOOTPRINT_WORK_PER_LITERAL)) return PassDelta()
             } ?: continue
             val cand = litToCliques[fp.first()] ?: continue
             val matchWork = MATCH_WORK_WEIGHT * cand.size * fp.size
-            if (source) {
-                if (!fundWork(matchWork)) return PassDelta()
-            } else {
-                cancellation.charge(matchWork)
-            }
+            if (!fundMatch(matchWork)) return PassDelta()
             for (k in 0 until cand.size) {
                 val ci = cand[k]
                 val c = cliques[ci]

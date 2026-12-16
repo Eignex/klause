@@ -34,8 +34,9 @@ private fun collectCliques(
         if (scan?.visit(COLLECTION_WORK_PER_FACTOR) == false) return emptyList()
         when {
             f is Cardinality && f.max == 1 -> {
-                if (scan?.visit(f.literals.size * COLLECTION_WORK_PER_LITERAL) == false) return emptyList()
-                cliques.add(f.literals.toHashSet())
+                val literals = f.distinctLiterals
+                if (scan?.visit(literals.size * COLLECTION_WORK_PER_LITERAL) == false) return emptyList()
+                cliques.add(literals.toHashSet())
             }
 
             f is Clause && f.literals.size == 2 -> {
