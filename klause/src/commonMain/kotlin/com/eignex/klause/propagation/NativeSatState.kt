@@ -263,9 +263,7 @@ internal class NativeSatState(private val state: PropagationState) {
         val size = watches.size(lit)
         if (read >= size) {
             val last = size - 1
-            budget.visit(watchRemovalWork(watchCleanupLiteral, last))
-            budget.visit(0L)
-            removeWatchAt(watchCleanupLiteral, last)
+            removeWatchCleanupTail(last, budget)
             return
         }
         if (watchCleanupScan >= 0) {
@@ -296,15 +294,21 @@ internal class NativeSatState(private val state: PropagationState) {
         val last = watches.size(lit) - 1
         budget.visit(1L)
         if (watchPostingRetired(watches[lit, last])) {
-            budget.visit(watchRemovalWork(watchCleanupLiteral, last))
-            budget.visit(0L)
-            removeWatchAt(watchCleanupLiteral, last)
+            removeWatchCleanupTail(last, budget)
         } else {
             budget.visit(1L)
             budget.visit(0L)
             // A complemented scan retains the checked live tail while filling this hole.
             watchCleanupScan = watchCleanupScan.inv()
         }
+    }
+
+    private fun removeWatchCleanupTail(last: Int, budget: ReclamationPreparation) {
+        val lit = watchCleanupLiteral
+        val scratch = watches.removalScratchBytes(lit)
+        budget.visit(watchRemovalWork(lit, last) + if (scratch == 0L) 0L else 1L, scratch)
+        budget.visit(0L)
+        removeWatchAt(lit, last)
     }
 
     private fun clauseLits(h: Int): IntArray = rowLiterals(h).copyOf().also {

@@ -65,6 +65,12 @@ internal class PagedPropagationInts(private val size: Int, private val default: 
 
     fun endsPage(index: Int): Boolean = index and PAGE_MASK == PAGE_MASK || index == size - 1
 
+    fun unallocatedPageBytes(index: Int): Long {
+        val page = index ushr PAGE_SHIFT
+        if (dense != null || pages[page] != null) return 0L
+        return minOf(PAGE_SIZE, size - (page shl PAGE_SHIFT)).toLong() * Int.SIZE_BYTES
+    }
+
     fun observePage(index: Int, sample: SharingMemoryObservation, protected: Boolean) {
         val page = pages[index ushr PAGE_SHIFT] ?: return
         sample.owned(page, page.size.toLong() * Int.SIZE_BYTES, protected)

@@ -183,6 +183,9 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         return directoryWork + if (size(lit) > capacity) tail.removalWork + 2L else 4L
     }
 
+    fun removalScratchBytes(lit: Int): Long =
+        if (size(lit) - 1 == capacity(lit)) 0L else sizes.unallocatedPageBytes(lit)
+
     fun removeLast(lit: Int) {
         val size = size(lit)
         val capacity = capacity(lit)
@@ -224,12 +227,20 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     }
 
     fun prepareReclamationStorage(budget: ReclamationPreparation) {
+        var sizePageBytes = 0L
         for (lit in 0 until literalCount) {
             budget.visit()
             val tail = tail(lit)
             val bytes = capacity(lit).toLong() * Long.SIZE_BYTES + (tail?.primitiveBytes ?: 0L)
             val refs = tail?.referenceSlots ?: 0L
             if (bytes != 0L) budget.atomic(bytes + refs, bytes + refs * Long.SIZE_BYTES)
+            if (sizePageBytes == 0L && (tail?.learnedPrefixSize ?: 0) > 0) {
+                sizePageBytes = sizes.unallocatedPageBytes(lit)
+            }
+            if (sizePageBytes != 0L && sizes.endsPage(lit)) {
+                budget.atomic(sizePageBytes, sizePageBytes)
+                sizePageBytes = 0L
+            }
         }
     }
 
