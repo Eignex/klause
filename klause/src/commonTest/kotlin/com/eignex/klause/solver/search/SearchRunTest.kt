@@ -577,6 +577,20 @@ class SearchRunTest {
     }
 
     @Test
+    fun `node prunes should be reported as failures without a reason`() {
+        val session = SearchSession(emptyList())
+        session.initialize()
+        val run = session.openRun(1, nodePolicy = object : SearchNodePolicy {
+            override fun beforeBranch(context: SearchContext): SearchNodeDisposition =
+                if (context.decisionLevel == 1) SearchNodeDisposition.Prune else SearchNodeDisposition.Expand
+        })
+
+        assertEquals(SearchRunEvent.Exhausted, run.next())
+
+        assertEquals(mapOf("learningFailuresWithoutReason" to 2L), run.learningAccounting())
+    }
+
+    @Test
     fun `root reset should retire an exhausted fragment budget`() {
         var remaining = 1
         var prune = false

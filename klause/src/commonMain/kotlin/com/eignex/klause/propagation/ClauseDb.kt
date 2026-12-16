@@ -190,6 +190,26 @@ internal fun PropagationState.addLearnedIntegerRow(row: IntegerConflictRow, lbd:
     return factor
 }
 
+// The cutoff row is the session's bound, not a derivation, so it enters no learned-object lifecycle. Every index up to
+// its own survives compaction, so the lazy reasons that name it keep naming it.
+internal fun PropagationState.addObjectiveCutoff(propagator: ObjectiveCutoffPropagator): Int {
+    check(nativeEngine == null && !incremental && objectiveCutoffIndex < 0)
+    val factor = totalFactorCount
+    addGeneralLearnedRow(propagator, 0, 1, permanent = true, OWN_ORIGIN)
+    learned.nonClauseCount++
+    work++
+    work += learned.trackCapObject(learned.size - 1, isPermanent = true)
+    objectiveCutoffIndex = learned.size - 1
+    return factor
+}
+
+// Deferred to the first bound, so a session that never finds an incumbent never wakes the row.
+internal fun PropagationState.subscribeObjectiveCutoff(propagator: ObjectiveCutoffPropagator, factor: Int) {
+    intEvents.switchOn()
+    for (packed in propagator.initialIntEventWatches) work += intEvents.subscribeMidlife(packed, factor)
+    for (literal in propagator.initialBoolWatchers) installLitWatch(literal, factor, NO_BLOCKER)
+}
+
 internal fun PropagationState.addLearnedClause(
     clause: Clause,
     lbd: Int,
@@ -244,7 +264,7 @@ internal fun PropagationState.noteLearnedUse(fid: Int) {
         return
     }
     val idx = fid - problem.numFactors
-    if (idx !in 0 until learned.size || learned.retiredOf(idx)) return
+    if (idx !in 0 until learned.size || learned.retiredOf(idx) || idx == objectiveCutoffIndex) return
     noteLearnedStage(idx, LearnedStage.Consumed, 2)
     if (!learned.usedOf(idx)) learned.importUses.note(learned.store[idx, GeneralLearnedRows.ORIGIN])
     learned.markUsed(idx)
@@ -281,6 +301,7 @@ internal fun PropagationState.forgetLearnedClauses(
     }
     if (newCount == n) return true
     subtreeIntegerRowIndex = remap.getOrElse(subtreeIntegerRowIndex) { -1 }
+    check(objectiveCutoffIndex < 0 || remap[objectiveCutoffIndex] == objectiveCutoffIndex)
     expiredSubtreeIntegerRowIndex = remap.getOrElse(expiredSubtreeIntegerRowIndex) { -1 }
     work += selectedRetirements.remapWork
     selectedRetirements.remap(remap)
@@ -482,6 +503,7 @@ internal fun PropagationState.deferLearnedAttachment(fid: Int) {
 }
 
 private fun PropagationState.noteLearnedStage(index: Int, stage: LearnedStage, bit: Int) {
+    if (index == objectiveCutoffIndex) return
     if (learned.store[index, GeneralLearnedRows.STAGES] and bit != 0) return
     learned.store[index, GeneralLearnedRows.STAGES] = learned.store[index, GeneralLearnedRows.STAGES] or bit
     learned.lifecycle.note(learnedKind(index), stage)

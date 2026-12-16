@@ -338,6 +338,9 @@ class PropagationState private constructor(
     internal var pbDeclinesFailed = 0L
     internal var pbDeclinesOverflow = 0L
     internal var pbDeclinesResource = 0L
+
+    // Learned index of the session's objective cutoff row, or -1. Every index up to it survives compaction.
+    internal var objectiveCutoffIndex = -1
     internal var subtreeIntegerRowIndex = -1
     internal var expiredSubtreeIntegerRowIndex = -1
     internal var arithmeticLearningLimits = ArithmeticLearningLimits()

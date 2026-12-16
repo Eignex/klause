@@ -20,6 +20,7 @@ internal fun PropagationState.hasIntegerArithmeticSource(factorId: Int): Boolean
         is LinearPropagator, is ReifiedLinearPropagator, is ImpliedLinearPropagator,
         is ElementPropagator, is LinearIntervalPropagator -> true
         is LearnedIntegerPropagator -> integerRowReuse && !factor.outsidePublicationSubtree
+        is ObjectiveCutoffPropagator -> factor.linear != null
         else -> false
     }
 
@@ -89,6 +90,10 @@ internal class GuardedIntegerSource(
     private fun discover(factorId: Int, trail: Int, forBoundReason: Boolean): IntegerSourceRow? {
         budget.spend()
         if (factorId >= state.baseFactorCount && factorId < state.totalFactorCount) {
+            (state.factorAt(factorId) as? ObjectiveCutoffPropagator)?.let { cutoff ->
+                cutoff.linear?.let { return IntegerSourceRow(it) }
+                return decline("objective-cutoff-boolean-terms", factorId)
+            }
             if (!state.integerRowReuse) return decline("retained-reuse-disabled", factorId)
             val retained = state.factorAt(factorId) as? LearnedIntegerPropagator
                 ?: return decline("not-arithmetic", factorId)
