@@ -763,11 +763,13 @@ class AmplNlModeTest {
 
     @Test
     fun `an exact NL inverse hyperbolic sine objective should prove the attained upper bound`() {
-        val output = optimizeUnary(50, "0 -0.75 0.75")
+        for (gradientCoefficient in listOf(null, "0")) {
+            val output = optimizeUnary(50, "0 -0.75 0.75", gradientCoefficient = gradientCoefficient)
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o log(2)" in output.lines(), output)
-        assertTrue("v x0=3/4" in output.lines(), output)
+            assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+            assertTrue("o log(2)" in output.lines(), output)
+            assertTrue("v x0=3/4" in output.lines(), output)
+        }
     }
 
     @Test
@@ -1240,9 +1242,11 @@ class AmplNlModeTest {
         minimize: Boolean = false,
         logical: String? = null,
         options: List<String> = emptyList(),
+        gradientCoefficient: String? = null,
     ): String {
         val variables = bounds.lineSequence().count()
         val objective = if (logical == null) argument else "$argument\nL0\n$logical"
+        val gradient = gradientCoefficient?.let { "\nG0 1\n0 $it" }.orEmpty()
         val file = File.createTempFile("klause-nl", ".nl").apply {
             deleteOnExit()
             writeText(
@@ -1254,7 +1258,7 @@ class AmplNlModeTest {
                  0 $variables 0
                  0 0 0 1
                  0 0 0 0 0
-                 0 0
+                 0 ${if (gradientCoefficient == null) 0 else 1}
                  0 0
                  0 0 0 0 0
                 O0 ${if (minimize) 0 else 1}
@@ -1262,7 +1266,7 @@ class AmplNlModeTest {
                 $objective
                 b
                 $bounds
-                """.trimIndent(),
+                """.trimIndent() + gradient,
             )
         }
 
