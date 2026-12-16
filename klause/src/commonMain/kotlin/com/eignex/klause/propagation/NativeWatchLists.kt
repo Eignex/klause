@@ -234,8 +234,9 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
             val bytes = capacity(lit).toLong() * Long.SIZE_BYTES + (tail?.primitiveBytes ?: 0L)
             val refs = tail?.referenceSlots ?: 0L
             if (bytes != 0L) budget.atomic(bytes + refs, bytes + refs * Long.SIZE_BYTES)
-            if (sizePageBytes == 0L && (tail?.learnedPrefixSize ?: 0) > 0) {
-                sizePageBytes = sizes.unallocatedPageBytes(lit)
+            if (sizePageBytes == 0L && (tail?.learnedPrefixSize ?: 0) > 0 && size(lit) == capacity(lit)) {
+                // Earlier truncations can return this page to defaults before the refilled slot shrinks.
+                sizePageBytes = sizes.pageCapacityBytes(lit)
             }
             if (sizePageBytes != 0L && sizes.endsPage(lit)) {
                 budget.atomic(sizePageBytes, sizePageBytes)
