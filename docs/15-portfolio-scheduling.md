@@ -889,8 +889,10 @@ Objective terms, residual-core updates, weight scans, core projection and query-
 selection keep private cursors across slices, and a completed pin set stays with its
 query model across interrupted openings. Source Boolean costs borrow the objective's
 coefficients. The worker keeps active literal order and stores exact residual weights
-for changed terms and auxiliary selectors. A query covering every active term reuses
-that order for core projection and builds only its sorted assumption arrays.
+for changed terms and auxiliary selectors. When no caller Boolean pins interleave
+private selectors with source terms, a bitmap tracks live source costs. A query
+covering every active term reuses that order for core projection and builds only its
+sorted assumption arrays.
 Preparation and private retirement spend the same cumulative allowance as query
 traversal. Augmented queries keep the source's
 established root domains, deductions and captured projections; their additional

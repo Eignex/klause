@@ -26,14 +26,17 @@ internal fun sourceMagnitudeBound(value: BigInt): ULong = when {
 internal fun exactSourceMagnitude(magnitude: ULong): BigInt =
     if (magnitude == MAX_SOURCE_MAGNITUDE) maxSourceCost else bigIntOf(magnitude.toLong())
 
-internal class CoreResidualCosts(private val sourceWeights: LongArray) {
-    val literals = IntArrayList()
+internal class CoreResidualCosts(private val sourceWeights: LongArray, sourceOrder: Boolean) {
+    // Frozen source pins introduce selectors in source term order, interleaved with source literals.
+    private val sourceSofts = if (sourceOrder) CoreSourceSofts(sourceWeights) else null
+    private val literals = IntArrayList()
     private var overrides: MutableIntObjectMap<BigInt>? = null
     private var spent: IntHashSet? = null
-    val size: Int get() = literals.size - (spent?.size ?: 0)
+    val size: Int get() = (sourceSofts?.size ?: 0) + literals.size - (spent?.size ?: 0)
 
     fun addSource(literal: Int) {
-        literals.add(literal)
+        val source = sourceSofts
+        if (source == null) literals.add(literal) else source.add(Lit.variable(literal))
     }
 
     fun addAuxiliary(literal: Int, weight: BigInt) {
@@ -56,21 +59,56 @@ internal class CoreResidualCosts(private val sourceWeights: LongArray) {
             overrides?.let {
                 if (it.remove(literal) && it.isEmpty()) overrides = null
             }
-            val retired = spent ?: IntHashSet().also { spent = it }
-            retired.add(literal)
+            val source = sourceSofts
+            val variable = Lit.variable(literal)
+            if (source != null && variable < sourceWeights.size) {
+                source.remove(variable)
+            } else {
+                val retired = spent ?: IntHashSet().also { spent = it }
+                retired.add(literal)
+            }
         } else {
             store(literal, residual)
         }
     }
 
-    // The following maximum scan compacts spent costs without changing insertion order.
-    fun isSpent(literal: Int): Boolean = spent?.contains(literal) == true
+    fun cursor(compact: Boolean = false): Cursor = Cursor(compact)
 
-    fun compact(size: Int) {
-        val previousSize = literals.size
-        literals.truncateTo(size)
-        if (size <= previousSize / 4) literals.trim()
-        spent = null
+    inner class Cursor(compact: Boolean) {
+        private var source = sourceSofts?.cursor(compact)
+        private val retired = spent.takeIf { compact }
+        private var index = 0
+        private var write = 0
+        var literal: Int = Lit.NONE
+            private set
+
+        fun next(): Int {
+            check(advance())
+            return literal
+        }
+
+        fun advance(): Boolean {
+            literal = source?.next() ?: Lit.NONE
+            if (literal != Lit.NONE) return true
+            source = null
+            if (index >= literals.size) {
+                if (retired != null) {
+                    literals.truncateTo(write)
+                    if (write <= index / 4) literals.trim()
+                    spent = null
+                }
+                return false
+            }
+            literal = literals[index++]
+            if (retired != null) {
+                if (literal in retired) {
+                    literal = Lit.NONE
+                } else {
+                    literals[write++] = literal
+                }
+            }
+            return true
+        }
     }
 
     private fun store(literal: Int, weight: BigInt) {

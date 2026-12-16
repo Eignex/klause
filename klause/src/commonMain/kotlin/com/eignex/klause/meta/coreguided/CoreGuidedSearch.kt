@@ -405,8 +405,9 @@ internal class CoreGuidedSearch(
 
     private fun prepareCore(assumptions: Assumptions?, model: BakedProblem?): Iterator<Unit> = sequence {
         val projected = IntArrayList()
+        val softs = weights.cursor()
         for (index in 0 until querySoftCount) {
-            val literal = querySubset?.get(index) ?: weights.literals[index]
+            val literal = querySubset?.get(index) ?: softs.next()
             recordPreparation(1L)
             if (assumptions == null ||
                 assumptions.boolValueOrNull(Lit.variable(literal)) == !Lit.isPositive(literal)
@@ -474,7 +475,7 @@ internal class CoreGuidedSearch(
 
     private fun prepareObjective(intCosts: LongArray): Iterator<Unit> = sequence {
         val boolCosts = objective.boolWeightValues
-        residualCosts = CoreResidualCosts(boolCosts)
+        residualCosts = CoreResidualCosts(boolCosts, sourceOrder = params.assumptions.numBools == 0)
         val boolTerms = boolCosts.size
         val objectiveTerms = boolTerms + intCosts.size
         for (id in 0 until objectiveTerms) {
@@ -559,16 +560,13 @@ internal class CoreGuidedSearch(
         var maximum: BigInt? = null
         var sourceMaximum = 0uL
         val sourceBound = below?.let(::sourceMagnitudeBound) ?: ULong.MAX_VALUE
-        val literals = weights.literals
-        var write = 0
-        for (index in 0 until literals.size) {
-            val literal = literals[index]
-            if (weights.isSpent(literal)) {
+        val literals = weights.cursor(compact = true)
+        while (literals.advance()) {
+            val literal = literals.literal
+            if (literal == Lit.NONE) {
                 yield(Unit)
                 continue
             }
-            if (write != index) literals[write] = literal
-            write++
             recordPreparation(1L)
             thresholdVisits = saturatedAdd(thresholdVisits, 1L)
             val weight = weights.changedWeight(literal)
@@ -580,7 +578,6 @@ internal class CoreGuidedSearch(
             }
             yield(Unit)
         }
-        weights.compact(write)
         if (sourceMaximum != 0uL) {
             val source = exactSourceMagnitude(sourceMaximum)
             if (maximum == null || source > maximum) return source
@@ -603,18 +600,19 @@ internal class CoreGuidedSearch(
 
     private fun prepareQueryPins(): Iterator<Unit> = sequence {
         val cutoff = threshold ?: BIG_ZERO
-        val literals = weights.literals
+        val costs = weights
         val selected = if (cutoff > BIG_ONE) IntArrayList() else null
         val sourceCutoff = sourceMagnitudeBound(cutoff)
-        for (index in 0 until literals.size) {
+        val literals = costs.cursor()
+        while (literals.advance()) {
             recordPreparation(1L)
             thresholdVisits = saturatedAdd(thresholdVisits, 1L)
             if (selected == null) {
                 recordPreparation(1L)
             } else {
-                val literal = literals[index]
-                val weight = weights.changedWeight(literal)
-                val included = if (weight == null) weights.sourceMagnitude(literal) >= sourceCutoff else weight >= cutoff
+                val literal = literals.literal
+                val weight = costs.changedWeight(literal)
+                val included = if (weight == null) costs.sourceMagnitude(literal) >= sourceCutoff else weight >= cutoff
                 if (included) {
                     selected.add(literal)
                     recordPreparation(1L)
@@ -622,11 +620,12 @@ internal class CoreGuidedSearch(
             }
             yield(Unit)
         }
-        querySoftCount = selected?.size ?: literals.size
-        querySubset = selected?.takeIf { it.size != literals.size }?.toIntArray()
+        querySoftCount = selected?.size ?: costs.size
+        querySubset = selected?.takeIf { it.size != costs.size }?.toIntArray()
         val caller = params.assumptions
         recordPreparation(2L * querySoftCount + caller.numBools + caller.numInts)
-        queryPins = coreQueryPins(caller, querySoftCount) { index -> querySubset?.get(index) ?: literals[index] }
+        val softs = costs.cursor()
+        queryPins = coreQueryPins(caller, querySoftCount) { index -> querySubset?.get(index) ?: softs.next() }
     }.iterator()
 
     private fun prepareQueryConstruction(): Iterator<Unit> = sequence {
