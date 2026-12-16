@@ -11,7 +11,7 @@ class RepairChainDegreesTest {
         book.record(0, 5)
         book.record(1, 0)
 
-        val target = book.worstRegressed(intArrayOf(5, 1), doubleArrayOf(1.0, 2.0))
+        val target = book.worstRegressed(intArrayOf(5, 1)::get, doubleArrayOf(1.0, 2.0)::get)
 
         assertEquals(0, target)
     }
@@ -23,7 +23,7 @@ class RepairChainDegreesTest {
         val weights = DoubleArray(80) { 1.0 }
         book.record(1, 0)
         book.record(2, 0)
-        val target = book.worstRegressed(degrees, weights)
+        val target = book.worstRegressed(degrees::get, weights::get)
         book.clear()
         for (fid in degrees.indices) book.record(fid, 0)
         book.clear()
@@ -31,8 +31,8 @@ class RepairChainDegreesTest {
         book.record(2, 0)
         degrees[0] = 100
 
-        assertEquals(target, book.worstRegressed(degrees, weights))
+        assertEquals(target, book.worstRegressed(degrees::get, weights::get))
         book.clear()
-        assertEquals(-1, book.worstRegressed(degrees, weights))
+        assertEquals(-1, book.worstRegressed(degrees::get, weights::get))
     }
 }

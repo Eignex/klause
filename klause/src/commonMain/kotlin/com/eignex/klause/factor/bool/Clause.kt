@@ -24,9 +24,6 @@ import kotlin.concurrent.Volatile
 /**
  * Disjunction of Boolean [literals].
  *
- * Local search scores it with two watched literals (Moskewicz et al., "Chaff: engineering an
- * efficient SAT solver", DAC 2001, https://doi.org/10.1145/378239.379017).
- *
  * Repeated literals are folded at construction. A variable occurring with both polarities makes the
  * clause tautological.
  */
@@ -38,7 +35,7 @@ class Clause(literals: IntArray) :
     private val reversedPair = literals.size == 2 && literals[0] > literals[1]
     private val rowLiterals = if (reversedPair) literals.copyOf() else distinctLiterals(literals.copyOf())
 
-    /** Distinct literals in the order used to seed and traverse watches. */
+    /** Distinct literals in source order. */
     val literals: IntArray = if (reversedPair) rowLiterals else inSourceOrder(literals, rowLiterals)
 
     internal val tautological: Boolean = hasComplementaryLiterals(rowLiterals)
