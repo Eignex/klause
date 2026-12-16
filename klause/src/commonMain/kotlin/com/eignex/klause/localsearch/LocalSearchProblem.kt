@@ -4,6 +4,7 @@ import com.eignex.klause.factor.table.Table
 import com.eignex.klause.factor.table.internals.TableGroupCache
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.portfolio.sheepHeapCheckpoint
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.util.arrays.emptyIntArray
@@ -46,6 +47,7 @@ class LocalSearchProblem private constructor(
         ): Iterator<LocalSearchProblem?> =
             sequence<LocalSearchProblem?> {
                 selection?.requireSource(problem)
+                sheepHeapCheckpoint("ls-projection-start")
                 val invariants = arrayOfNulls<Invariant>(problem.numFactors)
                 val tableCaches = HashMap<Int, MutableMap<LongArray, TableGroupCache>>()
                 yield(null)
@@ -108,6 +110,7 @@ class LocalSearchProblem private constructor(
                 for (partition in partitionSequencePreparation(problem, domains, intOccurrences)) {
                     if (partition == null) yield(null) else partitions.add(partition)
                 }
+                sheepHeapCheckpoint("ls-projection-ready")
                 @Suppress("UNCHECKED_CAST")
                 yield(LocalSearchProblem(
                     problem, invariants as Array<Invariant>, selection,

@@ -4,12 +4,12 @@ import java.lang.management.ManagementFactory
 import javax.management.ObjectName
 
 private val captureEnabled = java.lang.Boolean.getBoolean("klause.sheep.heap")
-private val censusPhases = mutableSetOf("portfolio-ready", "worker-opened", "watch-quarter", "segment-end")
+private val censusPhases = mutableSetOf("portfolio-ready", "segment-end", "watch-before", "watch-early", "ls-projection-ready")
 private var markerCount = 0
 
 @Synchronized
 internal actual fun sheepHeapCheckpoint(phase: String, detail: String) {
-    if (!captureEnabled || markerCount++ >= 50) return
+    if (!captureEnabled || (markerCount++ >= 50 && phase !in censusPhases)) return
     val runtime = Runtime.getRuntime()
     val used = runtime.totalMemory() - runtime.freeMemory()
     System.err.println("SHEEP_HEAP $phase $detail uptimeMs=${ManagementFactory.getRuntimeMXBean().uptime} used=$used")
