@@ -9,6 +9,13 @@ internal class PagedByteColumn(private val size: Int) {
     // An installed page keeps its identity when its entries change.
     fun borrowSinglePage(): ByteArray? = if (pages.size == 1) pages[0] else null
 
+    fun copyFullyAllocatedPages(maxSize: Int): ByteArray? {
+        if (size > maxSize || pages.size <= 1 || primitiveBytes != size.toLong()) return null
+        val contiguous = ByteArray(size)
+        for (page in pages.indices) checkNotNull(pages[page]).copyInto(contiguous, page shl PAGE_SHIFT)
+        return contiguous
+    }
+
     operator fun get(index: Int): Byte {
         val page = pages[index ushr PAGE_SHIFT] ?: run {
             checkMissingIndex(index)

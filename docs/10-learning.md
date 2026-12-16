@@ -291,9 +291,11 @@ Size and replacement pages allocate on demand. If both pages of a two-page size
 column are allocated, an append consolidates them into one retained array and
 charges the copy to propagation. Overflow reference pages release
 when their last list empties. Base watch positions use byte pages for short rows
-that move a watch and a compact wide-position table for longer rows. Satisfaction traversals count constructed
-sessions by their actual propagation backend; a constructed session alone establishes
-neither search work nor source completion.
+that move a watch and a compact wide-position table for longer rows. A position
+column of up to 2,048 bytes consolidates multiple pages once all its pages are
+allocated and charges the copy to propagation. Satisfaction traversals count
+constructed sessions by their actual propagation backend; a constructed session
+alone establishes neither search work nor source completion.
 
 Propagation is two-watched-literal unit propagation over a trail pointer, without
 per-factor dispatch or integer order literals. A satisfied blocker settles a posting

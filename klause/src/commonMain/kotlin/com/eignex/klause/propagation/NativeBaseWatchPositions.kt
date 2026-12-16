@@ -6,7 +6,8 @@ import com.eignex.klause.util.PagedByteColumn
 import com.eignex.klause.util.SharingMemoryObservation
 
 internal class NativeBaseWatchPositions(factors: Array<out Factor>) {
-    private val packed = PagedByteColumn(factors.size)
+    private var packedPages: PagedByteColumn? = PagedByteColumn(factors.size)
+    private var contiguous: ByteArray? = null
     private var wideRows = LongArray(0)
     private var wideStarts = IntArray(0)
     private val wide: IntArray
@@ -33,20 +34,34 @@ internal class NativeBaseWatchPositions(factors: Array<out Factor>) {
 
     operator fun get(handle: Int, slot: Int, length: Int): Int {
         val delta = if (length <= PACKED_LIMIT) {
-            (packed[handle].toInt() ushr (4 * slot)) and 15
+            val packed = contiguous?.get(handle) ?: checkNotNull(packedPages)[handle]
+            (packed.toInt() ushr (4 * slot)) and 15
         } else wide[wideOffset(handle) + slot]
         // A zero-initialized row watches the first two literals.
         return delta xor slot
     }
 
-    operator fun set(handle: Int, slot: Int, length: Int, position: Int) {
+    fun move(handle: Int, slot: Int, length: Int, position: Int): Long {
         val delta = position xor slot
-        if (length <= PACKED_LIMIT) {
-            val shift = 4 * slot
-            packed[handle] = ((packed[handle].toInt() and (15 shl shift).inv()) or (delta shl shift)).toByte()
-        } else {
+        if (length > PACKED_LIMIT) {
             wide[wideOffset(handle) + slot] = delta
+            return 0L
         }
+        val shift = 4 * slot
+        val keepOther = (15 shl shift).inv()
+        val moved = delta shl shift
+        val dense = contiguous
+        if (dense != null) {
+            dense[handle] = ((dense[handle].toInt() and keepOther) or moved).toByte()
+            return 0L
+        }
+        val pages = checkNotNull(packedPages)
+        pages[handle] = ((pages[handle].toInt() and keepOther) or moved).toByte()
+        val promoted = pages.copyFullyAllocatedPages(MAX_CONTIGUOUS_BYTES) ?: return 0L
+        // The separate pages are already paid for. Charge only the bounded replacement array and copy.
+        contiguous = promoted
+        packedPages = null
+        return promoted.size * 2L + 4L
     }
 
     private fun wideOffset(handle: Int): Int {
@@ -58,14 +73,19 @@ internal class NativeBaseWatchPositions(factors: Array<out Factor>) {
     private val wideBytes: Long get() = wideRows.size.toLong() * Long.SIZE_BYTES +
         (wideStarts.size.toLong() + wide.size) * Int.SIZE_BYTES
 
-    val primitiveBytes: Long get() = packed.primitiveBytes + wideBytes
+    val primitiveBytes: Long get() = wideBytes +
+        (contiguous?.size?.toLong() ?: checkNotNull(packedPages).primitiveBytes)
 
     fun sharingMemory(sample: SharingMemoryObservation) {
         sample.ownedPool(this, wideBytes, wideBytes)
-        packed.sharingMemory(sample)
+        sample.ownedReferences(this, 1L, true)
+        val dense = contiguous
+        if (dense != null) sample.owned(dense, dense.size.toLong(), true)
+        else checkNotNull(packedPages).sharingMemory(sample)
     }
 
     private companion object {
         const val PACKED_LIMIT = 16
+        const val MAX_CONTIGUOUS_BYTES = 2_048
     }
 }
