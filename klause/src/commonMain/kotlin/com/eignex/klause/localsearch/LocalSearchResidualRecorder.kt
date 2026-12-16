@@ -31,7 +31,7 @@ internal class LocalSearchResidualRecorder {
         val byKind = LinkedHashMap<String, Long>()
         val representatives = LinkedHashMap<String, Int>()
         for (fid in state.problem.factors.indices) {
-            val degree = state.factorDegree[fid]
+            val degree = state.degrees[fid]
             if (degree == 0) continue
             val factor = state.problem.factors[fid]
             val kind = if (factor is ReifiedLinear) {
@@ -47,9 +47,9 @@ internal class LocalSearchResidualRecorder {
             }
             byKind[kind] = (byKind[kind] ?: 0L) + degree
             val previous = representatives[kind]
-            if (previous == null || degree > state.factorDegree[previous]) representatives[kind] = fid
+            if (previous == null || degree > state.degrees[previous]) representatives[kind] = fid
         }
-        val factors = representatives.entries.sortedByDescending { state.factorDegree[it.value] }
+        val factors = representatives.entries.sortedByDescending { state.degrees[it.value] }
             .take(MAX_FACTORS).map { (kind, fid) ->
                 val factor = state.problem.factors[fid]
                 val bools = factor.boolVars.distinct()
@@ -59,7 +59,7 @@ internal class LocalSearchResidualRecorder {
                     else -> factor.intVars.distinct()
                 }
                 LocalSearchResidualFactor(
-                    fid, kind, state.factorDegree[fid].toLong(),
+                    fid, kind, state.degrees[fid].toLong(),
                     bools.take(MAX_COORDINATES).associateWith(state.assignment::boolValue),
                     ints.take(MAX_COORDINATES).associateWith(state.assignment::intValue),
                     (bools.size - MAX_COORDINATES).coerceAtLeast(0),
@@ -86,9 +86,9 @@ internal class LocalSearchResidualRecorder {
                 details["omittedLiterals"] = (factor.vars.size - MAX_COORDINATES).coerceAtLeast(0).toString()
             }
             is Linear -> rowDetails(details, factor.vars, factor.op, factor.integerConstants,
-                if (state.factors[fid] is LinearInvariant) state.longPayload[fid] else null)
+                if (state.scoring[fid] is LinearInvariant) state.longPayload[fid] else null)
             is ReifiedLinear -> rowDetails(details, factor.vars, factor.op, factor.integerConstants,
-                if (state.factors[fid] is ReifiedLinearInvariant) state.longPayload[fid] else null)
+                if (state.scoring[fid] is ReifiedLinearInvariant) state.longPayload[fid] else null)
             is ExactLinear -> exactRowDetails(details, state, fid, factor)
         }
         return details
@@ -114,7 +114,7 @@ internal class LocalSearchResidualRecorder {
             }
         }
         details["omittedTerms"] = (row.size - MAX_COORDINATES).coerceAtLeast(0).toString()
-        val activity = when (val invariant = state.factors[fid]) {
+        val activity = when (val invariant = state.scoring[fid]) {
             is LinearInvariant, is ReifiedLinearInvariant -> bigIntOf(state.longPayload[fid])
             is ExactLinearInvariant -> invariant.exactActivity(state, fid)
             else -> null
