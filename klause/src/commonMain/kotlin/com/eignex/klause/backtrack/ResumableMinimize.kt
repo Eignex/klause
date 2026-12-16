@@ -99,8 +99,18 @@ import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.bindStopControl
 import com.eignex.klause.util.workScheduled
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.abs
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.compareTo
+import com.eignex.util.numbers.minus
+import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.saturatedAdd
+import com.eignex.util.numbers.times
+import com.eignex.util.numbers.toDouble
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.ceil
 import kotlin.time.ComparableTimeMark
@@ -117,6 +127,9 @@ internal sealed interface StepEvent {
 // Caps admitting a pooled or previous candidate (pin check and real completion), composed with the run's own
 // token: it bounds a run with budget to spare whose completion runs away.
 private val LP_VERIFY_BUDGET = 100.milliseconds
+
+// Every integer of at most this magnitude converts to a double exactly.
+private val EXACT_DOUBLE_INTEGER: BigInt = bigIntOf(1L shl 53)
 
 // Branch-and-bound minimization over the shared SearchRun. Owns the incumbent, the LP-relaxation family (built
 // once, so warm starts roll across slices), objective-bound propagation and the stats sink lifecycle.
@@ -273,6 +286,8 @@ internal class ResumableMinimize(
     private var lastExternalCutoff = Double.POSITIVE_INFINITY
     private var observedExternalCutoff: Double? = null
     private var lastObjBoundAsserted: Long? = null
+    private var cutoffRow = false
+    private var lastCutoffBound: BigInt? = null
     private var lastOpenCutoff: Long? = null
 
     private fun externalCutoff(): Double {
@@ -599,6 +614,7 @@ internal class ResumableMinimize(
         if (!boolWeighted && discreteObjective && single >= 0 && !multiple) {
             singleObj = SingleIntObjective(single, objective.intCoefficientValues[single] > 0L)
         }
+        cutoffRow = !rebindable && discreteObjective && intWeighted && (multiple || boolWeighted)
         if (params.objectiveGuidedValues && (boolWeighted || intWeighted)) {
             params = params.copy(valueSelector = SolutionGuided(IndomainBest(objective)))
         }
@@ -628,6 +644,7 @@ internal class ResumableMinimize(
                 rebindable = rebindable,
             )).also {
                 if (params.integerRowLearning) it.enableIntegerRowLearning()
+                if (cutoffRow) it.holdObjectiveCutoff(objective.boolWeightValues, objective.intCoefficientValues)
                 it.configureArithmeticLearning(params.arithmeticLearningWork, params.arithmeticLearningAllocationBytes)
                 it.configureIntegerRowAdmission(params.integerRowAdmission, params.integerRowReuse)
                 it.configureFirstIntegerRowSubtree(
@@ -658,7 +675,10 @@ internal class ResumableMinimize(
                 }
             })
             sink.search.propagationWork = { it.session.work }
-            sink.search.learning = { it.session.learnedLifecycle() + it.session.preparationStatistics() }
+            sink.search.learning = {
+                it.session.learnedLifecycle() + it.session.preparationStatistics() +
+                    if (this@ResumableMinimize::run.isInitialized) run.learningAccounting() else emptyMap()
+            }
             sink.search.valueOrdering = { it.session.valueOrdering.snapshot() }
             sink.search.rootPropagationWork = { it.session.rootWork }
             sink.search.propagationNanos = { it.session.propagationNanos }
@@ -1305,7 +1325,7 @@ internal class ResumableMinimize(
 
     // True iff the bound empties the root, proving the incumbent optimal.
     private fun assertObjectiveBoundAtRoot(): Boolean {
-        val selected = singleObj ?: return false
+        val selected = singleObj ?: return cutoffRow && tightenCutoffRowAtRoot()
         val objectiveVar = selected.varId
         val b = objVarBest ?: return false
         val ascending = selected.ascending
@@ -1313,6 +1333,20 @@ internal class ResumableMinimize(
         if (threshold == lastObjBoundAsserted) return false
         lastObjBoundAsserted = threshold
         return session.assertObjectiveBound(objectiveVar, threshold, atMost = ascending) is PropagationResult.Unsat
+    }
+
+    // Holds the strict improvement over the incumbent on the session's cutoff row. True iff it empties the root.
+    private fun tightenCutoffRowAtRoot(): Boolean {
+        val sample = incumbents.current()?.assignment ?: return false
+        val bound = objectiveCutoffRowBound(objective, sample)
+        val last = lastCutoffBound
+        if (last != null && bound >= last) return false
+        lastCutoffBound = bound
+        // From the incumbent's objective value on, every node already fails the row, so the domain-sum prune would
+        // repeat it.
+        val refuted = bound + BIG_ONE + bigIntOf(objective.constant)
+        lpEngine.heldObjectiveCutoff = if (refuted.abs() <= EXACT_DOUBLE_INTEGER) refuted.toDouble() else Double.NaN
+        return session.tightenObjectiveCutoff(bound) is PropagationResult.Unsat
     }
 
     // Bounds open columns from the incumbent cutoff at level 0; see objectiveCutoffBounds. Re-runs only after an
@@ -2106,4 +2140,20 @@ internal class ResumableMinimize(
             ComponentResult.Indeterminate -> SearchRunDisposition.Indeterminate
         }
     }
+}
+
+// The bound `Σ terms ≤ T − 1` of a cutoff row, T being the objective's working terms at [incumbent] without the
+// constant: the strict improvement every later incumbent must make, exact over integers, and independent of any
+// optimality gap, which only node pruning reads.
+internal fun objectiveCutoffRowBound(objective: LinearObjective, incumbent: Sample): BigInt {
+    var terms = BIG_ZERO
+    for (b in 0 until minOf(objective.boolWeightValues.size, incumbent.numBoolVars)) {
+        val w = objective.boolWeightValues[b]
+        if (w != 0L && incumbent.boolValue(b)) terms += bigIntOf(w)
+    }
+    for (i in 0 until minOf(objective.intCoefficientValues.size, incumbent.numIntVars)) {
+        val c = objective.intCoefficientValues[i]
+        if (c != 0L) terms += bigIntOf(c) * bigIntOf(incumbent.intValue(i))
+    }
+    return terms - BIG_ONE
 }
