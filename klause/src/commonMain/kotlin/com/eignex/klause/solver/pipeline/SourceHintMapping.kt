@@ -26,12 +26,10 @@ internal fun PreparedSourcePlan.sourceCoordinates(cancellation: ExecutionControl
         val coordinate = workingCoordinate(SourceCoordinate(SourceCoordinate.Kind.Real, id))
         if (coordinate.kind != SourceCoordinate.Kind.Real || coordinate.id != id) return null
     }
-    val bools = IntArray(sourceBoolCount)
     val ints = IntArray(sourceIntCount)
-    for (id in bools.indices) {
+    repeat(sourceBoolCount) {
         cancellation.charge(1)
         if (cancellation()) return null
-        bools[id] = booleanCoordinate(id)
     }
     for (id in ints.indices) {
         cancellation.charge(1)
@@ -40,7 +38,7 @@ internal fun PreparedSourcePlan.sourceCoordinates(cancellation: ExecutionControl
         if (coordinate.kind != SourceCoordinate.Kind.Integer) return null
         ints[id] = coordinate.id
     }
-    return VarRemap.takeCoordinates(bools, ints)
+    return VarRemap.takeWithBooleanIdentity(sourceBoolCount, ints)
 }
 
 internal fun SearchHints.remapped(mapping: VarRemap, cancellation: ExecutionControl): SearchHints? {
