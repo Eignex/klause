@@ -16,7 +16,7 @@ import com.eignex.klause.lp.engine.LpLayoutRemap
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.sortedRowColumns
+import com.eignex.klause.util.sortedNonzeroRowColumns
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
@@ -205,7 +205,7 @@ internal class LpRetainedCuts(private val observe: (CutFamily, String) -> Unit =
         val integral = rhs.den == BIG_ONE && coefficients.all { (column, coefficient) ->
             coefficient.den == BIG_ONE && state.model.column(column).integral
         }
-        val columns = sortedRowColumns(coefficients, BigFraction::isZero)
+        val columns = sortedNonzeroRowColumns(coefficients, BigFraction::isZero)
         return LpScopedRow(
             id,
             List(columns.size) { index ->
