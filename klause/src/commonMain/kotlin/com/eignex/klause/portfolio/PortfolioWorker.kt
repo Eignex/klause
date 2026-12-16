@@ -95,6 +95,7 @@ class PortfolioWorker private constructor(
     internal var constructionNanos: Long = 0
     internal var createdNanos: Long = 0
     internal var onLifecycle: ((PortfolioLifecycleKind, Long) -> Unit)? = null
+    internal var branchTrace: PortfolioBranchTrace? = null
 
     internal fun observeLifecycle(kind: PortfolioLifecycleKind, version: Long = 0) {
         onLifecycle?.invoke(kind, version)
@@ -181,7 +182,13 @@ class PortfolioWorker private constructor(
     fun samples(cancel: ExecutionControl): Sequence<Sample> = samplesFn(cancel)
 
     override fun close() {
-        closeFn()
+        try {
+            closeFn()
+        } finally {
+            val trace = branchTrace
+            branchTrace = null
+            trace?.emitJournal()
+        }
     }
 
     internal fun objectiveCoordinateProposals(

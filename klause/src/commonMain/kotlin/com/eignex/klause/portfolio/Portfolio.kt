@@ -588,6 +588,7 @@ class Portfolio(
             val workerBound = {
                 val current = incumbent.current()
                 val cutoff = incumbents.bound(current)
+                worker.branchTrace?.cutoff(cutoff, current?.version ?: 0L)
                 run.exits?.cutoff(arm, cutoff, current?.version ?: 0L)
                 observedCutoffs[arm] = cutoff.takeIf(Double::isFinite)
                 if (current != null) run.incumbentRead(arm, current.version)
@@ -1123,6 +1124,7 @@ class Portfolio(
         private var totalNanos = 0L
         private var chargedWork = 0L
         private var segmentIndex = 0L
+        private val traceChoices = if (onProgress != null) ArrayList<PortfolioEvent.Choice>() else null
         private var numericalContinuationArm: Int? = null
         private var numericalContinuationEligibleAt = Long.MAX_VALUE
         private var numericalContinuationQueued = false
@@ -1305,18 +1307,19 @@ class Portfolio(
             }
             val owed = if (dedicated || earlyCore != null || probe != null) null
             else owedArm(eligible) ?: owedCompleteArm(eligible)
+            var selectionReason = "policy"
             val priority = when {
-                dedicated -> lane
+                dedicated -> lane.also { selectionReason = "dedicated" }
 
-                earlyCore != null -> earlyCore
+                earlyCore != null -> earlyCore.also { selectionReason = "early-core" }
 
-                probe != null -> probe
+                probe != null -> probe.also { selectionReason = "initial-probe" }
 
-                owed != null -> owed
+                owed != null -> owed.also { selectionReason = "coverage" }
 
-                revisit != null -> revisit
+                revisit != null -> revisit.also { selectionReason = "preparation-revisit" }
 
-                else -> priorityPick(eligible)
+                else -> priorityPick(eligible) { selectionReason = it }
             }
             val continuation = if (priority != null) null else decisionContinuation?.takeIf {
                 it.arm in eligible && !retired[it.arm] && !busy[it.arm] && handles[it.arm] === it.search
@@ -1377,6 +1380,11 @@ class Portfolio(
                 else PortfolioPhase.FEASIBILITY
                 diagnostics?.onEvent?.invoke(PortfolioEvent.Selected(claim.segment, arm, workers[arm].label,
                     claim.sliceWork))
+                if (traceChoices != null && traceChoices.size < 1024) {
+                    traceChoices.add(PortfolioEvent.Choice(claim.segment, workers[arm].label,
+                        if (funded) "remaining-decision-reserve" else selectionReason, claim.sliceWork, claim.sliceMillis))
+                }
+                workers[arm].branchTrace?.enter(claim.segment)
             }
         }
 
@@ -1417,31 +1425,52 @@ class Portfolio(
             }
         }
 
-        private fun priorityPick(eligibleArms: List<Int>): Int? {
-            owedArm(eligibleArms)?.let { return it }
-            owedCompleteArm(eligibleArms)?.let { return it }
+        private fun priorityPick(eligibleArms: List<Int>, reason: (String) -> Unit): Int? {
+            owedArm(eligibleArms)?.let {
+                reason("minimum-share")
+                return it
+            }
+            owedCompleteArm(eligibleArms)?.let {
+                reason("feasibility-coverage")
+                return it
+            }
             val funded = fundedCore()
             if (funded != null && funded !in eligibleArms) {
                 eligibleArms.filter {
                     isCoreCoverageWorker(it) && !busy[it] && !retired[it]
-                }.minByOrNull { armWork[it] }?.let { return it }
+                }.minByOrNull { armWork[it] }?.let {
+                    reason("core-coverage")
+                    return it
+                }
             }
             eligibleArms.firstOrNull {
                 workers[it].auxiliaryProof && !busy[it] && !retired[it]
-            }?.let { return it }
+            }?.let {
+                reason("auxiliary-proof")
+                return it
+            }
             if (improving) {
                 eligibleArms.firstOrNull {
                     it in incumbentProbeArms && trialStarted[it] && !productive[it] && !busy[it] && !retired[it]
-                }?.let { return it }
+                }?.let {
+                    reason("auxiliary-incumbent")
+                    return it
+                }
             }
-            owedProofArm(eligibleArms)?.let { return it }
+            owedProofArm(eligibleArms)?.let {
+                reason("retained-proof-coverage")
+                return it
+            }
             val preparing = continuingPreparation
             if (preparing >= 0 && !busy[preparing]) {
                 if (!retired[preparing] && preparing in eligibleArms &&
                     (handles[preparing] as? ReseedGuard)?.let {
                         it.canContinuePreparation || it.incumbentTrialPending
                     } == true
-                ) return preparing
+                ) {
+                    reason("continue-preparation")
+                    return preparing
+                }
                 continuingPreparation = -1
             }
             val continuation = numericalContinuationArm
@@ -1449,6 +1478,7 @@ class Portfolio(
                 continuation in eligibleArms && !busy[continuation] && !retired[continuation]
             ) {
                 numericalContinuationOffered = true
+                reason("numerical-continuation")
                 return continuation
             }
             return null
@@ -1806,6 +1836,7 @@ class Portfolio(
                 }
                 handles[i] = null
             }
+            if (traceChoices != null && onProgress != null) traceChoices.forEach(onProgress)
             closeFailure?.let { failure -> primaryFailure?.addSuppressed(failure) ?: throw failure }
         }
 

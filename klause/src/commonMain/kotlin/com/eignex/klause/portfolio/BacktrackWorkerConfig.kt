@@ -120,8 +120,17 @@ internal class BacktrackWorkerConfig(
         lateinit var worker: PortfolioWorker
         val matchedPools = pools?.takeIf { it.identity?.matches(evidenceModel) != false }
         val workerLabel = "bt/${recipe.label}"
-        val workerEvent = onEvent?.let { sink -> { e: SearchEvent -> sink(workerLabel, e) } }
-        var params = recipe.build(seed + 1000L + index, workerEvent)
+        val workerSeed = seed + 1000L + index
+        val trace = if (workerLabel == "bt/lp-default" && onEvent != null) {
+            PortfolioBranchTrace(workerSeed) { event -> onEvent(workerLabel, event) }
+        } else null
+        val workerEvent = onEvent?.let { sink ->
+            { event: SearchEvent ->
+                if (event is SearchEvent.Incumbent) trace?.incumbent(event.objective)
+                sink(workerLabel, event)
+            }
+        }
+        var params = recipe.build(workerSeed, workerEvent)
         // The gap is in the portfolio's objective units, which only a worker on the pooled model shares.
         params = params.copy(zeroObjectivePricing = zeroObjectivePricing, toleranceCheck = toleranceCheck,
             optimalityGap = optimalityGap?.takeIf { objective != null && matchedPools?.identity != null })
@@ -168,6 +177,7 @@ internal class BacktrackWorkerConfig(
             }
             params = params.copy(branchObserver = observer)
         }
+        if (trace != null) params = params.copy(branchObserver = trace.observer(params.branchObserver))
         if (recipe.label == BacktrackArm.CoreGuided.label) {
             val coreParams = params
             val core = CoreGuidedWorkerConfig(params.nodeBudget, coreRefinement = coreRefinement,
@@ -261,9 +271,10 @@ internal class BacktrackWorkerConfig(
                 })
             } else null
         val finite = LpSolveContext.finite(numericalLp)
-        val context = onLpQuery?.let { observer ->
-            finite.copy(onQuery = { observer(workerLabel, observedCutoff, it) })
-        } ?: finite
+        val context = if (onLpQuery == null && trace == null) finite else finite.copy(onQuery = {
+            onLpQuery?.invoke(workerLabel, observedCutoff, it)
+            trace?.query(it)
+        })
         val mixedIntegerBlockFastPath = objective != null &&
             (label == BacktrackArm.SatOptimized.label || label == BacktrackArm.SelectorSwitch.label)
         val solver = BacktrackSolver(
@@ -294,6 +305,7 @@ internal class BacktrackWorkerConfig(
             it.sharing = sharing
             it.sharingMeter = meter
             it.optimalityGap = params.optimalityGap
+            it.branchTrace = trace
         }
         return worker
     }

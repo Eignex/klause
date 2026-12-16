@@ -24,6 +24,18 @@ class PortfolioDiagnostics(
 
 /** Streamed portfolio events. Work-schedule events and physical lifecycle observations have separate sinks. */
 sealed interface PortfolioEvent {
+    data class Choice(
+        val segment: Long,
+        val worker: String,
+        val reason: String,
+        val work: Long,
+        val millis: Long,
+    ) : PortfolioEvent
+
+    data class BranchJournalEnd(val decisions: Int, val metadata: Int, val omitted: Int) : PortfolioEvent
+
+    data class BranchJournal(val rows: String) : PortfolioEvent
+
     /** Physical worker removal; native observations confer no source proof authority. */
     data class WorkerExit(
         /** Stable worker slot. */
