@@ -280,11 +280,11 @@ sessions by their actual propagation backend; a constructed session alone establ
 neither search work nor source completion.
 
 Propagation is two-watched-literal unit propagation over a trail pointer, without
-per-factor dispatch or integer order literals, reading a per-session truth byte per
-variable; a satisfied blocker settles a posting before the clause is scanned. The lane
-shares the general trail, pins, antecedents and conflict analyzer. It wakes directly
-from the pin trail and tracks decision pins in a byte column. Boolean decision
-levels, reason handles, antecedents and pin positions use private pages for touched columns.
+per-factor dispatch or integer order literals. A satisfied blocker settles a posting
+before the clause is scanned. The lane shares the general trail, pins, antecedents
+and conflict analyzer. It wakes directly from the pin trail. Boolean truth values
+and decision pins use byte pages. Decision levels, reason handles, antecedents and
+pin positions also allocate private pages as their variables are touched.
 Learned clauses
 own copied literal arrays in bounded reference pages, with a replacement-scan cursor
 per clause. Reductions compact handle and reference columns without copying surviving

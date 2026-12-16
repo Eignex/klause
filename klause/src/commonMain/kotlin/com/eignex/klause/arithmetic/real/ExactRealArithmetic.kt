@@ -22,6 +22,8 @@ internal class RealDomainInvalid : RuntimeException()
 internal class ExactRealArithmetic(
     val transcendental: TranscendentalArithmetic,
     val algebraic: AlgebraicArithmetic,
+    private val maximumComparisonTerms: Int = 32,
+    private val compactExponentialSquaring: Boolean = false,
 ) {
     fun rational(value: BigFraction): ExactRealValue = scalar(algebraic.rational(value))
     fun scalar(value: AlgebraicReal): ExactRealValue = ExactRealValue(ExactRealExpression.Algebraic(value))
@@ -181,7 +183,7 @@ internal class ExactRealArithmetic(
 
     fun negate(value: ExactRealValue): ExactRealValue = multiply(listOf(rational(BigFraction.MINUS_ONE), value))
 
-    fun compare(left: ExactRealValue, right: ExactRealValue, maximumTerms: Int = 32): Int? {
+    fun compare(left: ExactRealValue, right: ExactRealValue, maximumTerms: Int = maximumComparisonTerms): Int? {
         transcendental.step()
         if (same(left.expression, right.expression)) return 0
         if (left.algebraic != null && right.algebraic != null) {
@@ -255,7 +257,9 @@ internal class ExactRealArithmetic(
                     val argument = if (node.argument is ExactRealExpression.Algebraic) captured
                     else captured.compactArgument(terms)
                     when (node.function) {
-                        ExactRealFunction.EXP -> transcendental.exp(argument, terms)
+                        ExactRealFunction.EXP -> if (compactExponentialSquaring) {
+                            transcendental.exp(argument, terms) { it.compactArgument(terms) }
+                        } else transcendental.exp(argument, terms)
                         ExactRealFunction.LOG -> {
                             if (argument.lower.signum() <= 0) throw RealCertificationUnavailable()
                             transcendental.log(argument, terms)

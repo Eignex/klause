@@ -12,6 +12,7 @@ import com.eignex.klause.solver.*
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
@@ -573,6 +574,15 @@ class PropagationSessionTest {
         s.pinBool(2, true)
         s.popUntilUnpinned(VarKind.Bool, 1)
         assertEquals(Assumptions(bools = mapOf(0 to true)), s.currentAssumptions())
+    }
+
+    @Test
+    fun `native pop should reject a variable beyond the declared range`() {
+        val clause = Clause(intArrayOf(0, 2))
+        val session = PropagationSession(Problem(257, 0, emptyArray(), listOf(clause)), nativeSat = true)
+        assertTrue(session.usesNativeSat)
+
+        assertFailsWith<IndexOutOfBoundsException> { session.popUntilUnpinned(VarKind.Bool, 257) }
     }
 
     @Test

@@ -38,9 +38,11 @@ When enabled, `PhaseSaving` keeps the saved value of each variable, an optional
 target phase (the deepest conflict-free Boolean prefix) with a rephase rotation through
 target, solution, saved, all-true, all-false and random polarities every 1000 conflicts
 by default, and an optional solution phase holding the latest incumbent's values. A
-source without a value falls back to the saved phase. A mode-switching schedule pins
-the polarity source to its stage instead: stable stages prefer the solution phase,
-then the target, and focused stages use the saved phase.
+source without a value falls back to the saved phase. Boolean saved and target
+values allocate private pages as they are captured. Boolean solution storage
+allocates with the first incumbent. A mode-switching schedule pins the polarity
+source to its stage. Stable stages prefer the solution phase, then the target.
+Focused stages use the saved phase.
 
 Inprocessing runs at safe complete roots in bounded round-robin slices over the
 learned database. Vivification strengthens a clause by asserting the negations of its

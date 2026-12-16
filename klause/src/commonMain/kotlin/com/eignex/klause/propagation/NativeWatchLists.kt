@@ -1,6 +1,5 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.util.SharingMemoryObservation
 
@@ -111,7 +110,8 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
 
     operator fun get(lit: Int, index: Int): Long {
         val capacity = capacity(lit)
-        return if (index < capacity) initialAt(lit, seed.start(lit) + index) else checkNotNull(tail(lit))[index - capacity]
+        return if (index < capacity) initialAt(lit, seed.start(lit) + index)
+        else checkNotNull(tail(lit))[index - capacity]
     }
 
     fun prefixWriteWork(lit: Int, index: Int): Long {

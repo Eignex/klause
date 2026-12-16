@@ -14,16 +14,32 @@ internal class LocalSearchPreparation(
     selection: PreparedFactorProjections? = (problem as? BakedProblem)?.factorProjections,
 ) {
     val shareable: Boolean = selection == null || selection.builtInScoring
-    private val steps = LocalSearchProblem.preparation(problem, domains, selection)
+    private var steps: Iterator<LocalSearchProblem?>? = LocalSearchProblem.preparation(problem, domains, selection)
     private var completed: LocalSearchProblem? = null
+    private var failure: Throwable? = null
 
     fun get(cancellation: ExecutionControl): LocalSearchProblem? {
         while (true) {
             // A bounded batch holds the lock; no suspended arm owns it or exposes unfinished indexes.
             val result = lock.withLock {
-                completed ?: if (cancellation()) null else steps.next().also { completed = it }
+                completed ?: if (cancellation()) null else advance()
             }
             if (result != null || cancellation()) return result
         }
+    }
+
+    @Suppress("TooGenericExceptionCaught") // Any throwable escaping the iterator leaves it unusable.
+    private fun advance(): LocalSearchProblem? {
+        failure?.let { throw it }
+        val iterator = checkNotNull(steps)
+        val result = try {
+            iterator.next()
+        } catch (cause: Throwable) {
+            failure = cause
+            steps = null
+            throw cause
+        }
+        completed = result
+        return result
     }
 }

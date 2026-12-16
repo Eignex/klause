@@ -110,14 +110,23 @@ internal class TranscendentalArithmetic(
         return@operation result
     }
 
-    fun exp(value: RationalEnclosure, terms: Int): RationalEnclosure = execution.operation {
-        RationalEnclosure(expPoint(value.lower, terms).lower, expPoint(value.upper, terms).upper)
+    fun exp(
+        value: RationalEnclosure,
+        terms: Int,
+        outwardRound: ((RationalEnclosure) -> RationalEnclosure)? = null,
+    ): RationalEnclosure = execution.operation {
+        val lower = expPoint(value.lower, terms, outwardRound)
+        RationalEnclosure(lower.lower, expPoint(value.upper, terms, outwardRound).upper)
     }
 
-    private fun expPoint(value: BigFraction, terms: Int): RationalEnclosure {
+    private fun expPoint(
+        value: BigFraction,
+        terms: Int,
+        outwardRound: ((RationalEnclosure) -> RationalEnclosure)?,
+    ): RationalEnclosure {
         validateTerms(terms)
         if (value.isZero) return RationalEnclosure.point(BigFraction.ONE)
-        if (value.signum() < 0) return reciprocal(expPoint(value.negated(), terms))
+        if (value.signum() < 0) return reciprocal(expPoint(value.negated(), terms, outwardRound))
         var reduced = value
         var squarings = 0
         val half = divide(BigFraction.ONE, q(2))
@@ -136,7 +145,11 @@ internal class TranscendentalArithmetic(
         val ratio = divide(reduced, q(terms.toLong() + 2))
         val tail = divide(next, add(BigFraction.ONE, ratio.negated()))
         var result = RationalEnclosure(sum, add(sum, tail))
-        repeat(squarings) { result = multiply(result, result) }
+        repeat(squarings) {
+            // Range reduction can otherwise double the denominator width at each squaring.
+            val base = outwardRound?.invoke(result) ?: result
+            result = multiply(base, base)
+        }
         return result
     }
 
