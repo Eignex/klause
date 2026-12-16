@@ -38,6 +38,7 @@ internal object LabRuntime {
         val measurement = p.getValue("measurement")
         val recordsJfr = measurement in setOf("jfr", "compilation", "compilation+log")
         val options = runtime + buildList {
+            add("-Xlog:exceptions=info,gc+heap=info:file=$report/oom-allocations.log:uptime,level,tags:filecount=1,filesize=16m")
             p["jvm-tier"]?.let { add("-XX:TieredStopAtLevel=$it") }
             if (recordsJfr) {
                 add("-XX:FlightRecorderOptions=stackdepth=128")
