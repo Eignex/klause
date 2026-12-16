@@ -11,7 +11,17 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     private val baseCount: Int get() = seed.baseCount
     private val sizes = PagedPropagationInts(literalCount)
     private val replacements = arrayOfNulls<LongArray>(seed.pageCount)
-    private var replacementValues = 0L
+    private val packedPrefix = Array(seed.pageCount) { LongArray(seed.pageSize(it)) }
+
+    init {
+        for (lit in 0 until literalCount) {
+            val start = seed.start(lit)
+            for (index in 0 until seed.capacity(lit)) {
+                val offset = start + index
+                packedPrefix[offset ushr NATIVE_POSTING_SHIFT][offset and NATIVE_POSTING_MASK] = seed.posting(lit, offset)
+            }
+        }
+    }
 
     private class TailPage(size: Int) {
         val entries = arrayOfNulls<NativeWatchEntries>(size)
@@ -23,22 +33,16 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         ((literalCount.toLong() + TAIL_MASK) ushr TAIL_SHIFT).toInt(),
     )
 
-    private fun initialAt(lit: Int, offset: Int): Long {
-        val replacement = replacements[offset ushr NATIVE_POSTING_SHIFT]?.get(offset and NATIVE_POSTING_MASK) ?: 0L
-        return if (replacement == 0L) seed.posting(lit, offset) else replacement and Long.MAX_VALUE
-    }
+    private fun initialAt(offset: Int): Long =
+        packedPrefix[offset ushr NATIVE_POSTING_SHIFT][offset and NATIVE_POSTING_MASK]
 
-    private fun setInitial(lit: Int, offset: Int, entry: Long) {
+    private fun setInitial(offset: Int, entry: Long) {
         val index = offset ushr NATIVE_POSTING_SHIFT
-        val page = replacements[index] ?: run {
-            if (seed.posting(lit, offset) == entry) return
-            LongArray(seed.pageSize(index)).also {
-                replacements[index] = it
-                replacementValues += it.size
-            }
-        }
-        // Valid packed watches have a nonnegative blocker and leave the high bit free.
-        page[offset and NATIVE_POSTING_MASK] = entry or Long.MIN_VALUE
+        val page = packedPrefix[index]
+        val slot = offset and NATIVE_POSTING_MASK
+        // The scratch ledger tracks where a lazy replacement would first be needed.
+        if (replacements[index] == null && page[slot] != entry) replacements[index] = page
+        page[slot] = entry
     }
 
     private fun capacity(lit: Int): Int = seed.capacity(lit)
@@ -116,7 +120,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
 
     operator fun get(lit: Int, index: Int): Long {
         val capacity = capacity(lit)
-        return if (index < capacity) initialAt(lit, seed.start(lit) + index)
+        return if (index < capacity) initialAt(seed.start(lit) + index)
         else checkNotNull(tail(lit))[index - capacity]
     }
 
@@ -137,7 +141,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         if (index < capacity(lit)) {
             val tail = tail(lit)
             if (tail != null) {
-                if (isLearned(initialAt(lit, offset))) tail.learnedPrefixSize--
+                if (isLearned(initialAt(offset))) tail.learnedPrefixSize--
                 if (isLearned(entry)) tail.learnedPrefixSize++
             }
         }
@@ -153,7 +157,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
 
     private fun writePosting(lit: Int, index: Int, entry: Long) {
         val capacity = capacity(lit)
-        if (index < capacity) setInitial(lit, seed.start(lit) + index, entry)
+        if (index < capacity) setInitial(seed.start(lit) + index, entry)
         else checkNotNull(tail(lit))[index - capacity] = entry
     }
 
@@ -171,7 +175,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         }
         if (index < capacity) {
             if (prefixWriteScratchBytes(lit, index) != 0L) work++
-            setInitial(lit, seed.start(lit) + index, entry)
+            setInitial(seed.start(lit) + index, entry)
             if (isLearned(entry)) {
                 checkNotNull(tail).learnedPrefixSize++
                 work += 2L
@@ -229,7 +233,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
 
     private fun releasePrefix(lit: Int, tail: NativeWatchEntries, start: Int, end: Int) {
         val base = seed.start(lit)
-        for (index in start until end) if (isLearned(initialAt(lit, base + index))) tail.learnedPrefixSize--
+        for (index in start until end) if (isLearned(initialAt(base + index))) tail.learnedPrefixSize--
     }
 
     private fun releaseEmptyTail(lit: Int, tail: NativeWatchEntries) {
@@ -258,11 +262,12 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
 
     fun sharingMemory(sample: SharingMemoryObservation, protected: (Long) -> Boolean): Long {
         seed.sharingMemory(sample)
-        val replacementBytes = replacementValues * Long.SIZE_BYTES
+        val replacementBytes = seed.postingCount * Long.SIZE_BYTES
         sample.ownedReferences(replacements, replacements.size.toLong(), true)
-        for (page in replacements) {
+        sample.ownedReferences(packedPrefix, packedPrefix.size.toLong(), true)
+        for (page in packedPrefix) {
             sample.step()
-            if (page != null) sample.owned(page, page.size.toLong() * Long.SIZE_BYTES, true)
+            sample.owned(page, page.size.toLong() * Long.SIZE_BYTES, true)
         }
         sizes.observeDirectory(sample)
         var bytes = seed.primitiveBytes + sizes.primitiveBytes + replacementBytes
@@ -309,7 +314,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         if (tail.learnedPrefixSize == 0) return false
         for (index in 0 until minOf(size(lit), capacity(lit))) {
             sample.step()
-            val entry = initialAt(lit, seed.start(lit) + index)
+            val entry = initialAt(seed.start(lit) + index)
             if (isLearned(entry) && protected(entry)) return true
         }
         return false
