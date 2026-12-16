@@ -13,6 +13,7 @@ import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.and
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.constant
+import com.eignex.klause.lowering.PolynomialRealLowering.Companion.negate
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.not
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.or
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.relation
@@ -24,6 +25,7 @@ internal class TranscendentalRelaxationModel(
     private val arithmetic: ExactRealArithmetic,
 ) {
     private val numeric = arithmetic.transcendental
+    private val minusOne = constant(BigFraction.MINUS_ONE)
     private val conditions = ArrayList<PolynomialRealFormula>()
     private val fixed = HashMap<SourceRealId, PolynomialExpression.Constant>()
     private val applications = ArrayList<TranscendentalApplication>()
@@ -154,8 +156,16 @@ internal class TranscendentalRelaxationModel(
         kind: TranscendentalFunction,
         argument: PolynomialExpression,
         guard: PolynomialRealFormula,
-    ): PolynomialExpression.Variable =
-        functionValues.getOrPut(Triple(kind, argument, guard)) { function(kind, argument, guard) }
+    ): PolynomialExpression.Variable {
+        val input = if (kind == TranscendentalFunction.EXP &&
+            argument is PolynomialExpression.Product && argument.operandCount == 2
+        ) {
+            val (factor, operand) = argument.operands
+            // A fixed coordinate can leave the same negation in either literal or product form.
+            if (factor == minusOne && operand is PolynomialExpression.Constant) negate(operand) else argument
+        } else argument
+        return functionValues.getOrPut(Triple(kind, input, guard)) { function(kind, input, guard) }
+    }
 
     private fun function(
         kind: TranscendentalFunction,
@@ -182,7 +192,7 @@ internal class TranscendentalRelaxationModel(
             TranscendentalFunction.LOGISTIC -> {
                 conditions += relation(value, PolynomialRelation.GT, constant(BigFraction.ZERO))
                 conditions += relation(value, PolynomialRelation.LT, constant(BigFraction.ONE))
-                val negated = PolynomialExpression.Product(listOf(constant(BigFraction.MINUS_ONE), argument))
+                val negated = PolynomialExpression.Product(listOf(minusOne, argument))
                 val decay = functionValue(TranscendentalFunction.EXP, negated, guard)
                 val one = constant(BigFraction.ONE)
                 val denominator = PolynomialExpression.Sum(listOf(one, decay))

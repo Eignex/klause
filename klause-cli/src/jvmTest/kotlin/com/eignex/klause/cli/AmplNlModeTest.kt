@@ -794,9 +794,15 @@ class AmplNlModeTest {
 
     @Test
     fun `an exact NL logistic should enforce its defining exponential identity`() {
-        val output = solveSingleNlRow("o2\no0\nn1\no44\no16\nv0\no79\nv0", "4 2", "3")
+        val cases = listOf(
+            Triple("o16\nv0", "v0", "2"),
+            Triple("n-2", "n2", "1.0000000000001"),
+        )
+        for ((negated, argument, value) in cases) {
+            val output = solveSingleNlRow("o2\no0\nn1\no44\n$negated\no79\n$argument", "4 $value", "3")
 
-        assertTrue("s UNSATISFIABLE" in output.lines(), output)
+            assertTrue("s UNSATISFIABLE" in output.lines(), output)
+        }
     }
 
     @Test
