@@ -62,6 +62,53 @@ class SubsetDominationTest {
     }
 
     @Test
+    fun `subset implication should use the signed maximum over extra columns`() {
+        val small = Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.LE, 3)
+        for (bound in 11..12) {
+            val large = Linear(intArrayOf(2, 3, -5, 3, 0), intArrayOf(0, 1, 2, 3, 4), LinearOp.LE, bound)
+            val problem = Problem(0, 5, Array(5) { IntDomain(1, 4) }, arrayOf(small, large),
+                openIntLo = booleanArrayOf(false, true, false, false, true))
+            val factors = problem.factors.asList()
+
+            val reduced = SubsetDomination().removeDominated(
+                problem, ColumnRanges.of(problem.intBounds), factors, ExecutionControl.Never,
+            )
+
+            assertEquals(if (bound == 12) listOf(small) else factors, reduced)
+        }
+    }
+
+    @Test
+    fun `an extra column open on either side should prevent a subset drop`() {
+        val small = Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 0)
+        val large = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 1)
+        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) }, arrayOf(small, large),
+            openIntLo = booleanArrayOf(false, true))
+        val factors = problem.factors.asList()
+
+        val reduced = SubsetDomination().removeDominated(
+            problem, ColumnRanges.of(problem.intBounds), factors, ExecutionControl.Never,
+        )
+
+        assertSame(factors, reduced)
+    }
+
+    @Test
+    fun `overflow in extra activity should prevent a subset drop even when later terms cancel it`() {
+        val small = Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 0)
+        val large = Linear(intArrayOf(1, 1, 1, -1), intArrayOf(0, 1, 2, 3), LinearOp.LE, 2)
+        val high = IntDomain(Long.MAX_VALUE, Long.MAX_VALUE)
+        val problem = Problem(0, 4, arrayOf(IntDomain(0, 1), high, IntDomain(2, 2), high), listOf(small, large))
+        val factors = problem.factors.asList()
+
+        val reduced = SubsetDomination().removeDominated(
+            problem, ColumnRanges.of(problem.intBounds), factors, ExecutionControl.Never,
+        )
+
+        assertSame(factors, reduced)
+    }
+
+    @Test
     fun `unrelated rows should not repeat completed comparisons`() {
         val small = Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 0)
         val large = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 0)
