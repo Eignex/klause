@@ -1,11 +1,10 @@
 package com.eignex.klause.localsearch.movesource
 
-import com.eignex.kpermute.intPermutation
-
 import com.eignex.klause.localsearch.INITIALIZATION_BATCH
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.kpermute.intPermutation
 
 /**
  * Greedy-repair restart initializer. Walks variables in randomized order; for each, commits the
