@@ -23,6 +23,9 @@ class VarRemap private constructor(
         internal fun takeCoordinates(bools: IntArray, ints: IntArray): VarRemap =
             VarRemap(bools, ints, emptyIntArray(), bools.size, ints.size)
 
+        internal fun takeWithBooleanIdentity(boolCount: Int, ints: IntArray): VarRemap =
+            VarRemap(null, ints, emptyIntArray(), boolCount, ints.size)
+
         // Refinement reads a mutable owner's tables only within one synchronous workspace operation.
         internal fun borrowed(bools: IntArray, ints: IntArray): VarRemap =
             VarRemap(bools, ints, emptyIntArray(), bools.size, ints.size)
