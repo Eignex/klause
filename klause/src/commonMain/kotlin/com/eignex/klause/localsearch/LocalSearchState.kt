@@ -791,9 +791,11 @@ class LocalSearchState private constructor(
             })
         } finally {
             // Dense-set order determines which factor a later random index selects.
-            if (denseViolations != null && violatedOrder != null) {
-                denseViolations.clear()
-                for (id in violatedOrder) denseViolations.add(id)
+            val currentDense = violations.dense
+            if (currentDense != null) {
+                val order = violatedOrder ?: currentDense.toIntArray().apply { sort() }
+                currentDense.clear()
+                for (id in order) currentDense.add(id)
             }
         }
         return LocalSearchMoveInspection(
