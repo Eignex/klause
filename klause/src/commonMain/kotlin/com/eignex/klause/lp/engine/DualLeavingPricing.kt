@@ -142,6 +142,18 @@ internal class DualLeavingPricing(
 
     private fun score(row: Int, violation: Double): Double = violation * violation / gamma[row]
 
+    fun describeCandidate(
+        row: Int,
+        numerical: LpScalingView,
+        beta: DoubleArray,
+        enforced: BooleanArray?,
+        finiteLower: BooleanArray?,
+        finiteUpper: BooleanArray?,
+    ): String {
+        val violation = violation(row, numerical, beta, enforced, finiteLower, finiteUpper)
+        return "$row:${basicVar[row]}:${beta[row]}:$violation:${gamma[row]}:${score(row, violation)}"
+    }
+
     companion object {
         fun admitsIndex(rows: Int, violations: Int = 0): Boolean =
             rows >= MIN_INDEXED_ROWS && violations <= indexCapacity(rows)

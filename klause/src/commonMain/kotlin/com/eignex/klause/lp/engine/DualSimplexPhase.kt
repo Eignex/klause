@@ -152,6 +152,11 @@ internal class DualSimplexPhase(
                 r = profiled(SimplexProfilePhase.PRICING) {
                     leavingPricing.select(numerical, beta, enforced, finiteLower, finiteUpper, refreshLeaving)
                 }
+                if (pivotTrace != null && model.m == 113 && observations.pivots == 72) {
+                    val row23 = leavingPricing.describeCandidate(23, numerical, beta, enforced, finiteLower, finiteUpper)
+                    val row68 = leavingPricing.describeCandidate(68, numerical, beta, enforced, finiteLower, finiteUpper)
+                    pivotTrace("leaving-input $iteration $r $row23 $row68")
+                }
                 refreshLeaving = false
                 if (r == -1 && valueUpdates > 0) {
                     progress.dualIterations--
@@ -189,6 +194,12 @@ internal class DualSimplexPhase(
                 // simplex iteration, and its true norm verifies the chosen Devex weight at no extra solve.
                 pivotRow = operations.pivotalRow(r)
                 pivotRowNorm = pivotRow.nrm2()
+                if (pivotTrace != null && model.m == 113 && observations.pivots == 40) {
+                    pivotTrace(buildString {
+                        append("norm-input $iteration $r ${pivotRow.size} ${pivotRow.count} $pivotRowNorm")
+                        pivotRow.forEachStored { index, value -> append(" $index:${value.toRawBits()}") }
+                    })
+                }
                 val trueWeight = pivotRowNorm * pivotRowNorm
                 if (!(gamma[r] < DEVEX_WEIGHT_THRESHOLD * trueWeight)) break
                 pricingState.correctWeight(r, trueWeight)
