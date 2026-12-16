@@ -422,28 +422,44 @@ class DefinitionalSweep internal constructor(
             if (cancellation() || coefficient != 0.0) return null
         }
         val integers = IntArrayList()
-        val booleans = IntArrayList()
         for (id in objective.intCoefficientValues.indices) {
             cancellation.charge(1)
             if (cancellation()) return null
             if (objective.intCoefficientValues[id] != 0L) integers.add(id)
         }
-        for (id in objective.boolWeightValues.indices) {
-            cancellation.charge(1)
-            if (cancellation()) return null
-            if (objective.boolWeightValues[id] != 0L) booleans.add(id)
+        val compact = objective.takeIf {
+            compactBoolean && integers.size == 0 && nodes.all { it is SweepNode.BoolFold }
         }
+        val booleans = pricedBooleanTerms(objective.boolWeightValues, compact != null, cancellation) ?: return null
+        val boolCoefficients = if (compact != null) emptyLongArray()
+        else LongArray(booleans.size) { objective.boolWeightValues[booleans[it]] }
         return functionalObjective(
             integers.toIntArray(),
             LongArray(integers.size) { objective.intCoefficientValues[integers[it]] },
             objective.constant,
             true,
-            booleans.toIntArray(),
-            LongArray(booleans.size) { objective.boolWeightValues[booleans[it]] },
+            booleans,
+            boolCoefficients,
             cancellation,
             captureBooleanCosts,
-            objective.takeIf { compactBoolean && integers.size == 0 && nodes.all { it is SweepNode.BoolFold } },
+            compact,
         )
+    }
+
+    private fun pricedBooleanTerms(
+        weights: LongArray,
+        compact: Boolean,
+        cancellation: ExecutionControl,
+    ): IntArray? {
+        val priced = if (compact) Bits(weights.size) else null
+        val terms = if (priced == null) IntArrayList() else null
+        for (id in weights.indices) {
+            cancellation.charge(1)
+            if (cancellation()) return null
+            if (weights[id] == 0L) continue
+            if (priced == null) checkNotNull(terms).add(id) else priced.set(id)
+        }
+        return priced?.toIntArray() ?: checkNotNull(terms).toIntArray()
     }
 
     /**
@@ -506,6 +522,16 @@ class DefinitionalSweep internal constructor(
         val boolLeaves = IntArrayList()
         val seenLeaves = IntHashSet()
         val seenBoolLeaves = IntHashSet()
+        val seenCoefficientSpan = compactBooleanObjective?.let { Bits(it.boolWeightValues.size) }
+        fun addBoolLeaf(id: Int) {
+            if (seenCoefficientSpan != null && id in 0 until seenCoefficientSpan.size) {
+                if (seenCoefficientSpan[id]) return
+                seenCoefficientSpan.set(id)
+            } else if (!seenBoolLeaves.add(id)) {
+                return
+            }
+            boolLeaves.add(id)
+        }
         val work = LongArrayList()
         repeat(terms.size) {
             cancellation.charge(1)
@@ -559,7 +585,7 @@ class DefinitionalSweep internal constructor(
             node.forEachBooleanInput { input ->
                 cancellation.charge(1)
                 if (cancellation()) return null
-                if (!reached(boolDefinitions[input]) && seenBoolLeaves.add(input)) boolLeaves.add(input)
+                if (!reached(boolDefinitions[input])) addBoolLeaf(input)
             }
         }
         for (term in terms) {
@@ -570,17 +596,24 @@ class DefinitionalSweep internal constructor(
         for (term in boolTerms) {
             cancellation.charge(1)
             if (cancellation()) return null
-            if (!reached(boolDefinitions[term]) && seenBoolLeaves.add(term)) boolLeaves.add(term)
+            if (!reached(boolDefinitions[term])) addBoolLeaf(term)
         }
         val deltaTermsFit = compactFolds == null ||
             BooleanObjectiveDelta.supportsTerms(boolTerms.size, compactFolds.size)
+        val coefficients = when {
+            compactBooleanObjective == null -> boolTermCoeffs
+            deltaTermsFit || captureBooleanCosts -> LongArray(boolTerms.size) {
+                compactBooleanObjective.boolWeightValues[boolTerms[it]]
+            }
+            else -> emptyLongArray()
+        }
         val result = FunctionalObjective(
             terms, termCoeffs, constant, minimize, emptyList(), leaves.toIntArray(),
             if (deltaTermsFit) boolTerms else emptyIntArray(),
-            if (deltaTermsFit) boolTermCoeffs else emptyLongArray(),
+            if (deltaTermsFit) coefficients else emptyLongArray(),
             emptyList(), boolLeaves.toIntArray(), cone,
             booleanCostSweep = if (captureBooleanCosts) {
-                completeBooleanCostSweep(terms, boolTerms, boolTermCoeffs, cancellation)
+                completeBooleanCostSweep(terms, boolTerms, coefficients, cancellation)
             } else null,
             compactFolds = compactFolds.orEmpty(),
             booleanTerms = compactBooleanObjective,
