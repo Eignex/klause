@@ -1154,14 +1154,18 @@ internal class NativeSatState(private val state: PropagationState) {
     // Returns false on conflict.
     private fun propagateFalse(falseLit: Int): Boolean {
         if (watches.holdsRetired(falseLit)) dropRetiredPostings(falseLit)
+        // A replacement is non-false, so moving a watch can only shrink this literal's list.
+        var listSize = watches.size(falseLit)
+        if (listSize == 0) return true
+        val sourceStart = watches.sourceStart(falseLit)
+        val capacity = watches.capacity(falseLit)
+        var tail = if (listSize > capacity) watches.tail(falseLit) else null
         // Posting and truth reads are charged once per exit instead of one ledger write each.
         val truth = boolTruth
         var work = 0L
-        // A replacement is non-false, so moving a watch can only shrink this literal's list.
-        var listSize = watches.size(falseLit)
         var wi = 0
         while (wi < listSize) {
-            val entry = watches[falseLit, wi]
+            val entry = watches.get(falseLit, wi, sourceStart, capacity, tail)
             val h = entry.toInt()
             // A satisfied blocker settles the posting without reading the clause.
             val blocker = (entry ushr 32).toInt()
@@ -1209,10 +1213,12 @@ internal class NativeSatState(private val state: PropagationState) {
                     removeWatchAt(falseLit, wi)
                 } else {
                     work += watches.removalWork(falseLit) + 4L + watches.prefixWriteWork(falseLit, wi)
-                    watches[falseLit, wi] = watches[falseLit, listSize - 1]
+                    watches[falseLit, wi] = watches.get(falseLit, listSize - 1, sourceStart, capacity, tail)
                     watches.removeLast(falseLit)
                 }
                 listSize--
+                // A detached tail can still own a large directory of empty pages.
+                if (listSize == capacity) tail = null
                 addWatch(newLit, h, otherLit)
                 continue
             }

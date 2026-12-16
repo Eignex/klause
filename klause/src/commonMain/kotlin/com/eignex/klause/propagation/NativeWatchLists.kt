@@ -41,7 +41,9 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         page[offset and NATIVE_POSTING_MASK] = entry or Long.MIN_VALUE
     }
 
-    private fun capacity(lit: Int): Int = seed.capacity(lit)
+    fun sourceStart(lit: Int): Int = seed.start(lit)
+
+    fun capacity(lit: Int): Int = seed.capacity(lit)
 
     private fun sizeAndFlags(lit: Int, capacity: Int): Int = sizes[lit] xor capacity
 
@@ -77,7 +79,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         sizes[lit] = (size or flags) xor capacity
     }
 
-    private fun tail(lit: Int): NativeWatchEntries? =
+    fun tail(lit: Int): NativeWatchEntries? =
         if (smallTails != null) smallTails[lit]
         else tailPages[lit ushr TAIL_SHIFT]?.entries?.get(lit and TAIL_MASK)
 
@@ -119,6 +121,10 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         return if (index < capacity) initialAt(lit, seed.start(lit) + index)
         else checkNotNull(tail(lit))[index - capacity]
     }
+
+    fun get(lit: Int, index: Int, sourceStart: Int, capacity: Int, tail: NativeWatchEntries?): Long =
+        if (index < capacity) initialAt(lit, sourceStart + index)
+        else checkNotNull(tail)[index - capacity]
 
     fun prefixWriteWork(lit: Int, index: Int): Long {
         if (index >= capacity(lit)) return 0L
