@@ -596,20 +596,24 @@ internal class ResumableMinimize(
         var intWeighted = false
         var single = -1
         var multiple = false
-        // The cutoff row reads only terms over the problem's own variables; any integer term among them rules out the
-        // native SAT lane, which only takes problems without integer variables.
+        // The cutoff row covers every term or is not held: a term the row leaves out could pay for a larger row sum in
+        // an improving solution. Its integer terms rule out the native SAT lane, which only takes problems without
+        // integer variables.
         var rowBools = 0
         var rowInts = 0
+        var uncovered = false
         for (v in objective.boolWeightValues.indices) {
-            boolWeighted = boolWeighted || objective.boolWeightValues[v] != 0L
-            if (objective.boolWeightValues[v] != 0L && v < problem.numBoolVars) rowBools++
+            if (objective.boolWeightValues[v] != 0L) {
+                boolWeighted = true
+                if (v < problem.numBoolVars) rowBools++ else uncovered = true
+            }
             if ((v + 1) % 256 == 0) yield(Unit)
         }
         for (v in objective.intCoefficientValues.indices) {
             if (objective.intCoefficientValues[v] != 0L) {
                 intWeighted = true
                 if (single >= 0) multiple = true else single = v
-                if (v < problem.numIntVars) rowInts++
+                if (v < problem.numIntVars) rowInts++ else uncovered = true
             }
             if ((v + 1) % 256 == 0) yield(Unit)
         }
@@ -620,7 +624,8 @@ internal class ResumableMinimize(
         if (!boolWeighted && discreteObjective && single >= 0 && !multiple) {
             singleObj = SingleIntObjective(single, objective.intCoefficientValues[single] > 0L)
         }
-        cutoffRow = !rebindable && discreteObjective && rowInts > 0 && rowBools + rowInts > 1 && singleObj == null
+        cutoffRow = !rebindable && discreteObjective && !uncovered && rowInts > 0 && rowBools + rowInts > 1 &&
+            singleObj == null
         if (params.objectiveGuidedValues && (boolWeighted || intWeighted)) {
             params = params.copy(valueSelector = SolutionGuided(IndomainBest(objective)))
         }
@@ -2155,13 +2160,18 @@ internal class ResumableMinimize(
 // optimality gap, which only node pruning reads.
 internal fun objectiveCutoffRowBound(objective: LinearObjective, incumbent: Sample): BigInt {
     var terms = BIG_ZERO
-    for (b in 0 until minOf(objective.boolWeightValues.size, incumbent.numBoolVars)) {
+    for (b in objective.boolWeightValues.indices) {
         val w = objective.boolWeightValues[b]
-        if (w != 0L && incumbent.boolValue(b)) terms += bigIntOf(w)
+        if (w == 0L) continue
+        require(b < incumbent.numBoolVars) { "the incumbent must assign every objective term" }
+        if (incumbent.boolValue(b)) terms += bigIntOf(w)
     }
-    for (i in 0 until minOf(objective.intCoefficientValues.size, incumbent.numIntVars)) {
+    for (i in objective.intCoefficientValues.indices) {
         val c = objective.intCoefficientValues[i]
-        if (c != 0L) terms += bigIntOf(c) * bigIntOf(incumbent.intValue(i))
+        if (c == 0L) continue
+        require(i < incumbent.numIntVars) { "the incumbent must assign every objective term" }
+        terms += bigIntOf(c) * bigIntOf(incumbent.intValue(i))
     }
+    require(objective.realCoefficientValues.all { it == 0.0 }) { "a cutoff row covers no real term" }
     return terms - BIG_ONE
 }

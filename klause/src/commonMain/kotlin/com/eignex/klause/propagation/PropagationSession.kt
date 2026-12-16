@@ -1263,11 +1263,15 @@ class PropagationSession private constructor(
     private var objectiveCutoff: ObjectiveCutoffPropagator? = null
     private var objectiveCutoffFactor = -1
 
-    // Registered before search, ahead of every learned object, and bound only by [tightenObjectiveCutoff].
+    // Registered before search, ahead of every learned object, and bound only by [tightenObjectiveCutoff]. Every
+    // nonzero term must name a variable of this problem: a row over part of the objective would cut off improvements.
     internal fun holdObjectiveCutoff(boolWeights: LongArray, intCoefficients: LongArray) {
         check(objectiveCutoff == null && decisionLevel == 0)
-        val bools = (0 until minOf(problem.numBoolVars, boolWeights.size)).filter { boolWeights[it] != 0L }
-        val ints = (0 until minOf(problem.numIntVars, intCoefficients.size)).filter { intCoefficients[it] != 0L }
+        val bools = boolWeights.indices.filter { boolWeights[it] != 0L }
+        val ints = intCoefficients.indices.filter { intCoefficients[it] != 0L }
+        require(bools.all { it < problem.numBoolVars } && ints.all { it < problem.numIntVars }) {
+            "an objective cutoff row must cover every objective term"
+        }
         val row = ObjectiveCutoffPropagator(
             bools.toIntArray(), LongArray(bools.size) { boolWeights[bools[it]] },
             ints.toIntArray(), LongArray(ints.size) { intCoefficients[ints[it]] },

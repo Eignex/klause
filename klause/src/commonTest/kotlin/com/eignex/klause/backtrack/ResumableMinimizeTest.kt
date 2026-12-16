@@ -218,6 +218,20 @@ class ResumableMinimizeTest {
     }
 
     @Test
+    fun `an objective term outside the problem should leave the cutoff to node pruning`() {
+        val problem = Problem(0, 2, Array(2) { IntDomain(0, 3) },
+            arrayOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0)))
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 5))
+
+        val result = BacktrackSolver(problem.bake()).minimize(objective,
+            BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = IndomainMax))
+
+        val optimal = assertIs<MinimizeResult.Optimal>(result)
+        assertEquals(0.0, optimal.objective)
+        assertTrue((optimal.stats.search.learning["learningFailuresWithoutReason"] ?: 0L) > 0L)
+    }
+
+    @Test
     fun `a selected source projection should keep an exactly checked completion that tolerance rejects`() {
         val problem = Problem(0, 0, emptyArray(), arrayOf<Factor>(
             Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ofLong(3L)),
