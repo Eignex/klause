@@ -141,8 +141,7 @@ internal fun buildSignedWeightByVar(weights: LongArray, literals: IntArray, excl
     )
 }
 
-internal fun signedFlipDelta(state: LocalSearchState, signedByVar: IntLongMap, boolVar: Int, current: Boolean): Long {
-    val signed = signedByVar[boolVar]
+private fun signedFlipDelta(state: LocalSearchState, signed: Long, boolVar: Int, current: Boolean): Long {
     if (signed == 0L) return 0L
     val pre = if (current) state.assignment.boolValue(boolVar) else !state.assignment.boolValue(boolVar)
     return if (pre) -signed else signed
@@ -155,6 +154,15 @@ internal inline fun reifiedBoolDelta(
     auxBoolVar: Int,
     signedByVar: IntLongMap,
     degreeAt: (total: Long, aux: Boolean, softCap: Int) -> Int,
+): Int = reifiedBoolDelta(state, factorId, boolVar, auxBoolVar, { signedByVar[it] }, degreeAt)
+
+internal inline fun reifiedBoolDelta(
+    state: LocalSearchState,
+    factorId: Int,
+    boolVar: Int,
+    auxBoolVar: Int,
+    signedForVar: (Int) -> Long,
+    degreeAt: (total: Long, aux: Boolean, softCap: Int) -> Int,
 ): Int {
     val aux = state.assignment.boolValue(auxBoolVar)
     val total = state.longPayload[factorId]
@@ -162,7 +170,7 @@ internal inline fun reifiedBoolDelta(
     return if (boolVar == auxBoolVar) {
         degreeAt(total, !aux, cap) - degreeAt(total, aux, cap)
     } else {
-        val change = signedFlipDelta(state, signedByVar, boolVar, current = true)
+        val change = signedFlipDelta(state, signedForVar(boolVar), boolVar, current = true)
         degreeAt(total + change, aux, cap) - degreeAt(total, aux, cap)
     }
 }
@@ -174,6 +182,15 @@ internal inline fun reifiedBoolApply(
     auxBoolVar: Int,
     signedByVar: IntLongMap,
     degreeAt: (total: Long, aux: Boolean, softCap: Int) -> Int,
+): Int = reifiedBoolApply(state, factorId, boolVar, auxBoolVar, { signedByVar[it] }, degreeAt)
+
+internal inline fun reifiedBoolApply(
+    state: LocalSearchState,
+    factorId: Int,
+    boolVar: Int,
+    auxBoolVar: Int,
+    signedForVar: (Int) -> Long,
+    degreeAt: (total: Long, aux: Boolean, softCap: Int) -> Int,
 ): Int {
     val oldTotal = state.longPayload[factorId]
     val cap = state.violationSoftCap
@@ -181,7 +198,7 @@ internal inline fun reifiedBoolApply(
         val newAux = state.assignment.boolValue(auxBoolVar)
         return degreeAt(oldTotal, newAux, cap) - degreeAt(oldTotal, !newAux, cap)
     }
-    val change = signedFlipDelta(state, signedByVar, boolVar, current = false)
+    val change = signedFlipDelta(state, signedForVar(boolVar), boolVar, current = false)
     val newTotal = oldTotal + change
     state.longPayload[factorId] = newTotal
     val aux = state.assignment.boolValue(auxBoolVar)
@@ -196,6 +213,19 @@ internal inline fun reifiedBoolUpdateBreakMake(
     signedByVar: IntLongMap,
     boolVars: IntArray,
     degreeAt: (total: Long, aux: Boolean, softCap: Int) -> Int,
+) = reifiedBoolUpdateBreakMake(
+    state, factorId, flippedVar, auxBoolVar, { signedByVar[flippedVar] }, boolVars, { signedByVar[it] }, degreeAt,
+)
+
+internal inline fun reifiedBoolUpdateBreakMake(
+    state: LocalSearchState,
+    factorId: Int,
+    flippedVar: Int,
+    auxBoolVar: Int,
+    signedForFlip: () -> Long,
+    boolVars: IntArray,
+    signedForMember: (Int) -> Long,
+    degreeAt: (total: Long, aux: Boolean, softCap: Int) -> Int,
 ) {
     val newTotal = state.longPayload[factorId]
     val newAux = state.assignment.boolValue(auxBoolVar)
@@ -206,7 +236,7 @@ internal inline fun reifiedBoolUpdateBreakMake(
         oldTotal = newTotal
     } else {
         oldAux = newAux
-        val signedFlipped = signedByVar[flippedVar]
+        val signedFlipped = signedForFlip()
         if (signedFlipped == 0L) return
         val flippedPost = state.assignment.boolValue(flippedVar)
         val changeV = if (flippedPost) signedFlipped else -signedFlipped
@@ -222,7 +252,7 @@ internal inline fun reifiedBoolUpdateBreakMake(
             preDelta = degreeAt(oldTotal, !oldAux, cap) - oldDeg
             postDelta = degreeAt(newTotal, !newAux, cap) - newDeg
         } else {
-            val signedU = signedByVar[u]
+            val signedU = signedForMember(u)
             if (signedU == 0L) {
                 preDelta = 0
                 postDelta = 0
