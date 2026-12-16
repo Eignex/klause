@@ -452,15 +452,7 @@ internal object SolveCore {
         }
         when (val outcome = result.outcome) {
             FiniteSolveOutcome.PreparedOnly -> {
-                printPresolved(
-                    solvable.finiteProblem,
-                    preparation.problem,
-                    preparation.presolve,
-                    result.preparationElapsed,
-                    common.loadElapsedMs,
-                    preparation.constructionBakeElapsed,
-                    common.diagnostic,
-                )
+                printPresolveDiagnostics(preparation.presolve, common.diagnostic)
                 return
             }
 
