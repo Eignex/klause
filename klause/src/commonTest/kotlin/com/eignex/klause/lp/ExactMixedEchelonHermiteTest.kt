@@ -1,5 +1,6 @@
 package com.eignex.klause.lp
 
+import com.eignex.klause.simplex.exact.ExactDoubleBoundedRow
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -55,12 +56,17 @@ class ExactMixedEchelonHermiteTest {
         assertEquals(BIG_ONE, bounds.realLower[0]?.num)
     }
 
-    private fun row(coefficients: Map<Int, Long>, lower: Long, upper: Long): ExactMixedBoundedRow =
-        ExactMixedBoundedRow(
-            coefficients.mapValues { BigFraction.ofLong(it.value) },
+    private fun row(coefficients: Map<Int, Long>, lower: Long, upper: Long): ExactDoubleBoundedRow =
+        ExactDoubleBoundedRow(
+            0,
+            exactRow(coefficients.mapValues { BigFraction.ofLong(it.value) }, BigFraction.ofLong(upper)),
             BigFraction.ofLong(lower),
-            BigFraction.ofLong(upper),
         )
+
+    private fun activity(row: ExactDoubleBoundedRow, values: List<BigFraction>): BigFraction =
+        row.inequality.columns.indices.fold(BigFraction.ZERO) { sum, index ->
+            sum + row.inequality.coefficients[index] * values[row.inequality.columns[index]]
+        }
 
     private fun activity(row: ExactMixedBoundedRow, values: List<BigFraction>): BigFraction =
         row.coefficients.entries.fold(

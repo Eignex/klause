@@ -5,7 +5,6 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.indices
 import com.eignex.klause.ir.linearRows
-import com.eignex.klause.lp.ExactMixedBoundedRow
 import com.eignex.klause.lp.ExactMixedEchelonHermite
 import com.eignex.klause.lp.ExactMixedTriangularBounds
 import com.eignex.klause.lp.ExactRowForm
@@ -211,18 +210,8 @@ internal class ExactLiraReductionCache(
             ExactDoubleBoundedSplit.Unknown -> ExactLiraReduction.Interrupted
 
             is ExactDoubleBoundedSplit.Split -> {
-                val bounded = split.bounded.map { row ->
-                    ExactMixedBoundedRow(
-                        row.inequality.columns.indices.associate { index ->
-                            row.inequality.columns[index] to row.inequality.coefficients[index]
-                        },
-                        row.lower,
-                        row.inequality.rhs,
-                        row.inequality.strict,
-                    )
-                }
                 val transformed = exactMixedEchelonHermite(
-                    bounded,
+                    split.bounded,
                     realColumns = model.numRealVars,
                     integerColumns = model.numIntVars,
                     cancellation = token,

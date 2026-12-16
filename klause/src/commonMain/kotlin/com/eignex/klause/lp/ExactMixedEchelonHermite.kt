@@ -4,6 +4,7 @@ import com.eignex.klause.lp.lattice.SparseIntRow
 import com.eignex.klause.lp.lattice.UnimodularTransform
 import com.eignex.klause.lp.lattice.hermiteNormalForm
 import com.eignex.klause.lp.lattice.sparseIntRow
+import com.eignex.klause.simplex.exact.ExactDoubleBoundedRow
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
@@ -137,15 +138,17 @@ private fun divideRange(
 // rational source column to an integer transformed column preserves its integrality. The integer tail is
 // row-scaled by positive denominators and reduced to Hermite form by the lattice layer.
 internal fun exactMixedEchelonHermite(
-    source: List<ExactMixedBoundedRow>,
+    source: List<ExactDoubleBoundedRow>,
     realColumns: Int,
     integerColumns: Int,
     cancellation: ExecutionControl = ExecutionControl.Never,
 ): ExactMixedEchelonHermite? {
     val columns = realColumns + integerColumns
-    val rows = source.map { row ->
-        MutableMixedRow(HashMap(row.coefficients), row.lower, row.upper, row.upperStrict)
-    }.toMutableList()
+    val rows = source.mapTo(ArrayList(source.size)) { row ->
+        val inequality = row.inequality
+        require(row.lower <= inequality.rhs) { "exact mixed row has crossed bounds" }
+        MutableMixedRow(HashMap(MixedSourceCoefficients(inequality)), row.lower, inequality.rhs, inequality.strict)
+    }
     val transform = ExactMixedTransform(columns)
     var pivot = 0
     while (pivot < realColumns) {
@@ -185,6 +188,28 @@ internal fun exactMixedEchelonHermite(
         transform,
         hermite.v,
     )
+}
+
+// Bulk-initialize the working hash map in source column order, including explicit zeros.
+private class MixedSourceCoefficients(row: ExactRationalInequality) : AbstractMap<Int, BigFraction>() {
+    override val entries: Set<Map.Entry<Int, BigFraction>> = object : AbstractSet<Map.Entry<Int, BigFraction>>() {
+        override val size: Int get() = row.columns.size
+
+        override fun iterator(): Iterator<Coefficient> = object : Iterator<Coefficient> {
+            private var index = 0
+
+            override fun hasNext(): Boolean = index < size
+
+            override fun next(): Coefficient {
+                if (!hasNext()) throw NoSuchElementException()
+                val entry = Coefficient(row.columns[index], row.coefficients[index])
+                index++
+                return entry
+            }
+        }
+    }
+
+    private data class Coefficient(override val key: Int, override val value: BigFraction) : Map.Entry<Int, BigFraction>
 }
 
 private class MutableMixedRow(

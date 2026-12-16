@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.relaxation
 
+import com.eignex.klause.lp.ExactOrderedTerms
 import com.eignex.klause.lp.exactRow
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.util.numbers.BigFraction
@@ -48,10 +49,12 @@ internal fun envelopeRow(
     terms: List<Pair<Int, BigFraction>>,
     rhs: BigFraction,
     strict: Boolean = false,
-): ExactRationalInequality {
+): ExactRationalInequality = exactRow(mergeEnvelopeTerms(terms), rhs, strict)
+
+private fun mergeEnvelopeTerms(terms: List<Pair<Int, BigFraction>>): Map<Int, BigFraction> {
     val merged = HashMap<Int, BigFraction>()
     for ((column, coefficient) in terms) merged[column] = (merged[column] ?: BigFraction.ZERO) + coefficient
-    return exactRow(merged, rhs, strict)
+    return merged
 }
 
 internal fun squareTangent(operand: Int, result: Int, at: BigFraction): ExactRationalInequality =
@@ -85,9 +88,8 @@ internal fun productEnvelopes(
     if (fixedLeft != null || fixedRight != null) {
         val operand = if (fixedLeft != null) right else left
         val value = fixedLeft ?: checkNotNull(fixedRight)
-        val terms = listOf(result to BigFraction.ONE, operand to value.negated())
-        return listOf(envelopeRow(terms, BigFraction.ZERO),
-            envelopeRow(terms.map { it.first to it.second.negated() }, BigFraction.ZERO))
+        val terms = ExactOrderedTerms(mergeEnvelopeTerms(listOf(result to BigFraction.ONE, operand to value.negated())))
+        return listOf(terms.row(BigFraction.ZERO, strict = false), terms.negatedRow(BigFraction.ZERO, strict = false))
     }
     val lo = leftInterval.lower ?: return emptyList()
     val hi = leftInterval.upper ?: return emptyList()
