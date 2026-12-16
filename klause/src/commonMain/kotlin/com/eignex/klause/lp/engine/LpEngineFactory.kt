@@ -19,6 +19,7 @@ internal data class LpPricingOptions(
     val basisEntryLimit: Long = Long.MAX_VALUE,
     val basisWorkLimit: Long = Long.MAX_VALUE,
     val crashViolatedLogicals: Boolean = false,
+    val simplexTrace: SimplexTraceFactory? = null,
 )
 
 // Each `workLimit` bounds one solve in [LpWork] operations; 0 leaves it unbounded.
@@ -149,6 +150,7 @@ internal data class LpSolveContext(
     val startArbitraryPrecision: Boolean = false,
     val preserveOverflowCheckpoint: Boolean = true,
     val onQuery: ((LpQueryObservation) -> Unit)? = null,
+    val simplexTrace: SimplexTraceFactory? = null,
     // Deductions consume float results within tolerances. The finite pipeline selects this mode from source semantics.
     val numericalDeductions: Boolean = false,
     val refinementLimits: LpRefinementLimits = LpRefinementLimits(),

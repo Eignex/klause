@@ -2,8 +2,11 @@ package com.eignex.klause.lp.engine
 
 import kotlin.time.TimeSource
 
+internal typealias SimplexTraceFactory = (LpModel, LpScalingView, Long, Int) -> ((String) -> Unit)?
+
 internal abstract class SimplexPhaseMonitor {
     abstract val trace: SimplexProgressTrace?
+    open val pivotTrace: ((String) -> Unit)? get() = null
 
     abstract fun sample(phase: SimplexPhase, beta: DoubleArray)
 

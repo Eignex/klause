@@ -94,6 +94,10 @@ internal class DualSimplexPhase(
         val eligOrdered = eligibleOrdered // scratch for the ratio-ordered permutation of [elig]
         val theoryCandidates = theoryColumns
         workspace.beginDualPass()
+        val pivotTrace = monitor.pivotTrace
+        pivotTrace?.invoke("dual-start ${basicVar.contentHashCode()}" +
+            " ${status.fold(1) { digest, side -> 31 * digest + side.ordinal }}" +
+            " $cachedValues $zeroObjective $feasibilityOnly")
         var epoch = 0
         // Whether an iterate's basic values are in [beta], so a solve that stops short can still hand
         // back its bound. The buffer is reused, and holds the last iterate the loop completed.
@@ -323,6 +327,13 @@ internal class DualSimplexPhase(
                 }
             } else {
                 reducedPricing.clear()
+            }
+            if (pivotTrace != null) {
+                var flipped = 1
+                for (offset in 0 until choice.flipCount) flipped = 31 * flipped + elig[offset]
+                pivotTrace("dual ${observations.pivots} $iteration $r $leaving $q $belowLower" +
+                    " ${choice.flipCount} $flipped ${elig.size} ${artificialBounds.active} ${choice.ministep}" +
+                    " ${beta[r]} $worst ${gamma[r]} $pivotRowNorm ${ratioBuf[q]} $spikePivot")
             }
             flipPassedBreakpoints(elig, choice.flipCount)
             if (choice.ministep) observations.lastHarrisMinistepSelections++

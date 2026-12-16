@@ -227,8 +227,10 @@ internal class RevisedSimplex(
     private var basisCaptureEligible = model.exactState == null
     override var solvedExactState: LpExactState? = null
         private set
+    private val pivotTrace = pricing.simplexTrace?.invoke(model, numerical, workLimit, iterationLimit)
     private val phaseMonitor = object : SimplexPhaseMonitor() {
         override val trace: SimplexProgressTrace? get() = progressTrace
+        override val pivotTrace: ((String) -> Unit)? get() = this@RevisedSimplex.pivotTrace
 
         override fun sample(phase: SimplexPhase, beta: DoubleArray) = traceProgress(phase, beta)
 
@@ -249,8 +251,10 @@ internal class RevisedSimplex(
             this@RevisedSimplex.spike(column)
             return spikeVec
         }
-        override fun foldPivot(row: Int, entering: Int, leaving: Int): PivotFold =
-            this@RevisedSimplex.foldPivot(row, entering, leaving, withPivotEta = false)
+        override fun foldPivot(row: Int, entering: Int, leaving: Int): PivotFold {
+            pivotTrace?.invoke("primal $row $leaving $entering")
+            return this@RevisedSimplex.foldPivot(row, entering, leaving, withPivotEta = false)
+        }
 
         override fun refactorAtSafePoint(): PrimalPhaseRefactor? = when (refactorAtQualitySafePoint()) {
             null -> null

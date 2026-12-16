@@ -271,10 +271,13 @@ internal class BacktrackWorkerConfig(
                 })
             } else null
         val finite = LpSolveContext.finite(numericalLp)
-        val context = if (onLpQuery == null && trace == null) finite else finite.copy(onQuery = {
-            onLpQuery?.invoke(workerLabel, observedCutoff, it)
-            trace?.query(it)
-        })
+        val context = if (onLpQuery == null && trace == null) finite else finite.copy(
+            onQuery = {
+                onLpQuery?.invoke(workerLabel, observedCutoff, it)
+                trace?.query(it)
+            },
+            simplexTrace = trace?.let { it::openRootSimplex },
+        )
         val mixedIntegerBlockFastPath = objective != null &&
             (label == BacktrackArm.SatOptimized.label || label == BacktrackArm.SelectorSwitch.label)
         val solver = BacktrackSolver(

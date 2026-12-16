@@ -5,7 +5,9 @@ import com.eignex.klause.backtrack.PooledGuidanceKind
 import com.eignex.klause.backtrack.PooledGuidanceObservation
 import com.eignex.klause.backtrack.PooledGuidanceObserver
 import com.eignex.klause.lp.bounding.LpRootPointObserver
+import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpQueryObservation
+import com.eignex.klause.lp.engine.LpScalingView
 import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
@@ -26,6 +28,8 @@ internal class PortfolioBranchTrace(
     private var sequence = 0
     private var count = 0
     private var queries = 0
+    private var rootSolvers = 0
+    private var rootRows = 0
     private var omitted = 0
     private var lastCutoff: Long? = null
     private var lastVersion: Long? = null
@@ -109,10 +113,37 @@ internal class PortfolioBranchTrace(
             return
         }
         val model = query.model
-        val view = model.doubleView
         val basis = query.captureBasis()
         val knownOwner = owners.indexOfFirst { it === query.owner }
         val owner = if (knownOwner >= 0) knownOwner else owners.size.also { owners.add(query.owner) }
+        val basisStatus = basis?.status?.fold(1) { digest, status -> 31 * digest + status.ordinal }
+        record("query $owner ${query.sequence} ${query.route} ${query.retained}" +
+            " ${query.workLimit} ${query.iterationLimit} ${query.pricing.tieSeed}" +
+            " ${model.n} ${model.m} ${model.objConstantD.toBits()} ${fingerprint(model)}" +
+            " ${basis?.basicVars?.contentHashCode()} $basisStatus")
+    }
+
+    fun openRootSimplex(model: LpModel, scaled: LpScalingView, workLimit: Long, pivotLimit: Int): ((String) -> Unit)? {
+        if (slices.isNotEmpty()) return null
+        val owner = rootSolvers++
+        val matrix = listOf(scaled.colPtr.contentHashCode(), scaled.rowIdx.contentHashCode(),
+            scaled.colVal.contentHashCode()).joinToString(":")
+        val rhs = DoubleArray(scaled.m, scaled::rhsD).contentHashCode()
+        val cost = DoubleArray(scaled.numVars, scaled::costD).contentHashCode()
+        val lower = DoubleArray(scaled.numVars, scaled::lowerD).contentHashCode()
+        val upper = DoubleArray(scaled.numVars, scaled::upperD).contentHashCode()
+        record("root-lp $owner open $workLimit $pivotLimit ${model.n} ${model.m}" +
+            " ${model.objConstantD.toBits()} ${fingerprint(model)}" +
+            " ${scaled.version} $matrix $rhs:$cost:$lower:$upper")
+        return { row ->
+            if (slices.isEmpty()) {
+                if (rootRows++ < 1024) record("root-lp $owner $row") else omitted++
+            }
+        }
+    }
+
+    private fun fingerprint(model: LpModel): String {
+        val view = model.doubleView
         val shape = if (view == null) {
             listOf(model.csc.colPtr.contentHashCode(), model.csc.rowIdx.contentHashCode(),
                 model.csc.colVal.contentHashCode(), model.rhs.contentHashCode(), model.cost.contentHashCode(),
@@ -122,11 +153,7 @@ internal class PortfolioBranchTrace(
                 view.rhs.contentHashCode(), view.cost.contentHashCode(), view.upper.contentHashCode(),
                 view.hasUpper.contentHashCode(), view.loShift.contentHashCode())
         }
-        val basisStatus = basis?.status?.fold(1) { digest, status -> 31 * digest + status.ordinal }
-        record("query $owner ${query.sequence} ${query.route} ${query.retained}" +
-            " ${query.workLimit} ${query.iterationLimit} ${query.pricing.tieSeed}" +
-            " ${model.n} ${model.m} ${model.objConstantD.toBits()} ${shape.joinToString(":")}" +
-            " ${basis?.basicVars?.contentHashCode()} $basisStatus")
+        return shape.joinToString(":")
     }
 
     fun enter(segment: Long) = record("segment $segment")
