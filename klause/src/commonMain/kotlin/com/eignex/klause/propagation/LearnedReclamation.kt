@@ -8,6 +8,8 @@ import com.eignex.util.collections.storage.borrowBackingArray
 
 internal enum class ReclamationStatus { WITHIN_LIMIT, RECLAIMED, PROTECTED_FLOOR, DEFERRED, CANCELLED }
 
+internal enum class LearnedSweep { Done, Advanced, Stalled }
+
 internal data class LearnedReclamation(
     val status: ReclamationStatus,
     val beforeBytes: Long? = null,
