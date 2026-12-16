@@ -3,63 +3,63 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.ir.Problem
 import kotlin.reflect.KClass
 
-/**
- * Per-invariant dynamic weights that weighted-violation strategies read and bump between picks; the engine also
- * bumps factors an exact completion refutes. Allocated on first [factorWeights] access, so weight-blind strategies
- * pay nothing.
- */
-class FactorWeightBook(private val problem: Problem) {
+/** Per-invariant dynamic weights that weighted-violation strategies read and bump between picks. */
+class FactorWeightBook internal constructor(private val problem: Problem, private val uniformClass: Boolean) {
+    constructor(problem: Problem) : this(problem, false)
 
     /** Damps over-represented factor classes by population so no kind dominates by count; set before first access. */
     var normalizeWeightsByClass: Boolean = false
         internal set
 
-    private var _factorWeights: DoubleArray? = null
+    private var live: LiveFactorWeights? = null
     private var baseSnapshot: DoubleArray? = null
-    private var dampedClasses: Map<KClass<*>, Double> = emptyMap()
+    private var seed: FactorWeightSeed? = null
 
     /** Live per-invariant weights. Implied invariants start at [IMPLIED_FACTOR_INITIAL_WEIGHT] so the implied bulk
      *  cannot dominate the first descent; bumping still raises one that persistently blocks progress. */
-    val factorWeights: DoubleArray
-        get() {
-            _factorWeights?.let { return it }
-            preparation().forEach { }
-            return checkNotNull(_factorWeights)
-        }
+    val factorWeights: DoubleArray get() = activeWeights().array
 
-    /** The seeded weights, never mutated; smoothing pulls the live weights back toward them, so the seeding survives
-     *  reactive bumping. */
+    /** The seeded weights, never mutated; smoothing pulls the live weights back toward them. */
     val baseFactorWeights: DoubleArray
         get() {
             baseSnapshot?.let { return it }
-            factorWeights
-            return DoubleArray(problem.numFactors, ::seedWeight).also { baseSnapshot = it }
+            activeWeights()
+            return DoubleArray(problem.numFactors, checkNotNull(seed)::get).also { baseSnapshot = it }
         }
 
-    /** True iff [factorWeights] has been allocated; probing it does not force the allocation. */
-    val allocated: Boolean get() = _factorWeights != null
+    /** True when the seed weights are available to score moves. */
+    val allocated: Boolean get() = live != null
 
-    internal fun baseWeight(factor: Int): Double = baseSnapshot?.get(factor) ?: seedWeight(factor)
+    internal fun activeWeights(): LiveFactorWeights {
+        live?.let { return it }
+        preparation().forEach { }
+        return checkNotNull(live)
+    }
 
-    private fun seedWeight(factor: Int): Double {
-        if (problem.impliedFactorMask?.get(factor) == true) return IMPLIED_FACTOR_INITIAL_WEIGHT
-        if (dampedClasses.isEmpty()) return 1.0
-        return dampedClasses[problem.factors[factor]::class] ?: 1.0
+    internal fun baseWeight(factor: Int): Double = baseSnapshot?.get(factor) ?: checkNotNull(seed).get(factor)
+
+    internal fun snapshot(): LiveFactorWeights? = live?.snapshot()
+
+    internal fun restoreSteps(snapshot: LiveFactorWeights): Sequence<Unit> = sequence {
+        yieldAll(preparation())
+        if (snapshot.size == problem.numFactors) {
+            for (copy in snapshot.restoreSteps()) {
+                if (copy == null) yield(Unit) else live = copy
+            }
+        }
     }
 
     internal fun preparation(): Sequence<Unit> = sequence {
-        if (_factorWeights != null) return@sequence
-        val n = problem.numFactors
-        val implied = problem.impliedFactorMask
-        val w = DoubleArray(n)
-        yield(Unit)
+        if (live != null) return@sequence
+        val source = problem
+        val implied = source.impliedFactorMask
         val counts = HashMap<KClass<*>, Int>()
-        if (normalizeWeightsByClass) {
-            for (i in 0 until n) {
+        if (normalizeWeightsByClass && !uniformClass) {
+            for (i in 0 until source.numFactors) {
                 if (i % INITIALIZATION_BATCH == 0) yield(Unit)
                 if (implied != null && implied[i]) continue
-                val k = problem.factors[i]::class
-                counts[k] = (counts[k] ?: 0) + 1
+                val kind = source.factors[i]::class
+                counts[kind] = (counts[kind] ?: 0) + 1
             }
         }
         var total = 0L
@@ -75,11 +75,19 @@ class FactorWeightBook(private val problem: Problem) {
             if (count > meanClassSize) damped[kind] = meanClassSize / count
             if (++visited % INITIALIZATION_BATCH == 0) yield(Unit)
         }
-        dampedClasses = damped
-        for (i in 0 until n) {
-            if (i % INITIALIZATION_BATCH == 0) yield(Unit)
-            w[i] = seedWeight(i)
+        val baseline = if (damped.isEmpty() && implied == null) {
+            FactorWeightSeed { 1.0 }
+        } else {
+            FactorWeightSeed { factor ->
+                when {
+                    implied?.get(factor) == true -> IMPLIED_FACTOR_INITIAL_WEIGHT
+                    damped.isEmpty() -> 1.0
+                    else -> damped[source.factors[factor]::class] ?: 1.0
+                }
+            }
         }
-        _factorWeights = w
+        yield(Unit)
+        seed = baseline
+        live = LiveFactorWeights(source.numFactors, baseline)
     }
 }

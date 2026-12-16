@@ -78,7 +78,7 @@ class LocalSearchProblem private constructor(
                         } else {
                             selection?.invariant(fid, domains) ?: factor.invariantProjection(domains)
                         }
-                        scoring.append(fid, invariant)
+                        scoring.append(fid, factor, invariant)
                         if (invariant === NoInvariant) continue
                         factor.boolVars.forEachVariableOnce(boolSeen, fid) { boolCounts[it]++ }
                         factor.intVars.forEachVariableOnce(intSeen, fid) { intCounts[it]++ }

@@ -1,7 +1,7 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.DEFAULT_VIOLATION_SOFT_CAP
-import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.objective.ObjectiveBoundFactor
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -57,7 +57,10 @@ class LocalSearchState private constructor(
         rng: Random,
         assumptions: Assumptions = Assumptions.None,
         projection: LocalSearchProblem = model.openProjection(),
-    ) : this(model, rng, assumptions, projection, LocalSearchBuffers.preparation(model.problem).filterNotNull().first())
+    ) : this(
+        model, rng, assumptions, projection,
+        LocalSearchBuffers.preparation(model.problem, projection.scoring).filterNotNull().first(),
+    )
 
     internal companion object {
         fun preparation(
@@ -66,7 +69,7 @@ class LocalSearchState private constructor(
             assumptions: Assumptions,
             projection: LocalSearchProblem,
         ): Sequence<LocalSearchState?> = sequence {
-            for (buffers in LocalSearchBuffers.preparation(model.problem)) {
+            for (buffers in LocalSearchBuffers.preparation(model.problem, projection.scoring)) {
                 yield(buffers?.let { LocalSearchState(model, rng, assumptions, projection, it) })
             }
         }
@@ -91,9 +94,12 @@ class LocalSearchState private constructor(
     /** Invariant ids currently violated (degree > 0). */
     val violated: IntSwapSet = buffers.violated
 
+    internal val degrees: LocalSearchDegreeState = buffers.degrees
+    internal val intScratch: LocalSearchIntPayload = buffers.intPayload
+
     /** Per-invariant graded violation degree, the source of [violated] membership (`degree > 0`) and [cost]. */
-    val factorDegree: IntArray = buffers.factorDegree
-    val intPayload: IntArray = buffers.intPayload
+    val factorDegree: IntArray get() = degrees.array
+    val intPayload: IntArray get() = intScratch.array
 
     /** Per-factor `Long` scratch for running sums that can exceed the 32-bit range. */
     val longPayload: LongArray by lazy(LazyThreadSafetyMode.NONE) { LongArray(problem.numFactors) }
@@ -119,11 +125,7 @@ class LocalSearchState private constructor(
     internal val repairChainProposals: MoveSink by lazy(LazyThreadSafetyMode.NONE) { MoveSink() }
 
     // Clause degrees are binary, so their maintained break/make counts sum the exact raw delta.
-    internal val repairChainClauseOnly: Boolean by lazy(LazyThreadSafetyMode.NONE) {
-        (projection.selection == null ||
-            projection.selection.builtInScoring) &&
-            problem.factors.all { it is Clause }
-    }
+    internal val repairChainClauseOnly: Boolean get() = projection.scoring.clauseOnly
 
     /** The problem's invariants, with one entry per model factor. */
     val factors: Array<out Invariant> get() = projection.invariants
@@ -136,7 +138,7 @@ class LocalSearchState private constructor(
     internal var circuitCompletion: CircuitMoveCompletion? = null
 
     /** Per-invariant dynamic constraint weights and their class-normalised baseline. */
-    val weights: FactorWeightBook = FactorWeightBook(problem)
+    val weights: FactorWeightBook = FactorWeightBook(problem, scoring.clauseOnly)
 
     /** Optimize-phase objective view: the injected objective, shaping lambda, and objective-hot-spot
      *  int-var bias. */
@@ -156,8 +158,8 @@ class LocalSearchState private constructor(
     val step: Long get() = tabu.step
 
     // Walks that never query Boolean break/make scores avoid their initialization and maintenance cost.
-    private val cachedBoolBreakCount: IntArray = buffers.cachedBoolBreakCount
-    private val cachedBoolMakeCount: IntArray = buffers.cachedBoolMakeCount
+    private val cachedBoolBreakCount: IntArray by lazy(LazyThreadSafetyMode.NONE) { IntArray(problem.numBoolVars) }
+    private val cachedBoolMakeCount: IntArray by lazy(LazyThreadSafetyMode.NONE) { IntArray(problem.numBoolVars) }
     private var boolScoresInitialized = false
     internal val boolBreakCount: IntArray
         get() {
@@ -198,10 +200,6 @@ class LocalSearchState private constructor(
 
     /** Configuration-Checking flag per integer variable. See [boolConfChange]. */
     val intConfChange: BooleanArray = buffers.intConfChange
-
-    // Only the model's own factors make neighbours: the objective-bound overlay spans every objective variable, so
-    // it would make them all neighbours of each other and cost a pass over the objective per flip.
-    private val confNeighbours = buffers.confNeighbours
 
     private val probe = LocalSearchProbe(this, buffers.probeTouched, buffers.probeWasViolated)
     private val moveIntSeeds = IntArrayList(2)
@@ -370,9 +368,9 @@ class LocalSearchState private constructor(
     internal fun clearViolationState() {
         for (i in 0 until problem.numFactors) violated.remove(i)
         cost = 0L
-        for (v in cachedBoolBreakCount.indices) {
-            cachedBoolBreakCount[v] = 0
-            cachedBoolMakeCount[v] = 0
+        if (boolScoresInitialized) {
+            cachedBoolBreakCount.fill(0)
+            cachedBoolMakeCount.fill(0)
         }
     }
 
@@ -381,7 +379,7 @@ class LocalSearchState private constructor(
             val factor = scoring[id]
             factor.initialize(this, id)
             val deg = factor.violationDegree(this, id)
-            factorDegree[id] = deg
+            degrees[id] = deg
             if (deg > 0) {
                 violated.add(id)
                 cost += deg
@@ -797,10 +795,10 @@ class LocalSearchState private constructor(
         )
     }
 
-    /** `Σ factorWeights(f) · Δviolated(f)` for [move]. Allocates [FactorWeightBook.factorWeights] when untouched, so
+    /** `Σ factorWeights(f) · Δviolated(f)` for [move]. Prepares the seed weights when untouched, so
      *  a probe checks [FactorWeightBook.allocated] first. */
     fun weightedNetDelta(move: Move): Double {
-        val w = weights.factorWeights
+        val w = weights.activeWeights()
         if (feedsDefinitions(move)) return evaluateMove(move).weightedNetDelta
         return when (move) {
             is Move.BoolFlip -> {
@@ -1045,9 +1043,10 @@ class LocalSearchState private constructor(
 
     private fun markNeighborConfChange(factorIds: FactorOccurrences) {
         factorIds.forEach { factorId ->
-            if (!confNeighbours[factorId]) return@forEach
-            for (v in problem.factors[factorId].boolVars) boolConfChange[v] = true
-            for (v in problem.factors[factorId].intVars) intConfChange[v] = true
+            val factor = problem.factors[factorId]
+            if (factor is ObjectiveBoundFactor) return@forEach
+            for (v in factor.boolVars) boolConfChange[v] = true
+            for (v in factor.intVars) intConfChange[v] = true
         }
     }
 
@@ -1164,11 +1163,11 @@ class LocalSearchState private constructor(
 
     // Reconcile exact degrees independently of apply status deltas; fused updates avoid a second degree read.
     private fun updateViolation(factorId: Int, newDegree: Int = scoring[factorId].violationDegree(this, factorId)) {
-        val oldDegree = factorDegree[factorId]
+        val oldDegree = degrees[factorId]
         val delta = newDegree - oldDegree
         if (delta == 0) return
         probe.recordDegreeChange(factorId, oldDegree)
-        factorDegree[factorId] = newDegree
+        degrees[factorId] = newDegree
         cost += delta
         if (newDegree > 0) violated.add(factorId) else violated.remove(factorId)
     }

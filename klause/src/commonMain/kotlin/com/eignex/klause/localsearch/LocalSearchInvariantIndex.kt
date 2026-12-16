@@ -1,5 +1,9 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.bool.ClauseInvariant
+import com.eignex.klause.ir.Factor
+
 /** Uniform pages retain one scorer for runs of factors sharing a stateless invariant. */
 internal class LocalSearchInvariantIndex(factorCount: Int) {
     private val dense = arrayOfNulls<Array<Invariant>>(pageCount(factorCount))
@@ -7,6 +11,11 @@ internal class LocalSearchInvariantIndex(factorCount: Int) {
     private val size = factorCount
 
     val array: Array<out Invariant> by lazy { Array(size) { this[it] } }
+    var clauseOnly: Boolean = true
+        private set
+    private var maxClauseSize: Int = 0
+    val narrowClauseCounts: Boolean get() = clauseOnly && maxClauseSize <= UByte.MAX_VALUE.toInt()
+
     var hasSteppedInvariants: Boolean = false
         private set
 
@@ -16,9 +25,14 @@ internal class LocalSearchInvariantIndex(factorCount: Int) {
     }
 
     // Factors are appended in source order before the shared projection is published.
-    fun append(factor: Int, invariant: Invariant) {
+    fun append(factor: Int, source: Factor, invariant: Invariant) {
         val page = factor / PROJECTION_BATCH
         val offset = factor % PROJECTION_BATCH
+        if (invariant === ClauseInvariant && source is Clause) {
+            maxClauseSize = maxOf(maxClauseSize, source.size)
+        } else {
+            clauseOnly = false
+        }
         if (invariant is SteppedIntInvariant) hasSteppedInvariants = true
         val slots = dense[page]
         if (slots != null) {

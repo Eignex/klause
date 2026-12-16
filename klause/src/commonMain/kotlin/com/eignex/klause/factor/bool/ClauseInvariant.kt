@@ -11,7 +11,7 @@ internal object ClauseInvariant : Invariant {
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
         val clause = clause(state, factorId)
-        state.intPayload[factorId] = if (clause.tautological) 1 else countTrue(clause, state)
+        state.intScratch[factorId] = if (clause.tautological) 1 else countTrue(clause, state)
     }
 
     private fun countTrue(clause: Clause, state: LocalSearchState): Int {
@@ -23,11 +23,11 @@ internal object ClauseInvariant : Invariant {
         return count
     }
 
-    override fun isViolated(state: LocalSearchState, factorId: Int): Boolean = state.intPayload[factorId] == 0
+    override fun isViolated(state: LocalSearchState, factorId: Int): Boolean = state.intScratch[factorId] == 0
 
     override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
         val clause = clause(state, factorId)
-        val count = state.intPayload[factorId]
+        val count = state.intScratch[factorId]
         if (count > 1 || clause.tautological) return 0
         val literal = clause.literalOn(boolVar)
         if (literal == Lit.NONE) return 0
@@ -39,9 +39,9 @@ internal object ClauseInvariant : Invariant {
         if (clause.tautological) return 0
         val literal = clause.literalOn(boolVar)
         if (literal == Lit.NONE) return 0
-        val before = state.intPayload[factorId]
+        val before = state.intScratch[factorId]
         val after = before + if (Lit.evaluate(literal, state.assignment.boolValue(boolVar))) 1 else -1
-        state.intPayload[factorId] = after
+        state.intScratch[factorId] = after
         return when {
             after == 0 -> 1
             before == 0 -> -1
@@ -58,7 +58,7 @@ internal object ClauseInvariant : Invariant {
 
     override fun updateBoolBreakMakeForFlip(state: LocalSearchState, factorId: Int, flippedVar: Int) {
         val clause = clause(state, factorId)
-        val after = state.intPayload[factorId]
+        val after = state.intScratch[factorId]
         if (after > 2 || clause.tautological) return
         val literal = clause.literalOn(flippedVar)
         if (literal == Lit.NONE) return

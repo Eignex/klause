@@ -64,13 +64,13 @@ class WeightSchedule(
     }
 
     internal fun applyTo(book: FactorWeightBook, violated: IntSwapSet, rng: Random) {
-        val weights = book.factorWeights
+        val weights = book.activeWeights()
         if (!pendingBump) return
         pendingBump = false
         val relaxNow = shouldRelax(rng)
-        if (relaxBeforeBump && relaxNow) relax(weights, book::baseWeight)
+        if (relaxBeforeBump && relaxNow) relax(book)
         violated.forEach { weights[it] += increment }
-        if (!relaxBeforeBump && relaxNow) relax(weights, book::baseWeight)
+        if (!relaxBeforeBump && relaxNow) relax(book)
     }
 
     /** Per-step convenience for strategies that maintain weights inline: stall-detect then apply. */
@@ -85,6 +85,16 @@ class WeightSchedule(
         if (relaxBeforeBump && relaxNow) relax(weights) { base[it] }
         for (fid in violated) weights[fid] += increment
         if (!relaxBeforeBump && relaxNow) relax(weights) { base[it] }
+    }
+
+    private fun relax(book: FactorWeightBook) {
+        val weights = book.activeWeights()
+        for (i in 0 until weights.size) {
+            val old = weights[i]
+            val target = relaxTargetScale * book.baseWeight(i)
+            val next = target + (old - target) * relaxKeep
+            if (next.toRawBits() != old.toRawBits()) weights[i] = next
+        }
     }
 
     private fun shouldRelax(rng: Random): Boolean =
