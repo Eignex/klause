@@ -296,7 +296,9 @@ internal class ExactRealArithmetic(
                         ExactRealFunction.ATAN -> transcendental.atan(argument, terms)
                         ExactRealFunction.ASIN -> transcendental.asin(argument.unitArgument(), terms)
                         ExactRealFunction.ACOS -> transcendental.acos(argument.unitArgument(), terms)
-                        ExactRealFunction.LOGISTIC -> transcendental.logistic(argument, terms) { it.compactArgument(terms) }
+                        ExactRealFunction.LOGISTIC -> transcendental.logistic(argument, terms) {
+                            it.compactArgument(terms)
+                        }
                     }
                 }
                 is ExactRealExpression.Sum -> children.fold(RationalEnclosure.point(BigFraction.ZERO)) { sum, child ->
