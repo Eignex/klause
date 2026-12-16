@@ -26,12 +26,22 @@ internal object AmoCliqueMerge {
     // Per factor visited and per literal compared against a candidate clique, in simplex-operation units.
     private const val MATCH_WORK_WEIGHT = 5L
     private const val INDEX_WORK_PER_LITERAL = 48L
+    private const val FOOTPRINT_WORK_PER_LITERAL = 32L
 
-    fun mergeAmoCliques(problem: Problem, cancellation: ExecutionControl = ExecutionControl.Never): PassDelta {
+    fun mergeAmoCliques(
+        problem: Problem,
+        cancellation: ExecutionControl = ExecutionControl.Never,
+        source: Boolean = false,
+    ): PassDelta {
         val factors = problem.factors
-        val cliques = maximalPersistentAmoCliques(factors.asList(), cancellation)
+        val fundWork = cancellation.workFunding()
+        val fundMatch: (Long) -> Boolean = if (source) fundWork else { work ->
+            cancellation.charge(work)
+            true
+        }
+        val cliques = maximalPersistentAmoCliques(factors.asList(), cancellation, fundWork.takeIf { source })
             .filter { it.size >= MIN_CLIQUE_SIZE }
-        if (cliques.isEmpty() || cancellation()) return PassDelta()
+        if (cancellation() || cliques.isEmpty()) return PassDelta()
 
         // Index cliques by member literal so each factor is matched only against the cliques that could
         // contain its footprint, rather than all of them.
@@ -39,7 +49,7 @@ internal object AmoCliqueMerge {
         for (ci in cliques.indices) {
             if ((ci and 0x3F) == 0 && cancellation()) return PassDelta()
             val clique = cliques[ci]
-            if (!cancellation.payIndexing(clique.size)) return PassDelta()
+            if (!fundWork(clique.size * INDEX_WORK_PER_LITERAL)) return PassDelta()
             for (l in clique) litToCliques.getOrPut(l) { IntArrayList() }.add(ci)
         }
 
@@ -54,13 +64,16 @@ internal object AmoCliqueMerge {
             if ((i and 0x3F) == 0 && cancellation()) return PassDelta()
             val f = factors[i]
             if (f is Clause && f.literals.size >= MIN_CLIQUE_SIZE) {
-                if (!cancellation.payIndexing(f.literals.size)) return PassDelta()
+                if (!fundWork(f.literals.size * INDEX_WORK_PER_LITERAL)) return PassDelta()
                 atLeastOne.getOrPut(f.literals.toHashSet()) { i }
             }
-            cancellation.charge(MATCH_WORK_WEIGHT)
-            val fp = footprint(f) ?: continue
+            if (!fundMatch(MATCH_WORK_WEIGHT)) return PassDelta()
+            val fp = footprint(f) { literals ->
+                if (source && !fundWork(literals * FOOTPRINT_WORK_PER_LITERAL)) return PassDelta()
+            } ?: continue
             val cand = litToCliques[fp.first()] ?: continue
-            cancellation.charge(MATCH_WORK_WEIGHT * cand.size * fp.size)
+            val matchWork = MATCH_WORK_WEIGHT * cand.size * fp.size
+            if (!fundMatch(matchWork)) return PassDelta()
             for (k in 0 until cand.size) {
                 val ci = cand[k]
                 val c = cliques[ci]
@@ -77,26 +90,17 @@ internal object AmoCliqueMerge {
             val amo = materialisingAmo[ci]
             val subs = subsumed[ci]
             val alo = atLeastOne[c] ?: -1
-            val lits = c.toIntArray().also { it.sort() } // deterministic literal order
-            when {
-                // At-most-one + at-least-one over the same literals ⇒ exactly-one. Fold both (and any
-                // subsumed at-most-ones) into a single Cardinality(1, 1). Requires an at-most-one to
-                // exist — materialised, or one we would otherwise emit (≥ 2 subsumed).
-                alo >= 0 && (amo >= 0 || subs.size >= 2) -> {
-                    dropped.add(alo)
-                    if (amo >= 0) dropped.add(amo)
-                    for (k in 0 until subs.size) dropped.add(subs[k])
-                    added.add(Cardinality(lits, min = 1, max = 1))
-                }
-
-                // The clique already exists as an at-most-one: keep it, drop only the strictly-smaller subsumed.
-                amo >= 0 -> for (k in 0 until subs.size) dropped.add(subs[k])
-
-                // Emit the at-most-one only when it collapses ≥ 2 constraints (net factor reduction).
-                subs.size >= 2 -> {
-                    for (k in 0 until subs.size) dropped.add(subs[k])
-                    added.add(Cardinality(lits, min = 0, max = 1))
-                }
+            // A new at-most-one requires at least two subsumed factors to keep a net reduction.
+            if (amo < 0 && subs.size < 2) continue
+            val exactlyOne = alo >= 0
+            if (exactlyOne) {
+                dropped.add(alo)
+                if (amo >= 0) dropped.add(amo)
+            }
+            for (k in 0 until subs.size) dropped.add(subs[k])
+            if (exactlyOne || amo < 0) {
+                val lits = c.toIntArray().also { it.sort() }
+                added.add(Cardinality(lits, min = if (exactlyOne) 1 else 0, max = 1))
             }
         }
 
@@ -104,23 +108,35 @@ internal object AmoCliqueMerge {
         return PassDelta(droppedIndices = dropped.toIntArray(), addedFactors = added)
     }
 
-    private fun ExecutionControl.payIndexing(literals: Int): Boolean {
-        if (accounting == null) return true
-        val work = literals * INDEX_WORK_PER_LITERAL
-        val available = admission?.quotaAvailable
-        if (available != null && work >= available) {
-            presolveBudget()?.activeInvocation?.interrupted = true
-            return false
+    private fun ExecutionControl.workFunding(): (Long) -> Boolean {
+        val meter = accounting ?: return { true }
+        val grant = admission
+        val budget = presolveBudget()
+        return { work ->
+            val available = grant?.quotaAvailable ?: budget?.remaining()
+            if (available != null && work >= available) {
+                budget?.activeInvocation?.interrupted = true
+                false
+            } else {
+                meter.charge(work)
+                true
+            }
         }
-        charge(work)
-        return true
     }
 
     // The pairwise footprint must fully represent the factor before a containing clique can replace it.
     // Positive lower bounds and repeated literals can impose stronger constraints than pairwise exclusion.
-    private fun footprint(f: Factor): Set<Int>? = when {
-        f is Clause && f.literals.size == 2 -> hashSetOf(Lit.negate(f.literals[0]), Lit.negate(f.literals[1]))
-        f is Cardinality && f.min == 0 && f.max == 1 && !f.hasRepeatedLiterals -> f.literals.toHashSet()
+    private inline fun footprint(f: Factor, fund: (Int) -> Unit): Set<Int>? = when {
+        f is Clause && f.literals.size == 2 -> {
+            fund(2)
+            hashSetOf(Lit.negate(f.literals[0]), Lit.negate(f.literals[1]))
+        }
+
+        f is Cardinality && f.min == 0 && f.max == 1 && !f.hasRepeatedLiterals -> {
+            fund(f.literals.size)
+            f.literals.toHashSet()
+        }
+
         else -> null
     }
 }

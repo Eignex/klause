@@ -7,6 +7,7 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.ScanMeter
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntIntMap
@@ -23,14 +24,25 @@ internal fun persistentAmoCliques(factors: List<Factor>): List<Set<Int>> = colle
     includeKnapsacks = false,
 )
 
-private fun collectCliques(factors: List<Factor>, includeKnapsacks: Boolean): List<Set<Int>> {
+private fun collectCliques(
+    factors: List<Factor>,
+    includeKnapsacks: Boolean,
+    scan: ScanMeter? = null,
+): List<Set<Int>> {
     val cliques = ArrayList<Set<Int>>()
     for (f in factors) {
+        if (scan?.visit(COLLECTION_WORK_PER_FACTOR) == false) return emptyList()
         when {
-            f is Cardinality && f.max == 1 -> cliques.add(f.literals.toHashSet())
+            f is Cardinality && f.max == 1 -> {
+                val literals = f.distinctLiterals
+                if (scan?.visit(literals.size * COLLECTION_WORK_PER_LITERAL) == false) return emptyList()
+                cliques.add(literals.toHashSet())
+            }
 
-            f is Clause && f.literals.size == 2 ->
+            f is Clause && f.literals.size == 2 -> {
+                if (scan?.visit(2 * COLLECTION_WORK_PER_LITERAL) == false) return emptyList()
                 cliques.add(hashSetOf(Lit.negate(f.literals[0]), Lit.negate(f.literals[1])))
+            }
 
             includeKnapsacks && f is PseudoBoolean -> pbKnapsackClique(f)?.let { cliques.add(it) }
         }
@@ -71,8 +83,27 @@ internal fun maximalAmoCliques(factors: List<Factor>, cancellation: ExecutionCon
 internal fun maximalPersistentAmoCliques(
     factors: List<Factor>,
     cancellation: ExecutionControl = ExecutionControl.Never,
-): List<Set<Int>> =
-    mergeCliques(persistentAmoCliques(factors).also { cancellation.chargeCollection(factors, it) }, cancellation)
+    fundWork: ((Long) -> Boolean)? = null,
+): List<Set<Int>> {
+    if (fundWork == null) {
+        val cliques = persistentAmoCliques(factors)
+        cancellation.chargeCollection(factors, cliques)
+        return mergeCliques(cliques, cancellation)
+    }
+    val cliques = ScanMeter(cancellation).use { scan ->
+        collectCliques(factors, includeKnapsacks = false, scan).takeIf { scan.check() }
+    } ?: return emptyList()
+    if (cliques.size >= 2 && !fundWork(cliques.sumOf { it.size.toLong() } * GRAPH_WORK_PER_MEMBERSHIP)) {
+        return emptyList()
+    }
+    return ScanMeter(cancellation).use { mergeCliques(cliques, cancellation, fundWork, it) }
+}
+
+private const val COLLECTION_WORK_PER_FACTOR = 96L
+private const val COLLECTION_WORK_PER_LITERAL = 32L
+private const val GRAPH_WORK_PER_MEMBERSHIP = 32L
+private const val SOURCE_NEIGHBOUR_WORK_WEIGHT = 16L
+private const val SOURCE_PRUNE_WORK_PER_MEMBERSHIP = 24L
 
 // Collection visits every factor and hashes every base clique member.
 private fun ExecutionControl.chargeCollection(factors: List<Factor>, cliques: List<Set<Int>>) {
@@ -83,12 +114,22 @@ private fun ExecutionControl.chargeCollection(factors: List<Factor>, cliques: Li
 // clique whose extension would overrun the budget is kept as it came in, losing strength, never soundness.
 // Clique merging as in Achterberg, Bixby, Gu, Rothberg and Weninger, "Presolve Reductions in Mixed Integer
 // Programming", INFORMS J. Comput. 2020, https://doi.org/10.1287/ijoc.2018.0857.
-internal fun mergeCliques(cliques: List<Set<Int>>, cancellation: ExecutionControl =
-    ExecutionControl.Never): List<Set<Int>> {
+internal fun mergeCliques(
+    cliques: List<Set<Int>>,
+    cancellation: ExecutionControl = ExecutionControl.Never,
+): List<Set<Int>> = mergeCliques(cliques, cancellation, null, null)
+
+private fun mergeCliques(
+    cliques: List<Set<Int>>,
+    cancellation: ExecutionControl,
+    fundWork: ((Long) -> Boolean)?,
+    adjacencyWork: ScanMeter?,
+): List<Set<Int>> {
     if (cliques.size < 2) return cliques
     var budget = CLIQUE_MERGE_WORK_BUDGET
     val graph = ConflictGraph(cliques)
     val grown = ArrayList<Set<Int>>(cliques.size)
+    val neighbourWeight = if (fundWork == null) CLIQUE_MERGE_WORK_WEIGHT else SOURCE_NEIGHBOUR_WORK_WEIGHT
     var stopped = false
     for (i in cliques.indices) {
         val clique = cliques[i]
@@ -99,30 +140,45 @@ internal fun mergeCliques(cliques: List<Set<Int>>, cancellation: ExecutionContro
             continue
         }
         budget -= cost
-        cancellation.charge(CLIQUE_MERGE_WORK_WEIGHT * cost)
+        if (!cancellation.admitCliqueWork(neighbourWeight * cost, fundWork)) return emptyList()
         val members = clique.toHashSet()
         // Candidates: lits adjacent to every base member, taken in id order for determinism. Each
         // one is then re-checked against the members added before it, which the candidate set of the
         // *base* clique does not account for.
         val candidates = graph.commonNeighbours(clique)
+        if (fundWork?.invoke(CLIQUE_MERGE_WORK_WEIGHT * candidates.size) == false) return emptyList()
         val stepsBefore = graph.steps
         for (c in candidates) {
-            if (graph.steps - stepsBefore > budget) break
-            if (members.all { it == c || graph.adjacent(it, c) }) members.add(c)
+            if (graph.steps - stepsBefore > budget || adjacencyWork?.stopped == true) break
+            if (members.all { it == c || graph.adjacent(it, c, adjacencyWork) }) members.add(c)
         }
         // Each adjacency test merges two clique lists, so the steps taken, not the pairs tested, are the cost.
         val checks = candidates.size + graph.steps - stepsBefore
         budget -= checks
-        cancellation.charge(CLIQUE_MERGE_WORK_WEIGHT * checks)
+        if (adjacencyWork == null) {
+            cancellation.charge(CLIQUE_MERGE_WORK_WEIGHT * checks)
+        } else {
+            adjacencyWork.flush()
+            if (adjacencyWork.stopped) return emptyList()
+        }
         grown.add(members)
     }
-    cancellation.charge(CLIQUE_MERGE_WORK_WEIGHT * grown.sumOf { it.size.toLong() })
-    return dropSubsumedCliques(grown)
+    if (fundWork != null && stopped) return emptyList()
+    val pruneWeight = if (fundWork == null) CLIQUE_MERGE_WORK_WEIGHT else SOURCE_PRUNE_WORK_PER_MEMBERSHIP
+    val pruneWork = pruneWeight * grown.sumOf { it.size.toLong() }
+    if (!cancellation.admitCliqueWork(pruneWork, fundWork)) return emptyList()
+    return dropSubsumedCliques(grown, adjacencyWork)
+}
+
+private fun ExecutionControl.admitCliqueWork(work: Long, fundWork: ((Long) -> Boolean)?): Boolean {
+    if (fundWork != null) return fundWork(work)
+    charge(work)
+    return true
 }
 
 // In descending size every strict superset is already kept, and it must contain every member, so probing
 // only the kept cliques of the member held by the fewest avoids the all-pairs scan.
-private fun dropSubsumedCliques(grown: List<Set<Int>>): List<Set<Int>> {
+private fun dropSubsumedCliques(grown: List<Set<Int>>, work: ScanMeter?): List<Set<Int>> {
     val sorted = grown.distinct().sortedByDescending { it.size }
     val kept = ArrayList<Set<Int>>(sorted.size)
     val keptWith = MutableIntObjectMap<IntArrayList>()
@@ -139,8 +195,12 @@ private fun dropSubsumedCliques(grown: List<Set<Int>>): List<Set<Int>> {
         }
         val holder = if (unheld) null else probe
         val subsumed = holder != null && (0 until holder.size).any {
+            if (work?.visit(SOURCE_PRUNE_WORK_PER_MEMBERSHIP) == false) return emptyList()
             val k = kept[holder[it]]
-            k.size > c.size && k.containsAll(c)
+            k.size > c.size && c.all { literal ->
+                if (work?.visit(SOURCE_PRUNE_WORK_PER_MEMBERSHIP) == false) return emptyList()
+                literal in k
+            }
         }
         if (subsumed) continue
         val id = kept.size
@@ -152,12 +212,15 @@ private fun dropSubsumedCliques(grown: List<Set<Int>>): List<Set<Int>> {
 
 // Held as clique membership rather than adjacency: two literals conflict exactly when some clique holds
 // both, so membership needs `Σ|clique|` space where adjacency needs `Σ|clique|²`, which one wide
-// at-most-one turns into heap exhaustion. Sparse Lit ids map to dense positions, and a CSR lists each
-// literal's containing clique ids ascending.
-private class ConflictGraph(private val cliques: List<Set<Int>>) {
+// at-most-one turns into heap exhaustion. CSR arrays in both directions let neighbour sweeps operate
+// on dense literal positions while adjacency checks merge ascending clique ids.
+private class ConflictGraph(cliques: List<Set<Int>>) {
     private val positionOf = MutableIntIntMap()
     private val cliqueStart: IntArray
     private val cliquesOf: IntArray
+    private val memberStart = IntArray(cliques.size + 1)
+    private val membersOf: IntArray
+    private val literalAt: IntArray
 
     // The stamp counts a literal sharing two cliques with one member once; it only increases, so
     // countedFor needs no clearing between calls.
@@ -174,18 +237,33 @@ private class ConflictGraph(private val cliques: List<Set<Int>>) {
 
     init {
         var next = 0
-        for (clique in cliques) for (u in clique) if (!positionOf.containsKey(u)) positionOf.put(u, next++)
+        for ((id, clique) in cliques.withIndex()) {
+            memberStart[id + 1] = memberStart[id] + clique.size
+            for (u in clique) if (!positionOf.containsKey(u)) positionOf.put(u, next++)
+        }
         val litCount = next
         cliqueStart = IntArray(litCount + 1)
-        for (clique in cliques) for (u in clique) cliqueStart[positionOf.getOrDefault(u, 0) + 1]++
+        visitCost = LongArray(litCount)
+        literalAt = IntArray(litCount)
+        membersOf = IntArray(memberStart.last())
+        for ((id, clique) in cliques.withIndex()) {
+            var at = memberStart[id]
+            for (u in clique) {
+                val position = positionOf.getOrDefault(u, 0)
+                membersOf[at++] = position
+                literalAt[position] = u
+                cliqueStart[position + 1]++
+                visitCost[position] += clique.size
+            }
+        }
         for (p in 0 until litCount) cliqueStart[p + 1] += cliqueStart[p]
         val fill = cliqueStart.copyOf(litCount)
         cliquesOf = IntArray(cliqueStart[litCount])
-        for (id in cliques.indices) for (u in cliques[id]) cliquesOf[fill[positionOf.getOrDefault(u, 0)]++] = id
+        for (id in cliques.indices) {
+            for (i in memberStart[id] until memberStart[id + 1]) cliquesOf[fill[membersOf[i]]++] = id
+        }
         adjacentCount = IntArray(litCount)
         countedFor = IntArray(litCount) { -1 }
-        visitCost = LongArray(litCount)
-        for (clique in cliques) for (u in clique) visitCost[positionOf.getOrDefault(u, 0)] += clique.size
     }
 
     fun extensionCost(clique: Set<Int>): Long {
@@ -198,7 +276,7 @@ private class ConflictGraph(private val cliques: List<Set<Int>>) {
     }
 
     // Both slices are ascending, so this is a merge.
-    fun adjacent(u: Int, v: Int): Boolean {
+    fun adjacent(u: Int, v: Int, work: ScanMeter?): Boolean {
         val pu = positionOf.getOrDefault(u, -1)
         val pv = positionOf.getOrDefault(v, -1)
         if (pu < 0 || pv < 0) return false
@@ -207,6 +285,7 @@ private class ConflictGraph(private val cliques: List<Set<Int>>) {
         val endI = cliqueStart[pu + 1]
         val endJ = cliqueStart[pv + 1]
         while (i < endI && j < endJ) {
+            if (work?.visit(CLIQUE_MERGE_WORK_WEIGHT) == false) return false
             steps++
             val a = cliquesOf[i]
             val b = cliquesOf[j]
@@ -225,26 +304,29 @@ private class ConflictGraph(private val cliques: List<Set<Int>>) {
         val common = IntArrayList()
         for (u in clique) {
             stamp++
-            forEachNeighbour(u) { pw, w ->
+            forEachNeighbour(u) { pw ->
                 if (countedFor[pw] != stamp) {
                     countedFor[pw] = stamp
                     adjacentCount[pw]++
-                    if (adjacentCount[pw] == clique.size && w !in clique) common.add(w)
+                    if (adjacentCount[pw] == clique.size) {
+                        val w = literalAt[pw]
+                        if (w !in clique) common.add(w)
+                    }
                 }
             }
         }
-        for (u in clique) forEachNeighbour(u) { pw, _ -> adjacentCount[pw] = 0 }
+        for (u in clique) forEachNeighbour(u) { pw -> adjacentCount[pw] = 0 }
         return common.toIntArray().apply { sort() }
     }
 
     // Visits a literal once per shared clique; callers that count dedup themselves.
-    private inline fun forEachNeighbour(u: Int, action: (Int, Int) -> Unit) {
+    private inline fun forEachNeighbour(u: Int, action: (Int) -> Unit) {
         val pu = positionOf.getOrDefault(u, -1)
         if (pu < 0) return
         for (i in cliqueStart[pu] until cliqueStart[pu + 1]) {
-            for (w in cliques[cliquesOf[i]]) {
-                val pw = positionOf.getOrDefault(w, -1)
-                if (pw >= 0) action(pw, w)
+            val clique = cliquesOf[i]
+            for (j in memberStart[clique] until memberStart[clique + 1]) {
+                action(membersOf[j])
             }
         }
     }

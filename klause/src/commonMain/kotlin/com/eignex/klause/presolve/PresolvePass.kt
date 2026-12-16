@@ -599,7 +599,10 @@ enum class PresolvePass(
         autoEligible = true,
     ) {
         override fun applySource(problem: Problem, ctx: PresolveContext) =
-            Presolve.mergeAmoCliques(problem, ctx.cancellation).asSourceDelta()
+            AmoCliqueMerge.mergeAmoCliques(problem, ctx.cancellation, source = true).asSourceDelta()
+
+        override fun applyFinite(problem: BakedProblem, ctx: PresolveContext) =
+            Presolve.mergeAmoCliques(problem, ctx.cancellation)
     },
 
     /**

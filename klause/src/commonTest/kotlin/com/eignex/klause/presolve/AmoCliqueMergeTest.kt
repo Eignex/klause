@@ -11,6 +11,7 @@ import com.eignex.klause.solver.result.PresolveInvocationOutcome
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class AmoCliqueMergeTest {
@@ -80,13 +81,47 @@ class AmoCliqueMergeTest {
                 clause(neg(0), neg(1), neg(2)),
             ),
         )
-        val budget = PresolveBudget(550L)
+        val budget = PresolveBudget(2_200L)
         val config = PresolveConfig.parse("off,+amo-clique")
 
         PresolvePipeline.prepareSource(problem, config, presolveBudget = budget)
 
         assertEquals(PresolveInvocationOutcome.INTERRUPTED, budget.invocations.single().outcome)
         assertTrue(budget.remaining() > 0L)
+    }
+
+    @Test
+    fun `an interrupted source collection should keep the original clauses`() {
+        val problem = Problem(
+            3,
+            0,
+            emptyArray(),
+            listOf(clause(pos(0), pos(1)), clause(pos(0), pos(2)), clause(pos(1), pos(2))),
+        )
+        val budget = PresolveBudget(300L)
+        val config = PresolveConfig.parse("off,+amo-clique")
+
+        val prepared = PresolvePipeline.prepareSource(problem, config, presolveBudget = budget)
+
+        assertSame(problem, prepared.problem)
+        assertEquals(PresolveInvocationOutcome.INTERRUPTED, budget.invocations.single().outcome)
+    }
+
+    @Test
+    fun `a compact repeated cardinality should still fund clique merging`() {
+        val repeated = Cardinality.atMostOne(IntArray(257) { if (it == 0) pos(1) else pos(0) })
+        val problem = Problem(
+            3,
+            0,
+            emptyArray(),
+            listOf(repeated, clause(neg(0), neg(2)), clause(neg(1), neg(2))),
+        )
+        val budget = PresolveBudget(3_000L)
+        val config = PresolveConfig.parse("off,+amo-clique")
+
+        val prepared = PresolvePipeline.prepareSource(problem, config, presolveBudget = budget)
+
+        assertEquals(0, clauses(prepared.problem))
     }
 
     @Test
