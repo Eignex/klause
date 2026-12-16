@@ -205,11 +205,16 @@ internal class LocalSearchEngine(
             return
         }
         // Partial degrees and payloads stay private to the suspended stream until every factor is initialized.
+        projectionHeapCensus("engine=${hashCode()} start grading")
         for (from in 0 until problem.numFactors step INITIAL_FACTOR_BATCH) {
             while (params.cancellation()) yield(null)
             state.initializeFactors(from, minOf(from + INITIAL_FACTOR_BATCH, problem.numFactors))
+            if (from != 0 && from % (INITIAL_FACTOR_BATCH * 1024) == 0) {
+                projectionHeapCensus("engine=${hashCode()} grading row=$from violations=${state.violated.size}")
+            }
         }
         state.finishRecompute()
+        projectionHeapCensus("engine=${hashCode()} graded violations=${state.violated.size}")
     }
 
     private suspend fun <T> SequenceScope<T?>.preparedProjection(
@@ -310,9 +315,11 @@ internal class LocalSearchEngine(
         timing: LocalSearchPhaseTimer?,
     ): LocalSearchState {
         val prepared = preparedProjection(params, checkpoint)
+        projectionHeapCensus("engine=${hashCode()} private setup start")
         val state = preparedValue(
             LocalSearchState.preparation(model, Random(seed), effectiveAssumptions, prepared), params, checkpoint,
         )
+        projectionHeapCensus("engine=${hashCode()} private setup complete")
         state.phaseTimer = timing
         state.inspectionWork = checkpoint
         state.repairWork = checkpoint?.repairWork
@@ -323,6 +330,7 @@ internal class LocalSearchEngine(
         if (state.invariants?.hasBooleanLiterals == true) {
             state.booleanRepairs = preparedValue(BooleanRepairClosure.preparation(state), params, checkpoint).closure
         }
+        projectionHeapCensus("engine=${hashCode()} invariant network complete closure=${state.booleanRepairs != null}")
         if (state.booleanRepairs == null) {
             state.inspectionWork = null
             state.repairWork = null
@@ -1361,11 +1369,14 @@ internal class LocalSearchEngine(
         if (checkpoint == null) {
             return greedyInit.pass(state).advance { params.cancellation() }
         }
+        projectionHeapCensus("engine=${hashCode()} greedy setup")
         val pass = preparedValue(greedyInit.preparation(state), params, checkpoint, onPause)
+        projectionHeapCensus("engine=${hashCode()} greedy start")
         while (!pass.advance { params.cancellation() }) {
             onPause()
             yield(null)
         }
+        projectionHeapCensus("engine=${hashCode()} greedy end violations=${state.violated.size}")
         return true
     }
 

@@ -124,6 +124,8 @@ class LocalSearchProblem private constructor(
                 for (partition in partitionSequencePreparation(problem, domains, intOccurrences)) {
                     if (partition == null) yield(null) else partitions.add(partition)
                 }
+                projectionHeapCensus("scoring publish factors=${problem.numFactors} vars=${problem.numBoolVars} " +
+                    "clauseScoring=${clauses != null} indexedClauses=${clauses?.indexedCount}")
                 @Suppress("UNCHECKED_CAST")
                 yield(LocalSearchProblem(
                     problem, invariants as Array<Invariant>?, clauses, selection,
