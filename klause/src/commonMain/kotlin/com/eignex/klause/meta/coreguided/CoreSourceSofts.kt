@@ -34,24 +34,32 @@ internal class CoreSourceSofts(private val coefficients: LongArray) {
         private var write = 0
         private var base = 0
         private var remaining = 0L
+        var literal: Int = Lit.NONE
+            private set
 
-        fun next(): Int {
-            while (remaining == 0L) {
+        fun advance(): Boolean {
+            if (remaining == 0L) {
                 if (index >= blocks.size) {
                     if (compact) {
                         blocks.truncateTo(write)
                         emptyBlocks = false
                     }
-                    return Lit.NONE
+                    return false
                 }
                 val block = blocks[index++]
                 base = block shl 6
                 remaining = words[block]
-                if (compact && remaining != 0L) blocks[write++] = block
+                if (remaining == 0L) {
+                    // Report one retired block so a large retirement can stop between blocks.
+                    literal = Lit.NONE
+                    return true
+                }
+                if (compact) blocks[write++] = block
             }
             val variable = base + remaining.countTrailingZeroBits()
             remaining = remaining and (remaining - 1L)
-            return Lit.make(variable, coefficients[variable] > 0L)
+            literal = Lit.make(variable, coefficients[variable] > 0L)
+            return true
         }
     }
 }
