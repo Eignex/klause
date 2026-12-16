@@ -1,17 +1,22 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.localsearch.Invariant
 
 internal expect val sheepCensus: Boolean
 internal expect fun sheepHeapCheckpoint(phase: String, detail: String = "")
 internal expect fun sheepBackingBytes(array: Any?): Long
 internal expect fun sheepIntArrayBytes(length: Int): Long
+internal expect fun sheepCachedWeights(factor: Factor): LongArray?
 internal expect fun sheepSignedBackingBytes(invariant: Invariant): Long
 
 internal class SheepOwner(private val name: String) {
     var backing = 0L
     var scratch = 0L
     var signed = 0L
+    var newSourceWeights = 0L
+    var fullRows = 0L
+    var wakeupRows = 0L
     var scored = 0
     var other = 0
     val id = hashCode()
@@ -19,6 +24,11 @@ internal class SheepOwner(private val name: String) {
     fun array(array: Any?, temporary: Boolean = false) {
         val bytes = sheepBackingBytes(array)
         if (temporary) scratch += bytes else backing += bytes
+    }
+
+    fun row(array: IntArray?, wakeup: Boolean) {
+        val bytes = sheepBackingBytes(array)
+        if (wakeup) wakeupRows += bytes else fullRows += bytes
     }
 
     fun invariant(value: Invariant) {
@@ -33,7 +43,8 @@ internal class SheepOwner(private val name: String) {
 
     fun report(phase: String) = sheepHeapCheckpoint(
         phase, "owner=$name id=$id backingBytes=$backing scratchBytes=$scratch signedBackingBytes=$signed " +
-            "signedInvariants=$scored otherInvariants=$other",
+            "signedInvariants=$scored otherInvariants=$other inducedSourceWeightsBytes=$newSourceWeights " +
+            "fullRowBytes=$fullRows wakeupRowBytes=$wakeupRows",
     )
 }
 

@@ -3,6 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.portfolio.SheepOwner
 import com.eignex.klause.portfolio.sheepCensus
+import com.eignex.klause.portfolio.sheepHeapCheckpoint
 import com.eignex.klause.portfolio.sheepWidths
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntHashSet
@@ -63,6 +64,7 @@ internal class PropagationIndexes(
                 }
                 if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
             }
+            if (owner != null) sheepHeapCheckpoint("cp-equal-widths", "id=${owner.id} bool=${boolCounts.contentEquals(nonBoolCounts)} int=${intCounts.contentEquals(nonIntCounts)}")
             sheepWidths(owner, "cp-bool-full", boolCounts)
             sheepWidths(owner, "cp-bool-wakeup", nonBoolCounts)
             sheepWidths(owner, "cp-int-full", intCounts)
@@ -88,8 +90,8 @@ internal class PropagationIndexes(
             for (v in bools.indices) {
                 bools[v] = if (boolCounts[v] == 0) emptyIntArray() else IntArray(boolCounts[v])
                 nonBools[v] = if (nonBoolCounts[v] == 0) emptyIntArray() else IntArray(nonBoolCounts[v])
-                if (boolCounts[v] != 0) owner?.array(bools[v])
-                if (nonBoolCounts[v] != 0) owner?.array(nonBools[v])
+                if (boolCounts[v] != 0) owner?.row(bools[v], wakeup = false)
+                if (nonBoolCounts[v] != 0) owner?.row(nonBools[v], wakeup = true)
                 if (v % 262144 == 0) owner?.report("cp-row-prefix-$v")
                 boolCounts[v] = 0
                 nonBoolCounts[v] = 0
@@ -98,8 +100,8 @@ internal class PropagationIndexes(
             for (v in ints.indices) {
                 ints[v] = if (intCounts[v] == 0) emptyIntArray() else IntArray(intCounts[v])
                 nonInts[v] = if (nonIntCounts[v] == 0) emptyIntArray() else IntArray(nonIntCounts[v])
-                if (intCounts[v] != 0) owner?.array(ints[v])
-                if (nonIntCounts[v] != 0) owner?.array(nonInts[v])
+                if (intCounts[v] != 0) owner?.row(ints[v], wakeup = false)
+                if (nonIntCounts[v] != 0) owner?.row(nonInts[v], wakeup = true)
                 intCounts[v] = 0
                 nonIntCounts[v] = 0
                 if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)

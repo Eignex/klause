@@ -6,6 +6,8 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.portfolio.SheepOwner
 import com.eignex.klause.portfolio.sheepCensus
+import com.eignex.klause.portfolio.sheepBackingBytes
+import com.eignex.klause.portfolio.sheepCachedWeights
 import com.eignex.klause.portfolio.sheepWidths
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.PreparedFactorProjections
@@ -77,6 +79,7 @@ class LocalSearchProblem private constructor(
                 for (from in 0 until problem.numFactors step PROJECTION_BATCH) {
                     for (fid in from until minOf(from + PROJECTION_BATCH, problem.numFactors)) {
                         val factor = problem.factors[fid]
+                        val cachedWeights = if (owner == null) null else sheepCachedWeights(factor)
                         invariants[fid] = if (factor is Table && factor.hi == null &&
                             (selection == null || selection.usesBuiltInScoring(fid))
                         ) {
@@ -88,7 +91,10 @@ class LocalSearchProblem private constructor(
                             selection?.invariant(fid, domains) ?: factor.invariantProjection(domains)
                         }
                         if (invariants[fid] === NoInvariant) continue
-                        owner?.invariant(checkNotNull(invariants[fid]))
+                        if (owner != null) {
+                            owner.invariant(checkNotNull(invariants[fid]))
+                            if (cachedWeights == null) owner.newSourceWeights += sheepBackingBytes(sheepCachedWeights(factor))
+                        }
                         if (fid % 65536 == 0) owner?.report("scoring-invariant-prefix-$fid")
                         factor.boolVars.forEachVariableOnce(boolSeen, fid) { boolCounts[it]++ }
                         factor.intVars.forEachVariableOnce(intSeen, fid) { intCounts[it]++ }

@@ -1,5 +1,8 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
+import com.eignex.klause.factor.bool.PseudoBoolean
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.localsearch.Invariant
 import com.sun.management.HotSpotDiagnosticMXBean
 import java.lang.management.ManagementFactory
@@ -19,6 +22,19 @@ private val alignment by lazy {
 }
 private val signedFields = HashMap<Class<*>, Field?>()
 private val backingFields = HashMap<Class<*>, Array<Field>>()
+private val weightsCache by lazy {
+    Class.forName("com.eignex.klause.factor.bool.internals.PseudoBooleanTerms")
+        .getDeclaredField("cachedWeights").apply { isAccessible = true }
+}
+private val pbTerms by lazy { PseudoBoolean::class.java.getDeclaredField("terms").apply { isAccessible = true } }
+private val reifiedPbTerms by lazy { ReifiedPseudoBoolean::class.java.getDeclaredField("terms").apply { isAccessible = true } }
+
+internal actual fun sheepCachedWeights(factor: Factor): LongArray? = when (factor) {
+    is ReifiedPseudoBoolean -> weightsCache.get(reifiedPbTerms.get(factor)) as LongArray?
+    is PseudoBoolean -> weightsCache.get(pbTerms.get(factor)) as LongArray?
+    else -> null
+}
+
 private val mapBacking by lazy {
     Class.forName("com.eignex.util.collections.IntLongMap")
         .getDeclaredField("backing").apply { isAccessible = true }
