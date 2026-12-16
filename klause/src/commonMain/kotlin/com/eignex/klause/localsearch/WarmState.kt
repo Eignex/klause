@@ -4,7 +4,10 @@ import com.eignex.util.arrays.emptyIntArray
 
 // Search state a [LocalSearchSession] carries across calls; a null field falls back to the strategy's default.
 internal class WarmState {
-    internal var factorWeights: DoubleArray? = null
+    private var retainedWeights: LiveFactorWeights? = null
+    internal var factorWeights: DoubleArray?
+        get() = retainedWeights?.array
+        set(value) { retainedWeights = value?.let { LiveFactorWeights.of(it) } }
 
     // Indexed like TabuBook.touchCount; read by the ALNS activity-biased destroy operator.
     internal var activityTouches: IntArray? = null
@@ -17,7 +20,7 @@ internal class WarmState {
     fun bestCostSeen(): Long = bestCostSeen
 
     fun reset() {
-        factorWeights = null
+        retainedWeights = null
         activityTouches = null
         bestCostSeen = Long.MAX_VALUE
     }
@@ -28,16 +31,7 @@ internal class WarmState {
     }
 
     internal fun applySteps(state: LocalSearchState): Sequence<Unit> = sequence {
-        factorWeights?.let { w ->
-            yieldAll(state.weights.preparation())
-            val target = state.weights.factorWeights
-            if (w.size == target.size) {
-                for (from in w.indices step INITIALIZATION_BATCH) {
-                    w.copyInto(target, from, from, minOf(from + INITIALIZATION_BATCH, w.size))
-                    yield(Unit)
-                }
-            }
-        }
+        retainedWeights?.let { yieldAll(state.weights.restoreSteps(it)) }
         activityTouches?.let { t ->
             val target = state.tabu.touchCount
             if (t.size == target.size) {
@@ -52,9 +46,7 @@ internal class WarmState {
 
     // Weight-blind strategies never allocate weights, and capturing the defaults would force that allocation.
     internal fun captureFrom(state: LocalSearchState) {
-        if (state.weights.allocated) {
-            factorWeights = state.weights.factorWeights.copyOf()
-        }
+        state.weights.snapshot()?.let { retainedWeights = it }
         activityTouches = state.tabu.touchCount.copyOf()
         if (state.bestCostSeen < bestCostSeen) bestCostSeen = state.bestCostSeen
     }

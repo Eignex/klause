@@ -14,6 +14,7 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -47,6 +48,44 @@ class LocalSearchPreparationTest {
         assertContentEquals(IntArray(512) { it }, completed.boolOccurrences[0])
         assertTrue(visits.all { it == 2 })
         assertSame(completed, preparation.get(ExecutionControl { true }))
+    }
+
+    @Test
+    fun `another arm should receive the original shared preparation failure`() {
+        val failure = Error("scoring projection failed")
+        var failNextVisit = false
+        val clause = Clause(intArrayOf(Lit.make(0, true)))
+        val factor = object : Factor by clause, Invariant {
+            override val boolVars: IntArray
+                get() {
+                    if (failNextVisit) {
+                        failNextVisit = false
+                        throw failure
+                    }
+                    return clause.boolVars
+                }
+        }
+        val problem = Problem(1, 0, emptyArray(), arrayOf<Factor>(factor))
+        val preparation = LocalSearchPreparation(problem, emptyArray())
+        failNextVisit = true
+
+        assertSame(failure, assertFailsWith<Error> { preparation.get(ExecutionControl.Never) })
+        assertSame(failure, assertFailsWith<Error> { preparation.get(ExecutionControl.Never) })
+        assertNull(preparation.get(ExecutionControl { true }))
+    }
+
+    @Test
+    fun `cancellation predicate failure should leave preparation resumable`() {
+        val failure = IllegalArgumentException("cancellation predicate failed")
+        val clause = Clause(intArrayOf(Lit.make(0, true)))
+        val problem = Problem(1, 0, emptyArray(), arrayOf<Factor>(clause))
+        val preparation = LocalSearchPreparation(problem, emptyArray())
+
+        val observed = assertFailsWith<IllegalArgumentException> {
+            preparation.get(ExecutionControl { throw failure })
+        }
+        assertSame(failure, observed)
+        assertNotNull(preparation.get(ExecutionControl.Never))
     }
 
     @Test

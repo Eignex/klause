@@ -221,7 +221,7 @@ internal class NValueEliminationMoves(
         for (coordinate in parts) {
             if (coordinate.varId == n) {
                 for (fid in state.projection.intOccurrences[n]) {
-                    state.factors[fid].contributeChanneling(
+                    state.scoring[fid].contributeChanneling(
                         state,
                         fid,
                         n,
