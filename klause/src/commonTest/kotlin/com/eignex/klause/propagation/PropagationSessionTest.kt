@@ -578,7 +578,9 @@ class PropagationSessionTest {
 
     @Test
     fun `native pop should reject a variable beyond the declared range`() {
-        val session = PropagationSession(Problem(257, 0, emptyArray(), emptyList()), nativeSat = true)
+        val clause = Clause(intArrayOf(0, 2))
+        val session = PropagationSession(Problem(257, 0, emptyArray(), listOf(clause)), nativeSat = true)
+        assertTrue(session.usesNativeSat)
 
         assertFailsWith<IndexOutOfBoundsException> { session.popUntilUnpinned(VarKind.Bool, 257) }
     }
