@@ -80,8 +80,11 @@ private fun Problem.bakeSelected(
     )
 }
 
-// The factor must be root-inert: the existing root deductions are reused.
-internal fun BakedProblem.withAppendedFactor(extra: Factor): BakedProblem = BakedProblem(
+// Keep the folded domains and merge the existing deductions into the extended root.
+internal fun BakedProblem.withAppendedFactor(
+    extra: Factor,
+    cancellation: ExecutionControl = this.cancellation,
+): BakedProblem = BakedProblem(
     settings = this.settings,
     semantics = this.semantics,
     numBoolVars = numBoolVars,
