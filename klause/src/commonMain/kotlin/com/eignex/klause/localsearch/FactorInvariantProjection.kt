@@ -58,7 +58,7 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
 
     is RootedTree -> RootedTreeInvariant(this)
 
-    is Clause -> ClauseInvariant.of(this)
+    is Clause -> ClauseInvariant
 
     is ComparisonClause -> ComparisonClauseInvariant(vars, ops, consts)
 

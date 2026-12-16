@@ -27,7 +27,7 @@ class ViolatedRepairs(
         if (state.violated.isEmpty()) return
         repeat(minOf(sampleCount, state.violated.size)) {
             val fid = state.violated.random(state.rng)
-            val f = state.factors[fid]
+            val f = state.scoring[fid]
             if (extended) f.proposeExtendedRepairMoves(state, fid, sink) else f.proposeRepairMoves(state, fid, sink)
         }
     }
