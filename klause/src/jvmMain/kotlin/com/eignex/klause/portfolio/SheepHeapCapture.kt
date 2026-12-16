@@ -1,0 +1,28 @@
+package com.eignex.klause.portfolio
+
+import java.lang.management.ManagementFactory
+import javax.management.ObjectName
+
+private val captureEnabled = java.lang.Boolean.getBoolean("klause.sheep.heap")
+private val censusPhases = mutableSetOf("portfolio-ready", "worker-opened", "watch-quarter", "segment-end")
+private var markerCount = 0
+
+@Synchronized
+internal actual fun sheepHeapCheckpoint(phase: String, detail: String) {
+    if (!captureEnabled || markerCount++ >= 50) return
+    val runtime = Runtime.getRuntime()
+    val used = runtime.totalMemory() - runtime.freeMemory()
+    System.err.println("SHEEP_HEAP $phase $detail uptimeMs=${ManagementFactory.getRuntimeMXBean().uptime} used=$used")
+    if (!censusPhases.remove(phase)) return
+    val histogram = ManagementFactory.getPlatformMBeanServer().invoke(
+        ObjectName("com.sun.management:type=DiagnosticCommand"),
+        "gcClassHistogram",
+        arrayOf<Any>(emptyArray<String>()),
+        arrayOf("[Ljava.lang.String;"),
+    ) as String
+    for (line in histogram.lineSequence().withIndex()) {
+        if (line.index < 34 || line.value.startsWith("Total")) {
+            System.err.println("SHEEP_HIST $phase ${line.value}")
+        }
+    }
+}

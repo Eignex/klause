@@ -1,6 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.portfolio.sheepHeapCheckpoint
 import com.eignex.util.collections.IntArrayList
 
 // The index drifts across snapshot / restore on purpose: the invariant is "watch is on a non-false literal",
@@ -28,7 +29,10 @@ internal class BoolWatcherIndex(
     var pos: BoolWatchPositionIndex = preparedPositions ?: BoolWatchPositionIndex(baseFactorCount)
 
     private fun densePostings(numBoolVars: Int): Array<IntArrayList> =
-        if (rootPostings == null) Array(2 * numBoolVars) { IntArrayList(initialCapacity = 2) } else emptyArray()
+        if (rootPostings == null) Array(2 * numBoolVars) {
+            if (it == numBoolVars / 2) sheepHeapCheckpoint("watch-quarter", "immediate")
+            IntArrayList(initialCapacity = 2)
+        } else emptyArray()
 
     fun postingSize(literal: Int): Int = rootPostings?.size(literal) ?: byLit[literal].size
 
@@ -71,6 +75,7 @@ internal class BoolWatcherIndex(
             val blockers = arrayOfNulls<IntArrayList>(2 * numBoolVars)
             yield(null)
             for (lit in watches.indices) {
+                if (lit == watches.size / 4) sheepHeapCheckpoint("watch-quarter", "retained")
                 watches[lit] = IntArrayList(initialCapacity = 2)
                 blockers[lit] = IntArrayList(initialCapacity = 2)
                 if ((lit + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
