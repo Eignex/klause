@@ -395,6 +395,25 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `an exhausted local allowance should count its decline cause`() {
+        for ((limits, key) in listOf(ArithmeticLearningLimits(work = 0) to "learningIntegerDeclineWork",
+            ArithmeticLearningLimits(allocationBytes = 0) to "learningIntegerDeclineAllocation")) {
+            val native = PropagationSession(Problem(0, 3,
+                arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)), arrayOf(
+                    Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+                    Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+                )), pbLearning = false).apply { enableIntegerRowLearning() }
+            native.explanationState.arithmeticLearningLimits = limits
+            assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 7))
+
+            assertIs<PropagationResult.Unsat>(native.pinIntAtLeast(0, 2))
+
+            val declines = native.learnedLifecycle().filterKeys { it.startsWith("learningIntegerDecline") }
+            assertEquals(mapOf(key to 1L), declines.filterValues { it != 0L })
+        }
+    }
+
+    @Test
     fun `an older compatible source should produce a consumed mapped consequence`() {
         val native = PropagationSession(Problem(2, 4,
             arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24), IntDomain(0, 36)), arrayOf(
