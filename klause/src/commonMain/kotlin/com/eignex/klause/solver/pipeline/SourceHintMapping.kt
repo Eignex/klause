@@ -40,7 +40,7 @@ internal fun PreparedSourcePlan.sourceCoordinates(cancellation: ExecutionControl
         if (coordinate.kind != SourceCoordinate.Kind.Integer) return null
         ints[id] = coordinate.id
     }
-    return VarRemap(bools, ints)
+    return VarRemap.takeCoordinates(bools, ints)
 }
 
 internal fun SearchHints.remapped(mapping: VarRemap, cancellation: ExecutionControl): SearchHints? {
