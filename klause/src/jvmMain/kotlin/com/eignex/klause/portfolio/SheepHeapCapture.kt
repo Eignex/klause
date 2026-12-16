@@ -4,7 +4,10 @@ import java.lang.management.ManagementFactory
 import javax.management.ObjectName
 
 private val captureEnabled = java.lang.Boolean.getBoolean("klause.sheep.heap")
-private val censusPhases = mutableSetOf("portfolio-ready", "segment-end", "watch-before", "watch-early", "ls-projection-ready")
+private val censusPhases = mutableSetOf(
+    "portfolio-ready", "segment-end", "watch-before", "watch-columns", "watch-early",
+    "ls-projection-ready", "core-root-units-prefix",
+)
 private var markerCount = 0
 
 @Synchronized

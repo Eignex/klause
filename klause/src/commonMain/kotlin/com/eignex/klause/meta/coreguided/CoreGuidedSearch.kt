@@ -1,5 +1,6 @@
 package com.eignex.klause.meta.coreguided
 
+import com.eignex.klause.portfolio.sheepHeapCheckpoint
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.PROPAGATION_WORK_PER_NODE
@@ -93,9 +94,15 @@ internal class CoreGuidedSearch(
     ) CoreQueryLearning(retainedClauseLimit) else null
     private var factors = ArrayList<Factor>().apply {
         addAll(base.factors)
-        (base.rootDeductions as? PropagationResult.Implied)?.forEachBool { id, value ->
+        val roots = base.rootDeductions as? PropagationResult.Implied
+        sheepHeapCheckpoint("core-root-units-start", "${roots?.numBools ?: 0}")
+        val sampleAt = (roots?.numBools ?: 0) / 16
+        var copied = 0
+        roots?.forEachBool { id, value ->
             add(Clause(intArrayOf(Lit.make(id, value))))
+            if (++copied == sampleAt) sheepHeapCheckpoint("core-root-units-prefix", "$copied")
         }
+        sheepHeapCheckpoint("core-root-units-end", "$copied")
     }
     private val initialFactorCount = factors.size
     private var weights = LinkedHashMap<Int, BigInt>()
