@@ -121,6 +121,30 @@ class GreedyInitTest {
         assertContentEquals(expected.violated.toIntArray(), actual.violated.toIntArray())
     }
 
+    @Test
+    fun `a resumed clause pass should match the uninterrupted draw`() {
+        val problem = Problem(
+            4, 0, emptyArray(),
+            arrayOf<Factor>(
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
+                Clause(intArrayOf(Lit.make(1, false), Lit.make(3, true))),
+            ),
+        )
+        val expected = freshState(problem, 7L)
+        val resumed = freshState(problem, 7L)
+        val initializer = GreedyInit()
+        val pass = initializer.pass(resumed)
+        var checks = 0
+        initializer.run(expected)
+        assertFalse(pass.advance { ++checks > 2 })
+
+        assertTrue(pass.advance { false })
+
+        assertEquals(expected.assignment.snapshot(), resumed.assignment.snapshot())
+        assertEquals(expected.rng.nextLong(), resumed.rng.nextLong())
+    }
+
     private fun problem(): Problem = Problem(
         numBoolVars = 0,
         numIntVars = 2,
