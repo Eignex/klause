@@ -744,6 +744,32 @@ class AmplNlModeTest {
     }
 
     @Test
+    fun `an exact NL inverse hyperbolic sine objective should prove the fixed argument optimum`() {
+        val output = optimizeUnary(50, "4 0.75", minimize = true)
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue("o log(root(2;[-1,-3/2,1]))" in output.lines(), output)
+        assertTrue("v x0=3/4" in output.lines(), output)
+    }
+
+    @Test
+    fun `an exact NL inverse hyperbolic sine objective should prove the attained upper bound`() {
+        val output = optimizeUnary(50, "0 -0.75 0.75")
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue("o log(2)" in output.lines(), output)
+        assertTrue("v x0=3/4" in output.lines(), output)
+    }
+
+    @Test
+    fun `an exact NL inverse hyperbolic sine objective should leave a strict upper bound unattained`() {
+        val output = optimizeUnary(50, "0 -0.75 0.75", logical = "o22\nv0\nn0.75",
+            options = listOf("--param", "nra-work-limit=20000"))
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
     fun `an exact NL logistic objective should prove the fixed zero argument optimum`() {
         val output = optimizeUnary(79, "4 0", minimize = true)
 

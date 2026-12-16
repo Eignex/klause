@@ -58,6 +58,9 @@ internal class TranscendentalWitness(
     val integers: List<BigInt> get() = integerValues.toList()
     val reals: List<ExactRealValue> get() = realValues.toList()
     val coordinates: List<ExactRealValue> get() = numericValues.toList()
+
+    fun sourceCheck(arithmetic: ExactRealArithmetic): TranscendentalSourceCheck =
+        TranscendentalSourceCheck(arithmetic, numericValues, booleanValues)
 }
 
 internal sealed interface TranscendentalCheckResult {
@@ -167,7 +170,7 @@ internal class TranscendentalTheoryService(
             addBounds(condition.lowerStrict, pins.lower, PolynomialRelation.GT)
             addBounds(condition.upperStrict, pins.upper, PolynomialRelation.LT)
         }
-        val cutoff = objective?.cutoffFormula(source.formula, arithmetic)
+        val cutoff = objective?.cutoffFormula(source, arithmetic)
         if (objective != null && !objective.hasNonrationalCutoff && cutoff?.comparedApplications()?.ordered == true) {
             endpointImprovement(condition, requireNotNull(objective.incumbent))?.let {
                 return TranscendentalCheckResult.Witness(it)

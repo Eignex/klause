@@ -81,12 +81,14 @@ internal class NlPolynomialModel(
         sense: ObjectiveSense?,
         semantics: EffectiveSourceSemantics,
         functions: FunctionSourceLowering,
+        objectiveOrder: PolynomialExpression?,
     ): AmplNlModel {
         // The native optimizer can bound its objective coordinate while the formula checks the function value.
         val cost = objective?.let { functions.expression(defineObjective(it)) }
         val source = TranscendentalProblem(
             functions.formula(PolynomialRealFormula.And(assertions)), integers, reals, emptyMap(),
             cost, sense ?: ObjectiveSense.MINIMIZE, semantics, auxiliaryCount = functions.auxiliaryCount,
+            objectiveOrder = objectiveOrder?.let(functions::expression),
         )
         return AmplNlModel(source, declarations.size, null, sense)
     }

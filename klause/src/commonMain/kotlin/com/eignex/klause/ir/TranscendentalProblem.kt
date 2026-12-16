@@ -14,6 +14,8 @@ class TranscendentalProblem internal constructor(
     /** Native factor relations sharing these declaration identities, when supplied. */
     val factorModel: Problem? = null,
     internal val auxiliaryCount: Int = 0,
+    // On the source's feasible set this expression has the same strict order as the objective.
+    internal val objectiveOrder: TranscendentalExpression? = null,
 ) : SourceSemanticsOwner {
     private val integers = intVarNames.toMap()
     private val reals = realVarNames.toMap()
@@ -25,6 +27,7 @@ class TranscendentalProblem internal constructor(
 
     init {
         require(auxiliaryCount >= 0)
+        require(objectiveOrder == null || objective != null)
         require((integers.values + reals.values).toSet() == (0 until integers.size + reals.size).toSet())
         require(booleans.values.toSet() == (0 until boolCount).toSet())
     }
@@ -50,10 +53,10 @@ class TranscendentalProblem internal constructor(
         require(problem.numBoolVars == boolCount && problem.numIntVars == integers.size &&
             problem.numRealVars == reals.size) { "factor and function declaration counts differ" }
         return TranscendentalProblem(formula, integers, reals, booleans, objective, objectiveSense,
-            semantics, problem)
+            semantics, problem, objectiveOrder = objectiveOrder)
     }
 
     internal fun withFormula(formula: TranscendentalFormula, auxiliaries: Int): TranscendentalProblem =
         TranscendentalProblem(formula, integers, reals, booleans, objective, objectiveSense, semantics,
-            auxiliaryCount = auxiliaries)
+            auxiliaryCount = auxiliaries, objectiveOrder = objectiveOrder)
 }

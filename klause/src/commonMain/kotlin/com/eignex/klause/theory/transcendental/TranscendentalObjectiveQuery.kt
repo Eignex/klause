@@ -14,6 +14,7 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalFunction
+import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.runtime.identityHash
 
@@ -26,17 +27,24 @@ internal class TranscendentalObjectiveQuery(
 
     val hasNonrationalCutoff: Boolean get() = cutoff?.let { it.rational == null } == true
 
-    fun cutoffFormula(source: TranscendentalFormula, arithmetic: ExactRealArithmetic): TranscendentalFormula.Atom? {
+    fun cutoffFormula(source: TranscendentalProblem, arithmetic: ExactRealArithmetic): TranscendentalFormula.Atom? {
         val value = cutoff ?: return null
         val step = arithmetic.transcendental::step
         val rational = value.rational
         val relation = if (sense == ObjectiveSense.MINIMIZE) PolynomialRelation.LT else PolynomialRelation.GT
+        val order = source.objectiveOrder?.takeIf { expression === source.objective }
+        if (order != null) {
+            val check = requireNotNull(incumbent).sourceCheck(arithmetic)
+            evaluate(check, order)?.let {
+                return TranscendentalFormula.Atom(order, relation, it.expression.closedExpression(step))
+            }
+        }
         if (rational == null) {
-            return TranscendentalFormula.Atom(exposedObjective(source, step), relation,
+            return TranscendentalFormula.Atom(exposedObjective(source.formula, step), relation,
                 value.expression.closedExpression(step))
         }
         if (rational.signum() >= 0 && rational < BigFraction.ONE) {
-            val application = exposedObjective(source, step) as? TranscendentalExpression.Function
+            val application = exposedObjective(source.formula, step) as? TranscendentalExpression.Function
             if (application != null) {
                 val ordered = when {
                     application.function == TranscendentalFunction.LOGISTIC ->
@@ -84,16 +92,18 @@ internal class TranscendentalObjectiveQuery(
     }
 
     fun checkedValue(check: TranscendentalSourceCheck, arithmetic: ExactRealArithmetic): ExactRealValue? {
-        val value = try {
-            check.evaluate(expression)
-        } catch (_: RealDomainInvalid) {
-            return null
-        } catch (_: RealCertificationUnavailable) {
-            return null
-        }
+        val value = evaluate(check, expression) ?: return null
         if (cutoff == null) return value
         val comparison = arithmetic.compare(value, cutoff) ?: return null
         return value.takeIf { if (sense == ObjectiveSense.MINIMIZE) comparison < 0 else comparison > 0 }
+    }
+
+    private fun evaluate(check: TranscendentalSourceCheck, value: TranscendentalExpression): ExactRealValue? = try {
+        check.evaluate(value)
+    } catch (_: RealDomainInvalid) {
+        null
+    } catch (_: RealCertificationUnavailable) {
+        null
     }
 
     companion object {
