@@ -1547,9 +1547,12 @@ class PropagationSession private constructor(
         val counts = it.learned.lifecycle.snapshot() +
             (it.nativeEngine?.capWindowStatistics() ?: it.learned.capWindowStatistics()) +
             (it.factorAttribution?.snapshot() ?: emptyMap()) + (it.propagationSchedule?.snapshot() ?: emptyMap()) +
-            if (it.learned.retainedQueryUses == 0L) emptyMap()
-            else mapOf("coreQueryLearningConsumed" to it.learned.retainedQueryUses)
-        if (it.integerRowLearning) counts + mapOf(
+            (if (it.learned.retainedQueryUses == 0L) emptyMap()
+            else mapOf("coreQueryLearningConsumed" to it.learned.retainedQueryUses)) + conflictAccounting(it)
+        if (it.integerRowLearning) counts + IntegerLearningDecline.entries.associate { cause ->
+            cause.key to it.integerRowDeclines[cause.ordinal]
+        } + mapOf(
+            "learningIntegerUnusable" to it.integerRowsUnusable,
             "learningIntegerSessions" to 1L,
             "learningIntegerDerived" to it.integerRowsDerived,
             "learningIntegerModelBlockSkips" to it.integerRowModelBlockSkips,
@@ -1571,6 +1574,21 @@ class PropagationSession private constructor(
             "learningIntegerFirstSiblingWakeSkips" to it.integerRowFirstSiblingWakeSkips,
         ) else counts
     } ?: retiredLifecycle
+
+    private fun conflictAccounting(state: PropagationState): Map<String, Long> = mapOf(
+        "learningAnalysisArithmeticSeeds" to state.analysisArithmeticSeeds,
+        "learningAnalysisFactorSeeds" to state.analysisFactorSeeds,
+        "learningAnalysisClauseSeeds" to state.analysisClauseSeeds,
+        "learningAnalysisDecisionSeeds" to state.analysisDecisionSeeds,
+        "learningModelBlockDiscards" to state.modelBlockDiscards,
+        "learningModelBlockBackjumpDiscards" to state.modelBlockBackjumpDiscards,
+    ) + if (!state.pbLearning) emptyMap() else mapOf(
+        "learningPbAttempted" to state.pbDerivationsAttempted,
+        "learningPbDerived" to state.pbDerivations,
+        "learningPbDeclinedFailed" to state.pbDeclinesFailed,
+        "learningPbDeclinedOverflow" to state.pbDeclinesOverflow,
+        "learningPbDeclinedResource" to state.pbDeclinesResource,
+    )
 
     internal fun affineParityStatistics(factorId: Int): Map<String, Long> {
         val owner = retainedState ?: return emptyMap()

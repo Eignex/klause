@@ -233,6 +233,51 @@ class ConflictAnalyzerTest {
         assertEquals(2, learned.lbd)
     }
 
+    @Test
+    fun `a factor conflict should count its seed by arithmetic source`() {
+        for (arithmetic in listOf(false, true)) {
+            val session = if (arithmetic) {
+                PropagationSession(Problem(0, 3, arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)), arrayOf(
+                    Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+                    Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+                ))).also { assertIs<PropagationResult.Implied>(it.pinIntAtMost(2, 7)) }
+            } else {
+                PropagationSession(clauses(2, intArrayOf(Lit.make(0, false), Lit.make(1, true)),
+                    intArrayOf(Lit.make(0, false), Lit.make(1, false))))
+            }
+
+            assertIs<PropagationResult.Unsat>(if (arithmetic) session.pinIntAtLeast(0, 2) else session.pinBool(0, true))
+
+            val counts = session.learnedLifecycle()
+            assertEquals(if (arithmetic) listOf(1L, 0L) else listOf(0L, 1L),
+                listOf(counts.getValue("learningAnalysisArithmeticSeeds"),
+                    counts.getValue("learningAnalysisFactorSeeds")))
+        }
+    }
+
+    @Test
+    fun `an external conflict clause should count as a clause seed`() {
+        val state = PropagationState(Problem(2, 0, emptyArray(), emptyArray()), Assumptions.None)
+        state.currentLevel = 1
+        assertTrue(state.pinBool(0, true))
+        assertTrue(state.pinBool(1, true))
+
+        state.conflictAnalyzer.analyzeConflictClause(intArrayOf(Lit.make(0, false), Lit.make(1, false)))
+
+        assertEquals(listOf(1L, 0L), listOf(state.analysisClauseSeeds, state.analysisDecisionSeeds))
+    }
+
+    @Test
+    fun `a decision against a prior pin should count as a decision seed`() {
+        val state = PropagationState(Problem(1, 0, emptyArray(), emptyArray()), Assumptions.None)
+        state.currentLevel = 1
+        assertTrue(state.pinBool(0, true))
+
+        state.conflictAnalyzer.analyzeDecisionConflict(0)
+
+        assertEquals(listOf(0L, 1L), listOf(state.analysisClauseSeeds, state.analysisDecisionSeeds))
+    }
+
     private fun clauses(numBoolVars: Int, vararg literals: IntArray) = Problem(
         numBoolVars = numBoolVars,
         numIntVars = 0,

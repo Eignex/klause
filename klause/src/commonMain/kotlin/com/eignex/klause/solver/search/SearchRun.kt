@@ -631,7 +631,10 @@ class SearchRun internal constructor(
 
     private fun resolveConflict(): Boolean {
         val (resolver, resolution) = session.conflictResolution() ?: return false
-        if (consumedModel && !resolver.resolvesAfterModelBlock) return false
+        if (consumedModel && !resolver.resolvesAfterModelBlock) {
+            resolver.discardedAfterModelBlock(resolution)
+            return false
+        }
         when (resolution) {
             SearchConflictResolution.Chronological -> return false
 

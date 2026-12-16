@@ -1853,6 +1853,7 @@ abstract interface com.eignex.klause.solver.search/SearchConflictResolver : com.
         open fun <get-resolvesAfterModelBlock>(): kotlin/Boolean // com.eignex.klause.solver.search/SearchConflictResolver.resolvesAfterModelBlock.<get-resolvesAfterModelBlock>|<get-resolvesAfterModelBlock>(){}[0]
 
     abstract fun resolveConflict(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/SearchConflictResolution // com.eignex.klause.solver.search/SearchConflictResolver.resolveConflict|resolveConflict(com.eignex.klause.solver.search.SearchContext){}[0]
+    open fun discardedAfterModelBlock(com.eignex.klause.solver.search/SearchConflictResolution) // com.eignex.klause.solver.search/SearchConflictResolver.discardedAfterModelBlock|discardedAfterModelBlock(com.eignex.klause.solver.search.SearchConflictResolution){}[0]
 }
 
 abstract interface com.eignex.klause.solver.search/SearchContext { // com.eignex.klause.solver.search/SearchContext|null[0]
@@ -14446,6 +14447,7 @@ final class com.eignex.klause.propagation/CpSearchComponent : com.eignex.klause.
     final fun blockModel(com.eignex.klause.solver.search/AssembledSearchModel, com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.propagation/CpSearchComponent.blockModel|blockModel(com.eignex.klause.solver.search.AssembledSearchModel;com.eignex.klause.solver.search.SearchContext){}[0]
     final fun check(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentCheck // com.eignex.klause.propagation/CpSearchComponent.check|check(com.eignex.klause.solver.search.SearchContext){}[0]
     final fun contributeModel(com.eignex.klause.solver.search/SearchModel, com.eignex.klause.solver.search/SearchContext) // com.eignex.klause.propagation/CpSearchComponent.contributeModel|contributeModel(com.eignex.klause.solver.search.SearchModel;com.eignex.klause.solver.search.SearchContext){}[0]
+    final fun discardedAfterModelBlock(com.eignex.klause.solver.search/SearchConflictResolution) // com.eignex.klause.propagation/CpSearchComponent.discardedAfterModelBlock|discardedAfterModelBlock(com.eignex.klause.solver.search.SearchConflictResolution){}[0]
     final fun import(com.eignex.klause.propagation/PropagationResult.Implied, com.eignex.klause.solver.search/SearchSession): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.propagation/CpSearchComponent.import|import(com.eignex.klause.propagation.PropagationResult.Implied;com.eignex.klause.solver.search.SearchSession){}[0]
     final fun initialize(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.propagation/CpSearchComponent.initialize|initialize(com.eignex.klause.solver.search.SearchContext){}[0]
     final fun nextBranch(com.eignex.klause.solver.search/SearchContext): kotlin.collections/List<com.eignex.klause.solver.search/SearchDecision>? // com.eignex.klause.propagation/CpSearchComponent.nextBranch|nextBranch(com.eignex.klause.solver.search.SearchContext){}[0]

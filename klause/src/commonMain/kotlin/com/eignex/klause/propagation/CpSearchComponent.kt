@@ -60,6 +60,7 @@ class CpSearchComponent(
     private var analysisSharedLevel = 0
     private val nativeLevelBySharedLevel = IntArrayList().apply { add(0) }
     private var lastResult: PropagationResult? = null
+    private var lastUnusableRow: ConflictAnalyzer.AnalysisResult.LearnedIntegerRow? = null
     internal val lastConflict: PropagationResult.Unsat? get() = lastResult as? PropagationResult.Unsat
     internal var propagationObserver: ((PropagationResult.Implied) -> Unit)? = null
     internal var cascadeConflictObserver: ((PropagationResult.Unsat) -> Unit)? = null
@@ -67,6 +68,7 @@ class CpSearchComponent(
     internal fun releaseRetainedState() {
         sharedContext = null
         lastResult = null
+        lastUnusableRow = null
         propagationObserver = null
         cascadeConflictObserver = null
         session.releaseRetainedState()
@@ -85,6 +87,12 @@ class CpSearchComponent(
     override val resolvesAfterModelBlock: Boolean
         get() = session.problem.numIntVars == 0 && session.problem.factors.isEmpty()
 
+    override fun discardedAfterModelBlock(resolution: SearchConflictResolution) {
+        val state = session.explanationState
+        state.modelBlockDiscards++
+        if (resolution is SearchConflictResolution.Backjump) state.modelBlockBackjumpDiscards++
+    }
+
     override val prefersNativeConflictAnalysis: Boolean
         get() = session.problem.numIntVars == 0 || when (val learned = lastConflict?.learnedClause) {
             is ConflictAnalyzer.AnalysisResult.LearnedPb -> usableMixedPb(learned)
@@ -94,8 +102,14 @@ class CpSearchComponent(
 
     private fun usableIntegerRow(learned: ConflictAnalyzer.AnalysisResult.LearnedIntegerRow): Boolean {
         val usable = checkIntegerRow(learned)
-        if (!usable) session.explanationState.arithmeticLearningTrace?.record(
-            "integer.decline.shared-assertion-or-premise")
+        if (!usable) {
+            // Native and mapped resolution can both consult one row.
+            if (learned !== lastUnusableRow) {
+                lastUnusableRow = learned
+                session.explanationState.integerRowsUnusable++
+            }
+            session.explanationState.arithmeticLearningTrace?.record("integer.decline.shared-assertion-or-premise")
+        }
         return usable
     }
 

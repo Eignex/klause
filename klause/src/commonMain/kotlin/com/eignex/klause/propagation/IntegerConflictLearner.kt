@@ -31,16 +31,16 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
     ): ConflictAnalyzer.AnalysisResult.LearnedIntegerRow? = try {
         derive(factorId, currentLevel, fallback)
     } catch (stop: ArithmeticLearningDeclined) {
-        decline(stop.reason)
+        decline(if (stop.reason == "work") IntegerLearningDecline.Work else IntegerLearningDecline.Allocation)
     } catch (_: CheckedLongOverflowException) {
-        state.arithmeticLearningTrace?.record("integer.decline.overflow")
-        null
+        decline(IntegerLearningDecline.Overflow)
     } finally {
         state.integerRowAnalysisWork += state.work - initialWork
     }
 
-    private fun decline(cause: String): Nothing? {
-        state.arithmeticLearningTrace?.record("integer.decline.$cause")
+    private fun decline(cause: IntegerLearningDecline): Nothing? {
+        state.integerRowDeclines[cause.ordinal]++
+        state.arithmeticLearningTrace?.record("integer.decline.${cause.trace}")
         return null
     }
 
@@ -49,31 +49,33 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         currentLevel: Int,
         fallback: ConflictAnalyzer.AnalysisResult.Learned,
     ): ConflictAnalyzer.AnalysisResult.LearnedIntegerRow? {
-        if (currentLevel <= 0) return decline("root")
-        if (!fallback.asserting) return decline("fallback-nonasserting")
-        if (fallback.literals.isEmpty()) return decline("fallback-empty")
-        if (fallback.backjumpLevel !in 0 until currentLevel) return decline("fallback-target")
+        if (currentLevel <= 0) return decline(IntegerLearningDecline.Root)
+        if (!fallback.asserting) return decline(IntegerLearningDecline.FallbackNonasserting)
+        if (fallback.literals.isEmpty()) return decline(IntegerLearningDecline.FallbackEmpty)
+        if (fallback.backjumpLevel !in 0 until currentLevel) return decline(IntegerLearningDecline.FallbackTarget)
         val target = fallback.backjumpLevel
-        val trail = state.integerLearningTrailAtLevel?.invoke(target) ?: return decline("assertion-unavailable")
+        val trail = state.integerLearningTrailAtLevel?.invoke(target)
+            ?: return decline(IntegerLearningDecline.AssertionUnavailable)
         state.arithmeticLearningTrace?.record("integer.fallback-target", target.toLong(), trail.toLong())
-        val source = sourceFactor(factorId) ?: return decline("seed-source")
+        val source = sourceFactor(factorId) ?: return decline(IntegerLearningDecline.SeedSource)
         var row = when {
             source.hasUpper && source.hasLower -> {
-                val upper = normalizedSource(source, useLo = true) ?: return decline("seed-normalization")
+                val upper = normalizedSource(source, useLo = true)
+                    ?: return decline(IntegerLearningDecline.SeedNormalization)
                 if (liveExcess(upper) > BIG_ZERO) upper
                 else normalizedSource(source, useLo = false)
             }
             source.hasUpper -> normalizedSource(source, useLo = true)
             source.hasLower -> normalizedSource(source, useLo = false)
             else -> null
-        } ?: return decline("seed-normalization")
+        } ?: return decline(IntegerLearningDecline.SeedNormalization)
         state.arithmeticLearningTrace?.row("integer.seed-row", row, state)
-        if (liveExcess(row) <= BIG_ZERO) return decline("seed-not-conflicting")
+        if (liveExcess(row) <= BIG_ZERO) return decline(IntegerLearningDecline.SeedNotConflicting)
         if (factorId >= state.baseFactorCount) state.integerRowRetainedSeedUses++
         val used = mutableSetOf<Pair<Int, Int>>()
         while (true) {
             budget.spend()
-            val event = reason(row, used) ?: return decline("no-qualified-endpoint")
+            val event = reason(row, used) ?: return decline(IntegerLearningDecline.NoQualifiedEndpoint)
             budget.spend(bytes = 48)
             used.add(event.key)
             state.arithmeticLearningTrace?.row("integer.pivot-row", event.row, state, event.trail)
@@ -81,7 +83,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             row = combination.reduced(state, budget = budget) ?: combination
             // The endpoint check certifies this combination on the same live bounds.
             if (row !== combination && liveExcess(row) <= BIG_ZERO) {
-                return decline("combination-lost-conflict")
+                return decline(IntegerLearningDecline.CombinationLostConflict)
             }
             val duplicate = state.learned.integerRows?.any {
                 budget.spend()
@@ -301,4 +303,21 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         val key: Pair<Int, Int>,
         val combination: IntegerConflictRow,
     )
+}
+
+// Why a derivation produced no row. [trace] is the arithmetic trace suffix; [key] names the lifecycle counter.
+internal enum class IntegerLearningDecline(val trace: String, val key: String) {
+    Root("root", "learningIntegerDeclineRoot"),
+    FallbackNonasserting("fallback-nonasserting", "learningIntegerDeclineFallbackNonasserting"),
+    FallbackEmpty("fallback-empty", "learningIntegerDeclineFallbackEmpty"),
+    FallbackTarget("fallback-target", "learningIntegerDeclineFallbackTarget"),
+    AssertionUnavailable("assertion-unavailable", "learningIntegerDeclineAssertionUnavailable"),
+    SeedSource("seed-source", "learningIntegerDeclineSeedSource"),
+    SeedNormalization("seed-normalization", "learningIntegerDeclineSeedNormalization"),
+    SeedNotConflicting("seed-not-conflicting", "learningIntegerDeclineSeedNotConflicting"),
+    NoQualifiedEndpoint("no-qualified-endpoint", "learningIntegerDeclineNoQualifiedEndpoint"),
+    CombinationLostConflict("combination-lost-conflict", "learningIntegerDeclineCombinationLostConflict"),
+    Work("work", "learningIntegerDeclineWork"),
+    Allocation("allocation", "learningIntegerDeclineAllocation"),
+    Overflow("overflow", "learningIntegerDeclineOverflow"),
 }

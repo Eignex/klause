@@ -42,6 +42,11 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         private set
 
     private fun decline(cause: String) {
+        if (!failed) state.pbDeclinesFailed++
+        markFailed(cause)
+    }
+
+    private fun markFailed(cause: String) {
         if (!failed) state.arithmeticLearningTrace?.record("pb.decline.$cause")
         failed = true
     }
@@ -55,7 +60,10 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         reason.clear()
     }
 
-    fun resourceDecline(reason: String) = decline("resource-$reason")
+    fun resourceDecline(reason: String) {
+        if (!failed) state.pbDeclinesResource++
+        markFailed("resource-$reason")
+    }
 
     override fun reset(universe: Int) {
         budget = ArithmeticLearningBudget(state)
@@ -158,7 +166,8 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         reason.divideRoundUp(absB)
         // acc + absA·reason cancels the pivot (opposite signs, |reason pivot| now 1). acc is not scaled.
         if (!acc.addScaled(reason, mulSelf = BIG_ONE, mulOther = absA) || !acc.hasSafeActivity()) {
-            decline("combination-overflow")
+            if (!failed) state.pbDeclinesOverflow++
+            markFailed("combination-overflow")
             return
         }
         acc.saturate()

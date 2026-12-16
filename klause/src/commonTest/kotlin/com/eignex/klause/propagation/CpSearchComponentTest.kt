@@ -19,6 +19,7 @@ import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchIntValue
 import com.eignex.klause.solver.search.SearchIntegerBound
 import com.eignex.klause.solver.search.SearchLearnedConflictResult
+import com.eignex.klause.solver.search.SearchModelContinuation
 import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.solver.search.SearchRunEvent
 import com.eignex.klause.solver.search.SearchSession
@@ -30,6 +31,7 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -365,6 +367,60 @@ class CpSearchComponentTest {
             assertSame(conflicts.single(), cp.lastConflict)
             assertEquals(setOf(0, 1, 3), conflicts.single().conflictBools.toSet())
         }
+    }
+
+    @Test
+    fun `a backjump after a root model block should count as discarded`() {
+        val native = PropagationSession(Problem(0, 3, arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)),
+            arrayOf(
+                Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+                Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+            )), pbLearning = false)
+        var modelReturned = false
+        val cp = CpSearchComponent(native, branching = CpBranching { session, sourceIntId ->
+            val target = session.intDomain(2)
+            val x = session.intDomain(0)
+            when {
+                modelReturned && target.min <= 7 && target.max > 7 ->
+                    listOf(SearchDecision.IntAtMost(2, 7), SearchDecision.IntAtLeast(2, 8))
+                modelReturned && x.min < 2 && x.max >= 2 ->
+                    listOf(SearchDecision.IntAtLeast(0, 2), SearchDecision.IntAtMost(0, 1))
+                else -> CpBranching.Middle.alternatives(session, sourceIntId)
+            }
+        })
+        val run = SearchSession(listOf(cp), atoms = SearchAtomRegistry(0))
+            .openRun(0, modelContinuation = SearchModelContinuation.BlockAtRoot)
+        assertIs<SearchRunEvent.Satisfied>(run.next())
+        modelReturned = true
+
+        assertIs<SearchRunEvent.Satisfied>(run.next())
+
+        val counts = native.learnedLifecycle()
+        assertEquals(listOf(1L, 1L), listOf(counts.getValue("learningModelBlockDiscards"),
+            counts.getValue("learningModelBlockBackjumpDiscards")))
+    }
+
+    @Test
+    fun `a row consulted by native and mapped resolution should count one unusable row`() {
+        val native = PropagationSession(Problem(0, 3,
+            arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)), arrayOf(
+                Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+                Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+            ))).apply { enableIntegerRowLearning() }
+        val peer = object : SearchComponent {
+            override fun initialize(context: SearchContext): ComponentResult =
+                context.publish(SearchDecision.IntAtMost(2, 7))
+        }
+        val cp = CpSearchComponent(native)
+        val shared = SearchSession(listOf(peer, cp), atoms = SearchAtomRegistry(0))
+        assertIs<ComponentResult.Consistent>(shared.initialize())
+        assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.IntAtLeast(0, 2)))
+        assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(cp.lastConflict?.learnedClause)
+
+        assertFalse(cp.prefersNativeConflictAnalysis)
+        assertIs<SearchConflictResolution.Backjump>(cp.resolveConflict(shared))
+
+        assertEquals(1L, native.learnedLifecycle().getValue("learningIntegerUnusable"))
     }
 
     @Test

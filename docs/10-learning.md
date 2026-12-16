@@ -163,6 +163,19 @@ shared conflict with usable reasons asserts and backjumps, while a sound resolve
 that cannot assert keeps chronological fallback. Unexplained component
 publications cannot supply missing antecedents.
 
+After a traversal blocks a consumed model at root, a resolver that does not declare
+`resolvesAfterModelBlock` applies no native resolution: the run discards it and
+backtracks chronologically. The CP component declares it only for a model without
+integer columns or factors.
+
+Native analyses are counted by seed: `learningAnalysisArithmeticSeeds` and
+`learningAnalysisFactorSeeds` for factor conflicts with and without an integer
+arithmetic source, `learningAnalysisClauseSeeds` for external conflict clauses and
+`learningAnalysisDecisionSeeds` for a decision against a prior pin.
+`learningModelBlockDiscards` counts resolutions discarded after a model block and
+`learningModelBlockBackjumpDiscards` those among them that carried an asserting
+backjump.
+
 ## Learned-object authority and lifetime
 
 Native clauses, shared clauses, pseudo-Boolean rows, integer rows and source
@@ -358,8 +371,11 @@ PB analysis and integer-row analysis each receive a work and cumulative modeled
 allocation allowance from `arithmetic-learning-work` and
 `arithmetic-learning-allocation-bytes`, inside the containing propagation scope.
 Operand sizes price exact arithmetic. A local decline keeps clause resolution;
-containing cancellation withholds the unfinished result. PB assertion sorts literals
-by retained level and scans exact available weight and suffix maxima. A permanent
+containing cancellation withholds the unfinished result. `learningPbAttempted`
+counts PB analyses and `learningPbDerived` their PB results. `learningPbDeclinedResource`
+counts allowance declines, `learningPbDeclinedOverflow` combinations that lose their
+positive degree and `learningPbDeclinedFailed` every other decline. PB assertion
+sorts literals by retained level and scans exact available weight and suffix maxima. A permanent
 retention mark prevents forgetting; it does not establish logical scope. Source-valid atom
 channeling clauses and incumbent restrictions can both have that mark. Observers
 of enforcing incidence read complete PB terms and established values, because the
@@ -419,6 +435,13 @@ counts completed native derivations and
 `learningIntegerAdmissionDeclined` counts this admission control's declines; neither
 counter establishes retained admission or consumption. Admission defaults to enabled
 and does not itself enable integer learning.
+
+`learningIntegerDecline{Cause}` counts derivations that produced no row, one counter
+per cause: `Root`, `FallbackNonasserting`, `FallbackEmpty`, `FallbackTarget`,
+`AssertionUnavailable`, `SeedSource`, `SeedNormalization`, `SeedNotConflicting`,
+`NoQualifiedEndpoint`, `CombinationLostConflict`, the allowance causes `Work` and
+`Allocation`, and `Overflow`. `learningIntegerUnusable` counts derived rows whose
+mapped assertion or shared premises are unavailable, once per row.
 
 `integerRowReuse=false` keeps retained rows' propagation, historical clausal
 explanations and lifetime, and excludes those rows as arithmetic seeds and endpoint

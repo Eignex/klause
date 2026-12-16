@@ -161,6 +161,8 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             it.support(family, FactorAttribution.Metric.EagerReasons, seedReason.size)
             it.remember(seedReason, family)
         }
+        if (state.hasIntegerArithmeticSource(conflictFactorId)) state.analysisArithmeticSeeds++
+        else state.analysisFactorSeeds++
         return@boundedAnalysis analyzeFromSeed(seedReason, conflictLevelOf(seedReason),
             seedFactorId = conflictFactorId, integerProbe = integerProbe)
     }
@@ -169,6 +171,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     // atoms.
     fun analyzeConflictClause(conflictClause: IntArray): AnalysisResult = boundedAnalysis {
         beginAnalysis()
+        state.analysisClauseSeeds++
         return@boundedAnalysis analyzeFromSeed(conflictClause, conflictLevelOf(conflictClause))
     }
 
@@ -232,6 +235,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
                 it[priorAnt.size] = decisionLit
             }
         }
+        state.analysisDecisionSeeds++
         return@boundedAnalysis analyzeFromSeed(seed, state.currentLevel)
     }
 
@@ -293,6 +297,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         }
 
         pbResolvent?.let { pb ->
+            state.pbDerivationsAttempted++
             pb.seedFactorId = seedFactorId
             val r = try {
                 runResolution(pb, seedReason, currentLevel)
@@ -305,6 +310,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             if (!pb.failed) {
                 state.arithmeticLearningTrace?.record(if (r is AnalysisResult.LearnedPb) "pb.derived" else "pb.clause")
                 if (r is AnalysisResult.LearnedPb) {
+                    state.pbDerivations++
                     state.arithmeticLearningTrace?.let { trace ->
                         trace.clause("pb.literals", r.literals, state)
                         if (trace.accepting && r.weights.size <= trace.payloadTermLimit &&
