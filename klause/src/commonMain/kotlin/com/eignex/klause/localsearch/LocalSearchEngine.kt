@@ -309,7 +309,9 @@ internal class LocalSearchEngine(
         checkpoint: LocalSearchCheckpoint?,
         timing: LocalSearchPhaseTimer?,
     ): LocalSearchState {
+        println("% 5378 engine=${hashCode()} projection start factors=${problem.numFactors}")
         val prepared = preparedProjection(params, checkpoint)
+        println("% 5378 engine=${hashCode()} projection ready; private state start")
         val state = preparedValue(
             LocalSearchState.preparation(model, Random(seed), effectiveAssumptions, prepared), params, checkpoint,
         )
@@ -319,10 +321,13 @@ internal class LocalSearchEngine(
         state.compoundTally = compoundTally
         state.violationSoftCap = params.violationSoftCap
         state.weights.normalizeWeightsByClass = params.normalizeWeightsByClass
+        println("% 5378 engine=${hashCode()} private state ready; definition network start")
         installInvariants(state, params, checkpoint)
         if (state.invariants?.hasBooleanLiterals == true) {
+            println("% 5378 engine=${hashCode()} Boolean repair closure start")
             state.booleanRepairs = preparedValue(BooleanRepairClosure.preparation(state), params, checkpoint).closure
         }
+        println("% 5378 engine=${hashCode()} definition network ready")
         if (state.booleanRepairs == null) {
             state.inspectionWork = null
             state.repairWork = null
@@ -777,6 +782,7 @@ internal class LocalSearchEngine(
             CircuitMoveCompletion.create(state, it, checkpoint)
         }
         traceStart(state, params.initialAssignment, params.randomSeed, "initial-descent")
+        println("% 5378 engine=${hashCode()} walk ready after ${sink.elapsedMs()} ms cost=${state.cost}")
         val progress = LocalSearchProgress(state, params, warm, sink)
         // An objective whose sum can pass the 64-bit range is scored from snapshots, which sum it exactly; the live
         // assignment's Long evaluation would wrap.
@@ -854,6 +860,7 @@ internal class LocalSearchEngine(
         var checkInitialCompletion = completesStarts
         // Before an incumbent, the model, assumptions and objective bound stay fixed within this run.
         var lastInitialCompletion: Sample? = null
+        var firstPick = true
 
         fun reportProgress() {
             (configuredRestart as? IteratedLocalSearchRestart)?.let {
@@ -1131,9 +1138,14 @@ internal class LocalSearchEngine(
                 continue
             }
             val costBefore = state.cost
+            if (firstPick) println("% 5378 engine=${hashCode()} first infeasible pick start")
             val move = timing.inPhase("selection") {
                 if (unified) descentStrategy.pickMove(state, params.cancellation)
                 else strategy.pickMove(state, params.cancellation)
+            }
+            if (firstPick) {
+                println("% 5378 engine=${hashCode()} first infeasible pick returned move=${move != null}")
+                firstPick = false
             }
             if (move == null) {
                 if (params.cancellation()) {
@@ -1211,6 +1223,7 @@ internal class LocalSearchEngine(
         state.shaping.objective = objective
         state.shaping.shapingLambda = (params.costShaping as? CostShaping.Linear)?.lambda ?: 0.0
         state.shaping.feasibilityGated = params.costShaping.feasibilityGated
+        println("% 5378 engine=${hashCode()} objective preparation start")
         timing.inPhase("preparation") {
             prepareSteps(state.prepareObjectiveDelta(objective), params, checkpoint)
         }
@@ -1220,10 +1233,13 @@ internal class LocalSearchEngine(
             }
         }
         val seeded = seedInitial(state, params, checkpoint, reconcile = true)
+        println("% 5378 engine=${hashCode()} initial assignment start")
         if (!seeded) initialRestart(state, params, checkpoint)
+        println("% 5378 engine=${hashCode()} initial assignment graded; greedy preparation start")
         // Greedy repair is objective-blind, so on a feasible warm seed it would wander across equal-cost
         // assignments and discard the seed's objective.
         if (greedyRepairOnRestart && isLargeEnoughForGreedy() && !seeded) greedyRepairPass(state, params, checkpoint)
+        println("% 5378 engine=${hashCode()} initial assignment ready")
         state
     }
 
@@ -1363,6 +1379,7 @@ internal class LocalSearchEngine(
             return greedyInit.pass(state).advance { params.cancellation() }
         }
         val pass = preparedValue(greedyInit.preparation(state), params, checkpoint, onPause)
+        println("% 5378 engine=${hashCode()} greedy pass start")
         while (!pass.advance { params.cancellation() }) {
             onPause()
             yield(null)

@@ -68,6 +68,7 @@ class LocalSearchProblem private constructor(
                 val realSeen = IntArray(problem.numRealVars)
                 yield(null)
                 for (from in 0 until problem.numFactors step PROJECTION_BATCH) {
+                    if (from % 2_097_152 == 0) println("% 5378 projection scan next=$from")
                     for (fid in from until minOf(from + PROJECTION_BATCH, problem.numFactors)) {
                         val factor = problem.factors[fid]
                         val invariant = if (factor is Table && factor.hi == null &&
@@ -88,6 +89,7 @@ class LocalSearchProblem private constructor(
                     }
                     yield(null)
                 }
+                println("% 5378 projection allocate occurrence rows")
                 val boolOccurrences = with(booleanIndex) { allocate() }
                 val intOccurrences = allocateOccurrences(intCounts)
                 val realOccurrences = allocateOccurrences(realCounts)
@@ -98,6 +100,7 @@ class LocalSearchProblem private constructor(
                     }
                 }
                 for (from in 0 until problem.numFactors step PROJECTION_BATCH) {
+                    if (from % 2_097_152 == 0) println("% 5378 projection scan next=$from")
                     for (fid in from until minOf(from + PROJECTION_BATCH, problem.numFactors)) {
                         if (scoring[fid] === NoInvariant) continue
                         val factor = problem.factors[fid]
@@ -109,6 +112,7 @@ class LocalSearchProblem private constructor(
                     }
                     yield(null)
                 }
+                println("% 5378 projection occurrence fill complete")
                 val partitions = ArrayList<PartitionSequence>()
                 for (partition in partitionSequencePreparation(problem, domains, intOccurrences)) {
                     if (partition == null) yield(null) else partitions.add(partition)
