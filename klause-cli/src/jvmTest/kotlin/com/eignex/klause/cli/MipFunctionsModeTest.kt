@@ -172,7 +172,7 @@ class MipFunctionsModeTest {
     @Test
     fun `a finite argument bound should cap a numerical logistic tail`() {
         val output = solveNumerical(
-            ".mps", logisticArgument("LO B X 17\n UP B X 20"), "--param", "nra-work-limit=100000",
+            ".mps", logisticArgument("LO B X 17", "UP B X 20"), "--param", "nra-work-limit=100000",
         )
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
@@ -972,23 +972,23 @@ class MipFunctionsModeTest {
         assertTrue("v X=0 Y=1" in output.lines(), output)
     }
 
-    private fun logisticArgument(bounds: String, result: String = "1"): String = """
-        NAME LOGTAIL
-        OBJSENSE
-         MAX
-        ROWS
-         N OBJ
-        COLUMNS
-         X OBJ 1
-         Y OBJ 0
-        BOUNDS
-         $bounds
-         FX B Y $result
-        GENCONS
-         LOGISTIC CURVE
-            X Y
-        ENDATA
-    """.trimIndent()
+    private fun logisticArgument(vararg bounds: String, result: String = "1"): String = """
+        |NAME LOGTAIL
+        |OBJSENSE
+        | MAX
+        |ROWS
+        | N OBJ
+        |COLUMNS
+        | X OBJ 1
+        | Y OBJ 0
+        |BOUNDS
+        | ${bounds.joinToString("\n| ")}
+        | FX B Y $result
+        |GENCONS
+        | LOGISTIC CURVE
+        |    X Y
+        |ENDATA
+    """.trimMargin()
 
     private fun solveNumerical(suffix: String, text: String, vararg args: String, engine: String = "cp"): String {
         val file = File.createTempFile("klause-function", suffix).apply {
