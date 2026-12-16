@@ -457,8 +457,15 @@ propagation at its polling boundaries; partial propagation is sound but can forg
 deductions. Cancellation is cooperative, and probe caps do not bound wall time.
 Incremental finite sessions expose their established domains, captured Boolean pins
 and root conflicts through a trusted root view, without another propagation bake.
-They retain integer factor occurrences by stable row id and update cached Boolean
-reader counts on factor changes. Comparison-clause folding counts all factor
+Built-in clause projections resolve their literals by stable factor ID in the
+baked base or the appended source rows. Each session registers the initial
+watches and blockers from those literals and owns watch moves by the same ID.
+An all-clausal base stores ordered factor IDs in contiguous literal ranges and
+reads the initial blockers from the clauses. The first edit to a literal copies
+its postings into the mutable index and records their positions.
+Custom projections supply their own propagation and watcher metadata.
+The session retains integer factor occurrences by stable row ID and updates
+cached Boolean reader counts on factor changes. Comparison-clause folding counts all factor
 readers, including arithmetic factors that have no finite propagator.
 Its binary-column check and singleton inequality projection reuse the session's
 integer incidence.

@@ -2,6 +2,7 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.ClausePropagator
+import com.eignex.klause.factor.bool.IndexedPresolveClausePropagator
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
@@ -103,7 +104,7 @@ class PropagationState private constructor(
         }
         compactRootBools = compact
         val compactQueue = compact && !usesNativeSat && problem.numIntVars == 0 && problem.numRealVars == 0
-        rootQueued = if (compactQueue) DynamicBits(problem.numFactors) else null
+        rootQueued = if (compactQueue || projection.clausalPresolve) DynamicBits(problem.numFactors) else null
         keepsBoolPinOrder = !compactQueue || scansPinOrder
         baseBinaryClauseCount = prepared?.binaryClauseCount ?: binaries
     }
@@ -170,9 +171,10 @@ class PropagationState private constructor(
     val intDomains: Array<IntDomain> = prepared?.intDomains ?: (Array(problem.numIntVars) { rootDomains[it] })
 
     // Primitive ring buffers avoid autoboxing on every push and poll.
+    private val growBoolBuffers = compactRootBools || usesNativeSat || projection.clausalPresolve
     internal val dirtyBools: IntArrayDeque =
         prepared?.dirtyBools ?: IntArrayDeque(
-            initialCapacity = if (compactRootBools || usesNativeSat) 8 else problem.numBoolVars.coerceAtLeast(8),
+            initialCapacity = if (growBoolBuffers) 8 else problem.numBoolVars.coerceAtLeast(8),
         )
     internal val dirtyInts: IntArrayDeque =
         prepared?.dirtyInts ?: (IntArrayDeque(initialCapacity = problem.numIntVars.coerceAtLeast(8)))
@@ -604,7 +606,9 @@ class PropagationState private constructor(
 
     private val watchIndex = lazy(LazyThreadSafetyMode.NONE) {
         prepared?.watches ?: BoolWatcherIndex(
-            problem.numBoolVars, baseFactorCount = baseFactorCount, compactRoot = oneShotRoot,
+            problem.numBoolVars, baseFactorCount = baseFactorCount,
+            compactRoot = oneShotRoot || projection.clausalPresolve,
+            presolveSeed = if (projection.clausalPresolve) PresolveClauseWatchSeed.create(problem) else null,
         )
     }
     internal val watches: BoolWatcherIndex get() = watchIndex.value
@@ -771,7 +775,7 @@ class PropagationState private constructor(
 
     // Bool pins and atom establishments in pin order; 1UIP resolves against the most recently pinned variable.
     internal val boolPinOrder = IntArrayList(
-        initialCapacity = if (compactRootBools || usesNativeSat) 8 else problem.numBoolVars.coerceAtLeast(8),
+        initialCapacity = if (growBoolBuffers) 8 else problem.numBoolVars.coerceAtLeast(8),
     )
 
     /** Called with each variable [undoTo] unassigns; null when unsubscribed. */
@@ -850,11 +854,18 @@ class PropagationState private constructor(
     init {
         // The native lane owns its watches and skips general base-factor registration.
         if (prepared == null && nativeEngine == null) {
-            for (fid in 0 until problem.numFactors) {
-                registerFactor(fid, projection.enginePropagators[fid], preparation = true)
+            val seedWork = if (projection.clausalPresolve) watches.presolveSeedWork else null
+            if (seedWork != null) {
+                preparationIndexWork += seedWork
+            } else {
+                for (fid in 0 until problem.numFactors) {
+                    val propagator = if (projection.clausalPresolve) IndexedPresolveClausePropagator
+                    else projection.enginePropagators[fid]
+                    registerFactor(fid, propagator, preparation = true)
+                }
+                // A one-shot fixpoint only needs the watch index when a base factor registers a watch.
+                if (!oneShotRoot || initializedWatches != null) reserveWatchPositions()
             }
-            // A one-shot fixpoint only needs the watch index when a base factor registers a watch.
-            if (!oneShotRoot || initializedWatches != null) reserveWatchPositions()
         }
     }
 
@@ -899,6 +910,12 @@ class PropagationState private constructor(
 
     // Shared by construction and by an incremental session registering a factor mid-run.
     private fun registerFactor(fid: Int, propagator: Propagator, preparation: Boolean = false) {
+        if (propagator === IndexedPresolveClausePropagator) {
+            val literals = IndexedPresolveClausePropagator.literalsAt(this, fid)
+            installLitWatch(literals[0], fid, if (literals.size == 1) NO_BLOCKER else literals[1], preparation)
+            if (literals.size > 1) installLitWatch(literals[1], fid, literals[0], preparation)
+            return
+        }
         val watchers = propagator.initialBoolWatchers
         if (watchers != null) {
             val blockers = propagator.initialBoolWatcherBlockers
@@ -924,8 +941,15 @@ class PropagationState private constructor(
     // Incremental mode only. Does not fire the factor; the session drives a [runToFixpoint] afterwards.
     internal fun addMidlifeFactor(factor: Factor): Int {
         require(incremental) { "mid-life factors require an incremental PropagationState" }
-        val prop = factor.propagatorProjection(provider =
-            projection.selection?.providers?.propagation ?: BuiltInPropagationProjectionProvider)
+        val provider = projection.selection?.providers?.propagation ?: BuiltInPropagationProjectionProvider
+        val prop = if (
+            projection.mutablePresolve && factor is Clause && provider === BuiltInPropagationProjectionProvider &&
+            factor.boolVars.all { it in 0 until problem.numBoolVars }
+        ) {
+            IndexedPresolveClausePropagator
+        } else {
+            factor.propagatorProjection(provider = provider)
+        }
         val fid = totalFactorCount
         midlife.store.add(prop)
         midlife.factors.add(factor)
@@ -935,7 +959,10 @@ class PropagationState private constructor(
             intEvents.dirtyVars.add(null)
             intEvents.dirtyMark.add(null)
         }
-        if (prop is ClausePropagator && prop.literals.size == 2) learned.binaryClauseCount++
+        if (prop is ClausePropagator && prop.literals.size == 2 ||
+            prop === IndexedPresolveClausePropagator &&
+            IndexedPresolveClausePropagator.literalsAt(this, fid).size == 2
+        ) learned.binaryClauseCount++
         registerFactor(fid, prop)
         registerMidlifeOccurrences(fid, factor, prop)
         return fid
@@ -952,7 +979,7 @@ class PropagationState private constructor(
     // A factor with per-literal bool watchers is excluded from every bool overlay; on the int side a var is
     // excluded only when the factor subscribes to a typed event on it.
     private fun registerMidlifeOccurrences(fid: Int, factor: Factor, prop: Propagator) {
-        if (prop === NoPropagator) return
+        if (prop === NoPropagator || prop === IndexedPresolveClausePropagator) return
         if (prop.initialBoolWatchers == null) {
             val occ = midlife.boolOccurrences ?: Array(
                 problem.numBoolVars,
@@ -1397,7 +1424,7 @@ class PropagationState private constructor(
     // A pure-bool clause fires only on a literal falsified at the current level, so it takes that level without a
     // scan on the BCP hot path. Atom-literal clauses defer their literal scan to [settleClauseLevel].
     private fun effectiveLevelFor(f: Propagator, fid: Int): Int = when {
-        f is ClausePropagator -> levelToDecisionVar.size
+        f is ClausePropagator || f === IndexedPresolveClausePropagator -> levelToDecisionVar.size
 
         // A learned non-clause constraint lives in the learned store; read its footprint off the propagator.
         fid >= baseFactorCount && !incremental && f is LearnedPropagator -> maxLevelForVars(f.boolVars, f.intVars)

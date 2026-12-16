@@ -1,6 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Lit
+import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayList
 
 // The index drifts across snapshot / restore on purpose: the invariant is "watch is on a non-false literal",
@@ -12,8 +13,13 @@ internal class BoolWatcherIndex(
     preparedPositions: BoolWatchPositionIndex? = null,
     baseFactorCount: Int = 0,
     compactRoot: Boolean = false,
+    private val presolveSeed: PresolveClauseWatchSeed? = null,
 ) {
-    private val rootPostings = if (compactRoot) RootBoolWatchPostings(numBoolVars) else null
+    private val rootPostings = if (compactRoot || presolveSeed != null) RootBoolWatchPostings(numBoolVars) else null
+    private val privatePostings = presolveSeed?.let { Bits(2 * numBoolVars) }
+
+    val hasPresolveSeed: Boolean get() = presolveSeed != null
+    val presolveSeedWork: Long? get() = presolveSeed?.constructionWork
 
     /** Factor ids to fire when the literal ([Lit.make] encoding) becomes false. */
     val byLit: Array<IntArrayList> = preparedWatches ?: densePostings(numBoolVars)
@@ -22,18 +28,40 @@ internal class BoolWatcherIndex(
     // blocker is sound because it is still a real literal of the factor. [NO_BLOCKER] always fires.
     val blockersByLit: Array<IntArrayList> = preparedBlockers ?: densePostings(numBoolVars)
 
-    // Back pointers `pack(fid, lit)` → position in `byLit[lit]`, so removing a moved watch is a swap-pop instead
-    // of a scan of a popular literal's list. `removeBoolWatch` verifies `list[pos] == fid` and falls back to the
-    // scan on mismatch, so a desynced index never removes the wrong watcher.
-    var pos: BoolWatchPositionIndex = preparedPositions ?: BoolWatchPositionIndex(baseFactorCount)
+    // Back pointers map a factor and literal to its position in the mutable posting list.
+    // `removeBoolWatch` verifies the position and falls back to a scan on mismatch.
+    var pos: BoolWatchPositionIndex =
+        preparedPositions ?: BoolWatchPositionIndex(if (presolveSeed == null) baseFactorCount else 0)
 
     private fun densePostings(numBoolVars: Int): Array<IntArrayList> =
         if (rootPostings == null) Array(2 * numBoolVars) { IntArrayList(initialCapacity = 2) } else emptyArray()
 
-    fun postingSize(literal: Int): Int = rootPostings?.size(literal) ?: byLit[literal].size
+    private fun seedFor(literal: Int): PresolveClauseWatchSeed? =
+        presolveSeed?.takeUnless { checkNotNull(privatePostings).get(literal) }
 
-    fun factorAt(literal: Int, position: Int): Int =
-        rootPostings?.factorAt(literal, position) ?: byLit[literal][position]
+    fun postingSize(literal: Int): Int {
+        val compact = rootPostings ?: return byLit[literal].size
+        return seedFor(literal)?.size(literal) ?: compact.size(literal)
+    }
+
+    fun factorAt(literal: Int, position: Int): Int {
+        val compact = rootPostings ?: return byLit[literal][position]
+        return seedFor(literal)?.factorAt(literal, position) ?: compact.factorAt(literal, position)
+    }
+
+    // Only a changed literal needs mutable postings and a materialized reverse index.
+    fun prepareMutation(literal: Int): Long {
+        val seed = seedFor(literal) ?: return 0L
+        val postings = checkNotNull(rootPostings)
+        var work = 0L
+        var position = 0
+        seed.forEach(literal, { work += it }) { factor, blocker ->
+            work += pos.put(packWatch(factor, literal), position++)
+            postings.append(literal, factor, blocker)
+        }
+        checkNotNull(privatePostings).set(literal)
+        return work
+    }
 
     fun append(literal: Int, factor: Int, blocker: Int) {
         if (rootPostings == null) {
@@ -60,7 +88,9 @@ internal class BoolWatcherIndex(
             charge(factors.size)
             for (i in 0 until factors.size) visit(factors[i], blockers[i])
         } else {
-            rootPostings.forEach(literal, charge, visit)
+            val seed = seedFor(literal)
+            if (seed == null) rootPostings.forEach(literal, charge, visit)
+            else seed.forEach(literal, charge, visit)
         }
     }
 

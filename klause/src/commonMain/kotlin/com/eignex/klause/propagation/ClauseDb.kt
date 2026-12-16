@@ -2,6 +2,7 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.ClausePropagator
+import com.eignex.klause.factor.bool.IndexedPresolveClausePropagator
 import com.eignex.klause.factor.bool.WatchedPseudoBooleanPropagator
 import com.eignex.klause.factor.litVars
 import com.eignex.klause.ir.Lit
@@ -43,14 +44,18 @@ internal fun PropagationState.forEachBinaryPartner(lit: Int, action: (other: Int
 
 // Tail ids resolve to the mid-life presolve store in incremental mode, to learned rows otherwise.
 internal fun PropagationState.factorAt(fid: Int): Propagator = when {
-    incremental && !factorAliveAt(fid) -> NoPropagator
+    incremental -> when {
+        !factorAliveAt(fid) -> NoPropagator
+        fid >= baseFactorCount -> midlife.store[fid - baseFactorCount]
+        projection.clausalPresolve -> IndexedPresolveClausePropagator
+        nativeEngine == null -> baseFactors[fid]
+        else -> problem.factors[fid].propagatorProjection()
+    }
 
     retiredLearnedFactor(fid) -> NoPropagator
 
     fid < baseFactorCount ->
         if (nativeEngine == null) baseFactors[fid] else problem.factors[fid].propagatorProjection()
-
-    incremental -> midlife.store[fid - baseFactorCount]
 
     nativeEngine != null -> {
         val literals = nativeEngine.literalsOf(fid - baseFactorCount)
