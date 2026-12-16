@@ -184,12 +184,14 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
             work++
         } else work += checkNotNull(tail).append(entry)
         resize(lit, index + 1, capacity, previousSizeAndFlags)
-        if (sizes.hasTwoAllocatedPages) {
-            // Sparse defaults borrow the source capacity. Decode them during the paid copy.
-            val counts = sizes.materializeDecodedPages { index, encoded -> encoded xor capacity(index) }
-            work += counts.size * 5L + 4L
-        }
+        if (sizes.hasTwoAllocatedPages) work += consolidateSizes()
         return work
+    }
+
+    private fun consolidateSizes(): Long {
+        // Keep the paid copy out of the posting append hot path.
+        val counts = sizes.materializeDecodedPages { index, encoded -> encoded xor capacity(index) }
+        return counts.size * 5L + 4L
     }
 
     fun removalWork(lit: Int): Long {
