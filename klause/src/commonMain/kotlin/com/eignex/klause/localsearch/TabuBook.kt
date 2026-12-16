@@ -137,12 +137,18 @@ internal class SearchActivity private constructor(
                 yield(Unit)
             }
         } else {
+            target.clear()
             var visits = 0
             checkNotNull(sparse).forEach { slot, count ->
                 target[slot] = count
                 if (++visits % INITIALIZATION_BATCH == 0) yield(Unit)
             }
         }
+    }
+
+    private fun clear() {
+        dense?.fill(0)
+        sparse?.clear()
     }
 
     fun copy(): SearchActivity {
