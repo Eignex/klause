@@ -73,10 +73,13 @@ Numerical polynomial functions, fixed rational powers, Euclidean norms, exponent
 logarithmic and trigonometric functions use the shared spatial completion. The result tolerance
 compares the declared result with the evaluated function. Fractional powers
 impose a nonnegative base and link the principal value through hard product
-relations. Negative powers add a reciprocal link that excludes zero. Dyadic
-fractions share a ladder of square roots. Finite working input bands give
-outward bounds on these graph coordinates. The power witness checker compares
-the original base with the endpoints of the admissible result band.
+relations. Short dyadic fractions share a ladder of square roots, and their
+negative powers add a reciprocal link that excludes zero. Power declarations
+with bounded bases and wide binary64 exponents use the exponential of the
+captured exponent times the natural logarithm of the base. A positive exponent
+also admits the zero base with result zero. Finite working input bands give
+outward graph bounds. The power witness checker uses the captured exponent to
+compare the original base with the endpoints of the admissible result band.
 A Euclidean norm
 links a nonnegative coordinate to the sum of input squares before applying
 the result band. Witness checks compare the sum of squares with the squared

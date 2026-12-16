@@ -1,8 +1,13 @@
 package com.eignex.klause.lowering
 
+import com.eignex.klause.ir.LinearSourceExtension
+import com.eignex.klause.ir.LinearSourcePredicate
+import com.eignex.klause.ir.LinearSourceTerm
+import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
@@ -44,6 +49,32 @@ internal fun QuadraticSourceBuilder.positiveRationalPower(
     val resultPower = integerPower(expected, denominator, stop) ?: return null
     equate(basePower, resultPower)
     return expected
+}
+
+internal fun QuadraticSourceBuilder.logarithmicDeclarationPower(base: Int, exponent: BigFraction): Int? {
+    val roots = exponent.den.magnitudeBitLength() - 1
+    // The full logarithmic graph needs at most seven links, including the zero case.
+    if (roots <= 7 || exponent.den != (BIG_ONE shl roots) ||
+        BigFraction.ofDouble(exponent.toDouble()) != exponent
+    ) return null
+    val declaration = numericalDeclaration(base)
+    val lower = declaration.lower ?: return null
+    val upper = declaration.upper ?: return null
+    val coefficient = SemanticRational.fromFraction(exponent)
+    fun positivePower(argument: Int): Int {
+        val scaled = affine(listOf(LinearSourceTerm(logarithm(argument), coefficient)), SemanticRational.ZERO)
+        return exponential(scaled)
+    }
+    val containsZero = lower <= SemanticRational.ZERO && upper >= SemanticRational.ZERO
+    if (exponent.signum() < 0 || !containsZero) return positivePower(base)
+    // At zero the logarithm takes a dummy positive argument and the power has its closed endpoint.
+    val isZero = LinearSourcePredicate.Comparison(
+        LinearSourcePredicate.Affine(listOf(LinearSourceTerm(base, SemanticRational.ONE)), BigFraction.ZERO),
+        PolynomialRelation.EQ,
+    )
+    val condition = LinearSourceExtension.Logical(listOf(isZero), 0)
+    val safe = selection(condition, affine(emptyList(), SemanticRational.ONE), base)
+    return selection(condition, affine(emptyList(), SemanticRational.ZERO), positivePower(safe))
 }
 
 private fun QuadraticSourceBuilder.dyadicPower(
