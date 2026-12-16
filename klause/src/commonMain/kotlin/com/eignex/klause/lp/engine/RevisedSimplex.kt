@@ -13,6 +13,7 @@ import com.eignex.klause.simplex.basis.BasisSolveQuality
 import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.BasisUpdate
 import com.eignex.klause.simplex.basis.ColumnViews
+import com.eignex.klause.simplex.basis.DiagnosticTransformDot
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.simplex.basis.RationalBasisOrder
@@ -868,19 +869,28 @@ internal class RevisedSimplex(
         chargeSolve(carrier, SimplexBasisOperation.DENSE_FTRAN)
         val solver = solver()
         val before = operationWork(solver)
-        profiled(SimplexProfilePhase.FTRAN) {
-            if (basicTrace != null && solver is KotlinBasisSolver) {
-                solver.traceBasicFtran(carrier, basicTrace)
-            } else {
-                solver.ftran(carrier, expectedDensity = 1.0)
-            }
-        }
+        profiled(SimplexProfilePhase.FTRAN) { solveFtran(solver, carrier, 1.0, basicTrace) }
         refactorPolicy.recordBasisSolve(
             operationDelta(before, operationWork(solver)) { it.ftran },
             boundUpdateFtran,
         )
         sampleSolveQuality(solver, b, carrier, transpose = false)
         return carrier.gather(out)
+    }
+
+    private fun solveFtran(solver: BasisSolver, carrier: IndexedVector, density: Double, trace: BasicFtranTrace? = null) {
+        val dot = when {
+            !firstRootTrace -> DiagnosticTransformDot.DEFAULT
+            ROOT_TRANSFORM_DOT == DiagnosticTransformDot.SCALAR -> DiagnosticTransformDot.SCALAR
+            ROOT_TRANSFORM_DOT == DiagnosticTransformDot.FIRST_GAP && trace != null && observations.pivots == 68 ->
+                DiagnosticTransformDot.FIRST_GAP
+            else -> DiagnosticTransformDot.DEFAULT
+        }
+        if (solver is KotlinBasisSolver && (trace != null || dot != DiagnosticTransformDot.DEFAULT)) {
+            solver.diagnosticFtran(carrier, density, trace, dot)
+        } else {
+            solver.ftran(carrier, expectedDensity = density)
+        }
     }
 
     private fun requireFiniteRhs(b: DoubleArray) {
@@ -914,7 +924,7 @@ internal class RevisedSimplex(
         chargeSolve(spikeVec, SimplexBasisOperation.ENTERING_FTRAN)
         val solver = solver()
         val before = operationWork(solver)
-        profiled(SimplexProfilePhase.FTRAN) { solver.ftran(spikeVec, ftranDensity) }
+        profiled(SimplexProfilePhase.FTRAN) { solveFtran(solver, spikeVec, ftranDensity) }
         refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.ftran })
         if (shouldSampleQuality()) {
             sampleSolveQuality(solver, denseColumn(q), spikeVec, transpose = false, cadenceChecked = true)
@@ -2155,7 +2165,7 @@ internal class RevisedSimplex(
         val before = operationWork(solver)
         var failed = false
         try {
-            profiled(SimplexProfilePhase.FTRAN) { solver.ftran(pricingSpikeVec, ftranDensity) }
+            profiled(SimplexProfilePhase.FTRAN) { solveFtran(solver, pricingSpikeVec, ftranDensity) }
         } catch (_: BasisArithmeticException) {
             failed = true
         } catch (_: ArithmeticException) {
@@ -2871,8 +2881,11 @@ internal class RevisedSimplex(
         for (j in 0 until n) status[j] = if (model.hasFiniteLower(j)) sideStatus(j, false) else defaultStatus(j)
     }
 
+    private val firstRootTrace: Boolean
+        get() = m == 113 && workLimit == 1_000_000L && pivotTrace != null
+
     private fun basicValues(out: DoubleArray): DoubleArray {
-        val trace = if (m == 113 && workLimit == 1_000_000L && observations.pivots <= 72) {
+        val trace = if (firstRootTrace && observations.pivots <= 72) {
             pivotTrace?.let { BasicFtranTrace(observations.pivots, it) }
         } else null
         adjustedRhs(basicRhs, trace)
@@ -3060,6 +3073,8 @@ internal class RevisedSimplex(
         const val MAX_SOLVE_RESTARTS: Int = 4
     }
 }
+
+private val ROOT_TRANSFORM_DOT = DiagnosticTransformDot.DEFAULT
 
 private enum class IterationResult {
     CONTINUE,

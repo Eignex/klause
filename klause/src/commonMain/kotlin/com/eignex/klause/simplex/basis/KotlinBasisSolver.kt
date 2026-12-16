@@ -426,11 +426,18 @@ internal class KotlinBasisSolver private constructor(
 
     override fun ftran(x: IndexedVector, expectedDensity: Double) = solve(x, expectedDensity, transpose = false)
 
-    fun traceBasicFtran(x: IndexedVector, trace: BasicFtranTrace) = solve(x, 1.0, transpose = false, trace = trace)
+    fun diagnosticFtran(x: IndexedVector, density: Double, trace: BasicFtranTrace?, dot: DiagnosticTransformDot) =
+        solve(x, density, transpose = false, trace = trace, dot = dot)
 
     override fun btran(x: IndexedVector, expectedDensity: Double) = solve(x, expectedDensity, transpose = true)
 
-    private fun solve(x: IndexedVector, expectedDensity: Double, transpose: Boolean, trace: BasicFtranTrace? = null) {
+    private fun solve(
+        x: IndexedVector,
+        expectedDensity: Double,
+        transpose: Boolean,
+        trace: BasicFtranTrace? = null,
+        dot: DiagnosticTransformDot = DiagnosticTransformDot.DEFAULT,
+    ) {
         requireOpen()
         val current = checkNotNull(cache) { "basis has no usable factors" }
         require(x.size == n)
@@ -477,7 +484,7 @@ internal class KotlinBasisSolver private constructor(
                 completedUnits = saturatedAdd(completedUnits, first.units)
                 activeSolve = null
                 transformStarted = true
-                transformEntries = current.ft.forward(solveWorkspace, trace)
+                transformEntries = current.ft.forward(solveWorkspace, trace, dot)
                 trace?.snapshot("transformed", solveWorkspace.values)
                 completedUnits = saturatedAdd(completedUnits, transformEntries)
                 transformStarted = false

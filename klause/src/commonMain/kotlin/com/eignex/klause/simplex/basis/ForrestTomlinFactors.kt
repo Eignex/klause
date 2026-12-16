@@ -1,5 +1,6 @@
 package com.eignex.klause.simplex.basis
 
+import com.eignex.koblas.KoblasEngine
 import com.eignex.koblas.SparseVector
 import com.eignex.koblas.koblas
 import kotlin.math.abs
@@ -71,12 +72,18 @@ internal class ForrestTomlinFactors private constructor(
 
     private class CopyStopped : RuntimeException()
 
-    fun forward(work: BasisWorkspace, trace: BasicFtranTrace? = null): Long {
+    fun forward(
+        work: BasisWorkspace,
+        trace: BasicFtranTrace? = null,
+        dot: DiagnosticTransformDot = DiagnosticTransformDot.DEFAULT,
+    ): Long {
         lastSolveEntries = 0
         for (i in transforms.indices) {
             val transform = transforms[i]
             try {
-                transform.forward(work, i, trace)
+                val useScalar = dot == DiagnosticTransformDot.SCALAR ||
+                    (dot == DiagnosticTransformDot.FIRST_GAP && i == 31 && transform.pivot == 75)
+                transform.forward(work, i, trace, useScalar)
             } finally {
                 lastSolveEntries = saturatedAdd(lastSolveEntries, transform.lastWork)
             }
@@ -321,10 +328,13 @@ internal class ForrestTomlinRow(val pivot: Int, val entries: BasisSlice, val vec
     var lastWork = 0L
         private set
 
-    fun forward(work: BasisWorkspace, index: Int, trace: BasicFtranTrace?): Long {
+    fun forward(work: BasisWorkspace, index: Int, trace: BasicFtranTrace?, useScalar: Boolean): Long {
         lastWork = entries.count.toLong()
-        val dot = koblas.dot(vector, work.dense)
-        trace?.transform(index, this, work, dot)
+        val dot = when {
+            trace != null -> trace.transform(index, this, work, koblas.dot(vector, work.dense), useScalar)
+            useScalar -> KoblasEngine.scalar.dot(vector, work.dense)
+            else -> koblas.dot(vector, work.dense)
+        }
         work.set(pivot, work.values[pivot] - dot)
         return lastWork
     }
