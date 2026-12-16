@@ -1237,7 +1237,8 @@ class Portfolio(
                 val primary = failure
                 if (primary == null) failure = caught else primary.suppressPortfolioFailure(caught)
             }
-            for (worker in workers) {
+            for (i in workers.indices) {
+                val worker = workers[i]
                 worker.sharingMeter?.onImport = null
                 worker.onLifecycle = null
             }
