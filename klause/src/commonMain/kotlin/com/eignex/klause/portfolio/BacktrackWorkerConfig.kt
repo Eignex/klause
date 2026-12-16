@@ -333,10 +333,8 @@ internal class BacktrackWorkerConfig(
             }
             return worker.also { it.backtrackArm = recipe.arm }
         }
-        val mixedIntegerBlockFastPath = objective != null &&
-            (recipe.arm == BacktrackArm.SatOptimized || recipe.arm == BacktrackArm.SelectorSwitch)
         val solver = BacktrackSolver(
-            problem, context, matchedPools?.nativeProjection, mixedIntegerBlockFastPath, scopeFirstIntegerRow,
+            problem, context, matchedPools?.nativeProjection, scopeFirstIntegerRow,
         )
         val session = StatelessSession(solver)
         worker = PortfolioWorker.of(
