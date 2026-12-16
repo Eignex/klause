@@ -1,6 +1,9 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.portfolio.SheepOwner
+import com.eignex.klause.portfolio.sheepCensus
+import com.eignex.klause.portfolio.sheepWidths
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntHashSet
 
@@ -15,6 +18,8 @@ internal class PropagationIndexes(
 ) {
     companion object {
         fun preparation(problem: Problem, propagators: Array<Propagator>): Sequence<PropagationIndexes?> = sequence {
+            val owner = if (sheepCensus) SheepOwner("cp-index") else null
+            owner?.report("cp-index-start")
             val boolCounts = IntArray(problem.numBoolVars)
             yield(null)
             val intCounts = IntArray(problem.numIntVars)
@@ -58,6 +63,10 @@ internal class PropagationIndexes(
                 }
                 if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
             }
+            sheepWidths(owner, "cp-bool-full", boolCounts)
+            sheepWidths(owner, "cp-bool-wakeup", nonBoolCounts)
+            sheepWidths(owner, "cp-int-full", intCounts)
+            sheepWidths(owner, "cp-int-wakeup", nonIntCounts)
             val bools = arrayOfNulls<IntArray>(boolCounts.size)
             yield(null)
             val ints = arrayOfNulls<IntArray>(intCounts.size)
@@ -65,10 +74,23 @@ internal class PropagationIndexes(
             val nonBools = arrayOfNulls<IntArray>(boolCounts.size)
             yield(null)
             val nonInts = arrayOfNulls<IntArray>(intCounts.size)
+            owner?.array(bools)
+            owner?.array(nonBools)
+            owner?.array(ints)
+            owner?.array(nonInts)
+            owner?.array(boolCounts, temporary = true)
+            owner?.array(nonBoolCounts, temporary = true)
+            owner?.array(intCounts, temporary = true)
+            owner?.array(nonIntCounts, temporary = true)
+            owner?.array(watched, temporary = true)
+            owner?.report("cp-row-tables")
             yield(null)
             for (v in bools.indices) {
                 bools[v] = if (boolCounts[v] == 0) emptyIntArray() else IntArray(boolCounts[v])
                 nonBools[v] = if (nonBoolCounts[v] == 0) emptyIntArray() else IntArray(nonBoolCounts[v])
+                if (boolCounts[v] != 0) owner?.array(bools[v])
+                if (nonBoolCounts[v] != 0) owner?.array(nonBools[v])
+                if (v % 262144 == 0) owner?.report("cp-row-prefix-$v")
                 boolCounts[v] = 0
                 nonBoolCounts[v] = 0
                 if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
@@ -76,6 +98,8 @@ internal class PropagationIndexes(
             for (v in ints.indices) {
                 ints[v] = if (intCounts[v] == 0) emptyIntArray() else IntArray(intCounts[v])
                 nonInts[v] = if (nonIntCounts[v] == 0) emptyIntArray() else IntArray(nonIntCounts[v])
+                if (intCounts[v] != 0) owner?.array(ints[v])
+                if (nonIntCounts[v] != 0) owner?.array(nonInts[v])
                 intCounts[v] = 0
                 nonIntCounts[v] = 0
                 if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
@@ -96,6 +120,7 @@ internal class PropagationIndexes(
                 }
                 if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
             }
+            owner?.report("cp-index-ready")
             @Suppress("UNCHECKED_CAST")
             yield(PropagationIndexes(
                 bools as Array<IntArray>, ints as Array<IntArray>,

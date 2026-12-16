@@ -4,6 +4,9 @@ import com.eignex.klause.factor.table.Table
 import com.eignex.klause.factor.table.internals.TableGroupCache
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.portfolio.SheepOwner
+import com.eignex.klause.portfolio.sheepCensus
+import com.eignex.klause.portfolio.sheepWidths
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.util.arrays.emptyIntArray
@@ -46,7 +49,10 @@ class LocalSearchProblem private constructor(
         ): Iterator<LocalSearchProblem?> =
             sequence<LocalSearchProblem?> {
                 selection?.requireSource(problem)
+                val owner = if (sheepCensus) SheepOwner("scoring-${problem.numFactors}") else null
+                owner?.report("scoring-start")
                 val invariants = arrayOfNulls<Invariant>(problem.numFactors)
+                owner?.array(invariants)
                 val tableCaches = HashMap<Int, MutableMap<LongArray, TableGroupCache>>()
                 yield(null)
                 val boolCounts = IntArray(problem.numBoolVars)
@@ -60,6 +66,13 @@ class LocalSearchProblem private constructor(
                 val intSeen = IntArray(problem.numIntVars)
                 yield(null)
                 val realSeen = IntArray(problem.numRealVars)
+                owner?.array(boolCounts, temporary = true)
+                owner?.array(intCounts, temporary = true)
+                owner?.array(realCounts, temporary = true)
+                owner?.array(boolSeen, temporary = true)
+                owner?.array(intSeen, temporary = true)
+                owner?.array(realSeen, temporary = true)
+                owner?.report("scoring-column-tables")
                 yield(null)
                 for (from in 0 until problem.numFactors step PROJECTION_BATCH) {
                     for (fid in from until minOf(from + PROJECTION_BATCH, problem.numFactors)) {
@@ -75,15 +88,21 @@ class LocalSearchProblem private constructor(
                             selection?.invariant(fid, domains) ?: factor.invariantProjection(domains)
                         }
                         if (invariants[fid] === NoInvariant) continue
+                        owner?.invariant(checkNotNull(invariants[fid]))
+                        if (fid % 65536 == 0) owner?.report("scoring-invariant-prefix-$fid")
                         factor.boolVars.forEachVariableOnce(boolSeen, fid) { boolCounts[it]++ }
                         factor.intVars.forEachVariableOnce(intSeen, fid) { intCounts[it]++ }
                         factor.variables.reals.forEachVariableOnce(realSeen, fid) { realCounts[it]++ }
                     }
                     yield(null)
                 }
-                val boolOccurrences = allocateOccurrences(boolCounts)
-                val intOccurrences = allocateOccurrences(intCounts)
-                val realOccurrences = allocateOccurrences(realCounts)
+                owner?.report("scoring-invariants-ready")
+                sheepWidths(owner, "scoring-bool", boolCounts)
+                sheepWidths(owner, "scoring-int", intCounts)
+                sheepWidths(owner, "scoring-real", realCounts)
+                val boolOccurrences = allocateOccurrences(boolCounts, owner)
+                val intOccurrences = allocateOccurrences(intCounts, owner)
+                val realOccurrences = allocateOccurrences(realCounts, owner)
                 for (counts in listOf(boolCounts, intCounts, realCounts, boolSeen, intSeen, realSeen)) {
                     for (from in counts.indices step PROJECTION_BATCH) {
                         counts.fill(0, from, minOf(from + PROJECTION_BATCH, counts.size))
@@ -108,6 +127,7 @@ class LocalSearchProblem private constructor(
                 for (partition in partitionSequencePreparation(problem, domains, intOccurrences)) {
                     if (partition == null) yield(null) else partitions.add(partition)
                 }
+                owner?.report("scoring-ready")
                 @Suppress("UNCHECKED_CAST")
                 yield(LocalSearchProblem(
                     problem, invariants as Array<Invariant>, selection,
@@ -125,12 +145,15 @@ class LocalSearchProblem private constructor(
             }
         }
 
-        private suspend fun SequenceScope<LocalSearchProblem?>.allocateOccurrences(counts: IntArray): Array<IntArray> {
+        private suspend fun SequenceScope<LocalSearchProblem?>.allocateOccurrences(counts: IntArray, owner: SheepOwner?): Array<IntArray> {
             val out = arrayOfNulls<IntArray>(counts.size)
+            owner?.array(out)
             yield(null)
             for (from in counts.indices step PROJECTION_BATCH) {
                 for (v in from until minOf(from + PROJECTION_BATCH, counts.size)) {
                     out[v] = if (counts[v] == 0) emptyIntArray() else IntArray(counts[v])
+                    if (counts[v] != 0) owner?.array(out[v])
+                    if (v % 262144 == 0) owner?.report("scoring-row-prefix-$v")
                 }
                 yield(null)
             }
