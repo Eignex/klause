@@ -371,8 +371,9 @@ kinds or unnameable atoms withhold a complete-incidence claim.
 `integerRowLearning` is independent of pseudo-Boolean learning. The curated single-core
 backtrack-only (`cp`) optimization portfolio enables it on `satOptimized`, `selector-switch` and
 `lp-default` for finite integer models whose sources have only mandatory linear
-rows and integer columns. An explicit integer-learning control, recipe pool, arm
-count or source search annotation uses the configured learning mode.
+rows and integer columns. An explicit `integerRowLearning` setting, recipe pool, arm
+count or source search annotation uses the configured learning mode. The admission
+and reuse controls apply to the selected workers without changing that scope.
 
 On the automatic `selector-switch` route, the first admitted nonroot row acts
 through its native publication subtree. After a pop below its publication level,
@@ -411,7 +412,8 @@ reasons to be disabled and reports `learningIntegerProbeSkips`.
 
 `integerRowAdmission=false` keeps the enabled learner's integer decision naming,
 funded row derivations, mapped-target checks and native conflict selection. Attachment
-stores its completed first-UIP clause without attaching the derived row. It does not
+stores its completed first-UIP clause without attaching the derived row, and the
+`selector-switch` first-row subtree scope stays inactive. It does not
 disable mandatory arithmetic or previously retained rows. `learningIntegerDerived`
 counts completed native derivations and
 `learningIntegerAdmissionDeclined` counts this admission control's declines; neither
