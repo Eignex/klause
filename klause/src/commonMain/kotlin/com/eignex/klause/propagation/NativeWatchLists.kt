@@ -43,18 +43,18 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
 
     private fun capacity(lit: Int): Int = seed.capacity(lit)
 
-    private fun sizeAndFlags(lit: Int): Int = sizes[lit] xor capacity(lit)
+    private fun sizeAndFlags(lit: Int, capacity: Int): Int = sizes[lit] xor capacity
 
     private fun setSizeAndFlags(lit: Int, value: Int) {
         sizes[lit] = value xor capacity(lit)
     }
 
-    fun size(lit: Int): Int = sizeAndFlags(lit) and Int.MAX_VALUE
+    fun size(lit: Int): Int = sizeAndFlags(lit, capacity(lit)) and Int.MAX_VALUE
 
-    fun holdsRetired(lit: Int): Boolean = sizeAndFlags(lit) < 0 || tail(lit)?.holdsRetired == true
+    fun holdsRetired(lit: Int): Boolean = sizeAndFlags(lit, capacity(lit)) < 0 || tail(lit)?.holdsRetired == true
 
     fun markRootSourceRetired(lit: Int) {
-        if (size(lit) != 0) setSizeAndFlags(lit, sizeAndFlags(lit) or Int.MIN_VALUE)
+        if (size(lit) != 0) setSizeAndFlags(lit, sizeAndFlags(lit, capacity(lit)) or Int.MIN_VALUE)
     }
 
     // A learned posting has a sidecar even when it occupies a reserved source slot.
@@ -67,8 +67,14 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         tail(lit)?.holdsRetired = false
     }
 
-    private fun resize(lit: Int, size: Int) {
-        setSizeAndFlags(lit, if (size == 0) 0 else size or (sizeAndFlags(lit) and Int.MIN_VALUE))
+    private fun resize(
+        lit: Int,
+        size: Int,
+        capacity: Int = capacity(lit),
+        previousSizeAndFlags: Int = if (size == 0) 0 else sizeAndFlags(lit, capacity),
+    ) {
+        val flags = if (size == 0) 0 else previousSizeAndFlags and Int.MIN_VALUE
+        sizes[lit] = (size or flags) xor capacity
     }
 
     private fun tail(lit: Int): NativeWatchEntries? =
@@ -154,8 +160,9 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     private fun isLearned(entry: Long): Boolean = entry.toInt() >= baseCount
 
     fun append(lit: Int, entry: Long): Long {
-        val index = size(lit)
         val capacity = capacity(lit)
+        val previousSizeAndFlags = sizeAndFlags(lit, capacity)
+        val index = previousSizeAndFlags and Int.MAX_VALUE
         var work = 0L
         var tail = tail(lit)
         if (tail == null && (index >= capacity || isLearned(entry))) {
@@ -171,7 +178,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
             }
             work++
         } else work += checkNotNull(tail).append(entry)
-        resize(lit, index + 1)
+        resize(lit, index + 1, capacity, previousSizeAndFlags)
         return work
     }
 
@@ -180,22 +187,23 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         val capacity = capacity(lit)
         val directoryWork = if (smallTails == null && tail.size <= 1) 3L else 0L
         if (capacity == 0) return tail.removalWork + directoryWork
-        return directoryWork + if (size(lit) > capacity) tail.removalWork + 2L else 4L
+        return directoryWork + if (tail.size > 0) tail.removalWork + 2L else 4L
     }
 
     fun removalScratchBytes(lit: Int): Long =
         if (size(lit) - 1 == capacity(lit)) 0L else sizes.unallocatedPageBytes(lit)
 
     fun removeLast(lit: Int) {
-        val size = size(lit)
         val capacity = capacity(lit)
+        val previousSizeAndFlags = sizeAndFlags(lit, capacity)
+        val size = previousSizeAndFlags and Int.MAX_VALUE
         val tail = tail(lit)
         if (tail != null) {
             if (size > capacity) tail.removeLast()
             else releasePrefix(lit, tail, size - 1, size)
             if (size == 1 || capacity != 0) releaseEmptyTail(lit, tail)
         }
-        resize(lit, size - 1)
+        resize(lit, size - 1, capacity, previousSizeAndFlags)
     }
 
     fun truncationWork(lit: Int, count: Int): Long {
