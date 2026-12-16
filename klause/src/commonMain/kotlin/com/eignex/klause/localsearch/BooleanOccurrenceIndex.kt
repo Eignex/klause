@@ -8,21 +8,33 @@ import kotlin.math.abs
 internal value class FactorOccurrences private constructor(private val row: Any) {
     constructor(ids: IntArray) : this(row = ids)
     constructor(start: Int, size: Int) : this(row = start until start + size)
+    constructor(slice: PackedPostingSlice) : this(row = slice)
 
-    val size: Int get() = if (row is IntArray) row.size else (row as IntRange).let { it.last - it.first + 1 }
+    val size: Int get() = when (row) {
+        is IntArray -> row.size
+        is PackedPostingSlice -> row.size
+        else -> (row as IntRange).let { it.last - it.first + 1 }
+    }
 
-    operator fun get(index: Int): Int = if (row is IntArray) row[index] else (row as IntRange).first + index
+    operator fun get(index: Int): Int = when (row) {
+        is IntArray -> row[index]
+        is PackedPostingSlice -> row[index]
+        else -> (row as IntRange).first + index
+    }
 
     fun isEmpty(): Boolean = size == 0
 
-    operator fun iterator(): IntIterator = if (row is IntArray) row.iterator() else (row as IntRange).iterator()
+    operator fun iterator(): IntIterator = when (row) {
+        is IntArray -> row.iterator()
+        is PackedPostingSlice -> row.iterator()
+        else -> (row as IntRange).iterator()
+    }
 
     inline fun forEach(visit: (Int) -> Unit) {
-        val ids = row
-        if (ids is IntArray) {
-            for (id in ids) visit(id)
-        } else {
-            for (id in ids as IntRange) visit(id)
+        when (val ids = row) {
+            is IntArray -> for (id in ids) visit(id)
+            is PackedPostingSlice -> ids.forEach(visit)
+            else -> for (id in ids as IntRange) visit(id)
         }
     }
 
@@ -36,8 +48,15 @@ internal class BooleanOccurrenceIndex private constructor(
     private val starts: IntArray?,
     private val counts: IntArray?,
     private val rows: Array<IntArray>,
+    private val clauseRows: PackedClauseOccurrences? = null,
 ) {
     val arrays: Array<IntArray> by lazy {
+        clauseRows?.let { packed ->
+            return@lazy Array(packed.size) { variable ->
+                val row = packed[variable]
+                IntArray(row.size) { row[it] }
+            }
+        }
         if (starts == null) rows else Array(starts.size) { variable ->
             val start = starts[variable]
             if (start < 0) rows[start.inv()] else {
@@ -48,6 +67,7 @@ internal class BooleanOccurrenceIndex private constructor(
     }
 
     operator fun get(variable: Int): FactorOccurrences {
+        clauseRows?.let { return it[variable] }
         val offsets = starts ?: return FactorOccurrences(rows[variable])
         val start = offsets[variable]
         return if (start < 0) FactorOccurrences(rows[start.inv()])
@@ -55,6 +75,10 @@ internal class BooleanOccurrenceIndex private constructor(
     }
 
     inline fun forEach(variable: Int, visit: (Int) -> Unit) {
+        clauseRows?.let {
+            it.forEach(variable, visit)
+            return
+        }
         val offsets = starts
         if (offsets == null) {
             rows[variable].forEach(visit)
@@ -72,7 +96,9 @@ internal class BooleanOccurrenceIndex private constructor(
     internal class Builder(
         private val positions: IntArray,
         private val counts: IntArray,
+        private val clauseFactorCount: Int?,
     ) {
+        private var clauseRows: PackedClauseOccurrences? = null
         private var ranges = false
         private lateinit var rows: Array<IntArray?>
 
@@ -91,6 +117,9 @@ internal class BooleanOccurrenceIndex private constructor(
         }
 
         suspend fun SequenceScope<LocalSearchProblem?>.allocate() {
+            if (clauseFactorCount != null && clauseFactorCount <= ClausePostingPages.MAX_FACTORS &&
+                allocateClauseRows(clauseFactorCount)
+            ) return
             var scatteredCount = 0
             var rangePostings = 0L
             for (from in positions.indices step PROJECTION_BATCH) {
@@ -121,7 +150,55 @@ internal class BooleanOccurrenceIndex private constructor(
             }
         }
 
+        private suspend fun SequenceScope<LocalSearchProblem?>.allocateClauseRows(factorCount: Int): Boolean {
+            val shift = maxOf(0, factorCount - 1).countLeadingZeroBits() - 1
+            val lengthMask = Int.MAX_VALUE ushr (Int.SIZE_BITS - 1 - shift)
+            var explicit = 0
+            var postingCount = 0L
+            for (from in counts.indices step PROJECTION_BATCH) {
+                for (variable in from until from + minOf(PROJECTION_BATCH, counts.size - from)) {
+                    val count = counts[variable]
+                    if (count !in 0..lengthMask) explicit++
+                    if (count < 0) postingCount -= count.toLong()
+                }
+                yield(null)
+            }
+            if (postingCount > Int.MAX_VALUE) return false
+
+            val starts = IntArray(explicit)
+            yield(null)
+            val sizes = IntArray(explicit)
+            yield(null)
+            val postings = with(ClausePostingPages) { allocatePostingPages(postingCount.toInt()) }
+            var row = 0
+            var offset = 0
+            for (from in counts.indices step PROJECTION_BATCH) {
+                for (variable in from until from + minOf(PROJECTION_BATCH, counts.size - from)) {
+                    val count = counts[variable]
+                    if (count in 0..lengthMask) {
+                        val first = positions[variable] - count
+                        positions[variable] = (first shl shift) or count
+                    } else {
+                        val length = abs(count)
+                        starts[row] = if (count < 0) offset else (positions[variable] - length).inv()
+                        sizes[row] = length
+                        if (count < 0) offset += length
+                        positions[variable] = row.inv()
+                        counts[variable] = 0
+                        row++
+                    }
+                }
+                yield(null)
+            }
+            clauseRows = PackedClauseOccurrences(positions, starts, sizes, shift, postings)
+            return true
+        }
+
         fun append(variable: Int, factor: Int) {
+            clauseRows?.let { packed ->
+                if (packed.append(variable, counts[variable], factor)) counts[variable]++
+                return
+            }
             val start = positions[variable]
             if (start >= 0) return
             val row = checkNotNull(rows[start.inv()])
@@ -132,6 +209,7 @@ internal class BooleanOccurrenceIndex private constructor(
         }
 
         fun build(): BooleanOccurrenceIndex {
+            clauseRows?.let { return BooleanOccurrenceIndex(null, null, emptyArray(), it) }
             @Suppress("UNCHECKED_CAST")
             val filled = rows as Array<IntArray>
             return if (ranges) BooleanOccurrenceIndex(positions, counts, filled)

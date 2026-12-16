@@ -1474,6 +1474,6 @@ internal fun localSearchSupports(model: LocalSearchModel, completes: Boolean = f
 
 // Whether this objective's integer sum can pass the 64-bit range over [domains].
 private fun LinearObjective.isWideOver(domains: Array<IntDomain>): Boolean {
-    val n = minOf(intCoefficients.size, domains.size)
-    return objectiveSumIsWide(boolWeights, IntArray(n) { it }, intCoefficients.copyOf(n), domains)
+    val n = minOf(intCoefficientValues.size, domains.size)
+    return objectiveSumIsWide(boolWeightValues, IntArray(n) { it }, intCoefficientValues, domains)
 }
