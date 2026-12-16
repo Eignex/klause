@@ -13,6 +13,7 @@ internal class NativeWatchSeed(
     private val shared: Boolean = false,
 ) {
     val baseCount: Int get() = factors.size
+    internal val probeShared: Boolean get() = shared
     private val starts = IntArray(literalCount + 1)
     private val handles: NativePostingHandles
     private val units = IntArrayList()

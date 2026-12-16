@@ -12,6 +12,9 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     private val sizes = PagedPropagationInts(literalCount)
     private val replacements = arrayOfNulls<LongArray>(seed.pageCount)
     private var replacementValues = 0L
+    private var probeReads = 0L
+    private var probeMissingPage = 0L
+    private var probeEmptyReplacement = 0L
 
     private class TailPage(size: Int) {
         val entries = arrayOfNulls<NativeWatchEntries>(size)
@@ -24,7 +27,15 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     )
 
     private fun initialAt(lit: Int, offset: Int): Long {
-        val replacement = replacements[offset ushr NATIVE_POSTING_SHIFT]?.get(offset and NATIVE_POSTING_MASK) ?: 0L
+        val page = replacements[offset ushr NATIVE_POSTING_SHIFT]
+        val replacement = page?.get(offset and NATIVE_POSTING_MASK) ?: 0L
+        if (page == null) probeMissingPage++ else if (replacement == 0L) probeEmptyReplacement++
+        probeReads++
+        if (probeReads == 1L || (probeReads and 0x3ffffL) == 0L) {
+            println("c POSTING_CENSUS session=${hashCode()} reads=$probeReads " +
+                "missing=$probeMissingPage empty=$probeEmptyReplacement " +
+                "literals=$literalCount factors=$baseCount shared=${seed.probeShared}")
+        }
         return if (replacement == 0L) seed.posting(lit, offset) else replacement and Long.MAX_VALUE
     }
 
