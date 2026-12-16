@@ -26,12 +26,10 @@ internal fun PreparedSourcePlan.sourceCoordinates(cancellation: ExecutionControl
         val coordinate = workingCoordinate(SourceCoordinate(SourceCoordinate.Kind.Real, id))
         if (coordinate.kind != SourceCoordinate.Kind.Real || coordinate.id != id) return null
     }
-    val bools = IntArray(sourceBoolCount)
     val ints = IntArray(sourceIntCount)
-    for (id in bools.indices) {
+    repeat(sourceBoolCount) {
         cancellation.charge(1)
         if (cancellation()) return null
-        bools[id] = booleanCoordinate(id)
     }
     for (id in ints.indices) {
         cancellation.charge(1)
@@ -40,7 +38,7 @@ internal fun PreparedSourcePlan.sourceCoordinates(cancellation: ExecutionControl
         if (coordinate.kind != SourceCoordinate.Kind.Integer) return null
         ints[id] = coordinate.id
     }
-    return VarRemap.takeCoordinates(bools, ints)
+    return VarRemap.takeWithBooleanIdentity(sourceBoolCount, ints)
 }
 
 internal fun SearchHints.remapped(mapping: VarRemap, cancellation: ExecutionControl): SearchHints? {
@@ -95,14 +93,14 @@ private fun SourceMapping.translatedCoordinates(cancellation: ExecutionControl):
 
 internal fun VarRemap.followedBy(next: VarRemap, cancellation: ExecutionControl): VarRemap? {
     if (cancellation()) return null
-    val bools = IntArray(boolCount)
+    val bools = if (hasBooleanIdentity && next.ownsBooleanCoordinates) null else IntArray(boolCount)
     val ints = IntArray(intCount)
-    for (id in bools.indices) {
+    for (id in 0 until boolCount) {
         cancellation.charge(1)
         if (cancellation()) return null
         val target = bool(id)
         if (target >= next.boolCount) return null
-        bools[id] = if (target < 0) -1 else next.bool(target)
+        if (bools != null) bools[id] = if (target < 0) -1 else next.bool(target)
     }
     for (id in ints.indices) {
         cancellation.charge(1)
@@ -111,7 +109,7 @@ internal fun VarRemap.followedBy(next: VarRemap, cancellation: ExecutionControl)
         if (target >= next.intCount) return null
         ints[id] = if (target < 0) -1 else next.int(target)
     }
-    return VarRemap.takeCoordinates(bools, ints)
+    return if (bools == null) next.shareBooleanPrefix(boolCount, ints) else VarRemap.takeCoordinates(bools, ints)
 }
 
 private fun mappedRoles(ids: IntArray, count: Int, rename: (Int) -> Int, cancellation: ExecutionControl): IntArray? {

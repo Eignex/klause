@@ -7,6 +7,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SearchGroup
 import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.ir.ValueSelection
+import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.VariableSelection
 import com.eignex.klause.localsearch.CapturedBooleanDefinition
 import com.eignex.klause.presolve.PresolveBudget
@@ -16,12 +17,62 @@ import com.eignex.klause.presolve.SourceRebuilds
 import com.eignex.klause.presolve.TransformationGuarantees
 import com.eignex.klause.presolve.retainedCoordinates
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 class SourceHintMappingTest {
+    @Test
+    fun `identity composition should expose only its source Boolean prefix`() {
+        val source = VarRemap.takeWithBooleanIdentity(2, intArrayOf())
+        val target = VarRemap(intArrayOf(2, -1, 0), intArrayOf())
+
+        val composed = assertNotNull(source.followedBy(target, ExecutionControl.Never))
+
+        assertEquals(2, composed.boolCount)
+        assertEquals(listOf(2, -1), List(composed.boolCount) { composed.bool(it) })
+        assertFailsWith<IndexOutOfBoundsException> { composed.bool(2) }
+    }
+
+    @Test
+    fun `identity composition should charge the first missing Boolean target`() {
+        val source = VarRemap.takeWithBooleanIdentity(3, intArrayOf())
+        val target = VarRemap(intArrayOf(0), intArrayOf())
+        var charged = 0L
+        val token = ExecutionControl(accounting = WorkMeter { charged += it })
+
+        val composed = source.followedBy(target, token)
+
+        assertNull(composed)
+        assertEquals(2L, charged)
+    }
+
+    @Test
+    fun `identity composition should stop while visiting a shareable Boolean prefix`() {
+        val source = VarRemap.takeWithBooleanIdentity(3, intArrayOf())
+        val target = VarRemap(intArrayOf(1, 0, 2), intArrayOf())
+        val budget = PresolveBudget(2)
+
+        val composed = source.followedBy(target, budget.orSpent(ExecutionControl.Never))
+
+        assertNull(composed)
+    }
+
+    @Test
+    fun `identity composition should capture a borrowed Boolean table`() {
+        val source = VarRemap.takeWithBooleanIdentity(2, intArrayOf())
+        val booleans = intArrayOf(1, 0, 2)
+        val target = VarRemap.borrowed(booleans, intArrayOf())
+
+        val composed = assertNotNull(source.followedBy(target, ExecutionControl.Never))
+        booleans[0] = 2
+
+        assertEquals(1, composed.bool(0))
+    }
+
     @Test
     fun `comparison projection should preserve strict translated predicate truth`() {
         val hint = DefinitionHint.Comparison(0, longArrayOf(2, -1, 1), arrayOf(
