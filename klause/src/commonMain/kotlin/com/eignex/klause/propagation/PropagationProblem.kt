@@ -13,6 +13,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntObjectMap
+import com.eignex.util.concurrent.Mutex
 
 /**
  * Propagation-engine projection of an immutable `Problem`. It owns the propagator table and shared
@@ -54,9 +55,25 @@ class PropagationProblem private constructor(
     val isNativeSatEligible: Boolean = (selection?.nativePropagation != false) &&
         (preparedIndexes?.nativeEligible ?: problem.isClausal())
 
-    private val sharedNativeWatchSeed = if (shareNativeWatchSeed) lazy { buildNativeWatchSeed(true) } else null
+    private val nativeWatchSeedLock = if (shareNativeWatchSeed) Mutex() else null
+    private var sharedNativeWatchSeed: NativeWatchSeed? = null
 
-    internal fun nativeWatchSeed(): NativeWatchSeed = sharedNativeWatchSeed?.value ?: buildNativeWatchSeed(false)
+    internal fun nativeWatchSeed(): NativeWatchSeed {
+        val lock = nativeWatchSeedLock ?: return buildNativeWatchSeed(false)
+        return lock.withLock {
+            sharedNativeWatchSeed ?: buildNativeWatchSeed(true).also { sharedNativeWatchSeed = it }
+        }
+    }
+
+    internal fun releaseNativeWatchSeed() {
+        val lock = nativeWatchSeedLock ?: return
+        lock.enter()
+        try {
+            sharedNativeWatchSeed = null
+        } finally {
+            lock.exit()
+        }
+    }
 
     private fun buildNativeWatchSeed(shared: Boolean): NativeWatchSeed =
         NativeWatchSeed(problem.factors, 2 * problem.numBoolVars, shared)

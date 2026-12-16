@@ -11,6 +11,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
@@ -22,6 +23,7 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotSame
 import kotlin.test.assertTrue
 
 class PortfolioTest {
@@ -55,6 +57,23 @@ class PortfolioTest {
         assertIs<SolveResult.Sat>(r)
         assertEquals(1, solver.opened.size)
         assertEquals(4, solver.opened.single().slices)
+    }
+
+    @Test
+    fun `a completed invocation should release its shared native posting index`() {
+        val clause = Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))
+        val projection = checkNotNull(PropagationProblem.forNativeWorkers(
+            Problem(2, 0, emptyArray(), listOf(clause)).bake(),
+        ))
+        val seed = projection.nativeWatchSeed()
+        val solver = CountingResumableSolver(slicesToVerdict = 1)
+        val worker = PortfolioWorker.of("bt", 0, solver.session(), BacktrackParams()).also {
+            it.sharedPools = SharedPools(null, null, nativeProjection = projection)
+        }
+
+        Portfolio.thompson(listOf(worker)).use { it.solve() }
+
+        assertNotSame(seed, projection.nativeWatchSeed())
     }
 
     @Test
