@@ -221,7 +221,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     fun analyzeDecisionConflict(conflictedVar: Int): AnalysisResult = boundedAnalysis {
         beginAnalysis()
         val priorValue = state.boolValues[conflictedVar] ?: return@boundedAnalysis AnalysisResult.NotApplicable
-        val priorAnt = state.reasonOf(state.boolAntecedents[conflictedVar])
+        val priorAnt = state.reasonOf(state.boolAntecedentsAt(conflictedVar))
         // False because the prior pin still holds.
         val decisionLit = Lit.make(conflictedVar, !priorValue)
         val seed = if (priorAnt == null) {
@@ -505,7 +505,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     override fun antecedentsOf(v: Int): IntArray? {
         val numBoolVars = state.problem.numBoolVars
         return if (v < numBoolVars) {
-            if (v < 0) null else state.reasonOf(state.boolAntecedents[v])
+            if (v < 0) null else state.reasonOf(state.boolAntecedentsAt(v))
         } else {
             val atomId = v - numBoolVars
             if (atomId < state.atoms.intVar.size) state.atomAntecedentsDerived(atomId) else null
@@ -514,7 +514,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
 
     override fun knownLeaf(v: Int): Boolean {
         val bools = state.problem.numBoolVars
-        if (v < bools) return v >= 0 && state.boolAntecedents[v] == null
+        if (v < bools) return v >= 0 && state.boolAntecedentsAt(v) == null
         val atom = v - bools
         return atom < state.atoms.intVar.size && state.atoms.lvl[atom] >= 0 && state.atoms.ant[atom] == null
     }
@@ -523,7 +523,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         val bools = state.problem.numBoolVars
         val reason = if (v < bools) {
             if (v < 0) return false
-            state.boolAntecedents[v]
+            state.boolAntecedentsAt(v)
         } else {
             val atom = v - bools
             if (atom >= state.atoms.intVar.size || state.atoms.lvl[atom] < 0) return false

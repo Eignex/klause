@@ -274,8 +274,8 @@ immutable index of source-order handles and units from their propagation project
 An untouched posting reads its blocker from the source clause's first watch pair.
 Workers keep their list sizes, retired flags, changed postings and overflow private.
 Size and replacement pages allocate on demand. Overflow reference pages release
-when their last list empties. Base watch positions use one byte per clause for short
-rows and a compact wide-position table for longer rows. Satisfaction traversals count constructed
+when their last list empties. Base watch positions use byte pages for short rows
+that move a watch and a compact wide-position table for longer rows. Satisfaction traversals count constructed
 sessions by their actual propagation backend; a constructed session alone establishes
 neither search work nor source completion.
 
@@ -284,7 +284,7 @@ per-factor dispatch or integer order literals, reading a per-session truth byte 
 variable; a satisfied blocker settles a posting before its clause is read. The lane
 shares the general trail, pins, antecedents and conflict analyzer. It wakes directly
 from the pin trail and tracks decision pins in a byte column. Boolean decision
-levels, reason handles and pin positions use private pages for touched columns.
+levels, reason handles, antecedents and pin positions use private pages for touched columns.
 Learned clauses
 own copied literal arrays in bounded reference pages, with a replacement-scan cursor
 per clause. Reductions compact handle and reference columns without copying surviving

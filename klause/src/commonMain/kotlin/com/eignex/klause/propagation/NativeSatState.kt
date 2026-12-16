@@ -89,8 +89,8 @@ internal class NativeSatState(private val state: PropagationState) {
         retired.add(factor)
         val literals = rowLiterals(factor)
         if (literals.size < 2) return
-        watches.markRetired(literals[watchPos[factor, 0, literals.size]])
-        watches.markRetired(literals[watchPos[factor, 1, literals.size]])
+        watches.markRootSourceRetired(literals[watchPos[factor, 0, literals.size]])
+        watches.markRootSourceRetired(literals[watchPos[factor, 1, literals.size]])
     }
 
     private var initialized = false
@@ -205,8 +205,8 @@ internal class NativeSatState(private val state: PropagationState) {
 
     private fun flagRetiredPostings(index: Int) {
         val literals = learnedPayloads[index]
-        watches.markRetired(literals[metadata[index, NativeLearnedMetadata.WATCH_FIRST]])
-        watches.markRetired(literals[metadata[index, NativeLearnedMetadata.WATCH_SECOND]])
+        watches.markLearnedRetired(literals[metadata[index, NativeLearnedMetadata.WATCH_FIRST]])
+        watches.markLearnedRetired(literals[metadata[index, NativeLearnedMetadata.WATCH_SECOND]])
     }
 
     internal fun sweepRetiredWatches(budget: ReclamationPreparation) {
@@ -940,7 +940,7 @@ internal class NativeSatState(private val state: PropagationState) {
             if (size == 0) continue
             state.work++
             watches.setRetirementEpoch(lit, 1)
-            if (retiredSurvivors) watches.markRetired(lit)
+            if (retiredSurvivors) watches.markLearnedRetired(lit)
             var w = 0
             for (r in 0 until size) {
                 state.work++

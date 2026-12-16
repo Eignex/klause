@@ -1403,7 +1403,7 @@ class PropagationSession private constructor(
      * literal instead of stopping at it.
      */
     fun boolReasonClause(v: Int): IntArray? {
-        val antecedents = state.reasonOf(state.boolAntecedents[v]) ?: return null
+        val antecedents = state.reasonOf(state.boolAntecedentsAt(v)) ?: return null
         val assigned = state.boolValues[v] ?: return null
         val reason = IntArray(antecedents.size + 1)
         reason[0] = Lit.make(v, assigned)

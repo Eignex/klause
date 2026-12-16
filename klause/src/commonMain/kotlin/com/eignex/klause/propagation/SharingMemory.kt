@@ -24,7 +24,7 @@ internal fun PropagationState.sharingMemory(sample: SharingMemoryObservation) {
             if (sample.retain(reasons, reason)) reasonBytes += reason.size.toLong() * Int.SIZE_BYTES
         }
     }
-    boolAntecedents.forEach(::add)
+    forEachBoolAntecedent(sample::step, ::add)
     intMinAntecedents.forEach(::add)
     intMaxAntecedents.forEach(::add)
     atoms.ant.forEach(::add)
@@ -354,7 +354,8 @@ private fun PropagationState.reasonIndexMemory(sample: SharingMemoryObservation)
     for (array in listOf(intMinReason, intMaxReason)) {
         sample.owned(array, array.size.toLong() * Int.SIZE_BYTES, true)
     }
-    for (refs in listOf(boolAntecedents, intMinAntecedents, intMaxAntecedents)) {
+    boolAntecedentMemory(sample)
+    for (refs in listOf(intMinAntecedents, intMaxAntecedents)) {
         sample.ownedReferences(refs, refs.size.toLong(), true)
     }
     for (refs in listOf(atoms.ant, atoms.undoAnt, undo.minAnt, undo.maxAnt)) {

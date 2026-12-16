@@ -597,29 +597,44 @@ class PropagationState private constructor(
     internal val initializedWatches: BoolWatcherIndex?
         get() = if (watchIndex.isInitialized()) watchIndex.value else null
 
+    private val nativeBoolPremises =
+        if (usesNativeSat && !compactRootBools) NativeBoolAntecedents(problem.numBoolVars) else null
     private val boolPremises = prepared?.boolAntecedents
-        ?: if (compactRootBools) null else arrayOfNulls<IntArray>(problem.numBoolVars)
+        ?: if (compactRootBools || usesNativeSat) null else arrayOfNulls<IntArray>(problem.numBoolVars)
 
-    internal val needsBoolPinAntecedents: Boolean get() = boolPremises != null || factorAttribution != null
+    internal val needsBoolPinAntecedents: Boolean
+        get() = nativeBoolPremises != null || boolPremises != null || factorAttribution != null
 
     /**
      * Reasons for implied Boolean pins, as eager antecedent literals or [lazyReason] markers. Null denotes a
      * decision, assumption or deduction with no recorded reason, a leaf in conflict analysis.
      */
-    val boolAntecedents: Array<IntArray?> get() = checkNotNull(boolPremises)
+    val boolAntecedents: Array<IntArray?> get() = nativeBoolPremises?.materialize() ?: checkNotNull(boolPremises)
+
+    internal fun boolAntecedentsAt(variable: Int): IntArray? =
+        nativeBoolPremises?.get(variable) ?: boolPremises?.get(variable)
+
+    internal fun forEachBoolAntecedent(visit: () -> Unit, action: (IntArray?) -> Unit) {
+        nativeBoolPremises?.forEach(visit, action) ?: boolPremises?.forEach(action)
+    }
+
+    internal fun boolAntecedentMemory(sample: SharingMemoryObservation) {
+        nativeBoolPremises?.sharingMemory(sample)
+        boolPremises?.let { sample.ownedReferences(it, it.size.toLong(), true) }
+    }
 
     internal fun recordBoolPinMetadata(variable: Int, level: Int, antecedents: IntArray?) {
         nativeBoolLevels?.set(variable, level) ?: boolLevels?.set(variable, level)
         nativeBoolReasons?.set(variable, currentFactor) ?: boolReasons?.set(variable, currentFactor)
         rootBoolReasons?.set(variable, currentFactor)
-        boolPremises?.set(variable, antecedents)
+        nativeBoolPremises?.set(variable, antecedents) ?: boolPremises?.set(variable, antecedents)
     }
 
     internal fun clearBoolPinMetadata(variable: Int) {
         nativeBoolLevels?.set(variable, -1) ?: checkNotNull(boolLevels).set(variable, -1)
         nativeBoolReasons?.set(variable, -1) ?: checkNotNull(boolReasons).set(variable, -1)
         nativeBoolPinPositions?.set(variable, 0)
-        boolAntecedents[variable] = null
+        nativeBoolPremises?.set(variable, null) ?: checkNotNull(boolPremises).set(variable, null)
     }
 
     /**

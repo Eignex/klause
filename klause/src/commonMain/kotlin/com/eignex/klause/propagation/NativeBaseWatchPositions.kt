@@ -5,7 +5,9 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.util.SharingMemoryObservation
 
 internal class NativeBaseWatchPositions(factors: Array<out Factor>) {
-    private val packed = ByteArray(factors.size)
+    private val factorCount = factors.size
+    private val packed = arrayOfNulls<ByteArray>(((factorCount.toLong() + PAGE_MASK) ushr PAGE_SHIFT).toInt())
+    private var packedBytes = 0L
     private var wideRows = LongArray(0)
     private var wideStarts = IntArray(0)
     private val wide: IntArray
@@ -32,7 +34,8 @@ internal class NativeBaseWatchPositions(factors: Array<out Factor>) {
 
     operator fun get(handle: Int, slot: Int, length: Int): Int {
         val delta = if (length <= PACKED_LIMIT) {
-            (packed[handle].toInt() ushr (4 * slot)) and 15
+            val value = packed[handle ushr PAGE_SHIFT]?.get(handle and PAGE_MASK)?.toInt() ?: 0
+            (value ushr (4 * slot)) and 15
         } else wide[wideOffset(handle) + slot]
         // A zero-initialized row watches the first two literals.
         return delta xor slot
@@ -42,7 +45,13 @@ internal class NativeBaseWatchPositions(factors: Array<out Factor>) {
         val delta = position xor slot
         if (length <= PACKED_LIMIT) {
             val shift = 4 * slot
-            packed[handle] = ((packed[handle].toInt() and (15 shl shift).inv()) or (delta shl shift)).toByte()
+            val index = handle ushr PAGE_SHIFT
+            val page = packed[index] ?: ByteArray(minOf(PAGE_SIZE, factorCount - (index shl PAGE_SHIFT))).also {
+                packed[index] = it
+                packedBytes += it.size
+            }
+            val offset = handle and PAGE_MASK
+            page[offset] = ((page[offset].toInt() and (15 shl shift).inv()) or (delta shl shift)).toByte()
         } else {
             wide[wideOffset(handle) + slot] = delta
         }
@@ -54,14 +63,18 @@ internal class NativeBaseWatchPositions(factors: Array<out Factor>) {
         return 2 * (wideStarts[group] + (wideRows[group] and preceding).countOneBits())
     }
 
-    val primitiveBytes: Long get() = packed.size + wideRows.size.toLong() * Long.SIZE_BYTES +
+    val primitiveBytes: Long get() = packedBytes + wideRows.size.toLong() * Long.SIZE_BYTES +
         (wideStarts.size.toLong() + wide.size) * Int.SIZE_BYTES
 
     fun sharingMemory(sample: SharingMemoryObservation) {
         sample.ownedPool(this, primitiveBytes, primitiveBytes)
+        sample.ownedReferences(packed, packed.size.toLong(), true)
     }
 
     private companion object {
         const val PACKED_LIMIT = 16
+        const val PAGE_SHIFT = 10
+        const val PAGE_SIZE = 1 shl PAGE_SHIFT
+        const val PAGE_MASK = PAGE_SIZE - 1
     }
 }

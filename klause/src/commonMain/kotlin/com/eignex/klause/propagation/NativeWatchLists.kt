@@ -52,14 +52,20 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
 
     fun size(lit: Int): Int = sizeAndFlags(lit) and Int.MAX_VALUE
 
-    fun holdsRetired(lit: Int): Boolean = sizeAndFlags(lit) < 0
+    fun holdsRetired(lit: Int): Boolean = sizeAndFlags(lit) < 0 || tail(lit)?.holdsRetired == true
 
-    fun markRetired(lit: Int) {
+    fun markRootSourceRetired(lit: Int) {
         if (size(lit) != 0) setSizeAndFlags(lit, sizeAndFlags(lit) or Int.MIN_VALUE)
+    }
+
+    // A learned posting has a sidecar even when it occupies a reserved source slot.
+    fun markLearnedRetired(lit: Int) {
+        tail(lit)?.holdsRetired = true
     }
 
     fun clearRetired(lit: Int) {
         setSizeAndFlags(lit, size(lit))
+        tail(lit)?.holdsRetired = false
     }
 
     private fun resize(lit: Int, size: Int) {
