@@ -349,6 +349,9 @@ Within a selection, built-in propagation, scoring and relaxation descriptors are
 shared by capability. Large built-in selections with a single descriptor store it
 once for the whole role. Selections with several repeated descriptors use byte
 codes, with direct per-factor storage for custom or highly varied selections.
+Identity projections share the captured tables when the view retains the
+coordinate counts and the same factor objects in order. An identical immutable
+factor array establishes the order; separate arrays are checked element by element.
 Factories receive the factor in the requested engine view when opened. Theory
 selection reads the integral row contract of weighted
 Boolean factors without building the linear view used by encoder installation.

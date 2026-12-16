@@ -140,22 +140,29 @@ class PreparedFactorProjections internal constructor(
     fun forProblem(problem: Problem): PreparedFactorProjections =
         if (this.problem === problem) this else providers.prepare(problem)
 
-    internal fun forEngineView(view: Problem): PreparedFactorProjections = if (view === problem) this else if (
+    internal fun forEngineView(view: Problem): PreparedFactorProjections = when {
+        view === problem -> this
+        hasSameOrderedFactors(view) -> bindOrderedView(view, lpPreparation.inheritedForIdenticalFactors())
+        else -> PreparedFactorProjections(view, providers, lpPreparation = lpPreparation.inherited())
+    }
+
+    internal fun projectedOnSameFactors(view: Problem): PreparedFactorProjections {
+        require(hasSameOrderedFactors(view)) { "projection must retain the prepared coordinates and factor order" }
+        return bindOrderedView(view, lpPreparation.inherited())
+    }
+
+    private fun hasSameOrderedFactors(view: Problem): Boolean =
         view.numBoolVars == problem.numBoolVars && view.numIntVars == problem.numIntVars &&
-        view.numRealVars == problem.numRealVars && view.numFactors == problem.numFactors &&
-        view.factors.indices.all { view.factors[it] === problem.factors[it] }
-    ) projected(view, IntArray(view.numFactors) { it }, null, lpPreparation.inheritedForIdenticalFactors())
-    else PreparedFactorProjections(view, providers, lpPreparation = lpPreparation.inherited())
+            view.numRealVars == problem.numRealVars && view.numFactors == problem.numFactors &&
+            (view.factors === problem.factors || view.factors.indices.all { view.factors[it] === problem.factors[it] })
 
-    internal fun projected(view: Problem, factorIndices: IntArray, remap: VarRemap? = null): PreparedFactorProjections =
-        projected(view, factorIndices, remap, if (remap == null) lpPreparation.inherited() else LpPreparationCache())
+    private fun bindOrderedView(view: Problem, preparation: LpPreparationCache): PreparedFactorProjections =
+        PreparedFactorProjections(view, providers, propagation, scoring, relaxation, encoders, preparation)
 
-    // Only forEngineView, after its ordered identity check, hands over the row layout token.
-    private fun projected(
+    internal fun projected(
         view: Problem,
         factorIndices: IntArray,
-        remap: VarRemap?,
-        preparation: LpPreparationCache,
+        remap: VarRemap? = null,
     ): PreparedFactorProjections {
         require(factorIndices.size == view.numFactors && factorIndices.all { it in problem.factors.indices }) {
             "projection factor mapping differs from its prepared source"
@@ -170,7 +177,7 @@ class PreparedFactorProjections internal constructor(
                     if (remap == null) encoder else encoder.remapped(remap)
                 }
             },
-            preparation)
+            if (remap == null) lpPreparation.inherited() else LpPreparationCache())
     }
 
     internal fun retained(mapping: RetainedFactors): PreparedFactorProjections {

@@ -90,9 +90,7 @@ private fun Problem.bakeSelected(
         rootDomainRefutation = refuted,
         trustedRootDeductions = root,
         projectionProviders = providers,
-        projectionSelection = selection?.let { captured ->
-            { target -> captured.projected(target, IntArray(numFactors) { it }) }
-        },
+        projectionSelection = selection?.let { it::projectedOnSameFactors },
     )
 }
 
@@ -182,9 +180,7 @@ internal fun BakedProblem.conditionedRoot(assumptions: Assumptions, token: Execu
         modelBounds = intBounds,
         rootDomainRefutation = rootDomainsRefuted,
         projectionProviders = projectionProviders,
-        projectionSelection = factorProjections?.let { captured ->
-            { target -> captured.projected(target, IntArray(numFactors) { it }) }
-        },
+        projectionSelection = factorProjections?.let { it::projectedOnSameFactors },
     )
     if (token()) throw CancellationException("root preparation cancelled")
     return conditioned
