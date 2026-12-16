@@ -6,13 +6,21 @@ import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.storage.borrowBackingArray
 
-// Source-order postings contain only the clause handle. The first pair supplies the original blocker.
+// Store the original blocker in spare posting bits to avoid loading the source row on reads.
 internal class NativeWatchSeed(
     private val factors: Array<out Factor>,
     val literalCount: Int,
     private val shared: Boolean = false,
 ) {
     val baseCount: Int get() = factors.size
+    private val compact = shared && baseCount <= (1 shl 24)
+    private val handleBits = Int.SIZE_BITS - maxOf(0, baseCount - 1).countLeadingZeroBits()
+    private val handleMask = ((1L shl handleBits) - 1L).toInt()
+    private val storesBlocker = run {
+        val literalBits = Int.SIZE_BITS - maxOf(0, literalCount - 1).countLeadingZeroBits()
+        val postingBits = if (compact) 24 else Int.SIZE_BITS
+        handleBits + literalBits <= postingBits
+    }
     private val starts = IntArray(literalCount + 1)
     private val handles: NativePostingHandles
     private val units = IntArrayList()
@@ -43,21 +51,22 @@ internal class NativeWatchSeed(
         }
         starts[literalCount] = end
         populatedLiterals = populated
-        handles = NativePostingHandles(postingCount, compact = shared && baseCount <= (1 shl 24))
+        handles = NativePostingHandles(postingCount, compact)
         for (handle in factors.indices) {
             val row = (factors[handle] as Clause).literals
             if (row.size < 2) continue
-            add(row[0], handle)
-            add(row[1], handle)
+            add(row[0], handle, row[1])
+            add(row[1], handle, row[0])
         }
         // The fill advanced each start to the end of its literal's range.
         starts.copyInto(starts, destinationOffset = 1, endIndex = literalCount)
         starts[0] = 0
     }
 
-    private fun add(literal: Int, handle: Int) {
+    private fun add(literal: Int, handle: Int, blocker: Int) {
         val offset = starts[literal]++
-        handles.writeFresh(offset, handle)
+        val value = if (storesBlocker) handle or (blocker shl handleBits) else handle
+        handles.writeFresh(offset, value)
     }
 
     fun unitAt(index: Int): Int = units[index]
@@ -66,9 +75,10 @@ internal class NativeWatchSeed(
     fun pageSize(page: Int): Int = handles.pageSize(page)
 
     fun posting(literal: Int, offset: Int): Long {
-        val handle = handles[offset]
-        val row = (factors[handle] as Clause).literals
-        return packNativeWatch(handle, row[if (row[0] == literal) 1 else 0])
+        val value = handles[offset]
+        if (storesBlocker) return packNativeWatch(value and handleMask, value ushr handleBits)
+        val row = (factors[value] as Clause).literals
+        return packNativeWatch(value, row[if (row[0] == literal) 1 else 0])
     }
 
     val primitiveBytes: Long get() =

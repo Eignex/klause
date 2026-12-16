@@ -11,11 +11,12 @@ import kotlin.test.assertTrue
 class NativeWatchListsTest {
     @Test
     fun `initial postings should follow source order through units and descending pairs`() {
-        val watches = NativeWatchLists(arrayOf(
+        val seed = NativeWatchSeed(arrayOf(
             Clause(intArrayOf(4, 0)),
             Clause(intArrayOf(0)),
             Clause(intArrayOf(2, 0, 4)),
-        ), 6)
+        ), 6, shared = true)
+        val watches = NativeWatchLists(seed)
 
         val entries = LongArray(watches.size(0)) { watches[0, it] }
 
