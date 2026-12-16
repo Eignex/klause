@@ -5,6 +5,7 @@ import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpNodeOverhead
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.search.VarRef
+import kotlin.math.ulp
 
 // The unassigned variable with the highest reduced-cost × fractionality score. Advisory only: on null the
 // descent uses the configured selector, and any chosen variable is a sound branch. It lives in the search
@@ -26,7 +27,7 @@ internal fun LpEngine.lpBranchPick(
     for (b in 0 until problem.numBoolVars) {
         if (session.boolValue(b) != null) continue
         val s = hints.branchScore(b, isBool = true)
-        if (!s.isNaN() && s > bestScore) {
+        if (outranks(s, bestScore, best)) {
             bestScore = s
             best = VarRef.Bool(b)
         }
@@ -39,7 +40,7 @@ internal fun LpEngine.lpBranchPick(
         }
         val s = hints.branchScore(i, isBool = false)
         if (observer != null) hints.traceIntScore(i, true, s, observer)
-        if (!s.isNaN() && s > bestScore) {
+        if (outranks(s, bestScore, best)) {
             bestScore = s
             best = VarRef.IntVar(i)
         }
@@ -56,6 +57,11 @@ internal fun LpEngine.lpBranchPick(
     trace?.onNomination(best, nominated)
     return nominated
 }
+
+// Keep the scan winner when rounding can account for the gap between two advisory scores.
+private fun outranks(score: Double, bestScore: Double, best: VarRef?): Boolean =
+    score > bestScore && (best == null || score == Double.POSITIVE_INFINITY ||
+        score - bestScore > 8.0 * maxOf(score.ulp, bestScore.ulp))
 
 // Below this a variable is effectively LP-integral or cost-free, so the configured selector decides.
 private const val LP_BRANCH_MIN_SCORE = 1e-9
