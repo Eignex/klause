@@ -24,10 +24,10 @@ class ViolatedRepairs(
     override val pool: Pool = Pool.NoiseEligible
 
     override fun generate(state: LocalSearchState, sink: MoveSink) {
-        if (state.violated.isEmpty()) return
-        repeat(minOf(sampleCount, state.violated.size)) {
-            val fid = state.violated.random(state.rng)
-            val f = state.factors[fid]
+        if (state.violations.isEmpty()) return
+        repeat(minOf(sampleCount, state.violations.size)) {
+            val fid = state.violations.random(state.rng)
+            val f = state.scoring[fid]
             if (extended) f.proposeExtendedRepairMoves(state, fid, sink) else f.proposeRepairMoves(state, fid, sink)
         }
     }

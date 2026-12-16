@@ -10,7 +10,9 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.localsearch.strategy.SourceDrivenStrategy
 import com.eignex.klause.solver.InstructionSlicedSearch
+import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
 import kotlin.test.Test
@@ -33,6 +35,21 @@ class LocalSearchMoveInspectionTest {
         state.inspectMove(Move.BoolFlip(0))
 
         assertContentEquals(before, state.violated.toIntArray())
+    }
+
+    @Test
+    fun `inspection preserves rank order when the objective reads violated ids`() {
+        val problem = Problem(3, 0, emptyArray(), Array(3) { Clause(intArrayOf(Lit.make(it, true))) })
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(1))
+        state.recompute()
+        val objective = object : Objective {
+            override fun evaluate(sample: Sample): Double =
+                if (sample.boolValue(0)) state.violated.size.toDouble() else 0.0
+        }
+
+        state.inspectMove(Move.BoolFlip(0), objective)
+
+        assertContentEquals(intArrayOf(0, 1, 2), state.violated.toIntArray())
     }
 
     @Test
