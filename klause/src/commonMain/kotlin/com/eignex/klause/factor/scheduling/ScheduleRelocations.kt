@@ -109,7 +109,8 @@ internal class ScheduleRelocations(
             if (factor is Diffn) return null
             val cumulative = factor as? Cumulative ?: continue
             val ls = state.refPayload[fid] as? CumulativeLsState ?: return null
-            if (state.invariant(fid) !is CumulativeInvariant && state.invariant(fid) !is DisjunctiveInvariant) return null
+            val invariant = state.invariant(fid)
+            if (invariant !is CumulativeInvariant && invariant !is DisjunctiveInvariant) return null
             val j = cumulative.startPosOf(start)
             if (j < 0 || start in cumulative.repeatedIntVars) return null
             val footprint = footprint(fid, cumulative, j, ls) ?: return null
