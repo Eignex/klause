@@ -310,7 +310,8 @@ internal class NlReader(
         }
         val objective = objectiveExpression?.let {
             model.addLogical(it.domain)
-            combineNlTerms(it.expression, gradient.orEmpty())
+            val terms = gradient?.filterNot { term -> term.coefficient == SemanticRational.ZERO }.orEmpty()
+            combineNlTerms(it.expression, terms)
         }
         if (functions.hasFunctions) {
             conditionals.forEach(functions::capture)

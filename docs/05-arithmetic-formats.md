@@ -182,9 +182,10 @@ including the uppercase variants. The header partitions
 declaration-order coordinates by type. Bounds come from the variable and row
 bound records, and a row body or objective combines an expression graph with
 its sparse linear terms. Jacobian entries can carry explicit positions when
-the column counts are absent. Initial guesses and advisory suffixes are read
-without changing the model. The CLI uses ordinal column names and
-selects the reader by `.nl` or `--format nl`.
+the column counts are absent. Exact nonlinear objectives discard zero gradient
+coefficients after validating the gradient records. Initial guesses and advisory
+suffixes are read without changing the model. The CLI uses ordinal column names
+and selects the reader by `.nl` or `--format nl`.
 
 Affine sources use the linear source pipeline. Polynomial bodies, logical
 constraints, common expressions, piecewise-linear terms and complementarity use the
