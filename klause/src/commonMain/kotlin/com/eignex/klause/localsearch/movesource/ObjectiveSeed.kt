@@ -1,5 +1,6 @@
 package com.eignex.klause.localsearch.movesource
 
+import com.eignex.klause.localsearch.LOCAL_SEARCH_OPERATION_BATCH
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.WeightedClauseScoring
@@ -84,7 +85,7 @@ class ObjectiveSeed : MoveSource {
     }
 
     private fun generateWeightedBatch(state: LocalSearchState, sink: MoveSink, variables: IntArray) {
-        repeat(minOf(variables.size, LEAVES_PER_PICK)) {
+        repeat(minOf(variables.size, LOCAL_SEARCH_OPERATION_BATCH)) {
             state.checkScoringWork()
             val index = state.shaping.proposalLeafCursor % variables.size
             state.shaping.proposalLeafCursor = (index + 1) % variables.size

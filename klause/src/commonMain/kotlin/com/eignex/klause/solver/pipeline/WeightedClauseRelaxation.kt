@@ -134,12 +134,19 @@ internal class WeightedClauseRelaxation private constructor(
             val source = sourceObjective.source
             val guarded = IntArrayList()
             val unitWeights = LongArray(hard.numBoolVars)
+            val firstWeight = source.softWeights.firstOrNull()
+            val uniform = source.softWeights.all {
+                cancellation.charge(1)
+                if (cancellation()) return null
+                it == firstWeight
+            }
             var constant = source.fixedCost
+            var guardedUnits = 0
             for (index in source.softWeights.indices) {
                 cancellation.charge(1)
                 if (cancellation()) return null
                 val literals = source.softLiterals[index]
-                if (literals.size == 1) {
+                if (uniform && literals.size == 1) {
                     val literal = literals[0]
                     val variable = Lit.variable(literal)
                     val weight = source.softWeights[index]
@@ -153,8 +160,9 @@ internal class WeightedClauseRelaxation private constructor(
                     }
                 }
                 guarded.add(index)
+                if (literals.size == 1) guardedUnits++
             }
-            return finish(hard, sourceObjective, constant, unitWeights, guarded.toIntArray(), cancellation)
+            return finish(hard, sourceObjective, constant, unitWeights, guarded.toIntArray(), guardedUnits, cancellation)
         }
 
         private fun finish(
@@ -163,6 +171,7 @@ internal class WeightedClauseRelaxation private constructor(
             constant: Long,
             unitWeights: LongArray,
             guarded: IntArray,
+            guardedUnits: Int,
             cancellation: ExecutionControl,
         ): WeightedClauseRelaxation? {
             if (guarded.isEmpty()) {
@@ -172,26 +181,40 @@ internal class WeightedClauseRelaxation private constructor(
             val width = hard.numBoolVars + guarded.size
             val weights = unitWeights.copyOf(width)
             val source = sourceObjective.source
-            val factors = Array<Factor>(hard.numFactors + guarded.size) { position ->
+            var nextGuard = 0
+            var reverseUnit = false
+            val factors = Array<Factor>(hard.numFactors + guarded.size + guardedUnits) { position ->
                 cancellation.charge(1)
                 if (cancellation()) return null
                 if (position < hard.numFactors) {
                     hard.factors[position]
                 } else {
-                    val offset = position - hard.numFactors
-                    val clause = guarded[offset]
-                    val variable = hard.numBoolVars + offset
+                    val clause = guarded[nextGuard]
+                    val variable = hard.numBoolVars + nextGuard
                     val literals = source.softLiterals[clause]
-                    val guard = IntArray(literals.size + 1)
-                    for (i in literals.indices) {
-                        cancellation.charge(1)
-                        if (cancellation()) return null
-                        guard[i] = literals[i]
+                    val relaxationLiteral = Lit.make(variable, positive = true)
+                    if (reverseUnit) {
+                        nextGuard++
+                        reverseUnit = false
+                        Clause(intArrayOf(Lit.negate(relaxationLiteral), Lit.negate(literals[0])))
+                    } else if (literals.size == 1) {
+                        // Keep the priced unit's channel available to branch and propagate in both directions.
+                        reverseUnit = true
+                        weights[variable] = source.softWeights[clause]
+                        Clause(intArrayOf(relaxationLiteral, literals[0]))
+                    } else {
+                        nextGuard++
+                        weights[variable] = source.softWeights[clause]
+                        val guard = IntArray(literals.size + 1)
+                        for (i in literals.indices) {
+                            cancellation.charge(1)
+                            if (cancellation()) return null
+                            guard[i] = literals[i]
+                        }
+                        // A sorted nonunit guard shares the posting and linear literal arrays.
+                        guard[literals.size] = relaxationLiteral
+                        Clause(guard)
                     }
-                    // Sorted input shares the clause's posting and linear literal arrays.
-                    guard[literals.size] = Lit.make(variable, positive = true)
-                    weights[variable] = source.softWeights[clause]
-                    Clause(guard)
                 }
             }
             val complete = BakedProblem.fromAugmentedRoot(hard, width, factors)
