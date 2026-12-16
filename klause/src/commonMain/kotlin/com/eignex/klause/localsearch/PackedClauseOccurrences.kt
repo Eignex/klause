@@ -1,9 +1,10 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.util.arrays.emptyIntArray
+import kotlin.math.abs
 
-// Inline ranges carry their first factor and length. Exceptional rows carry either a
-// wide range or an offset into paged 24-bit postings, in the same factor order.
+// Exceptional rows encode a wide range or a byte offset. Short scattered rows can
+// store gaps while bounding how many IDs random access reads.
 internal class PackedClauseOccurrences(
     private val descriptors: IntArray,
     private val rowStarts: IntArray,
@@ -16,7 +17,10 @@ internal class PackedClauseOccurrences(
     fun toArrays(): Array<IntArray> = Array(descriptors.size) { variable ->
         if (descriptors[variable] == 0) emptyIntArray() else {
             val row = get(variable)
-            IntArray(row.size) { row[it] }
+            val ids = IntArray(row.size)
+            var cursor = 0
+            row.forEach { ids[cursor++] = it }
+            ids
         }
     }
 
@@ -48,91 +52,175 @@ internal class PackedClauseOccurrences(
         }
     }
 
-    fun append(variable: Int, index: Int, factor: Int): Boolean {
+    fun append(variable: Int, factor: Int, previous: IntArray) {
         val descriptor = descriptors[variable]
-        if (descriptor >= 0) return false
-        val start = rowStarts[descriptor.inv()]
-        if (start < 0 || (index > 0 && postings[start + index - 1] == factor)) return false
-        postings[start + index] = factor
-        return true
+        if (descriptor >= 0) return
+        val row = descriptor.inv()
+        val offset = rowStarts[row]
+        val stamp = factor + 1
+        val last = previous[row]
+        if (offset < 0 || last == stamp) return
+        rowStarts[row] = if (rowSizes[row] < 0) {
+            postings.writeGap(offset, factor - maxOf(0, last - 1))
+        } else {
+            postings.writeAbsolute(offset, factor)
+            offset + ClausePostingPages.ABSOLUTE_BYTES
+        }
+        previous[row] = stamp
+    }
+
+    suspend fun SequenceScope<LocalSearchProblem?>.finishPostingRows() {
+        // Fill cursors are contiguous row ends. Recover their starts without retaining both.
+        var start = 0
+        for (from in rowStarts.indices step PROJECTION_BATCH) {
+            for (i in from until from + minOf(PROJECTION_BATCH, rowStarts.size - from)) {
+                val end = rowStarts[i]
+                if (end < 0) continue
+                rowStarts[i] = start
+                start = end
+            }
+            yield(null)
+        }
     }
 }
 
 internal class PackedPostingSlice(
     private val postings: ClausePostingPages,
     private val start: Int,
-    val size: Int,
+    private val signedSize: Int,
 ) {
+    val size: Int get() = abs(signedSize)
+
     operator fun get(index: Int): Int {
         if (index !in 0 until size) throw IndexOutOfBoundsException("Posting index $index outside 0 until $size")
-        return postings[start + index]
+        if (signedSize > 0) return postings.readAbsolute(start + index * ClausePostingPages.ABSOLUTE_BYTES)
+        var offset = start
+        var factor = 0
+        repeat(index + 1) {
+            val entry = postings.readGap(offset)
+            offset = (entry ushr Int.SIZE_BITS).toInt()
+            factor += entry.toInt()
+        }
+        return factor
     }
 
-    inline fun forEach(visit: (Int) -> Unit) = postings.forEach(start, size, visit)
+    inline fun forEach(visit: (Int) -> Unit) = postings.forEach(start, signedSize, visit)
 
     fun iterator(): IntIterator = object : IntIterator() {
-        private var next = 0
+        private var remaining = size
+        private var offset = start
+        private var factor = 0
 
-        override fun hasNext(): Boolean = next < size
+        override fun hasNext(): Boolean = remaining > 0
 
         override fun nextInt(): Int {
             if (!hasNext()) throw NoSuchElementException()
-            return this@PackedPostingSlice[next++]
+            remaining--
+            if (signedSize > 0) {
+                val id = postings.readAbsolute(offset)
+                offset += ClausePostingPages.ABSOLUTE_BYTES
+                return id
+            }
+            val entry = postings.readGap(offset)
+            offset = (entry ushr Int.SIZE_BITS).toInt()
+            factor += entry.toInt()
+            return factor
         }
     }
 }
 
 internal class ClausePostingPages(private val pages: Array<ByteArray>) {
-    operator fun get(index: Int): Int = read(pages[index ushr SHIFT], (index and MASK) * STRIDE)
+    private fun readByte(index: Int): Int = pages[index ushr SHIFT][index and MASK].toInt() and 0xff
 
-    operator fun set(index: Int, id: Int) {
-        val page = pages[index ushr SHIFT]
-        val offset = (index and MASK) * STRIDE
-        page[offset] = id.toByte()
-        page[offset + 1] = (id ushr Byte.SIZE_BITS).toByte()
-        page[offset + 2] = (id ushr (2 * Byte.SIZE_BITS)).toByte()
+    private fun writeByte(index: Int, value: Int) {
+        pages[index ushr SHIFT][index and MASK] = value.toByte()
     }
 
-    inline fun forEach(start: Int, count: Int, visit: (Int) -> Unit) {
-        var next = start
-        var remaining = count
-        while (remaining > 0) {
-            val slot = next and MASK
-            val length = minOf(remaining, SIZE - slot)
-            val bytes = pages[next ushr SHIFT]
-            val end = (slot + length) * STRIDE
-            var offset = slot * STRIDE
-            while (offset < end) {
-                visit(read(bytes, offset))
-                offset += STRIDE
+    fun readAbsolute(index: Int): Int {
+        val offset = index and MASK
+        return if (offset <= SIZE - ABSOLUTE_BYTES) {
+            val page = pages[index ushr SHIFT]
+            (page[offset].toInt() and 0xff) or
+                ((page[offset + 1].toInt() and 0xff) shl Byte.SIZE_BITS) or
+                ((page[offset + 2].toInt() and 0xff) shl (2 * Byte.SIZE_BITS))
+        } else {
+            readByte(index) or (readByte(index + 1) shl Byte.SIZE_BITS) or
+                (readByte(index + 2) shl (2 * Byte.SIZE_BITS))
+        }
+    }
+
+    fun writeAbsolute(index: Int, id: Int) {
+        writeByte(index, id)
+        writeByte(index + 1, id ushr Byte.SIZE_BITS)
+        writeByte(index + 2, id ushr (2 * Byte.SIZE_BITS))
+    }
+
+    fun readGap(start: Int): Long {
+        var offset = start
+        var gap = 0
+        var shift = 0
+        while (true) {
+            val byte = readByte(offset++)
+            gap = gap or ((byte and DATA_MASK) shl shift)
+            if (byte <= DATA_MASK) return (offset.toLong() shl Int.SIZE_BITS) or gap.toLong()
+            shift += DATA_BITS
+        }
+    }
+
+    fun writeGap(start: Int, gap: Int): Int {
+        var offset = start
+        var rest = gap
+        while (rest > DATA_MASK) {
+            writeByte(offset++, rest or CONTINUES)
+            rest = rest ushr DATA_BITS
+        }
+        writeByte(offset++, rest)
+        return offset
+    }
+
+    inline fun forEach(start: Int, signedCount: Int, visit: (Int) -> Unit) {
+        var offset = start
+        if (signedCount > 0) {
+            repeat(signedCount) {
+                visit(readAbsolute(offset))
+                offset += ABSOLUTE_BYTES
             }
-            next += length
-            remaining -= length
+        } else {
+            var factor = 0
+            repeat(-signedCount) {
+                val entry = readGap(offset)
+                offset = (entry ushr Int.SIZE_BITS).toInt()
+                factor += entry.toInt()
+                visit(factor)
+            }
         }
     }
 
     companion object {
         const val MAX_FACTORS = 1 shl 24
-        private const val SHIFT = 18
+        const val ABSOLUTE_BYTES = 3
+        // At most four 7-bit groups per ID. The total for a short row fits in one unsigned byte.
+        const val MAX_GAP_ROW_SIZE = 48
+        private const val SHIFT = 16
         private const val SIZE = 1 shl SHIFT
         private const val MASK = SIZE - 1
-        private const val STRIDE = 3
+        private const val DATA_BITS = 7
+        private const val CONTINUES = 1 shl DATA_BITS
+        private const val DATA_MASK = CONTINUES - 1
+
+        fun gapBytes(gap: Int): Int =
+            (maxOf(1, Int.SIZE_BITS - gap.countLeadingZeroBits()) + DATA_BITS - 1) / DATA_BITS
 
         suspend fun SequenceScope<LocalSearchProblem?>.allocatePostingPages(size: Int): ClausePostingPages {
             val count = ((size.toLong() + MASK) ushr SHIFT).toInt()
             val pages = arrayOfNulls<ByteArray>(count)
             yield(null)
             for (i in pages.indices) {
-                pages[i] = ByteArray(minOf(SIZE, size - (i shl SHIFT)) * STRIDE)
+                pages[i] = ByteArray(minOf(SIZE, size - (i shl SHIFT)))
                 yield(null)
             }
             @Suppress("UNCHECKED_CAST")
             return ClausePostingPages(pages as Array<ByteArray>)
         }
-
-        internal fun read(bytes: ByteArray, offset: Int): Int =
-            (bytes[offset].toInt() and 0xff) or
-                ((bytes[offset + 1].toInt() and 0xff) shl Byte.SIZE_BITS) or
-                ((bytes[offset + 2].toInt() and 0xff) shl (2 * Byte.SIZE_BITS))
     }
 }

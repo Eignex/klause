@@ -90,10 +90,14 @@ internal class BooleanOccurrenceIndex private constructor(
 
     internal class Builder(
         private val positions: IntArray,
-        private val counts: IntArray,
+        private var counts: IntArray,
         private val clauseFactorCount: Int?,
     ) {
         private var clauseRows: PackedClauseOccurrences? = null
+        private var clausePrevious: IntArray? = null
+        private var gapLengths = if (clauseFactorCount != null && clauseFactorCount <= ClausePostingPages.MAX_FACTORS) {
+            ByteArray(positions.size)
+        } else null
         private var ranges = false
         private lateinit var rows: Array<IntArray?>
 
@@ -103,6 +107,12 @@ internal class BooleanOccurrenceIndex private constructor(
             if (previous == stamp) return
             positions[variable] = stamp
             val count = counts[variable]
+            gapLengths?.let { lengths ->
+                if (abs(count) < ClausePostingPages.MAX_GAP_ROW_SIZE) {
+                    val gap = if (previous == 0) factor else stamp - previous
+                    lengths[variable] = (lengths[variable] + ClausePostingPages.gapBytes(gap)).toByte()
+                }
+            }
             // A negative count remembers that the row crossed a gap.
             counts[variable] = when {
                 count < 0 -> count - 1
@@ -115,6 +125,7 @@ internal class BooleanOccurrenceIndex private constructor(
             if (clauseFactorCount != null && clauseFactorCount <= ClausePostingPages.MAX_FACTORS &&
                 allocateClauseRows(clauseFactorCount)
             ) return
+            gapLengths = null
             var scatteredCount = 0
             var rangePostings = 0L
             for (from in positions.indices step PROJECTION_BATCH) {
@@ -149,22 +160,21 @@ internal class BooleanOccurrenceIndex private constructor(
             val shift = maxOf(0, factorCount - 1).countLeadingZeroBits() - 1
             val lengthMask = Int.MAX_VALUE ushr (Int.SIZE_BITS - 1 - shift)
             var explicit = 0
-            var postingCount = 0L
+            var payloadBytes = 0L
             for (from in counts.indices step PROJECTION_BATCH) {
                 for (variable in from until from + minOf(PROJECTION_BATCH, counts.size - from)) {
                     val count = counts[variable]
                     if (count !in 0..lengthMask) explicit++
-                    if (count < 0) postingCount -= count.toLong()
+                    if (count < 0) payloadBytes += postingBytes(variable, -count)
                 }
                 yield(null)
             }
-            if (postingCount > Int.MAX_VALUE) return false
+            if (payloadBytes > Int.MAX_VALUE) return false
 
             val starts = IntArray(explicit)
             yield(null)
             val sizes = IntArray(explicit)
             yield(null)
-            val postings = with(ClausePostingPages) { allocatePostingPages(postingCount.toInt()) }
             var row = 0
             var offset = 0
             for (from in counts.indices step PROJECTION_BATCH) {
@@ -176,22 +186,37 @@ internal class BooleanOccurrenceIndex private constructor(
                     } else {
                         val length = abs(count)
                         starts[row] = if (count < 0) offset else (positions[variable] - length).inv()
-                        sizes[row] = length
-                        if (count < 0) offset += length
+                        sizes[row] = if (count < 0) {
+                            val bytes = postingBytes(variable, length)
+                            offset += bytes.toInt()
+                            if (bytes < ClausePostingPages.ABSOLUTE_BYTES.toLong() * length) -length else length
+                        } else length
                         positions[variable] = row.inv()
-                        counts[variable] = 0
                         row++
                     }
                 }
                 yield(null)
             }
+            counts = emptyIntArray()
+            gapLengths = null
+            yield(null)
+            clausePrevious = IntArray(explicit)
+            yield(null)
+            val postings = with(ClausePostingPages) { allocatePostingPages(payloadBytes.toInt()) }
             clauseRows = PackedClauseOccurrences(positions, starts, sizes, shift, postings)
             return true
         }
 
+        private fun postingBytes(variable: Int, count: Int): Long {
+            val absoluteBytes = count.toLong() * ClausePostingPages.ABSOLUTE_BYTES
+            if (count > ClausePostingPages.MAX_GAP_ROW_SIZE) return absoluteBytes
+            val compressedBytes = checkNotNull(gapLengths)[variable].toInt() and 0xff
+            return minOf(compressedBytes.toLong(), absoluteBytes)
+        }
+
         fun append(variable: Int, factor: Int) {
             clauseRows?.let { packed ->
-                if (packed.append(variable, counts[variable], factor)) counts[variable]++
+                packed.append(variable, factor, checkNotNull(clausePrevious))
                 return
             }
             val start = positions[variable]
@@ -201,6 +226,11 @@ internal class BooleanOccurrenceIndex private constructor(
             if (count > 0 && row[count - 1] == factor) return
             row[count] = factor
             counts[variable] = count + 1
+        }
+
+        suspend fun SequenceScope<LocalSearchProblem?>.finish() {
+            clausePrevious = null
+            clauseRows?.let { with(it) { finishPostingRows() } }
         }
 
         fun build(): BooleanOccurrenceIndex {
