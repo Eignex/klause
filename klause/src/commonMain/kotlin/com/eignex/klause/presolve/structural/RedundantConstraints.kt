@@ -194,7 +194,9 @@ internal object RedundantConstraints {
             val first = index.findOrInsert(key, occurrence, scan)
             if (first < 0) continue
             // A full key can include a whole table. Only equal shallow keys need full keys.
-            val keys = keysByShallow[key] ?: hashSetOf(fullKey(factors[first], scan)).also { keysByShallow.put(key, it) }
+            val keys = keysByShallow[key] ?: hashSetOf(fullKey(factors[first], scan)).also {
+                keysByShallow.put(key, it)
+            }
             if (!keys.add(fullKey(factor, scan))) {
                 val dropped = duplicates ?: Bits(factors.size).also { duplicates = it }
                 dropped.set(occurrence)
