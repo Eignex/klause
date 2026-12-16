@@ -10,6 +10,7 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.encodingPreparationScope
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.linearUnitObjective
 import com.eignex.klause.solver.result.LpStats
 import com.eignex.klause.solver.validation.statesStrictMargin
 import com.eignex.klause.solver.validation.strictMargin
@@ -175,9 +176,11 @@ object SourceSetup {
                 stop,
             )
         }
+        val weighted = request.source.weightedClauses
+        val linearUnits = weighted?.linearUnitObjective(stop)
         val route = problem.pipelineRoute(
             projections = projections,
-            objective = request.objective,
+            objective = request.objective ?: linearUnits,
             maximize = request.maximize,
             boundCancellation = request.boundCancellation,
             preparationCancellation = stop,
@@ -187,8 +190,7 @@ object SourceSetup {
                 request.operation == ExecutionOperation.ENUMERATE || problem.statesOpenRealComparison(),
             allowExtremumSelectors = request.operation in sourceOperations,
         )
-        val weighted = request.source.weightedClauses
-        val selected = if (weighted != null && route is SourceProblemRoute.Finite) {
+        val selected = if (weighted != null && linearUnits == null && route is SourceProblemRoute.Finite) {
             route.copy(preparedPlan = route.preparedPlan.withWeightedClauses(weighted))
         } else route
         return SourceRouteSelection(request, selected, stop)

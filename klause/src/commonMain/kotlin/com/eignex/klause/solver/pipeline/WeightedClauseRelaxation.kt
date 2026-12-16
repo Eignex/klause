@@ -8,6 +8,8 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.WeightedClauseObjective
+import com.eignex.klause.solver.objective.WeightedUnitCosts
+import com.eignex.klause.solver.objective.hasUniformWeights
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SolveStats
@@ -16,7 +18,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.addExactOrNull
 
 internal class WeightedClauseRelaxation private constructor(
     val problem: BakedProblem,
@@ -133,53 +134,33 @@ internal class WeightedClauseRelaxation private constructor(
             if (cancellation()) return null
             val source = sourceObjective.source
             val guarded = IntArrayList()
-            val unitWeights = LongArray(hard.numBoolVars)
-            val firstWeight = source.softWeights.firstOrNull()
-            val uniform = source.softWeights.all {
-                cancellation.charge(1)
-                if (cancellation()) return null
-                it == firstWeight
-            }
-            var constant = source.fixedCost
+            val units = WeightedUnitCosts(hard.numBoolVars, source.fixedCost)
+            val uniform = source.hasUniformWeights(cancellation) ?: return null
             var guardedUnits = 0
             for (index in source.softWeights.indices) {
                 cancellation.charge(1)
                 if (cancellation()) return null
                 val literals = source.softLiterals[index]
-                if (uniform && literals.size == 1) {
-                    val literal = literals[0]
-                    val variable = Lit.variable(literal)
-                    val weight = source.softWeights[index]
-                    val positive = Lit.isPositive(literal)
-                    val nextConstant = if (positive) addExactOrNull(constant, weight) else constant
-                    val coefficient = addExactOrNull(unitWeights[variable], if (positive) -weight else weight)
-                    if (nextConstant != null && coefficient != null) {
-                        constant = nextConstant
-                        unitWeights[variable] = coefficient
-                        continue
-                    }
-                }
+                if (uniform && literals.size == 1 && units.fold(literals[0], source.softWeights[index])) continue
                 guarded.add(index)
                 if (literals.size == 1) guardedUnits++
             }
-            return finish(hard, sourceObjective, constant, unitWeights, guarded.toIntArray(), guardedUnits, cancellation)
+            return finish(hard, sourceObjective, units, guarded.toIntArray(), guardedUnits, cancellation)
         }
 
         private fun finish(
             hard: BakedProblem,
             sourceObjective: WeightedClauseObjective,
-            constant: Long,
-            unitWeights: LongArray,
+            units: WeightedUnitCosts,
             guarded: IntArray,
             guardedUnits: Int,
             cancellation: ExecutionControl,
         ): WeightedClauseRelaxation? {
             if (guarded.isEmpty()) {
-                val costs = LinearObjectiveSpec.takeBoolWeights(unitWeights, constant).toLinearObjective()
-                return WeightedClauseRelaxation(hard, costs, sourceObjective, hard.numBoolVars, guarded)
+                return WeightedClauseRelaxation(hard, units.objective(), sourceObjective, hard.numBoolVars, guarded)
             }
             val width = hard.numBoolVars + guarded.size
-            val weights = unitWeights.copyOf(width)
+            val weights = units.weights.copyOf(width)
             val source = sourceObjective.source
             var nextGuard = 0
             var reverseUnit = false
@@ -218,7 +199,7 @@ internal class WeightedClauseRelaxation private constructor(
                 }
             }
             val complete = BakedProblem.fromAugmentedRoot(hard, width, factors)
-            val costs = LinearObjectiveSpec.takeBoolWeights(weights, constant).toLinearObjective()
+            val costs = LinearObjectiveSpec.takeBoolWeights(weights, units.constant).toLinearObjective()
             return WeightedClauseRelaxation(complete, costs, sourceObjective, hard.numBoolVars, guarded)
         }
     }

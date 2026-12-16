@@ -226,7 +226,7 @@ private fun executeSourceMinimum(
 ): FiniteExecutionResult {
     val start = TimeSource.Monotonic.markNow()
     val controls = requireNotNull(request.sourceControls)
-    val weighted = request.sourceInvocation?.source?.weightedClauses?.let(::WeightedClauseObjective)
+    val weighted = request.preparedPlan.weightedClauses?.let(::WeightedClauseObjective)
     val result = if (weighted == null) executeSourceLinearMinimum(request, controls)
     else executeSourceWeightedMinimum(request, controls, weighted)
     val sample = result.assignment
@@ -303,7 +303,7 @@ private fun executeSourceWeightedMinimum(
 }
 
 private fun executeFixed(request: FiniteExecutionRequest, callbacks: FiniteExecutionCallbacks): FiniteExecutionResult {
-    val weighted = request.sourceInvocation?.source?.weightedClauses?.let(::WeightedClauseObjective)
+    val weighted = request.preparedPlan.weightedClauses?.let(::WeightedClauseObjective)
     val relaxation = weighted?.let {
         WeightedClauseRelaxation.prepare(request.problem, it, request.cancellation)
             ?: return FiniteExecutionResult.Completed(
@@ -750,7 +750,7 @@ private fun executePortfolio(
         privateRebuildBudgetOnly = request.executionOptions.privateRebuildBudgetOnly ||
             privateScenario !== baseScenario,
         automaticIntegerRows = request.admitsAutomaticIntegerRows(scenario, profile),
-        weightedSource = request.sourceInvocation?.source?.weightedClauses,
+        weightedSource = request.preparedPlan.weightedClauses,
     )
     val start = TimeSource.Monotonic.markNow()
     executor.use {

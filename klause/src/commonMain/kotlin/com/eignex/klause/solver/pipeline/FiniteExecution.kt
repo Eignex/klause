@@ -661,7 +661,7 @@ private fun FiniteSolveRequest.preparationRequest(
     val sourcePreparation = (sourceControls as? SourceFiniteControls.Backtrack)?.params?.let {
         it.lpConfig?.sourcePreparation ?: it.lpPlan.sourcePreparation
     } ?: lpConfig.sourcePreparation ?: LpSourcePreparation.ADMITTED
-    val weighted = shape.sourceInvocation?.source?.weightedClauses != null
+    val weighted = shape.preparedPlan.weightedClauses != null
     return FinitePipelineRequest(
         problem = shape.finiteProblem, componentPlan = shape.componentPlan, preparedPlan = shape.preparedPlan,
         engine = engine, objective = shape.linearObjective,
