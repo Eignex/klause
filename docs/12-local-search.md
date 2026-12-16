@@ -442,6 +442,7 @@ When all source folds have unique outputs and read free Boolean coordinates, the
 gradient selects priced folds directly in source order using a packed output set.
 It evaluates priced folds from their inputs and sums them with priced free
 coordinates. The output set also distinguishes free terms during evaluation.
+When every fold is priced, the gradient shares the immutable source fold list.
 Dependent or competing folds go through the general definition order.
 Native Element cones evaluate their selected constant or variable cell. An invalid
 index retains the stored result, matching the maintenance node's no-write behavior.

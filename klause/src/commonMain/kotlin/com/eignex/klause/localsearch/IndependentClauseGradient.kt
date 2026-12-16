@@ -55,7 +55,7 @@ internal sealed interface IndependentClauseProof {
             // The cone walk visits each root and both pushes and pops its free inputs.
             if (cancellation.objectiveVisitsStopped(2L * terms + 2L * selectedInputs)) return null
 
-            val retained = ArrayList<BoolFoldDefinition>(selected)
+            val retainedSubset = if (selected == folds.size) null else ArrayList<BoolFoldDefinition>(selected)
             val leaves = IntArrayList()
             val seenLeaves = Bits(outputs.size)
             fun keepLeaf(id: Int) {
@@ -66,7 +66,7 @@ internal sealed interface IndependentClauseProof {
             for (fold in folds) {
                 if (cancellation.objectiveVisitStopped()) return null
                 if (!priced(fold, weights)) continue
-                retained.add(fold)
+                retainedSubset?.add(fold)
                 for (literal in fold.literalValues) {
                     if (cancellation.objectiveVisitStopped()) return null
                     keepLeaf(Lit.variable(literal))
@@ -88,11 +88,12 @@ internal sealed interface IndependentClauseProof {
                     coefficients[next++] = weight
                 }
             }
+            val pricedFolds = retainedSubset ?: folds
             val result = FunctionalObjective(
                 emptyIntArray(), emptyLongArray(), canonical.constant, true, emptyList(), emptyIntArray(),
                 termIds, coefficients, emptyList(), leaves.toIntArray(),
-                compactFolds = retained, booleanTerms = canonical,
-                independentClauses = IndependentClauseEvaluation(canonical, retained, outputs),
+                compactFolds = pricedFolds, booleanTerms = canonical,
+                independentClauses = IndependentClauseEvaluation(canonical, pricedFolds, outputs),
             )
             return if (cancellation()) null else result
         }
@@ -102,6 +103,7 @@ internal sealed interface IndependentClauseProof {
     }
 
     companion object {
+        // The mapped source owns the input folds for the lifetime of the resulting objective.
         fun prove(
             variables: Int,
             folds: List<BoolFoldDefinition>,
