@@ -64,7 +64,9 @@ class LocalSearchProblem private constructor(
                 val invariants = if (clauses == null) arrayOfNulls<Invariant>(problem.numFactors) else null
                 val tableCaches = HashMap<Int, MutableMap<LongArray, TableGroupCache>>()
                 yield(null)
-                val boolOccurrences = booleanOccurrenceBuilder(problem.numBoolVars)
+                val boolOccurrences = booleanOccurrenceBuilder(
+                    problem.numBoolVars, problem.numFactors.takeIf { clauses != null },
+                )
                 val intCounts = IntArray(problem.numIntVars)
                 yield(null)
                 val realCounts = IntArray(problem.numRealVars)
@@ -155,12 +157,13 @@ class LocalSearchProblem private constructor(
 
         private suspend fun SequenceScope<LocalSearchProblem?>.booleanOccurrenceBuilder(
             variableCount: Int,
+            clauseFactorCount: Int?,
         ): BooleanOccurrenceIndex.Builder {
             val positions = IntArray(variableCount)
             yield(null)
             val counts = IntArray(variableCount)
             yield(null)
-            return BooleanOccurrenceIndex.Builder(positions, counts)
+            return BooleanOccurrenceIndex.Builder(positions, counts, clauseFactorCount)
         }
 
         private suspend fun SequenceScope<LocalSearchProblem?>.allocateOccurrences(counts: IntArray): Array<IntArray> {
