@@ -261,7 +261,13 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             }
             val row = (fallback as? AnalysisResult.Learned)?.takeIf {
                 state.hasIntegerArithmeticSource(seedFactorId).also { supported ->
-                    if (!supported) state.arithmeticLearningTrace?.record("integer.decline.seed-source")
+                    if (supported) return@also
+                    // A cutoff row over Boolean and integer terms explains its conflicts, but no row learner takes it.
+                    if (state.factorAt(seedFactorId) is ObjectiveCutoffPropagator) {
+                        state.declineIntegerRow(IntegerLearningDecline.SeedBooleanTerms)
+                    } else {
+                        state.arithmeticLearningTrace?.record("integer.decline.seed-source")
+                    }
                 }
             }?.let {
                 val probeKeepsClause = integerProbe && state.problem.numBoolVars == 0 && !state.historicalTableReasons

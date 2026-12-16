@@ -39,8 +39,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
     }
 
     private fun decline(cause: IntegerLearningDecline): Nothing? {
-        state.integerRowDeclines[cause.ordinal]++
-        state.arithmeticLearningTrace?.record("integer.decline.${cause.trace}")
+        state.declineIntegerRow(cause)
         return null
     }
 
@@ -313,6 +312,7 @@ internal enum class IntegerLearningDecline(val trace: String, val key: String) {
     FallbackTarget("fallback-target", "learningIntegerDeclineFallbackTarget"),
     AssertionUnavailable("assertion-unavailable", "learningIntegerDeclineAssertionUnavailable"),
     SeedSource("seed-source", "learningIntegerDeclineSeedSource"),
+    SeedBooleanTerms("seed-boolean-terms", "learningIntegerDeclineSeedBooleanTerms"),
     SeedNormalization("seed-normalization", "learningIntegerDeclineSeedNormalization"),
     SeedNotConflicting("seed-not-conflicting", "learningIntegerDeclineSeedNotConflicting"),
     NoQualifiedEndpoint("no-qualified-endpoint", "learningIntegerDeclineNoQualifiedEndpoint"),
@@ -320,4 +320,9 @@ internal enum class IntegerLearningDecline(val trace: String, val key: String) {
     Work("work", "learningIntegerDeclineWork"),
     Allocation("allocation", "learningIntegerDeclineAllocation"),
     Overflow("overflow", "learningIntegerDeclineOverflow"),
+}
+
+internal fun PropagationState.declineIntegerRow(cause: IntegerLearningDecline) {
+    integerRowDeclines[cause.ordinal]++
+    arithmeticLearningTrace?.record("integer.decline.${cause.trace}")
 }
