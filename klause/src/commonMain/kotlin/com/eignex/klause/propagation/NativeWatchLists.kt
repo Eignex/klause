@@ -24,8 +24,17 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     )
 
     private fun initialAt(lit: Int, offset: Int): Long {
-        val replacement = replacements[offset ushr NATIVE_POSTING_SHIFT]?.get(offset and NATIVE_POSTING_MASK) ?: 0L
-        return if (replacement == 0L) seed.posting(lit, offset) else replacement and Long.MAX_VALUE
+        val replacement = replacementAt(offset)
+        return if (replacement > 0L) replacement else initialOrZero(lit, offset, replacement)
+    }
+
+    private fun replacementAt(offset: Int): Long {
+        val page = replacements[offset ushr NATIVE_POSTING_SHIFT] ?: return 0L
+        return page[offset and NATIVE_POSTING_MASK]
+    }
+
+    private fun initialOrZero(lit: Int, offset: Int, replacement: Long): Long {
+        return if (replacement < 0L) 0L else seed.posting(lit, offset)
     }
 
     private fun setInitial(lit: Int, offset: Int, entry: Long) {
@@ -37,8 +46,8 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
                 replacementValues += it.size
             }
         }
-        // Valid packed watches have a nonnegative blocker and leave the high bit free.
-        page[offset and NATIVE_POSTING_MASK] = entry or Long.MIN_VALUE
+        // A zero cell borrows the source posting. A negative cell represents an explicit zero watch.
+        page[offset and NATIVE_POSTING_MASK] = if (entry == 0L) Long.MIN_VALUE else entry
     }
 
     private fun capacity(lit: Int): Int = seed.capacity(lit)

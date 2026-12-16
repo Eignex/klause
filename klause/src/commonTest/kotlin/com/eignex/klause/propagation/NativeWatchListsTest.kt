@@ -44,6 +44,17 @@ class NativeWatchListsTest {
     }
 
     @Test
+    fun `a zero watch should replace a nonzero source posting`() {
+        val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2)), Clause(intArrayOf(2, 4))), 6)
+        watches[2, 0] = watches[2, 1]
+        watches.removeLast(2)
+
+        watches.append(2, packNativeWatch(0, 0))
+
+        assertEquals(0L, watches[2, 1])
+    }
+
+    @Test
     fun `a learned posting should carry its retirement epoch after moving into a source slot`() {
         val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2, 4))), 6)
         val learned = packNativeWatch(1, 4)
