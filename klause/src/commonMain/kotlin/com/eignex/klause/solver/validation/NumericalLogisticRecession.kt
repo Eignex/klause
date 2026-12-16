@@ -43,8 +43,8 @@ internal class NumericalLogisticRecession private constructor(
         }
         val objective = checkNotNull(linear.objective)
         val objectiveSlope = slope(objective.termValues, direction, stop) ?: return null
-        if (objective.sense == ObjectiveSense.MAXIMIZE && objectiveSlope.lo <= 0.0 ||
-            objective.sense == ObjectiveSense.MINIMIZE && objectiveSlope.hi >= 0.0
+        if ((objective.sense == ObjectiveSense.MAXIMIZE && objectiveSlope.lo <= 0.0) ||
+            (objective.sense == ObjectiveSense.MINIMIZE && objectiveSlope.hi >= 0.0)
         ) return null
 
         val moving = ArrayList<SourceLogisticFunction>()
@@ -91,7 +91,9 @@ internal class NumericalLogisticRecession private constructor(
             for (column in direction.indices) {
                 stop.charge(1L)
                 val sign = values[column].signum()
-                if (stop() || direction[column] > 0.0 && sign < 0 || direction[column] < 0.0 && sign > 0) return null
+                if (stop() || (direction[column] > 0.0 && sign < 0) || (direction[column] < 0.0 && sign > 0)) {
+                    return null
+                }
             }
         }
         for (row in source.linearized.rowValues) {
@@ -102,7 +104,7 @@ internal class NumericalLogisticRecession private constructor(
                 continue
             }
             val drift = slope(row.termValues, direction, stop) ?: return null
-            if (row.lower != null && drift.lo < 0.0 || row.upper != null && drift.hi > 0.0) return null
+            if ((row.lower != null && drift.lo < 0.0) || (row.upper != null && drift.hi > 0.0)) return null
         }
         for (function in moving) {
             val input = values[function.input].outwardInterval() ?: return null
