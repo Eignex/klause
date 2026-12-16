@@ -5,6 +5,8 @@ import com.eignex.klause.factor.bool.ClauseInvariant
 // A page exists only when it contains a clause with an indexed literal scope.
 internal class ClauseScoring(private val size: Int) {
     private val pages = arrayOfNulls<Array<ClauseInvariant?>>(((size.toLong() + MASK) ushr SHIFT).toInt())
+    var usedPages = 0
+        private set
     var indexedCount: Int = 0
         private set
 
@@ -16,6 +18,7 @@ internal class ClauseScoring(private val size: Int) {
         val page = id ushr SHIFT
         val entries = pages[page] ?: arrayOfNulls<ClauseInvariant>(minOf(WIDTH, size - (page shl SHIFT))).also {
             pages[page] = it
+            usedPages++
         }
         entries[id and MASK] = invariant
         indexedCount++
