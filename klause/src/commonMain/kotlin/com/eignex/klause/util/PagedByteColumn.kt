@@ -6,6 +6,9 @@ internal class PagedByteColumn(private val size: Int) {
     var primitiveBytes: Long = 0L
         private set
 
+    // An installed page keeps its identity when its entries change.
+    fun borrowSinglePage(): ByteArray? = if (pages.size == 1) pages[0] else null
+
     operator fun get(index: Int): Byte {
         val page = pages[index ushr PAGE_SHIFT] ?: run {
             checkMissingIndex(index)
