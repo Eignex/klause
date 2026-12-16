@@ -33,7 +33,7 @@ internal class RepairChainDegrees {
         if (++size * 2 > table.capacity) grow(table)
     }
 
-    inline fun worstRegressed(degree: (Int) -> Int, weight: (Int) -> Double): Int {
+    fun worstRegressed(degree: (Int) -> Int, weight: (Int) -> Double): Int {
         val table = tables[level]
         var worst = -1
         var worstScore = 0.0

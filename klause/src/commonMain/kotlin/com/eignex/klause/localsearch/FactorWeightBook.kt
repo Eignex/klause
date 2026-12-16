@@ -1,13 +1,11 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.ir.Problem
-import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.MutableIntDoubleMap
 import kotlin.reflect.KClass
 
 /**
- * Worker-private dynamic weights. A uniform clause projection tracks deviations from two defaults,
- * one for source factors and one for implied factors.
+ * Worker-private dynamic weights. A uniform clause projection shares exact weight values
+ * across factors with the same baseline.
  */
 class FactorWeightBook internal constructor(private val problem: Problem, private val compact: Boolean) {
     constructor(problem: Problem) : this(problem, compact = false)
@@ -18,9 +16,7 @@ class FactorWeightBook internal constructor(private val problem: Problem, privat
 
     private var denseWeights: DoubleArray? = null
     private var denseBase: DoubleArray? = null
-    private var changes = if (compact) MutableIntDoubleMap() else null
-    private var ordinaryDefault = 1.0
-    private var impliedDefault = IMPLIED_FACTOR_INITIAL_WEIGHT
+    private var clauseWeights = if (compact) ClauseWeights(problem.numFactors) else null
 
     /** Live weights in factor order. Requesting the array materializes a compact weight book. */
     val factorWeights: DoubleArray
@@ -49,29 +45,27 @@ class FactorWeightBook internal constructor(private val problem: Problem, privat
 
     private fun baseline(id: Int): Double = if (isImplied(id)) IMPLIED_FACTOR_INITIAL_WEIGHT else 1.0
 
-    private fun default(id: Int): Double = if (isImplied(id)) impliedDefault else ordinaryDefault
-
     private fun materializeWeights(): DoubleArray =
         denseWeights ?: DoubleArray(problem.numFactors) { id -> weight(id) }.also {
             denseWeights = it
-            changes = null
+            clauseWeights = null
         }
 
     internal fun weight(id: Int): Double {
         ensureInitialized()
-        return denseWeights?.get(id) ?: checkNotNull(changes).getOrDefault(id, default(id))
+        return denseWeights?.get(id) ?: checkNotNull(clauseWeights).weight(id, isImplied(id))
     }
 
     internal fun bump(id: Int, increment: Double) {
-        val updated = weight(id) + increment
+        ensureInitialized()
         val dense = denseWeights
         if (dense != null) {
-            dense[id] = updated
+            dense[id] += increment
             return
         }
-        val entries = checkNotNull(changes)
-        if (updated.toRawBits() == default(id).toRawBits()) entries.remove(id) else entries.put(id, updated)
-        if (entries.size > problem.numFactors / 8) materializeWeights()
+        val weights = checkNotNull(clauseWeights)
+        weights.bump(id, isImplied(id), increment)
+        if (weights.distinctValues > maxOf(256, problem.numFactors / 8)) materializeWeights()
     }
 
     internal fun relax(scale: Double, keep: Double) {
@@ -85,15 +79,7 @@ class FactorWeightBook internal constructor(private val problem: Problem, privat
             }
             return
         }
-        ordinaryDefault = relaxed(ordinaryDefault, scale, keep)
-        impliedDefault = relaxed(impliedDefault, scale * IMPLIED_FACTOR_INITIAL_WEIGHT, keep)
-        val entries = checkNotNull(changes)
-        val redundant = IntArrayList()
-        entries.forEach { id, weight ->
-            val updated = relaxed(weight, scale * baseline(id), keep)
-            if (updated.toRawBits() == default(id).toRawBits()) redundant.add(id) else entries.put(id, updated)
-        }
-        for (i in 0 until redundant.size) entries.remove(redundant[i])
+        checkNotNull(clauseWeights).relax(scale, keep)
     }
 
     private fun relaxed(weight: Double, target: Double, keep: Double): Double = target + (weight - target) * keep
@@ -101,27 +87,15 @@ class FactorWeightBook internal constructor(private val problem: Problem, privat
     internal fun snapshot(): FactorWeightBook = FactorWeightBook(problem, compact).also { copy ->
         copy.allocated = allocated
         copy.denseWeights = denseWeights?.copyOf()
-        copy.ordinaryDefault = ordinaryDefault
-        copy.impliedDefault = impliedDefault
-        copy.changes = changes?.let { values ->
-            MutableIntDoubleMap(values.size).also { entries -> values.forEach { id, weight -> entries.put(id, weight) } }
-        }
+        copy.clauseWeights = clauseWeights?.copy()
     }
 
     internal fun restore(snapshot: FactorWeightBook): Sequence<Unit> = sequence {
         if (problem.numFactors != snapshot.problem.numFactors) return@sequence
         yieldAll(preparation())
-        val entries = snapshot.changes
-        if (changes != null && entries != null && problem === snapshot.problem) {
-            ordinaryDefault = snapshot.ordinaryDefault
-            impliedDefault = snapshot.impliedDefault
-            val target = checkNotNull(changes)
-            target.clear()
-            var visits = 0
-            entries.forEach { id, weight ->
-                target.put(id, weight)
-                if (++visits % INITIALIZATION_BATCH == 0) yield(Unit)
-            }
+        val snapshotClauses = snapshot.clauseWeights
+        if (clauseWeights != null && snapshotClauses != null && problem === snapshot.problem) {
+            clauseWeights = snapshotClauses.copy()
         } else {
             val target = materializeWeights()
             for (id in target.indices) {

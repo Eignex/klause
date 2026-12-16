@@ -55,7 +55,11 @@ class TabuBook private constructor(
         step = 0L
     }
 
-    internal fun stamp(slot: Int): Long = denseStamps?.get(slot) ?: checkNotNull(sparseStamps).getOrDefault(slot, 0L)
+    internal fun stamp(slot: Int): Long {
+        denseStamps?.let { return it[slot] }
+        if (slot !in 0 until slots) throw IndexOutOfBoundsException("Tabu slot $slot outside $slots coordinates")
+        return checkNotNull(sparseStamps).getOrDefault(slot, 0L)
+    }
 
     internal fun setStamp(slot: Int, stamp: Long) {
         val dense = denseStamps

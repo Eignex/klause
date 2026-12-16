@@ -10,9 +10,32 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
 import kotlin.random.Random
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 
 class FactorWeightBookTest {
+
+    @Test
+    fun `compact smoothing should match dense weights for both baselines`() {
+        val problem = Problem(
+            numBoolVars = 1,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = Array(4) { clause() },
+            impliedFactorMask = booleanArrayOf(false, true, false, true),
+        )
+        val compact = FactorWeightBook(problem, compact = true)
+        val dense = FactorWeightBook(problem)
+
+        for (book in listOf(compact, dense)) {
+            book.bump(0, 0.3)
+            book.bump(1, 0.3)
+            book.relax(0.7, 0.8)
+            book.bump(1, 0.4)
+        }
+
+        assertContentEquals(dense.factorWeights, DoubleArray(4) { compact.weight(it) })
+    }
 
     private fun linear(): Factor = Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 3)
     private fun clause(): Factor = Clause(intArrayOf(Lit.make(0, true)))
