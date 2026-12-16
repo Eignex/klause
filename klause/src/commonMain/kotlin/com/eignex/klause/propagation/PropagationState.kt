@@ -113,7 +113,7 @@ class PropagationState private constructor(
 
     // Native BCP reads one byte per lookup instead of testing two packed bitsets. All pin and
     // undo writes mirror the canonical bits: 0 is open, 1 is false, and 2 is true.
-    internal val nativeBoolTruth: ByteArray? = if (usesNativeSat) ByteArray(problem.numBoolVars) else null
+    internal val nativeBoolTruth = if (usesNativeSat) NativeByteColumn(problem.numBoolVars) else null
 
     internal var hasDirectBoolWrites: Boolean = false
         private set
