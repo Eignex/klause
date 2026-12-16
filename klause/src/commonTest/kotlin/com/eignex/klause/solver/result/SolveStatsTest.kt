@@ -3,7 +3,6 @@ package com.eignex.klause.solver.result
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.selector.IndomainMax
-import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.InputOrder
 import com.eignex.klause.compile.compile
 import com.eignex.klause.factor.arithmetic.Linear
@@ -96,18 +95,18 @@ class SolveStatsTest {
     }
 
     @Test
-    fun `branch and bound should count bound-pruned nodes as failures`() {
-        // Without constraints, every failure comes from objective-bound pruning.
+    fun `branch and bound should count objective cutoff refutations as failures`() {
+        // Bounds alone never let the equality refute a cutoff at the root, so every failure is a cutoff refutation.
         val problem = Problem(
             numBoolVars = 0,
             numIntVars = 2,
             intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
-            factors = emptyArray(),
+            factors = arrayOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0)),
         )
         val obj = LinearObjective(intCoefficients = longArrayOf(1L, 1L))
         val result = BacktrackSolver(problem.bake()).minimize(
             obj,
-            BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = IndomainMin),
+            BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = IndomainMax),
         )
         val optimal = assertIs<MinimizeResult.Optimal>(result)
         assertEquals(0.0, optimal.objective)
