@@ -199,6 +199,7 @@ internal class ClausePostingPages(private val pages: Array<ByteArray>) {
     companion object {
         const val MAX_FACTORS = 1 shl 24
         const val ABSOLUTE_BYTES = 3
+
         // At most four 7-bit groups per ID. The total for a short row fits in one unsigned byte.
         const val MAX_GAP_ROW_SIZE = 48
         private const val SHIFT = 16
