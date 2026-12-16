@@ -46,13 +46,22 @@ class PropagationProblemTest {
     fun `the watcher-filtered bool list should drop a watcher-using factor from every variable`() {
         val clause = Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))
         val pb = PseudoBoolean(longArrayOf(1, 2), intArrayOf(Lit.make(1, true), Lit.make(2, true)), PbOp.LE, 2L)
-        val occ = PropagationProblem(Problem(3, 0, emptyArray(), listOf(clause, pb)))
-        assertEquals(listOf(0), occ.boolOccurrences[0].toList())
-        assertEquals(listOf(0, 1), occ.boolOccurrences[1].toList())
-        assertEquals(listOf(1), occ.boolOccurrences[2].toList())
-        assertTrue(occ.nonBoolWatcherBoolOccurrences[0].isEmpty())
-        assertEquals(listOf(1), occ.nonBoolWatcherBoolOccurrences[1].toList())
-        assertEquals(listOf(1), occ.nonBoolWatcherBoolOccurrences[2].toList())
+        val problem = Problem(3, 0, emptyArray(), listOf(clause, pb))
+        val projections = listOf(
+            PropagationProblem(problem),
+            PropagationProblem.preparation(problem).asSequence().filterNotNull().single(),
+        )
+
+        for (projection in projections) {
+            assertEquals(
+                listOf(listOf(0), listOf(0, 1), listOf(1)),
+                projection.boolOccurrences.map { it.toList() },
+            )
+            assertEquals(
+                listOf(emptyList(), listOf(1), listOf(1)),
+                projection.nonBoolWatcherBoolOccurrences.map { it.toList() },
+            )
+        }
     }
 
     @Test
@@ -66,7 +75,7 @@ class PropagationProblemTest {
         assertNull(root.runToFixpoint(allFactors = true))
 
         assertEquals(false, root.boolValues[1])
-        assertNull(projection.readyBoolOccurrences(0))
+        assertNull(projection.readyBoolOccurrenceCount(0))
     }
 
     @Test
