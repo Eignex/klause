@@ -135,9 +135,12 @@ registers it permanent ahead of every learned object and outside the lifecycle
 stages; compaction keeps it and every object before it, so its lazy reasons keep
 naming it. A clause a minimization worker learns from its cutoff or its blockers
 excludes only points no better than an incumbent that worker has already offered
-to the portfolio. A worker that exhausts after importing such a clause reports its
-search exhausted under a shared bound, and the portfolio reads optimality from its
-own incumbent pool once every lane has checked its pending incumbents.
+to the portfolio or a verified incumbent the pool already holds; the row bound comes
+from that incumbent's assignment, never from a rounded or gap-adjusted cutoff. A
+worker that exhausts after importing such a clause, or under a row that followed a
+shared incumbent, reports its search exhausted under a shared bound, and the
+portfolio reads optimality from its own incumbent pool once every lane has checked
+its pending incumbents.
 
 Retraction removes assignments, not admitted deductions. Learned units and objects
 whose implications retract are examined again after undo. Pending attachments survive
