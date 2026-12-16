@@ -16,7 +16,8 @@ internal class NativeBoolAntecedents(private val size: Int) {
     operator fun set(variable: Int, reason: IntArray?) {
         val array = dense
         if (array != null) {
-            array[variable] = reason
+            if (pages.isEmpty()) array[variable] = reason
+            else replaceInPage(0, array, variable, reason)
             return
         }
         val index = variable ushr PAGE_SHIFT
@@ -24,21 +25,29 @@ internal class NativeBoolAntecedents(private val size: Int) {
             if (reason == null) return
             arrayOfNulls<IntArray>(minOf(PAGE_SIZE, size - (index shl PAGE_SHIFT))).also {
                 pages[index] = it
+                // A sole page spans the entire column and can serve direct reads while it is live.
+                if (pages.size == 1) dense = it
             }
         }
-        val offset = variable and PAGE_MASK
+        replaceInPage(index, page, variable and PAGE_MASK, reason)
+    }
+
+    private fun replaceInPage(index: Int, page: Array<IntArray?>, offset: Int, reason: IntArray?) {
         val old = page[offset]
         page[offset] = reason
         if (old == null && reason != null) live[index]++
         if (old != null && reason == null && --live[index] == 0) {
             pages[index] = null
+            if (pages.size == 1) dense = null
         }
     }
 
     fun materialize(): Array<IntArray?> {
-        dense?.let { return it }
-        val array = arrayOfNulls<IntArray>(size)
-        for (index in pages.indices) pages[index]?.copyInto(array, index shl PAGE_SHIFT)
+        val current = dense
+        if (current != null && pages.isEmpty()) return current
+        val array = current ?: arrayOfNulls<IntArray>(size).also { copy ->
+            for (index in pages.indices) pages[index]?.copyInto(copy, index shl PAGE_SHIFT)
+        }
         dense = array
         pages = emptyArray()
         live = IntArray(0)
@@ -47,7 +56,7 @@ internal class NativeBoolAntecedents(private val size: Int) {
 
     fun forEach(visit: () -> Unit, action: (IntArray?) -> Unit) {
         val array = dense
-        if (array != null) {
+        if (array != null && pages.isEmpty()) {
             array.forEach(action)
             return
         }
@@ -60,7 +69,7 @@ internal class NativeBoolAntecedents(private val size: Int) {
     fun sharingMemory(sample: SharingMemoryObservation) {
         sample.owned(live, live.size.toLong() * Int.SIZE_BYTES, true)
         sample.ownedReferences(pages, pages.size.toLong(), true)
-        dense?.let { sample.ownedReferences(it, it.size.toLong(), true) }
+        if (pages.isEmpty()) dense?.let { sample.ownedReferences(it, it.size.toLong(), true) }
         for (page in pages) {
             sample.step()
             if (page != null) sample.ownedReferences(page, page.size.toLong(), true)
