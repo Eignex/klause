@@ -270,8 +270,11 @@ postings for rows with gaps. Both preserve factor order. The public array view
 materializes on request. For built-in clause models, short clauses read the
 assignment directly, and long clauses share indexed scopes and maintain exact
 true-literal counts. Each worker packs its binary degrees and configuration flags,
-keeps activity and weight changes sparse until dense storage costs less, and reads
+keeps activity sparse until dense storage costs less, and reads
 Boolean flip scores from occurrences. Probes save only the degrees they touch.
+Clause weights share exact values for each of the two seed baselines.
+A worker widens a page of factor weight codes as needed. Warm snapshots share
+weight-code pages until a writer changes them.
 The Boolean violated-factor set grows as grading adds violations. Its position column spans all
 factor IDs.
 

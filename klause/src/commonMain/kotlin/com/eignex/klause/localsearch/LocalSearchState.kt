@@ -242,7 +242,35 @@ class LocalSearchState private constructor(
 
     internal fun boolConfigurationChanged(id: Int): Boolean = denseBoolConfChange?.get(id) ?: !checkNotNull(unchangedBools)[id]
 
+    private var configurationJournal: MutableIntIntMap? = null
+
+    internal fun <T> withTemporaryConfiguration(block: () -> T): T {
+        check(configurationJournal == null)
+        val journal = MutableIntIntMap()
+        configurationJournal = journal
+        return try {
+            block()
+        } finally {
+            configurationJournal = null
+            journal.forEach { slot, previous ->
+                if (slot < problem.numBoolVars) markBoolConfiguration(slot, previous != 0)
+                else intConfChange[slot - problem.numBoolVars] = previous != 0
+            }
+        }
+    }
+
+    private fun rememberConfiguration(slot: Int, current: Boolean, changed: Boolean) {
+        val journal = configurationJournal ?: return
+        if (current != changed && !journal.containsKey(slot)) journal.put(slot, if (current) 1 else 0)
+    }
+
+    private fun markIntConfiguration(id: Int, changed: Boolean) {
+        if (configurationJournal != null) rememberConfiguration(problem.numBoolVars + id, intConfChange[id], changed)
+        intConfChange[id] = changed
+    }
+
     private fun markBoolConfiguration(id: Int, changed: Boolean) {
+        if (configurationJournal != null) rememberConfiguration(id, boolConfigurationChanged(id), changed)
         val dense = denseBoolConfChange
         if (dense != null) dense[id] = changed
         else if (changed) checkNotNull(unchangedBools).clear(id) else checkNotNull(unchangedBools).set(id)
@@ -557,7 +585,7 @@ class LocalSearchState private constructor(
             yield(Unit)
         }
         settleForIntSet(touched, intVar, old)
-        trackMove(touched, problem.numBoolVars + intVar) { intConfChange[intVar] = false }
+        trackMove(touched, problem.numBoolVars + intVar) { markIntConfiguration(intVar, changed = false) }
     }
 
     private fun applyCore(move: Move): Unit = when (move) {
@@ -1048,7 +1076,7 @@ class LocalSearchState private constructor(
             commit = { assignment.setInt(intVar, newValue) },
             refresh = { refreshForIntSet(touched, intVar, old) },
             settle = { settleForIntSet(touched, intVar, old) },
-            markMovedVar = { intConfChange[intVar] = false },
+            markMovedVar = { markIntConfiguration(intVar, changed = false) },
         )
     }
 
@@ -1101,7 +1129,7 @@ class LocalSearchState private constructor(
         factorIds.forEach { factorId ->
             if (problem.factors[factorId] is ObjectiveBoundFactor) return@forEach
             for (v in problem.factors[factorId].boolVars) markBoolConfiguration(v, changed = true)
-            for (v in problem.factors[factorId].intVars) intConfChange[v] = true
+            for (v in problem.factors[factorId].intVars) markIntConfiguration(v, changed = true)
         }
     }
 
