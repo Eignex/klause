@@ -821,6 +821,15 @@ class AmplNlModeTest {
     }
 
     @Test
+    fun `a deeply nested exact NL logistic objective should stop at the work limit`() {
+        val output = optimizeUnary(79, "4 0", argument = "o79\n".repeat(5_999) + "v0",
+            options = listOf("--statistics", "--param", "nra-work-limit=12000"))
+
+        assertTrue("s UNKNOWN" in output.lines(), output)
+        assertTrue("c transcendentalWork=12000" in output.lines(), output)
+    }
+
+    @Test
     fun `a numerical NL exponential objective should retain its symbolic value`() {
         val output = optimizeUnary(44, "0 0 0", exact = false, argument = "n2")
 
