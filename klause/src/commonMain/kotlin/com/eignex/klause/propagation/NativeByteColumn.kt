@@ -9,13 +9,17 @@ internal class NativeByteColumn(private val size: Int) {
         private set
 
     operator fun get(index: Int): Byte {
-        val page = pages[index ushr PAGE_SHIFT] ?: return 0
+        val page = pages[index ushr PAGE_SHIFT] ?: run {
+            checkMissingIndex(index)
+            return 0
+        }
         return page[index and PAGE_MASK]
     }
 
     operator fun set(index: Int, value: Byte) {
         val pageIndex = index ushr PAGE_SHIFT
         val page = pages[pageIndex] ?: run {
+            checkMissingIndex(index)
             if (value == 0.toByte()) return
             ByteArray(minOf(PAGE_SIZE, size - (pageIndex shl PAGE_SHIFT))).also {
                 pages[pageIndex] = it
@@ -23,6 +27,10 @@ internal class NativeByteColumn(private val size: Int) {
             }
         }
         page[index and PAGE_MASK] = value
+    }
+
+    private fun checkMissingIndex(index: Int) {
+        if (index >= size) throw IndexOutOfBoundsException("Index $index out of bounds for length $size")
     }
 
     fun sharingMemory(sample: SharingMemoryObservation) {
