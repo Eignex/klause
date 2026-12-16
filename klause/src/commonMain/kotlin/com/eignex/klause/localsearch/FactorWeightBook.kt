@@ -5,6 +5,7 @@ import kotlin.reflect.KClass
 
 /** Per-invariant dynamic weights that weighted-violation strategies read and bump between picks. */
 class FactorWeightBook internal constructor(private val problem: Problem, private val uniformClass: Boolean) {
+    /** Create a weight book for the factors of [problem]. */
     constructor(problem: Problem) : this(problem, false)
 
     /** Damps over-represented factor classes by population so no kind dominates by count; set before first access. */

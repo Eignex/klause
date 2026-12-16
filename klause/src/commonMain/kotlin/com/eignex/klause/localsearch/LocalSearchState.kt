@@ -99,6 +99,7 @@ class LocalSearchState private constructor(
 
     /** Per-invariant graded violation degree, the source of [violated] membership (`degree > 0`) and [cost]. */
     val factorDegree: IntArray get() = degrees.array
+    /** Per-factor integer scratch for running counts and sums. */
     val intPayload: IntArray get() = intScratch.array
 
     /** Per-factor `Long` scratch for running sums that can exceed the 32-bit range. */

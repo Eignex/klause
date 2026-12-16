@@ -35,7 +35,7 @@ internal class RepairChainDegrees {
 
     fun worstRegressed(degrees: IntArray, weights: DoubleArray): Int = worstRegressed(degrees::get, weights::get)
 
-    inline fun worstRegressed(degrees: (Int) -> Int, weights: (Int) -> Double): Int {
+    fun worstRegressed(degrees: (Int) -> Int, weights: (Int) -> Double): Int {
         val table = tables[level]
         var worst = -1
         var worstScore = 0.0
