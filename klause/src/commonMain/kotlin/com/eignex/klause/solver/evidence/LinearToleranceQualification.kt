@@ -12,13 +12,25 @@ import com.eignex.util.numbers.times
 import com.eignex.util.numbers.unaryMinus
 
 // [absolute] is the absolute tolerance in source units on this row: the declared one on the row's equilibrated scale.
+// The caller transfers the arrays in source order. Repeated columns contribute separate relative slack magnitudes.
 internal class ToleranceLinearRow(
-    val terms: List<Pair<Int, BigFraction>>,
+    private val columns: IntArray,
+    private val coefficients: Array<BigFraction>,
     val lower: BigFraction?,
     val upper: BigFraction?,
     val pins: Map<Int, BigFraction>,
     val absolute: BigFraction,
-)
+) {
+    val indices: IntRange get() = columns.indices
+
+    fun columnAt(index: Int): Int = columns[index]
+
+    fun coefficientAt(index: Int): BigFraction = coefficients[index]
+
+    fun firstNonzeroTerm(): Int = coefficients.indexOfFirst { !it.isZero }
+
+    fun lastNonzeroTerm(): Int = coefficients.indexOfLast { !it.isZero }
+}
 
 private class RowLattice(val step: BigFraction, val maximumMagnitude: BigFraction?, val absoluteActivity: Boolean)
 
@@ -48,7 +60,7 @@ internal class LinearToleranceQualification(
                     (nominalHigh != null && (high == null || high > upperPoint(nominalHigh, integers[index])!!))
             }
         ) return false
-        return rows.indices.all { rowUnchanged(it, ranges) } && !stopped()
+        return rows.all { rowUnchanged(it, ranges) } && !stopped()
     }
 
     fun objectiveBound(): BigFraction? {
@@ -89,13 +101,14 @@ internal class LinearToleranceQualification(
             for (row in rows) {
                 if (stopped()) return emptyList()
                 if (!row.pins.all { (column, value) -> ranges[column] == (value to value) }) continue
-                val terms = row.terms.filter { !it.second.isZero }
-                if (terms.isEmpty()) {
+                val first = row.firstNonzeroTerm()
+                if (first < 0) {
                     if (row.lower?.let { BigFraction.ZERO < it - slack(it, floor = row.absolute) } == true ||
                         row.upper?.let { BigFraction.ZERO > it + slack(it, floor = row.absolute) } == true
                     ) emptyAcceptedSet = true
-                } else if (terms.size == 1 && relative < BigFraction.ONE) {
-                    val (column, coefficient) = terms.single()
+                } else if (relative < BigFraction.ONE && first == row.lastNonzeroTerm()) {
+                    val column = row.columnAt(first)
+                    val coefficient = row.coefficientAt(first)
                     val lower = row.lower?.let { acceptedLower(it, row.absolute) / coefficient }
                     val upper = row.upper?.let { acceptedLower(it.negated(), row.absolute).negated() / coefficient }
                     val (lo, hi) = if (coefficient.signum() > 0) lower to upper else upper to lower
@@ -133,9 +146,8 @@ internal class LinearToleranceQualification(
         value?.let { BigFraction.of(-it.negated().ceilInteger(), BIG_ONE) }
     } else value
 
-    private fun rowUnchanged(index: Int, ranges: List<Pair<BigFraction?, BigFraction?>>): Boolean {
+    private fun rowUnchanged(row: ToleranceLinearRow, ranges: List<Pair<BigFraction?, BigFraction?>>): Boolean {
         if (stopped()) return false
-        val row = rows[index]
         if (row.pins.any { (column, value) ->
                 val (low, high) = ranges[column]
                 (low != null && value < low) || (high != null && value > high)
@@ -144,8 +156,7 @@ internal class LinearToleranceQualification(
         val lo = row.lower
         val hi = row.upper
         if (lo == null && hi == null) return true
-        val coefficients = row.terms.map { it.second }
-        if (coefficients.all { it.isZero }) {
+        if (row.firstNonzeroTerm() < 0) {
             val nominal = (lo == null || BigFraction.ZERO >= lo) && (hi == null || BigFraction.ZERO <= hi)
             val accepted = (lo == null || BigFraction.ZERO >= lo - slack(lo, floor = row.absolute)) &&
                 (hi == null || BigFraction.ZERO <= hi + slack(hi, floor = row.absolute))
@@ -156,7 +167,7 @@ internal class LinearToleranceQualification(
             val (minimum, maximum) = finiteActivity
             if ((lo == null || minimum >= lo) && (hi == null || maximum <= hi)) return true
         }
-        val lattice = lattice(index, coefficients, ranges) ?: return false
+        val lattice = lattice(row, ranges) ?: return false
         val step = lattice.step
         fun permittedSlack(bound: BigFraction, activity: BigFraction): BigFraction? {
             val magnitude = lattice.maximumMagnitude ?: if (lattice.absoluteActivity && relative < BigFraction.ONE) {
@@ -182,9 +193,11 @@ internal class LinearToleranceQualification(
     ): Pair<BigFraction, BigFraction>? {
         var minimum = BigFraction.ZERO
         var maximum = BigFraction.ZERO
-        for ((column, coefficient) in row.terms) {
+        for (index in row.indices) {
             if (stopped()) return null
+            val coefficient = row.coefficientAt(index)
             if (coefficient.isZero) continue
+            val column = row.columnAt(index)
             val (low, high) = ranges[column]
             if (low == null || high == null) return null
             val first = coefficient * low
@@ -196,19 +209,20 @@ internal class LinearToleranceQualification(
     }
 
     private fun lattice(
-        index: Int,
-        coefficients: List<BigFraction>,
+        row: ToleranceLinearRow,
         ranges: List<Pair<BigFraction?, BigFraction?>>,
     ): RowLattice? {
         var denominator = BIG_ONE
         var magnitude: BigFraction? = BigFraction.ZERO
         var nonnegative = true
         var nonpositive = true
-        for (entry in coefficients.indices) {
+        var nonzeroTerms = 0
+        for (index in row.indices) {
             if (stopped()) return null
-            val coefficient = coefficients[entry]
+            val coefficient = row.coefficientAt(index)
             if (coefficient.isZero) continue
-            val column = rows[index].terms[entry].first
+            nonzeroTerms++
+            val column = row.columnAt(index)
             if (!integers[column]) return null
             denominator = denominator / denominator.gcd(coefficient.den) * coefficient.den
             if (!relative.isZero) {
@@ -223,12 +237,13 @@ internal class LinearToleranceQualification(
             }
         }
         var divisor = BIG_ZERO
-        for (coefficient in coefficients) {
+        for (index in row.indices) {
             if (stopped()) return null
+            val coefficient = row.coefficientAt(index)
             divisor = divisor.gcd((coefficient * BigFraction.of(denominator, BIG_ONE)).num.abs())
         }
-        return RowLattice(BigFraction.of(divisor, denominator), magnitude,
-            coefficients.count { !it.isZero } == 1 || nonnegative || nonpositive)
+        val absoluteActivity = nonzeroTerms == 1 || nonnegative || nonpositive
+        return RowLattice(BigFraction.of(divisor, denominator), magnitude, absoluteActivity)
     }
 }
 

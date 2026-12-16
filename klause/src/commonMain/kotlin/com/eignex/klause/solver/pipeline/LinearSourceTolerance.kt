@@ -29,11 +29,16 @@ internal fun LinearSourceProblem.toleranceQualification(stop: ExecutionControl):
         },
         rows = rowValues.mapIndexed { index, row ->
             if (interrupted()) return null
+            val columns = IntArray(row.termValues.size)
+            val coefficients = Array(columns.size) { position ->
+                if (interrupted()) return null
+                val term = row.termValues[position]
+                columns[position] = term.column
+                term.coefficient.fraction()
+            }
             ToleranceLinearRow(
-                row.termValues.map { term ->
-                    if (interrupted()) return null
-                    term.column to term.coefficient.fraction()
-                },
+                columns,
+                coefficients,
                 row.lower?.fraction(),
                 row.upper?.fraction(),
                 row.indicator?.let {
