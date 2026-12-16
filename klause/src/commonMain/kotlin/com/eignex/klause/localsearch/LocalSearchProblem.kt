@@ -126,12 +126,14 @@ class LocalSearchProblem private constructor(
                 for (partition in partitionSequencePreparation(problem, domains, intOccurrences)) {
                     if (partition == null) yield(null) else partitions.add(partition)
                 }
+                val publishedOccurrences = boolOccurrences.build()
                 projectionHeapCensus("scoring publish factors=${problem.numFactors} vars=${problem.numBoolVars} " +
-                    "clauseScoring=${clauses != null} indexedClauses=${clauses?.indexedCount}")
+                    "clauseScoring=${clauses != null} indexedClauses=${clauses?.indexedCount} " +
+                    publishedOccurrences.backingCensus())
                 @Suppress("UNCHECKED_CAST")
                 yield(LocalSearchProblem(
                     problem, invariants as Array<Invariant>?, clauses, selection,
-                    boolOccurrences.build(), intOccurrences, realOccurrences, partitions,
+                    publishedOccurrences, intOccurrences, realOccurrences, partitions,
                 ))
             }.iterator()
 

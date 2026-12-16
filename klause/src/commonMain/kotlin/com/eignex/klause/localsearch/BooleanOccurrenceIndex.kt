@@ -50,6 +50,14 @@ internal class BooleanOccurrenceIndex private constructor(
     private val rows: Array<IntArray>,
     private val clauseRows: PackedClauseOccurrences? = null,
 ) {
+    fun backingCensus(): String {
+        clauseRows?.let { return it.backingCensus() }
+        val columns = ((starts?.size ?: 0).toLong() + (counts?.size ?: 0)) * Int.SIZE_BYTES
+        val postingBytes = rows.sumOf { it.size.toLong() } * Int.SIZE_BYTES
+        return "generalColumnBytes=$columns postingBytes=$postingBytes rowReferences=${rows.size} " +
+            "rowArrays=${rows.count { it.isNotEmpty() }}"
+    }
+
     val arrays: Array<IntArray> by lazy {
         clauseRows?.let { return@lazy it.toArrays() }
         if (starts == null) rows else Array(starts.size) { variable ->

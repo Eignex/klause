@@ -13,6 +13,11 @@ internal class PackedClauseOccurrences(
 ) {
     private val lengthMask = Int.MAX_VALUE ushr (Int.SIZE_BITS - 1 - shift)
 
+    fun backingCensus(): String {
+        val columns = (descriptors.size.toLong() + rowStarts.size + rowSizes.size) * Int.SIZE_BYTES
+        return "packedColumnBytes=$columns " + postings.backingCensus()
+    }
+
     fun toArrays(): Array<IntArray> = Array(descriptors.size) { variable ->
         if (descriptors[variable] == 0) emptyIntArray() else {
             val row = get(variable)
@@ -83,6 +88,9 @@ internal class PackedPostingSlice(
 }
 
 internal class ClausePostingPages(private val pages: Array<ByteArray>) {
+    fun backingCensus(): String =
+        "postingBytes=${pages.sumOf { it.size.toLong() }} pageArrays=${pages.size}"
+
     operator fun get(index: Int): Int = read(pages[index ushr SHIFT], (index and MASK) * STRIDE)
 
     operator fun set(index: Int, id: Int) {
