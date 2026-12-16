@@ -42,7 +42,6 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.result.MinimizeResult

@@ -73,15 +73,18 @@ internal class WeightedClauseScoring(
         currentCostValid = false
     }
 
-    fun prepareCost(): Sequence<Unit> = sequence {
+    fun prepareCost(): Sequence<Long> = sequence {
         if (currentCostValid) return@sequence
         cost.reset()
         cost.addDelta(source.fixedCost, 0, 1)
-        var visits = 0
+        var pending = 0L
         for (clause in source.softLiterals.indices) {
             var violated = true
             for (literal in source.softLiterals[clause]) {
-                if (++visits % INITIALIZATION_BATCH == 0) yield(Unit)
+                if (++pending == INITIALIZATION_BATCH.toLong()) {
+                    yield(pending)
+                    pending = 0
+                }
                 if (Lit.evaluate(literal, current.boolValue(Lit.variable(literal)))) {
                     violated = false
                     break
@@ -90,6 +93,7 @@ internal class WeightedClauseScoring(
             if (violated) cost.addDelta(source.softWeights[clause], 0, 1)
         }
         currentCostValid = true
+        if (pending > 0) yield(pending)
     }
 
     fun exactCost(): BigFraction {

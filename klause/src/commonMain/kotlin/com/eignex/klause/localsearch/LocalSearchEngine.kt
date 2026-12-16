@@ -995,7 +995,18 @@ internal class LocalSearchEngine(
                     }
                 }
                 val obj = if (weighted != null) {
-                    prepareSteps(weighted.prepareCost(), params, checkpoint, ::reportProgress)
+                    for (completed in weighted.prepareCost()) {
+                        params.cancellation.charge(completed)
+                        while (params.cancellation() && checkpoint != null) {
+                            reportProgress()
+                            yield(null)
+                        }
+                        if (params.cancellation()) {
+                            cancelled = true
+                            break
+                        }
+                    }
+                    if (cancelled) break
                     weighted.evaluate(state.assignment)
                 } else if (liveCompletion is Completion.Witness) {
                     objective.evaluate(liveCompletion.sample)
