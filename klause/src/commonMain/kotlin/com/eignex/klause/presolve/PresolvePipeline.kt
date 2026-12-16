@@ -266,7 +266,7 @@ object PresolvePipeline {
             val boundedProbing = config.emphasis == PresolveEmphasis.DEFAULT && currentObjective == null &&
                 config.overrides[PresolvePass.PROBE_INT_HOLES] == null &&
                 config.overrides[PresolvePass.PROBE_INT_BOUNDS] == null
-            val probed = if (boundedProbing) RootBaker.reseedBounded(explicit, bakeConfig) else explicit
+            val probed = if (boundedProbing) RootBaker.reseedBounded(explicit, bakeConfig, token) else explicit
             if (probed.baked is PropagationResult.Unsat) observation.preparationRefuted()
             root to probed
         }

@@ -30,6 +30,10 @@ internal object BoundedIntegerProbing {
         val budget = cancellation.presolveBudget() ?: return base
         val token = cancellation or budget.slice(minOf(MAX_PROBE_WORK, budget.remaining() / 8))
         if (token()) return base
+        if (!budget.admitsRootConstruction(problem, token)) {
+            token.interruptPresolveInvocation()
+            return base
+        }
         val state = PropagationState(PropagationProblem(problem), base.toAssumptions(), nativeSat = true)
         state.cancelFloor = 0
         val accounting = RootWorkAccounting(token, state)
