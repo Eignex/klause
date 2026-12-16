@@ -27,6 +27,8 @@ internal object LabRuntime {
         val runtime = buildList {
             add("-Xmx${p.getValue("heap-mib")}m")
             add("-XX:ActiveProcessorCount=${case.resources.cpus}")
+            add("-Dklause.presolve.budget.ms=45000")
+            add("-Xlog:gc")
             when (p.getValue("gc")) {
                 "serial" -> add("-XX:+UseSerialGC")
                 "parallel" -> add("-XX:+UseParallelGC")

@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.IndexedPseudoBooleanPropagator
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.factor.scheduling.DiffnPropagator
@@ -82,6 +83,9 @@ class PropagationProblem private constructor(
         val preparation = FactorProjectionPreparation(problem.takeIf { retainAffineEnds })
         val linkedDiffnBoxes = LinkedDiffnBoxes()
         val propagators = Array(problem.numFactors) {
+            if (!retainAffineEnds && problem.factors[it] is Clause && selection?.usesBuiltInPropagation(it) != false) {
+                return@Array NoPropagator
+            }
             val propagator = selection?.propagator(it, preparation)
                 ?: problem.factors[it].propagatorProjection(preparation)
             if (propagator is DiffnPropagator) {

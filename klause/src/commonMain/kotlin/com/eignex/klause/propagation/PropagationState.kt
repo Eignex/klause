@@ -24,6 +24,7 @@ import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.MutableLongIntMap
+import com.eignex.util.runtime.diagnostics.sampleHeap
 import kotlin.time.TimeSource
 
 internal const val NO_CARVE: Long = Long.MIN_VALUE
@@ -176,6 +177,10 @@ class PropagationState private constructor(
         )
     internal val dirtyInts: IntArrayDeque =
         prepared?.dirtyInts ?: (IntArrayDeque(initialCapacity = problem.numIntVars.coerceAtLeast(8)))
+
+    init {
+        if (incremental) samplePresolveHeap("before integer-event setup")
+    }
 
     internal val intEvents: IntEventMachinery = prepared?.intEvents ?: (IntEventMachinery(projection, incremental))
 
@@ -576,6 +581,11 @@ class PropagationState private constructor(
     // The native SAT lane does not use CP propagators or occurrence indices. Keep their tables
     // deferred so a clause-only state does not retain both representations of every factor.
     internal val baseFactors: Array<out Propagator> by lazy(LazyThreadSafetyMode.NONE) { projection.enginePropagators }
+    private fun samplePresolveHeap(stage: String) {
+        val heap = sampleHeap()
+        println("% 5392 $stage heapBytes=${heap?.retainedBytes} peakBytes=${heap?.peakBytes}")
+    }
+
     internal val baseFactorCount: Int = problem.factors.size
 
     private val nonBoolWatcherOcc: Array<IntArray> by lazy(LazyThreadSafetyMode.NONE) {
@@ -850,11 +860,36 @@ class PropagationState private constructor(
     init {
         // The native lane owns its watches and skips general base-factor registration.
         if (prepared == null && nativeEngine == null) {
+            if (incremental) {
+                samplePresolveHeap("before watch registration")
+                if (problem.numBoolVars > 0) {
+                    watches.postingSize(0)
+                    samplePresolveHeap("after watch directory setup")
+                }
+            }
             for (fid in 0 until problem.numFactors) {
-                registerFactor(fid, projection.enginePropagators[fid], preparation = true)
+                val factor = problem.factors[fid]
+                if (incremental && factor is Clause &&
+                    projection.selection?.usesBuiltInPropagation(fid) != false
+                ) {
+                    val literals = factor.literals
+                    if (literals.size == 1) {
+                        installLitWatch(literals[0], fid, preparation = true)
+                    } else {
+                        installLitWatch(literals[0], fid, literals[1], preparation = true)
+                        installLitWatch(literals[1], fid, literals[0], preparation = true)
+                    }
+                } else {
+                    registerFactor(fid, projection.enginePropagators[fid], preparation = true)
+                }
+                if (incremental && (fid + 1) % 1_000_000 == 0) samplePresolveHeap("registered ${fid + 1} factors")
             }
             // A one-shot fixpoint only needs the watch index when a base factor registers a watch.
             if (!oneShotRoot || initializedWatches != null) reserveWatchPositions()
+            if (incremental) {
+                samplePresolveHeap("after watch registration")
+                error("5392 diagnostic stop before seeding assumptions")
+            }
         }
     }
 
