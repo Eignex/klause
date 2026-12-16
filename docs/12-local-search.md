@@ -268,7 +268,9 @@ updates every invariant reading the coordinate exactly once. The Boolean index
 stores consecutive factor IDs as ranges when that reduces storage, with explicit
 postings for rows with gaps. Both preserve factor order. The public array view
 materializes on request. Assignments, random generators, weights and invariant
-payloads belong to each live state.
+payloads belong to each live state. On Boolean models the violated-factor set
+grows its member list as grading adds violations. Its position column spans all
+factor IDs.
 
 The objective ratchet is a private scoring factor. With built-in propagation it
 shares the prepared root domains and deductions under a fresh factor selection
