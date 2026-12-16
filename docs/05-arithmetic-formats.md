@@ -359,7 +359,9 @@ its exponents once from its coefficients, under the budget of the first reader t
 needs them, and a matrix whose nonzero magnitudes lie in `[0.2, 5]` or that holds a
 non-finite coefficient keeps every `p(r) = 0`. Witness acceptance, nominal-equivalence
 qualification, the absolute-tolerance envelope and leaf search rows read the source's
-exponents. LP relaxation rows, source and derived, carry no tolerance of their own: the
+exponents. Qualification owns sparse arrays of source columns and exact coefficients
+in authored order, keeping repeated columns separate for relative slack. LP
+relaxation rows, source and derived, carry no tolerance of their own: the
 float LP's feasibility tolerance on its equilibrated working rows serves as the row
 tolerance. At a fixed discrete leaf, a numerical contradiction on the nominal model
 can trigger [completion over the original absolute bands](20-linear-programming.md#leaf-completion).
