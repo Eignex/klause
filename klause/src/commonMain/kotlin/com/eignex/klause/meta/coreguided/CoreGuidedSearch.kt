@@ -37,6 +37,8 @@ import com.eignex.klause.solver.withSourceSemantics
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.cancelledWhen
 import com.eignex.klause.util.workScheduled
+import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -564,23 +566,35 @@ internal class CoreGuidedSearch(
 
     private fun prepareQuery(): Iterator<Unit> = sequence {
         val literals = IntArrayList()
-        val pins = LinkedHashMap<Int, Boolean>()
         for ((literal, weight) in weights) {
             recordPreparation(1L)
             thresholdVisits = saturatedAdd(thresholdVisits, 1L)
             if (weight >= (threshold ?: BIG_ZERO)) {
                 literals.add(literal)
-                pins[Lit.variable(literal)] = !Lit.isPositive(literal)
                 recordPreparation(1L)
             }
             yield(Unit)
         }
-        recordPreparation(literals.size.toLong() + pins.size + params.assumptions.numBools +
+        recordPreparation(2L * literals.size + params.assumptions.numBools +
             params.assumptions.numInts)
         querySofts = literals.toIntArray()
-        queryPins = params.assumptions.mergedWith(Assumptions(bools = pins))
+        queryPins = params.assumptions.mergedWith(softPins(querySofts))
         yieldAll(prepareQueryConstruction())
     }.iterator()
+
+    private fun softPins(softs: IntArray): Assumptions {
+        if (softs.isEmpty()) return Assumptions.None
+        // Each live soft has its own variable. Sort unsigned literals to get ascending variable IDs.
+        val keys = IntArray(softs.size) { softs[it] xor Int.MIN_VALUE }
+        keys.sort()
+        val values = BooleanArray(keys.size)
+        for (i in keys.indices) {
+            val literal = keys[i] xor Int.MIN_VALUE
+            keys[i] = Lit.variable(literal)
+            values[i] = !Lit.isPositive(literal)
+        }
+        return Assumptions(keys, values, emptyIntArray(), emptyLongArray())
+    }
 
     private fun prepareQueryConstruction(): Iterator<Unit> = sequence {
         recordPreparation(nextBool.toLong() + base.numIntVars)
