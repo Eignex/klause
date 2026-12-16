@@ -53,7 +53,8 @@ internal class NlExpressions(
 
     fun numericalBranches(domain: PolynomialRealFormula): NlDomainBranches? = numericalDomainBranches[domain]
 
-    fun objectiveOrder(expression: PolynomialExpression): PolynomialExpression? = objectiveOrderArguments?.get(expression)
+    fun objectiveOrder(expression: PolynomialExpression): PolynomialExpression? =
+        objectiveOrderArguments?.get(expression)
 
     fun number(): NlExpressionValue.Number = read().numberValue()
 
