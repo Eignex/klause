@@ -30,7 +30,10 @@ internal class LocalSearchBuffers(
             yield(null)
             var violated: IntSwapSet? = null
             val initialViolations = if (problem.numIntVars == 0 && problem.numRealVars == 0) 0 else problem.numFactors
-            for (part in prepareIntSwapSet(problem.numFactors, INITIALIZATION_BATCH, initialElements = initialViolations)) {
+            val violationSteps = prepareIntSwapSet(
+                problem.numFactors, INITIALIZATION_BATCH, initialElements = initialViolations,
+            )
+            for (part in violationSteps) {
                 if (part == null) yield(null) else violated = part
             }
             yield(null)

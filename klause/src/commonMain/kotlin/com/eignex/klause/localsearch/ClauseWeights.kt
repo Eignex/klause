@@ -29,7 +29,8 @@ internal class ClauseWeights private constructor(
         val directory = pages ?: arrayOfNulls<WeightPage>(((size.toLong() + MASK) ushr SHIFT).toInt()).also {
             pages = it
         }
-        val writable = page?.writable(owner, code) ?: WeightPage.create(owner, minOf(WIDTH, size - (pageId shl SHIFT)), code)
+        val pageSize = minOf(WIDTH, size - (pageId shl SHIFT))
+        val writable = page?.writable(owner, code) ?: WeightPage.create(owner, pageSize, code)
         writable[index] = code
         directory[pageId] = writable
     }

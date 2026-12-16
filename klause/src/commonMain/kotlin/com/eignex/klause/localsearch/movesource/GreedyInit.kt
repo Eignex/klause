@@ -66,11 +66,8 @@ class GreedyInit {
     private fun repairCoordinate(state: LocalSearchState, v: Int, eligibility: MoveSink) {
         val numBoolVars = state.problem.numBoolVars
         if (v < numBoolVars) {
-            val boolId = v
-            if (!eligibility.allowsBool(boolId)) return
-            val baselineCost = state.cost
-            state.apply(Move.BoolFlip(boolId))
-            if (state.cost > baselineCost) state.apply(Move.BoolFlip(boolId))
+            if (!eligibility.allowsBool(v)) return
+            state.greedyBoolFlip(v)
         } else {
             val intId = v - numBoolVars
             if (!eligibility.allowsInt(intId)) return
