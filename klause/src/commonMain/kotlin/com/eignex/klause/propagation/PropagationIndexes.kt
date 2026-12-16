@@ -29,6 +29,7 @@ internal class PropagationIndexes(
                 problem.numBoolVars > 0 && problem.factors.isNotEmpty()
             var events = false
             var deltas = false
+            var boolWatchers = false
             var visits = 0
             for (fid in propagators.indices) {
                 clausal = clausal && problem.factors[fid] is com.eignex.klause.factor.bool.Clause
@@ -45,9 +46,10 @@ internal class PropagationIndexes(
                 }
                 deltas = deltas || prop.consumesIntEventDelta
                 if (prop !== NoPropagator) {
+                    val readsByWatch = prop.initialBoolWatchers != null
                     for (v in problem.factors[fid].boolVars) {
                         boolCounts[v]++
-                        if (prop.initialBoolWatchers == null) nonBoolCounts[v]++
+                        if (readsByWatch) boolWatchers = true else nonBoolCounts[v]++
                         if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
                     }
                     for (v in problem.factors[fid].intVars) {
@@ -62,13 +64,20 @@ internal class PropagationIndexes(
             yield(null)
             val ints = arrayOfNulls<IntArray>(intCounts.size)
             yield(null)
-            val nonBools = arrayOfNulls<IntArray>(boolCounts.size)
+            val nonBools = if (boolWatchers) arrayOfNulls<IntArray>(boolCounts.size) else bools
             yield(null)
             val nonInts = arrayOfNulls<IntArray>(intCounts.size)
             yield(null)
             for (v in bools.indices) {
-                bools[v] = if (boolCounts[v] == 0) emptyIntArray() else IntArray(boolCounts[v])
-                nonBools[v] = if (nonBoolCounts[v] == 0) emptyIntArray() else IntArray(nonBoolCounts[v])
+                val count = boolCounts[v]
+                val nonWatchedCount = nonBoolCounts[v]
+                val all = if (count == 0) emptyIntArray() else IntArray(count)
+                bools[v] = all
+                nonBools[v] = when (nonWatchedCount) {
+                    count -> all
+                    0 -> emptyIntArray()
+                    else -> IntArray(nonWatchedCount)
+                }
                 boolCounts[v] = 0
                 nonBoolCounts[v] = 0
                 if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
@@ -83,9 +92,14 @@ internal class PropagationIndexes(
             for (fid in propagators.indices) {
                 val prop = propagators[fid]
                 if (prop !== NoPropagator) {
+                    val readsByWatch = prop.initialBoolWatchers != null
                     for (v in problem.factors[fid].boolVars) {
-                        checkNotNull(bools[v])[boolCounts[v]++] = fid
-                        if (prop.initialBoolWatchers == null) checkNotNull(nonBools[v])[nonBoolCounts[v]++] = fid
+                        val all = checkNotNull(bools[v])
+                        all[boolCounts[v]++] = fid
+                        if (!readsByWatch) {
+                            val nonWatched = checkNotNull(nonBools[v])
+                            if (nonWatched !== all) nonWatched[nonBoolCounts[v]++] = fid
+                        }
                         if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
                     }
                     for (v in problem.factors[fid].intVars) {

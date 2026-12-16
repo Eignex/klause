@@ -43,7 +43,9 @@ internal fun ReifiedPseudoBoolean.loadArithmeticReason(
     budget: ArithmeticLearningBudget,
 ): Boolean {
     val words = checkNotNull(integerConstants)
-    return loadReifiedWordReason(target, forced, state, budget, words.coefficients, literals, words.bound, op, auxBoolVar)
+    return loadReifiedWordReason(
+        target, forced, state, budget, words.coefficients, literals, words.bound, op, auxBoolVar,
+    )
 }
 
 private fun loadReifiedWordReason(
