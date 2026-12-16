@@ -713,6 +713,8 @@ a witness. No delta or tolerance mode alters these semantics.
 
 Function applications receive private real argument and result columns. The model
 retains source comparisons, guarded function domains and global function ranges.
+Relaxation lowering visits consecutive function arguments on an explicit stack
+and emits the applications from innermost to outermost.
 All uses of pi in a relaxation share one enclosed coordinate, including any
 occurrences in a strict objective cutoff.
 A comparison between applications of the same monotone function reduces to a
