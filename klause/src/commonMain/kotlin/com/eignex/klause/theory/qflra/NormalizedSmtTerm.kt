@@ -1,7 +1,7 @@
 package com.eignex.klause.theory.qflra
 
 import com.eignex.klause.solver.search.SearchAtomPremise
-import com.eignex.klause.util.sortedRowColumns
+import com.eignex.klause.util.sortedNonzeroRowColumns
 import com.eignex.util.numbers.BigFraction
 
 internal data class FixedSmtColumn(val value: BigFraction, val premise: SearchAtomPremise)
@@ -43,7 +43,7 @@ internal fun normalizeSmtTerm(
     val residual = LinkedHashMap<Int, BigFraction>()
     val substitutions = ArrayList<SmtTermSubstitution>()
     var offset = BigFraction.ZERO
-    for (column in sortedRowColumns(expression, BigFraction::isZero)) {
+    for (column in sortedNonzeroRowColumns(expression, BigFraction::isZero)) {
         val coefficient = expression.getValue(column)
         val fixing = fixed[column]
         if (fixing == null) {
