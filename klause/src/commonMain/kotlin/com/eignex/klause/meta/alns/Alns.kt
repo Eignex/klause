@@ -54,8 +54,8 @@ import kotlin.time.TimeSource
  *
  * [LocalSearchParams.maxInstructions] also bounds the outer loop: each iteration is charged [flipsPerIteration]
  * units whatever its repair spent, and the last iteration's `maxFlips` is clipped to the remaining budget. A
- * resumable run retains both bootstrap searches until its first incumbent, then the incumbent, acceptance policy
- * and CP repair session across slices.
+ * resumable run retains paused bootstraps and releases the terminal CP bootstrap before local fallback. Once an
+ * incumbent is available, it retains the incumbent, acceptance policy and CP repair session across slices.
  */
 internal class Alns(
     val inner: Optimizer<LocalSearchParams>,
