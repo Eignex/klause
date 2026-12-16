@@ -28,6 +28,7 @@ import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.io.ByteSource
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -405,6 +406,52 @@ class AmplNlTest {
         val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(2.0))
 
         assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
+    }
+
+    @Test
+    fun `a numerical root row should accept a positive radicand after cancellation`() {
+        val radicand = "o1\no1\no44\nv0\nn2.718281828459045\nn1.4456468917292499e-16"
+        val source = prepareExpression("o39\n$radicand", "4 0", "4 1")
+        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
+
+        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
+    }
+
+    @Test
+    fun `a numerical root row should reject a negative radicand after cancellation`() {
+        val radicand = "o1\no1\no44\nv0\nn2.718281828459045\nn1.4456468917292502e-16"
+        val source = prepareExpression("o39\n$radicand", "4 0", "4 1")
+        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
+
+        assertEquals(LinearSourceCheck.Rejected, source.check(point, ExecutionControl.Never))
+    }
+
+    @Test
+    fun `a numerical comparison should refine a tightly cancelling difference`() {
+        val difference = "o1\no1\no1\no44\nv0\nn2.718281828459045\nn1.4456468917292499e-16\nn2.2524186180118440e-32"
+        val source = prepareNumericalSource(AmplNl.parse(logicalModel("o29\n$difference\nn0", bound = "4 1")))
+        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
+
+        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
+    }
+
+    @Test
+    fun `a numerical root row should decline an uncertified radicand`() {
+        val source = prepareExpression("o39\no1\no44\nn1\no2\no44\nv0\no44\nv0", "4 0", "4 0.5")
+        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.5))
+
+        assertEquals(LinearSourceCheck.Declined, source.check(point, ExecutionControl.Never))
+    }
+
+    @Test
+    fun `a numerical root row should decline when refinement exhausts its work`() {
+        val radicand = "o1\no1\no44\nv0\nn2.718281828459045\nn1.4456468917292499e-16"
+        val source = prepareExpression("o39\n$radicand", "4 0", "4 1")
+        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
+        var work = 0L
+        val stop = ExecutionControl(Cancellation { work >= 500 }, WorkMeter { work += it })
+
+        assertEquals(LinearSourceCheck.Declined, source.check(point, stop))
     }
 
     @Test
