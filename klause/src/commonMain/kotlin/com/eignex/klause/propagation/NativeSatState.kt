@@ -1196,7 +1196,7 @@ internal class NativeSatState(private val state: PropagationState) {
             if (replacement >= 0) {
                 val slot = if (slot0IsFalse) 0 else 1
                 if (learnedRow == null) {
-                    watchPos[h, slot, len] = replacement
+                    work += watchPos.move(h, slot, len, replacement)
                 } else {
                     learnedRow[scan] = if (replacement + 1 == len) 0 else replacement + 1
                     learnedRow[learnedWatch + slot] = replacement
