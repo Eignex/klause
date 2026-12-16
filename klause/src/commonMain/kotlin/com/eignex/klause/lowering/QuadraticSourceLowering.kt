@@ -35,6 +35,13 @@ internal fun lowerQuadraticSource(
             it is QuadraticSourceDefinition.Atan2
     }
     val nonlinearRanges = if (needsRanges) QuadraticSourceRanges(columns) else null
+    for (function in source.functions) {
+        if (function is SourceRationalPower && function.logarithmic && !columns[function.input].integer) {
+            stop.charge(1L)
+            if (stop()) return null
+            nonlinearRanges?.seedColumn(function.input)
+        }
+    }
     fun realColumn(): Int {
         val id = columns.size
         var name = "_quadratic$id"

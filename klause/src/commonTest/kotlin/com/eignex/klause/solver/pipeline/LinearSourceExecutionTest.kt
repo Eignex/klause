@@ -38,6 +38,8 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
+import kotlin.math.abs
+import kotlin.math.pow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -136,6 +138,120 @@ class LinearSourceExecutionTest {
             assertNotNull(invocation.linearSource).check(point, ExecutionControl.Never),
         )
         assertTrue(checked.witness.exact)
+    }
+
+    @Test
+    fun `a bounded wide dyadic power should return an original source witness`() {
+        val slack = BigFraction.ofLong(10_000_000L).reciprocal()
+        val two = BigFraction.ofLong(2L)
+        for ((writtenExponent, writtenResult) in listOf("0.1" to "1.0717734625", "0.2" to "1.148698354997035")) {
+            val nominalResult = assertNotNull(BigFraction.ofDouble(writtenResult.toDouble()))
+            for (format in listOf(SourceFormat.LP, SourceFormat.MPS)) {
+                val outcome = boundedPower(format, "2", writtenResult, writtenExponent)
+
+                val context = "${format.name} exponent $writtenExponent"
+                assertEquals(LinearSourceConclusion.SATISFIABLE, outcome.conclusion, context)
+                val (base, result) = assertNotNull(outcome.incumbent, context).values
+                assertTrue(base >= two - slack && base <= two + slack, context)
+                assertTrue(result >= nominalResult - slack && result <= nominalResult + slack, context)
+                assertTrue(abs(base.toDouble().pow(writtenExponent.toDouble()) - result.toDouble()) <= 1e-7, context)
+            }
+        }
+    }
+
+    @Test
+    fun `a bounded wide dyadic power should admit relative result slack`() {
+        val overrides = SemanticOverrides(feasibilityTolerance = SourceTolerance(
+            absolute = SemanticRational.ZERO,
+            relative = SemanticRational.of(BIG_ONE, bigIntOf(1000L)),
+        ))
+        for (format in listOf(SourceFormat.LP, SourceFormat.MPS)) {
+            val outcome = boundedPower(format, "2", "1.0714", "0.1", overrides)
+
+            val (base, result) = assertNotNull(outcome.incumbent, format.name).values
+            val power = base.toDouble().pow(0.1)
+            val y = result.toDouble()
+            assertTrue(abs(power - y) <= 0.001 * (power + abs(y)), format.name)
+        }
+    }
+
+    @Test
+    fun `a bounded wide dyadic power should refute a result beyond its band`() {
+        for (format in listOf(SourceFormat.LP, SourceFormat.MPS)) {
+            val outcome = boundedPower(format, "2", "1.071774", "0.1")
+
+            assertEquals(LinearSourceConclusion.UNSATISFIABLE, outcome.conclusion, format.name)
+        }
+    }
+
+    @Test
+    fun `a positive wide dyadic power should include the zero base`() {
+        for (format in listOf(SourceFormat.LP, SourceFormat.MPS)) {
+            val outcome = boundedPower(format, "0", "0", "0.1")
+
+            assertEquals(listOf(BigFraction.ZERO, BigFraction.ZERO), outcome.incumbent?.values, format.name)
+        }
+    }
+
+    @Test
+    fun `a negative wide dyadic power should exclude the zero base`() {
+        for (format in listOf(SourceFormat.LP, SourceFormat.MPS)) {
+            val overrides = SemanticOverrides(feasibilityTolerance = SourceTolerance(
+                absolute = SemanticRational.ZERO,
+                relative = SemanticRational.of(BIG_ONE, bigIntOf(100_000L)),
+            ))
+            val outcome = boundedPower(format, "0", "1", "-0.1", overrides)
+
+            assertEquals(LinearSourceConclusion.UNSATISFIABLE, outcome.conclusion, format.name)
+        }
+    }
+
+    private fun boundedPower(
+        format: SourceFormat,
+        base: String,
+        result: String,
+        exponent: String,
+        overrides: SemanticOverrides = SemanticOverrides(),
+    ): LinearSourceOutcome {
+        val source = if (format == SourceFormat.LP) {
+            Lp.parse(
+                """
+                Subject To
+                Bounds
+                 x = $base
+                 y = $result
+                General Constraints
+                 y = POW ( x ^ $exponent )
+                End
+                """.trimIndent(),
+                overrides,
+            ).numericalFunctionSource()
+        } else {
+            Mps.parse(
+                """
+                NAME POWER
+                ROWS
+                 N OBJ
+                COLUMNS
+                 X OBJ 0
+                 Y OBJ 0
+                BOUNDS
+                 FX B X $base
+                 FX B Y $result
+                GENCONS
+                 POW CURVE
+                    X Y
+                    $exponent
+                ENDATA
+                """.trimIndent(),
+                overrides,
+            ).numericalFunctionSource()
+        }
+        val invocation = SourceSetup.prepare(SourceSetupRequest(
+            SourceAttachment(assertNotNull(source), ProblemSettings()), ExecutionOperation.SATISFY, FiniteEngine.FIXED,
+        ))
+        return assertNotNull(SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions(),
+            nodeBudget = NodeBudget(100))).linearSource)
     }
 
     @Test

@@ -13,6 +13,7 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFunctionResult
 import com.eignex.klause.ir.SourceNumericalFunction
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
 
 internal class QuadraticSourceBuilder(private val source: LinearSourceProblem) {
     private val columns = source.variableValues.toMutableList()
@@ -26,6 +27,15 @@ internal class QuadraticSourceBuilder(private val source: LinearSourceProblem) {
 
     fun singletonDeclarations(stop: ExecutionControl): SingletonSourceDeclarations =
         SingletonSourceDeclarations(source, stop)
+
+    fun numericalDeclaration(column: Int): LinearSourceVariable {
+        val tolerance = checkNotNull(source.semantics.effective.feasibilityTolerance)
+        return source.variableValues[column].numericalDeclarationBand(
+            BigFraction.of(tolerance.absolute.numerator, tolerance.absolute.denominator),
+            BigFraction.of(tolerance.relative.numerator, tolerance.relative.denominator),
+            column in source.binaryColumns,
+        )
+    }
 
     fun product(left: Int, right: Int): Int {
         val pair = minOf(left, right) to maxOf(left, right)

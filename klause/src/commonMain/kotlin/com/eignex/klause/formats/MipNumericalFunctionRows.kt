@@ -19,6 +19,7 @@ import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.QuadraticSourceBuilder
 import com.eignex.klause.lowering.integerPower
+import com.eignex.klause.lowering.logarithmicDeclarationPower
 import com.eignex.klause.lowering.positiveRationalPower
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
@@ -166,10 +167,13 @@ private fun QuadraticSourceBuilder.rationalPowerRow(
     val negative = exponent.signum() < 0
     if (!negative && exponent.den == BIG_ONE) return null
     constrain(base, lower = SemanticRational.ZERO)
-    val magnitude = if (negative) exponent.negated() else exponent
-    val forward = positiveRationalPower(base, magnitude.num, magnitude.den, stop) ?: return null
-    val expected = if (negative) reciprocal(forward) else forward
-    return functionRow(SourceRationalPower(base, result, expected, exponent))
+    val logarithmic = logarithmicDeclarationPower(base, exponent)
+    val expected = logarithmic ?: run {
+        val magnitude = if (negative) exponent.negated() else exponent
+        val forward = positiveRationalPower(base, magnitude.num, magnitude.den, stop) ?: return null
+        if (negative) reciprocal(forward) else forward
+    }
+    return functionRow(SourceRationalPower(base, result, expected, exponent, logarithmic != null))
 }
 
 private fun QuadraticSourceBuilder.euclideanNormRow(

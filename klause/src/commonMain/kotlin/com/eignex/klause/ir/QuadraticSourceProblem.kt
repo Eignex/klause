@@ -67,6 +67,7 @@ internal class SourceRationalPower(
     override val result: Int,
     override val expected: Int,
     val exponent: BigFraction,
+    val logarithmic: Boolean = false,
 ) : SourceNumericalFunction
 
 internal sealed interface SourceAnalyticFunction : SourceNumericalFunction {
