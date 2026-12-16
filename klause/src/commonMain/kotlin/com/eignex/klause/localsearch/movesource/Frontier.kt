@@ -44,7 +44,7 @@ class Frontier(
                 }
             }
             for (v in f.boolVars) {
-                for (nf in state.projection.boolOccurrences[v]) {
+                for (nf in state.projection.booleanOccurrences[v]) {
                     if (nf == fid) continue
                     budget = addNeighbourMoves(state, sink, nf, budget)
                     if (budget <= 0) return

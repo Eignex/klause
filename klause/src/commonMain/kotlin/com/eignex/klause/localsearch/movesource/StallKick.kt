@@ -1,5 +1,6 @@
 package com.eignex.klause.localsearch.movesource
 
+import com.eignex.klause.localsearch.FactorOccurrences
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
@@ -54,7 +55,7 @@ class StallKick(
             val nBools = scope.boolVars.size
             if (nInts + nBools == 0) break
             val pick = state.rng.nextInt(nInts + nBools)
-            val occ: IntArray
+            val occ: FactorOccurrences
             if (pick < nInts) {
                 val v = scope.intVars[pick]
                 val d = state.rootDomains[v]
@@ -65,12 +66,12 @@ class StallKick(
                         budget--
                     }
                 }
-                occ = state.projection.intOccurrences[v]
+                occ = FactorOccurrences(state.projection.intOccurrences[v])
             } else {
                 val v = scope.boolVars[pick - nInts]
                 scratch.addBoolFlip(v)
                 budget--
-                occ = state.projection.boolOccurrences[v]
+                occ = state.projection.booleanOccurrences[v]
             }
             if (occ.isEmpty()) break
             factorId = occ[state.rng.nextInt(occ.size)]

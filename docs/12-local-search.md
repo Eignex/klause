@@ -264,8 +264,18 @@ draws; mixed-pool arms over the same model share it, including ALNS's inner loca
 search. Cancellation pauses the shared cursor between batches. A throw during a
 batch ends projection preparation and active callers receive the original failure.
 Each variable's occurrence index lists each active factor once, so a move
-updates every invariant reading the coordinate exactly once. Assignments, random
-generators, weights and invariant payloads belong to each live state.
+updates every invariant reading the coordinate exactly once. Boolean reader lists
+share packed pages and use unsigned 16-bit offsets when the factor IDs fit one
+page base, and a group of factors with the same scorer retains one
+reference to it. Assignments, weights and invariant payloads belong to each live
+state. Clauses share one scorer and keep only their count of true literals in the
+worker state. Clause-only walks store binary degrees as bits and use byte counts
+when the source arities fit. Long and reference payload arrays are allocated when
+first used. Weight smoothing reads its initial values from the factor classes and
+implied factor mask. Live weights allocate pages on update, using exact integer
+entries when representable and widening a page for other values. Warm state
+shares weight pages until either owner changes them. Clause-only walks retain tabu
+stamps and activity counts only for touched coordinates while activity is sparse.
 
 Dense Cumulative profiles hold at most 1,048,576 time slots. Wider horizons and
 task ends outside the signed integer range use a sweep of start and end events
