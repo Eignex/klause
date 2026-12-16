@@ -33,9 +33,8 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         return page[offset and NATIVE_POSTING_MASK]
     }
 
-    private fun initialOrZero(lit: Int, offset: Int, replacement: Long): Long {
-        return if (replacement < 0L) 0L else seed.posting(lit, offset)
-    }
+    private fun initialOrZero(lit: Int, offset: Int, replacement: Long): Long =
+        if (replacement < 0L) 0L else seed.posting(lit, offset)
 
     private fun setInitial(lit: Int, offset: Int, entry: Long) {
         val index = offset ushr NATIVE_POSTING_SHIFT
