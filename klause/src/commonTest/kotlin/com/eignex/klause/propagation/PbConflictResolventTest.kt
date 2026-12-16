@@ -15,6 +15,8 @@ import com.eignex.klause.model.PbOp
 import com.eignex.klause.solver.search.BooleanBranching
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomRegistry
+import com.eignex.klause.solver.search.SearchComponent
+import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchRestartPolicy
 import com.eignex.klause.solver.search.SearchResult
@@ -28,6 +30,7 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -239,5 +242,120 @@ class PbConflictResolventTest {
         val conflict = assertIs<PropagationResult.Unsat>(native.pinBool(0, true))
 
         assertIs<ConflictAnalyzer.AnalysisResult.Learned>(conflict.learnedClause)
+    }
+
+    @Test
+    fun `a learned PB row should keep more than sixteen terms`() {
+        val width = 20
+        val factors = buildList<Factor> {
+            add(Cardinality(intArrayOf(Lit.make(0, false), Lit.make(2, true), Lit.make(3, true), Lit.make(4, true)) +
+                IntArray(width) { Lit.make(it + 5, true) }, min = 2, max = width + 4))
+            add(Clause(intArrayOf(Lit.make(1, true), Lit.make(2, false))))
+            add(Clause(intArrayOf(Lit.make(1, true), Lit.make(3, false))))
+            repeat(width) { add(Clause(intArrayOf(Lit.make(0, false), Lit.make(it + 5, false)))) }
+        }
+        val native = PropagationSession(Problem(width + 5, 0, emptyArray(), factors.toTypedArray()), pbLearning = true)
+        assertIs<PropagationResult.Implied>(native.pinBool(0, true))
+
+        val conflict = assertIs<PropagationResult.Unsat>(native.pinBool(1, false))
+
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedPb>(conflict.learnedClause)
+        assertEquals(width + 3, learned.literals.size)
+    }
+
+    @Test
+    fun `a PB derivation should resolve more than sixteen reasons`() {
+        val width = 20
+        val factors = buildList<Factor> {
+            add(Cardinality(intArrayOf(Lit.make(0, false), Lit.make(2, true)) +
+                IntArray(width) { Lit.make(it + 3, true) }, min = 2, max = width + 2))
+            repeat(width) { add(Clause(intArrayOf(Lit.make(1, true), Lit.make(it + 3, false)))) }
+        }
+        val native = PropagationSession(Problem(width + 3, 0, emptyArray(), factors.toTypedArray()), pbLearning = true)
+        assertIs<PropagationResult.Implied>(native.pinBool(0, true))
+
+        val conflict = assertIs<PropagationResult.Unsat>(native.pinBool(1, false))
+
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedPb>(conflict.learnedClause)
+        assertEquals(3, learned.literals.size)
+    }
+
+    @Test
+    fun `a conflict beyond sixty four decisions should learn a PB row`() {
+        val native = PropagationSession(Problem(75, 0, emptyArray(), arrayOf(
+            Cardinality(intArrayOf(Lit.make(0, false), Lit.make(2, true), Lit.make(3, true), Lit.make(4, true)),
+                min = 2, max = 4),
+            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, false))),
+            Clause(intArrayOf(Lit.make(1, true), Lit.make(3, false))),
+        )), pbLearning = true)
+        repeat(70) { assertIs<PropagationResult.Implied>(native.pinBool(it + 5, true)) }
+        assertIs<PropagationResult.Implied>(native.pinBool(0, true))
+
+        val conflict = assertIs<PropagationResult.Unsat>(native.pinBool(1, false))
+
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedPb>(conflict.learnedClause)
+        assertEquals(71, learned.backjumpLevel)
+    }
+
+    @Test
+    fun `learning should continue beyond sixty four retained PB rows`() {
+        val native = PropagationSession(Problem(8, 0, emptyArray(), arrayOf(
+            Cardinality(intArrayOf(Lit.make(0, false), Lit.make(2, true), Lit.make(3, true), Lit.make(4, true)),
+                min = 2, max = 4),
+            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, false))),
+            Clause(intArrayOf(Lit.make(1, true), Lit.make(3, false))),
+        )), pbLearning = true)
+        repeat(80) { index ->
+            native.addLearnedPb(longArrayOf(index + 2L, 1, 1), intArrayOf(Lit.make(5, true), Lit.make(6, true),
+                Lit.make(7, true)), 2, lbd = 3)
+        }
+        assertEquals(80, native.learnedClauseCount)
+        assertIs<PropagationResult.Implied>(native.pinBool(0, true))
+
+        val conflict = assertIs<PropagationResult.Unsat>(native.pinBool(1, false))
+
+        assertIs<ConflictAnalyzer.AnalysisResult.LearnedPb>(conflict.learnedClause)
+    }
+
+    @Test
+    fun `a retained PB row should supply an arithmetic premise to a later conflict`() {
+        for (scale in listOf(bigIntOf(1), bigIntOf(Long.MAX_VALUE) + bigIntOf(1))) {
+            val native = PropagationSession(Problem(5, 0, emptyArray(), arrayOf(
+                Clause(intArrayOf(Lit.make(1, true), Lit.make(2, false))),
+                Clause(intArrayOf(Lit.make(1, true), Lit.make(3, false))),
+            )), pbLearning = true)
+            assertIs<PropagationResult.Implied>(native.addLearnedPb(Array(4) { scale }, intArrayOf(Lit.make(0, false),
+                Lit.make(2, true), Lit.make(3, true), Lit.make(4, true)), scale * bigIntOf(2), 3))
+            assertIs<PropagationResult.Implied>(native.pinBool(0, true))
+            val conflict = assertIs<PropagationResult.Unsat>(native.pinBool(1, false))
+            val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedPb>(conflict.learnedClause)
+            native.popToLevel(learned.backjumpLevel)
+
+            assertIs<PropagationResult.Implied>(native.addLearnedPb(learned.weights, learned.literals,
+                learned.degree, learned.lbd))
+
+            assertEquals(true, native.boolValue(1))
+        }
+    }
+
+    @Test
+    fun `a peer published premise should decline mixed PB admission`() {
+        val native = PropagationSession(Problem(5, 1, arrayOf(IntDomain(0, 10)), arrayOf(
+            Cardinality(intArrayOf(Lit.make(0, false), Lit.make(2, true), Lit.make(3, true), Lit.make(4, true)),
+                min = 2, max = 4),
+            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, false))),
+            Clause(intArrayOf(Lit.make(1, true), Lit.make(3, false))),
+        )), pbLearning = true)
+        val peer = object : SearchComponent {
+            override fun initialize(context: SearchContext): ComponentResult =
+                context.publish(SearchDecision.Bool(Lit.make(0, true)))
+        }
+        val cp = CpSearchComponent(native)
+        val shared = SearchSession(listOf(peer, cp), atoms = SearchAtomRegistry(5))
+        assertIs<ComponentResult.Consistent>(shared.initialize())
+        assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.Bool(Lit.make(1, false))))
+        assertIs<ConflictAnalyzer.AnalysisResult.LearnedPb>(cp.lastConflict?.learnedClause)
+
+        assertFalse(cp.prefersNativeConflictAnalysis)
     }
 }
