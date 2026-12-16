@@ -187,8 +187,9 @@ publication slot per source/finite scope, including temporary presolve bakes.
 `lp.relaxation.LpPreparationCache` owns retention, admission, construction funding
 and the inheritance mechanism; a selected factor projection carries its cache and
 decides which derivations inherit it.
-Engine views and unremapped projections inherit the namespace and slots, and only
-a view with checked ordered factor identities keeps the row-layout token. Appended,
+Engine views and unremapped projections inherit the namespace and slots. A checked
+engine view keeps the row-layout token when it retains the ordered factor identities.
+An unremapped projection, including an identity bake, gets its own row-layout token. Appended,
 replaced or remapped selections start a fresh cache, so their factors never meet a
 predecessor's templates. Preparation and
 actual row/bound emission have separate observations in the existing LP phase ledger;
