@@ -15,10 +15,12 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     private class ContiguousPage(size: Int) {
         val entries = arrayOfNulls<LongArray>(size)
         val appends = ByteArray(size)
+        var active = 0
     }
 
     private val holderCount = ((literalCount.toLong() + TAIL_MASK) ushr TAIL_SHIFT).toInt()
     private var contiguous: Array<ContiguousPage?>? = null
+    private var contiguousPageCount = 0
     private var contiguousBytes = 0L
     var promotedLists = 0L
         private set
@@ -271,8 +273,10 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
             page = ContiguousPage(count)
             directory[pageIndex] = page
             contiguous = directory
+            contiguousPageCount++
             contiguousBytes += directoryBytes + pageBytes
         }
+        if (page.appends[slot] == 0.toByte()) page.active++
         if (page.appends[slot].toInt() < PROMOTION_APPENDS) page.appends[slot]++
         if (page.appends[slot].toInt() < PROMOTION_APPENDS ||
             contiguousBytes + entryBytes > CONTIGUOUS_BYTE_BUDGET || work + entriesWork > availableWork
@@ -310,10 +314,21 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     }
 
     private fun clearContiguous(lit: Int) {
-        val page = contiguous?.get(lit ushr TAIL_SHIFT) ?: return
+        val directory = contiguous ?: return
+        val pageIndex = lit ushr TAIL_SHIFT
+        val page = directory[pageIndex] ?: return
         val slot = lit and TAIL_MASK
-        if (page.appends[slot] == RESTORED_LIST) page.appends[slot] = 0
+        if (page.appends[slot] == 0.toByte()) return
+        page.appends[slot] = 0
         releaseContiguous(page, slot)
+        if (--page.active == 0) {
+            directory[pageIndex] = null
+            contiguousBytes -= contiguousPageBytes(page.entries.size)
+            if (--contiguousPageCount == 0) {
+                contiguous = null
+                contiguousBytes -= directory.size.toLong() * Long.SIZE_BYTES
+            }
+        }
     }
 
     private fun releaseContiguous(page: ContiguousPage, slot: Int) {
@@ -492,6 +507,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         const val PROMOTION_APPENDS = MIN_CONTIGUOUS_SIZE / 2
         const val RESTORED_LIST: Byte = -1
         const val MAX_TAIL_GEOMETRY = NATIVE_POSTING_SIZE / 8 + 1L
+
         // Includes the directory and counters, and includes both arrays during a grow.
         const val CONTIGUOUS_BYTE_BUDGET = 16L * NATIVE_POSTING_SIZE * Long.SIZE_BYTES
 

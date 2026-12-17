@@ -162,9 +162,10 @@ internal class NativeSatState(
         retiredMetadataCount++
     }
 
-    private fun addWatch(lit: Int, handle: Int, blocker: Int, pendingWork: Long = 0L) {
+    private fun addWatch(lit: Int, handle: Int, blocker: Int, pendingWork: Long = -1L) {
         val remaining = state.workLimit - state.work
-        val available = if (state.nativeSat && state.undoLogging && remaining >= pendingWork) {
+        val mayPromote = pendingWork >= 0L && state.nativeSat && state.undoLogging && !state.finiteMaintenanceActive
+        val available = if (mayPromote && remaining >= pendingWork) {
             remaining - pendingWork
         } else -1L
         state.work += watches.append(lit, packNativeWatch(handle, blocker), available)
