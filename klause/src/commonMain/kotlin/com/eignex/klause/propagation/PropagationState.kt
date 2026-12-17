@@ -782,7 +782,8 @@ class PropagationState private constructor(
     var unassignListener: ((Int) -> Unit)? = null
     internal var retractingListener: ((Int) -> Unit)? = null
 
-    internal val undo: UndoLog = UndoLog()
+    internal val undo: UndoLog =
+        UndoLog(pagedBool = !usesNativeSat && problem.numIntVars == 0 && problem.numRealVars == 0)
 
     // Shared by marks taken with no live payload; read-only.
     internal val emptyPayloads: MutableIntObjectMap<SnapshottablePayload> = MutableIntObjectMap(1)

@@ -403,7 +403,7 @@ internal fun PropagationState.forgetLearnedClauses(
     remapReasons(intMinReason, remap, refBase)
     remapReasons(intMaxReason, remap, refBase)
     for (i in 0 until undo.size) {
-        if (undo.tag[i] == 1) {
+        if (undo.tagAt(i) == 1) {
             work++
             undo.minReason[i] = remappedReason(undo.minReason[i], remap, refBase)
             undo.maxReason[i] = remappedReason(undo.maxReason[i], remap, refBase)
@@ -527,7 +527,7 @@ internal fun PropagationState.collectLearnedReferences(retained: BooleanArray, v
     intMaxReason.forEach(::protect)
     for (i in 0 until undo.size) {
         visit()
-        if (undo.tag[i] == 1) {
+        if (undo.tagAt(i) == 1) {
             protect(undo.minReason[i])
             protect(undo.maxReason[i])
         }

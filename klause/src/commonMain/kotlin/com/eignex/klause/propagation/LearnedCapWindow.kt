@@ -109,7 +109,7 @@ private fun PropagationState.hasLearnedReason(factor: Int, budget: ReclamationPr
     ) return true
     for (index in 0 until undo.size) {
         budget.visit()
-        if (undo.tag[index] == 1) {
+        if (undo.tagAt(index) == 1) {
             budget.visit(2L)
             if (undo.minReason[index] == factor || undo.maxReason[index] == factor) return true
         }
