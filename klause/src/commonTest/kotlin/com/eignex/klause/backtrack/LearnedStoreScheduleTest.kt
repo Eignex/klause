@@ -94,11 +94,12 @@ class LearnedStoreScheduleTest {
 
     @Test
     fun `cancellation inside a reduction should end the search indeterminate`() {
-        val (problem, objective) = unplacedPigeons(4)
+        // The proof must outlast the adaptive cancellation cadence after the first reduction.
+        val (problem, objective) = unplacedPigeons(6)
         var swept = false
 
         val result = BacktrackSolver(problem.bake()).minimize(objective, BacktrackParams(randomSeed = 1L,
-            nativeSat = false, maxLearnedClauses = 16, learnedMemoryWork = 256L,
+            nativeSat = false, maxLearnedClauses = 4, learnedMemoryWork = 256L,
             cancellation = ExecutionControl { swept }, onEvent = {
                 if (it is SearchEvent.LearnedDbSweep && it.dropped > 0) swept = true
             }))
