@@ -15,6 +15,7 @@ import com.eignex.klause.lp.engine.exactBounds
 import com.eignex.klause.lp.engine.exactShift
 import com.eignex.klause.lp.engine.integerFarkasRay
 import com.eignex.klause.lp.engine.integerRayColumnCombination
+import com.eignex.klause.propagation.PremiseSink
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -82,6 +83,40 @@ internal object LpExplanation {
         PREMISE_AUX -> null
         PREMISE_NONE -> intArrayOf()
         else -> intArrayOf(literal)
+    }
+
+    // As [boundPremiseLits], but an integer column's bound reaches [sink] as its endpoint, so no atom is allocated
+    // until the reason is read. False when the premise has no expressible CP atom.
+    fun addBoundPremise(
+        relaxation: LpRelaxation,
+        session: PropagationSession,
+        column: Int,
+        lowerSide: Boolean,
+        sink: PremiseSink,
+    ): Boolean {
+        val variable = relaxation.colVarId[column]
+        if ((column < relaxation.colRealId.size && relaxation.colRealId[column] >= 0) || variable < 0 ||
+            relaxation.colIsBool[column]
+        ) {
+            when (val literal = premiseLit(relaxation, session, column, lowerSide)) {
+                PREMISE_AUX -> return false
+                PREMISE_NONE -> Unit
+                else -> sink.literal(literal)
+            }
+            return true
+        }
+        val model = relaxation.model
+        val side = (if (lowerSide) model.exactBounds(column).lower else model.exactBounds(column).upper) ?: return false
+        val upper = !lowerSide
+        val threshold = integerEndpoint(model.exactShift(column) + side.number.value, upper, side.strict)
+        if (variable !in 0 until session.problem.numIntVars) return false
+        if (threshold < minimumLong) return !upper
+        if (threshold > maximumLong) return upper
+        val endpoint = threshold.toLongExact()
+        val domain = session.intDomain(variable)
+        if (if (upper) domain.max > endpoint else domain.min < endpoint) return false
+        sink.bound(variable, upper, endpoint)
+        return true
     }
 
     private fun presencePremise(

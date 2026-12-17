@@ -93,8 +93,14 @@ cutoff premises, including rows used to substitute continuous terms; an unexpres
 scope withholds the consequence. With LP learning enabled, a bounded deduplicating
 pool admits each row tightening as an implication in the persistent CP session, so it
 survives undo and propagates in sibling branches. These clauses assume no incumbent
-cutoff. See
+cutoff, so an explanation that rests on the objective cutoff never enters the pool. See
 [LP consumer contracts](20-linear-programming.md#consumers-explanations-and-cuts).
+
+A reduced-cost fixing records its reason as a lazy premise payload: the bound
+endpoints and literals its certificate read, captured when the fixing is made.
+Reading the reason checks that each endpoint still holds and allocates its bound
+atom then, so a fixing no conflict reaches allocates no atom; a bound implied at the
+root drops out. A held objective cutoff row is a root fact and is never cited.
 
 An external fixing enters CP at the active decision depth without a CP factor owner.
 Its explicit premises, when supplied, remain its reason. An immediate contradiction

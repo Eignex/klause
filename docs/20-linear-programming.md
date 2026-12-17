@@ -329,6 +329,25 @@ A numerical node refutation can check the failed component on the same source st
 and lift its checked row weights into the parent relaxation for learning. The
 clause reads parent row premises and the component's structural bound witnesses.
 
+Under a multi-term objective whose cutoff a held row asserts, a node whose relaxation
+bound reaches the cutoff is explained by duality: the minimizing bounds of columns
+with nonzero reduced cost and the premises of rows with nonzero duals. The row is a
+root fact, so the explanation omits it. Ceiling rounding holds because a held row
+implies an integer-valued objective. An explanation is formed only when the
+certificate's own ceiling reaches the row's refuted value, which is the incumbent's
+objective. A prune that needs the optimality gap or an external bound keeps no
+reason, so no learned clause carries the gap. Without a held row, as with a
+continuous objective term, a bound prune keeps no reason. A reduced-cost fixing cites
+the same support except the fixed column's own minimizing bound, and the row serves
+only a fixing whose cutoff it implies. A fixing that empties its domain is explained by
+that reason and the opposite bound. A fixing or objective bound that fails the CP
+fixpoint passes on the session's analysis of that conflict.
+
+Every node prune analyses its explanation once. An asserting consequence backjumps;
+a non-asserting one leaves the prune to step back one level; a clause false at the
+root is the empty consequence and exhausts the run. A cancelled analysis gives no
+consequence.
+
 The bounding callback passes the final node relaxation's primal and dual point to
 finite search hints after cut re-solves. Only an optimal result supplies an
 objective sample; an unfinished cut solve keeps the preceding point, and cancellation
