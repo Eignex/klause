@@ -120,10 +120,25 @@ sealed interface SearchAtomPremise {
 }
 
 internal class SearchPremiseReplayBudget(var remaining: Int) {
+    // Whether the publication's historical state no longer reproduces the replayed bound.
+    var historyLost = false
+        private set
+
     fun visit(): Boolean {
         if (remaining <= 0) return false
         remaining--
         return true
+    }
+
+    // A replay that declines for want of allowance spends the rest, so its reader can tell the allowance stopped it.
+    fun exhaust(): Nothing? {
+        remaining = 0
+        return null
+    }
+
+    fun lostHistory(): Nothing? {
+        historyLost = true
+        return null
     }
 }
 
@@ -180,6 +195,7 @@ internal enum class AtomPremiseVisit {
     Uncited,
     ReplayOwner,
     ReplayOrder,
+    ReplayHistory,
     ReplayBuild,
     Cancelled
 }
@@ -241,7 +257,11 @@ private inline fun SearchContext.visitAtomPremises(
                     val budget = SearchPremiseReplayBudget(available)
                     val rebuilt = replay.terms ?: reconstructed?.get(replay) ?: run {
                         val terms = replay.build(search, budget)
-                            ?: return if (budget.remaining > 0) AtomPremiseVisit.ReplayBuild else AtomPremiseVisit.Limit
+                            ?: return when {
+                                budget.remaining <= 0 -> AtomPremiseVisit.Limit
+                                budget.historyLost -> AtomPremiseVisit.ReplayHistory
+                                else -> AtomPremiseVisit.ReplayBuild
+                            }
                         val unsettled = reconstructed ?: HashMap<DeferredSearchPremise, List<SearchAtomPremise>>()
                             .also { reconstructed = it }
                         unsettled[replay] = terms
