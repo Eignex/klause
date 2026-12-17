@@ -515,7 +515,13 @@ class PropagationState private constructor(
     internal var integerRowFirstSubtreeExits = 0L
     internal var integerRowFirstSiblingWakeSkips = 0L
     internal val integerRowDeclines = LongArray(IntegerLearningDecline.entries.size)
+    internal val integerEndpointDeclines = LongArray(IntegerEndpointDecline.entries.size)
+    internal val integerEndpointPresent = LongArray(IntegerEndpointDecline.entries.size)
+    internal var integerEndpointDeclinesAfterPivot = 0L
+    internal var integerEndpointDeclinesAfterUnasserted = 0L
+    internal var integerEndpointDeclinesAfterDuplicate = 0L
     internal var integerRowsUnusable = 0L
+    internal val integerRowsUnusableBy = LongArray(IntegerRowUnusable.entries.size)
     internal var analysisArithmeticSeeds = 0L
     internal var analysisFactorSeeds = 0L
     internal var analysisClauseSeeds = 0L
