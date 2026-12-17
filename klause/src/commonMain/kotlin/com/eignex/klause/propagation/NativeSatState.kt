@@ -179,7 +179,9 @@ internal class NativeSatState(
     }
 
     private fun availableWatchWork(pendingWork: Long = 0L): Long {
-        if (!state.nativeSat || !state.undoLogging || watchTransitionsSuppressed || state.finiteMaintenanceActive) return -1L
+        if (!state.nativeSat || !state.undoLogging ||
+            watchTransitionsSuppressed || state.finiteMaintenanceActive
+        ) return -1L
         val remaining = state.workLimit - state.work
         return if (pendingWork <= remaining) remaining - pendingWork else -1L
     }

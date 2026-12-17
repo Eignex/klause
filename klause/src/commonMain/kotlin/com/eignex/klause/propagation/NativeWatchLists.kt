@@ -373,7 +373,14 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         return work
     }
 
-    private fun restoreSplit(lit: Int, flat: LongArray, size: Int, capacity: Int, page: ContiguousPage, slot: Int): Long {
+    private fun restoreSplit(
+        lit: Int,
+        flat: LongArray,
+        size: Int,
+        capacity: Int,
+        page: ContiguousPage,
+        slot: Int,
+    ): Long {
         val start = seed.start(lit)
         val prefix = minOf(size, capacity)
         for (index in 0 until prefix) setInitial(lit, start + index, flat[index])
@@ -554,7 +561,8 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
             protectedSizes = protectedSizes || (sizes[lit] != 0 && (capacity(lit) != 0 || retained))
             if (holder != null && !protectedContiguousPage) {
                 protectedContiguousPage = flatProtected ||
-                    (holder.states[slot] == RESTORED_LIST && (retained || sourcePrefixProtected(lit, size, sample, protected)))
+                    (holder.states[slot] == RESTORED_LIST &&
+                        (retained || sourcePrefixProtected(lit, size, sample, protected)))
             }
             if (sizes.endsPage(lit)) {
                 sizes.observePage(lit, sample, protectedSizes)
@@ -627,6 +635,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         // Admission charges extra retained capacity. Shrink can withdraw credit without funding a new copy.
         const val CONTIGUOUS_BYTE_BUDGET = 16L * NATIVE_POSTING_SIZE * Long.SIZE_BYTES
         const val CONTIGUOUS_COPY_LIMIT = CONTIGUOUS_BYTE_BUDGET * 4L
+
         // Reserve one restored payload, final page slack and its reference directory.
         const val MAX_RESTORE_OVERLAP = (NATIVE_POSTING_SIZE + MIN_TAIL_POSTINGS + MAX_TAIL_GEOMETRY) * Long.SIZE_BYTES
 
