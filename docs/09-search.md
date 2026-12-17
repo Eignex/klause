@@ -726,8 +726,8 @@ implicit decision level zero. Conditioned roots record their Boolean levels.
 Built-in one-shot roots keep forcing factor IDs in pages allocated on demand
 for conflict reporting. Undo positions and Boolean antecedents belong to
 trailed analysis. Custom propagators retain access to dense pin metadata.
-Eager roots with no source factors, including disposable point checks, allocate
-Boolean watch storage only if a watch is used.
+Eager roots with no source factors, including disposable point checks, defer
+Boolean watch storage at construction.
 Pseudo-Boolean pins build antecedents only when pin metadata or factor
 attribution consumes them. One-shot conflict reporting follows the forcing
 factor IDs.
