@@ -266,6 +266,8 @@ batch ends projection preparation and active callers receive the original failur
 Each variable's occurrence index lists each active factor once, so a move
 updates every invariant reading the coordinate exactly once. Assignments, random
 generators, weights and invariant payloads belong to each live state.
+When preparation also builds a propagation index, a wakeup row with the same
+ordered factors as its full occurrence row shares the backing array.
 
 The objective ratchet is a private scoring factor. With built-in propagation it
 shares the prepared root domains and deductions under a fresh factor selection

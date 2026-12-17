@@ -23,8 +23,7 @@ internal class PropagationIndexes(
             yield(null)
             val nonIntCounts = IntArray(problem.numIntVars)
             yield(null)
-            val watched = arrayOfNulls<IntHashSet>(problem.numFactors)
-            yield(null)
+            var watched: Array<IntHashSet?>? = null
             var clausal = problem.numIntVars == 0 && problem.numRealVars == 0 &&
                 problem.numBoolVars > 0 && problem.factors.isNotEmpty()
             var events = false
@@ -36,6 +35,10 @@ internal class PropagationIndexes(
                 val watches = prop.initialIntEventWatches
                 if (watches != null) {
                     events = true
+                    if (watched == null) {
+                        watched = arrayOfNulls<IntHashSet>(problem.numFactors)
+                        yield(null)
+                    }
                     val vars = IntHashSet(watches.size)
                     for (watch in watches) {
                         vars.add(IntEvent.intVarOf(watch))
@@ -52,7 +55,7 @@ internal class PropagationIndexes(
                     }
                     for (v in problem.factors[fid].intVars) {
                         intCounts[v]++
-                        if (watched[fid]?.contains(v) != true) nonIntCounts[v]++
+                        if (watched?.get(fid)?.contains(v) != true) nonIntCounts[v]++
                         if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
                     }
                 }
@@ -66,16 +69,23 @@ internal class PropagationIndexes(
             yield(null)
             val nonInts = arrayOfNulls<IntArray>(intCounts.size)
             yield(null)
+            // A wakeup row is an ordered subset of the full row. Equal counts allow one shared backing array.
             for (v in bools.indices) {
-                bools[v] = if (boolCounts[v] == 0) emptyIntArray() else IntArray(boolCounts[v])
-                nonBools[v] = if (nonBoolCounts[v] == 0) emptyIntArray() else IntArray(nonBoolCounts[v])
+                val count = boolCounts[v]
+                val wakeCount = nonBoolCounts[v]
+                val row = occurrenceRow(count)
+                bools[v] = row
+                nonBools[v] = if (wakeCount == count) row else occurrenceRow(wakeCount)
                 boolCounts[v] = 0
                 nonBoolCounts[v] = 0
                 if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
             }
             for (v in ints.indices) {
-                ints[v] = if (intCounts[v] == 0) emptyIntArray() else IntArray(intCounts[v])
-                nonInts[v] = if (nonIntCounts[v] == 0) emptyIntArray() else IntArray(nonIntCounts[v])
+                val count = intCounts[v]
+                val wakeCount = nonIntCounts[v]
+                val row = occurrenceRow(count)
+                ints[v] = row
+                nonInts[v] = if (wakeCount == count) row else occurrenceRow(wakeCount)
                 intCounts[v] = 0
                 nonIntCounts[v] = 0
                 if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
@@ -83,14 +93,19 @@ internal class PropagationIndexes(
             for (fid in propagators.indices) {
                 val prop = propagators[fid]
                 if (prop !== NoPropagator) {
+                    val watchedInts = watched?.get(fid)
                     for (v in problem.factors[fid].boolVars) {
-                        checkNotNull(bools[v])[boolCounts[v]++] = fid
-                        if (prop.initialBoolWatchers == null) checkNotNull(nonBools[v])[nonBoolCounts[v]++] = fid
+                        val row = checkNotNull(bools[v])
+                        val wake = checkNotNull(nonBools[v])
+                        row[boolCounts[v]++] = fid
+                        if (wake !== row && prop.initialBoolWatchers == null) wake[nonBoolCounts[v]++] = fid
                         if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
                     }
                     for (v in problem.factors[fid].intVars) {
-                        checkNotNull(ints[v])[intCounts[v]++] = fid
-                        if (watched[fid]?.contains(v) != true) checkNotNull(nonInts[v])[nonIntCounts[v]++] = fid
+                        val row = checkNotNull(ints[v])
+                        val wake = checkNotNull(nonInts[v])
+                        row[intCounts[v]++] = fid
+                        if (wake !== row && watchedInts?.contains(v) != true) wake[nonIntCounts[v]++] = fid
                         if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
                     }
                 }
@@ -102,5 +117,7 @@ internal class PropagationIndexes(
                 nonBools as Array<IntArray>, nonInts as Array<IntArray>, events, deltas, clausal,
             ))
         }
+
+        private fun occurrenceRow(count: Int): IntArray = if (count == 0) emptyIntArray() else IntArray(count)
     }
 }
