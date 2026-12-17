@@ -114,6 +114,13 @@ Resolved retry models follow the containing traversal's model-blocking policy at
 the shared root. The selected prefix then replays against that blocker, so overlapping
 retained prefixes cannot repeat an enumerated model.
 
+A learned consequence retracts the traversal only when it asserts at its level:
+retraction discards the frames at and above that level, and only the assertion
+covers their untried alternatives. Applying it either resumes there or refutes that
+level, and a refutation can yield the next consequence of a bounded cascade. A
+consequence that cannot assert, first or cascaded, leaves the traversal at the
+level its conflict refuted, which steps back chronologically.
+
 A node-owned learned consequence can retain unfinished shared propagation only
 after its native registration and consequence publication have completed. A
 cancellation pause preserves the recipient cursor and resumes delivery before

@@ -671,7 +671,11 @@ class SearchRun internal constructor(
         var conflict = initial
         learnedApplied = false
         repeat(MAX_NODE_BACKJUMPS) {
-            if (conflict.decisionLevel !in queryRoot..session.decisionLevel) {
+            // Retraction discards the frames at and above the target level, and their untried alternatives are
+            // covered only if the consequence then asserts there. Otherwise only the current level is refuted, by
+            // the original conflict or by the cascade step that produced this consequence, so the traversal steps
+            // back from here instead.
+            if (!conflict.asserting || conflict.decisionLevel !in queryRoot..session.decisionLevel) {
                 return SearchLearnedConflictResult.Chronological
             }
             learnedApplied = true

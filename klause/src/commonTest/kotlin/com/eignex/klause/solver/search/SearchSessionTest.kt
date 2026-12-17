@@ -584,6 +584,7 @@ class SearchSessionTest {
             ) {
                 SearchNodeDisposition.Backjump(object : SearchLearnedConflict {
                     override val decisionLevel: Int = 1
+                    override val asserting: Boolean = true
                     override val lbd: Int = conflictLbd
                     override val guardLiterals: IntArray = intArrayOf(0)
                     override val decisionLevels: IntArray = levels

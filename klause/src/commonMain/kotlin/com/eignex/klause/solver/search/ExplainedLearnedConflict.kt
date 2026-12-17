@@ -5,6 +5,7 @@ internal class ExplainedLearnedConflict(
     override val decisionLevel: Int,
     override val decisionLevels: IntArray,
 ) : SearchLearnedConflict {
+    override val asserting: Boolean get() = true
     override val lbd: Int get() = decisionLevels.toSet().size
     override val guardLiterals: IntArray get() = explanation.literals
 

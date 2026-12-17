@@ -17,15 +17,13 @@ internal class LpLearnedConflict(
     override var propagationPending = false
         private set
     override val decisionLevel: Int get() = cp.sharedLevelForNative(learned.backjumpLevel)
+    override val asserting: Boolean get() = learned.asserting
     override val lbd: Int get() = learned.lbd
     override val guardLiterals: IntArray get() = learned.guardLiterals
     override val decisionLevels: IntArray get() = learned.decisionLevels
 
     override fun apply(session: SearchSession): SearchLearnedConflictResult {
         propagationPending = false
-        if (!learned.asserting || learned.isContradiction) {
-            return SearchLearnedConflictResult.Chronological
-        }
         val result = when (learned) {
             is com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.Learned -> {
                 cp.session.addLearnedClause(Clause(learned.literals), learned.lbd)
