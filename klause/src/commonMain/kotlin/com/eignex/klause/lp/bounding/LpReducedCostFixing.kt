@@ -325,6 +325,9 @@ internal fun LpEngine.applySparseReducedCostFixing(
             cert.fixStepsAtCutoff(col, improvingMax, sourceConstant)
         }
         if (dMax == null) continue
+        // The gap was checked non-negative above, so dMax ≥ 0 and a fixing never crosses its own minimizing endpoint.
+        // An unassigned Boolean's endpoint lies in its live [0, 1], so only an integer whose live domain tightened past
+        // the certificate's endpoint can empty here.
         val res = when {
             // A positive reduced cost is minimized at the certificate model's lower endpoint.
             sign > 0 -> {
@@ -334,7 +337,7 @@ internal fun LpEngine.applySparseReducedCostFixing(
                     continue
                 }
                 if (hi >= liveMax) continue
-                if (canLearn && hi < liveMin) {
+                if (canLearn && !isBool && hi < liveMin) {
                     return emptiedDomain(sink, reasonSupport, col, session.boundGeLit(varId, hi + 1L, positive = false))
                 }
                 when {
@@ -353,7 +356,7 @@ internal fun LpEngine.applySparseReducedCostFixing(
                     continue
                 }
                 if (lo <= liveMin) continue
-                if (canLearn && lo > liveMax) {
+                if (canLearn && !isBool && lo > liveMax) {
                     return emptiedDomain(sink, reasonSupport, col, session.boundLeLit(varId, lo - 1L, positive = false))
                 }
                 when {
