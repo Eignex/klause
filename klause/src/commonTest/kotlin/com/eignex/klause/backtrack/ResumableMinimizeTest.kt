@@ -50,6 +50,7 @@ import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.PreparingSearchComponent
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
+import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
@@ -300,6 +301,25 @@ class ResumableMinimizeTest {
         }
 
         assertTrue(applied)
+    }
+
+    @Test
+    fun `a peer component should hold the root facts a shared incumbent adds to the cutoff row before any branch`() {
+        val problem = Problem(0, 2, Array(2) { IntDomain(0, 3) }, emptyArray())
+        val shared = IncumbentSource { VerifiedIncumbent(Sample(BooleanArray(0), longArrayOf(1, 1)), 2.0, 1L) }
+        val rootFacts = ArrayList<SearchDecision>()
+        val peer = object : SearchComponent {
+            override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
+                if (context.decisionLevel == 0) rootFacts += decision
+                return ComponentResult.Consistent
+            }
+        }
+
+        BacktrackSolver(problem.bake()).minimize(LinearObjective(intCoefficients = longArrayOf(1, 1)),
+            BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = IndomainMax,
+                objectiveBoundSupplier = { 2.0 }, sharedIncumbents = shared, componentFactory = { listOf(peer) }))
+
+        assertTrue(SearchDecision.IntAtMost(0, 1) in rootFacts)
     }
 
     private fun equalPairMinimize(params: BacktrackParams): MinimizeResult {

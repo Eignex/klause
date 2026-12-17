@@ -1280,20 +1280,28 @@ class PropagationSession private constructor(
      * Tighten the held objective cutoff to `activity ≤ bound` at the search root, which assumptions may place above
      * level 0, and propagate it there; a bound no tighter than the one in force keeps that bound and propagates the row
      * again, so every root the search re-establishes holds the row's fixpoint. The deductions join the current level's
-     * baseline. Returns [PropagationResult.Unsat] when the bound empties that level.
+     * baseline. Returns [PropagationResult.Unsat] when the bound empties that level, and null when cancellation cut
+     * the fixpoint: the level then returns to its state before the call with [fixpointCancelled] clear, and the row
+     * keeps the bound, which stays sound, until a later call propagates it.
      */
-    internal fun tightenObjectiveCutoff(bound: BigInt): PropagationResult {
+    internal fun tightenObjectiveCutoff(bound: BigInt): PropagationResult? {
         val row = checkNotNull(objectiveCutoff) { "no objective cutoff is held" }
         bakedUnsat?.let { return it }
         val first = row.bound == null
         if (row.tighten(bound)) recordScopedAssertion()
         state.finiteWork.cancellation = cancellation
         val base = state.undoTop
+        val before = state.mark()
         if (first) state.subscribeObjectiveCutoff(row, objectiveCutoffFactor)
         val conflict = state.runToFixpoint(allFactors = false, initialFactor = objectiveCutoffFactor,
             cancellation = cancellation)
         if (conflict != null) return revertAndUnsat(conflict)
-        if (state.runCancelled) return PropagationResult.Implied.EMPTY
+        if (state.runCancelled) {
+            state.deferUnfiredAttachments()
+            state.undoTo(before)
+            state.runCancelled = false
+            return null
+        }
         setLevelMark(levelTop - 1, state.mark())
         return impliedSince(base)
     }
