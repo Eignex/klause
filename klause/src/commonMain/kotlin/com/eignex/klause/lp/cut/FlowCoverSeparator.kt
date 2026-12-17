@@ -12,7 +12,7 @@ import com.eignex.klause.lp.rootDomainOf
 import com.eignex.klause.lp.statesBinary
 import com.eignex.klause.lp.statesLowerBoundAtLeast
 import com.eignex.klause.lp.statesUpperBound
-import com.eignex.util.collections.IntArrayList
+import com.eignex.klause.util.SparseLongRow
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntLongMap
 import kotlin.math.max
@@ -114,25 +114,24 @@ internal class FlowCoverSeparator : CutSeparator {
 
         // Coalesce flow and indicator coefficients that share a column.
         val coeffByCol = MutableIntLongMap()
-        val order = IntArrayList()
         var rhs = b
         for (arc in cover) {
-            if (!coeffByCol.containsKey(arc.flowCol)) order.add(arc.flowCol)
             coeffByCol.put(arc.flowCol, coeffByCol.getOrDefault(arc.flowCol, 0L) + arc.flowCoeff)
             val m = max(0L, arc.cap - lambda)
             if (m != 0L) {
-                if (!coeffByCol.containsKey(arc.indicatorCol)) order.add(arc.indicatorCol)
                 coeffByCol.put(arc.indicatorCol, coeffByCol.getOrDefault(arc.indicatorCol, 0L) - m)
                 rhs -= m
             }
         }
+        val terms = SparseLongRow.of(coeffByCol)
+        if (terms.size == 0) return null
         var activity = 0.0
-        order.forEach { col -> activity += coeffByCol.getOrDefault(col, 0L) * ctx.primalOf(col) }
+        for (index in 0 until terms.size) {
+            activity += terms.coefficientAt(index) * ctx.primalOf(terms.columnAt(index))
+        }
         if (activity <= rhs + VIOLATION_TOL) return null
 
-        val cols = order.toIntArray()
-        val coeffs = LongArray(cols.size) { coeffByCol.getOrDefault(cols[it], 0L) }
-        return Cut(cols, coeffs, Relation.LE, rhs, global = true)
+        return Cut(terms, Relation.LE, rhs, global = true)
     }
 
     private companion object {

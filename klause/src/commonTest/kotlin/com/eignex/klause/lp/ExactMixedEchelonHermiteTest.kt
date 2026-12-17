@@ -1,6 +1,7 @@
 package com.eignex.klause.lp
 
 import com.eignex.klause.simplex.exact.ExactDoubleBoundedRow
+import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -54,6 +55,28 @@ class ExactMixedEchelonHermiteTest {
 
         assertTrue(bounds.inconsistent)
         assertEquals(BIG_ONE, bounds.realLower[0]?.num)
+    }
+
+    @Test
+    fun `exact reduction should drop explicit zero coefficients from source inequalities`() {
+        val source = listOf(
+            ExactDoubleBoundedRow(
+                0,
+                ExactRationalInequality(
+                    intArrayOf(0, 1),
+                    listOf(BigFraction.ONE, BigFraction.ZERO),
+                    BigFraction.ofLong(2),
+                ),
+                BigFraction.ONE,
+            ),
+        )
+
+        val reduced = checkNotNull(exactMixedEchelonHermite(source, realColumns = 1, integerColumns = 1))
+        val bounds = exactMixedTriangularBounds(reduced)
+
+        assertEquals(setOf(0), reduced.rows.single().coefficients.keys)
+        assertEquals(BigFraction.ONE, bounds.realLower[0])
+        assertEquals(BigFraction.ofLong(2), bounds.realUpper[0])
     }
 
     private fun row(coefficients: Map<Int, Long>, lower: Long, upper: Long): ExactDoubleBoundedRow =

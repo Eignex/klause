@@ -5,6 +5,7 @@ import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.util.SparseLongRow
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact
@@ -45,21 +46,26 @@ internal class GccSeparator : CutSeparator {
             }
             var lpSum = 0.0
             for (c in cols) lpSum += ctx.primalOf(c)
-            if (lpSum < bounds[0] - tol) {
-                cuts.add(
-                    ctx.withIntervalPremises(
-                        Cut(cols.copyOf(), LongArray(cols.size) { 1L }, Relation.GE, bounds[0], global),
-                        countVars ?: intArrayOf(),
-                    ),
-                )
-            }
-            if (lpSum > bounds[1] + tol) {
-                cuts.add(
-                    ctx.withIntervalPremises(
-                        Cut(cols.copyOf(), LongArray(cols.size) { 1L }, Relation.LE, bounds[1], global),
-                        countVars ?: intArrayOf(),
-                    ),
-                )
+            val violatedLow = lpSum < bounds[0] - tol
+            val violatedHigh = lpSum > bounds[1] + tol
+            if (violatedLow || violatedHigh) {
+                val terms = SparseLongRow.take(cols, LongArray(cols.size) { 1L })
+                if (violatedLow) {
+                    cuts.add(
+                        ctx.withIntervalPremises(
+                            Cut(terms, Relation.GE, bounds[0], global),
+                            countVars ?: intArrayOf(),
+                        ),
+                    )
+                }
+                if (violatedHigh) {
+                    cuts.add(
+                        ctx.withIntervalPremises(
+                            Cut(terms, Relation.LE, bounds[1], global),
+                            countVars ?: intArrayOf(),
+                        ),
+                    )
+                }
             }
         }
         return cuts

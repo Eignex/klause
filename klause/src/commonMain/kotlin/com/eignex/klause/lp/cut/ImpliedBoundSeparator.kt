@@ -5,6 +5,7 @@ import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.propagation.propagatedImplicationGraph
+import com.eignex.klause.util.SparseLongRow
 import com.eignex.klause.util.pollStop
 
 // Each probed implication `A ⇒ B` is the inequality `litVal(A) ≤ litVal(B)`, with `litVal` of a negative literal
@@ -65,7 +66,12 @@ internal class ImpliedBoundSeparator(private val maxCandidates: Int = DEFAULT_MA
             val cTo = if (toPos) -1L else 1L
             val constSum = (if (fromPos) 0L else 1L) + (if (toPos) 0L else -1L)
             // cFrom·x_fc + cTo·x_tc + constSum ≤ 0  ⇒  rhs = −constSum.
-            return Cut(intArrayOf(fc, tc), longArrayOf(cFrom, cTo), Relation.LE, -constSum, global = true)
+            val terms = if (fc < tc) {
+                SparseLongRow.takeSorted(intArrayOf(fc, tc), longArrayOf(cFrom, cTo))
+            } else {
+                SparseLongRow.takeSorted(intArrayOf(tc, fc), longArrayOf(cTo, cFrom))
+            }
+            return Cut(terms, Relation.LE, -constSum, global = true)
         }
     }
 }

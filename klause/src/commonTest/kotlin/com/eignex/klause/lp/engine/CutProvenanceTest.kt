@@ -8,7 +8,7 @@ import kotlin.test.assertNotNull
 
 class CutProvenanceTest {
     @Test
-    fun `remapped input rows should retain authored terms and rational right sides`() {
+    fun `remapped input rows should canonicalize terms and retain rational right sides`() {
         val columns = intArrayOf(0, 2, 0, 1)
         val coefficients = longArrayOf(3, -1, 2, 0)
         val rhs = BigFraction.ofLong(3L).reciprocal()
@@ -16,11 +16,14 @@ class CutProvenanceTest {
         columns.fill(4)
         coefficients.fill(9)
 
+        assertContentEquals(intArrayOf(0, 2), row.terms.copyColumns())
+        assertContentEquals(longArrayOf(5, -1), row.terms.copyCoefficients())
+
         val lifted = row.remap(8) { 4 - it }
 
         assertEquals(8, lifted.index)
-        assertContentEquals(intArrayOf(4, 2, 4, 3), lifted.terms.copyColumns())
-        assertContentEquals(longArrayOf(3, -1, 2, 0), lifted.terms.copyCoefficients())
+        assertContentEquals(intArrayOf(2, 4), lifted.terms.copyColumns())
+        assertContentEquals(longArrayOf(-1, 5), lifted.terms.copyCoefficients())
         assertEquals(rhs, lifted.rhs)
     }
 

@@ -204,7 +204,7 @@ class LpModelTest {
     }
 
     @Test
-    fun `installed cuts should shift the floating right side in authored order`() {
+    fun `installed cuts should shift the floating right side in canonical column order`() {
         val model = LpBuilder().apply {
             val x = addRealVar(1.0, 2.0)
             val y = addRealVar(1.0, 2.0)
@@ -213,11 +213,11 @@ class LpModelTest {
             addRow(Cut(intArrayOf(y, z, x), longArrayOf(large, 1L, -large), Relation.LE, 0L))
         }.build(Sense.MINIMIZE)
 
-        assertEquals(0.0, assertNotNull(model.doubleView).rhs.single())
+        assertEquals(-1.0, assertNotNull(model.doubleView).rhs.single())
     }
 
     @Test
-    fun `installed cuts should sum duplicate floating coefficients in authored order`() {
+    fun `installed cuts should coalesce duplicate integer coefficients before floating conversion`() {
         val model = LpBuilder().apply {
             val x = addRealVar(0.0, 2.0)
             val y = addRealVar(0.0, 2.0)
@@ -225,7 +225,7 @@ class LpModelTest {
             addRow(Cut(intArrayOf(x, y, x, x), longArrayOf(large, 2L, 1L, -large), Relation.LE, 0L))
         }.build(Sense.MINIMIZE)
 
-        assertContentEquals(doubleArrayOf(2.0), assertNotNull(model.doubleView).colVal)
+        assertContentEquals(doubleArrayOf(1.0, 2.0), assertNotNull(model.doubleView).colVal)
     }
 
     @Test
@@ -249,20 +249,22 @@ class LpModelTest {
 
     @Test
     fun `integer coalescing should reject an overflowing prefix before cancellation`() {
-        val builder = LpBuilder().apply {
-            val column = addVar(0L, 2L)
-            addRow(IntArray(4) { column }, longArrayOf(Long.MAX_VALUE, 1L, -Long.MAX_VALUE, -1L), Relation.LE, 0L)
-        }
+        val builder = LpBuilder()
+        val column = builder.addVar(0L, 2L)
 
-        assertFailsWith<CheckedLongOverflowException> { builder.build(Sense.MINIMIZE) }
+        assertFailsWith<CheckedLongOverflowException> {
+            builder.addRow(IntArray(4) {
+                column
+            }, longArrayOf(Long.MAX_VALUE, 1L, -Long.MAX_VALUE, -1L), Relation.LE, 0L)
+        }
     }
 
     @Test
-    fun `integer rhs shifts should follow authored map order`() {
+    fun `integer rhs shifts should follow canonical column order regardless of map order`() {
         val builder = LpBuilder().apply {
-            val negative = addVar(-1L, -1L)
             val positive = addVar(1L, 1L)
-            addRow(linkedMapOf(positive to 1L, negative to 1L), Relation.LE, Long.MAX_VALUE)
+            val negative = addVar(-1L, -1L)
+            addRow(linkedMapOf(negative to 1L, positive to 1L), Relation.LE, Long.MAX_VALUE)
         }
 
         val model = builder.build(Sense.MINIMIZE)

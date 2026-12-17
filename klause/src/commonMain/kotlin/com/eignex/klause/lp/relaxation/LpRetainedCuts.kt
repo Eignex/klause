@@ -17,7 +17,6 @@ import com.eignex.klause.lp.engine.LpLayoutRemap
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.sortedNonzeroRowColumns
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
@@ -193,25 +192,26 @@ internal class LpRetainedCuts(private val observe: (CutFamily, String) -> Unit =
     }
 
     private fun row(state: LpExactState, id: Long, cut: Cut, proof: CutProvenance): LpScopedRow {
-        val coefficients = LinkedHashMap<Int, BigFraction>()
+        val terms = cut.terms
         val sign = if (cut.rel == Relation.GE) BigFraction.MINUS_ONE else BigFraction.ONE
         var rhs = BigFraction.ofLong(cut.rhs) * sign
-        for (index in 0 until cut.terms.size) {
-            val column = cut.terms.columnAt(index)
-            val coefficient = BigFraction.ofLong(cut.terms.coefficientAt(index)) * sign
-            coefficients[column] = (coefficients[column] ?: BigFraction.ZERO) + coefficient
+        var integralColumns = true
+        val rowTerms = ExactLpRowTerms.generate(terms.size, terms::columnAt) { index ->
+            val column = terms.columnAt(index)
+            val coefficient = BigFraction.ofLong(terms.coefficientAt(index)) * sign
             rhs -= coefficient * state.model.column(column).origin.value
+            if (!state.model.column(column).integral) integralColumns = false
+            ExactLpNumber.of(coefficient)
         }
         val zero = ExactLpSide(ExactLpNumber.of(0L))
-        val integral = rhs.den == BIG_ONE && coefficients.all { (column, coefficient) ->
-            coefficient.den == BIG_ONE && state.model.column(column).integral
-        }
-        val columns = sortedNonzeroRowColumns(coefficients, BigFraction::isZero)
         return LpScopedRow(
             id,
-            ExactLpRowTerms.fromOwnedColumns(columns) { ExactLpNumber.of(coefficients.getValue(columns[it])) },
+            rowTerms,
             ExactLpNumber.of(rhs),
-            ExactLpColumn(ExactLpBounds(zero, if (cut.rel == Relation.EQ) zero else null), integral = integral),
+            ExactLpColumn(
+                ExactLpBounds(zero, if (cut.rel == Relation.EQ) zero else null),
+                integral = integralColumns && rhs.den == BIG_ONE,
+            ),
             ExactLpRow(global = proof.global),
         )
     }

@@ -8,6 +8,7 @@ import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.util.SparseLongRow
 import com.eignex.util.numbers.addExact
 
 // Pairwise all-different variable groups: plain AllDifferent, SymmetricAllDifferent, and each side of Inverse,
@@ -67,14 +68,16 @@ internal class AllDifferentSeparator : CutSeparator {
             val global = liveIntervalsAreDeclared(ctx, vars)
             var lpSum = 0.0
             for (c in cols) lpSum += ctx.primalOf(c)
-            val ones = LongArray(cols.size) { 1L }
-            if (lpSum < minSum - tol) {
-                cuts.add(ctx.withIntervalPremises(Cut(cols.copyOf(), ones, Relation.GE, minSum, global), vars))
-            }
-            if (lpSum > maxSum + tol) {
-                cuts.add(ctx.withIntervalPremises(
-                    Cut(cols.copyOf(), LongArray(cols.size) { 1L }, Relation.LE, maxSum, global), vars,
-                ))
+            val violatedMin = lpSum < minSum - tol
+            val violatedMax = lpSum > maxSum + tol
+            if (violatedMin || violatedMax) {
+                val terms = SparseLongRow.take(cols, LongArray(cols.size) { 1L })
+                if (violatedMin) {
+                    cuts.add(ctx.withIntervalPremises(Cut(terms, Relation.GE, minSum, global), vars))
+                }
+                if (violatedMax) {
+                    cuts.add(ctx.withIntervalPremises(Cut(terms, Relation.LE, maxSum, global), vars))
+                }
             }
         }
         return cuts
