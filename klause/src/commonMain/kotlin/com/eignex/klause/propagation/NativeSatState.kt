@@ -845,6 +845,7 @@ internal class NativeSatState(
         if (watches.materializationWork != 0L) {
             put("watchPostingMaterializationWork", watches.materializationWork)
             put("watchPostingPromotions", watches.promotedLists)
+            put("watchPostingRestorations", watches.restoredLists)
         }
     }
 

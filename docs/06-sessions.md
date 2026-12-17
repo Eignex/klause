@@ -362,8 +362,9 @@ checks the propagation work ceiling after accounting for the current watch sweep
 The live source and overflow postings occupy one array, which releases when the
 list empties. A per-session byte allowance covers the directory and contiguous
 arrays, including their overlap during growth. Growth beyond the allowance
-restores at most one list's bounded split storage. The propagation ledger charges
-directory allocation, copies, and the mandatory work to grow or restore a list.
+restores at most one list's bounded split storage. A restored list stays split
+until it empties. The propagation ledger charges directory allocation, copies,
+and the mandatory work to grow or restore a list.
 
 ### Parallel cap
 

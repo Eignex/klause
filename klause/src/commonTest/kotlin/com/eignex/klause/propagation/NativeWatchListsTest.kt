@@ -119,6 +119,7 @@ class NativeWatchListsTest {
     fun `contiguous postings retain order across tail pages and retirement compaction`() {
         val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2))), 8)
         val learned = LongArray(33) { packNativeWatch(it + 1, 4) }
+        watches.refreshBlocker(0, 0, packNativeWatch(0, 4))
         for (entry in learned) watches.append(0, entry, Long.MAX_VALUE)
         assertNotNull(watches.borrowContiguous(0))
         watches.setRetirementEpoch(0, 7)
@@ -143,6 +144,9 @@ class NativeWatchListsTest {
         val seed = NativeWatchSeed(arrayOf(Clause(intArrayOf(0, 2))), 8)
         val sparse = NativeWatchLists(seed)
         val promoted = NativeWatchLists(seed)
+        val source = packNativeWatch(0, 4)
+        sparse.refreshBlocker(0, 0, source)
+        promoted.refreshBlocker(0, 0, source)
 
         val sparseWork = (1..33).sumOf { sparse.append(0, packNativeWatch(it, 4)) }
         val promotedWork = (1..33).sumOf { promoted.append(0, packNativeWatch(it, 4), Long.MAX_VALUE) }
@@ -154,7 +158,8 @@ class NativeWatchListsTest {
     @Test
     fun `a list that outgrows its contiguous limit restores the split postings`() {
         val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2))), 8)
-        val entries = LongArray(NATIVE_POSTING_SIZE + 1) { packNativeWatch(it, if (it == 0) 2 else 4) }
+        val entries = LongArray(NATIVE_POSTING_SIZE + 1) { packNativeWatch(it, 4) }
+        watches.refreshBlocker(0, 0, entries[0])
         for (index in 1 until entries.lastIndex) watches.append(0, entries[index], Long.MAX_VALUE)
         assertEquals(NATIVE_POSTING_SIZE, assertNotNull(watches.borrowContiguous(0)).size)
 
@@ -162,11 +167,18 @@ class NativeWatchListsTest {
 
         assertNull(watches.borrowContiguous(0))
         assertContentEquals(entries, LongArray(watches.size(0)) { watches[0, it] })
+        watches.truncateTo(0, 2)
+        for (index in 2..12) watches.append(0, entries[index], Long.MAX_VALUE)
+        assertNull(watches.borrowContiguous(0))
+        watches.truncateTo(0, 0)
+        for (index in 0..8) watches.append(0, entries[index], Long.MAX_VALUE)
+        assertNotNull(watches.borrowContiguous(0))
     }
 
     @Test
     fun `promotion waits when its copy would spend unavailable work`() {
         val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2))), 8)
+        watches.refreshBlocker(0, 0, packNativeWatch(0, 4))
         for (handle in 1..7) watches.append(0, packNativeWatch(handle, 4), Long.MAX_VALUE)
 
         watches.append(0, packNativeWatch(8, 4), 1L)
