@@ -9,18 +9,18 @@ enforced before publication.
 
 ## Pipeline
 
-Presolve runs in phases over one model. A source phase works on the declared model
-before the root bake and catches cheap refutations, such as a gcd-indivisible
-equality, before propagation would narrow a wide domain one step per round. The
-root bake intersects each closed integer column's stated value set with its model
-bounds, preserving holes, and refutes an empty intersection. It then establishes
-the propagation fixpoint of the root model. Optional failed-literal and singleton
-arc consistency tiers extend it from the presolve lane,
-so the engine never depends on presolve. Finite rounds follow.
+Presolve runs bounded-fixpoint rounds over one [session matrix](#session-matrix)
+before building the propagation engine, catching cheap refutations such as a
+gcd-indivisible equality before propagation would narrow a wide domain one step per
+round. On load, each closed integer column intersects its stated value set with its
+model bounds, preserving holes and refuting an empty intersection. After presolve
+materializes the surviving factors, the root bake builds `BakedProblem` and
+`PropagationState` once to establish the root propagation fixpoint; optional
+failed-literal and singleton arc consistency tiers extend it from the presolve lane,
+so the engine never depends on presolve.
 
-Structural reduction and dual fixing share a column view over source declarations
-or root-propagated domains. Source ranges intersect the bounds with any declared
-value set, including its holes. Structural hooks require every integer column
+Structural reduction and dual fixing read the session matrix's column bounds and
+sparse value sets, including holes. Structural hooks require every integer column
 they read to be closed. Dual fixing needs a finite endpoint in the direction it pins.
 
 For numerical satisfaction and optimization, finite route preparation lowers
@@ -29,30 +29,27 @@ with finite presolve, so any reconstruction that reads a selector runs before th
 witness drops those columns. Acceptance checks the reconstructed point against the
 original extrema under the source tolerance.
 
-Source and finite rounds share one bounded-fixpoint scheduler. A pass above the
-cheapest tier reruns only after other passes changed at least 1% of the model and met
-its observed cost/yield threshold: charged analysis and rebuild work, divided by the
-pass's entry weight (unit weight for self-metered passes) and retained yield,
-estimates the intervening changes needed before another analysis. Yield is the
-largest of net occurrences removed, factors removed, reported columns narrowed or
-columns fixed, with a floor of one; distinct new Boolean unit pins count as fixed
-columns, existing units and finite root fixings do not. Empty and interrupted calls
-keep their cost, and only completed misses can park a pass. Unmetered calls use the
-1% threshold without accounting scans.
+Presolve rounds share one bounded-fixpoint scheduler. A pass above the cheapest tier
+reruns only after other passes changed at least 1% of the model and met its observed
+cost/yield threshold: charged matrix work, divided by the pass's base weight (unit
+weight for self-metered passes) and retained yield, estimates the intervening
+changes needed before another analysis. Yield is the largest of net occurrences
+removed, live slots removed, reported columns narrowed or columns fixed, with a
+floor of one; distinct new Boolean pins count as fixed columns, while already
+established pins do not. Empty and interrupted calls keep their cost, and only
+completed misses can park a pass. Unmetered calls use the 1% threshold without
+accounting scans, and metered passes charge matrix operations directly without a
+whole-model entry rescan.
 
-A metered pass starts only if its slice covers its entry charge and leaves work
-for analysis. An unaffordable entry leaves the remaining work available to other
-passes and keeps any already measured sizing cost.
-
-Three passes track the premises of a completed miss instead, in both lanes, and wake
-when a relevant revision changes while unrelated factor, pin and range changes keep
-them parked: parity elimination watches XOR and integral equality rows, participating
-Boolean pins and odd-coefficient integer ranges; coefficient strengthening watches
-implied integral equalities, complete integer or Boolean rows and participating
-integer inequality endpoints; opt-in row sparsification watches complete integral
-rows only. Tracking reads changed factors and participating columns, charges the
-phase allowance, stops on its cancellation, is bounded by live participating columns
-and dies with its lane; interrupted tracking discards its state and publishes no
+Three passes track the premises of a completed miss instead, waking when a relevant
+revision changes while unrelated factor, pin and range changes keep them parked:
+parity elimination watches XOR and integral equality rows, participating Boolean
+pins and odd-coefficient integer ranges; coefficient strengthening watches implied
+integral equalities, complete integer or Boolean rows and participating integer
+inequality endpoints; opt-in row sparsification watches complete integral rows only.
+Tracking reads changed factors and participating columns, charges the phase
+allowance, stops on its cancellation, is bounded by live participating columns and
+dies with its session; interrupted tracking discards its state and publishes no
 revision. A changed revision establishes eligibility, not an obligation to spend, and
 other parked analyses keep their completed misses. These signals are deterministic
 spending heuristics, not predictions or proofs of search savings, and cancellation
@@ -92,11 +89,11 @@ reuse. Template construction spends the same allowance, unfinished preparation
 publishes no reusable state, and reuse changes assembly work only, not pass
 admission, probe selection, reconstruction guarantees or source authority.
 
-The round-boundary diminishing-return check counts live factors plus integer-domain
-endpoint spans, saturating at `Long.MAX_VALUE` in incremental and rebuilt hosts
-alike, so saturation can hide reductions; the source lane counts live factors only. A
-round below the abort fraction (0.001 by default) ends iteration; this structural
-heuristic supplies no runtime guarantee.
+The round-boundary diminishing-return check counts live slots plus closed
+integer-domain endpoint spans, saturating at `Long.MAX_VALUE`, so saturation can
+hide reductions; open-domain sessions count live slots only. A round below the abort
+fraction (0.001 by default) ends iteration; this structural heuristic supplies no
+runtime guarantee.
 
 | Family | Passes |
 |---|---|
@@ -164,6 +161,67 @@ sweep or emitted LP nonzeros. Neither `preserveStructure` nor the impact view
 changes correctness admission, query guarantees or source reconstruction, or
 suppresses other passes. A smaller representation alone does not qualify a default
 policy change.
+
+## Session matrix
+
+Presolve operates on one session-owned mutable matrix rather than rebuilding an
+immutable model after each pass. Ingestion translates `Factor.linearForm`
+(`LinearRow`) and non-linear factors once when opening the session, materialization
+emits surviving factors once at session exit, and the propagation engine
+(`PropagationState` and `BakedProblem`) is built once after presolve rather than
+rebuilt or re-baked after productive passes.
+
+### Storage
+
+The matrix holds column state for all three `Term` variable namespaces: Boolean
+truth pins, integer bounds with open-side tracking and optional sparse finite value
+sets with holes, and real lower and upper interval endpoints (`-Infinity` and
+`+Infinity` when open). A stable-slot table stores linear rows alongside non-linear
+factors (clauses and structured globals); dropped slots are tombstoned in place and
+never renumbered during presolve. The session owns the active linear objective and
+the typed `SourceRebuilds` reconstruction stack alongside the slot table.
+
+Each linear row uses one canonical representation over sorted tagged `Term`
+references (`Bool` literals, `Int` columns and `Real` columns): exact integral or
+floating coefficients, a two-sided interval `[lower, upper]` with per-side
+strictness (or an excluded point `!=`), and an optional reifying Boolean activator
+(`ALWAYS` when unconditional). Unconditional single-variable linear rows fold
+directly into their Boolean, integer or real column bounds on load and whenever
+fixed-column removal shortens a row to one variable, tombstoning the row so no
+single-variable linear row survives presolve. Under a positive source feasibility
+tolerance, real and tolerance-relaxed row folding stays in float arithmetic under
+the source tolerance and never falls back to exact arithmetic.
+
+### Occurrence index and change notification
+
+The session maintains a single variable-to-slot occurrence index across Boolean,
+integer and real columns covering both linear rows and non-linear factors, with
+incrementally maintained live degree counts. Passes read this shared index and build
+no private variable-to-row indexes.
+
+Row additions, term edits, tombstones and column bound or domain narrowings append
+to monotonic session change logs read through per-pass cursors (`changedRows` and
+`changedCols` across Boolean, integer and real coordinates). A pass scans live
+entries on its first visit and drains only entries modified since its cursor on
+later visits. One changed-row sweep applies per-row rules in a single visit per
+changed row: fixed-column removal, single-variable bound folding, interval activity
+bound tightening across Boolean, integer and real columns, GCD and coefficient
+strengthening, and Diophantine tightening.
+
+### Pass execution and charging
+
+Each pass is written once against the session matrix, dispatching on mathematical
+row and column properties — unconditional versus activated, discrete versus
+continuous, exact versus tolerance-relaxed, closed versus open sides and finite
+holes — rather than separate source and finite pass bodies or concrete `Factor`
+subclasses.
+
+Passes read and mutate rows, column bounds and holes, the active objective and
+`SourceRebuilds` through the matrix API. Completed sound reductions commit in place,
+while interrupted scans discard unfinished transactions. Every pass charges counted
+matrix operations (row and term reads, occurrence traversals, row mutations and
+column tightenings) directly to `PresolveBudget` as they happen, with construction
+charged where it happens and no whole-model entry rescan or wall-clock rate band.
 
 ## Guarantees and source mappings
 
@@ -456,16 +514,12 @@ An all-clausal base stores ordered factor IDs in contiguous literal ranges and
 reads the initial blockers from the clauses. The first edit to a literal copies
 its postings into the mutable index and records their positions.
 Custom projections supply their own propagation and watcher metadata.
-The session retains integer factor occurrences by stable row ID and updates
-cached Boolean reader counts on factor changes. Comparison-clause folding counts all factor
-readers, including arithmetic factors that have no finite propagator.
-Its binary-column check and singleton inequality projection reuse the session's
-integer incidence.
-The source round host captures its index on the first reader and updates stable
-slots through source factor edits. An interrupted update discards the index.
-Every nonempty delta invalidates that view's captured deductions. Final materialization uses
-the same path unless optional probing requires a fresh bake over the live factors;
-an established conflict needs no probing.
+Comparison-clause folding, binary-column checks and singleton inequality projection
+read live readers and degrees from the [session matrix](#session-matrix)'s shared
+occurrence index, counting all factor readers including arithmetic factors that have
+no finite propagator. Final materialization emits surviving factors once before the
+root bake, unless optional probing requires a fresh bake over the live factors; an
+established conflict needs no probing.
 Completed root-probing refutations remain terminal across empty finite schedules,
 no-op incremental returns and later optional stops. Finite preparation retains that
 verdict before selecting an engine projection; interrupted hypothetical branches
@@ -526,13 +580,11 @@ nor charges theory time to preparation.
 `PresolveInvocationStats` records each pass's lane, exclusive elapsed time and
 phase work, including its construction/propagation share. Outcomes distinguish an
 eligibility skip, completed empty analysis, retained reductions, refutation and
-observed interruption. Namespace and candidate-shape checks precede entry scans;
-factor-count gates read the finite session's maintained live count. Closed discrete
-sources skip open-range probing, and integer-row-only analyses require integer columns.
-Entry size is cached per immutable factor revision and maintained from finite-session
-deltas. Entry analysis also caches source unit pins; finite calls read maintained
-root fixings. Dimensions, available occurrence counts and explicit column narrowings
-describe yield without another whole-model scan.
+observed interruption. Namespace and candidate-shape checks precede pass execution;
+slot-count gates read the session matrix's maintained live counts. Closed discrete
+sources skip open-range probing, and integer-row-only analyses require integer
+columns. Maintained matrix dimensions, live degree counts, Boolean pins and explicit
+column narrowings describe yield without a whole-model entry scan.
 
 `PresolvePreparationStats` separately attributes pre-bake LPs, root and engine
 bakes, finite-session construction/materialization, source encoder rebuilding,
