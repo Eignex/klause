@@ -35,6 +35,10 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     fun borrowContiguous(lit: Int): LongArray? =
         contiguous?.get(lit ushr TAIL_SHIFT)?.entries?.get(lit and TAIL_MASK)
 
+    fun needsCopyHeadroom(): Boolean =
+        contiguousBytes - replacedTailBytes > CONTIGUOUS_BYTE_BUDGET - MAX_RESTORE_OVERLAP ||
+            contiguousBytes > CONTIGUOUS_COPY_LIMIT - MAX_RESTORE_OVERLAP * 2L
+
     private fun credit(words: Int, tailBytes: Long): Long = minOf(words.toLong() * Long.SIZE_BYTES, tailBytes)
 
     private fun fitsCopy(newBytes: Long): Boolean =

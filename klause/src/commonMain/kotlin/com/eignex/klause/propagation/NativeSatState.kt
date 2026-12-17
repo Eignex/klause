@@ -1286,6 +1286,7 @@ internal class NativeSatState(
     }
 
     private fun trimWatchStorage(lit: Int) {
+        if (!watches.needsCopyHeadroom()) return
         val grant = availableWatchWork()
         if (grant > 0L) state.work += watches.trimAfterFalseSweep(lit, grant)
     }
