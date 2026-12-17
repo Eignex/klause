@@ -119,7 +119,8 @@ retraction discards the frames at and above that level, and only the assertion
 covers their untried alternatives. Applying it either resumes there or refutes that
 level, and a refutation can yield the next consequence of a bounded cascade. A
 consequence that cannot assert, first or cascaded, leaves the traversal at the
-level its conflict refuted, which steps back chronologically.
+level its conflict refuted, which steps back chronologically. An empty consequence
+rests on no decision, so retracting to it exhausts the run.
 
 A node-owned learned consequence can retain unfinished shared propagation only
 after its native registration and consequence publication have completed. A

@@ -339,4 +339,22 @@ class LpLearnedConflictTest {
             assertFalse(run.learnedPropagationPending)
         }
     }
+
+    @Test
+    fun `a contradiction learned from a node bound should exhaust the run`() {
+        var issued = false
+        val native = PropagationSession(Problem(3, 0, emptyArray(), emptyArray()))
+        val cp = CpSearchComponent(native, branching = CpBranching.None)
+        val session = SearchSession(listOf(cp))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        val run = session.openRun(3, nodePolicy = object : SearchNodePolicy {
+            override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
+                if (issued || context.decisionLevel != 1) return SearchNodeDisposition.Expand
+                issued = true
+                return SearchNodeDisposition.Backjump(LpLearnedConflict(Learned(IntArray(0), 0, 0, IntArray(0)), cp))
+            }
+        })
+
+        assertEquals(SearchRunEvent.Exhausted, run.next())
+    }
 }
