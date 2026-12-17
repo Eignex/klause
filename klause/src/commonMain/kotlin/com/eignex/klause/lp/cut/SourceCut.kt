@@ -27,7 +27,8 @@ import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.lp.relaxation.layoutFor
 import com.eignex.klause.lp.rowDivisor
 import com.eignex.klause.lp.scaledRowCoefficient
-import com.eignex.klause.util.LongRowTerms
+import com.eignex.klause.util.SparseLongRow
+import com.eignex.klause.util.sortedNonzeroRowColumns
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
@@ -296,8 +297,10 @@ internal class SourceCut(
                 return CutMapping.Declined(CutMappingDecline.ARITHMETIC_LIMIT)
             }
         }
-        val values = coefficients.filterValues { !it.isZero }
-        val all = values.values.toList() + bound
+        val rowColumns = sortedNonzeroRowColumns(coefficients, BigFraction::isZero)
+        val all = List(rowColumns.size + 1) { index ->
+            if (index < rowColumns.size) coefficients.getValue(rowColumns[index]) else bound
+        }
         val scale = commonRowDenominator(all, accept = { it.magnitudeBitLength() <= limits.bits })
             ?: return CutMapping.Declined(CutMappingDecline.ARITHMETIC_LIMIT)
         val scaledIntegers = all.map { it.scaledRowCoefficient(scale) }
@@ -327,7 +330,7 @@ internal class SourceCut(
             family,
         )
         if (proof !== original && !limits.accepts(proof)) return CutMapping.Declined(CutMappingDecline.ARITHMETIC_LIMIT)
-        val terms = LongRowTerms.take(values.keys.toIntArray(), LongArray(values.size) { integers[it].toLongExact() })
+        val terms = SparseLongRow.takeSorted(rowColumns, LongArray(rowColumns.size) { integers[it].toLongExact() })
         val result = CutMapping.Mapped(
             Cut(
                 terms,

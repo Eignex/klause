@@ -5,13 +5,13 @@ Its basis state, exact checks and resource limits remain separate from model-fac
 
 ## Sparse matrix assembly
 
-The builder owns its input arrays. Integer inputs with strictly ascending LP
-columns and nonzero coefficients share `SparseLongRow` storage with other
-integer rows. Other inputs keep their authored sequence for right-hand-side
-shifts and a stable column order for duplicate sums. The builder creates both
-sparse matrix layouts from the same coalesced entries. The row layout remains
-available to component and neighborhood scans. Installed cuts lend their immutable
-terms to the builder, which uses the same authored shifts and duplicate grouping.
+The builder owns its input arrays and canonicalizes every row at construction:
+terms are sorted by LP column, repeated columns are merged and zero coefficients
+are dropped. Integer rows and installed cuts share `SparseLongRow` storage.
+Real rows merge repeated columns in source order with checked binary64
+accumulation, marking rounding even when a sum cancels. The builder shifts
+right-hand sides and emits both sparse matrix layouts from those canonical rows.
+The row layout remains available to component and neighborhood scans.
 A representable ranged comparison shares one logical slack bounded by the
 interval width. Numerical assembly uses separate endpoint rows when the boxed
 form would change a shifted endpoint. Bound rebinding and neighborhood

@@ -440,8 +440,8 @@ from free ones, allowing finite branching where its admission conditions hold.
    finite lower bound, supplied by a paired opposite row or by an exact LP minimum
    after a homogeneous cone LP proves the activity cannot decrease without limit.
    Other rows go to the unbounded set.
-2. **Transform.** The split's ordered coefficients initialize private mutable
-   rows for the transform. The rows are rewritten into mixed echelon form
+2. **Transform.** The split's nonzero ordered coefficients initialize private
+   mutable rows for the transform. The rows are rewritten into mixed echelon form
    with a Hermite integer tail, using unimodular column operations from
    [`lp.lattice`](20-linear-programming.md) that preserve the integer lattice.
 3. **Bound.** Forward substitution derives a range for every transformed

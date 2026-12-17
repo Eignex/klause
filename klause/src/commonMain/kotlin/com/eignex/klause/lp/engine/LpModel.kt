@@ -2,10 +2,11 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.exact.ExactSimplexDoubleView
 import com.eignex.klause.simplex.exact.ExactSimplexModel
-import com.eignex.klause.util.LongRowTerms
 import com.eignex.klause.util.SparseLongRow
+import com.eignex.klause.util.sortedNonzeroRowColumns
 import com.eignex.util.arrays.argsortByIntKey
 import com.eignex.util.arrays.binarySearchInt
+import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
@@ -401,7 +402,6 @@ internal class LpBuilder {
         val rel: Relation,
         val global: Boolean,
         val premises: LpRowPremises?,
-        private val order: IntArray?,
     ) {
         abstract val size: Int
         abstract val rhs: Long
@@ -409,84 +409,105 @@ internal class LpBuilder {
         open val strict: Boolean get() = false
         open val lower: Long? get() = null
         open val lowerD: Double? get() = null
+        open val inexactCoefficients: Boolean get() = false
 
         abstract fun columnAt(index: Int): Int
         abstract fun wordAt(index: Int): Long
         open fun doubleAt(index: Int): Double = wordAt(index).toDouble()
-
-        inline fun forEachColumnGroup(visit: (column: Int, start: Int, end: Int) -> Unit) {
-            val sorted = order
-            if (sorted == null) {
-                for (index in 0 until size) visit(columnAt(index), index, index + 1)
-                return
-            }
-            var start = 0
-            while (start < sorted.size) {
-                val column = columnAt(sorted[start])
-                var end = start + 1
-                while (end < sorted.size && columnAt(sorted[end]) == column) end++
-                visit(column, start, end)
-                start = end
-            }
-        }
-
-        fun sourceIndex(sortedIndex: Int): Int = order?.get(sortedIndex) ?: sortedIndex
     }
 
-    private class CanonicalRow(
+    private class IntegerRow(
         private val terms: SparseLongRow,
         rel: Relation,
+        override val rhs: Long,
+        override val lower: Long?,
         global: Boolean,
         premises: LpRowPremises?,
-    ) : RawRow(rel, global, premises, order = null) {
+    ) : RawRow(rel, global, premises) {
         override val size: Int get() = terms.size
-        override val rhs: Long get() = checkNotNull(if (rel == Relation.GE) terms.lower else terms.upper)
-        override val lower: Long? get() = if (rel == Relation.LE) terms.lower else null
 
         override fun columnAt(index: Int): Int = terms.columnAt(index)
         override fun wordAt(index: Int): Long = terms.coefficientAt(index)
     }
 
-    // Keep authored order for shifting the RHS and use the same stable index for both sparse layouts.
-    private class AuthoredRow(
+    // Owns its sorted nonzero coefficients; [inexactCoefficients] records binary64 rounding while merging duplicates.
+    private class RealRow(
         private val cols: IntArray,
+        private val doubles: DoubleArray,
         rel: Relation,
+        override val rhsD: Double,
+        override val lowerD: Double?,
+        override val strict: Boolean,
+        override val inexactCoefficients: Boolean,
         global: Boolean,
         premises: LpRowPremises?,
-        order: IntArray?,
-        private val words: LongArray? = null,
-        private val doubles: DoubleArray? = null,
-        override val rhs: Long = 0L,
-        override val lower: Long? = null,
-        override val rhsD: Double? = null,
-        override val lowerD: Double? = null,
-        override val strict: Boolean = false,
-    ) : RawRow(rel, global, premises, order) {
+    ) : RawRow(rel, global, premises) {
         override val size: Int get() = cols.size
+        override val rhs: Long get() = 0L
 
         override fun columnAt(index: Int): Int = cols[index]
-        override fun wordAt(index: Int): Long = words?.get(index) ?: 0L
-        override fun doubleAt(index: Int): Double = doubles?.get(index) ?: wordAt(index).toDouble()
+        override fun wordAt(index: Int): Long = 0L
+        override fun doubleAt(index: Int): Double = doubles[index]
     }
 
-    private class InstalledCutRow(
-        private val terms: LongRowTerms,
-        rel: Relation,
-        override val rhs: Long,
-        global: Boolean,
-        order: IntArray?,
-    ) : RawRow(rel, global, premises = null, order = order) {
-        override val size: Int get() = terms.size
+    private class CanonicalRealTerms(
+        val cols: IntArray,
+        val vals: DoubleArray,
+        val inexactCoefficients: Boolean,
+    )
 
-        override fun columnAt(index: Int): Int = terms.columnAt(index)
-        override fun wordAt(index: Int): Long = terms.coefficientAt(index)
-    }
-
-    private inline fun columnOrder(size: Int, crossinline columnAt: (Int) -> Int): IntArray? {
-        for (index in 1 until size) {
-            if (columnAt(index - 1) >= columnAt(index)) return argsortByIntKey(size) { columnAt(it) }
+    private fun canonicalizeRealTerms(cols: IntArray, vals: DoubleArray): CanonicalRealTerms {
+        if (cols.isEmpty()) return CanonicalRealTerms(emptyIntArray(), emptyDoubleArray(), false)
+        var ordered = true
+        var nonzeroCount = 0
+        for (index in cols.indices) {
+            if (vals[index] != 0.0) nonzeroCount++
+            if (index > 0 && cols[index - 1] >= cols[index]) ordered = false
         }
-        return null
+        if (ordered) {
+            if (nonzeroCount == cols.size) return CanonicalRealTerms(cols.copyOf(), vals.copyOf(), false)
+            if (nonzeroCount == 0) return CanonicalRealTerms(emptyIntArray(), emptyDoubleArray(), false)
+            val outCols = IntArray(nonzeroCount)
+            val outVals = DoubleArray(nonzeroCount)
+            var write = 0
+            for (index in cols.indices) {
+                val value = vals[index]
+                if (value != 0.0) {
+                    outCols[write] = cols[index]
+                    outVals[write] = value
+                    write++
+                }
+            }
+            return CanonicalRealTerms(outCols, outVals, false)
+        }
+
+        val order = argsortByIntKey(cols.size) { cols[it] }
+        val arithmetic = ExactDoubleArithmetic()
+        val outCols = IntArray(cols.size)
+        val outVals = DoubleArray(cols.size)
+        var outSize = 0
+        var start = 0
+        while (start < order.size) {
+            val column = cols[order[start]]
+            var sum = vals[order[start]]
+            var end = start + 1
+            while (end < order.size && cols[order[end]] == column) {
+                sum = arithmetic.sum(sum, vals[order[end]])
+                end++
+            }
+            if (sum != 0.0) {
+                outCols[outSize] = column
+                outVals[outSize] = sum
+                outSize++
+            }
+            start = end
+        }
+        if (outSize == 0) return CanonicalRealTerms(emptyIntArray(), emptyDoubleArray(), arithmetic.rounded)
+        return CanonicalRealTerms(
+            if (outSize == outCols.size) outCols else outCols.copyOf(outSize),
+            if (outSize == outVals.size) outVals else outVals.copyOf(outSize),
+            arithmetic.rounded,
+        )
     }
 
     private val rows = ArrayList<RawRow>()
@@ -580,12 +601,30 @@ internal class LpBuilder {
         lower: Double? = null,
     ) {
         require(cols.size == vals.size) { "cols/vals length mismatch: ${cols.size} vs ${vals.size}" }
+        val canonical = canonicalizeRealTerms(cols, vals)
+        appendRealRow(canonical, rel, rhs, strict, premiseLits, validity, lower, cols.size)
+    }
+
+    private fun appendRealRow(
+        terms: CanonicalRealTerms,
+        rel: Relation,
+        rhs: Double,
+        strict: Boolean,
+        premiseLits: IntArray,
+        validity: LpRowPremises?,
+        lower: Double?,
+        inputSize: Int,
+    ) {
         anyRealRow = true
-        val columns = cols.copyOf()
         rows.add(
-            AuthoredRow(
-                columns,
+            RealRow(
+                terms.cols,
+                terms.vals,
                 rel,
+                rhsD = rhs,
+                lowerD = lower,
+                strict = strict,
+                inexactCoefficients = terms.inexactCoefficients,
                 global = premiseLits.isEmpty() && validity == null,
                 premises = if (validity != null) {
                     LpRowPremises(validity.vars, validity.isUpper, validity.thresholds, validity.boolLits + premiseLits)
@@ -594,14 +633,9 @@ internal class LpBuilder {
                 } else {
                     LpRowPremises(emptyIntArray(), BooleanArray(0), emptyLongArray(), premiseLits.copyOf())
                 },
-                order = columnOrder(columns.size) { columns[it] },
-                doubles = vals.copyOf(),
-                rhsD = rhs,
-                strict = strict,
-                lowerD = lower,
             ),
         )
-        rowEntries += cols.size
+        rowEntries += inputSize
     }
 
     // The logical slack must carry both endpoints after the variable origins have shifted the rows.
@@ -613,13 +647,16 @@ internal class LpBuilder {
         validity: LpRowPremises? = null,
         preserveFloatSides: Boolean = true,
     ) {
+        require(cols.size == vals.size) { "cols/vals length mismatch: ${cols.size} vs ${vals.size}" }
+        val canonical = canonicalizeRealTerms(cols, vals)
         if (lower <= upper && (upper - lower).isFinite() &&
-            (!preserveFloatSides || keepsFloatRange(cols, lower, upper) { vals[it] })
+            (!preserveFloatSides ||
+                keepsFloatRange(canonical.cols.size, lower, upper, canonical.cols::get, canonical.vals::get))
         ) {
-            addRealRow(cols, vals, Relation.LE, upper, validity = validity, lower = lower)
+            appendRealRow(canonical, Relation.LE, upper, strict = false, emptyIntArray(), validity, lower, cols.size)
         } else {
-            addRealRow(cols, vals, Relation.GE, lower, validity = validity)
-            addRealRow(cols, vals, Relation.LE, upper, validity = validity)
+            appendRealRow(canonical, Relation.GE, lower, strict = false, emptyIntArray(), validity, null, cols.size)
+            appendRealRow(canonical, Relation.LE, upper, strict = false, emptyIntArray(), validity, null, cols.size)
         }
     }
 
@@ -633,17 +670,23 @@ internal class LpBuilder {
     ): Boolean {
         require(cols.size == vals.size) { "row columns and coefficients must align" }
         if (lower > upper || subExactOrNull(upper, lower) == null || lower.roundsInBinary64() ||
-            upper.roundsInBinary64() || vals.any { it.roundsInBinary64() } ||
-            !keepsFloatRange(cols, lower.toDouble(), upper.toDouble()) { vals[it].toDouble() }
+            upper.roundsInBinary64()
         ) return false
-        appendIntegerRow(cols.copyOf(), vals.copyOf(), Relation.LE, upper, premises == null, premises, lower)
+        val terms = SparseLongRow.snapshot(cols, vals)
+        if ((0 until terms.size).any { terms.coefficientAt(it).roundsInBinary64() } ||
+            !keepsFloatRange(terms.size, lower.toDouble(), upper.toDouble(), terms::columnAt) {
+                terms.coefficientAt(it).toDouble()
+            }
+        ) return false
+        appendIntegerRow(terms, Relation.LE, upper, premises == null, premises, cols.size, lower)
         return true
     }
 
     private inline fun keepsFloatRange(
-        cols: IntArray,
+        size: Int,
         lower: Double,
         upper: Double,
+        columnAt: (Int) -> Int,
         coefficient: (Int) -> Double,
     ): Boolean {
         val arithmetic = ExactDoubleArithmetic()
@@ -651,8 +694,8 @@ internal class LpBuilder {
         if (arithmetic.rounded) return false
         var shiftedLower = lower
         var shiftedUpper = upper
-        for (index in cols.indices) {
-            val column = cols[index]
+        for (index in 0 until size) {
+            val column = columnAt(index)
             if (column !in continuousCols && lo[column].roundsInBinary64()) return false
             val origin = contLo.getOrDefault(column, lo[column].toDouble())
             val shift = arithmetic.product(coefficient(index), origin)
@@ -675,47 +718,30 @@ internal class LpBuilder {
         premises: LpRowPremises? = null,
     ) {
         require(cols.size == vals.size) { "cols/vals length mismatch: ${cols.size} vs ${vals.size}" }
-        appendIntegerRow(cols.copyOf(), vals.copyOf(), rel, rhs, global, premises)
+        appendIntegerRow(SparseLongRow.snapshot(cols, vals), rel, rhs, global, premises, cols.size)
     }
 
     fun addRow(cut: Cut) {
-        val terms = cut.terms
-        val order = if (terms is SparseLongRow) null else columnOrder(terms.size) { terms.columnAt(it) }
-        rows.add(InstalledCutRow(terms, cut.rel, cut.rhs, cut.global, order))
-        rowEntries += terms.size
+        appendIntegerRow(cut.terms, cut.rel, cut.rhs, cut.global, premises = null, inputSize = cut.terms.size)
     }
 
     fun addRow(coeffs: Map<Int, Long>, rel: Relation, rhs: Long) {
-        val cols = IntArray(coeffs.size)
-        val vals = LongArray(coeffs.size)
-        var k = 0
-        for ((j, c) in coeffs) {
-            cols[k] = j
-            vals[k] = c
-            k++
-        }
-        appendIntegerRow(cols, vals, rel, rhs, global = true, premises = null)
+        val cols = sortedNonzeroRowColumns(coeffs) { it == 0L }
+        val vals = LongArray(cols.size) { coeffs.getValue(cols[it]) }
+        appendIntegerRow(SparseLongRow.takeSorted(cols, vals), rel, rhs, global = true, premises = null, coeffs.size)
     }
 
     private fun appendIntegerRow(
-        cols: IntArray,
-        vals: LongArray,
+        terms: SparseLongRow,
         rel: Relation,
         rhs: Long,
         global: Boolean,
         premises: LpRowPremises?,
+        inputSize: Int,
         lower: Long? = null,
     ) {
-        val order = columnOrder(cols.size) { cols[it] }
-        val row = if (order == null && vals.none { it == 0L }) {
-            val lowerSide = if (rel == Relation.LE) lower else rhs
-            val upperSide = if (rel == Relation.GE) null else rhs
-            CanonicalRow(SparseLongRow.takeSorted(cols, vals, lowerSide, upperSide), rel, global, premises)
-        } else {
-            AuthoredRow(cols, rel, global, premises, order, words = vals, rhs = rhs, lower = lower)
-        }
-        rows.add(row)
-        rowEntries += cols.size
+        rows.add(IntegerRow(terms, rel, rhs, lower, global, premises))
+        rowEntries += inputSize
     }
 
     // Maximization negates the objective; the reported objective re-applies the sign.
@@ -730,8 +756,9 @@ internal class LpBuilder {
         var doubleOnlyRows: BooleanArray? = null
 
         for ((i, row) in rows.withIndex()) {
+            if (row.rhsD != null) continue
             val flip = row.rel == Relation.GE
-            if (hasDoubleView && flip && row.rhsD == null &&
+            if (hasDoubleView && flip &&
                 (row.rhs == Long.MIN_VALUE || (0 until row.size).any { row.wordAt(it) == Long.MIN_VALUE })
             ) {
                 // Leave the compact slots empty when the floating view owns the oriented row.
@@ -797,7 +824,7 @@ internal class LpBuilder {
     private fun buildDoubleView(n: Int, m: Int, signedSense: Long): LpDoubleView {
         val loD = DoubleArray(n) { contLo.getOrDefault(it, lo[it].toDouble()) }
         // The open-side stand-in rounds too, but it is no source bound: the view shifts by its rounding throughout.
-        var roundedSource = (0 until n).any {
+        var roundedSource = rows.any { it.inexactCoefficients } || (0 until n).any {
             it !in continuousCols && it !in clampedLoCols && lo[it].roundsInBinary64()
         }
         val rhsD = DoubleArray(m)
@@ -818,10 +845,8 @@ internal class LpBuilder {
             rhsD[i] = b
             if (arithmetic.rounded || (row.rhsD == null && row.rhs.roundsInBinary64())) roundedRows.add(i)
         }
-        arithmetic.reset()
-        val rowMajor = doubleRows(arithmetic)
+        val rowMajor = doubleRows()
         val columns = rowMajor.columns(n)
-        val summedRounded = arithmetic.rounded
         val numVars = n + m
         val costD = DoubleArray(numVars)
         val upperD = DoubleArray(numVars)
@@ -857,22 +882,18 @@ internal class LpBuilder {
         }
         return LpDoubleView(
             columns.offsets, columns.rows, columns.values, rhsD, costD, upperD, hasUpperD, objConstantD, loD,
-            roundedSource || summedRounded, exactShifts(roundedRows.toIntArray(), roundedColumns.toIntArray(), loD),
+            roundedSource, exactShifts(roundedRows.toIntArray(), roundedColumns.toIntArray(), loD),
             rowMajor,
         )
     }
 
-    private fun doubleRows(arithmetic: ExactDoubleArithmetic): LpDoubleRows {
+    private fun doubleRows(): LpDoubleRows {
         val entries = LpRowBuffer(rows.size)
         for ((i, row) in rows.withIndex()) {
             val flip = row.rel == Relation.GE
-            row.forEachColumnGroup { column, start, end ->
-                var sum = 0.0
-                for (index in start until end) {
-                    val value = row.doubleAt(row.sourceIndex(index))
-                    sum = arithmetic.sum(sum, if (flip) -value else value)
-                }
-                if (sum != 0.0) entries.add(i, column, sum.toRawBits())
+            for (k in 0 until row.size) {
+                val value = row.doubleAt(k)
+                entries.add(i, row.columnAt(k), (if (flip) -value else value).toRawBits())
             }
         }
         return entries.finishDoubles()
@@ -882,7 +903,6 @@ internal class LpBuilder {
     // which is the source's lower bound wherever the view certifies.
     private fun exactShifts(roundedRows: IntArray, roundedColumns: IntArray, loD: DoubleArray): Lazy<LpExactShifts> {
         if (roundedRows.isEmpty() && roundedColumns.isEmpty()) return lazyOf(LpExactShifts.NONE)
-        // The unsummed entries keep a row exact even where summing its repeated columns would round.
         val sources = Array(roundedRows.size) { rows[roundedRows[it]] }
         val rawUppers = List(roundedColumns.size) {
             val j = roundedColumns[it]
@@ -929,13 +949,9 @@ internal class LpBuilder {
         for ((i, row) in rows.withIndex()) {
             if (row.rhsD != null || doubleOnlyRows?.get(i) == true) continue
             val flip = row.rel == Relation.GE
-            row.forEachColumnGroup { column, start, end ->
-                var sum = 0L
-                for (index in start until end) {
-                    val value = row.wordAt(row.sourceIndex(index))
-                    sum = addExact(sum, if (flip) subExact(0L, value) else value)
-                }
-                if (sum != 0L) entries.add(i, column, sum)
+            for (k in 0 until row.size) {
+                val value = row.wordAt(k)
+                entries.add(i, row.columnAt(k), if (flip) subExact(0L, value) else value)
             }
         }
         return entries.finishWords()

@@ -147,7 +147,12 @@ internal fun exactMixedEchelonHermite(
     val rows = source.mapTo(ArrayList(source.size)) { row ->
         val inequality = row.inequality
         require(row.lower <= inequality.rhs) { "exact mixed row has crossed bounds" }
-        MutableMixedRow(HashMap(MixedSourceCoefficients(inequality)), row.lower, inequality.rhs, inequality.strict)
+        val coefficients = HashMap<Int, BigFraction>(inequality.columns.size)
+        for (index in inequality.columns.indices) {
+            val value = inequality.coefficients[index]
+            if (!value.isZero) coefficients[inequality.columns[index]] = value
+        }
+        MutableMixedRow(coefficients, row.lower, inequality.rhs, inequality.strict)
     }
     val transform = ExactMixedTransform(columns)
     var pivot = 0
@@ -188,28 +193,6 @@ internal fun exactMixedEchelonHermite(
         transform,
         hermite.v,
     )
-}
-
-// Bulk-initialize the working hash map in source column order, including explicit zeros.
-private class MixedSourceCoefficients(row: ExactRationalInequality) : AbstractMap<Int, BigFraction>() {
-    override val entries: Set<Map.Entry<Int, BigFraction>> = object : AbstractSet<Map.Entry<Int, BigFraction>>() {
-        override val size: Int get() = row.columns.size
-
-        override fun iterator(): Iterator<Coefficient> = object : Iterator<Coefficient> {
-            private var index = 0
-
-            override fun hasNext(): Boolean = index < size
-
-            override fun next(): Coefficient {
-                if (!hasNext()) throw NoSuchElementException()
-                val entry = Coefficient(row.columns[index], row.coefficients[index])
-                index++
-                return entry
-            }
-        }
-    }
-
-    private data class Coefficient(override val key: Int, override val value: BigFraction) : Map.Entry<Int, BigFraction>
 }
 
 private class MutableMixedRow(

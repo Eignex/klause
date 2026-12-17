@@ -1,6 +1,6 @@
 package com.eignex.klause.lp.engine
 
-import com.eignex.klause.util.LongRowTerms
+import com.eignex.klause.util.SparseLongRow
 import com.eignex.util.numbers.BigFraction
 
 internal enum class CutSourceKind { INTEGER, BOOLEAN, REAL, TERM, AUXILIARY }
@@ -175,7 +175,7 @@ internal class CutInputRow private constructor(
     val multiplier: Long,
     val rhs: BigFraction,
     val relation: Relation,
-    val terms: LongRowTerms,
+    val terms: SparseLongRow,
     private val premiseSnapshot: LpRowPremises?,
     val exactPremises: ExactLpPremises?,
 ) {
@@ -190,11 +190,12 @@ internal class CutInputRow private constructor(
         premises: LpRowPremises?,
         exactPremises: ExactLpPremises? = null,
     ) : this(
-        LongRowTerms.snapshot(columns, coefficients), index, global, multiplier, rhs, relation, premises, exactPremises,
+        SparseLongRow.snapshot(columns, coefficients), index, global, multiplier, rhs, relation, premises,
+        exactPremises,
     )
 
     constructor(
-        terms: LongRowTerms,
+        terms: SparseLongRow,
         index: Int,
         global: Boolean,
         multiplier: Long,

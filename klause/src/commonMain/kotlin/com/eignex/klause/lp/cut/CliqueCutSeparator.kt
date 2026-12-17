@@ -12,6 +12,7 @@ import com.eignex.klause.lp.engine.CutSourceKind
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.relaxation.CutSourceMap
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.SparseLongRow
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -157,7 +158,11 @@ private class CliqueCutSearch(
         work.checkpoint()
         val proof = CutProvenance(source.model, source.epoch, facts, family = CutFamily.CLIQUE)
         return Cut(
-            columns.copyOf(size), coefficients.copyOf(size), Relation.LE, bound, global = true, provenance = proof,
+            SparseLongRow.take(columns.copyOf(size), coefficients.copyOf(size)),
+            Relation.LE,
+            bound,
+            global = true,
+            provenance = proof,
         )
     }
 

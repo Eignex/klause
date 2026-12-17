@@ -3,6 +3,7 @@ package com.eignex.klause.lp.cut
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.Relation
+import com.eignex.klause.util.SparseLongRow
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongHashSet
@@ -79,7 +80,9 @@ internal class CircuitSeparator : CutSeparator {
                 if (reach[model.tails[k]] && !reach[model.heads[k]]) cols.add(model.cols[k])
             }
             if (cols.isEmpty()) continue
-            cuts.add(Cut(cols.toIntArray(), LongArray(cols.size) { 1L }, Relation.GE, 1L, global = true))
+            cuts.add(
+                Cut(SparseLongRow.take(cols.toIntArray(), LongArray(cols.size) { 1L }), Relation.GE, 1L, global = true),
+            )
             if (cuts.size >= MAX_CUTS) return
         }
     }

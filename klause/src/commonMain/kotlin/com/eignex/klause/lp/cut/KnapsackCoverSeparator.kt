@@ -7,6 +7,7 @@ import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.model.PbOp
+import com.eignex.klause.util.SparseLongRow
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
@@ -119,7 +120,7 @@ internal class KnapsackCoverSeparator : CutSeparator {
             if (lhs > r + tol) {
                 val cutCols = IntArray(liftedPos.size) { cols[liftedPos[it]] }
                 val cutCoeff = LongArray(liftedPos.size) { liftedCoeff[it] }
-                cuts.add(Cut(cutCols, cutCoeff, Relation.LE, r, global = true))
+                cuts.add(Cut(SparseLongRow.take(cutCols, cutCoeff), Relation.LE, r, global = true))
             }
         }
         return cuts

@@ -6,6 +6,7 @@ import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.util.MinCostAssignment
+import com.eignex.klause.util.SparseLongRow
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableLongIntMap
@@ -44,7 +45,14 @@ internal class AssignmentObjectiveCut(private val intCoef: LongArray) : CutSepar
                 // The assignment enumerated the live value sets hole-aware, so globality needs full
                 // domain equality with the declared sets, not just matching intervals.
                 val global = liveDomainsAreDeclared(ctx, vars)
-                cuts.add(Cut(cols.toIntArray(), coeffs.toLongArray(), Relation.GE, assignmentMin, global))
+                cuts.add(
+                    Cut(
+                        SparseLongRow.take(cols.toIntArray(), coeffs.toLongArray()),
+                        Relation.GE,
+                        assignmentMin,
+                        global,
+                    ),
+                )
             }
         }
         return cuts

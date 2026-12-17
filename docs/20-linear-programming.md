@@ -57,9 +57,10 @@ ordering. The conversion can map source coordinates to private matrix columns
 before sorting, and each caller chooses whether to retain zero entries. Coefficients
 are copied at their original arithmetic width.
 
-The compact builder combines duplicate terms in source order with checked
-arithmetic. It counts the resulting nonzeros before writing the compressed
-columns, so canceled terms require no matrix storage.
+The compact builder canonicalizes each row at construction, combining duplicate
+terms with checked arithmetic and dropping zeros. It counts the resulting
+nonzeros before writing the compressed columns, so canceled terms require no
+matrix storage.
 
 Exact-linear preparation keeps templates for every source row and original column.
 Unconditional rows are installed up front; guarded, Boolean-dependent and
@@ -684,11 +685,11 @@ and intersects their allowed activity intervals within a common source scope.
 Portable keys include the source namespace, required guards, assumptions and
 auxiliary definitions. A layout-only row can be upgraded to an equivalent
 portable row. The cut used by the relaxation keeps its authored scaling and proof.
-Cuts and tableau input rows share sparse integer term storage for strictly ascending
-LP columns with nonzero coefficients. Other cuts retain the authored term sequence,
-including repeated columns and zeros, for binary64 accumulation and installation
-keys. Tableau input rows keep their rational right side and premise snapshots.
-Scoped rows adopt freshly sorted retained-cut columns and snapshot borrowed arrays.
+Cuts and tableau input rows store canonical `SparseLongRow` terms: strictly
+ascending LP columns with repeated columns merged and zero coefficients dropped,
+including after column remapping. Tableau input rows keep their rational right
+side and premise snapshots. Scoped rows adopt those sorted retained-cut terms
+directly.
 A cut pool can retain a mapping's arithmetic
 validation and a projected column layout for an immutable source definition within
 its 262,144-unit ceiling, but every mapping still checks the current namespace,
@@ -701,11 +702,11 @@ and work allowances. The [portfolio](15-portfolio-scheduling.md#roles-and-the-mi
 decides when the aggressive LP emphasis is seated.
 
 The structural half-cut separator orients integer rows and shifts columns by
-their declared lower bounds before rounding. Its shared sparse rows store
-nonzero LP column coefficients and the shifted upper bound. Aggregation retains
-the original column insertion order, including zero sums, for the checked
-unshift and floating activity calculation. Checked signed arithmetic discards
-an orientation when its coefficients or shifted bound exceed the row width.
+their declared lower bounds before rounding. Its shared `SparseLongRow` rows
+store sorted nonzero LP column coefficients and the shifted upper bound, and
+emitted half-cuts shift and evaluate activity in canonical column order.
+Checked signed arithmetic discards an orientation when its coefficients or
+shifted bound exceed the row width.
 
 Implied-bound separation probes Boolean literals under the active root or node
 separation token. A stopped graph is discarded so a later invocation can retry.

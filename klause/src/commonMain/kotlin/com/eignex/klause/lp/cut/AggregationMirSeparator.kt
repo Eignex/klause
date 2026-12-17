@@ -1,6 +1,5 @@
 package com.eignex.klause.lp.cut
 
-import com.eignex.klause.factor.areStrictlyIncreasing
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.PseudoBoolean
@@ -12,9 +11,6 @@ import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.util.SparseLongRow
-import com.eignex.util.arrays.argsortByIntKey
-import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
@@ -30,11 +26,6 @@ internal class AggregationMirSeparator : CutSeparator {
     override val family: CutFamily = CutFamily.AGGREGATION_MIR
 
     private val tol = 1e-6
-
-    // `Σ a(k)·y(cols(k)) ≤ b` over shifted nonnegative variables `y_j = x_j − lo_j`.
-    private class ShiftedRow(val terms: SparseLongRow, val insertionOrder: IntArray? = null) {
-        val bound: Long get() = checkNotNull(terms.upper)
-    }
 
     override fun separate(ctx: CutContext): List<Cut> {
         val loOf = MutableIntLongMap()
@@ -54,8 +45,8 @@ internal class AggregationMirSeparator : CutSeparator {
         return cuts
     }
 
-    private fun collectRows(ctx: CutContext, loOf: MutableIntLongMap): List<ShiftedRow> {
-        val rows = ArrayList<ShiftedRow>()
+    private fun collectRows(ctx: CutContext, loOf: MutableIntLongMap): List<SparseLongRow> {
+        val rows = ArrayList<SparseLongRow>()
         for (factor in ctx.problem.factors) {
             when (factor) {
                 // A real or wide row carries no plain-integer Long coefficients to build a cut row from.
@@ -112,18 +103,16 @@ internal class AggregationMirSeparator : CutSeparator {
         bound: Long,
         flip: Boolean,
         loOf: MutableIntLongMap,
-        out: MutableList<ShiftedRow>,
+        out: MutableList<SparseLongRow>,
     ) {
         try {
             val coef = MutableIntLongMap()
-            val order = IntArrayList()
             var b = if (flip) subExact(0L, bound) else bound
             for (k in lits.indices) {
                 val col = ctx.relaxation.boolColOf[Lit.variable(lits[k])]
                 if (col < 0) return
                 val weight = weightOf(k)
                 val w = if (flip) subExact(0L, weight) else weight
-                if (!coef.containsKey(col)) order.add(col)
                 if (Lit.isPositive(lits[k])) {
                     coef.put(col, addExact(coef.getOrDefault(col, 0L), w))
                 } else {
@@ -133,9 +122,7 @@ internal class AggregationMirSeparator : CutSeparator {
                 loOf.put(col, 0L)
             }
             if (coef.isEmpty()) return
-            val columns = order.toIntArray()
-            val coefficients = LongArray(columns.size) { coef.getOrDefault(columns[it], 0L) }
-            out.add(shiftedRow(columns, coefficients, b))
+            out.add(SparseLongRow.of(coef, upper = b))
         } catch (_: CheckedLongOverflowException) {
             return // an overflowing accumulation is dropped, not approximated
         }
@@ -146,7 +133,7 @@ internal class AggregationMirSeparator : CutSeparator {
         factor: Linear,
         flip: Boolean,
         loOf: MutableIntLongMap,
-        out: MutableList<ShiftedRow>,
+        out: MutableList<SparseLongRow>,
     ) {
         val row = factor.integerConstants ?: return
         val k = factor.vars.size
@@ -168,83 +155,47 @@ internal class AggregationMirSeparator : CutSeparator {
                 loOf.put(col, lo)
                 b = subExact(b, mulExact(coeff, lo))
             }
-            out.add(shiftedRow(cols, a, b))
+            out.add(SparseLongRow.take(cols, a, upper = b))
         } catch (_: CheckedLongOverflowException) {
             return // an overflowing row is dropped, not approximated
         }
     }
 
-    private fun shiftedRow(columns: IntArray, coefficients: LongArray, bound: Long): ShiftedRow {
-        val size = coefficients.count { it != 0L }
-        if (size == columns.size && columns.areStrictlyIncreasing()) {
-            return ShiftedRow(SparseLongRow.takeSorted(columns, coefficients, upper = bound))
-        }
-
-        // Map insertion order controls the checked unshift and floating activity sums. Keep a visit
-        // for every column, using its complemented id when there is no nonzero term to index.
-        val sortedColumns = IntArray(size)
-        val sortedCoefficients = LongArray(size)
-        var term = 0
-        for (position in argsortByIntKey(columns.size) { columns[it] }) {
-            val column = columns[position]
-            val coefficient = coefficients[position]
-            if (coefficient == 0L) {
-                columns[position] = column.inv()
-            } else {
-                sortedColumns[term] = column
-                sortedCoefficients[term] = coefficient
-                columns[position] = term
-                term++
-            }
-        }
-        return ShiftedRow(
-            SparseLongRow.takeSorted(sortedColumns, sortedCoefficients, upper = bound),
-            insertionOrder = columns,
-        )
-    }
-
-    private fun halfCut(ctx: CutContext, loOf: MutableIntLongMap, r1: ShiftedRow, r2: ShiftedRow?): Cut? = try {
+    private fun halfCut(ctx: CutContext, loOf: MutableIntLongMap, r1: SparseLongRow, r2: SparseLongRow?): Cut? = try {
         val agg = MutableIntLongMap()
-        var bSum = r1.bound
+        var bSum = checkNotNull(r1.upper)
         accumulate(agg, r1)
         if (r2 != null) {
-            bSum = addExact(bSum, r2.bound)
+            bSum = addExact(bSum, checkNotNull(r2.upper))
             accumulate(agg, r2)
         }
         val rhsY = bSum.floorDiv(2)
         // Σ ⌊A_j/2⌋·y_j ≤ ⌊Bsum/2⌋, then unshift y_j = x_j − lo_j into x coordinates.
-        val cols = IntArrayList()
-        val coeffs = LongArrayList()
-        var rhsX = rhsY
-        var lhs = 0.0
+        val cutTerms = MutableIntLongMap()
         agg.forEach { col, aSum ->
             val c = aSum.floorDiv(2)
-            if (c != 0L) {
-                cols.add(col)
-                coeffs.add(c)
-                rhsX = addExact(rhsX, mulExact(c, loOf.getOrDefault(col, 0L)))
-                lhs += c.toDouble() * ctx.primalOf(col)
-            }
+            if (c != 0L) cutTerms.put(col, c)
         }
-        if (cols.size == 0) return null
+        if (cutTerms.isEmpty()) return null
+        val terms = SparseLongRow.of(cutTerms)
+        var rhsX = rhsY
+        var lhs = 0.0
+        for (index in 0 until terms.size) {
+            val col = terms.columnAt(index)
+            val c = terms.coefficientAt(index)
+            rhsX = addExact(rhsX, mulExact(c, loOf.getOrDefault(col, 0L)))
+            lhs += c.toDouble() * ctx.primalOf(col)
+        }
         if (lhs <= rhsX.toDouble() + tol) return null
-        Cut(cols.toIntArray(), coeffs.toLongArray(), Relation.LE, rhsX, global = true)
+        Cut(terms, Relation.LE, rhsX, global = true)
     } catch (_: CheckedLongOverflowException) {
         null
     }
 
-    private fun accumulate(agg: MutableIntLongMap, row: ShiftedRow) {
-        val terms = row.terms
-        val order = row.insertionOrder
-        for (index in 0 until (order?.size ?: terms.size)) {
-            val term = order?.get(index) ?: index
-            if (term < 0) {
-                val column = term.inv()
-                agg.put(column, agg.getOrDefault(column, 0L))
-            } else {
-                val column = terms.columnAt(term)
-                agg.put(column, addExact(agg.getOrDefault(column, 0L), terms.coefficientAt(term)))
-            }
+    private fun accumulate(agg: MutableIntLongMap, row: SparseLongRow) {
+        for (index in 0 until row.size) {
+            val column = row.columnAt(index)
+            agg.put(column, addExact(agg.getOrDefault(column, 0L), row.coefficientAt(index)))
         }
     }
 

@@ -14,6 +14,8 @@ import com.eignex.klause.lp.engine.CutSourceKind
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.ceilLong
 import com.eignex.klause.lp.relaxation.CutSourceMap
+import com.eignex.klause.util.SparseLongRow
+import com.eignex.klause.util.sortedRowColumns
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ZERO
@@ -208,8 +210,9 @@ private class CompletionCutSearch(
         val numerator = energy * (energy + twiceCap * bigIntOf(prefix.release)) + cap * durationMoment
         val rhs = BigFraction.of(numerator, twiceCap * gcd).ceilLong() ?: return null
         if (rhs == Long.MIN_VALUE) return null
+        val columns = sortedRowColumns(weights)
         val coefficients = try {
-            weights.values.map { (it / gcd).toLongExact() }.toLongArray()
+            LongArray(columns.size) { (weights.getValue(columns[it]) / gcd).toLongExact() }
         } catch (_: ArithmeticException) {
             return null
         }
@@ -218,7 +221,7 @@ private class CompletionCutSearch(
         val proof = CutProvenance(sources.model, sources.epoch, facts.toList(), sources.assumptions,
             family = CutFamily.SCHEDULING_COMPLETION)
         checkpoint()
-        return Cut(weights.keys.toIntArray(), coefficients, Relation.GE, rhs, proof.global, proof)
+        return Cut(SparseLongRow.takeSorted(columns, coefficients), Relation.GE, rhs, proof.global, proof)
     }
 
     private fun addBound(facts: MutableSet<CutProofFact>, variable: Int, bound: Long, upper: Boolean = false) {
