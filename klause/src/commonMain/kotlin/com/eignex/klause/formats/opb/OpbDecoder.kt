@@ -78,7 +78,10 @@ internal object OpbDecoder {
                     }
                 }
 
-                is OpbStatement.SoftHeader -> softTop = statement.top
+                is OpbStatement.SoftHeader -> {
+                    softTop = statement.top
+                    shapes.header(statement.top)
+                }
 
                 is OpbStatement.Constraint -> addConstraint(statement.relation, statement.softCost)
             }
@@ -106,7 +109,7 @@ internal object OpbDecoder {
             builder.factors += factor
             if (sat != null) {
                 val softRow = factor as ReifiedPseudoBoolean
-                shapes.softRow(terms.size, softRow.literals, softRow.constants, relation.op)
+                shapes.softRow(terms.size, softRow.literals, softRow.constants, relation.op, softCost)
                 hasObjective = true
                 objectiveConstant += bigIntOf(softCost)
                 softCosts.add(softCost)
