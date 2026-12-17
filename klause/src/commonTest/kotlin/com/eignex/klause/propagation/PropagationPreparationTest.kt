@@ -24,6 +24,43 @@ import kotlin.test.assertTrue
 
 class PropagationPreparationTest {
     @Test
+    fun `a ready source watch seed should reduce staged preparation work`() {
+        val source = seedBorrowingSource()
+        val shared = assertNotNull(PropagationProblem.forNativeWorkers(source))
+        val cold = prepareWithNativeWatchProjection(source, shared)
+        assertNull(shared.readyNativeWatchSeed(source))
+        shared.nativeWatchSeed()
+
+        val borrowed = prepareWithNativeWatchProjection(source, shared)
+
+        assertTrue(borrowed.work < cold.work)
+        assertEquals(1L, borrowed.preparationStatistics()["propagationBorrowedWatchSeeds"])
+        borrowed.pinBool(0, false)
+        assertEquals(true, borrowed.boolValue(1))
+        assertNull(cold.boolValue(1))
+    }
+
+    @Test
+    fun `a staged query should reject a seed owned by a different source`() {
+        val original = seedBorrowingSource()
+        val shared = assertNotNull(PropagationProblem.forNativeWorkers(original))
+        shared.nativeWatchSeed()
+
+        val prepared = prepareWithNativeWatchProjection(seedBorrowingSource(), shared)
+
+        assertNull(prepared.preparationStatistics()["propagationBorrowedWatchSeeds"])
+    }
+
+    private fun seedBorrowingSource(): BakedProblem =
+        Problem(2, 0, emptyArray(), listOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))))).bake()
+
+    private fun prepareWithNativeWatchProjection(problem: Problem, shared: PropagationProblem): PropagationSession {
+        val preparation = PropagationPreparation(problem, ExecutionControl.Never, 0, true,
+            allowMixedClauseWatches = true, nativeWatchProjection = shared)
+        return assertNotNull((1..1000).firstNotNullOfOrNull { preparation.advance() })
+    }
+
+    @Test
     fun `a false lower bound should wake for a true signed term only`() {
         val session = lowerBoundMixedSession(selector = false)
         val before = session.learnedLifecycle()["factorOtherFires"]

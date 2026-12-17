@@ -60,6 +60,7 @@ internal class PropagationPreparation(
     private val retainedRootClauses: List<RetainedBooleanClause> = emptyList(),
     sharedIndexes: SharedPropagationIndexes? = null,
     allowMixedClauseWatches: Boolean = false,
+    private val nativeWatchProjection: PropagationProblem? = null,
 ) {
     private val mixedClauses = if (allowMixedClauseWatches) MixedClausePreparation() else null
     private val projections = PropagationProblem.preparation(
@@ -91,9 +92,9 @@ internal class PropagationPreparation(
             return null
         }
         val live = state ?: run {
-            val builder = states ?: PropagationState.preparation(projected, pbLearning, mixedClauses).also {
-                states = it
-            }
+            val builder = states ?: PropagationState.preparation(
+                projected, pbLearning, mixedClauses, nativeWatchProjection,
+            ).also { states = it }
             state = builder.next()?.also {
                 it.cancelFloor = propagationCancelFloor
                 it.cumulativeUnarySubsets = cumulativeUnarySubsets

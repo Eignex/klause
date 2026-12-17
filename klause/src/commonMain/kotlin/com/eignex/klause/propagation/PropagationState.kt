@@ -512,10 +512,12 @@ class PropagationState private constructor(
     internal var work: Long = 0L
     internal var workLimit: Long = Long.MAX_VALUE
     internal var preparationIndexWork: Long = 0L
+    private var borrowedNativeWatchSeed = false
 
     internal fun preparationStatistics(): Map<String, Long> = buildMap {
         if (preparationIndexWork != 0L) put("propagationPreparationIndexWork", preparationIndexWork)
         if (nativeBaseClauses != null) put("propagationMixedClauseSessions", 1L)
+        if (borrowedNativeWatchSeed) put("propagationBorrowedWatchSeeds", 1L)
     }
     internal val finiteWork = FinitePropagationWork()
     internal var finiteMutationInterruptible = false
@@ -935,6 +937,7 @@ class PropagationState private constructor(
             projection: PropagationProblem,
             pbLearning: Boolean,
             mixedClauses: MixedClausePreparation? = null,
+            nativeWatchProjection: PropagationProblem? = null,
         ): Iterator<PropagationState?> = sequence {
             var buffers: PropagationBuffers? = null
             for (next in PropagationBuffers.preparation(projection)) {
@@ -946,10 +949,16 @@ class PropagationState private constructor(
             if (projection.mixedClauseWatches) {
                 val visits = checkNotNull(mixedClauses)
                 val problem = projection.problem
-                var seed: NativeWatchSeed? = null
-                for (next in NativeWatchSeed.prepareMixed(problem.factors, 2 * problem.numBoolVars, visits)) {
-                    if (next != null) seed = next
-                    yield(null)
+                val borrowed = nativeWatchProjection?.let {
+                    visits.visit()
+                    it.readyNativeWatchSeed(problem)
+                }
+                var seed = borrowed
+                if (seed == null) {
+                    for (next in NativeWatchSeed.prepareMixed(problem.factors, 2 * problem.numBoolVars, visits)) {
+                        if (next != null) seed = next
+                        yield(null)
+                    }
                 }
                 var positions: NativeBaseWatchPositions? = null
                 for (next in NativeBaseWatchPositions.prepareMixed(problem.factors, visits)) {
@@ -957,6 +966,7 @@ class PropagationState private constructor(
                     yield(null)
                 }
                 state.nativeBaseClauses = NativeSatState(state, checkNotNull(positions), checkNotNull(seed))
+                state.borrowedNativeWatchSeed = borrowed != null
                 yield(null)
             }
             var visits = 0

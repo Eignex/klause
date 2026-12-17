@@ -721,6 +721,9 @@ Preparation suspends between batches of source postings, sweep entries and
 general wakes. The native watches retain original factor IDs, so a clause
 conflict can seed the general analyzer from its source. Learned clauses and
 pseudo-Boolean rows in this mode share the general learned store.
+A staged retry on an unchanged clausal source can borrow a completed native
+watch seed from another worker. Reverse positions, replacement pages and
+unit or empty clause handling belong to the receiving session.
 With built-in propagators and no assumptions, assigned Booleans have
 implicit decision level zero. Conditioned roots record their Boolean levels.
 Built-in one-shot roots keep forcing factor IDs in pages allocated on demand

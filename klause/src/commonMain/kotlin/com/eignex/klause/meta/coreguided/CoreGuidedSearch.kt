@@ -16,6 +16,7 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.presolve.SeparableObjectiveView
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.RootWorkMeter
@@ -76,6 +77,7 @@ internal class CoreGuidedSearch(
     private val coreRefinement: CoreRefinementMode = CoreRefinementMode.AUTO,
     continueProductive: Boolean = false,
     retainQueryLearning: Boolean = true,
+    private val nativeWatchProjection: PropagationProblem? = null,
 ) : ResumableSearch,
     ReseedGuard {
     private val opened = timeSource.markNow()
@@ -619,7 +621,8 @@ internal class CoreGuidedSearch(
             } else {
                 PreparingSatisfaction(solver, queryParams.copy(nativeSat = false), coreProjection = coreProjection,
                     containingSlice = querySlice, retainedRootClauses = retained, onCompletedQuery = capture,
-                    allowMixedClauseWatches = params.nativeSat != false)
+                    allowMixedClauseWatches = params.nativeSat != false,
+                    nativeWatchProjection = nativeWatchProjection.takeIf { baked === base })
             }.also { queryCount = saturatedAdd(queryCount, 1L) }
         } catch (failure: SearchInitializationCancelled) {
             settleQuery(failure.stats, failure.work)

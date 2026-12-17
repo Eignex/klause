@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalAtomicApi::class)
+
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
@@ -18,6 +20,8 @@ import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.concurrent.Mutex
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
 /**
  * Propagation-engine projection of an immutable `Problem`. It owns the propagator table and shared
@@ -63,20 +67,25 @@ class PropagationProblem private constructor(
     internal val clausalPresolve: Boolean = mutablePresolve && isNativeSatEligible
 
     private val nativeWatchSeedLock = if (shareNativeWatchSeed) Mutex() else null
-    private var sharedNativeWatchSeed: NativeWatchSeed? = null
+    private val sharedNativeWatchSeed = nativeWatchSeedLock?.let { AtomicReference<NativeWatchSeed?>(null) }
 
     internal fun nativeWatchSeed(): NativeWatchSeed {
         val lock = nativeWatchSeedLock ?: return buildNativeWatchSeed(false)
+        val cache = checkNotNull(sharedNativeWatchSeed)
         return lock.withLock {
-            sharedNativeWatchSeed ?: buildNativeWatchSeed(true).also { sharedNativeWatchSeed = it }
+            cache.load() ?: buildNativeWatchSeed(true).also(cache::store)
         }
     }
+
+    // A staged consumer can continue its own preparation without waiting for a sibling's builder.
+    internal fun readyNativeWatchSeed(source: Problem): NativeWatchSeed? =
+        if (source === problem) sharedNativeWatchSeed?.load() else null
 
     internal fun releaseNativeWatchSeed() {
         val lock = nativeWatchSeedLock ?: return
         lock.enter()
         try {
-            sharedNativeWatchSeed = null
+            sharedNativeWatchSeed?.store(null)
         } finally {
             lock.exit()
         }
