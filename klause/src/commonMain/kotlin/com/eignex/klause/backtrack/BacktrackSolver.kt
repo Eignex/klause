@@ -9,6 +9,7 @@ import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.SharedPropagationIndexes
 import com.eignex.klause.schema.VariableSchema
 import com.eignex.klause.solver.Optimizer
 import com.eignex.klause.solver.PullSearchStream
@@ -78,6 +79,8 @@ class BacktrackSolver internal constructor(
         } else {
             PropagationProblem(model)
         }
+
+    internal var sharedPropagationIndexes: SharedPropagationIndexes? = null
 
     /** Source-aware construction retaining the original model. */
     companion object {

@@ -2,8 +2,39 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.concurrent.Mutex
 
 internal const val PROPAGATION_PREPARATION_BATCH_SIZE: Int = 256
+
+internal class SharedPropagationIndexes(
+    val problem: Problem,
+    private val lock: Mutex,
+) {
+    private var building: Iterator<PropagationIndexes?>? = null
+    private var completed: PropagationIndexes? = null
+
+    @Suppress("TooGenericExceptionCaught") // A surviving worker must start a fresh iterator after any failure.
+    fun advance(propagators: Array<Propagator>): PropagationIndexes? = lock.withLock {
+        completed?.let { return@withLock it }
+        val steps = building ?: PropagationIndexes.preparation(problem, propagators).iterator().also { building = it }
+        val next = try {
+            steps.next()
+        } catch (cause: Throwable) {
+            building = null
+            throw cause
+        }
+        if (next != null) {
+            completed = next
+            building = null
+        }
+        next
+    }
+
+    fun release() = lock.withLock {
+        building = null
+        completed = null
+    }
+}
 
 internal class PropagationPreparation(
     problem: Problem,
@@ -16,8 +47,9 @@ internal class PropagationPreparation(
     private val costAware: Boolean = false,
     private val reasonPreflight: Boolean = false,
     private val retainedRootClauses: List<RetainedBooleanClause> = emptyList(),
+    sharedIndexes: SharedPropagationIndexes? = null,
 ) {
-    private val projections = PropagationProblem.preparation(problem)
+    private val projections = PropagationProblem.preparation(problem, sharedIndexes = sharedIndexes)
     private var projection: PropagationProblem? = null
     private var state: PropagationState? = null
     private var states: Iterator<PropagationState?>? = null

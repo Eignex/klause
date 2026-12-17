@@ -1236,8 +1236,11 @@ class Portfolio(
                 if (failure != null) firstLaneFailure.suppressPortfolioFailure(failure)
                 failure = firstLaneFailure
             }
-            // The lanes have joined. Only open native handles still need their borrowed postings.
-            for (i in workers.indices) workers[i].nativeProjection?.releaseNativeWatchSeed()
+            // The lanes have joined. Open handles hold the immutable indexes they still need.
+            for (worker in workers) {
+                worker.nativeProjection?.releaseNativeWatchSeed()
+                worker.sharedPropagationIndexes?.release()
+            }
             try {
                 closeAll(failure)
             } catch (caught: Throwable) {

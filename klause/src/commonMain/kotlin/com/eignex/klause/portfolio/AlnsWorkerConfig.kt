@@ -143,7 +143,9 @@ internal class AlnsWorkerConfig private constructor(
                 matchedPools?.localSearchInvariants?.let { engine.invariantNetwork = it }
             },
             repairOperators = BacktrackRepair.Defaults,
-            backtrack = BacktrackSolver(problem, LpSolveContext.finite(floatLp), matchedPools?.nativeProjection),
+            backtrack = BacktrackSolver(problem, LpSolveContext.finite(floatLp), matchedPools?.nativeProjection).apply {
+                sharedPropagationIndexes = matchedPools?.propagationIndexes
+            },
             backtrackParams = repairParams(seed + index, meter, toleranceCheck),
             minDestroyFraction = profile.minDestroyFraction,
             maxDestroyFraction = profile.maxDestroyFraction,
@@ -159,6 +161,7 @@ internal class AlnsWorkerConfig private constructor(
         return worker(alns, workerLabel, armId, seed + index, lsLambda, objective, lsObjective, onEvent)
             .bindEvidence(evidenceModel).also {
                 it.nativeProjection = matchedPools?.nativeProjection
+                it.sharedPropagationIndexes = matchedPools?.propagationIndexes
                 it.sharingMeter = meter
             }
     }

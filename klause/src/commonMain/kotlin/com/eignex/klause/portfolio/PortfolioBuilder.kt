@@ -14,6 +14,7 @@ import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.SharedPropagationIndexes
 import com.eignex.klause.solver.ProblemProfile
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.EngineInvocation
@@ -364,6 +365,11 @@ object PortfolioBuilder {
         val identity = ModelIdentity.of(problem, objective)
         val concurrent = scenario.cores != 1
         val cuts = if (scenario.shareCuts) SharedCutPool(Mutex(concurrent)) else null
+        val nativeProjection = PropagationProblem.forNativeWorkers(problem)
+        val builtInPropagation = problem.factorProjections?.nativePropagation != false
+        val propagationIndexes = if (nativeProjection == null && builtInPropagation) {
+            SharedPropagationIndexes(problem, Mutex(concurrent))
+        } else null
         // The bound managers are always present; on a CSP no arm publishes to them.
         return SharedPools(
             if (clausePeers) {
@@ -385,7 +391,7 @@ object PortfolioBuilder {
             SharedVarBounds(problem.numIntVars, Mutex(concurrent), identity.forObjective(null)),
             IncumbentExchange.minimizing(),
             ContributionTally(Mutex(concurrent)),
-            nativeProjection = PropagationProblem.forNativeWorkers(problem),
+            nativeProjection = nativeProjection,
             localSearchProjection = LocalSearchPreparation(
                 problem,
                 LocalSearchModel.of(problem).domains,
@@ -399,6 +405,7 @@ object PortfolioBuilder {
             ),
             identity = identity,
             acceptedIncumbents = acceptedIncumbents,
+            propagationIndexes = propagationIndexes,
         )
     }
 }

@@ -291,6 +291,9 @@ internal class BacktrackWorkerConfig(
                 params.lubyRestartBase != null
             it.sharedPools = matchedPools
             it.nativeProjection = matchedPools?.nativeProjection
+            val sharedIndexes = matchedPools?.propagationIndexes
+            solver.sharedPropagationIndexes = sharedIndexes
+            it.sharedPropagationIndexes = sharedIndexes
             it.sharing = sharing
             it.sharingMeter = meter
             it.optimalityGap = params.optimalityGap

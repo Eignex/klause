@@ -246,6 +246,7 @@ class PropagationProblem private constructor(
         fun preparation(
             problem: Problem,
             selection: PreparedFactorProjections? = (problem as? BakedProblem)?.factorProjections,
+            sharedIndexes: SharedPropagationIndexes? = null,
         ): Iterator<PropagationProblem?> = sequence {
             selection?.requireSource(problem)
             val preparation = FactorProjectionPreparation(problem)
@@ -269,12 +270,14 @@ class PropagationProblem private constructor(
             }
             @Suppress("UNCHECKED_CAST")
             val ready = propagators as Array<Propagator>
+            val shared = sharedIndexes?.takeIf { it.problem === problem }
+            val privateSteps = if (shared == null) PropagationIndexes.preparation(problem, ready).iterator() else null
             var indexes: PropagationIndexes? = null
-            for (next in PropagationIndexes.preparation(problem, ready)) {
-                if (next != null) indexes = next
+            while (indexes == null) {
+                indexes = if (shared == null) checkNotNull(privateSteps).next() else shared.advance(ready)
                 yield(null)
             }
-            yield(PropagationProblem(problem, ready, checkNotNull(indexes), selection,
+            yield(PropagationProblem(problem, ready, indexes, selection,
                 preparedLinkedDiffnBoxes = linkedDiffnBoxes))
         }.iterator()
     }

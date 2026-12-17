@@ -26,10 +26,13 @@ source execution supply retained recipe factories to `PortfolioInvocation` with 
 routing plan and current executable projection. The invocation owns worker slots,
 seed offsets, parallel quotas, scheduler controls, result verification and cleanup;
 mutable services registered with a slot close when the slot is released, and each
-replica gets private state. ALNS operator choices and inner repair seeds derive
-from its worker seed. Native reservations divide the complete family's allowance
-across its slots. In the polynomial, quadratic, nonlinear-integer and
-transcendental portfolios, a slot binds the backtrack seed, decision share and node
+replica gets private state. Staged optimization workers over the same non-native
+finite source can share built-in occurrence indexes. Each worker opens its own
+propagators and propagation state and establishes its own root fixpoint. ALNS
+operator choices and inner repair seeds derive from its worker seed. Native
+reservations divide the complete family's allowance across its slots. In the
+polynomial, quadratic, nonlinear-integer and transcendental portfolios, a slot
+binds the backtrack seed, decision share and node
 quota, and the local-search seed, flip and instruction shares and node quota; other
 limits keep their own work currencies, and finite and linear open factories bind
 their slots directly. Heuristic-only factories carry witness authority, and the
