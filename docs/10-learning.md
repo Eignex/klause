@@ -340,10 +340,11 @@ stage. `learningIntegerEndpointAfterPivot`, `learningIntegerEndpointAfterUnasser
 an endpoint, produced a nonasserting row or produced a duplicate row.
 `learningIntegerUnusable{Cause}` splits `learningIntegerUnusable` by the first failed check:
 `SharedContext`, `TargetTrail`, `MappedAssertion`, `GuardShape`, `GuardPremise`, a bound
-premise that exceeds its node allowance (`BoundPremiseLimit`) or is `BoundPremiseUnavailable`,
-`BoundPremiseUncited`, a deferred bound replay whose owner, prefix order or rebuild fails
-(`BoundPremiseReplayOwner`, `BoundPremiseReplayOrder`, `BoundPremiseReplayBuild`), `Cancelled`
-and `Overflow`. Zero counts are omitted.
+premise that exceeds its node allowance (`BoundPremiseLimit`, a deferred replay included) or is
+`BoundPremiseUnavailable`, `BoundPremiseUncited`, a deferred bound replay whose owner or prefix
+order fails (`BoundPremiseReplayOwner`, `BoundPremiseReplayOrder`), whose publishing state has
+since been undone (`BoundPremiseReplayHistory`) or whose rebuild fails otherwise
+(`BoundPremiseReplayBuild`), `Cancelled` and `Overflow`. Zero counts are omitted.
 
 `integerRowReuse=false` keeps retained rows' propagation, historical clausal
 explanations and lifetime, and excludes those rows as arithmetic seeds and endpoint

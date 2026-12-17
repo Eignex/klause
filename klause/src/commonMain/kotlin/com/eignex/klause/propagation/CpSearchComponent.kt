@@ -165,6 +165,7 @@ class CpSearchComponent(
         AtomPremiseVisit.Uncited -> IntegerRowUnusable.BoundPremiseUncited
         AtomPremiseVisit.ReplayOwner -> IntegerRowUnusable.BoundPremiseReplayOwner
         AtomPremiseVisit.ReplayOrder -> IntegerRowUnusable.BoundPremiseReplayOrder
+        AtomPremiseVisit.ReplayHistory -> IntegerRowUnusable.BoundPremiseReplayHistory
         AtomPremiseVisit.ReplayBuild -> IntegerRowUnusable.BoundPremiseReplayBuild
         AtomPremiseVisit.Cancelled -> IntegerRowUnusable.Cancelled
     }
@@ -832,6 +833,7 @@ internal enum class IntegerRowUnusable {
     BoundPremiseUncited,
     BoundPremiseReplayOwner,
     BoundPremiseReplayOrder,
+    BoundPremiseReplayHistory,
     BoundPremiseReplayBuild,
     Cancelled,
     Overflow,
