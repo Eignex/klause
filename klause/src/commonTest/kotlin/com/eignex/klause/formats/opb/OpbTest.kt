@@ -141,17 +141,20 @@ class OpbTest {
     }
 
     @Test
-    fun `a penalty at the soft top should become a hard clause in source coordinates`() {
-        val relations = listOf("2 x1 -2 x2 1 x3 >= 0", "-2 x1 2 x2 -1 x3 <= 0")
-        for (relation in relations) {
+    fun `a penalty at the soft top should keep a hard predicate in source coordinates`() {
+        val relations = listOf(
+            "2 x1 -2 x2 1 x3 >= 0" to longArrayOf(2L, -2L, 1L),
+            "-2 x1 2 x2 -1 x3 <= 0" to longArrayOf(-2L, 2L, -1L),
+        )
+        for ((relation, weights) in relations) {
             val text = "soft: 5; [5] $relation; [2] 1 x3 >= 1;"
             val streamed = com.eignex.klause.formats.opb.Opb.parseProblem({ StringCharSource(text) })
             for (out in listOf(Opb.parse(text), streamed)) {
                 assertEquals(3, out.numDeclaredVars)
                 assertEquals(4, out.problem.numBoolVars)
-                val clause = out.problem.factors.filterIsInstance<Clause>().single()
-                assertContentEquals(intArrayOf(Lit.make(0, true), Lit.make(1, false)), clause.literals)
-                val restriction = out.problem.factors.filterIsInstance<PseudoBoolean>().single()
+                val (predicate, restriction) = out.problem.factors.filterIsInstance<PseudoBoolean>()
+                assertContentEquals(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)), predicate.literals)
+                assertContentEquals(weights, predicate.weights)
                 assertContentEquals(longArrayOf(2L), restriction.weights)
                 val objective = assertNotNull(out.objective)
                 assertContentEquals(longArrayOf(0L, 0L, 0L, -2L), objective.boolWeights)
