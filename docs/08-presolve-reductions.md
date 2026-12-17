@@ -458,6 +458,9 @@ propagators and occurrence indexes are shared across a checker's points. Prepare
 custom providers keep their selected factories and required original checks.
 Pure Boolean clause points use native clause propagation when the selected
 factories permit it, without constructing the general watcher index.
+Complete factorless Boolean points on built-in baked models check caller pins
+and baked root deductions directly, without opening propagation. The witness
+verifier keeps its source and objective checks for these points.
 Cancellation or an unavailable required check returns indeterminate, and every exit
 reports its propagation work to the caller.
 

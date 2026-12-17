@@ -27,6 +27,12 @@ import com.eignex.util.numbers.fitsLong
  */
 internal class FinitePointCheck(private val problem: Problem, private val enforcingPeers: Set<Int> = emptySet()) {
     private val finite = problem as? BakedProblem
+    private val booleanRoot by lazy {
+        finite?.takeIf {
+            it.numIntVars == 0 && it.numRealVars == 0 && it.numFactors == 0 && !it.hasSymmetryBreaking &&
+                it.factorProjections?.providers?.usesBuiltInRoleProviders != false
+        }?.rootDeductions
+    }
     private val shared: PropagationProblem? by lazy {
         // Without a prepared selection the projection uses built-in propagators only.
         if (finite?.factorProjections?.nativePropagation != false) PropagationProblem(problem) else null
@@ -54,6 +60,11 @@ internal class FinitePointCheck(private val problem: Problem, private val enforc
         onWork: (Long) -> Unit = {},
     ): Verification<Sample, V> {
         val sample = candidate.assignment
+        if (sample.numBoolVars == problem.numBoolVars && sample.numIntVars == 0 && sample.numRealVars == 0) {
+            booleanRoot?.let {
+                return checkBooleanRoot(candidate, it, assumptions, cancellation, onPropagationWork, onWork)
+            }
+        }
         val unchecked = when {
             sample.numBoolVars < problem.numBoolVars || sample.numIntVars < problem.numIntVars ->
                 Verification.Rejected("assignment does not cover the model's discrete variables")
@@ -99,39 +110,80 @@ internal class FinitePointCheck(private val problem: Problem, private val enforc
     }
 }
 
+private fun <V> checkBooleanRoot(
+    candidate: Candidate<Sample, V>,
+    root: PropagationResult,
+    assumptions: Assumptions,
+    cancellation: ExecutionControl,
+    onPropagationWork: ((() -> Long) -> Unit)?,
+    onWork: (Long) -> Unit,
+): Verification<Sample, V> {
+    val sample = candidate.assignment
+    val cancelled = Verification.Indeterminate("point check cancelled")
+    val refuted = Verification.Rejected("root deductions refute the assignment")
+    var work = 0L
+    onPropagationWork?.invoke { work }
+    return try {
+        checkPointRestrictions(sample, assumptions, cancellation) { work++ }?.let { return it }
+        if (cancellation()) return cancelled
+        work++
+        when (root) {
+            is PropagationResult.Unsat -> refuted
+            is PropagationResult.Implied -> {
+                val stride = PollStride(calls = 2048)
+                root.forEachBool { id, value ->
+                    if (stride.due() && cancellation()) return cancelled
+                    work++
+                    if (sample.boolValue(id) != value) return refuted
+                }
+                if (cancellation()) cancelled else Verification.Accepted(candidate)
+            }
+        }
+    } finally {
+        onWork(work)
+    }
+}
+
 internal fun checkPointRestrictions(
     sample: Sample,
     assumptions: Assumptions,
     cancellation: ExecutionControl,
+    onCheck: () -> Unit = {},
 ): Verification<Nothing, Nothing>? {
     val refuted = Verification.Rejected("the assumptions refute the assignment")
     val cancelled = Verification.Indeterminate("restriction check cancelled")
     fun int(id: Int) = id in 0 until sample.numIntVars
     for (i in assumptions.boolKeys.indices) {
         if (cancellation()) return cancelled
+        onCheck()
         val id = assumptions.boolKeys[i]
         if (id !in 0 until sample.numBoolVars || sample.boolValue(id) != assumptions.boolValues[i]) return refuted
     }
     for (i in assumptions.intKeys.indices) {
         if (cancellation()) return cancelled
+        onCheck()
         val id = assumptions.intKeys[i]
         if (!int(id) || sample.intValue(id) != assumptions.intValues[i]) return refuted
     }
     val restrictions = assumptions.deductions
     restrictions.forEachIntMin { id, lower ->
         if (cancellation()) return cancelled
+        onCheck()
         if (!int(id) || sample.intValue(id) < lower) return refuted
     }
     restrictions.forEachIntMax { id, upper ->
         if (cancellation()) return cancelled
+        onCheck()
         if (!int(id) || sample.intValue(id) > upper) return refuted
     }
     restrictions.forEachIntHole { id, excluded ->
         if (cancellation()) return cancelled
+        onCheck()
         if (!int(id) || sample.intValue(id) == excluded) return refuted
     }
     restrictions.forEachIntSet { id, survivors ->
         if (cancellation()) return cancelled
+        onCheck()
         if (!int(id) || sample.intValue(id) !in survivors) return refuted
     }
     return null

@@ -12,6 +12,7 @@ import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.propagation.conditionedRoot
 import com.eignex.klause.solver.AssignmentCheckCapability
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.PropagationCapability
@@ -25,6 +26,34 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class FinitePointCheckTest {
+    @Test
+    fun `a factorless Boolean point should respect baked pins`() {
+        val source = Problem(2, 0, emptyArray(), emptyArray()).bake()
+        val root = source.conditionedRoot(Assumptions(bools = mapOf(1 to true)), ExecutionControl.Never)
+        val candidate = Candidate(Sample(booleanArrayOf(true, false), longArrayOf()), Unit)
+
+        val result = FinitePointCheck(root).check(candidate, ExecutionControl.Never)
+
+        assertIs<Verification.Rejected>(result)
+    }
+
+    @Test
+    fun `a factorless Boolean check should report work from its live scan`() {
+        val source = Problem(2, 0, emptyArray(), emptyArray()).bake()
+        val root = source.conditionedRoot(Assumptions(bools = mapOf(1 to true)), ExecutionControl.Never)
+        val caller = Assumptions(bools = mapOf(0 to false))
+        val candidate = Candidate(Sample(booleanArrayOf(false, true), longArrayOf()), Unit)
+        var live: () -> Long = { 0L }
+        var spent = 0L
+
+        val result = FinitePointCheck(root).check(
+            candidate, ExecutionControl { live() >= 3L }, caller, onPropagationWork = { live = it },
+        ) { spent = it }
+
+        assertIs<Verification.Indeterminate>(result)
+        assertEquals(3L, spent)
+    }
+
     @Test
     fun `a complete point satisfying the relation should be accepted`() {
         val model = Problem(
