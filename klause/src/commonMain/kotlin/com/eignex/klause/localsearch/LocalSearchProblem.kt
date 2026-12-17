@@ -1,5 +1,6 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.portfolio.startupCheckpoint
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.factor.table.internals.TableGroupCache
 import com.eignex.klause.ir.IntDomain
@@ -46,6 +47,7 @@ class LocalSearchProblem private constructor(
         ): Iterator<LocalSearchProblem?> =
             sequence<LocalSearchProblem?> {
                 selection?.requireSource(problem)
+                startupCheckpoint("scoring-tables", "factors=${problem.numFactors} boolVars=${problem.numBoolVars}")
                 val invariants = arrayOfNulls<Invariant>(problem.numFactors)
                 val tableCaches = HashMap<Int, MutableMap<LongArray, TableGroupCache>>()
                 yield(null)
@@ -60,6 +62,7 @@ class LocalSearchProblem private constructor(
                 val intSeen = IntArray(problem.numIntVars)
                 yield(null)
                 val realSeen = IntArray(problem.numRealVars)
+                startupCheckpoint("scoring-prefix", "filled=0 factors=${problem.numFactors}")
                 yield(null)
                 for (from in 0 until problem.numFactors step PROJECTION_BATCH) {
                     for (fid in from until minOf(from + PROJECTION_BATCH, problem.numFactors)) {
@@ -79,9 +82,14 @@ class LocalSearchProblem private constructor(
                         factor.intVars.forEachVariableOnce(intSeen, fid) { intCounts[it]++ }
                         factor.variables.reals.forEachVariableOnce(realSeen, fid) { realCounts[it]++ }
                     }
+                    if ((from + PROJECTION_BATCH) % 524288 == 0) {
+                        startupCheckpoint("scoring-prefix", "filled=${from + PROJECTION_BATCH}")
+                    }
                     yield(null)
                 }
+                startupCheckpoint("scoring-occurrences", "boolVars=${problem.numBoolVars}")
                 val boolOccurrences = allocateOccurrences(boolCounts)
+                startupCheckpoint("scoring-bool-occurrences", "entries=${boolCounts.sumOf { it.toLong() }}")
                 val intOccurrences = allocateOccurrences(intCounts)
                 val realOccurrences = allocateOccurrences(realCounts)
                 for (counts in listOf(boolCounts, intCounts, realCounts, boolSeen, intSeen, realSeen)) {

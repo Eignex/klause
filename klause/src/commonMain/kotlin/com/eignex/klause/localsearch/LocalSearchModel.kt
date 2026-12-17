@@ -1,5 +1,6 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.portfolio.startupCheckpoint
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -126,7 +127,11 @@ private fun BakedProblem.rootPins(assumptions: Assumptions): Assumptions? {
     if (root is PropagationResult.Unsat) return null
     root as PropagationResult.Implied
     if (assumptions.isEmpty && assumptions.deductions.isEmpty) {
-        return if (root.isEmpty) Assumptions.None else root.toAssumptions()
+        if (root.isEmpty) return Assumptions.None
+        startupCheckpoint("root-pins", "boolPins=${root.numBools} intPins=${root.numInts}")
+        val pins = root.toAssumptions()
+        startupCheckpoint("root-pins-ready", "boolPins=${root.numBools} intPins=${root.numInts}")
+        return pins
     }
     return when (val r = propagate(assumptions)) {
         is PropagationResult.Unsat -> null

@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.portfolio.startupCheckpoint
 import com.eignex.klause.ir.Problem
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntHashSet
@@ -15,10 +16,12 @@ internal class PropagationIndexes(
 ) {
     companion object {
         fun preparation(problem: Problem, propagators: Array<Propagator>): Sequence<PropagationIndexes?> = sequence {
+            startupCheckpoint("count-columns", "boolVars=${problem.numBoolVars} intVars=${problem.numIntVars}")
             val boolCounts = IntArray(problem.numBoolVars)
             yield(null)
             val intCounts = IntArray(problem.numIntVars)
             yield(null)
+            startupCheckpoint("wakeup-count-column", "boolVars=${problem.numBoolVars}")
             val nonBoolCounts = IntArray(problem.numBoolVars)
             yield(null)
             val nonIntCounts = IntArray(problem.numIntVars)
@@ -61,6 +64,7 @@ internal class PropagationIndexes(
                 }
                 if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
             }
+            startupCheckpoint("index-directories", "boolVars=${problem.numBoolVars} intVars=${problem.numIntVars}")
             val bools = arrayOfNulls<IntArray>(boolCounts.size)
             yield(null)
             val ints = arrayOfNulls<IntArray>(intCounts.size)
@@ -112,6 +116,7 @@ internal class PropagationIndexes(
                 if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
             }
             @Suppress("UNCHECKED_CAST")
+            startupCheckpoint("indexes-ready", "boolVars=${problem.numBoolVars} intVars=${problem.numIntVars}")
             yield(PropagationIndexes(
                 bools as Array<IntArray>, ints as Array<IntArray>,
                 nonBools as Array<IntArray>, nonInts as Array<IntArray>, events, deltas, clausal,

@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.portfolio.startupCheckpoint
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
 import com.eignex.util.collections.Bits
@@ -82,6 +83,7 @@ internal class PropagationBuffers(
                 yield(null)
             }
             val intEvents = checkNotNull(events)
+            startupCheckpoint("prop-private-queue", "factors=${problem.numFactors}")
             val propQueue = IntArrayDeque(initialCapacity = problem.numFactors.coerceAtLeast(8))
             yield(null)
             val propStamp = IntArray(problem.numFactors.coerceAtLeast(8))
@@ -161,6 +163,7 @@ internal class PropagationBuffers(
                 if (next != null) watcherIndex = next
                 yield(null)
             }
+            startupCheckpoint("prop-private-payload", "factors=${problem.numFactors}")
             val refPayloadStore = ArrayList<Any?>(problem.numFactors)
             yield(null)
             repeat(problem.numFactors) { fid ->
