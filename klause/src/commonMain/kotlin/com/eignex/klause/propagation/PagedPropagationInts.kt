@@ -37,7 +37,7 @@ internal class PagedPropagationInts(
             pages[pageIndex] = installed
             live[pageIndex] = 1
             pageValues += installed.size
-            if (pageValues == size.toLong() && promotion?.fund(pages.size, size) == true) {
+            if (pageValues == size.toLong() && promotion?.admit(pages.size, size) == true) {
                 if (pages.size == 1) installDense(installed) else materialize()
             }
             return

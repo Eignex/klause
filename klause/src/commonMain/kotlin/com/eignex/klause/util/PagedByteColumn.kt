@@ -44,7 +44,7 @@ internal class PagedByteColumn(private val size: Int, promotion: ContiguousColum
             installed[offset] = value
             pages[pageIndex] = installed
             primitiveBytes += installed.size
-            if (primitiveBytes == size.toLong() && promotion?.fund(pages.size, size) == true) {
+            if (primitiveBytes == size.toLong() && promotion?.admit(pages.size, size) == true) {
                 dense = if (pages.size == 1) installed else checkNotNull(copyFullyAllocatedPages(size))
                 pages = emptyArray()
             }

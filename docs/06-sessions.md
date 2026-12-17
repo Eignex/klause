@@ -349,7 +349,9 @@ to cancellation only.
 
 Pure native SAT search can consolidate a mutable Boolean column when its last
 backing page is allocated. A sole backing array can transfer directly. Combining
-multiple pages requires work credit to initialize and copy the replacement.
+multiple pages charges initialization and copy work to the containing propagation
+operation. An active propagation work ceiling can skip the copy, and ordinary
+slice accounting includes the completed copy.
 Each eligible column bounds the replacement allocation to 4,096 modeled bytes
 and accounts for the retained array as protected session storage. One-shot
 root propagation and mixed queries keep their sparse columns.

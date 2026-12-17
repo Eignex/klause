@@ -31,7 +31,7 @@ internal class NativeBoolAntecedents(private val size: Int, promotion: Contiguou
             installed[offset] = reason
             pages[index] = installed
             live[index] = 1
-            if (++populatedPages == pages.size && promotion?.fund(pages.size, size) == true) {
+            if (++populatedPages == pages.size && promotion?.admit(pages.size, size) == true) {
                 if (pages.size == 1) installDense(installed) else materialize()
             }
             return
