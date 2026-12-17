@@ -451,8 +451,9 @@ Learned integer rows install dynamic bound-event subscriptions distinct from
 static source indexes, so retirement and compaction preserve surviving
 watchers and semantic source IDs.
 
-Each clause watch posting keeps a blocking literal beside its factor, the clause's other
-watch when it was installed, for Boolean and integer bound-atom literals alike. A
+Each clause watch posting keeps a blocking literal beside its factor, for Boolean and
+integer bound-atom literals alike: the clause's other watch when installed, and that
+watch again when a fire finds it true while the bound-literal posting is false. A
 falsified literal wakes only postings whose blocker is not true. A true blocker was
 established no later than the falsified watch, so undo clears the watch first. Watch
 moves, retired-posting cleanup and compaction keep each blocker with its posting.
