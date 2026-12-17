@@ -339,6 +339,27 @@ per cause: `Root`, `FallbackNonasserting`, `FallbackEmpty`, `FallbackTarget`,
 causes `Work` and `Allocation`, and `Overflow`. `learningIntegerUnusable` counts derived
 rows whose mapped assertion or shared premises are unavailable, once per row.
 
+`learningIntegerEndpointDecline{Cause}` splits `NoQualifiedEndpoint` by the last endpoint
+discovery: each decline counts once, under the latest stage any endpoint of the row reached,
+so the causes sum to the decline total. In stage order, a bound reason that is no arithmetic
+source is `Other`, `Decision`, `ExternalReason` (an eager reason no factor owns),
+`RelaxationPremise`, `OtherFactor`, `UnsupportedLinear` (a linear factor without an integer
+source projection), `ElementSupport`, `RetainedIneligible`, `CutoffBooleanTerms`,
+`PseudoBoolean`, `LearnedClause` or `Clause`. An arithmetic reason then declines for missing
+deduction `History`, an endpoint `Used` earlier in the derivation, a `Source` guard or
+projection, a `SourceShape`, an unsupported `RawEndpoint`, a `CombinationShape`, or a
+combination that stays `Nonconflicting` after reason rounding.
+`learningIntegerEndpointPresent{Cause}` counts the declines in which any endpoint reached each
+stage. `learningIntegerEndpointAfterPivot`, `learningIntegerEndpointAfterUnasserted` and
+`learningIntegerEndpointAfterDuplicate` count declines whose derivation had already eliminated
+an endpoint, produced a nonasserting row or produced a duplicate row.
+`learningIntegerUnusable{Cause}` splits `learningIntegerUnusable` by the first failed check:
+`SharedContext`, `TargetTrail`, `MappedAssertion`, `GuardShape`, `GuardPremise`, a bound
+premise that exceeds its node allowance (`BoundPremiseLimit`) or is `BoundPremiseUnavailable`,
+`BoundPremiseUncited`, a deferred bound replay whose owner, prefix order or rebuild fails
+(`BoundPremiseReplayOwner`, `BoundPremiseReplayOrder`, `BoundPremiseReplayBuild`), `Cancelled`
+and `Overflow`. Zero counts are omitted.
+
 `integerRowReuse=false` keeps retained rows' propagation, historical clausal
 explanations and lifetime, and excludes those rows as arithmetic seeds and endpoint
 reasons in later analysis. Derivation, attachment and firing charge native work,
