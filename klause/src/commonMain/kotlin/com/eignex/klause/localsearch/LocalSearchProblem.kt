@@ -196,14 +196,14 @@ class LocalSearchProblem private constructor(
                     if (!include(fid, false)) continue
                     val factor = problem.factors[fid]
                     if (!factor.boolVars.forEachVariableOnce(boolSeen, fid, cancellation) {
-                        bools[it][boolCounts[it]++] = fid
-                    }) return null
+                            bools[it][boolCounts[it]++] = fid
+                        }) return null
                     if (!factor.intVars.forEachVariableOnce(intSeen, fid, cancellation) {
-                        ints[it][intCounts[it]++] = fid
-                    }) return null
+                            ints[it][intCounts[it]++] = fid
+                        }) return null
                     if (!factor.variables.reals.forEachVariableOnce(realSeen, fid, cancellation) {
-                        reals[it][realCounts[it]++] = fid
-                    }) return null
+                            reals[it][realCounts[it]++] = fid
+                        }) return null
                 }
                 yield(null)
             }
