@@ -1,5 +1,6 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.portfolio.startupCheckpoint
 import com.eignex.klause.factor.objective.ObjectiveBoundFactor
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.Assignment
@@ -28,6 +29,7 @@ internal class LocalSearchBuffers(
 ) {
     companion object {
         fun preparation(problem: Problem): Sequence<LocalSearchBuffers?> = sequence {
+            startupCheckpoint("ls-buffers", "factors=${problem.numFactors} boolVars=${problem.numBoolVars}")
             var assignment: Assignment? = null
             for (part in Assignment.preparation(problem.numBoolVars, problem.numIntVars, problem.numRealVars)) {
                 if (part == null) yield(null) else assignment = part
@@ -80,6 +82,7 @@ internal class LocalSearchBuffers(
                 for (i in from until end) confNeighbours[i] = problem.factors[i] !is ObjectiveBoundFactor
                 yield(null)
             }
+            startupCheckpoint("ls-buffers-ready", "factors=${problem.numFactors}")
             yield(LocalSearchBuffers(
                 checkNotNull(assignment),
                 checkNotNull(violated),
