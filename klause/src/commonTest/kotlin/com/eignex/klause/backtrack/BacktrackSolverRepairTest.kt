@@ -157,6 +157,21 @@ class BacktrackSolverRepairTest {
     }
 
     @Test
+    fun `repair should rebind when integer row learning is requested`() {
+        val problem = Problem(0, 3, Array(3) { IntDomain(0, 5) }, listOf(
+            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.GE, 4),
+        )).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(1L, 2L, 3L))
+
+        BacktrackSolver(problem).openRepair(objective, BacktrackParams(integerRowLearning = true)).use { repair ->
+            repair.repairStep(Assumptions.None.withInt(0, 1L), 1_000L, 100.0, ExecutionControl.Never)
+            val step = repair.repairStep(Assumptions.None.withInt(1, 0L), 1_000L, 100.0, ExecutionControl.Never)
+
+            assertEquals(listOf(4L, 0L, 0L), assertNotNull(step.sample).ints.toList())
+        }
+    }
+
+    @Test
     fun `exact repair should admit a wide integer improvement tied in floating point`() {
         val value = 9_007_199_254_740_992L
         val objective = LinearObjective(intCoefficients = longArrayOf(1L))
