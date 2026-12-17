@@ -78,6 +78,8 @@ internal class NativeSatState(
     private val watchPos = preparedPositions ?: NativeBaseWatchPositions(baseFactors)
     private val watchSeed = preparedSeed ?: state.projection.nativeWatchSeed()
     private val watches = NativeWatchLists(watchSeed, diagnosticContiguous = !sourceOnly && state.nativeSat)
+    private var flatPostingVisits = 0L
+    private var splitPostingVisits = 0L
 
     // Every literal in `boolPinOrder[0, bcpHead)` is propagated; backtrack truncates it to the trail size.
     var bcpHead = 0
@@ -838,6 +840,8 @@ internal class NativeSatState(
         "learnedCapActiveClauses" to activeCount.toLong(),
         "diagnosticContiguousWatchPromotions" to watches.promotedLists,
         "diagnosticContiguousWatchPromotionsWithOverflow" to watches.promotionsWithOverflow,
+        "diagnosticFlatPostingVisits" to flatPostingVisits,
+        "diagnosticSplitPostingVisits" to splitPostingVisits,
     )
 
     fun literalsOf(i: Int): IntArray = clauseLits(baseCount + i)
@@ -1180,6 +1184,7 @@ internal class NativeSatState(
         var work = 0L
         // A replacement is non-false, so moving a watch can only shrink this literal's list.
         var listSize = watches.size(falseLit, sourceCapacity)
+        val initialSize = listSize
         var wi = 0
         while (wi < listSize) {
             val entry = flat?.get(wi) ?: watches.scanPosting(falseLit, wi, sourceStart, sourceCapacity)
@@ -1242,14 +1247,24 @@ internal class NativeSatState(
             state.work += work + 1L
             work = 0L
             if (otherTruth == 1 + (otherLit and 1)) {
+                recordPostingVisits(flat != null, wi + initialSize - listSize + 1)
                 recordConflict(h)
                 return false
             }
-            if (!pinUnit(h, otherIdx)) return false
+            if (!pinUnit(h, otherIdx)) {
+                recordPostingVisits(flat != null, wi + initialSize - listSize + 1)
+                return false
+            }
             wi++
         }
         state.work += work
+        recordPostingVisits(flat != null, wi + initialSize - listSize)
         return true
+    }
+
+    private fun recordPostingVisits(flat: Boolean, visits: Int) {
+        if (flat) flatPostingVisits += visits
+        else splitPostingVisits += visits
     }
 
     private fun watchTruth(lit: Int, truthPage: ByteArray?): Int {
