@@ -64,6 +64,7 @@ class PropagationState private constructor(
     internal val pbLearning: Boolean = false,
     prepared: PropagationBuffers?,
     oneShotRoot: Boolean = false,
+    reserveEmptyWatchPositions: Boolean = true,
 ) {
     constructor(
         projection: PropagationProblem,
@@ -916,8 +917,8 @@ class PropagationState private constructor(
                     else projection.enginePropagators[fid]
                     registerFactor(fid, propagator, preparation = true)
                 }
-                // A one-shot fixpoint or an empty source does not need append headroom before the first watch.
-                if ((!oneShotRoot && baseFactorCount > 0) || initializedWatches != null) reserveWatchPositions()
+                val reserveForAppends = !oneShotRoot && (reserveEmptyWatchPositions || baseFactorCount > 0)
+                if (reserveForAppends || initializedWatches != null) reserveWatchPositions()
             }
         }
     }
@@ -925,6 +926,10 @@ class PropagationState private constructor(
     internal companion object {
         fun root(projection: PropagationProblem, assumptions: Assumptions): PropagationState =
             PropagationState(projection, assumptions, nativeSat = true, prepared = null, oneShotRoot = true)
+
+        fun pointCheck(projection: PropagationProblem, assumptions: Assumptions): PropagationState =
+            PropagationState(projection, assumptions, nativeSat = true, prepared = null,
+                reserveEmptyWatchPositions = false)
 
         fun preparation(
             projection: PropagationProblem,

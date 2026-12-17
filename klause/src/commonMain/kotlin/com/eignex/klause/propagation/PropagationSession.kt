@@ -56,6 +56,7 @@ class PropagationSession private constructor(
     preparedBuffers: PropagationSessionBuffers? = null,
     preparedMark: PropagationState.LevelMark? = null,
     initialAssumptions: Assumptions = Assumptions.None,
+    pointCheckRoot: Boolean = false,
     cumulativeUnarySubsets: Boolean = false,
     attribution: Boolean = false,
     historicalTables: Boolean = false,
@@ -104,12 +105,11 @@ class PropagationSession private constructor(
     }
 
     private var retainedState: PropagationState? =
-        preparedState ?: PropagationState(
-            projection,
-            initialAssumptions,
-            nativeSat = nativeSat,
-            pbLearning = pbLearning,
-        ).also {
+        preparedState ?: (if (pointCheckRoot) {
+            PropagationState.pointCheck(projection, initialAssumptions)
+        } else {
+            PropagationState(projection, initialAssumptions, nativeSat = nativeSat, pbLearning = pbLearning)
+        }).also {
             it.cancelFloor = propagationCancelFloor
             it.cumulativeUnarySubsets = cumulativeUnarySubsets
             if (attribution) it.factorAttribution = FactorAttribution()
@@ -545,7 +545,7 @@ class PropagationSession private constructor(
         ): PropagationSession = PropagationSession(
             projection.problem, cancellation,
             if (onPropagationWork == null) PROPAGATION_CANCEL_FLOOR else 0, true, false, projection,
-            initialAssumptions = point, onPropagationWork = onPropagationWork,
+            initialAssumptions = point, pointCheckRoot = true, onPropagationWork = onPropagationWork,
         )
 
         fun preparation(
