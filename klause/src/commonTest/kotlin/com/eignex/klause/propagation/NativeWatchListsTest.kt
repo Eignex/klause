@@ -102,6 +102,18 @@ class NativeWatchListsTest {
     }
 
     @Test
+    fun `release should recover the length storage of one group while another group holds postings`() {
+        val watches = NativeWatchLists(emptyArray(), 130)
+        watches.append(0, packNativeWatch(0, 64))
+        watches.append(64, packNativeWatch(1, 0))
+        val before = watchMemory(watches, "ownedPrimitiveBytes")
+
+        watches.truncateTo(0, 0)
+
+        assertTrue(before - watchMemory(watches, "ownedPrimitiveBytes") >= 64L * Int.SIZE_BYTES)
+    }
+
+    @Test
     fun `retiring a refilled source slot should use the existing watch sidecar`() {
         val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 256, 258))), 260)
         watches.removeLast(0)

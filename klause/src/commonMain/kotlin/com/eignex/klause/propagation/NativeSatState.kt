@@ -89,8 +89,8 @@ internal class NativeSatState(private val state: PropagationState) {
         retired.add(factor)
         val literals = rowLiterals(factor)
         if (literals.size < 2) return
-        watches.markRootSourceRetired(literals[watchPos[factor, 0, literals.size]])
-        watches.markRootSourceRetired(literals[watchPos[factor, 1, literals.size]])
+        state.work += watches.markRootSourceRetired(literals[watchPos[factor, 0, literals.size]])
+        state.work += watches.markRootSourceRetired(literals[watchPos[factor, 1, literals.size]])
     }
 
     private var initialized = false
