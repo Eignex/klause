@@ -34,7 +34,10 @@ class PropagationPreparationTest {
         val implied = assertIs<PropagationResult.Implied>(session.pinBool(1, false))
         assertEquals(false, implied.boolValueOrNull(2))
         assertEquals(2, session.explanationState.boolLevelAt(2))
-        assertContentEquals(intArrayOf(Lit.make(3, true), Lit.make(1, true)), session.explanationState.boolAntecedentsAt(2))
+        assertContentEquals(
+            intArrayOf(Lit.make(3, true), Lit.make(1, true)),
+            session.explanationState.boolAntecedentsAt(2),
+        )
 
         session.popLast()
         assertNull(session.boolValue(2))
