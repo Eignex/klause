@@ -1210,8 +1210,12 @@ internal class NativeSatState(private val state: PropagationState) {
                     state.work += watchRemovalWork(falseLit, wi)
                     removeWatchAt(falseLit, wi)
                 } else {
-                    work += watches.removalWork(falseLit) + 4L + watches.prefixWriteWork(falseLit, wi)
-                    watches[falseLit, wi] = watches.scanPosting(falseLit, listSize - 1, sourceStart, sourceCapacity)
+                    work += watches.removalWork(falseLit)
+                    val last = listSize - 1
+                    if (wi != last) {
+                        work += 4L + watches.prefixWriteWork(falseLit, wi)
+                        watches[falseLit, wi] = watches.scanPosting(falseLit, last, sourceStart, sourceCapacity)
+                    }
                     watches.removeLast(falseLit)
                 }
                 listSize--
