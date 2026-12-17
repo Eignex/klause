@@ -122,8 +122,8 @@ data class BacktrackParams(
      * Cap on the learned-clause database size. Once exceeded, a forgetting pass keeps permanent clauses and glue
      * clauses (LBD ≤ [lbdGlueThreshold]) and the lowest-LBD rest up to the cap (G. Audemard, L. Simon, "Predicting
      * learnt clauses quality in modern SAT solvers", IJCAI 2009, https://www.ijcai.org/Proceedings/09/Papers/074.pdf).
-     * Native SAT passes run at restarts and count every active clause. The general store counts only clauses that
-     * may retire and runs a pass at a node boundary once a tenth of the cap has been learned since the previous one.
+     * Passes run at restarts; native SAT passes count every active clause. The general store counts only clauses that
+     * may retire and also runs a pass at a node boundary once a tenth of the cap has been learned since the last one.
      * `null` (default) disables forgetting.
      */
     val maxLearnedClauses: Int? = null,
