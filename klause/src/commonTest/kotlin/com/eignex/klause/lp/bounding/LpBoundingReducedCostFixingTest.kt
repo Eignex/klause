@@ -260,6 +260,35 @@ class LpBoundingReducedCostFixingTest {
         assertEquals(IntDomain(0, 19), session.intDomain(0))
     }
 
+    @Test
+    fun `a fixing under a held cutoff row should resolve to the bounds its certificate used`() {
+        val problem = Problem(1, 1, arrayOf(IntDomain(0, 10)), emptyArray())
+        val session = PropagationSession(problem)
+        assertIs<PropagationResult.Implied>(session.pinIntAtLeast(0, 2L))
+        val model = LpBuilder().apply {
+            addVar(0L, 1L, cost = 3L)
+            addVar(2L, 10L, cost = 1L)
+        }.build(Sense.MINIMIZE)
+        val relaxation = LpRelaxation(
+            model, intArrayOf(0, 0), booleanArrayOf(true, false), 0L, intArrayOf(1), intArrayOf(0),
+        )
+        val certificate = assertNotNull(FloatDeductionCertificate.of(model, doubleArrayOf()))
+        val sink = SolveStatsSink(backend = "held-row-fixing")
+        LpEngine(
+            problem,
+            LinearObjective(boolWeights = longArrayOf(3L), intCoefficients = longArrayOf(1L)),
+            LpParams(lpPlan = LpPlan(bounding = true)),
+            sink,
+        ).use { engine ->
+            engine.heldObjectiveCutoff = 5.0
+
+            engine.applySparseReducedCostFixing(relaxation, certificate, session, 5.0, sink, learn = true)
+        }
+
+        val reason = assertNotNull(session.boolReasonClause(0))
+        assertEquals(listOf(session.boundGeLit(0, 2L, positive = false)), reason.drop(1))
+    }
+
     private fun singleColumn(
         hi: Long,
         cost: Long,

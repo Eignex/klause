@@ -23,11 +23,16 @@ import com.eignex.klause.lp.engine.PersistentLpSolver
 import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.relaxation.LpRelaxation
+import com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.Learned
+import com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.LearnedConstraint
+import com.eignex.klause.propagation.CpSearchComponent
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SolveStatsSink
+import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.random.Random
@@ -709,6 +714,90 @@ class LpBoundingTest : RuntimeInitializedTest() {
 
             assertFalse(engine.sparseSafePrune(relaxer, session, 2.0, sink, ExecutionControl.Never, -1, true).prune)
             assertTrue(engine.sparseSafePrune(relaxer, session, 1.4, sink, ExecutionControl.Never, -1, true).prune)
+        }
+    }
+
+    // Minimizing x0 + x1 over x0 + x1 ≥ 4·z: the domain sums stay at zero, so only the relaxation bounds the
+    // objective, by 4, once z = 1.
+    private fun coveredSum(zLow: Long = 0L, realTerm: Boolean = false): Problem = Problem(
+        0,
+        3,
+        arrayOf(IntDomain(0, 5), IntDomain(0, 5), IntDomain(zLow, 1)),
+        arrayOf<Factor>(Linear(intArrayOf(1, 1, -4), intArrayOf(0, 1, 2), LinearOp.GE, 0)),
+        numRealVars = if (realTerm) 1 else 0,
+        realLower = if (realTerm) doubleArrayOf(0.0) else DoubleArray(0),
+        realUpper = if (realTerm) doubleArrayOf(1.0) else DoubleArray(0),
+    )
+
+    @Suppress("LongParameterList")
+    private fun heldRowBoundPrune(
+        problem: Problem,
+        held: Double,
+        cutoff: Double,
+        objective: LinearObjective = LinearObjective(intCoefficients = longArrayOf(1L, 1L, 0L)),
+        session: PropagationSession = PropagationSession(problem),
+        decide: Boolean = true,
+        beforePrune: () -> Unit = {},
+    ): LearnedConstraint? = LpEngine(
+        problem,
+        objective,
+        LpParams(lpPlan = LpPlan(bounding = true, learn = true, probe = false, cuts = false, rootCutHarvest = false)),
+        SolveStatsSink(backend = "held-row-bound"),
+        LpSolveContext(ProductionLpEngineFactory, numericalDeductions = true),
+    ).use { engine ->
+        val cp = CpSearchComponent(session)
+        engine.cpAdapter.attach(session, feasibility = false)
+        val shared = SearchSession(listOf(cp, engine.propagator))
+        shared.initialize()
+        if (decide) shared.push(SearchDecision.IntAtLeast(2, 1L))
+        engine.heldObjectiveCutoff = held
+        beforePrune()
+        assertTrue(engine.pruneNode(session, cutoff, -1, true))
+        engine.lastBackjump()
+    }
+
+    @Test
+    fun `a relaxation bound reaching the held cutoff row is analysed into an asserting consequence`() {
+        val problem = coveredSum()
+        val session = PropagationSession(problem)
+
+        val learned = assertIs<Learned>(heldRowBoundPrune(problem, held = 3.0, cutoff = 3.0, session = session))
+
+        assertTrue(learned.asserting)
+        assertEquals(listOf(session.boundGeLit(2, 1L, positive = false)), learned.literals.toList())
+    }
+
+    @Test
+    fun `a relaxation bound short of the held cutoff row learns only without the optimality gap`() {
+        for ((held, learns) in listOf(4.0 to true, 5.0 to false)) {
+            val learned = heldRowBoundPrune(coveredSum(), held = held, cutoff = 3.0)
+
+            assertEquals(learns, learned != null)
+        }
+    }
+
+    @Test
+    fun `a relaxation bound over a real objective term prunes without a consequence`() {
+        val objective = LinearObjective(intCoefficients = longArrayOf(1L, 1L, 0L), realCoefficients = doubleArrayOf(1.0))
+
+        val learned = heldRowBoundPrune(coveredSum(realTerm = true), held = Double.NaN, cutoff = 3.0, objective)
+
+        assertNull(learned)
+    }
+
+    @Test
+    fun `a root relaxation bound exhausts the run only when its analysis finishes`() {
+        for (cancelled in listOf(false, true)) {
+            val problem = coveredSum(zLow = 1L)
+            var stopped = false
+            val session = PropagationSession(problem, ExecutionControl { stopped }, pbLearning = true)
+
+            val learned = heldRowBoundPrune(problem, held = 3.0, cutoff = 3.0, session = session, decide = false) {
+                stopped = cancelled
+            }
+
+            assertEquals(!cancelled, learned?.isContradiction == true)
+            assertEquals(cancelled, session.fixpointCancelled)
         }
     }
 }
