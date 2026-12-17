@@ -892,7 +892,8 @@ Objective terms, residual-core updates, weight scans, core projection and query-
 selection keep private cursors across slices, and a completed pin set stays with its
 query model across interrupted openings. Residual weights keep primitive literal
 keys with a separate insertion order for cores. Query pins are assembled as
-sorted primitive arrays. Preparation and private retirement spend the
+sorted primitive arrays. The residual scan compacts spent terms before an
+augmented query opens. Preparation and private retirement spend the
 same cumulative allowance as query traversal. Augmented queries keep the source's
 established root domains, deductions and captured projections; their additional
 constraints propagate in the query session. General query sessions keep projection

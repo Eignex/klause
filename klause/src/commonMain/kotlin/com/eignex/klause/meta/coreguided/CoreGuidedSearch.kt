@@ -105,6 +105,7 @@ internal class CoreGuidedSearch(
     private val initialFactorCount = factors.size
     private var weights = MutableIntObjectMap<BigInt>()
     private var weightOrder = IntArrayList()
+    private var weightPeak = 0
     private var tails = HashMap<Int, Tail>()
     private var nextBool = base.numBoolVars
     private var costs = objective
@@ -151,7 +152,6 @@ internal class CoreGuidedSearch(
     private var closed = false
     private var core: IntArray? = null
     private var coreWeight = BIG_ZERO
-    private var coreLiterals = IntArray(0)
     private var completedCores = 0L
     private var largestCore = 0
     private var installedPremises = 0L
@@ -411,6 +411,7 @@ internal class CoreGuidedSearch(
             ) projected.add(literal)
             yield(Unit)
         }
+        querySofts = IntArray(0)
         recordPreparation(projected.size.toLong())
         val original = projected.toIntArray()
         val selected = when {
@@ -447,10 +448,9 @@ internal class CoreGuidedSearch(
         recordPreparation(selected.size.toLong())
         coreWeight = minimum
         core = selected
-        coreLiterals = selected.copyOf()
-        factors.add(Clause(coreLiterals))
+        factors.add(Clause(selected))
         refinementRemoved += original.size - selected.size
-        queryLearning?.retireCore(coreLiterals, ::recordPreparation)
+        queryLearning?.retireCore(selected, ::recordPreparation)
         lower += coreWeight
         completedCores++
         installedPremises = saturatedAdd(installedPremises, selected.size.toLong())
@@ -502,7 +502,7 @@ internal class CoreGuidedSearch(
 
     private fun extendCore(): Iterator<Unit> = sequence {
         val selected = requireNotNull(core)
-        if (selected.size > 1) appendThreshold(coreLiterals, 2, coreWeight)
+        if (selected.size > 1) appendThreshold(selected, 2, coreWeight)
         yield(Unit)
         for (id in selected) {
             recordPreparation(1L)
@@ -552,6 +552,7 @@ internal class CoreGuidedSearch(
     private fun addWeight(literal: Int, weight: BigInt) {
         weightOrder.add(literal)
         weights.put(literal, weight)
+        weightPeak = maxOf(weightPeak, weights.size)
     }
 
     private suspend fun SequenceScope<Unit>.maximumWeight(below: BigInt? = null): BigInt? {
@@ -570,6 +571,20 @@ internal class CoreGuidedSearch(
             yield(Unit)
         }
         weightOrder.truncateTo(live)
+        if (live < weightPeak - live) {
+            val retained = MutableIntObjectMap<BigInt>(live)
+            for (index in 0 until live) {
+                val literal = weightOrder[index]
+                retained.put(literal, weights.getValue(literal))
+                recordPreparation(1L)
+                yield(Unit)
+            }
+            // Return the spent frontier's capacity before opening the augmented query.
+            weights = retained
+            weightPeak = live
+            recordPreparation(live.toLong())
+            weightOrder.trim()
+        }
         return maximum
     }
 
@@ -727,14 +742,13 @@ internal class CoreGuidedSearch(
         queryPreparation = null
         transitionPreparation = null
         queryLearning?.close(::recordPreparation)
-        recordPreparation(tails.size.toLong() + weights.size + factors.size + coreLiterals.size + querySofts.size)
+        recordPreparation(tails.size.toLong() + weights.size + factors.size + (core?.size ?: 0) + querySofts.size)
         tails = HashMap()
         weights = MutableIntObjectMap()
         weightOrder = IntArrayList()
         factors = ArrayList()
         core = null
         candidate = null
-        coreLiterals = IntArray(0)
         querySofts = IntArray(0)
         closed = true
     }
