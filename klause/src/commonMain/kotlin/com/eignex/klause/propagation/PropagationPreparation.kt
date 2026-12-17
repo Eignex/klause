@@ -91,7 +91,9 @@ internal class PropagationPreparation(
             return null
         }
         val live = state ?: run {
-            val builder = states ?: PropagationState.preparation(projected, pbLearning, mixedClauses).also { states = it }
+            val builder = states ?: PropagationState.preparation(projected, pbLearning, mixedClauses).also {
+                states = it
+            }
             state = builder.next()?.also {
                 it.cancelFloor = propagationCancelFloor
                 it.cumulativeUnarySubsets = cumulativeUnarySubsets

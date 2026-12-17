@@ -11,10 +11,10 @@ import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.difference.DifferenceSystem
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.PagedByteColumn
 import com.eignex.klause.util.ScanMeter
 import com.eignex.klause.util.SharingMemoryObservation
+import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.monotonicNanos
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.Bits

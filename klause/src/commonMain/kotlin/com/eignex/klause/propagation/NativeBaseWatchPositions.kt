@@ -121,7 +121,9 @@ internal class NativeBaseWatchPositions private constructor(
         private const val PACKED_LIMIT = 16
         private const val MAX_CONTIGUOUS_BYTES = 2_048
 
-        fun prepareMixed(factors: Array<out Factor>, visits: MixedClausePreparation): Sequence<NativeBaseWatchPositions?> =
-            Builder(factors).prepareMixed(visits)
+        fun prepareMixed(
+            factors: Array<out Factor>,
+            visits: MixedClausePreparation,
+        ): Sequence<NativeBaseWatchPositions?> = Builder(factors).prepareMixed(visits)
     }
 }
