@@ -643,22 +643,22 @@ waits for the next restart before aging tiers again, and reaching the active quo
 completes the pending pass without starting another tier epoch. Below the cap,
 retired-slot cleanup uses the containing grant without aging tier policy.
 
-The general store reduces on a conflict schedule instead of at restarts, so the cap
-holds whether or not the search restarts. Its cap counts only rows that may retire:
-permanent rows (model blockers, channeling clauses, the objective cutoff row) never
-enter the ranking and take no share of the cap. At each node boundary, after
-propagation reaches its fixpoint, a pass starts once those rows exceed the cap and a
-tenth of the cap has been admitted since the previous completed pass, spreading one
-pass's work over a proportional number of conflicts and giving tier aging a fixed
-conflict epoch. The pass takes funded steps until it completes, stops advancing or
-observes cancellation. A stalled pass waits for another tenth of the cap, and a
-cancelled one keeps its window pending for the next boundary. Passes run at any
-decision level: the general policy protects every row that a current Boolean reason,
-integer bound reason, saved undo reason or pending first attachment names. With a
-peer exchange, a pass retires only rows admitted before the last glue export, so
+The general store also reduces between restarts, so the cap holds whether or not the
+search restarts. Its cap counts only rows that may retire: permanent rows (model
+blockers, channeling clauses, the objective cutoff row) never enter the ranking and
+take no share of the cap. At each node boundary, after propagation reaches its
+fixpoint, a window a restart started runs to completion; otherwise a pass starts once
+those rows exceed the cap and a tenth of the cap has been admitted since the previous
+completed pass, spreading one pass's work over a proportional number of conflicts.
+The pass takes funded steps until it completes, stops advancing or observes
+cancellation. A stalled pass waits for another tenth of the cap, and a cancelled one
+keeps its window pending for the next boundary. Steps run at any decision level: the
+general policy protects every row that a current Boolean reason, integer bound
+reason, saved undo reason or pending first attachment names. With a peer exchange, a
+step between restarts retires only rows admitted before the last glue export, so
 every own row is still offered to export. A completed pass runs the
-handle-preserving retired-row cleanup; a restart compacts retired slots. The native
-lane counts every active clause against its cap and reduces only at restart
+handle-preserving retired-row cleanup; compaction stays at restarts and roots. The
+native lane counts every active clause against its cap and reduces only at restart
 boundaries.
 
 The SAT preset enables capped tiered retention:
