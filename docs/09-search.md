@@ -454,6 +454,14 @@ Learned integer rows install dynamic bound-event subscriptions distinct from
 static source indexes, so retirement and compaction preserve surviving
 watchers and semantic source IDs.
 
+A compact signed-word row over distinct variables keeps its least activity, the
+sum of each term's minimizing bound, in trailed state. Every bound event reaches
+the row before it is queued, in the seed fixpoint too. The row is queued only when
+the event moved the activity and the slack is below the widest root term span, and
+a firing tightens from the maintained activity. Admission starts the activity from
+root bounds; the first firing, and the first after an undo past it, sums the live
+bounds. Arbitrary-precision rows and rows repeating a variable sum on every firing.
+
 Each clause watch posting keeps a blocking literal beside its factor, for Boolean and
 integer bound-atom literals alike: the clause's other watch when installed, and that
 watch again when a fire finds it true while the bound-literal posting is false. A
