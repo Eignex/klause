@@ -365,7 +365,7 @@ class CoreGuidedSearchTest {
     }
 
     @Test
-    fun `an interrupted first core query should resume with native clause watches`() {
+    fun `native segment interruption should pause before its containing allowance is exhausted`() {
         val clock = TestTimeSource()
         var interrupted = false
         val params = BacktrackParams(componentFactory = {
@@ -380,9 +380,8 @@ class CoreGuidedSearchTest {
             })
         })
         val objective = LinearObjective(longArrayOf(1))
-        val source = Problem(3, 0, emptyArray(), listOf(Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true)))))
         val search = CoreGuidedSearch(
-            source.bake(),
+            Problem(1, 0, emptyArray(), emptyArray()).bake(),
             objective,
             params,
             LpSolveContext.Production,
@@ -396,9 +395,32 @@ class CoreGuidedSearchTest {
         assertFalse(search.isDone)
         val resumed = assertIs<MinimizeResult.Optimal>(search.runSlice(ExecutionControl.Never, 1_000L, -1L) {})
         assertEquals(0L, objective.evaluateLong(resumed.sample))
-        assertEquals(0L, search.stats.coreGuided.cores)
-        assertEquals(1L, search.stats.search.learning["propagationMixedClauseSessions"])
         search.close()
+    }
+
+    @Test
+    fun `an interrupted first core query should resume with native clause watches`() {
+        var openingCount = 0
+        var cancelled = false
+        val params = BacktrackParams(componentFactory = {
+            if (++openingCount == 1) cancelled = true
+            emptyList()
+        })
+        val clause = Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true)))
+        val source = Problem(3, 0, emptyArray(), listOf(clause)).bake()
+        val objective = LinearObjective(longArrayOf(1))
+        val stop = ExecutionControl { cancelled }
+        val search = CoreGuidedSearch(source, objective, params, LpSolveContext.Production)
+
+        search.use {
+            assertNull(it.runSlice(stop, Long.MAX_VALUE, -1L) { error("interrupted opening") })
+            assertEquals(0L, it.queryCount)
+            cancelled = false
+            val result = assertIs<MinimizeResult.Optimal>(it.runSlice(stop, Long.MAX_VALUE, -1L) {})
+            assertEquals(0L, objective.evaluateLong(result.sample))
+            assertEquals(1L, it.queryCount)
+            assertEquals(1L, it.stats.search.learning["propagationMixedClauseSessions"])
+        }
     }
 
     @Test

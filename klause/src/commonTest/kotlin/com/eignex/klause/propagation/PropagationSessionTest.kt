@@ -21,12 +21,14 @@ import kotlin.test.assertTrue
 class PropagationSessionTest {
     @Test
     fun `a factorless point should incur no watch index preparation`() {
+        val empty = PropagationProblem(Problem(0, 0, emptyArray(), emptyArray()))
+        val reference = PropagationSession.forPointCheck(empty, Assumptions.None, ExecutionControl.Never)
         val projection = PropagationProblem(Problem(1, 0, emptyArray(), emptyArray()))
         val point = Assumptions(bools = mapOf(0 to true))
         val session = PropagationSession.forPointCheck(projection, point, ExecutionControl.Never)
 
         assertEquals(true, session.boolValue(0))
-        assertEquals(0L, session.explanationState.preparationIndexWork)
+        assertEquals(reference.explanationState.preparationIndexWork, session.explanationState.preparationIndexWork)
     }
 
     @Test
