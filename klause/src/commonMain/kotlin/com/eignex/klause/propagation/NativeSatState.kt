@@ -861,6 +861,8 @@ internal class NativeSatState(
         put("diagnosticPeakContiguousBytes", watches.peakContiguousBytes)
         put("diagnosticPeakIncrementalBytes", watches.peakIncrementalBytes)
         put("diagnosticPeakIncrementalCopyBytes", watches.peakIncrementalCopyBytes)
+        put("diagnosticTrimmedLists", watches.trimmedLists)
+        put("diagnosticShrinkRestorations", watches.shrinkRestorations)
     }
 
     fun literalsOf(i: Int): IntArray = clauseLits(baseCount + i)
@@ -1195,7 +1197,8 @@ internal class NativeSatState(
 
     // Returns false on conflict.
     private fun propagateFalse(falseLit: Int, truthPage: ByteArray?): Boolean {
-        if (watches.holdsRetired(falseLit)) dropRetiredPostings(falseLit)
+        val cleaned = watches.holdsRetired(falseLit)
+        if (cleaned) dropRetiredPostings(falseLit)
         val flat = watches.borrowContiguous(falseLit)
         val restored = flat == null && watches.isRestored(falseLit)
         val sourceStart = watches.sourceStart(falseLit)
@@ -1267,24 +1270,28 @@ internal class NativeSatState(
             state.work += work + 1L
             work = 0L
             if (otherTruth == 1 + (otherLit and 1)) {
-                recordPostingVisits(flat != null, restored, wi + initialSize - listSize + 1)
+                finishPostingSweep(falseLit, flat != null, restored, wi + initialSize - listSize + 1,
+                    cleaned || initialSize != listSize)
                 recordConflict(h)
                 return false
             }
             if (!pinUnit(h, otherIdx)) {
-                recordPostingVisits(flat != null, restored, wi + initialSize - listSize + 1)
+                finishPostingSweep(falseLit, flat != null, restored, wi + initialSize - listSize + 1,
+                    cleaned || initialSize != listSize)
                 return false
             }
             wi++
         }
         state.work += work
-        recordPostingVisits(flat != null, restored, wi + initialSize - listSize)
+        finishPostingSweep(falseLit, flat != null, restored, wi + initialSize - listSize, cleaned || initialSize != listSize)
         return true
     }
 
-    private fun recordPostingVisits(flat: Boolean, restored: Boolean, visits: Int) {
-        if (flat) flatPostingVisits += visits
-        else {
+    private fun finishPostingSweep(literal: Int, flat: Boolean, restored: Boolean, visits: Int, shrank: Boolean) {
+        if (flat) {
+            flatPostingVisits += visits
+            if (shrank) state.work += watches.trimAfterFalseSweep(literal)
+        } else {
             splitPostingVisits += visits
             if (restored) restoredPostingVisits += visits
         }
