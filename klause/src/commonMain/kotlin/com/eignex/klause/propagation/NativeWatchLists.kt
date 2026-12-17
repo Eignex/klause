@@ -12,6 +12,10 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     private val sizes = PagedPropagationInts(literalCount)
     private val replacements = arrayOfNulls<LongArray>(seed.pageCount)
     private var replacementValues = 0L
+    private var residentTailPages = 0
+    private var releasedTailPages = 0L
+    private var countedAppends = 0L
+    private var residentAppends = 0L
 
     private class TailPage(size: Int) {
         val entries = arrayOfNulls<NativeWatchEntries>(size)
@@ -99,6 +103,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         page.used++
         if (present != null) return 3L
         tailPages[index] = page
+        residentTailPages++
         return page.entries.size + 7L
     }
 
@@ -110,7 +115,11 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         val index = lit ushr TAIL_SHIFT
         val page = checkNotNull(tailPages[index])
         page.entries[lit and TAIL_MASK] = null
-        if (--page.used == 0) tailPages[index] = null
+        if (--page.used == 0) {
+            tailPages[index] = null
+            residentTailPages--
+            releasedTailPages++
+        }
     }
 
     fun retirementEpoch(lit: Int): Int = tail(lit)?.retirementEpoch ?: 0
@@ -193,6 +202,8 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         resize(lit, index + 1, capacity, previousSizeAndFlags)
         // Charge the bounded copy on append, outside funded reclamation.
         if (sizes.hasTwoAllocatedPages) work += sizes.materialize().size * 3L + 4L
+        countedAppends++
+        if (sizes.isDense && smallTails == null && residentTailPages == tailPages.size) residentAppends++
         return work
     }
 
@@ -326,6 +337,14 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         }
         return false
     }
+
+    fun residencyCensus(): Map<String, Long> = mapOf(
+        "watchHeaderAppends" to countedAppends,
+        "watchHeaderResidentAppends" to residentAppends,
+        "watchHeaderResidentPages" to residentTailPages.toLong(),
+        "watchHeaderDirectoryPages" to tailPages.size.toLong(),
+        "watchHeaderReleasedPages" to releasedTailPages,
+    )
 
     private companion object {
         const val TAIL_SHIFT = 6
