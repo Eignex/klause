@@ -87,11 +87,11 @@ Lowering gives each distinct product one shared AND indicator, recorded as a
 relation becomes `PseudoBoolean`; a soft relation becomes `ReifiedPseudoBoolean`
 with a fresh satisfaction literal, and its cost enters the objective on the negation
 of that literal. A soft top adds the hard relation that the total violated cost
-stays below the top. With nonnegative costs, a violation at or above the top
-is forbidden on its own. Its predicate enters the hard model directly. Hardening
-stores a signed-word inequality as a clause when its normalized coefficients
-establish a disjunction. The remaining soft rows supply the objective penalties
-and the terms of the top constraint.
+stays below the top. With a positive top and nonnegative costs, a penalty at
+or above the top rules out a violation. Its predicate enters the hard model
+directly. Hardening stores a signed-word inequality as a clause when its
+normalized coefficients establish a disjunction. The remaining soft rows
+supply the objective penalties and the terms of the top constraint.
 
 Coefficient width allocates no integer channels and selects no other relation;
 [weighted Boolean consumers](02-model.md#weighted-boolean-relations)
