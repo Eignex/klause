@@ -590,7 +590,7 @@ class PortfolioSchedulingTest {
                         reached += arm
                         if (arm == 0) {
                             budget.spend()
-                            work += 10L
+                            work += 40L
                             clock += 10.milliseconds
                         } else {
                             budget.spendMoves(8)

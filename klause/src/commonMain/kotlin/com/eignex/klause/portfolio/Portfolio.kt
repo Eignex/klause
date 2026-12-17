@@ -134,11 +134,11 @@ class Portfolio(
     /** Told about each arm the run quarantines for a refuted claim. */
     private val onFault: ((ArmFault) -> Unit)? = null,
     /**
-     * Least share of the run's segment time each arm is owed; empty owes none. An arm below its share is scheduled
-     * before the policy chooses, so a complete search that earns no credit until it proves something is not starved.
+     * Minimum share per arm, measured in segment time or solve-wide node charges in bounded serial satisfaction.
+     * Empty owes none. An arm below its share is scheduled before the policy chooses.
      */
     private val minShares: DoubleArray = DoubleArray(0),
-    /** Charged-work scheduling and streaming diagnostics; null uses elapsed-time scheduling. */
+    /** Optional charged-work schedule and streaming diagnostics for reproducible experiments. */
     private val diagnostics: PortfolioDiagnostics? = null,
     /** Optional reward policy, independent of coverage and admission; null uses ordinary rewards. */
     private val rewardPolicy: PortfolioRewardPolicy? = null,

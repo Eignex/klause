@@ -65,7 +65,7 @@ half). The finite CLI exposes `slice-work`, `slice-max-work` and `slice-growth`
 and reports the effective settings.
 On one lane, pure-real linear satisfaction with neighborhood workers assigns the
 complete worker half the initial probe weight. The other workers share the remainder.
-On one lane, an explicit minimum share in satisfaction uses the solve-wide
+In ordinary single-lane satisfaction, an explicit minimum share uses the solve-wide
 decision/move charges when the invocation has a node limit. The initial probes and
 segment deadlines still apply. Without a node limit, ordinary shares use active time.
 
