@@ -112,6 +112,7 @@ class HeuristicBranchingTest {
 
     private fun asserting(literals: IntArray): SearchLearnedConflict = object : SearchLearnedConflict {
         override val decisionLevel: Int = 0
+        override val asserting: Boolean = true
         override val lbd: Int = 1
         override val guardLiterals: IntArray = literals
         override val decisionLevels: IntArray = IntArray(0)

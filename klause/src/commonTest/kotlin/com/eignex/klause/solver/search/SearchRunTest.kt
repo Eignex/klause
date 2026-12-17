@@ -581,6 +581,31 @@ class SearchRunTest {
     }
 
     @Test
+    fun `a nonasserting consequence in a learned cascade should keep the siblings of the refuted level`() {
+        var issued = false
+        val session = SearchSession(listOf(object : SearchComponent {
+            override fun check(context: SearchContext): ComponentCheck = if (context.boolValue(0) == false) {
+                ComponentCheck.Infeasible(SearchExplanation(intArrayOf(Lit.make(0, true))))
+            } else ComponentCheck.Feasible
+        }))
+        session.initialize()
+        val run = session.openRun(3, nodePolicy = object : SearchNodePolicy {
+            override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
+                if (issued || context.decisionLevel != 2) return SearchNodeDisposition.Expand
+                issued = true
+                return SearchNodeDisposition.Backjump(
+                    CascadeStep(1, asserting = true, next = CascadeStep(0, asserting = false)),
+                )
+            }
+        })
+
+        val models = generateSequence { (run.next() as? SearchRunEvent.Satisfied)?.model }.toList()
+
+        assertEquals(4, models.size)
+        assertTrue(models.all { it.valueOf(SearchBoolValue(0)) == true })
+    }
+
+    @Test
     fun `root reset should retire an exhausted fragment budget`() {
         var remaining = 1
         var prune = false
@@ -1177,4 +1202,18 @@ class SearchRunTest {
             assertEquals(1L, session.learnedClauseStats().restarts)
         }
     }
+}
+
+// Applying this step refutes its level; the next step, if any, is the consequence that refutation yields.
+private class CascadeStep(
+    override val decisionLevel: Int,
+    override val asserting: Boolean,
+    private val next: SearchLearnedConflict? = null,
+) : SearchLearnedConflict {
+    override val lbd: Int = 1
+    override val guardLiterals: IntArray = IntArray(0)
+    override val decisionLevels: IntArray = intArrayOf(decisionLevel)
+
+    override fun apply(session: SearchSession): SearchLearnedConflictResult =
+        next?.let { SearchLearnedConflictResult.Backjump(it) } ?: SearchLearnedConflictResult.Chronological
 }
