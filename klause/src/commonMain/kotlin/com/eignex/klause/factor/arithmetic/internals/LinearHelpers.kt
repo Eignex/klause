@@ -601,6 +601,26 @@ internal fun propagateWordSafeLinearUpperBound(
     )
 }
 
+// [propagateWordSafeLinearUpperBound] from a maintained least activity, which must equal the sum of the current bounds
+// that minimize each term.
+@Suppress("LongParameterList")
+internal fun propagateWordSafeLinearUpperBoundFrom(
+    state: PropagationState,
+    coeffs: LongArray,
+    vars: IntArray,
+    bound: Long,
+    minimum: Long,
+    extraLit: Int,
+    includeExtraLit: Boolean,
+): Boolean {
+    if (minimum > bound) return false
+    return tightenLinearTerms(
+        state, coeffs, vars, lower = 0L, upper = bound, hasLower = false, hasUpper = true,
+        sumLo = minimum, sumHi = 0L, loOverflow = false, hiOverflow = false,
+        extraLit = extraLit, includeExtraLit = includeExtraLit, factorId = -1,
+    )
+}
+
 // The `≠` pass and the bound-tightening pass are their own methods so each compiles apart from the summing loop: in one
 // body every loop entered on-stack recompiled the whole of it.
 @Suppress("LongParameterList")

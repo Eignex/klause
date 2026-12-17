@@ -469,9 +469,10 @@ rows whose mapped assertion or shared premises are unavailable, once per row.
 
 `integerRowReuse=false` keeps retained rows' propagation, historical clausal
 explanations and lifetime, and excludes those rows as arithmetic seeds and endpoint
-reasons in later analysis. Integer analysis, row attachment and row firing report
-their charged native work, including interrupted work. Attaching an integer row
-installs both bound watches for each term with one sparse-index search. Each event
+reasons in later analysis. Integer analysis, row attachment, row firing and the
+upkeep of row activities report their charged native work, including interrupted
+work. Attaching an integer row installs both bound watches for each term with one
+sparse-index search. Each event
 keeps its own posting order. Firings after each row's first firing have their own
 counts. A useful firing changes a propagation count
 or detects a contradiction. Retirement counts cover the learned store's policy.

@@ -646,6 +646,18 @@ integer rows remain live. Learned-store compaction remaps surviving factor ident
 static event and delta-consumer indexes retain their source ids. Index admission,
 lookup, traversal and remapping retain their work charges.
 
+A compact signed-word row keeps its least activity, the
+sum of each term's minimizing bound, in trailed state. Each bound event reaches
+the row before it is queued, the seed fixpoint's included, and moves one term of
+the activity. The row is queued only when the event moved the activity and the
+remaining slack is below the widest root term span; any narrower slack leaves no
+bound to tighten. A firing then tightens from the maintained activity without
+summing the terms. Admission starts the activity from root bounds, and the first
+firing sums the live bounds on the trail. Until then, and again after an undo past
+that firing, every bound event queues the row and its next firing sums them again.
+Undo restores every activity write with the bounds it summed. Arbitrary-precision
+rows keep summing on every firing.
+
 A clause watches two literals, and each posting keeps a blocking literal of its clause
 beside its factor, for Boolean and integer bound-atom literals alike. A posting is
 installed with the clause's other watch as its blocker; a clause that fires and finds
