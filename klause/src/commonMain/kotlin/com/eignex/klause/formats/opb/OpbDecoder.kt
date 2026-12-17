@@ -5,12 +5,14 @@ import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.EffectiveSourceSemantics
+import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearObjectiveSpec
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceSemanticsOwner
+import com.eignex.klause.ir.constsOf
 import com.eignex.klause.lowering.CnfLowering
 import com.eignex.klause.lowering.ProblemBuilder
 import com.eignex.klause.lowering.tseitinAnd
@@ -69,6 +71,7 @@ internal object OpbDecoder {
         nonnegativeCosts: Boolean = true,
     ) {
         private val builder = Builder(numDeclaredVars, settings, semantics)
+        private val retainHardConstants = HardRowConstants()::retain
         private val objectiveWeights = HashMap<Int, BigInt>()
         private var objectiveConstant = BIG_ZERO
         private var hasObjective = false
@@ -102,7 +105,7 @@ internal object OpbDecoder {
             val signedWeights = (terms as? OpbTerms)?.longCoefficients
             builder.factors += if (signedWeights != null && relation.bound.fitsLong()) {
                 val bound = relation.bound.toLongExact()
-                if (sat == null) PseudoBoolean(signedWeights, literals, relation.op, bound)
+                if (sat == null) PseudoBoolean(signedWeights, literals, relation.op, bound, retainHardConstants)
                 else ReifiedPseudoBoolean(sat, signedWeights, literals, relation.op, bound)
             } else {
                 val weights = if (terms is OpbTerms) {
@@ -151,6 +154,27 @@ internal object OpbDecoder {
                 null
             }
             return OpbProblem(builder.build(), objective, builder.boolFolds, numDeclaredVars)
+        }
+    }
+
+    // A loader owns a bounded cache of immutable numeric rows. Literal arrays stay with their factors.
+    private class HardRowConstants {
+        private val recent = arrayOfNulls<IntegerConstants>(ROW_CACHE_SIZE)
+
+        fun retain(weights: LongArray, bound: Long): IntegerConstants {
+            if (weights.size > ROW_CACHE_WIDTH) return IntegerConstants(constsOf(weights), bound)
+            val hash = 31 * weights.contentHashCode() + bound.hashCode()
+            val slot = (hash xor (hash ushr 16)) and (recent.size - 1)
+            val cached = recent[slot]
+            if (cached != null && cached.bound == bound && cached.coefficients.size == weights.size &&
+                weights.indices.all { weights[it] == cached.coeff(it) }
+            ) return cached
+            return IntegerConstants(constsOf(weights), bound).also { recent[slot] = it }
+        }
+
+        private companion object {
+            const val ROW_CACHE_SIZE = 128
+            const val ROW_CACHE_WIDTH = 16
         }
     }
 

@@ -271,7 +271,10 @@ ordered factors as its full occurrence row shares the backing array.
 
 The objective ratchet is a private scoring factor. With built-in propagation it
 shares the prepared root domains and deductions under a fresh factor selection
-for the overlay. A custom propagation provider retains its root propagation path.
+for the overlay. Built-in scoring over the same move domains also shares source
+invariants and occurrence rows. The overlay appends its private scorer and extends
+only the rows for coordinates with objective terms. A custom propagation provider
+retains its root propagation path.
 
 Dense Cumulative profiles hold at most 1,048,576 time slots. Wider horizons and
 task ends outside the signed integer range use a sweep of start and end events

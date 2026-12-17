@@ -39,6 +39,7 @@ internal class PreparingMinimize(
         historicalTables = params.historicalTableReasons,
         costAware = params.costAwarePropagation,
         reasonPreflight = params.reasonPreflight,
+        sharedIndexes = solver.sharedPropagationIndexes,
     )
     private var search: ResumableMinimize? = null
     private var installing: ResumableMinimize? = null

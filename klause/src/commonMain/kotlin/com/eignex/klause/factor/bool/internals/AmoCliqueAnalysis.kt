@@ -52,16 +52,17 @@ private fun collectCliques(
 
 // Only `≤` and `=` bound the activity from above.
 private fun pbKnapsackClique(pb: PseudoBoolean): Set<Int>? {
-    if (!permitsLongPseudoBoolean(pb.constants)) return null
+    val constants = pb.integerConstants ?: return null
+    if (!permitsLongPseudoBoolean(constants)) return null
     if (pb.op != PbOp.LE && pb.op != PbOp.EQ) return null
     if (pb.literals.size < 2 || pb.bound < 0) return null
-    val order = argsortBy(pb.weights.size) { a, b -> pb.weights[a].compareTo(pb.weights[b]) }
-    for (i in order) if (pb.weights[i] <= 0) return null
+    val order = argsortBy(pb.size) { a, b -> constants.coeff(a).compareTo(constants.coeff(b)) }
+    for (i in order) if (constants.coeff(i) <= 0) return null
     // The suffix from the first index whose pair-sum with its neighbour exceeds the bound is a clique:
     // its two smallest members already exceed b, so every pair does too.
     val b = pb.bound
     for (start in 0 until order.size - 1) {
-        if (pb.weights[order[start]] + pb.weights[order[start + 1]] > b) {
+        if (constants.coeff(order[start]) + constants.coeff(order[start + 1]) > b) {
             val clique = HashSet<Int>(order.size - start)
             for (k in start until order.size) clique.add(pb.literals[order[k]])
             return if (clique.size >= 2) clique else null

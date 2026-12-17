@@ -2,6 +2,7 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LongConstList
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.propagation.BakedProblem
@@ -145,9 +146,14 @@ internal object PresolveShared {
     }
 
     // The Long.MIN_VALUE bit pattern carries the unsigned divisor (2^63) through the compact fold.
-    fun gcdOf(xs: LongArray, visit: () -> Unit = {}): Long {
+    fun gcdOf(xs: LongArray, visit: () -> Unit = {}): Long = gcdOf(xs.size, { xs[it] }, visit)
+
+    fun gcdOf(xs: LongConstList): Long = gcdOf(xs.size, { xs.at(it) }, {})
+
+    private inline fun gcdOf(size: Int, at: (Int) -> Long, visit: () -> Unit): Long {
         var g = 0L
-        for (x in xs) {
+        for (index in 0 until size) {
+            val x = at(index)
             visit()
             g = gcdMagnitude(g, x).toLong()
         }

@@ -1,5 +1,6 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.factor.objective.ObjectiveBoundFactor
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.factor.table.internals.TableGroupCache
 import com.eignex.klause.ir.IntDomain
@@ -17,11 +18,11 @@ class LocalSearchProblem private constructor(
     /** One local-search invariant per model factor. */
     val invariants: Array<out Invariant>,
     internal val selection: PreparedFactorProjections?,
-    /** Invariant occurrences indexed by Boolean variable. */
+    /** Borrowed read-only invariant occurrences indexed by Boolean variable. */
     val boolOccurrences: Array<IntArray>,
-    /** Invariant occurrences indexed by integer variable. */
+    /** Borrowed read-only invariant occurrences indexed by integer variable. */
     val intOccurrences: Array<IntArray>,
-    /** Invariant occurrences indexed by real variable; empty for a model with no continuous column. */
+    /** Borrowed read-only invariant occurrences indexed by real variable, empty without continuous columns. */
     val realOccurrences: Array<IntArray>,
     internal val partitions: List<PartitionSequence>,
 ) {
@@ -39,6 +40,55 @@ class LocalSearchProblem private constructor(
         this(preparation(problem, domains, selection).asSequence().filterNotNull().first())
 
     internal companion object {
+        fun objectiveBoundPreparation(
+            overlay: LocalSearchModel,
+            advanceBase: () -> LocalSearchProblem?,
+        ): Iterator<LocalSearchProblem?> = sequence<LocalSearchProblem?> {
+            var base = advanceBase()
+            while (base == null) {
+                yield(null)
+                base = advanceBase()
+            }
+            val problem = overlay.problem
+            val id = base.problem.numFactors
+            require(problem.numFactors == id + 1)
+            val bound = problem.factors[id] as ObjectiveBoundFactor
+            val invariants = arrayOfNulls<Invariant>(problem.numFactors)
+            yield(null)
+            for (factorId in 0 until id) {
+                require(problem.factors[factorId] === base.problem.factors[factorId])
+                invariants[factorId] = base.invariants[factorId]
+                if ((factorId + 1) % PROJECTION_BATCH == 0) yield(null)
+            }
+            invariants[id] = overlay.selection?.invariant(id, overlay.domains)
+                ?: bound.invariantProjection(overlay.domains)
+            yield(null)
+            val boolOccurrences = appendOccurrence(base.boolOccurrences, bound.boolVars, id)
+            val intOccurrences = appendOccurrence(base.intOccurrences, bound.intVars, id)
+            val realOccurrences = appendOccurrence(base.realOccurrences, bound.realVars, id)
+            @Suppress("UNCHECKED_CAST")
+            yield(LocalSearchProblem(
+                problem, invariants as Array<Invariant>, overlay.selection,
+                boolOccurrences, intOccurrences, realOccurrences, base.partitions,
+            ))
+        }.iterator()
+
+        private suspend fun SequenceScope<LocalSearchProblem?>.appendOccurrence(
+            rows: Array<IntArray>,
+            variables: IntArray,
+            factorId: Int,
+        ): Array<IntArray> {
+            if (variables.isEmpty()) return rows
+            val appended = rows.copyOf()
+            yield(null)
+            for (index in variables.indices) {
+                val variable = variables[index]
+                appended[variable] = rows[variable] + factorId
+                if ((index + 1) % PROJECTION_BATCH == 0) yield(null)
+            }
+            return appended
+        }
+
         fun preparation(
             problem: Problem,
             domains: Array<IntDomain>?,

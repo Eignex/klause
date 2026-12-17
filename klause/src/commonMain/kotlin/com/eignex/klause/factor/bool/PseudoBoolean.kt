@@ -32,7 +32,7 @@ import kotlin.concurrent.Volatile
  * right-hand side. Consumers choose their own arithmetic width.
  */
 class PseudoBoolean private constructor(
-    private val terms: PseudoBooleanTerms,
+    terms: PseudoBooleanTerms,
     op: PbOp,
 ) :
     Factor,
@@ -41,14 +41,21 @@ class PseudoBoolean private constructor(
     /** Sorted Boolean literals with like polarities coalesced by summing weights. */
     val literals: IntArray = terms.literals
     override val constants: IntegralConstants = terms.constants
-    internal val sourceLiterals: IntArray get() = terms.sourceLiterals
-    internal val sourceConstants: IntegralConstants get() = terms.sourceConstants
+    private val authoredTerms = terms.takeUnless { it.sourceLiterals === literals }
+    internal val sourceLiterals: IntArray get() = authoredTerms?.sourceLiterals ?: literals
+    internal val sourceConstants: IntegralConstants get() = authoredTerms?.sourceConstants ?: constants
 
     /** Coefficients and bound with 64-bit constants, or null when any declared constant is wider. */
     val integerConstants: IntegerConstants? get() = constants as? IntegerConstants
 
+    @Volatile
+    private var cachedWeights: LongArray? = null
+
     /** Coefficients for a row whose declared constants fit [Long]. */
-    val weights: LongArray get() = terms.weights
+    val weights: LongArray
+        get() = cachedWeights ?: requireNotNull(integerConstants) {
+            "pseudo-Boolean coefficients require exact arithmetic"
+        }.coeffs.also { cachedWeights = it }
 
     override val bound: Long get() =
         requireNotNull(integerConstants) { "pseudo-Boolean bound requires exact arithmetic" }.bound
@@ -56,6 +63,14 @@ class PseudoBoolean private constructor(
     /** Retain a weighted-literal relation with signed-word constants. */
     constructor(weights: LongArray, literals: IntArray, op: PbOp, bound: Long) :
         this(coalescePbTerms(literals, weights, bound), op)
+
+    internal constructor(
+        weights: LongArray,
+        literals: IntArray,
+        op: PbOp,
+        bound: Long,
+        retainConstants: (LongArray, Long) -> IntegerConstants,
+    ) : this(coalescePbTerms(literals, weights, bound, retainConstants), op)
 
     /** Retain a weighted-literal relation with arbitrary-width integral constants. */
     constructor(weights: Array<BigInt>, literals: IntArray, op: PbOp, bound: BigInt) :
@@ -68,14 +83,17 @@ class PseudoBoolean private constructor(
     }
 
     override fun remapStructuralHash(mapping: VarRemap): Int {
-        val mapped = terms.remap(mapping)
+        val mapped = remapTerms(mapping)
         return hashRemappedKey(FactorKind.PSEUDO_BOOLEAN, mapping) {
             pseudoBooleanKey(it, mapped.constants, mapped.literals, op)
         }
     }
 
     override fun remap(mapping: VarRemap): Factor =
-        PseudoBoolean(terms.remap(mapping), op)
+        PseudoBoolean(remapTerms(mapping), op)
+
+    private fun remapTerms(mapping: VarRemap): PseudoBooleanTerms =
+        (authoredTerms ?: PseudoBooleanTerms(literals, constants)).remap(mapping)
 
     // Unit weights make the row a [Cardinality], sharing its counting propagator and dedup. A vacuous bound
     // drops the factor; an infeasible one is left to propagation. Mixed-polarity literals carry over since
@@ -132,9 +150,7 @@ class PseudoBoolean private constructor(
     override fun ref(k: Int): Int = Term.ofLit(literals[k])
     override val isIntegerOnly: Boolean get() = false
 
-    @Volatile
-    private var cachedForm: LinearForm? = null
-
+    // The row already belongs to this factor. Form readers need only a temporary view of it.
     override val linearForm: LinearForm
-        get() = cachedForm ?: terms.form(this).also { cachedForm = it }
+        get() = authoredTerms?.form(this) ?: LinearForm.Conjunction(listOf(this))
 }

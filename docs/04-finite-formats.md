@@ -94,7 +94,9 @@ terms of the top constraint.
 
 Coefficient width allocates no integer channels and selects no other relation;
 [weighted Boolean consumers](02-model.md#weighted-boolean-relations)
-choose their arithmetic from the same exact constants. Objective normalization
+choose their arithmetic from the same exact constants. Within one streaming load, short
+signed-word hard rows with identical ordered coefficients and bounds can share
+immutable constants. Objective normalization
 combines repeated and complementary literals, negation offsets and soft penalties
 with exact integers; only the final coefficients and constant must fit signed
 64-bit values, or `OpbLoweringException` is thrown.
