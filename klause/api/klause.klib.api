@@ -1905,6 +1905,8 @@ abstract interface com.eignex.klause.solver.search/SearchExecutionControls : com
 }
 
 abstract interface com.eignex.klause.solver.search/SearchLearnedConflict { // com.eignex.klause.solver.search/SearchLearnedConflict|null[0]
+    abstract val asserting // com.eignex.klause.solver.search/SearchLearnedConflict.asserting|{}asserting[0]
+        abstract fun <get-asserting>(): kotlin/Boolean // com.eignex.klause.solver.search/SearchLearnedConflict.asserting.<get-asserting>|<get-asserting>(){}[0]
     abstract val decisionLevel // com.eignex.klause.solver.search/SearchLearnedConflict.decisionLevel|{}decisionLevel[0]
         abstract fun <get-decisionLevel>(): kotlin/Int // com.eignex.klause.solver.search/SearchLearnedConflict.decisionLevel.<get-decisionLevel>|<get-decisionLevel>(){}[0]
     abstract val decisionLevels // com.eignex.klause.solver.search/SearchLearnedConflict.decisionLevels|{}decisionLevels[0]

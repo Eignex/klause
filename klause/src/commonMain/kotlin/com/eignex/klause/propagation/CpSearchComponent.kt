@@ -680,6 +680,7 @@ class CpSearchComponent(
         SearchLearnedConflict {
         private val factorFamilies = session.explanationState.factorAttribution?.analysisFamilies ?: 0
         override val decisionLevel: Int get() = sharedLevelForNative(learned.backjumpLevel)
+        override val asserting: Boolean get() = learned.asserting
         override val lbd: Int get() = learned.lbd
         override val guardLiterals: IntArray get() = learned.guardLiterals
         override val decisionLevels: IntArray get() = learned.decisionLevels

@@ -180,10 +180,16 @@ sealed interface SearchConflictResolution {
     data object Exhausted : SearchConflictResolution
 }
 
-/** A component-owned asserting learned consequence applied by the shared CDCL traversal. */
+/** A component-owned learned consequence applied by the shared CDCL traversal. */
 interface SearchLearnedConflict {
     /** Shared decision level where the consequence becomes asserting. */
     val decisionLevel: Int
+
+    /**
+     * Whether the consequence is unit at [decisionLevel]. The traversal retracts only for an asserting
+     * consequence; any other falls back to chronological backtracking from the level it refuted.
+     */
+    val asserting: Boolean
 
     /** Literal block distance of the consequence. */
     val lbd: Int
@@ -209,7 +215,7 @@ sealed interface SearchLearnedConflictResult {
     /** The consequence was asserted and propagated. */
     data object Resume : SearchLearnedConflictResult
 
-    /** Propagation yielded another learned consequence. */
+    /** Propagation refuted [SearchLearnedConflict.decisionLevel] and yielded another learned consequence. */
     data class Backjump(
         /** The next consequence in the bounded cascade. */
         val conflict: SearchLearnedConflict,
@@ -218,7 +224,7 @@ sealed interface SearchLearnedConflictResult {
     /** The root is contradictory. */
     data object Exhausted : SearchLearnedConflictResult
 
-    /** Preserve completeness by falling back to chronological backtracking. */
+    /** Propagation refuted [SearchLearnedConflict.decisionLevel]; the traversal backtracks chronologically below it. */
     data object Chronological : SearchLearnedConflictResult
 
     /** Exact propagation could not complete. */
