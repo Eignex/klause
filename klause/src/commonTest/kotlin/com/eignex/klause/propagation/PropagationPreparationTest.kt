@@ -12,6 +12,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.concurrent.Mutex
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -22,6 +23,57 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PropagationPreparationTest {
+    @Test
+    fun `a false lower bound should wake for a true signed term only`() {
+        val session = lowerBoundMixedSession(selector = false)
+        val before = session.learnedLifecycle()["factorOtherFires"]
+
+        session.pinBool(0, false)
+
+        assertEquals(before, session.learnedLifecycle()["factorOtherFires"])
+        val implied = assertIs<PropagationResult.Implied>(session.pinBool(1, false))
+        assertEquals(false, implied.boolValueOrNull(2))
+        assertEquals(2, session.explanationState.boolLevelAt(2))
+        assertContentEquals(
+            intArrayOf(Lit.make(3, true), Lit.make(1, true)),
+            session.explanationState.boolAntecedentsAt(2),
+        )
+
+        session.popLast()
+        assertNull(session.boolValue(2))
+    }
+
+    @Test
+    fun `false inputs should still force an open lower bound selector`() {
+        val session = lowerBoundMixedSession(selector = null)
+        session.pinBool(0, false)
+
+        val implied = assertIs<PropagationResult.Implied>(session.pinBool(1, true))
+
+        assertEquals(false, implied.boolValueOrNull(3))
+    }
+
+    @Test
+    fun `a true lower bound selector should still wake for a false input`() {
+        val session = lowerBoundMixedSession(selector = true)
+
+        val implied = assertIs<PropagationResult.Implied>(session.pinBool(0, false))
+
+        assertEquals(false, implied.boolValueOrNull(1))
+        assertEquals(true, implied.boolValueOrNull(2))
+    }
+
+    private fun lowerBoundMixedSession(selector: Boolean?): PropagationSession {
+        val factors = buildList<Factor> {
+            add(ReifiedCardinality(3, intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, true)), 2, 3))
+            add(Clause(intArrayOf(Lit.make(4, true), Lit.make(5, true))))
+            if (selector != null) add(Clause(intArrayOf(Lit.make(3, selector))))
+        }
+        val preparation = PropagationPreparation(Problem(6, 0, emptyArray(), factors), ExecutionControl.Never, 0, true,
+            attribution = true, allowMixedClauseWatches = true)
+        return assertNotNull((1..1000).firstNotNullOfOrNull { preparation.advance() })
+    }
+
     @Test
     fun `workers sharing occurrence indexes should keep independent domains`() {
         val problem = Problem(

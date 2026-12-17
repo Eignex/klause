@@ -695,6 +695,9 @@ cover and update its live membership in the propagation state.
 When a false reified cardinality has a vacuous upper bound, propagation at the
 lower threshold cites the false selector and the true inputs already counted.
 The immutable reason lists each input once while the count includes multiplicity.
+Mixed Boolean propagation wakes this row for changes to its selector and for
+input pins that make an input literal true while the selector is false. An open
+or true selector and a bounded upper side keep both input polarities subscribed.
 One-shot root preparation allocates literal watch pages on demand. A page
 stores each literal's first factor and blocker together, growing a posting
 only when more watches share that literal. It uses the same append, blocker
