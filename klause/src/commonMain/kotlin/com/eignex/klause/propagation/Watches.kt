@@ -17,7 +17,7 @@ internal fun PropagationState.moveBoolWatcher(factorId: Int, oldLit: Int, newLit
         if (posting != null) {
             val position = posting.indexOf(factorId)
             if (position >= 0) {
-                posting.removeAtSwap(position)
+                swapPopWatch(posting, checkNotNull(atoms.blockersByLit[index]), position)
                 rewindWatchCleanup(problem.numBoolVars * 2 + index, position)
             }
         }
