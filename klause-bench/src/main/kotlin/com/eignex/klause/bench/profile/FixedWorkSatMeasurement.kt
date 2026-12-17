@@ -486,8 +486,8 @@ object FixedWorkSatMeasurement {
         private fun row(tag: Char, vararg values: Long) {
             fold(tag.code.toLong())
             for (value in values) fold(value)
-            // Provisional picks and learned-count observations can repeat when an assertion pauses.
-            if (tag != 'P' && tag != 'K') {
+            // Keep the search choices and conflicts separate from slice-dependent maintenance observations.
+            if (tag == 'C' || tag == 'F' || tag == 'R') {
                 foldProof(tag.code.toLong())
                 for (value in values) foldProof(value)
             }
