@@ -73,6 +73,16 @@ internal class NativeSatState(private val state: PropagationState) {
     private val watchPos = NativeBaseWatchPositions(baseFactors)
     private val watchSeed = state.projection.nativeWatchSeed()
     private val watches = NativeWatchLists(watchSeed)
+    private var countedBlockerHits = 0L
+    private val watchMisses = Array(6) { WatchMissCounts() }
+
+    private class WatchMissCounts {
+        var misses = 0L
+        var otherIsBlocker = 0L
+        var otherSatisfied = 0L
+        var ternaryChecks = 0L
+        var remainingIsBlocker = 0L
+    }
 
     // Every literal in `boolPinOrder[0, bcpHead)` is propagated; backtrack truncates it to the trail size.
     var bcpHead = 0
@@ -806,7 +816,22 @@ internal class NativeSatState(private val state: PropagationState) {
         return LearnedRetirementResult(LearnedRetirementStatus.Retired, payloadReleased = true)
     }
 
-    internal fun capWindowStatistics(): Map<String, Long> = if (capCalls == 0L) emptyMap() else mapOf(
+    internal fun capWindowStatistics(): Map<String, Long> = capStatistics() + shortPathStatistics()
+
+    private fun shortPathStatistics(): Map<String, Long> = buildMap {
+        put("watchCensusBlockerHits", countedBlockerHits)
+        val groups = listOf("SourceBinary", "SourceTernary", "SourceLong", "LearnedBinary", "LearnedTernary", "LearnedLong")
+        for ((index, group) in groups.withIndex()) {
+            val counts = watchMisses[index]
+            put("watchCensus${group}Misses", counts.misses)
+            put("watchCensus${group}OtherIsBlocker", counts.otherIsBlocker)
+            put("watchCensus${group}OtherSatisfied", counts.otherSatisfied)
+            put("watchCensus${group}TernaryChecks", counts.ternaryChecks)
+            put("watchCensus${group}RemainingIsBlocker", counts.remainingIsBlocker)
+        }
+    }
+
+    private fun capStatistics(): Map<String, Long> = if (capCalls == 0L) emptyMap() else mapOf(
         "learnedCapNativeBackend" to 1L,
         "learnedMetadataPendingRows" to retiredMetadataCount.toLong(),
         "learnedCapCalls" to capCalls,
@@ -1169,6 +1194,7 @@ internal class NativeSatState(private val state: PropagationState) {
             val blocker = (entry ushr 32).toInt()
             work += 2L
             if (watchTruth(blocker, truthPage) == 2 - (blocker and 1)) {
+                countedBlockerHits++
                 wi++
                 continue
             }
@@ -1186,11 +1212,25 @@ internal class NativeSatState(private val state: PropagationState) {
             val otherIdx = if (slot0IsFalse) i1 else i0
             val otherLit = lits[otherIdx]
             val otherTruth = watchTruth(otherLit, truthPage)
+            val origin = if (baseClause) 0 else 3
+            val arity = when (len) {
+                2 -> 0
+                3 -> 1
+                else -> 2
+            }
+            val counts = watchMisses[origin + arity]
+            counts.misses++
+            if (otherLit == blocker) counts.otherIsBlocker++
             work++
             if (otherTruth == 2 - (otherLit and 1)) {
+                counts.otherSatisfied++
                 if (blocker != otherLit) work += watches.refreshBlocker(falseLit, wi, packNativeWatch(h, otherLit))
                 wi++
                 continue
+            }
+            if (len == 3) {
+                counts.ternaryChecks++
+                if (lits[3 - lIdx - otherIdx] == blocker) counts.remainingIsBlocker++
             }
             val scan = learnedWatch + NativeLearnedMetadata.SCAN - NativeLearnedMetadata.WATCH_FIRST
             val scanStart = learnedRow?.get(scan) ?: 0
