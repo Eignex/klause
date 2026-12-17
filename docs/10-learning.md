@@ -208,10 +208,11 @@ clauses and learned arithmetic rows, including saved integer reasons.
 Interruptions preserve pending cleanup and its charges.
 
 Learned clauses over integer bound atoms post into the atom watch lists with blocking
-literals, as Boolean postings do (see [finite propagation](09-search.md#finite-propagation)),
-so a clause that a true blocker satisfies is not dispatched when its watched bound
-literal becomes false. Learned pseudo-Boolean rows, integer-row guards and the
-objective cutoff row post without a blocker and wake on every falsification.
+literals, as Boolean postings do, and refresh them when a fire finds the other watch
+true (see [finite propagation](09-search.md#finite-propagation)). A clause that a true
+blocker satisfies is not dispatched when its watched bound literal becomes false.
+Learned pseudo-Boolean rows, integer-row guards and the objective cutoff row post
+without a blocker and wake on every falsification.
 
 Root simplification retires a pure-Boolean clause it has replaced through an opaque
 admission handle captured before the replacement is admitted. Captured handles hold
