@@ -3,6 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.factor.arithmetic.LinearPropagator
 import com.eignex.klause.factor.arithmetic.internals.propagateLinearBounds
 import com.eignex.klause.factor.arithmetic.internals.propagateWordSafeLinearUpperBound
+import com.eignex.klause.factor.arithmetic.internals.propagateWordSafeLinearUpperBoundFrom
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.util.arrays.emptyIntArray
@@ -30,6 +31,9 @@ internal class LearnedIntegerPropagator(
     override val intVars: IntArray = row.variables
     internal val compact: LinearPropagator? = compactRow()
     private val wordSafe = admissionState != null && compact != null && wordActivityFits(compact, admissionState)
+    internal val activity: LearnedRowActivity? = if (!wordSafe) null else {
+        LearnedRowActivity.of(checkNotNull(admissionState), checkNotNull(compact).coeffs, intVars)
+    }
     override val initialIntEventWatches: IntArray = compact?.initialIntEventWatches ?: IntArray(intVars.size * 2) {
         IntEvent.pack(intVars[it / 2], if (it % 2 == 0) IntEvent.LB_RAISED else IntEvent.UB_LOWERED)
     }
@@ -56,6 +60,12 @@ internal class LearnedIntegerPropagator(
     private fun propagateRow(state: PropagationState): Boolean {
         if (!state.integerGuardTrueAt(row.guard)) return true
         compact?.let {
+            activity?.let { summed ->
+                if (!summed.synced) summed.sync()
+                if (summed.slackCovers(it.bound)) return true
+                return propagateWordSafeLinearUpperBoundFrom(state, it.coeffs, intVars, it.bound, summed.minimum,
+                    extraLit = row.guard xor 1, includeExtraLit = row.guard != Lit.NONE)
+            }
             if (wordSafe) {
                 return propagateWordSafeLinearUpperBound(state, it.coeffs, intVars, it.bound,
                     extraLit = row.guard xor 1, includeExtraLit = row.guard != Lit.NONE)
@@ -84,6 +94,23 @@ internal class LearnedIntegerPropagator(
             } else if (!state.tightenIntMax(variable, value, reason)) return false
         }
         return true
+    }
+
+    // Called for each bound event on a summed term before the row is queued. False only when a fire would change
+    // nothing. Every tightening target depends on the activity and the minimizing bounds alone, so an event that
+    // moves neither leaves the row where its last fire or a pending one puts it. Once synced the activity is exact,
+    // and slack covering every term width leaves no bound to tighten.
+    internal fun advise(state: PropagationState, variable: Int): Boolean {
+        val summed = activity ?: return !outsidePublicationSubtree
+        if (!summed.synced) return !outsidePublicationSubtree
+        val before = state.work
+        val term = summed.termOf(variable)
+        val moved = term >= 0 && summed.advance(term)
+        state.integerRowPropagationWork += state.work - before
+        if (term < 0) return !outsidePublicationSubtree
+        if (!moved) return false
+        if (outsidePublicationSubtree || !state.integerGuardTrueAt(row.guard)) return false
+        return !summed.slackCovers(checkNotNull(compact).bound)
     }
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray =
