@@ -28,9 +28,20 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         private set
     var materializationWork = 0L
         private set
+    var budgetRestorations = 0L
+        private set
+    var releasedTailBytes = 0L
+        private set
+    var peakContiguousBytes = 0L
+        private set
 
     fun borrowContiguous(lit: Int): LongArray? =
         contiguous?.get(lit ushr TAIL_SHIFT)?.entries?.get(lit and TAIL_MASK)
+
+    fun isRestored(lit: Int): Boolean =
+        contiguous?.get(lit ushr TAIL_SHIFT)?.appends?.get(lit and TAIL_MASK) == RESTORED_LIST
+
+    fun diagnosticGrossPostingBytes(): Long = contiguousBytes
 
     private class TailPage(size: Int) {
         val entries = arrayOfNulls<NativeWatchEntries>(size)
@@ -275,6 +286,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
             contiguous = directory
             contiguousPageCount++
             contiguousBytes += directoryBytes + pageBytes
+            peakContiguousBytes = maxOf(peakContiguousBytes, contiguousBytes)
         }
         if (page.appends[slot] == 0.toByte()) page.active++
         if (page.appends[slot].toInt() < PROMOTION_APPENDS) page.appends[slot]++
@@ -283,9 +295,11 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         ) return work
         val entries = LongArray(newCapacity)
         for (index in 0 until size) entries[index] = this[lit, index]
+        releasedTailBytes += tail?.postingPayloadBytes ?: 0L
         tail?.retainPageGeometry()
         page.entries[slot] = entries
         contiguousBytes += entryBytes
+        peakContiguousBytes = maxOf(peakContiguousBytes, contiguousBytes)
         promotedLists++
         return work + entriesWork
     }
@@ -299,6 +313,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         // The old array remains live while copying. A list falls back before exceeding the private allowance.
         if (grown > size && contiguousBytes + newBytes <= CONTIGUOUS_BYTE_BUDGET) {
             page.entries[slot] = flat.copyOf(grown)
+            peakContiguousBytes = maxOf(peakContiguousBytes, contiguousBytes + newBytes)
             contiguousBytes += newBytes - flat.size.toLong() * Long.SIZE_BYTES
             return work
         }
@@ -309,6 +324,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         // A live list that outgrew its allocation stays split until it empties.
         page.appends[slot] = RESTORED_LIST
         restoredLists++
+        if (grown > size) budgetRestorations++
         releaseContiguous(page, slot)
         return restoreWork
     }

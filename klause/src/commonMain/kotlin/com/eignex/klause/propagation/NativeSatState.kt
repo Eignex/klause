@@ -78,6 +78,9 @@ internal class NativeSatState(
     private val watchPos = preparedPositions ?: NativeBaseWatchPositions(baseFactors)
     private val watchSeed = preparedSeed ?: state.projection.nativeWatchSeed()
     private val watches = NativeWatchLists(watchSeed)
+    private var flatPostingVisits = 0L
+    private var splitPostingVisits = 0L
+    private var restoredPostingVisits = 0L
 
     // Every literal in `boolPinOrder[0, bcpHead)` is propagated; backtrack truncates it to the trail size.
     var bcpHead = 0
@@ -848,6 +851,13 @@ internal class NativeSatState(
             put("watchPostingPromotions", watches.promotedLists)
             put("watchPostingRestorations", watches.restoredLists)
         }
+        put("diagnosticFlatPostingVisits", flatPostingVisits)
+        put("diagnosticSplitPostingVisits", splitPostingVisits)
+        put("diagnosticRestoredPostingVisits", restoredPostingVisits)
+        put("diagnosticBudgetRestorations", watches.budgetRestorations)
+        put("diagnosticGrossPostingBytesAtClose", watches.diagnosticGrossPostingBytes())
+        put("diagnosticTailBytesReleasedAtPromotion", watches.releasedTailBytes)
+        put("diagnosticPeakContiguousBytes", watches.peakContiguousBytes)
     }
 
     fun literalsOf(i: Int): IntArray = clauseLits(baseCount + i)
@@ -1184,12 +1194,14 @@ internal class NativeSatState(
     private fun propagateFalse(falseLit: Int, truthPage: ByteArray?): Boolean {
         if (watches.holdsRetired(falseLit)) dropRetiredPostings(falseLit)
         val flat = watches.borrowContiguous(falseLit)
+        val restored = flat == null && watches.isRestored(falseLit)
         val sourceStart = watches.sourceStart(falseLit)
         val sourceCapacity = watches.sourceCapacity(falseLit, sourceStart)
         // Posting and truth reads are charged once per exit instead of one ledger write each.
         var work = 0L
         // A replacement is non-false, so moving a watch can only shrink this literal's list.
         var listSize = watches.size(falseLit, sourceCapacity)
+        val initialSize = listSize
         var wi = 0
         while (wi < listSize) {
             val entry = flat?.get(wi) ?: watches.scanSplitPosting(falseLit, wi, sourceStart, sourceCapacity)
@@ -1252,14 +1264,27 @@ internal class NativeSatState(
             state.work += work + 1L
             work = 0L
             if (otherTruth == 1 + (otherLit and 1)) {
+                recordPostingVisits(flat != null, restored, wi + initialSize - listSize + 1)
                 recordConflict(h)
                 return false
             }
-            if (!pinUnit(h, otherIdx)) return false
+            if (!pinUnit(h, otherIdx)) {
+                recordPostingVisits(flat != null, restored, wi + initialSize - listSize + 1)
+                return false
+            }
             wi++
         }
         state.work += work
+        recordPostingVisits(flat != null, restored, wi + initialSize - listSize)
         return true
+    }
+
+    private fun recordPostingVisits(flat: Boolean, restored: Boolean, visits: Int) {
+        if (flat) flatPostingVisits += visits
+        else {
+            splitPostingVisits += visits
+            if (restored) restoredPostingVisits += visits
+        }
     }
 
     private fun watchTruth(lit: Int, truthPage: ByteArray?): Int {
