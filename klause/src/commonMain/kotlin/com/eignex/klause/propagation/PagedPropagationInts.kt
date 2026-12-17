@@ -3,7 +3,11 @@ package com.eignex.klause.propagation
 import com.eignex.klause.util.SharingMemoryObservation
 
 // Untouched pages read as the column default. The last page fits the actual variable or literal range.
-internal class PagedPropagationInts(private val size: Int, private val default: Int = 0) {
+internal class PagedPropagationInts(
+    private val size: Int,
+    private val default: Int = 0,
+    private val retainWhenPopulated: Boolean = true,
+) {
     private var pages = arrayOfNulls<IntArray>(((size.toLong() + PAGE_MASK) ushr PAGE_SHIFT).toInt())
     private var live = IntArray(pages.size)
     private var dense: IntArray? = null
@@ -30,6 +34,11 @@ internal class PagedPropagationInts(private val size: Int, private val default: 
             }
         }
         val offset = index and PAGE_MASK
+        if (retainWhenPopulated && pageValues == size.toLong()) {
+            page[offset] = value
+            materialize()
+            return
+        }
         val old = page[offset]
         page[offset] = value
         if (old == default && value != default) live[pageIndex]++
@@ -41,8 +50,9 @@ internal class PagedPropagationInts(private val size: Int, private val default: 
 
     fun materialize(): IntArray {
         dense?.let { return it }
-        val array = IntArray(size) { default }
-        for (index in pages.indices) pages[index]?.copyInto(array, index shl PAGE_SHIFT)
+        val array = pages.singleOrNull() ?: IntArray(size) { default }.also { target ->
+            for (index in pages.indices) pages[index]?.copyInto(target, index shl PAGE_SHIFT)
+        }
         dense = array
         pages = emptyArray()
         live = IntArray(0)

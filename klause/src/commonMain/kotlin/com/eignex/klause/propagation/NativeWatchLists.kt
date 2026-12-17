@@ -9,7 +9,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
 
     val literalCount: Int get() = seed.literalCount
     private val baseCount: Int get() = seed.baseCount
-    private val sizes = PagedPropagationInts(literalCount)
+    private val sizes = PagedPropagationInts(literalCount, retainWhenPopulated = false)
     private val replacements = arrayOfNulls<LongArray>(seed.pageCount)
     private var replacementValues = 0L
 

@@ -20,7 +20,7 @@ internal class NativeSatState(private val state: PropagationState) {
 
     private val baseFactors = state.problem.factors
     private val baseCount = baseFactors.size
-    private val boolTruth = checkNotNull(state.nativeBoolTruth)
+    private val boolTruth = checkNotNull(state.nativeBoolTruth).also { it.retainPopulatedPages() }
 
     private fun litTrue(lit: Int): Boolean {
         state.work++

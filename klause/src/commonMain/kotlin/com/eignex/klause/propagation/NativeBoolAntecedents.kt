@@ -7,6 +7,7 @@ internal class NativeBoolAntecedents(private val size: Int) {
     private var pages = arrayOfNulls<Array<IntArray?>>(((size.toLong() + PAGE_MASK) ushr PAGE_SHIFT).toInt())
     private var live = IntArray(pages.size)
     private var dense: Array<IntArray?>? = null
+    private var populatedPages = 0
 
     operator fun get(variable: Int): IntArray? {
         val array = dense
@@ -24,21 +25,29 @@ internal class NativeBoolAntecedents(private val size: Int) {
             if (reason == null) return
             arrayOfNulls<IntArray>(minOf(PAGE_SIZE, size - (index shl PAGE_SHIFT))).also {
                 pages[index] = it
+                populatedPages++
             }
         }
         val offset = variable and PAGE_MASK
+        if (populatedPages == pages.size) {
+            page[offset] = reason
+            materialize()
+            return
+        }
         val old = page[offset]
         page[offset] = reason
         if (old == null && reason != null) live[index]++
         if (old != null && reason == null && --live[index] == 0) {
             pages[index] = null
+            populatedPages--
         }
     }
 
     fun materialize(): Array<IntArray?> {
         dense?.let { return it }
-        val array = arrayOfNulls<IntArray>(size)
-        for (index in pages.indices) pages[index]?.copyInto(array, index shl PAGE_SHIFT)
+        val array = pages.singleOrNull() ?: arrayOfNulls<IntArray>(size).also { target ->
+            for (index in pages.indices) pages[index]?.copyInto(target, index shl PAGE_SHIFT)
+        }
         dense = array
         pages = emptyArray()
         live = IntArray(0)
