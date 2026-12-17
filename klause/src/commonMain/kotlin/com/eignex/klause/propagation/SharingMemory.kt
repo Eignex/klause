@@ -147,6 +147,32 @@ private fun PropagationState.protectedPosting(
     return false
 }
 
+internal fun BoolWatcherIndex.observePostingMemory(
+    sample: SharingMemoryObservation,
+    isProtected: (IntArrayList) -> Boolean,
+): Long {
+    val emptyPosting = sharedEmptyPostingStorage
+    val emptyPostingBytes = (emptyPosting?.size ?: 0).toLong() * Int.SIZE_BYTES
+    if (emptyPosting != null) sample.owned(emptyPosting, emptyPostingBytes, true)
+    var capacity = emptyPostingBytes
+    sample.ownedReferences(byLit, byLit.size.toLong(), true)
+    sample.ownedReferences(blockersByLit, blockersByLit.size.toLong(), true)
+    for (literal in byLit.indices) {
+        sample.step()
+        val posting = byLit[literal]
+        val entries = posting.borrowBackingArray()
+        if (entries === emptyPosting) continue
+        val blockers = blockersByLit[literal].borrowBackingArray()
+        val retained = isProtected(posting)
+        val entryBytes = entries.size.toLong() * Int.SIZE_BYTES
+        val blockerBytes = blockers.size.toLong() * Int.SIZE_BYTES
+        capacity += entryBytes + blockerBytes
+        sample.owned(entries, entryBytes, retained)
+        sample.owned(blockers, blockerBytes, retained)
+    }
+    return capacity
+}
+
 private fun PropagationState.learnedSharingMemory(
     sample: SharingMemoryObservation,
     protected: SharingMemoryObservation.Seen<Int>,
@@ -217,26 +243,11 @@ private fun PropagationState.learnedSharingMemory(
     }
     sample.ownedReferences(refPayloadStore, refPayloadStore.size.toLong(), baseFactorCount > 0 || protectedRows)
     learned.integerRows?.sharingMemory(sample, protectedInteger)
-    val emptyPosting = watches.sharedEmptyPostingStorage
-    val emptyPostingBytes = (emptyPosting?.size ?: 0).toLong() * Int.SIZE_BYTES
-    if (emptyPosting != null) sample.owned(emptyPosting, emptyPostingBytes, true)
-    var watchers = watches.pos.primitiveCapacityBytes + emptyPostingBytes
     var protectedWatchIndex = false
-    sample.ownedReferences(watches.byLit, watches.byLit.size.toLong(), true)
-    sample.ownedReferences(watches.blockersByLit, watches.blockersByLit.size.toLong(), true)
-    for (literal in watches.byLit.indices) {
-        sample.step()
-        val posting = watches.byLit[literal]
-        val entries = posting.borrowBackingArray()
-        if (entries === emptyPosting) continue
-        val blockers = watches.blockersByLit[literal].borrowBackingArray()
+    var watchers = watches.pos.primitiveCapacityBytes + watches.observePostingMemory(sample) { posting ->
         val retained = protectedPosting(sample, posting, protected)
         protectedWatchIndex = protectedWatchIndex || retained
-        val entryBytes = entries.size.toLong() * Int.SIZE_BYTES
-        val blockerBytes = blockers.size.toLong() * Int.SIZE_BYTES
-        watchers += entryBytes + blockerBytes
-        sample.owned(entries, entryBytes, retained)
-        sample.owned(blockers, blockerBytes, retained)
+        retained
     }
     sample.owned(watches.pos, watches.pos.primitiveCapacityBytes, protectedWatchIndex)
     sample.ownedReferences(watches.pos, watches.pos.referenceCapacity, protectedWatchIndex)

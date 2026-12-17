@@ -10,22 +10,17 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.util.SharingMemoryObservation
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class BoolWatcherIndexTest {
     @Test
     fun `empty staged watch capacity counts one backing across all literals`() {
-        val problem = Problem(16, 0, emptyArray(), emptyArray())
-        val state = PropagationState.preparation(PropagationProblem(problem), pbLearning = false)
-            .asSequence().filterNotNull().last()
+        val watches = BoolWatcherIndex.preparation(numBoolVars = 16, baseFactorCount = 0).filterNotNull().last()
         val observation = SharingMemoryObservation(65_536L, 1_024, { false }, {})
 
-        val snapshot = observation.snapshot { state.sharingMemory(observation) }
-        val capacity = assertNotNull(snapshot.completeValues)
-            .getValue("sessionWatchCapacityBytes")
+        val capacity = watches.observePostingMemory(observation) { false }
 
-        assertEquals(state.watches.pos.primitiveCapacityBytes + Int.SIZE_BYTES, capacity)
+        assertEquals(Int.SIZE_BYTES.toLong(), capacity)
     }
 
     @Test
