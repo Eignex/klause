@@ -7,6 +7,7 @@ import com.eignex.klause.propagation.LearnedPropagator
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.moveBoolWatcher
+import com.eignex.klause.propagation.refreshAtomBlocker
 
 internal class ClausePropagator(
     override val boolVars: IntArray,
@@ -89,10 +90,19 @@ private inline fun propagateClause(
     }
     val firstLit = literals[watches[0]]
     val firstTruth = state.watchedLitTruth(firstLit)
-    if (firstTruth == true) return true
+    if (firstTruth == true) {
+        val other = literals[watches[1]]
+        if (Lit.variable(other) >= state.problem.numBoolVars && state.litFalse(other)) {
+            state.refreshAtomBlocker(factorId, other, firstLit)
+        }
+        return true
+    }
     val secondLit = literals[watches[1]]
     val secondTruth = state.watchedLitTruth(secondLit)
-    if (secondTruth == true) return true
+    if (secondTruth == true) {
+        if (firstTruth == false) state.refreshAtomBlocker(factorId, firstLit, secondLit)
+        return true
+    }
 
     // Moving a watch changes only subscriptions, so truth stays valid for unchanged watches.
     state.work += state.watchPredicateWork(firstLit)
