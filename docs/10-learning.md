@@ -333,8 +333,8 @@ entry. Zero counts are omitted.
 
 `integerRowReuse=false` keeps retained rows' propagation, historical clausal
 explanations and lifetime, and excludes those rows as arithmetic seeds and endpoint
-reasons in later analysis. Derivation, attachment and firing charge native work,
-including incomplete work.
+reasons in later analysis. Derivation, attachment, firing and the upkeep of row
+activities charge native work, including incomplete work.
 Event and retirement counters describe store ownership and use.
 
 The raw requested bound, reconstructed at the deduction's trail position, must
