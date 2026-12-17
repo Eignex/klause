@@ -147,7 +147,8 @@ internal fun PropagationState.prepareReclamation(
     budget.atomic(watches.pos.primitiveCapacityBytes,
         (watches.pos.primitiveCapacityBytes + watches.pos.referenceCapacity * Long.SIZE_BYTES) * 2L)
     budget.atomic(watches.pos.size.toLong() * watches.pos.size)
-    for (lists in listOf(watches.byLit.asList(), watches.blockersByLit.asList(), atoms.watchersByLit)) {
+    for (lists in listOf(watches.byLit.asList(), watches.blockersByLit.asList(), atoms.watchersByLit,
+        atoms.blockersByLit)) {
         for (list in lists) {
             budget.visit()
             budget.atomic(
