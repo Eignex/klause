@@ -24,6 +24,9 @@ internal class LpLearnedConflict(
 
     override fun apply(session: SearchSession): SearchLearnedConflictResult {
         propagationPending = false
+        // An empty clause rests on no decision, so the run it was retracted to holds no point. A bound proved through
+        // the optimality gap was recorded before the prune issued this consequence.
+        if (learned.isContradiction) return SearchLearnedConflictResult.Exhausted
         val result = when (learned) {
             is com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.Learned -> {
                 cp.session.addLearnedClause(Clause(learned.literals), learned.lbd)
