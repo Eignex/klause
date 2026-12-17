@@ -2,8 +2,36 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.concurrent.Mutex
 
 internal const val PROPAGATION_PREPARATION_BATCH_SIZE: Int = 256
+
+internal class SharedPropagationProjection(
+    val problem: Problem,
+    private val lock: Mutex,
+) {
+    private var projections: Iterator<PropagationProblem?>? = PropagationProblem.preparation(problem)
+    private var completed: PropagationProblem? = null
+    private var failure: Throwable? = null
+
+    @Suppress("TooGenericExceptionCaught") // A failed iterator cannot publish a projection.
+    fun advance(): PropagationProblem? = lock.withLock {
+        completed?.let { return@withLock it }
+        failure?.let { throw it }
+        val next = try {
+            checkNotNull(projections).next()
+        } catch (cause: Throwable) {
+            projections = null
+            failure = cause
+            throw cause
+        }
+        if (next != null) {
+            completed = next
+            projections = null
+        }
+        next
+    }
+}
 
 internal class PropagationPreparation(
     problem: Problem,
@@ -16,8 +44,10 @@ internal class PropagationPreparation(
     private val costAware: Boolean = false,
     private val reasonPreflight: Boolean = false,
     private val retainedRootClauses: List<RetainedBooleanClause> = emptyList(),
+    sharedProjection: SharedPropagationProjection? = null,
 ) {
-    private val projections = PropagationProblem.preparation(problem)
+    private val sharedProjection = sharedProjection?.takeIf { it.problem === problem }
+    private val projections = if (this.sharedProjection == null) PropagationProblem.preparation(problem) else null
     private var projection: PropagationProblem? = null
     private var state: PropagationState? = null
     private var states: Iterator<PropagationState?>? = null
@@ -40,7 +70,7 @@ internal class PropagationPreparation(
         result?.let { return it }
         if (cancellation()) return null
         val projected = projection ?: run {
-            projection = projections.next()
+            projection = if (sharedProjection == null) checkNotNull(projections).next() else sharedProjection.advance()
             return null
         }
         val live = state ?: run {

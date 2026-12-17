@@ -36,6 +36,7 @@ internal class PreparingSatisfaction(
         costAware = params.costAwarePropagation,
         reasonPreflight = params.reasonPreflight,
         retainedRootClauses = retainedRootClauses,
+        sharedProjection = solver.sharedPropagationProjection,
     )
     private var session: PropagationSession? = null
     private var seeding: Iterator<PropagationResult?>? = null

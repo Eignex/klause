@@ -8,15 +8,35 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.concurrent.Mutex
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PropagationPreparationTest {
+    @Test
+    fun `workers sharing projection preparation should keep independent domains`() {
+        val problem = Problem(0, 1, arrayOf(IntDomain(0, 10)),
+            arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 3)))
+        val shared = SharedPropagationProjection(problem, Mutex(false))
+        val first = PropagationPreparation(problem, ExecutionControl.Never, 0, false, sharedProjection = shared)
+        val second = PropagationPreparation(problem, ExecutionControl.Never, 0, false, sharedProjection = shared)
+
+        assertNull(first.advance())
+        val one = assertNotNull((1..1000).firstNotNullOfOrNull { first.advance() })
+        val two = assertNotNull((1..1000).firstNotNullOfOrNull { second.advance() })
+        one.pinInt(0, 2)
+
+        assertSame(one.projection, two.projection)
+        assertEquals(IntDomain(2, 2), one.intDomain(0))
+        assertEquals(IntDomain(0, 3), two.intDomain(0))
+    }
+
     @Test
     fun `a staged root should refute bounds that leave only a hole in the stated set`() {
         val problem = ProblemJson.default.decodeFromString(
