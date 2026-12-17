@@ -85,18 +85,20 @@ private fun replayPublicationBound(
     level: Int,
     budget: SearchPremiseReplayBudget,
 ): SearchAtomPremise? {
-    val owner = shared.premiseOwner(prefix) as? CpSearchComponent ?: return null
-    val state = owner.session.premiseState(origin) ?: return null
-    if (state.runCancelled || shared.cancelled() || budget.remaining < 2) return null
+    val owner = shared.premiseOwner(prefix) as? CpSearchComponent ?: return budget.lostHistory()
+    val state = owner.session.premiseState(origin) ?: return budget.lostHistory()
+    if (state.runCancelled || shared.cancelled()) return null
+    if (budget.remaining < 2) return budget.exhaust()
     budget.visit()
     return try {
         state.checkFiniteWork()
-        if (state.boundAt(variable, lower = !upper, atTrail = origin.position) != value) return null
+        if (state.boundAt(variable, lower = !upper, atTrail = origin.position) != value) return budget.lostHistory()
         // Read the active journal so any retained factor ids use the current store's numbering.
         val endpoint = state.boundEstablishment(variable, value, lower = !upper)
-        if (endpoint?.level != level || state.runCancelled) return null
-        val reason = endpoint.reason ?: return null
-        if (reason.size > budget.remaining) return null
+        if (state.runCancelled) return null
+        if (endpoint?.level != level) return budget.lostHistory()
+        val reason = endpoint.reason ?: return budget.lostHistory()
+        if (reason.size > budget.remaining) return budget.exhaust()
         val asserted = IntArray(reason.size) { reason[it] xor 1 }
         state.sharedPremise(asserted, shared, owner::sourceIntId, origin.root, replayBudget = budget)
     } catch (_: FinitePropagationInterrupted) {
@@ -201,7 +203,10 @@ private fun PropagationState.expandSharedPremise(
             checkFiniteWork()
         }
         if (runCancelled) return SearchAtomPremise.Unavailable
-        if (remaining-- <= 0) return SearchAtomPremise.Unavailable
+        if (remaining-- <= 0) {
+            replayBudget?.exhaust()
+            return SearchAtomPremise.Unavailable
+        }
         val index = pendingLiterals.size - 1
         val literal = pendingLiterals[index]
         pendingLiterals.truncateTo(index)
@@ -243,6 +248,7 @@ private fun PropagationState.expandSharedPremise(
         val active = visiting ?: IntHashSet().also { visiting = it }
         if (!active.add(literal)) return SearchAtomPremise.Unavailable
         if (replayBudget != null && antecedents.size >= replayBudget.remaining - pendingLiterals.size) {
+            replayBudget.exhaust()
             return SearchAtomPremise.Unavailable
         }
         val next = IntArray(antecedents.size) { antecedents[it] xor 1 }
