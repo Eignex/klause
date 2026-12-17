@@ -8,7 +8,9 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ObjectiveCutoffPropagatorTest {
@@ -102,7 +104,7 @@ class ObjectiveCutoffPropagatorTest {
     }
 
     @Test
-    fun `cancellation inside the cutoff propagation stops it before its last deduction`() {
+    fun `cancellation inside the cutoff propagation returns the level to its state before the call`() {
         val terms = 80
         var cancelled = false
         var polls = 0
@@ -113,9 +115,29 @@ class ObjectiveCutoffPropagatorTest {
         session.holdObjectiveCutoff(longArrayOf(1L shl 62, 1L shl 62), LongArray(terms) { 1 })
         cancelled = true
 
-        session.tightenObjectiveCutoff(bigIntOf(0))
+        val result = session.tightenObjectiveCutoff(bigIntOf(0))
 
-        assertTrue(session.fixpointCancelled)
-        assertEquals(1L, session.intDomain(terms - 1).max)
+        assertNull(result)
+        assertFalse(session.fixpointCancelled)
+        assertTrue((0 until terms).all { session.intDomain(it).max == 1L })
+    }
+
+    @Test
+    fun `a cutoff propagation cut by cancellation completes when the bound is propagated again`() {
+        val terms = 80
+        var cancelled = true
+        var polls = 0
+        val session = PropagationSession(
+            Problem(2, terms, Array(terms) { IntDomain(0, 1) }, emptyList()),
+            cancellation = ExecutionControl { cancelled && ++polls >= 2 }, propagationCancelFloor = 0,
+        )
+        session.holdObjectiveCutoff(longArrayOf(1L shl 62, 1L shl 62), LongArray(terms) { 1 })
+        session.tightenObjectiveCutoff(bigIntOf(0))
+        cancelled = false
+
+        val result = session.tightenObjectiveCutoff(bigIntOf(0))
+
+        assertIs<PropagationResult.Implied>(result)
+        assertTrue((0 until terms).all { session.intDomain(it).max == 0L })
     }
 }
