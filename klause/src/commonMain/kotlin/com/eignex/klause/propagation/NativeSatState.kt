@@ -1155,13 +1155,15 @@ internal class NativeSatState(private val state: PropagationState) {
     // Returns false on conflict.
     private fun propagateFalse(falseLit: Int, truthPage: ByteArray?): Boolean {
         if (watches.holdsRetired(falseLit)) dropRetiredPostings(falseLit)
+        val sourceStart = watches.sourceStart(falseLit)
+        val sourceCapacity = watches.sourceCapacity(falseLit, sourceStart)
         // Posting and truth reads are charged once per exit instead of one ledger write each.
         var work = 0L
         // A replacement is non-false, so moving a watch can only shrink this literal's list.
-        var listSize = watches.size(falseLit)
+        var listSize = watches.size(falseLit, sourceCapacity)
         var wi = 0
         while (wi < listSize) {
-            val entry = watches[falseLit, wi]
+            val entry = watches.scanPosting(falseLit, wi, sourceStart, sourceCapacity)
             val h = entry.toInt()
             // A satisfied blocker settles the posting without reading the clause.
             val blocker = (entry ushr 32).toInt()
@@ -1209,7 +1211,7 @@ internal class NativeSatState(private val state: PropagationState) {
                     removeWatchAt(falseLit, wi)
                 } else {
                     work += watches.removalWork(falseLit) + 4L + watches.prefixWriteWork(falseLit, wi)
-                    watches[falseLit, wi] = watches[falseLit, listSize - 1]
+                    watches[falseLit, wi] = watches.scanPosting(falseLit, listSize - 1, sourceStart, sourceCapacity)
                     watches.removeLast(falseLit)
                 }
                 listSize--
