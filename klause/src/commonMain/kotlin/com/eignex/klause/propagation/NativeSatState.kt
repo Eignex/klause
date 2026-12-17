@@ -1200,8 +1200,9 @@ internal class NativeSatState(private val state: PropagationState) {
                     val remaining = 3 - lIdx - otherIdx
                     val lit = lits[remaining]
                     // A blocker from an earlier watch pair can occupy the remaining slot.
-                    val isFalse = if (lit == blocker) blockerTruth == 1 + (lit and 1) else litFalse(lit)
-                    if (isFalse) -1 else remaining
+                    state.work++
+                    val truth = if (lit == blocker) blockerTruth else boolTruth[Lit.variable(lit)].toInt()
+                    if (truth == 1 + (lit and 1)) -1 else remaining
                 }
                 else -> findNonFalse(lits, lIdx, otherIdx, learnedRow?.get(scan) ?: 0, truthPage)
             }
