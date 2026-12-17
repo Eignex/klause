@@ -394,6 +394,8 @@ backtrack-only (`cp`) optimization portfolio enables it on `satOptimized`, `sele
 rows and integer columns. An explicit `integerRowLearning` setting, recipe pool, arm
 count or source search annotation uses the configured learning mode. The admission
 and reuse controls apply to the selected workers without changing that scope.
+Neighborhood repair searches learn no integer rows whatever the setting: every
+rebind rebuilds their root, which the atom registry cannot follow.
 
 On the automatic `selector-switch` route, the first admitted nonroot row acts
 through its native publication subtree. After a pop below its publication level,
