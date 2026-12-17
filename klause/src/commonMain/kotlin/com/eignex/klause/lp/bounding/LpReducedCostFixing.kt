@@ -25,6 +25,9 @@ import com.eignex.klause.lp.engine.sourceObjective
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LpExplanation
 import com.eignex.klause.lp.relaxation.LpRelaxation
+import com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.LearnedConstraint
+import com.eignex.klause.propagation.PremiseList
+import com.eignex.klause.propagation.PremiseSink
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.result.LpRoute
@@ -33,6 +36,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
+import com.eignex.util.collections.LongArrayList
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.Int128
@@ -259,12 +263,18 @@ internal fun LpEngine.applySparseReducedCostFixing(
     } else {
         null
     }
-    val reasonSupport = if (learn && objectiveVar >= 0 && objectiveAscending && sourceRange != null) {
-        reducedCostFixingReasons(relaxation, cert, session, objectiveVar, checkNotNull(improvingMax.floorLongOrNull()),
+    // A single objective variable cites its incumbent bound; a held cutoff row is a root fact the reason leaves
+    // implicit, so it serves only a fixing whose cutoff the row implies.
+    val reasonVariable = when {
+        !learn || sourceRange == null -> null
+        objectiveVar >= 0 -> objectiveVar.takeIf { objectiveAscending }
+        heldCutoffImplies(improvingMax) -> -1
+        else -> null
+    }
+    val reasonSupport = reasonVariable?.let { variable ->
+        reducedCostFixingReasons(relaxation, cert, session, variable, checkNotNull(improvingMax.floorLongOrNull()),
             sink.lp.certificationObserver(LpRoute.NODE))
             .also { sink.observeReason("FIXING", it != null) }
-    } else {
-        null
     }
     val canLearn = reasonSupport != null
     val columns = cert.fixingColumns()
@@ -327,9 +337,13 @@ internal fun LpEngine.applySparseReducedCostFixing(
                     continue
                 }
                 if (hi >= liveMax) continue
+                if (canLearn && hi < liveMin) {
+                    return emptiedDomain(sink, reasonSupport, col, session.boundGeLit(varId, hi + 1L, positive = false))
+                }
                 when {
+                    isBool && canLearn -> session.implyBoolWithPremises(varId, false, reasonSupport.premisesFor(col))
                     isBool -> session.implyBool(varId, false)
-                    canLearn -> session.implyIntAtMostWithReason(varId, hi, reasonSupport.reasonFor(col))
+                    canLearn -> session.implyIntAtMostWithPremises(varId, hi, reasonSupport.premisesFor(col))
                     else -> session.implyIntAtMost(varId, hi)
                 }
             }
@@ -342,9 +356,13 @@ internal fun LpEngine.applySparseReducedCostFixing(
                     continue
                 }
                 if (lo <= liveMin) continue
+                if (canLearn && lo > liveMax) {
+                    return emptiedDomain(sink, reasonSupport, col, session.boundLeLit(varId, lo - 1L, positive = false))
+                }
                 when {
+                    isBool && canLearn -> session.implyBoolWithPremises(varId, true, reasonSupport.premisesFor(col))
                     isBool -> session.implyBool(varId, true)
-                    canLearn -> session.implyIntAtLeastWithReason(varId, lo, reasonSupport.reasonFor(col))
+                    canLearn -> session.implyIntAtLeastWithPremises(varId, lo, reasonSupport.premisesFor(col))
                     else -> session.implyIntAtLeast(varId, lo)
                 }
             }
@@ -356,6 +374,7 @@ internal fun LpEngine.applySparseReducedCostFixing(
             cutUseObserved = true
         }
         if (res is PropagationResult.Unsat) {
+            nodeLearned = res.learnedClause as? LearnedConstraint
             sink.lp.observePrune()
             LpClaim.BOUND.consumed(sink.lp.certificationObserver(LpRoute.NODE))
             return true
@@ -364,6 +383,27 @@ internal fun LpEngine.applySparseReducedCostFixing(
         if (session.decisionLevel == 0) sink.lp.observeRootReducedCostFixes(1)
     }
     return false
+}
+
+// The held cutoff row refutes every objective value from [LpEngine.heldObjectiveCutoff] on, an integer, so as a root
+// fact it implies `objective ≤ improvingMax` exactly when that value exceeds the integer below it.
+internal fun LpEngine.heldCutoffImplies(improvingMax: BigFraction): Boolean {
+    val held = heldObjectiveCutoff
+    return !held.isNaN() && BigFraction.ofLong(held.toLong() - 1L) <= improvingMax
+}
+
+// A fixing whose bound crosses the live opposite bound refutes the node; its reason and the [opposite] bound literal,
+// both false now, form the clause.
+private fun LpEngine.emptiedDomain(
+    sink: SolveStatsSink,
+    reasons: ReducedCostFixingReasons,
+    col: Int,
+    opposite: Int,
+): Boolean {
+    nodeConflictClause = reasons.reasonFor(col) + opposite
+    sink.lp.observePrune()
+    LpClaim.BOUND.consumed(sink.lp.certificationObserver(LpRoute.NODE))
+    return true
 }
 
 internal fun LpEngine.singleObjectiveCeiling(
@@ -399,24 +439,62 @@ internal fun LpEngine.singleObjectiveCeiling(
     return ceiling.takeIf { exactBits(listOf(it)) <= 128 }
 }
 
+// The support of every fixing one certificate proves. A fixing's reason is all of it except the fixed column's own
+// minimizing endpoint, the value being bounded, and stays a premise payload until analysis reads it, so the node
+// allocates no bound atom for a fixing no conflict reaches. The endpoints are read off the certificate's node model
+// when the support is collected, so a reason read later cites the bounds the certificate used.
 internal class ReducedCostFixingReasons(
-    private val supportCols: IntArray,
-    private val supportLits: IntArray,
-    private val incumbentLit: Int,
+    private val session: PropagationSession,
+    private val owners: IntArray,
+    private val literals: IntArray,
+    // A bound premise packs its variable and side as `(variable shl 1) or upper`.
+    private val bounds: IntArray,
+    private val endpoints: LongArray,
 ) {
-    // Excludes col's own minimizing endpoint, the value being bounded.
-    fun reasonFor(col: Int): IntArray {
-        val out = IntArrayList(supportCols.size + 1)
-        for (k in supportCols.indices) if (supportCols[k] != col) out.add(supportLits[k])
-        out.add(incumbentLit)
-        return out.toIntArray()
+    private val scratch = PremiseList()
+
+    fun premisesFor(col: Int): IntArray {
+        scratch.clear()
+        for (k in owners.indices) {
+            if (owners[k] == col) continue
+            if (literals[k] >= 0) scratch.literal(literals[k])
+            else scratch.bound(bounds[k] ushr 1, bounds[k] and 1 == 1, endpoints[k])
+        }
+        return scratch.payload()
     }
+
+    fun reasonFor(col: Int): IntArray = session.premiseLiterals(premisesFor(col))
+}
+
+private class FixingSupport : PremiseSink {
+    var owner = -1
+    val owners = IntArrayList()
+    val literals = IntArrayList()
+    val bounds = IntArrayList()
+    val endpoints = LongArrayList()
+
+    override fun literal(literal: Int) = add(literal, -1, 0L)
+
+    override fun bound(variable: Int, upper: Boolean, endpoint: Long) =
+        add(-1, (variable shl 1) or (if (upper) 1 else 0), endpoint)
+
+    private fun add(literal: Int, bound: Int, endpoint: Long) {
+        owners.add(owner)
+        literals.add(literal)
+        bounds.add(bound)
+        endpoints.add(endpoint)
+    }
+
+    fun reasons(session: PropagationSession) = ReducedCostFixingReasons(
+        session, owners.toIntArray(), literals.toIntArray(), bounds.toIntArray(), endpoints.toLongArray(),
+    )
 }
 
 // Premises: dual-weighted row premises, each nonzero-reduced-cost column's minimizing endpoint, every
 // further side the certificate cites, and the objective cutoff. For a single affine objective `a·x + c` the
-// cutoff becomes the atom `x ≤ ⌊(improvingMax − c) / a⌋`, which must already hold. Null when some premise
-// cannot be named; the deduction may still apply locally.
+// cutoff becomes the bound `x ≤ ⌊(improvingMax − c) / a⌋`, which must already hold. A negative [objectiveVar]
+// leaves the cutoff to the held cutoff row, a root fact the caller has checked implies `objective ≤ improvingMax`.
+// Null when some premise cannot be named; the deduction may still apply locally.
 internal fun reducedCostFixingReasons(
     relaxation: LpRelaxation,
     cert: LpDeductionCertificate,
@@ -426,35 +504,27 @@ internal fun reducedCostFixingReasons(
     observer: LpCertificationObserver? = null,
 ): ReducedCostFixingReasons? {
     if (!cert.belongsTo(relaxation.model, observer)) return null
-    val objectiveVarMax = relaxation.objectiveVariableValue(objectiveVar, BigFraction.ofLong(improvingMax))
-        ?.floorLongOrNull() ?: return null
-    if (session.intDomain(objectiveVar).max > objectiveVarMax) return null
-    val supportCols = IntArrayList()
-    val supportLits = IntArrayList()
-    val seen = IntHashSet()
-    val premLits = IntArrayList()
-    if (!LpExplanation.addDualRowPremiseLits(premLits, seen, relaxation, cert, session, observer)) return null
-    for (k in 0 until premLits.size) {
-        supportCols.add(-1) // row premise: part of every fixing's reason, never excluded
-        supportLits.add(premLits[k])
+    val support = FixingSupport()
+    if (objectiveVar >= 0) {
+        val objectiveVarMax = relaxation.objectiveVariableValue(objectiveVar, BigFraction.ofLong(improvingMax))
+            ?.floorLongOrNull() ?: return null
+        if (session.intDomain(objectiveVar).max > objectiveVarMax) return null
+        support.bound(objectiveVar, true, objectiveVarMax)
     }
+    val rowLiterals = IntArrayList()
+    if (!LpExplanation.addDualRowPremiseLits(rowLiterals, IntHashSet(), relaxation, cert, session, observer)) {
+        return null
+    }
+    for (k in 0 until rowLiterals.size) support.literal(rowLiterals[k])
     for (col in relaxation.colVarId.indices) {
+        val sign = cert.reducedCostSign(col)
         for (lowerSide in LpExplanation.citedSides(cert, col)) {
-            val premises = LpExplanation.boundPremiseLits(relaxation, session, col, lowerSide) ?: return null
             // Only the minimizing endpoint is the fixed column's own; a side another bound reads stays in its reason.
-            val sign = cert.reducedCostSign(col)
-            val own = relaxation.colVarId[col] >= 0 && sign != 0 && lowerSide == sign > 0
-            for (literal in premises) {
-                supportCols.add(if (own) col else -1)
-                supportLits.add(literal)
-            }
+            support.owner = if (relaxation.colVarId[col] >= 0 && sign != 0 && lowerSide == sign > 0) col else -1
+            if (!LpExplanation.addBoundPremise(relaxation, session, col, lowerSide, support)) return null
         }
     }
-    return ReducedCostFixingReasons(
-        supportCols.toIntArray(),
-        supportLits.toIntArray(),
-        session.boundLeLit(objectiveVar, objectiveVarMax, positive = false),
-    )
+    return support.reasons(session)
 }
 
 internal fun LpEngine.permitsIntegralObjectiveCutoff(cert: LpDeductionCertificate): Boolean {
