@@ -289,53 +289,33 @@ object PresolvePipeline {
         val firedPasses = LinkedHashSet<String>() // pass ids that fired, across all rounds, in first-fire order
         prepared.passesFired.forEach { firedPasses.add(it.id) }
         if (componentRefuted) firedPasses.add(COMPONENT_PROOF_PASS)
-        val packing = if (seeded.baked is PropagationResult.Unsat ||
-            !config.resolved(PresolvePass.SUBSTITUTE_TUPLE_PACKING, context)
-        ) {
-            null
-        } else {
-            presolveBudget.observeTransform(
-                PresolvePass.SUBSTITUTE_TUPLE_PACKING, seeded, cancellation,
-                eligible = { seeded.numIntVars > 0 },
-                unchanged = { null },
-                output = { it?.problem ?: seeded },
-                refuted = { it?.problem?.baked is PropagationResult.Unsat },
-            ) { TuplePackingSubstitution.substitute(seeded, context.objectiveIntVars, cancellation) }
-        }
-        val packed = packing?.problem ?: seeded
-        packing?.let {
-            mappings.add(SourceMapping(seeded, it.problem, TransformationGuarantees.IDENTITY, it.rebuild))
-            firedPasses.add(PresolvePass.SUBSTITUTE_TUPLE_PACKING.id)
-        }
-        currentObjective = refit(currentObjective, packed)
-        context = context.withObjective(currentObjective)
         // Runs on the bake's committed domains, which expose the `{0, 1}` columns, and ahead of the round
         // engine so every round pass reads the model in the lane it will be solved in. It must also precede
         // symmetry breaking, whose handling factor reads columns value-wise and would pin them as integers.
-        val substitution = if (packed.baked is PropagationResult.Unsat ||
+        val substitution = if (seeded.baked is PropagationResult.Unsat ||
             !config.resolved(PresolvePass.SUBSTITUTE_BINARY_COLUMNS, context)
         ) {
             null
         } else {
             presolveBudget.observeTransform(
-                PresolvePass.SUBSTITUTE_BINARY_COLUMNS, packed, cancellation,
-                eligible = { hasBinaryCandidate(packed, emptySet(), cancellation) },
+                PresolvePass.SUBSTITUTE_BINARY_COLUMNS, seeded, cancellation,
+                eligible = { hasBinaryCandidate(seeded, emptySet(), cancellation) },
                 unchanged = { null },
-                output = { it?.problem ?: packed },
+                output = { it?.problem ?: seeded },
             ) {
                 BinaryColumnSubstitution.substitute(
-                    packed, context.objectiveIntVars, bakeConfig, context.linearObjective,
+                    seeded, context.objectiveIntVars, bakeConfig, context.linearObjective,
                     allowMixedObjective = config.affinePivotOrder == AffinePivotOrder.REWRITE_COST,
                 ).also { result ->
                     presolveBudget?.activeInvocation?.fixedColumns = result?.columns ?: 0
                 }
             }
         }
-        var current = substitution?.problem ?: packed
+        var current = substitution?.problem ?: seeded
         currentObjective = refit(substitution?.objective ?: currentObjective, current)
         context = context.withObjective(currentObjective)
         substitution?.let {
-            mappings.add(SourceMapping(packed, it.problem, TransformationGuarantees.IDENTITY, it.rebuild))
+            mappings.add(SourceMapping(seeded, it.problem, TransformationGuarantees.IDENTITY, it.rebuild))
             firedPasses.add(PresolvePass.SUBSTITUTE_BINARY_COLUMNS.id)
         }
         var harvest = LpHarvestReport() // the LP harvest's own contribution, summed over rounds

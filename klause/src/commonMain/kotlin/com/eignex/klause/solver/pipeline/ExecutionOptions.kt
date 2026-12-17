@@ -330,11 +330,6 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
         /** Maximum clauses examined per root simplification slice. */
         val rootSimplifyBatch: ExecutionOption<Int> = ExecutionOption("root-simplify-batch", ValueKind.INT)
 
-        /** Bounded propositional opportunity scan; zero disables capture. */
-        val rootRebuildCaptureVisits: ExecutionOption<Int> = ExecutionOption(
-            "root-rebuild-capture-visits", ValueKind.INT,
-        )
-
         /** Private Boolean work; -1 selects bounded automatic parity admission and zero disables it. */
         val privateRebuildWork: ExecutionOption<Long> = ExecutionOption("private-rebuild-work", ValueKind.LONG)
 
@@ -685,7 +680,6 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
                 learnedMemoryBytes, learnedMemoryWork, learnedMemoryScratchBytes,
                 lbdGlue, tieredDb, midLbd, vivification, vivifyBatch,
                 subsumption, subsumeBatch, inprocessingCadence, rootSimplification, rootSimplifyBatch,
-                rootRebuildCaptureVisits,
                 privateRebuildWork, privateRebuildBytes,
                 rootProbeBatch, rootProbeImplications, rootProbeBinaryGate, rootProbeGeneralGate, rootProbeWork,
                 inprocessingWork, inprocessingRootWork, inprocessingProbeWork, inprocessingProbeInterval,

@@ -489,11 +489,11 @@ class PresolverTest {
         )
         assertEquals(false, auto.resolved(PresolvePass.PROBE_INT_BOUNDS, PresolveContext.EMPTY))
         assertEquals(true, PresolveConfig.parse("all").resolved(PresolvePass.PROBE_INT_HOLES, PresolveContext.EMPTY))
-        val ls = PresolveConfig(PresolveConfig.AUTO.emphasis, mapOf(PresolvePass.VALUE_PRECEDENCE to true))
+        val ls = PresolveConfig(PresolveConfig.AUTO.emphasis, mapOf(PresolvePass.ELIMINATE_BLOCKED_CLAUSES to true))
             .forLocalSearch()
         val lsPasses = ls.problemPasses(PresolveContext.EMPTY)
         assertTrue(PresolvePass.BREAK_SYMMETRIES !in lsPasses)
-        assertTrue(PresolvePass.VALUE_PRECEDENCE !in lsPasses)
+        assertTrue(PresolvePass.ELIMINATE_BLOCKED_CLAUSES !in lsPasses)
         assertTrue(PresolvePass.STRENGTHEN_COEFFICIENTS in lsPasses)
     }
 

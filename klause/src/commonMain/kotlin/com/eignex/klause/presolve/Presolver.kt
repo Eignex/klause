@@ -59,9 +59,6 @@ internal fun passBaseUnits(factors: Array<Factor>): Long =
 // Per [passBaseUnits] unit, relative to one simplex operation, on top of the pass's own charges.
 internal val PresolvePass.baseWorkWeight: Long
     get() = when (this) {
-        // Relation admission and scans are metered before reading payloads, including declined diagrams.
-        PresolvePass.COMPOSE_EXTENSIONAL, PresolvePass.SUBSTITUTE_TUPLE_PACKING,
-        PresolvePass.SUBSTITUTE_TABLE_VALUES, -> 0L
         PresolvePass.REMOVE_REDUNDANT -> 63L
         PresolvePass.FOLD_COMPARISON_CLAUSES -> 18L
         PresolvePass.FUSE_LINEAR_BOUNDS -> 16L

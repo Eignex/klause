@@ -226,7 +226,7 @@ class LabAdapterTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["default,+table-substitution", "off,+affine", "aggressive,-structural"])
+    @ValueSource(strings = ["default,+sparsify", "off,+affine", "aggressive,-structural"])
     fun `presolve pass controls should reach the subprocess unchanged`(spec: String) {
         val settings = LabSettings(mapOf("presolve" to spec))
 

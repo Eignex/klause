@@ -103,60 +103,6 @@ the inequality and reconstructs the projected column from the remaining terms.
 
 ### Structural reductions
 
-Opt-in finite `+tuple-packing` replaces positive ground Tables partitioning one
-plain AllDifferent by Boolean placement choices. Each Table chooses exactly one
-distinct row; each occupied value has capacity one across all choices. When the
-value universe equals the scope size, every capacity row requires exact coverage.
-Rows with repeated occupied values or entries outside established root domains
-are excluded. Two groups requiring the same value refute the packing even when
-every scalar coordinate retains support. Cardinality propagation, Boolean branching
-and the ordinary core LP projection consume the shared incidence rows.
-
-The substitution requires exclusive coordinate ownership by the partition's Tables
-and AllDifferent, with stated bounds and no objective use, optional positions,
-exceptions or repeated roles. Other uses retain the original factors. Original
-integer slots are pinned; typed reconstruction reads their selected tuple before
-truncating fresh Boolean
-coordinates. Deduplicated rows give one Boolean extension per source assignment,
-preserving solution multiplicity. Admission bounds scope size, retained choices,
-tuple cells and charged construction visits, and interrupted construction publishes
-no partial substitution.
-
-Opt-in `+extensional` preserves shared tuples across ground Tables and MDDs. Table
-semijoins retain rows with a matching tuple on at least two shared columns. MDD
-composition intersects the diagram with a trie of the table's shared-column
-projection, in diagram order, retaining its edge weights and cost coordinate.
-Private table columns stay in the original table. The composed diagram uses ordinary
-MDD filtering and explanations; every restriction follows from unconditional source
-factors, independently of transient domains. Repeated roles and interval tables
-decline this mechanism.
-
-Three ground Tables can also transmit a cycle through columns outside a target
-Table. Each neighbor is indexed by its target columns and the remaining shared
-columns. A target row survives exactly when the two neighbor support sets
-intersect. This streams the completed three-relation join projected back into
-the target, without materializing joined rows or adding search-time state.
-Surviving target rows retain every private column and duplicate occurrence;
-other factors, including AllDifferent over private indices, remain constraints.
-Omitted columns outside the three Tables overapproximate their wider cluster:
-a surviving row certifies support only in these three relations, never source
-satisfiability. Assumptions and transient domains supply no premises.
-
-A call attempts a bounded number of cyclic projections, each with bounded visits and
-stored key/support cells. Scope selection, indexing, support intersections and row
-copies share the call allowance. Incomplete projections publish nothing. Ordinary
-Table propagation, explanations and undo consume completed restrictions; there is no
-retained cluster propagator.
-
-Each composition attempt bounds scope width, table cells, diagram and product states
-and records, and visits, and each call bounds total visits and retained cells. A
-metered variable-occurrence index selects overlapping tables. Visits charge
-and poll the invocation token; declined payloads incur no payload-wide entry charge.
-An unfinished intersection
-publishes nothing, while completed replacements survive a later interruption.
-Dead product states are removed before publication; a diagram already satisfying
-the projection stays unchanged, preventing repeated root products.
-
 Structural reduction calls each factor's `structuralReduce` hook under current
 domains; source execution restricts this to closed integer columns. Both lanes skip
 the final `Clause` type's unchanged hook before visiting its columns, retaining the
@@ -224,25 +170,6 @@ count alongside reader visits. The phase allowance charges the work performed.
 Strictly decreasing costs make replacement chains acyclic, preserving an optimum.
 Like dual fixing, this rule is excluded from complete-coverage queries.
 
-Opt-in finite `+table-substitution` excludes an integer value when a strictly
-cheaper value preserves every complete tuple of every reader. Only unconditional
-ground Tables with distinct coordinate roles qualify; channels, posted breaks and
-other readers exclude the coordinate. Both values belong to the captured root
-domain, including its holes and opening pins. Exact linear coefficients determine
-strict descent by ordering values, avoiding product or difference overflow.
-Every excluded value reaches a retained cheaper replacement through an acyclic
-chain. Substitutions preserve all other coordinates and the optimum; identity
-reconstruction keeps source witness checking and objective units unchanged.
-
-This restriction belongs only to the captured optimization model, objective and
-assumptions. Fresh objectives or pins require fresh preparation. It supplies no
-source-feasibility nogood and stays disabled for feasibility and complete-coverage
-queries, including counting, enumeration and sampling. Admission bounds integer
-columns, candidate spans, Table scopes and payloads, and a bounded reader-entry and
-visit allowance covers occurrence construction, candidate pairs, tuple-cell
-comparisons and domain copies. An unfinished call publishes no exclusion; its work
-remains charged.
-
 ### Boolean reductions
 
 Opt-in `+clause-subsume` removes a clause implied by a retained subset and shortens
@@ -299,17 +226,17 @@ records interruption. Explicit
 integer-probe overrides select the exhaustive tiers or disable the pilot.
 
 Symmetry breaking verifies candidate transpositions by remapping every factor, then
-orders verified orbits while protecting objective columns. Source symmetry seeds
+orders verified orbits while protecting objective columns and breaks verified value
+orbits with value pins or value-precedence chains. Source symmetry seeds
 live closed columns with the intersection of their model bounds and declared
 values. It charges for clipped declarations and carries those restrictions
 through the rewrite. Refinement and transposition checks share incidence.
-Value precedence breaks
-value symmetry. Both lanes hold unread integer and Boolean columns fixed, including
+Both lanes hold unread integer and Boolean columns fixed, including
 columns retained only for reconstruction. Value-orbit discovery ignores unread
 domains, and value pins and precedence chains use only columns with live factor
 readers. Value orbits intersecting an active objective column's domain stay fixed.
 Active-column scans charge and poll the pass token; an interrupted scan
-posts no break. Both passes stay off for solution-set-sensitive queries.
+posts no break. Symmetry breaking stays off for solution-set-sensitive queries.
 
 The finite `objective-symmetry` pass replaces the ordinary `symmetry` scan by default
 for complete optimization routes with an exact current objective. It admits

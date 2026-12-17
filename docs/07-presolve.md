@@ -101,11 +101,11 @@ heuristic supplies no runtime guarantee.
 | Family | Passes |
 |---|---|
 | Linear | Coefficient strengthening, Diophantine tightening, bound fusion, affine elimination, sub-sum aggregation, row sparsification, dependent equalities, singleton projection |
-| Structural | Redundancy and subsumption, structural reduction, extensional composition, comparison-clause folding, duplicate-column merging, dual fixing, table value substitution |
+| Structural | Redundancy and subsumption, structural reduction, comparison-clause folding, duplicate-column merging, dual fixing |
 | Boolean | Original-clause subsumption, implication graph, bounded variable elimination, blocked clause elimination, at-most-one clique merging, XOR unit derivation |
-| Symmetry | Symmetry breaking, objective symmetry and value precedence |
+| Symmetry | Symmetry breaking and objective symmetry |
 | Probing | Failed literals, integer bounds and holes, open ranges |
-| Around the rounds | Tuple packing, binary column substitution, LP harvest, difference-system posting |
+| Around the rounds | Binary column substitution, LP harvest, difference-system posting |
 
 `PresolveEmphasis` selects elective cost tiers: `off` disables them, `conservative`
 applies the cheap tier once, `default` iterates cheap and moderate tiers to a
@@ -146,8 +146,8 @@ them; unrelated linear reductions stay eligible. Protection discovery charges an
 polls the phase allowance, and an incomplete discovery publishes no affine
 elimination.
 
-`structuralImpactLimit` enables a bounded delta view for affine, structural and
-extensional reductions; zero disables all its scans. Its visits, capped per
+`structuralImpactLimit` enables a bounded delta view for affine and structural
+reductions; zero disables all its scans. Its visits, capped per
 productive invocation including reconstruction, charge the containing phase
 allowance. It counts removed and added factors, structured factors, binary partition
 rows, mixed Boolean/integer factors, Table cells, support width, integral declared
@@ -261,21 +261,6 @@ These results carry diagnostics only, with no search publication or terminal.
 
 A private rebuild lets a single-core clausal satisfaction worker continue on a
 reduced private copy of its source while the canonical worker keeps its state.
-`rootRebuildCaptureVisits` first enables a bounded propositional opportunity view
-inside root simplification; zero disables it. The view accepts only a baked Boolean
-clause model at an unconditional, consistent fixpoint, since assumptions, scoped
-assertions, conditional cutoffs and unfinished propagation supply no global
-authority. Over the identical canonical factor objects it separates newly fixed
-columns and clause removal or shortening from newly eligible elimination
-candidates: an unfixed column with positive and negative occurrence counts `p` and
-`n` qualifies when `0 < p + n` and `p * n <= p + n`, counted only if it failed that
-bound at the baked root. This is a sufficient clause-count proxy for one elimination,
-not a resolvent construction, admission decision or prediction of search savings;
-learned clauses are excluded from it. The capture shares root-class and containing
-inprocessing work, cancellation and debt, keeps no array beyond the call, and an
-incomplete view withholds all candidate totals. An unsupported or partial
-observation cannot establish absence of opportunities, and the view itself creates
-no replacement or publication authority.
 
 Direct backtrack parameters default to zero private work. Ordinary single-core mixed
 clausal satisfaction enables one automatic private trial within fixed source-size
@@ -491,8 +476,7 @@ the phase token. If installation stops, a reseed from the compact complete domai
 delta preserves restrictions that a factor rewrite may depend on; completed atom
 mutations and conflicts remain authoritative.
 Finite probing and implication harvesting retain the pass token, including its
-native-work meter. Value precedence uses that token throughout value-orbit
-discovery and stops posting chains when it fires.
+native-work meter.
 
 ## Phase allowance and telemetry
 

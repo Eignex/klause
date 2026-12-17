@@ -61,8 +61,7 @@ class RootInprocessingSearchTest {
                 override fun onRestart(session: PropagationSession) = Unit
             }
             val configured = params(native, exchange).copy(lubyRestartBase = null, inprocessingInterval = 1L,
-                inprocessingWork = 4096L, inprocessingRootWork = 512L, inprocessingProbeWork = 512L,
-                rootRebuildCaptureVisits = 1024)
+                inprocessingWork = 4096L, inprocessingRootWork = 512L, inprocessingProbeWork = 512L)
 
             val result = BacktrackSolver(problem().bake()).solve(configured)
 
@@ -70,7 +69,6 @@ class RootInprocessingSearchTest {
             assertEquals(0.0, result.stats.search.restarts.sum)
             assertTrue(result.stats.search.learning.getValue("inprocessWorkTriggers") > 0L)
             assertTrue(result.stats.search.learning.getValue("inprocessProbeUnits") > 0L)
-            assertTrue(result.stats.search.learning.getValue("inprocessRootRebuildComplete") > 0L)
             assertEquals(native, observedNative)
             assertEquals(if (native) 1L else 0L,
                 result.stats.search.learning["propagationNativeSatSessions"] ?: 0L)
