@@ -4,6 +4,7 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.solver.ResumableOptimizer
 import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.Session
@@ -21,6 +22,7 @@ internal class CoreGuidedSolver(
     private val maximumMillis: Long? = null,
     private val coreRefinement: CoreRefinementMode = CoreRefinementMode.AUTO,
     private val continueProductive: Boolean = false,
+    private val nativeWatchProjection: PropagationProblem? = null,
 ) :
     Solver<BacktrackParams> by BacktrackSolver(problem, lpSolveContext),
     ResumableOptimizer<BacktrackParams> {
@@ -28,7 +30,8 @@ internal class CoreGuidedSolver(
 
     override fun resumable(objective: LinearObjective, params: BacktrackParams): ResumableSearch =
         CoreGuidedSearch(problem, objective, params, lpSolveContext, maximumWork = maximumWork,
-            maximumMillis = maximumMillis, coreRefinement = coreRefinement, continueProductive = continueProductive)
+            maximumMillis = maximumMillis, coreRefinement = coreRefinement, continueProductive = continueProductive,
+            nativeWatchProjection = nativeWatchProjection)
 
     override fun minimize(objective: LinearObjective, params: BacktrackParams): MinimizeResult =
         resumable(objective, params).use { handle ->

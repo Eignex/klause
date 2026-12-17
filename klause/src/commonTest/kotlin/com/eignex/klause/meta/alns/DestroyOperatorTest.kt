@@ -19,6 +19,23 @@ import kotlin.test.assertTrue
 
 class DestroyOperatorTest {
     @Test
+    fun `cancellation during the random shuffle should discard the proposal`() {
+        val count = 16
+        val problem = Problem(count, 0, emptyArray(), emptyList()).bake()
+        val incumbent = Sample(BooleanArray(count), LongArray(0))
+        val allowance = count + 5L
+        var visits = 0L
+        val cancellation = ExecutionControl(Cancellation { visits >= allowance }, WorkMeter { visits += it })
+
+        val freed = DestroyOperator.Random.destroy(
+            Random(17), problem, incumbent, LinearObjective(), 0.5, Assumptions.None, cancellation,
+        )
+
+        assertTrue(freed.isEmpty)
+        assertEquals(allowance, visits)
+    }
+
+    @Test
     fun `the graph build budget should stop before sampling a neighborhood`() {
         val count = 64
         val problem = Problem(count, 0, emptyArray(), arrayOf(Clause(IntArray(count) { Lit.make(it, true) }))).bake()

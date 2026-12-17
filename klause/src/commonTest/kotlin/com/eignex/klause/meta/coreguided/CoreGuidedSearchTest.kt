@@ -399,6 +399,31 @@ class CoreGuidedSearchTest {
     }
 
     @Test
+    fun `an interrupted first core query should resume with native clause watches`() {
+        var openingCount = 0
+        var cancelled = false
+        val params = BacktrackParams(componentFactory = {
+            if (++openingCount == 1) cancelled = true
+            emptyList()
+        })
+        val clause = Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true)))
+        val source = Problem(3, 0, emptyArray(), listOf(clause)).bake()
+        val objective = LinearObjective(longArrayOf(1))
+        val stop = ExecutionControl { cancelled }
+        val search = CoreGuidedSearch(source, objective, params, LpSolveContext.Production)
+
+        search.use {
+            assertNull(it.runSlice(stop, Long.MAX_VALUE, -1L) { error("interrupted opening") })
+            assertEquals(0L, it.queryCount)
+            cancelled = false
+            val result = assertIs<MinimizeResult.Optimal>(it.runSlice(stop, Long.MAX_VALUE, -1L) {})
+            assertEquals(0L, objective.evaluateLong(result.sample))
+            assertEquals(1L, it.queryCount)
+            assertEquals(1L, it.stats.search.learning["propagationMixedClauseSessions"])
+        }
+    }
+
+    @Test
     fun `native decision allowance exhaustion should not reopen a core query`() {
         val problem = Problem(
             5,

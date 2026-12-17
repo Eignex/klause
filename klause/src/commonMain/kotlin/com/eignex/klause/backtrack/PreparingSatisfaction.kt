@@ -1,6 +1,7 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.propagation.PropagationPreparation
+import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.RetainedBooleanClause
@@ -24,6 +25,7 @@ internal class PreparingSatisfaction(
     retainedRootClauses: List<RetainedBooleanClause> = emptyList(),
     private val onCompletedQuery: ((PropagationSession, Boolean) -> Unit)? = null,
     allowMixedClauseWatches: Boolean = false,
+    nativeWatchProjection: PropagationProblem? = null,
 ) : ResumableSolve {
     private val lifetime = params.cancellation.lifetimeCancellation()
     private var token = params.cancellation
@@ -38,6 +40,7 @@ internal class PreparingSatisfaction(
         reasonPreflight = params.reasonPreflight,
         retainedRootClauses = retainedRootClauses,
         allowMixedClauseWatches = allowMixedClauseWatches,
+        nativeWatchProjection = nativeWatchProjection,
     )
     private var session: PropagationSession? = null
     private var seeding: Iterator<PropagationResult?>? = null

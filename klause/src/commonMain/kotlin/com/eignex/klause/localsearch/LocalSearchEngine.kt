@@ -1116,10 +1116,15 @@ internal class LocalSearchEngine(
                                 }
                             } else {
                                 val costBefore = state.cost
-                                val savedSnap = state.assignment.snapshot()
+                                val savedSnap = if (costBefore == 0L && m !is Move.BoolFlip) {
+                                    state.assignment.snapshot()
+                                } else null
                                 timing.inPhase("application") {
                                     state.apply(m)
-                                    if (costBefore == 0L && state.cost != 0L) revertMove(state, m, savedSnap)
+                                    if (costBefore == 0L && state.cost != 0L) {
+                                        if (m is Move.BoolFlip) state.apply(m)
+                                        else revertMove(state, m, checkNotNull(savedSnap))
+                                    }
                                 }
                                 if (costBefore != 0L) roundFeedback?.record(costBefore, state.cost, totalFlips + 1)
                                 liveCompletion = null

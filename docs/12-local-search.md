@@ -77,6 +77,8 @@ strategy's own feasibility-preserving moves or, for violation-native strategies,
 treating an `objective ≤ incumbent` ratchet as one more constraint. Every strategy
 therefore optimizes on an optimization model; a satisfaction model ends at its first
 feasible point.
+If an objective move breaks feasibility, a primitive Boolean flip undoes itself
+through the ordinary mutation path. Other moves restore from a saved assignment.
 
 ## Strategies and moves
 

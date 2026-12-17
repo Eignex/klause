@@ -708,24 +708,31 @@ Resumable seed processing reads each posting in order. Learned-clause
 compaction rewrites the paired entries and rebuilds their reverse positions.
 Prepared Boolean wakeup indexes share immutable filtered singleton rows across
 variables whose only non-watched subscription is the same factor.
-General Boolean sessions store undo variable IDs in appendable pages with an
-implicit zero tag. A pop replays entries in reverse order and truncates the
-logical prefix. Allocated pages stay available for reuse and count towards
-journal capacity.
+General and rebindable Boolean sessions store undo variable IDs in appendable
+pages with an implicit zero tag. A pop replays entries in reverse order and
+truncates the logical prefix. Allocated pages stay available for reuse and count
+towards journal capacity. Rebinding reconstructs shared root facts from the live
+propagation state, so it only needs the outcome of reseeding.
 Staged Boolean queues retain a fixed base stamp table and grow the stamps for
 appended factors separately. Each fixpoint starts a fresh stamp generation.
-An eligible staged Boolean query with clauses and cardinalities can index its
-original non-unit clauses in the native watch tables. The clause sweep and
+An eligible staged Boolean query with clauses and optional cardinalities can
+index its original non-unit clauses in the native watch tables. The clause sweep and
 the general wake queue consume the same Boolean trail to a common fixpoint.
 Preparation suspends between batches of source postings, sweep entries and
 general wakes. The native watches retain original factor IDs, so a clause
 conflict can seed the general analyzer from its source. Learned clauses and
 pseudo-Boolean rows in this mode share the general learned store.
+A staged retry on an unchanged clausal source can borrow a completed native
+watch seed from another worker. Reverse positions, replacement pages and
+unit or empty clause handling belong to the receiving session.
+The general wake queues grow from the wakes they receive in this mode.
 With built-in propagators and no assumptions, assigned Booleans have
 implicit decision level zero. Conditioned roots record their Boolean levels.
 Built-in one-shot roots keep forcing factor IDs in pages allocated on demand
 for conflict reporting. Undo positions and Boolean antecedents belong to
 trailed analysis. Custom propagators retain access to dense pin metadata.
+Disposable point checks with no source factors defer Boolean watch storage
+at construction.
 Pseudo-Boolean pins build antecedents only when pin metadata or factor
 attribution consumes them. One-shot conflict reporting follows the forcing
 factor IDs.

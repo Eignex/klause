@@ -72,7 +72,8 @@ internal class PropagationBuffers(
             }
             @Suppress("UNCHECKED_CAST")
             val intDomains = domains as Array<IntDomain>
-            val dirtyBools = IntArrayDeque(initialCapacity = problem.numBoolVars.coerceAtLeast(8))
+            val dirtyBoolCapacity = if (projection.mixedClauseWatches) 8 else problem.numBoolVars.coerceAtLeast(8)
+            val dirtyBools = IntArrayDeque(initialCapacity = dirtyBoolCapacity)
             yield(null)
             val dirtyInts = IntArrayDeque(initialCapacity = problem.numIntVars.coerceAtLeast(8))
             yield(null)
@@ -82,7 +83,9 @@ internal class PropagationBuffers(
                 yield(null)
             }
             val intEvents = checkNotNull(events)
-            val propQueue = IntArrayDeque(initialCapacity = problem.numFactors.coerceAtLeast(8))
+            // The native sweep does not enqueue its base clauses in the general queue.
+            val propQueueCapacity = if (projection.mixedClauseWatches) 8 else problem.numFactors.coerceAtLeast(8)
+            val propQueue = IntArrayDeque(initialCapacity = propQueueCapacity)
             yield(null)
             val propStamp = IntArray(problem.numFactors.coerceAtLeast(8))
             yield(null)

@@ -37,13 +37,7 @@ internal fun interface DestroyOperator {
     ): FreedVars = destroy(rng, problem, incumbent, objective, fraction)
 
     companion object {
-        val Random: DestroyOperator = DestroyOperator { rng, problem, _, _, fraction ->
-            val totalVars = problem.numBoolVars + problem.numIntVars
-            if (totalVars == 0) return@DestroyOperator FreedVars(emptyIntArray(), emptyIntArray())
-            val k = (fraction * totalVars).toInt().coerceIn(1, totalVars)
-            val ids = (0 until totalVars).shuffled(rng).take(k)
-            split(ids, problem.numBoolVars)
-        }
+        val Random: DestroyOperator = RandomDestroy
 
         val WorstObjective: DestroyOperator = DestroyOperator { _, problem, incumbent, objective, fraction ->
             val totalVars = problem.numBoolVars + problem.numIntVars
@@ -167,6 +161,56 @@ internal fun interface DestroyOperator {
     }
 }
 
+private object RandomDestroy : DestroyOperator {
+    private val empty = FreedVars(emptyIntArray(), emptyIntArray())
+
+    override fun destroy(
+        rng: Random, problem: BakedProblem, incumbent: Sample, objective: LinearObjective, fraction: Double,
+    ): FreedVars = destroy(rng, problem, incumbent, objective, fraction, Assumptions.None, ExecutionControl.Never)
+
+    override fun destroy(
+        rng: Random,
+        problem: BakedProblem,
+        incumbent: Sample,
+        objective: LinearObjective,
+        fraction: Double,
+        assumptions: Assumptions,
+        cancellation: ExecutionControl,
+    ): FreedVars {
+        val boolCount = problem.numBoolVars
+        val total = boolCount + problem.numIntVars
+        if (total == 0 || cancellation()) return empty
+        val count = (fraction * total).toInt().coerceIn(1, total)
+        val ids = IntArray(total)
+        for (i in ids.indices) {
+            if (!visitDestroyEntry(cancellation)) return empty
+            ids[i] = i
+        }
+        for (i in ids.lastIndex downTo 1) {
+            if (!visitDestroyEntry(cancellation)) return empty
+            val swap = rng.nextInt(i + 1)
+            val id = ids[i]
+            ids[i] = ids[swap]
+            ids[swap] = id
+        }
+        var freedBools = 0
+        for (i in 0 until count) {
+            if (!visitDestroyEntry(cancellation)) return empty
+            if (ids[i] < boolCount) freedBools++
+        }
+        val bools = IntArray(freedBools)
+        val ints = IntArray(count - freedBools)
+        var boolIndex = 0
+        var intIndex = 0
+        for (i in 0 until count) {
+            if (!visitDestroyEntry(cancellation)) return empty
+            val id = ids[i]
+            if (id < boolCount) bools[boolIndex++] = id else ints[intIndex++] = id - boolCount
+        }
+        return if (cancellation()) empty else FreedVars(bools, ints)
+    }
+}
+
 private object AdjacencyDestroy : DestroyOperator {
     private val empty = FreedVars(emptyIntArray(), emptyIntArray())
 
@@ -192,7 +236,7 @@ private object AdjacencyDestroy : DestroyOperator {
         val k = (fraction * total).toInt().coerceIn(1, total)
         val remaining = IntArray(total)
         for (v in remaining.indices) {
-            if (!visit(cancellation)) return empty
+            if (!visitDestroyEntry(cancellation)) return empty
             remaining[v] = v
         }
         var left = total
@@ -209,13 +253,13 @@ private object AdjacencyDestroy : DestroyOperator {
         }
 
         for (count in 0 until k) {
-            if (!visit(cancellation)) return empty
+            if (!visitDestroyEntry(cancellation)) return empty
             if (queue.isEmpty()) {
                 // Discard variables reached by a previous BFS as they are drawn. The first live draw is
                 // uniform over the remaining components' variables, and each slot is drawn at most once.
                 var seed: Int
                 do {
-                    if (!visit(cancellation)) return empty
+                    if (!visitDestroyEntry(cancellation)) return empty
                     val slot = rng.nextInt(left)
                     seed = remaining[slot]
                     remaining[slot] = remaining[--left]
@@ -229,16 +273,16 @@ private object AdjacencyDestroy : DestroyOperator {
             val graph = projection ?: continue
             val factors = if (v < boolCount) graph.bools[v] else graph.ints[v - boolCount]
             for (fid in factors) {
-                if (!visit(cancellation)) return empty
+                if (!visitDestroyEntry(cancellation)) return empty
                 if (visitedFactors[fid]) continue
                 visitedFactors[fid] = true
                 val factor = problem.factors[fid]
                 for (b in factor.boolVars) {
-                    if (!visit(cancellation)) return empty
+                    if (!visitDestroyEntry(cancellation)) return empty
                     enqueue(b)
                 }
                 for (i in factor.intVars) {
-                    if (!visit(cancellation)) return empty
+                    if (!visitDestroyEntry(cancellation)) return empty
                     enqueue(boolCount + i)
                 }
             }
@@ -248,19 +292,19 @@ private object AdjacencyDestroy : DestroyOperator {
         var b = 0
         var i = 0
         for (v in freed.indices) {
-            if (!visit(cancellation)) return empty
+            if (!visitDestroyEntry(cancellation)) return empty
             if (freed[v]) {
                 if (v < boolCount) bools[b++] = v else ints[i++] = v - boolCount
             }
         }
         return if (cancellation()) empty else FreedVars(bools, ints)
     }
+}
 
-    private fun visit(cancellation: ExecutionControl): Boolean {
-        if (cancellation.pollStop()) return false
-        cancellation.charge(1L)
-        return true
-    }
+private fun visitDestroyEntry(cancellation: ExecutionControl): Boolean {
+    if (cancellation.pollStop()) return false
+    cancellation.charge(1L)
+    return true
 }
 
 internal data class FreedVars(val bools: IntArray, val ints: IntArray) {

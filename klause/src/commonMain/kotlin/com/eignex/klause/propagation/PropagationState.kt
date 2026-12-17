@@ -64,6 +64,8 @@ class PropagationState private constructor(
     internal val pbLearning: Boolean = false,
     prepared: PropagationBuffers?,
     oneShotRoot: Boolean = false,
+    reserveEmptyWatchPositions: Boolean = true,
+    rebindable: Boolean = false,
 ) {
     constructor(
         projection: PropagationProblem,
@@ -511,10 +513,12 @@ class PropagationState private constructor(
     internal var work: Long = 0L
     internal var workLimit: Long = Long.MAX_VALUE
     internal var preparationIndexWork: Long = 0L
+    private var borrowedNativeWatchSeed = false
 
     internal fun preparationStatistics(): Map<String, Long> = buildMap {
         if (preparationIndexWork != 0L) put("propagationPreparationIndexWork", preparationIndexWork)
         if (nativeBaseClauses != null) put("propagationMixedClauseSessions", 1L)
+        if (borrowedNativeWatchSeed) put("propagationBorrowedWatchSeeds", 1L)
     }
     internal val finiteWork = FinitePropagationWork()
     internal var finiteMutationInterruptible = false
@@ -828,8 +832,9 @@ class PropagationState private constructor(
     var unassignListener: ((Int) -> Unit)? = null
     internal var retractingListener: ((Int) -> Unit)? = null
 
-    internal val undo: UndoLog =
-        UndoLog(pagedBool = !usesNativeSat && problem.numIntVars == 0 && problem.numRealVars == 0)
+    internal val undo: UndoLog = UndoLog(
+        pagedBool = (!usesNativeSat || rebindable) && problem.numIntVars == 0 && problem.numRealVars == 0,
+    )
 
     // Shared by marks taken with no live payload; read-only.
     internal val emptyPayloads: MutableIntObjectMap<SnapshottablePayload> = MutableIntObjectMap(1)
@@ -916,20 +921,36 @@ class PropagationState private constructor(
                     else projection.enginePropagators[fid]
                     registerFactor(fid, propagator, preparation = true)
                 }
-                // A one-shot fixpoint only needs the watch index when a base factor registers a watch.
-                if (!oneShotRoot || initializedWatches != null) reserveWatchPositions()
+                val reserveForAppends = !oneShotRoot && (reserveEmptyWatchPositions || baseFactorCount > 0)
+                if (reserveForAppends || initializedWatches != null) reserveWatchPositions()
             }
         }
     }
 
     internal companion object {
+        fun forSession(
+            projection: PropagationProblem,
+            assumptions: Assumptions,
+            nativeSat: Boolean,
+            pbLearning: Boolean,
+            rebindable: Boolean,
+        ): PropagationState = PropagationState(
+            projection, assumptions, nativeSat = nativeSat, pbLearning = pbLearning,
+            prepared = null, rebindable = rebindable,
+        )
+
         fun root(projection: PropagationProblem, assumptions: Assumptions): PropagationState =
             PropagationState(projection, assumptions, nativeSat = true, prepared = null, oneShotRoot = true)
+
+        fun pointCheck(projection: PropagationProblem, assumptions: Assumptions): PropagationState =
+            PropagationState(projection, assumptions, nativeSat = true, prepared = null,
+                reserveEmptyWatchPositions = false)
 
         fun preparation(
             projection: PropagationProblem,
             pbLearning: Boolean,
             mixedClauses: MixedClausePreparation? = null,
+            nativeWatchProjection: PropagationProblem? = null,
         ): Iterator<PropagationState?> = sequence {
             var buffers: PropagationBuffers? = null
             for (next in PropagationBuffers.preparation(projection)) {
@@ -941,10 +962,16 @@ class PropagationState private constructor(
             if (projection.mixedClauseWatches) {
                 val visits = checkNotNull(mixedClauses)
                 val problem = projection.problem
-                var seed: NativeWatchSeed? = null
-                for (next in NativeWatchSeed.prepareMixed(problem.factors, 2 * problem.numBoolVars, visits)) {
-                    if (next != null) seed = next
-                    yield(null)
+                val borrowed = nativeWatchProjection?.let {
+                    visits.visit()
+                    it.readyNativeWatchSeed(problem)
+                }
+                var seed = borrowed
+                if (seed == null) {
+                    for (next in NativeWatchSeed.prepareMixed(problem.factors, 2 * problem.numBoolVars, visits)) {
+                        if (next != null) seed = next
+                        yield(null)
+                    }
                 }
                 var positions: NativeBaseWatchPositions? = null
                 for (next in NativeBaseWatchPositions.prepareMixed(problem.factors, visits)) {
@@ -952,6 +979,7 @@ class PropagationState private constructor(
                     yield(null)
                 }
                 state.nativeBaseClauses = NativeSatState(state, checkNotNull(positions), checkNotNull(seed))
+                state.borrowedNativeWatchSeed = borrowed != null
                 yield(null)
             }
             var visits = 0

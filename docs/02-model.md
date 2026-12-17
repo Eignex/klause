@@ -351,6 +351,8 @@ Within a selection, built-in propagation, scoring and relaxation descriptors are
 shared by capability. Large built-in selections with a single descriptor store it
 once for the whole role. Selections with several repeated descriptors use byte
 codes, with direct per-factor storage for custom or highly varied selections.
+Augmented projections keep the captured descriptors for their source prefix and
+share built-in descriptors by capability for the appended factors.
 Identity projections share the captured tables when the view retains the
 coordinate counts and the same factor objects in order. A shared immutable array
 establishes the order. The projection checks separate arrays element by element.

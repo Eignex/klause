@@ -20,6 +20,33 @@ import kotlin.test.assertTrue
 
 class PropagationSessionTest {
     @Test
+    fun `native repair reseeds should retain less journal capacity`() {
+        val projection = PropagationProblem(Problem(2, 0, emptyArray(),
+            listOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))))))
+        val ordinary = PropagationSession(projection, nativeSat = true)
+        val repair = PropagationSession(projection, nativeSat = true, rebindable = true)
+        val pins = Assumptions(bools = mapOf(0 to true, 1 to false))
+        ordinary.reseedFrom(pins)
+        repair.reseedFrom(pins, reportImplied = false)
+
+        val ordinaryBytes = checkNotNull(ordinary.sharingMemory().completeValues).getValue("reasonJournalCapacityBytes")
+        val repairBytes = checkNotNull(repair.sharingMemory().completeValues).getValue("reasonJournalCapacityBytes")
+        assertTrue(repairBytes < ordinaryBytes)
+    }
+
+    @Test
+    fun `a factorless point should incur no watch index preparation`() {
+        val empty = PropagationProblem(Problem(0, 0, emptyArray(), emptyArray()))
+        val reference = PropagationSession.forPointCheck(empty, Assumptions.None, ExecutionControl.Never)
+        val projection = PropagationProblem(Problem(1, 0, emptyArray(), emptyArray()))
+        val point = Assumptions(bools = mapOf(0 to true))
+        val session = PropagationSession.forPointCheck(projection, point, ExecutionControl.Never)
+
+        assertEquals(true, session.boolValue(0))
+        assertEquals(reference.explanationState.preparationIndexWork, session.explanationState.preparationIndexWork)
+    }
+
+    @Test
     fun `integer learning configuration should be reported before row admission`() {
         for (enabled in listOf(false, true)) {
             val session = PropagationSession(Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyList()))

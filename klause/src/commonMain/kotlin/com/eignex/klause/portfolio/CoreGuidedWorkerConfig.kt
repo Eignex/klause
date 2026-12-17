@@ -79,7 +79,7 @@ internal class CoreGuidedWorkerConfig(
             armId,
             CoreGuidedSolver(
                 problem, LpSolveContext.finite(numericalLp), maximumWork, maximumMillis, coreRefinement,
-                continueProductive,
+                continueProductive, nativeWatchProjection = matched?.nativeProjection,
             ).session(),
             params,
             sourceObjective,

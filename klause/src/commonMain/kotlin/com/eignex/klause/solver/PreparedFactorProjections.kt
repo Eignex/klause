@@ -200,15 +200,13 @@ class PreparedFactorProjections internal constructor(
 
     private fun appendSelections(view: Problem): PreparedFactorProjections =
         PreparedFactorProjections(view, providers,
-            propagation.reselect(view.numFactors) {
-                if (it < problem.numFactors) propagation[it] else providers.propagation.select(view.factors[it])
-            },
-            scoring.reselect(view.numFactors) {
-                if (it < problem.numFactors) scoring[it] else providers.scoring.select(view.factors[it])
-            },
-            relaxation.reselect(view.numFactors) {
-                if (it < problem.numFactors) relaxation[it] else providers.relaxation.select(view.factors[it])
-            }, encoders.mapValues { (target, selected) ->
+            view.captureRole(providers.propagation === BuiltInPropagationProjectionProvider,
+                providers.propagation::select, BuiltInPropagationProjectionProvider::select, propagation),
+            view.captureRole(providers.scoring === BuiltInScoringProjectionProvider,
+                providers.scoring::select, BuiltInScoringProjectionProvider::select, scoring),
+            view.captureRole(providers.relaxation === BuiltInRelaxationProjectionProvider,
+                providers.relaxation::select, BuiltInRelaxationProjectionProvider::select, relaxation),
+            encoders.mapValues { (target, selected) ->
                 selected.reselect(view.numFactors) {
                     if (it < problem.numFactors) selected[it] else providers.encoder.select(view.factors[it], target)
                 }
@@ -292,12 +290,18 @@ private inline fun <reified T> Problem.captureRole(
     builtIn: Boolean,
     selectFactor: (Factor) -> T?,
     selectCapabilities: (FactorExecutionCapabilities) -> T?,
+    prefix: ProjectionTable<T?>? = null,
 ): ProjectionTable<T?> {
-    if (!builtIn) return ProjectionTable.capture(numFactors, compact = false) { selectFactor(factors[it]) }
-    val selected = HashMap<FactorExecutionCapabilities, T?>()
-    return ProjectionTable.capture(numFactors, compact = true) {
-        val capabilities = factors[it].defaultExecutionCapabilities()
-        selected.getOrPut(capabilities) { selectCapabilities(capabilities) }
+    val selected = if (builtIn) HashMap<FactorExecutionCapabilities, T?>() else null
+    return ProjectionTable.capture(numFactors, compact = builtIn) { index ->
+        when {
+            prefix != null && index < prefix.size -> prefix[index]
+            selected == null -> selectFactor(factors[index])
+            else -> {
+                val capabilities = factors[index].defaultExecutionCapabilities()
+                selected.getOrPut(capabilities) { selectCapabilities(capabilities) }
+            }
+        }
     }
 }
 
