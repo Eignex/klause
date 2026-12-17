@@ -62,6 +62,23 @@ class LearnedStoreScheduleTest {
     }
 
     @Test
+    fun `permanent rows beyond the cap should leave the cap of reducible rows`() {
+        val session = PropagationSession(Problem(6, 0, emptyArray(),
+            arrayOf(Clause(intArrayOf(Lit.make(5, true), Lit.make(4, true))))), nativeSat = false)
+        repeat(4) {
+            session.addLearnedClause(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true))), 9,
+                permanent = true)
+        }
+        repeat(6) {
+            session.addLearnedClause(Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true), Lit.make(4, true))), 9)
+        }
+
+        LearnedMemoryMaintenance().run(session, BacktrackParams(maxLearnedClauses = 2), null, null)
+
+        assertEquals(6, session.activeLearnedClauseCount)
+    }
+
+    @Test
     fun `enumeration should report every solution once while the store is reduced`() {
         var sweeps = 0
 

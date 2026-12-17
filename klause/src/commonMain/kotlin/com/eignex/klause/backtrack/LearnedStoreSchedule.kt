@@ -29,7 +29,7 @@ internal class LearnedStoreSchedule {
         observePasses(session)
         val admissions = session.learnedAdmissions
         if (admissions >= resumeAt && (session.generalCapWindowPending ||
-                (session.activeLearnedClauseCount > cap && admissions - passAdmissions >= interval(cap)))
+                (session.reducibleLearnedClauseCount > cap && admissions - passAdmissions >= interval(cap)))
         ) {
             reduce(session, params, cap)
         }
