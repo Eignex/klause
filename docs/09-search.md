@@ -703,6 +703,8 @@ Staged general queries use the same paired postings. Base-factor reverse
 positions live in pages with two packed positions per row and sparse overflow.
 Resumable seed processing reads each posting in order. Learned-clause
 compaction rewrites the paired entries and rebuilds their reverse positions.
+Prepared Boolean wakeup indexes share immutable filtered singleton rows across
+variables whose only non-watched subscription is the same factor.
 General Boolean sessions store undo variable IDs in appendable pages with an
 implicit zero tag. A pop replays entries in reverse order and truncates the
 logical prefix. Allocated pages stay available for reuse and count towards

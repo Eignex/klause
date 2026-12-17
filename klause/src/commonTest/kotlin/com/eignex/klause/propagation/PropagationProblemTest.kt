@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.circuit.Circuit
@@ -70,6 +71,18 @@ class PropagationProblemTest {
         val projection = preparedProjection(problem)
 
         assertSame(projection.boolOccurrences[2], projection.nonBoolWatcherBoolOccurrences[2])
+    }
+
+    @Test
+    fun `filtered wake rows for one factor retain a single primitive slot`() {
+        val literals = IntArray(64) { Lit.make(it, true) }
+        val factors = listOf(Clause(literals), ReifiedCardinality(literals.size, literals, min = 2, max = literals.size))
+        val projection = preparedProjection(Problem(literals.size + 1, 0, emptyArray(), factors))
+
+        val rows = projection.nonBoolWatcherBoolOccurrences.take(literals.size)
+
+        assertTrue(rows.all { it.size == 1 && it[0] == 1 })
+        assertEquals(1, rows.distinct().sumOf { it.size })
     }
 
     @Test

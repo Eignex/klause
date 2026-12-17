@@ -75,7 +75,11 @@ internal class PropagationIndexes(
                 val wakeCount = nonBoolCounts[v]
                 val row = occurrenceRow(count)
                 bools[v] = row
-                nonBools[v] = if (wakeCount == count) row else occurrenceRow(wakeCount)
+                nonBools[v] = when (wakeCount) {
+                    count -> row
+                    1 -> null // A filtered singleton can borrow the sole waking factor's row during filling.
+                    else -> occurrenceRow(wakeCount)
+                }
                 boolCounts[v] = 0
                 nonBoolCounts[v] = 0
                 if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
@@ -94,11 +98,16 @@ internal class PropagationIndexes(
                 val prop = propagators[fid]
                 if (prop !== NoPropagator) {
                     val watchedInts = watched?.get(fid)
+                    var singletonWake: IntArray? = null
                     for (v in problem.factors[fid].boolVars) {
                         val row = checkNotNull(bools[v])
-                        val wake = checkNotNull(nonBools[v])
+                        val wake = nonBools[v]
                         row[boolCounts[v]++] = fid
-                        if (wake !== row && prop.initialBoolWatchers == null) wake[nonBoolCounts[v]++] = fid
+                        if (wake !== row && prop.initialBoolWatchers == null) {
+                            if (wake == null) {
+                                nonBools[v] = singletonWake ?: intArrayOf(fid).also { singletonWake = it }
+                            } else wake[nonBoolCounts[v]++] = fid
+                        }
                         if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
                     }
                     for (v in problem.factors[fid].intVars) {
