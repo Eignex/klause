@@ -50,6 +50,7 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toDouble
+import com.eignex.util.process.printErrorLine
 import kotlin.math.abs
 import kotlin.math.nextDown
 import kotlin.time.Duration
@@ -613,7 +614,15 @@ internal class CoreGuidedSearch(
                     if (refuted || stratify) learning.complete(session, preparationToken, ::recordPreparation)
                 }
             }
-            if (!resumableOpening && params.nativeSat != false && baked.isClausal()) {
+            val nativeOpening = !resumableOpening && params.nativeSat != false && baked.isClausal()
+            if (queryCount < 2L && querySofts.size > 128) {
+                printErrorLine("5421 core-query: opened=$queryCount pins=${queryParams.assumptions.numBools} " +
+                    "booleans=${baked.numBoolVars} factors=${baked.numFactors} native=$nativeOpening " +
+                    "projection=${coreProjection != null} refinement=$coreRefinement " +
+                    "component=${params.componentFactory != null} lpConfig=${params.lpConfig != null} " +
+                    "defaultLp=${params.lpPlan.hasDefaultNumericalSettings()}")
+            }
+            if (nativeOpening) {
                 ResumableSatisfaction(solver, queryParams, ownsWorkDebt = false, coreProjection = coreProjection,
                     containingSlice = querySlice, retainedRootClauses = retained, onCompletedQuery = capture)
             } else {

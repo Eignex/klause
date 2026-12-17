@@ -1,6 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -91,5 +92,24 @@ class SeedCoreProjectionTest(private val nativeSat: Boolean, private val pinValu
         val projected = session.projectSeedCore(pins, conflict, ExecutionControl.Never)
 
         assertContentEquals(conflict.conflictLevels, projected.conflictLevels)
+    }
+
+    @Test
+    fun `a causal trace certifies two premises after bounded resolution stops`() {
+        val firstImplied = 130
+        val last = firstImplied + 132
+        val clauses = Array<Factor>(last - firstImplied + 1) { index ->
+            val implied = firstImplied + index
+            val parent = if (index == 0) 0 else implied - 1
+            Clause(intArrayOf(Lit.make(parent, !pinValue), Lit.make(implied, pinValue)))
+        }
+        val problem = Problem(last + 1, 0, emptyArray(), clauses).bake()
+        val session = PropagationSession(problem, nativeSat = nativeSat)
+        val pins = Assumptions(bools = (0 until firstImplied).associateWith { pinValue } + (last to !pinValue))
+        val conflict = assertIs<PropagationResult.Unsat>(session.seed(pins))
+
+        val projected = session.projectSeedCore(pins, conflict, ExecutionControl.Never)
+
+        assertContentEquals(intArrayOf(1, firstImplied + 1), projected.conflictLevels)
     }
 }
