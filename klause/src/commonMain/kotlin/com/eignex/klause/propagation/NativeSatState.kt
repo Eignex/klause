@@ -806,7 +806,9 @@ internal class NativeSatState(private val state: PropagationState) {
         return LearnedRetirementResult(LearnedRetirementStatus.Retired, payloadReleased = true)
     }
 
-    internal fun capWindowStatistics(): Map<String, Long> = if (capCalls == 0L) emptyMap() else mapOf(
+    internal fun capWindowStatistics(): Map<String, Long> = watches.residencyCensus() + capStatistics()
+
+    private fun capStatistics(): Map<String, Long> = if (capCalls == 0L) emptyMap() else mapOf(
         "learnedCapNativeBackend" to 1L,
         "learnedMetadataPendingRows" to retiredMetadataCount.toLong(),
         "learnedCapCalls" to capCalls,
