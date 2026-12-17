@@ -152,16 +152,27 @@ class NativeWatchListsTest {
     }
 
     @Test
-    fun `an unfunded contiguous grow restores the split postings`() {
+    fun `a list that outgrows its contiguous limit restores the split postings`() {
         val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2))), 8)
-        val entries = LongArray(17) { packNativeWatch(it, if (it == 0) 2 else 4) }
-        for (index in 1 until 16) watches.append(0, entries[index], Long.MAX_VALUE)
-        assertEquals(16, assertNotNull(watches.borrowContiguous(0)).size)
+        val entries = LongArray(NATIVE_POSTING_SIZE + 1) { packNativeWatch(it, if (it == 0) 2 else 4) }
+        for (index in 1 until entries.lastIndex) watches.append(0, entries[index], Long.MAX_VALUE)
+        assertEquals(NATIVE_POSTING_SIZE, assertNotNull(watches.borrowContiguous(0)).size)
 
-        watches.append(0, entries[16], 0L)
+        watches.append(0, entries.last(), Long.MAX_VALUE)
 
         assertNull(watches.borrowContiguous(0))
         assertContentEquals(entries, LongArray(watches.size(0)) { watches[0, it] })
+    }
+
+    @Test
+    fun `promotion waits when its copy would spend unavailable work`() {
+        val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2))), 8)
+        for (handle in 1..7) watches.append(0, packNativeWatch(handle, 4), Long.MAX_VALUE)
+
+        watches.append(0, packNativeWatch(8, 4), 1L)
+
+        assertNull(watches.borrowContiguous(0))
+        assertEquals(9, watches.size(0))
     }
 
     private fun watchMemory(watches: NativeWatchLists, metric: String = "ownedReferenceSlots"): Long {

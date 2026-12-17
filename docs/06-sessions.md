@@ -357,12 +357,13 @@ and accounts for the retained array as protected session storage. One-shot
 root propagation and mixed queries keep their sparse columns.
 
 Pure native SAT search can consolidate a watch list after repeated appends
-and after the replacement pages for its source range are paid. Its live source
-and overflow postings then occupy one array. An empty list releases the array.
-Promotion and growth use a per-session byte allowance that covers the directory
-and the overlapping arrays during copying. Growth outside the allowance restores
-the split storage before appending. The propagation ledger charges directory
-allocation, copies, and restoration.
+and after the replacement pages for its source range are paid. Optional admission
+checks the propagation work ceiling after accounting for the current watch sweep.
+The live source and overflow postings occupy one array, which releases when the
+list empties. A per-session byte allowance covers the directory and contiguous
+arrays, including their overlap during growth. Growth beyond the allowance
+restores at most one list's bounded split storage. The propagation ledger charges
+directory allocation, copies, and the mandatory work to grow or restore a list.
 
 ### Parallel cap
 

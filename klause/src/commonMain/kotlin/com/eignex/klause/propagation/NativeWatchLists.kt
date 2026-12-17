@@ -200,7 +200,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         var work = 0L
         var flat = borrowContiguous(lit)
         if (flat != null && index == flat.size) {
-            work = extendOrRestore(lit, flat, index, capacity, availableWork)
+            work = extendOrRestore(lit, flat, index, capacity)
             materializationWork += work
             flat = borrowContiguous(lit)
         }
@@ -263,9 +263,10 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
             if (contiguousBytes + directoryBytes + pageBytes + entryBytes > CONTIGUOUS_BYTE_BUDGET ||
                 work + entriesWork > availableWork
             ) return 0L
-            val directory = contiguous ?: arrayOfNulls<ContiguousPage>(holderCount).also { contiguous = it }
+            val directory = contiguous ?: arrayOfNulls<ContiguousPage>(holderCount)
             page = ContiguousPage(count)
             directory[pageIndex] = page
+            contiguous = directory
             contiguousBytes += directoryBytes + pageBytes
         }
         if (page.appends[slot].toInt() < PROMOTION_APPENDS) page.appends[slot]++
@@ -281,14 +282,14 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         return work + entriesWork
     }
 
-    private fun extendOrRestore(lit: Int, flat: LongArray, size: Int, capacity: Int, availableWork: Long): Long {
+    private fun extendOrRestore(lit: Int, flat: LongArray, size: Int, capacity: Int): Long {
         val page = checkNotNull(contiguous?.get(lit ushr TAIL_SHIFT))
         val slot = lit and TAIL_MASK
         val grown = minOf(NATIVE_POSTING_SIZE, flat.size * 2)
         val newBytes = grown.toLong() * Long.SIZE_BYTES
         val work = grown * 2L + flat.size + 4L
         // The old array remains live while copying. A list falls back before exceeding the private allowance.
-        if (grown > size && contiguousBytes + newBytes <= CONTIGUOUS_BYTE_BUDGET && work <= availableWork) {
+        if (grown > size && contiguousBytes + newBytes <= CONTIGUOUS_BYTE_BUDGET) {
             page.entries[slot] = flat.copyOf(grown)
             contiguousBytes += newBytes - flat.size.toLong() * Long.SIZE_BYTES
             return work
