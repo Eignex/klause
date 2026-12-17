@@ -1,9 +1,11 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.solver.ResumableOptimizer
 import com.eignex.klause.solver.ResumableSearch
+import com.eignex.klause.solver.ResumableSolve
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SearchInitializationCancelled
 import com.eignex.klause.solver.SolveResult
@@ -567,6 +569,50 @@ class PortfolioSchedulingTest {
         }
 
         assertEquals(listOf(0, 1, 0, 0, 0), reached)
+    }
+
+    @Test
+    fun `bounded satisfaction should owe minimum shares by node charges`() {
+        for (peerMillis in listOf(1L, 100L)) {
+            val budget = NodeBudget(100)
+            val clock = TestTimeSource()
+            val reached = ArrayList<Int>()
+            val workers = List(2) { arm ->
+                val handle = object : ResumableSolve {
+                    override val isDone: Boolean get() = false
+                    override val stats: SolveStats get() = SolveStats.EMPTY
+                    override var work: Long = 0L
+                        private set
+
+                    override fun runSlice(
+                        global: ExecutionControl, sliceMillis: Long, sliceNodes: Long,
+                    ): SolveResult? {
+                        reached += arm
+                        if (arm == 0) {
+                            budget.spend()
+                            work += 10L
+                            clock += 10.milliseconds
+                        } else {
+                            budget.spendMoves(8)
+                            work += 8L
+                            clock += peerMillis.milliseconds
+                        }
+                        return null
+                    }
+                }
+                PortfolioWorker.ofSolve("worker-$arm", arm, resumable = { handle }) { _, _ ->
+                    error("the retained handle must run")
+                }
+            }
+
+            Portfolio.thompson(workers, minShares = doubleArrayOf(0.75, 0.0)).use {
+                it.nodeBudget = budget
+                it.runTimeSource = clock
+                it.solve(ExecutionControl { reached.size >= 3 })
+            }
+
+            assertEquals(listOf(0, 1, 0), reached)
+        }
     }
 
     @Test
