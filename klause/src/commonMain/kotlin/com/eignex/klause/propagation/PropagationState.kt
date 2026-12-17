@@ -1543,12 +1543,31 @@ class PropagationState private constructor(
         events.dirtyKinds[v] = 0
         for (kind in 0 until IntEvent.COUNT) {
             if (mask and (1 shl kind) == 0) continue
+            if (staged) adviseLearnedRows(v, kind)
             events.forEachWatcher(IntEvent.pack(v, kind), !staged, { work += it }) { fid ->
                 work++
-                enqueue(queue, fid)
+                if (fid < baseFactorCount || adviseLearnedRow(fid, v)) enqueue(queue, fid)
                 accumulateDirtyVar(fid, v)
                 visit()
             }
+        }
+    }
+
+    // A learned integer row sums its activity as its bounds move and is queued only when a fire could change something.
+    private fun adviseLearnedRow(fid: Int, v: Int): Boolean {
+        if (incremental || nativeEngine != null) return true
+        val row = factorAt(fid) as? LearnedIntegerPropagator ?: return true
+        return row.advise(this, v)
+    }
+
+    // The seed fixpoint wakes base subscribers only, but every bound move must reach a summed activity.
+    private fun adviseLearnedRows(v: Int, kind: Int) {
+        val list = intEvents.overflow?.get(IntEvent.pack(v, kind)) ?: return
+        for (i in 0 until list.size) {
+            work++
+            val fid = list[i]
+            val row = factorAt(fid) as? LearnedIntegerPropagator ?: continue
+            if (row.advise(this, v)) propEnq(fid)
         }
     }
 

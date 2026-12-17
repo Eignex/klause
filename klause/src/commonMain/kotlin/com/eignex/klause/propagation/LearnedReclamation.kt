@@ -212,6 +212,7 @@ internal fun PropagationState.ownLearned(sample: com.eignex.klause.util.SharingM
             ints(prop.row.variables)
             prop.row.sharingMemory(sample, protected)
             prop.compact?.let { longs(it.coeffs) }
+            prop.activity?.sharingMemory(sample, protected)
         }
     }
     ints(learned.store.payload(index) as? IntArray)

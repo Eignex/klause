@@ -190,6 +190,7 @@ private fun PropagationState.learnedSharingMemory(
                 add(propagator.row.variables)
                 propagator.row.sharingMemory(sample, retained)
                 propagator.compact?.let { addLong(it.coeffs) }
+                propagator.activity?.sharingMemory(sample, retained)
             }
         }
         add(learned.store.payload(i) as? IntArray)
