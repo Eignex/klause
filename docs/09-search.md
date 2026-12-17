@@ -709,6 +709,8 @@ General Boolean sessions store undo variable IDs in appendable pages with an
 implicit zero tag. A pop replays entries in reverse order and truncates the
 logical prefix. Allocated pages stay available for reuse and count towards
 journal capacity.
+Staged Boolean queues retain a fixed base stamp table and grow the stamps for
+appended factors separately. Each fixpoint starts a fresh stamp generation.
 With built-in propagators and no assumptions, assigned Booleans have
 implicit decision level zero. Conditioned roots record their Boolean levels.
 Built-in one-shot roots keep forcing factor IDs in pages allocated on demand

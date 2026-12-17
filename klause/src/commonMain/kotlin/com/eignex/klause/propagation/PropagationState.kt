@@ -195,6 +195,11 @@ class PropagationState private constructor(
     private var propStamp: IntArray = prepared?.propStamp ?: IntArray(
         if (usesNativeSat || rootQueued != null) 8 else problem.numFactors.coerceAtLeast(8),
     )
+    private val splitPropStamps =
+        prepared != null && !usesNativeSat && problem.numIntVars == 0 && problem.numRealVars == 0
+    private var appendedPropStamps = emptyIntArray()
+    internal val propagationQueueStampCapacityBytes: Long
+        get() = (propStamp.size.toLong() + appendedPropStamps.size) * Int.SIZE_BYTES
     private var propGen: Int = 0
     internal var propagationSchedule: PropagationSchedule? = null
 
@@ -214,19 +219,36 @@ class PropagationState private constructor(
 
     private fun beginPropStamps(factorCount: Int) {
         if (propStamp.size < factorCount) {
-            var n = propStamp.size
-            while (n < factorCount) n *= 2
-            propStamp = propStamp.copyOf(n)
+            if (splitPropStamps) {
+                val additional = factorCount - propStamp.size
+                if (additional > appendedPropStamps.size) {
+                    // This fixpoint starts a new generation, so the appended stamps need no copy.
+                    appendedPropStamps = IntArray(maxOf(8, additional, appendedPropStamps.size * 2))
+                }
+            } else {
+                var n = propStamp.size
+                while (n < factorCount) n *= 2
+                propStamp = propStamp.copyOf(n)
+            }
         }
         if (propGen == Int.MAX_VALUE) {
             propStamp.fill(0)
+            appendedPropStamps.fill(0)
             propGen = 0
         }
         propGen++
     }
 
+    private fun propStampAt(fid: Int): Int =
+        if (fid < propStamp.size) propStamp[fid] else appendedPropStamps[fid - propStamp.size]
+
+    private fun setPropStamp(fid: Int, generation: Int) {
+        if (fid < propStamp.size) propStamp[fid] = generation
+        else appendedPropStamps[fid - propStamp.size] = generation
+    }
+
     private fun factorQueued(fid: Int): Boolean {
-        val queued = rootQueued ?: return propStamp[fid] == propGen
+        val queued = rootQueued ?: return propStampAt(fid) == propGen
         return (fid >= rootInitialNext && fid < rootInitialEnd) || queued[fid]
     }
 
@@ -237,7 +259,7 @@ class PropagationState private constructor(
         }
         if (!factorQueued(fid)) {
             val queued = rootQueued
-            if (queued == null) propStamp[fid] = propGen else queued.set(fid)
+            if (queued == null) setPropStamp(fid, propGen) else queued.set(fid)
             propQueue.addLast(fid)
         }
     }
@@ -1298,7 +1320,7 @@ class PropagationState private constructor(
             selected
         }
         val queued = rootQueued
-        if (queued == null) propStamp[fid] = propGen - 1 else queued.clear(fid)
+        if (queued == null) setPropStamp(fid, propGen - 1) else queued.clear(fid)
         return fid
     }
 

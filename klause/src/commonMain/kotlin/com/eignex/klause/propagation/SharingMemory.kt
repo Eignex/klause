@@ -312,6 +312,7 @@ private fun PropagationState.learnedSharingMemory(
         "sessionWatchCapacityBytes" to watchers,
         "sessionWatchIndexReferenceSlots" to watches.pos.referenceCapacity,
         "sessionQueueCapacityBytes" to propQueue.primitiveCapacityBytes + atoms.dirtyFactors.primitiveCapacityBytes,
+        "sessionQueueStampCapacityBytes" to propagationQueueStampCapacityBytes,
         "propagationScheduleCapacityBytes" to (propagationSchedule?.capacityBytes ?: 0L),
         "pendingAttachments" to learned.pendingAttach.size.toLong(),
         "importUseCapacityBytes" to learned.importUses.allocatedBytes,
