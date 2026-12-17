@@ -73,6 +73,8 @@ internal class NativeSatState(private val state: PropagationState) {
     private val watchPos = NativeBaseWatchPositions(baseFactors)
     private val watchSeed = state.projection.nativeWatchSeed()
     private val watches = NativeWatchLists(watchSeed)
+    private val sourceLongScans = LongArray(8)
+    private val learnedLongScans = LongArray(8)
 
     // Every literal in `boolPinOrder[0, bcpHead)` is propagated; backtrack truncates it to the trail size.
     var bcpHead = 0
@@ -806,7 +808,22 @@ internal class NativeSatState(private val state: PropagationState) {
         return LearnedRetirementResult(LearnedRetirementStatus.Retired, payloadReleased = true)
     }
 
-    internal fun capWindowStatistics(): Map<String, Long> = if (capCalls == 0L) emptyMap() else mapOf(
+    internal fun capWindowStatistics(): Map<String, Long> =
+        capStatistics() + longScanStatistics("Source", sourceLongScans) +
+            longScanStatistics("Learned", learnedLongScans)
+
+    private fun longScanStatistics(origin: String, counts: LongArray): Map<String, Long> = mapOf(
+        "longScan${origin}Calls" to counts[0],
+        "longScan${origin}Visits" to counts[1],
+        "longScan${origin}Inspections" to counts[2],
+        "longScan${origin}Wraps" to counts[3],
+        "longScan${origin}PrefixVisits" to counts[4],
+        "longScan${origin}Exhausted" to counts[5],
+        "longScan${origin}NonzeroStarts" to counts[6],
+        "longScan${origin}MaximumArity" to counts[7],
+    )
+
+    private fun capStatistics(): Map<String, Long> = if (capCalls == 0L) emptyMap() else mapOf(
         "learnedCapNativeBackend" to 1L,
         "learnedMetadataPendingRows" to retiredMetadataCount.toLong(),
         "learnedCapCalls" to capCalls,
@@ -1194,7 +1211,7 @@ internal class NativeSatState(private val state: PropagationState) {
             }
             val scan = learnedWatch + NativeLearnedMetadata.SCAN - NativeLearnedMetadata.WATCH_FIRST
             val scanStart = learnedRow?.get(scan) ?: 0
-            val replacement = findNonFalse(lits, lIdx, otherIdx, scanStart, truthPage)
+            val replacement = findNonFalse(lits, lIdx, otherIdx, scanStart, truthPage, baseClause)
             if (replacement >= 0) {
                 val slot = if (slot0IsFalse) 0 else 1
                 if (learnedRow == null) {
@@ -1236,7 +1253,14 @@ internal class NativeSatState(private val state: PropagationState) {
         return (if (truthPage == null) boolTruth[variable] else truthPage[variable]).toInt()
     }
 
-    private fun findNonFalse(lits: IntArray, lIdx: Int, otherIdx: Int, scanStart: Int, truthPage: ByteArray?): Int {
+    private fun findNonFalse(
+        lits: IntArray,
+        lIdx: Int,
+        otherIdx: Int,
+        scanStart: Int,
+        truthPage: ByteArray?,
+        baseClause: Boolean,
+    ): Int {
         val len = lits.size
         if (len == 2) return -1
         if (len == 3) {
@@ -1260,6 +1284,17 @@ internal class NativeSatState(private val state: PropagationState) {
             if (++k == len) k = 0
         }
         state.work += inspected
+        val counts = if (baseClause) sourceLongScans else learnedLongScans
+        counts[0]++
+        counts[1] += if (found < 0) len.toLong() else (len - remaining).toLong()
+        counts[2] += inspected
+        if (found < scanStart) {
+            counts[3]++
+            counts[4] += if (found < 0) scanStart.toLong() else found.toLong() + 1L
+        }
+        if (found < 0) counts[5]++
+        if (scanStart != 0) counts[6]++
+        counts[7] = maxOf(counts[7], len.toLong())
         return found
     }
 
