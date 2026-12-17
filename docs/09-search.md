@@ -711,6 +711,13 @@ logical prefix. Allocated pages stay available for reuse and count towards
 journal capacity.
 Staged Boolean queues retain a fixed base stamp table and grow the stamps for
 appended factors separately. Each fixpoint starts a fresh stamp generation.
+An eligible staged Boolean query with clauses and cardinalities can index its
+original non-unit clauses in the native watch tables. The clause sweep and
+the general wake queue consume the same Boolean trail to a common fixpoint.
+Preparation suspends between batches of source postings, sweep entries and
+general wakes. The native watches retain original factor IDs, so a clause
+conflict can seed the general analyzer from its source. Learned clauses and
+pseudo-Boolean rows in this mode share the general learned store.
 With built-in propagators and no assumptions, assigned Booleans have
 implicit decision level zero. Conditioned roots record their Boolean levels.
 Built-in one-shot roots keep forcing factor IDs in pages allocated on demand

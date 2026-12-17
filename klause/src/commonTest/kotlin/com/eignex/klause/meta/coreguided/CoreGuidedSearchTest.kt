@@ -63,6 +63,20 @@ import kotlin.time.TestTimeSource
 
 class CoreGuidedSearchTest {
     @Test
+    fun `the query after a paid core should keep native clause propagation`() {
+        val source = repeatedQueryProblem()
+        val objective = LinearObjective(longArrayOf(0, 0, 0, 1, 2))
+        val params = BacktrackParams(variableSelector = InputOrder, valueSelector = IndomainMin, pbLearning = false)
+        val search = CoreGuidedSearch(source, objective, params, LpSolveContext.Production)
+
+        val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
+
+        assertEquals(1.0, assertIs<MinimizeResult.Optimal>(result).objective)
+        assertEquals(2L, search.queryCount)
+        assertEquals(1L, search.stats.search.learning["propagationMixedClauseSessions"])
+    }
+
+    @Test
     fun `the next objective query consumes an incidental clause after extension`() {
         val source = repeatedQueryProblem()
         val objective = LinearObjective(longArrayOf(0, 0, 0, 1, 2))

@@ -618,7 +618,8 @@ internal class CoreGuidedSearch(
                     containingSlice = querySlice, retainedRootClauses = retained, onCompletedQuery = capture)
             } else {
                 PreparingSatisfaction(solver, queryParams.copy(nativeSat = false), coreProjection = coreProjection,
-                    containingSlice = querySlice, retainedRootClauses = retained, onCompletedQuery = capture)
+                    containingSlice = querySlice, retainedRootClauses = retained, onCompletedQuery = capture,
+                    allowMixedClauseWatches = params.nativeSat != false)
             }.also { queryCount = saturatedAdd(queryCount, 1L) }
         } catch (failure: SearchInitializationCancelled) {
             settleQuery(failure.stats, failure.work)
