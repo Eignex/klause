@@ -120,7 +120,9 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     }
 
     private fun releaseHeaderIfEmpty(lit: Int, page: HeaderPage) {
-        if (page.lengths == null && page.tails == null && page.retiredSources == 0L) headers[lit ushr HEADER_SHIFT] = null
+        if (page.lengths == null && page.tails == null && page.retiredSources == 0L) {
+            headers[lit ushr HEADER_SHIFT] = null
+        }
     }
 
     private fun tail(lit: Int, page: HeaderPage? = header(lit)): NativeWatchEntries? =
