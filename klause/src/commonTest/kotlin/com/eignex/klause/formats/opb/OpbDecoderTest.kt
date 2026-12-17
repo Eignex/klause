@@ -1,6 +1,7 @@
 package com.eignex.klause.formats.opb
 
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
+import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.Lit
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.bigIntOf
@@ -9,9 +10,19 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class OpbDecoderTest {
+
+    @Test
+    fun `hard rows should share their canonical constants across literal orders`() {
+        val document = Opb.parse("2 x1 -3 x2 >= 1 ; -3 x4 2 x3 >= 1 ;")
+
+        val (first, second) = document.toProblem().problem.factors.filterIsInstance<PseudoBoolean>()
+
+        assertSame(first.constants, second.constants)
+    }
 
     @Test
     fun `unrepresentable normalized objective coefficients should be rejected`() {

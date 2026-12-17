@@ -64,6 +64,14 @@ class PseudoBoolean private constructor(
     constructor(weights: LongArray, literals: IntArray, op: PbOp, bound: Long) :
         this(coalescePbTerms(literals, weights, bound), op)
 
+    internal constructor(
+        weights: LongArray,
+        literals: IntArray,
+        op: PbOp,
+        bound: Long,
+        retainConstants: (LongArray, Long) -> IntegerConstants,
+    ) : this(coalescePbTerms(literals, weights, bound, retainConstants), op)
+
     /** Retain a weighted-literal relation with arbitrary-width integral constants. */
     constructor(weights: Array<BigInt>, literals: IntArray, op: PbOp, bound: BigInt) :
         this(coalescePbTerms(literals, weights, bound), op)

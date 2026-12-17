@@ -61,13 +61,18 @@ internal class PseudoBooleanTerms(
     }
 }
 
-internal fun coalescePbTerms(literals: IntArray, weights: LongArray, bound: Long): PseudoBooleanTerms {
+internal fun coalescePbTerms(
+    literals: IntArray,
+    weights: LongArray,
+    bound: Long,
+    retainConstants: (LongArray, Long) -> IntegerConstants = { values, rhs -> IntegerConstants(constsOf(values), rhs) },
+): PseudoBooleanTerms {
     val terms = coalesceLongTerms(literals, weights)
         ?: return coalescePbTerms(literals, Array(weights.size) { bigIntOf(weights[it]) }, bigIntOf(bound))
     val ownedLiterals = if (terms.vars === literals) literals.copyOf() else terms.vars
-    val constants = IntegerConstants(constsOf(terms.coeffs), bound)
+    val constants = retainConstants(terms.coeffs, bound)
     if (ownedLiterals.size == literals.size) return PseudoBooleanTerms(ownedLiterals, constants)
-    return PseudoBooleanTerms(ownedLiterals, constants, literals.copyOf(), IntegerConstants(constsOf(weights), bound))
+    return PseudoBooleanTerms(ownedLiterals, constants, literals.copyOf(), retainConstants(weights, bound))
 }
 
 internal fun coalescePbTerms(literals: IntArray, weights: Array<BigInt>, bound: BigInt): PseudoBooleanTerms {
