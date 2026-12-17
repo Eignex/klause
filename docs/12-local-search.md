@@ -293,7 +293,7 @@ for the linear term view resume in batches of 256 definitions before move scorin
 Reified cardinality and pseudo-Boolean invariants share signed aggregate flip
 accounting with their Boolean break/make helpers. Their truth predicates, initial
 aggregates and repair proposals remain factor-specific.
-Signed-word pseudo-Boolean scoring reads the factor's ordered coefficients.
+Scoring a signed-word `PseudoBoolean` factor reads its ordered coefficients.
 Each live state owns its running activity.
 
 Global cardinality maintains one tally per distinct cover value and evaluates each
