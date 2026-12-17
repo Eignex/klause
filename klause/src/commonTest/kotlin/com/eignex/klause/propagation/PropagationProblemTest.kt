@@ -76,7 +76,10 @@ class PropagationProblemTest {
     @Test
     fun `filtered wake rows for one factor retain a single primitive slot`() {
         val literals = IntArray(64) { Lit.make(it, true) }
-        val factors = listOf(Clause(literals), ReifiedCardinality(literals.size, literals, min = 2, max = literals.size))
+        val factors = listOf(
+            Clause(literals),
+            ReifiedCardinality(literals.size, literals, min = 2, max = literals.size),
+        )
         val projection = preparedProjection(Problem(literals.size + 1, 0, emptyArray(), factors))
 
         val rows = projection.nonBoolWatcherBoolOccurrences.take(literals.size)
