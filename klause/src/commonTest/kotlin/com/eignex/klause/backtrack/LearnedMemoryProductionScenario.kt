@@ -22,7 +22,7 @@ internal fun learnedMemoryProductionScenario(cap: Int, native: Boolean) {
     val references = rows?.referenceCapacity
     var nativeBytes: Long? = null
     var nativeReferences: Long? = null
-    val params = BacktrackPresets.satOptimized(maxLearnedClauses = cap, inprocess = false)
+    val params = BacktrackPresets.satOptimized(maxLearnedClauses = if (native) cap else 1, inprocess = false)
     repeat(3) {
         repeat(64) { session.addLearnedClause(Clause(intArrayOf(4, 6)), 9) }
         assertEquals(cap + 64, session.activeLearnedClauseCount)
