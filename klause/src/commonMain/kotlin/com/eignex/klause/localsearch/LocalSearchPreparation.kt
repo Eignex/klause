@@ -7,16 +7,36 @@ import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.concurrent.Mutex
 
-internal class LocalSearchPreparation(
-    problem: Problem,
-    domains: Array<IntDomain>?,
-    private val lock: Mutex = Mutex(),
-    selection: PreparedFactorProjections? = (problem as? BakedProblem)?.factorProjections,
+internal class LocalSearchPreparation private constructor(
+    private val problem: Problem,
+    private val domains: Array<IntDomain>?,
+    private val lock: Mutex,
+    val shareable: Boolean,
+    private var steps: Iterator<LocalSearchProblem?>?,
 ) {
-    val shareable: Boolean = selection == null || selection.builtInScoring
-    private var steps: Iterator<LocalSearchProblem?>? = LocalSearchProblem.preparation(problem, domains, selection)
+    constructor(
+        problem: Problem,
+        domains: Array<IntDomain>?,
+        lock: Mutex = Mutex(),
+        selection: PreparedFactorProjections? = (problem as? BakedProblem)?.factorProjections,
+    ) : this(
+        problem, domains, lock, selection == null || selection.builtInScoring,
+        LocalSearchProblem.preparation(problem, domains, selection),
+    )
+
     private var completed: LocalSearchProblem? = null
     private var failure: Throwable? = null
+
+    // The built-in ratchet appends one scorer over the same source factors and move domains.
+    fun withObjectiveBound(base: BakedProblem, overlay: LocalSearchModel): LocalSearchPreparation? {
+        if (problem !== base || domains !== overlay.domains || !shareable ||
+            overlay.selection?.builtInScoring == false
+        ) return null
+        return LocalSearchPreparation(
+            overlay.problem, overlay.domains, Mutex(), false,
+            LocalSearchProblem.objectiveBoundPreparation(overlay) { lock.withLock { completed ?: advance() } },
+        )
+    }
 
     fun get(cancellation: ExecutionControl): LocalSearchProblem? {
         while (true) {

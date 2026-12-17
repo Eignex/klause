@@ -190,11 +190,14 @@ internal class LocalSearchWorkerConfig private constructor(
                 LeafRealCompletion(problem, objective, toleranceCheck, numericalLp = floatLp) else null,
         ).apply {
             objectiveBound = boundHandle
+            val sharedProjection = matchedPools?.localSearchProjection
             if (effectiveProblem === problem) {
-                matchedPools?.localSearchProjection?.let { engine.projection = it }
+                sharedProjection?.let { engine.projection = it }
                 if (sweep === definitionalSweep) {
                     matchedPools?.localSearchInvariants?.let { engine.invariantNetwork = it }
                 }
+            } else {
+                sharedProjection?.withObjectiveBound(problem, engine.model)?.let { engine.projection = it }
             }
         }.session()
         val workerLabel = "ls/$label"

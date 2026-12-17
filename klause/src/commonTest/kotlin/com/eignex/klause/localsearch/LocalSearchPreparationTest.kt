@@ -2,6 +2,7 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.objective.objectiveBoundOverlay
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -9,6 +10,8 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.MixedVars
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Propagator
+import com.eignex.klause.propagation.bake
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
 import kotlin.test.Test
@@ -163,5 +166,29 @@ class LocalSearchPreparationTest {
         assertContentEquals(intArrayOf(1), completed.intOccurrences[0])
         assertContentEquals(intArrayOf(1), completed.realOccurrences[0])
         assertSame(NoInvariant, completed.invariants[3])
+    }
+
+    @Test
+    fun `objective ratchet should append its occurrence without changing the source index`() {
+        val source = Problem(
+            3,
+            0,
+            emptyArray(),
+            listOf(
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+                Clause(intArrayOf(Lit.make(1, false), Lit.make(2, true))),
+            ),
+        ).bake()
+        val objective = LinearObjective(boolWeights = longArrayOf(0, 1, 0))
+        val (overlay) = assertNotNull(objectiveBoundOverlay(source, objective))
+        val preparation = LocalSearchPreparation(source, LocalSearchModel.of(source).domains)
+        val overlayPreparation = assertNotNull(preparation.withObjectiveBound(source, LocalSearchModel.of(overlay)))
+
+        val appended = assertNotNull(overlayPreparation.get(ExecutionControl.Never))
+        val base = assertNotNull(preparation.get(ExecutionControl.Never))
+
+        assertContentEquals(intArrayOf(0, 1, 2), appended.boolOccurrences[1])
+        assertContentEquals(intArrayOf(0, 1), base.boolOccurrences[1])
+        assertSame(base.boolOccurrences[0], appended.boolOccurrences[0])
     }
 }
