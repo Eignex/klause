@@ -856,8 +856,11 @@ internal class NativeSatState(
         put("diagnosticRestoredPostingVisits", restoredPostingVisits)
         put("diagnosticBudgetRestorations", watches.budgetRestorations)
         put("diagnosticGrossPostingBytesAtClose", watches.diagnosticGrossPostingBytes())
+        put("diagnosticReplacedTailBytesAtClose", watches.diagnosticReplacedTailBytes())
         put("diagnosticTailBytesReleasedAtPromotion", watches.releasedTailBytes)
         put("diagnosticPeakContiguousBytes", watches.peakContiguousBytes)
+        put("diagnosticPeakIncrementalBytes", watches.peakIncrementalBytes)
+        put("diagnosticPeakIncrementalCopyBytes", watches.peakIncrementalCopyBytes)
     }
 
     fun literalsOf(i: Int): IntArray = clauseLits(baseCount + i)

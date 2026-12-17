@@ -22,6 +22,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     private var contiguous: Array<ContiguousPage?>? = null
     private var contiguousPageCount = 0
     private var contiguousBytes = 0L
+    private var replacedTailBytes = 0L
     var promotedLists = 0L
         private set
     var restoredLists = 0L
@@ -34,6 +35,10 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         private set
     var peakContiguousBytes = 0L
         private set
+    var peakIncrementalBytes = 0L
+        private set
+    var peakIncrementalCopyBytes = 0L
+        private set
 
     fun borrowContiguous(lit: Int): LongArray? =
         contiguous?.get(lit ushr TAIL_SHIFT)?.entries?.get(lit and TAIL_MASK)
@@ -42,6 +47,22 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         contiguous?.get(lit ushr TAIL_SHIFT)?.appends?.get(lit and TAIL_MASK) == RESTORED_LIST
 
     fun diagnosticGrossPostingBytes(): Long = contiguousBytes
+
+    fun diagnosticReplacedTailBytes(): Long = replacedTailBytes
+
+    private fun updateTailCredit(change: Long) {
+        replacedTailBytes += change
+        peakIncrementalBytes = maxOf(peakIncrementalBytes, contiguousBytes - replacedTailBytes)
+    }
+
+    private fun recordCopyPeak(newBytes: Long) {
+        peakContiguousBytes = maxOf(peakContiguousBytes, contiguousBytes + newBytes)
+        peakIncrementalCopyBytes = maxOf(peakIncrementalCopyBytes, contiguousBytes - replacedTailBytes + newBytes)
+    }
+
+    private fun fitsCopy(newBytes: Long, released: Long): Boolean =
+        contiguousBytes + newBytes <= CONTIGUOUS_COPY_LIMIT - MAX_RESTORE_OVERLAP &&
+            contiguousBytes - replacedTailBytes + newBytes - released <= CONTIGUOUS_BYTE_BUDGET
 
     private class TailPage(size: Int) {
         val entries = arrayOfNulls<NativeWatchEntries>(size)
@@ -232,7 +253,12 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
                 work += 2L
             }
             work++
-        } else work += checkNotNull(tail).append(entry)
+        } else {
+            val entries = checkNotNull(tail)
+            val priorTail = if (flat != null) entries.postingPayloadBytes else 0L
+            work += entries.append(entry)
+            if (flat != null) updateTailCredit(entries.postingPayloadBytes - priorTail)
+        }
         resize(lit, index + 1, capacity, previousSizeAndFlags)
         // Charge the bounded copy on append, outside funded reclamation.
         if (sizes.hasTwoAllocatedPages) work += sizes.materialize().size * 3L + 4L
@@ -269,6 +295,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         ) return 0L
         val newCapacity = maxOf(MIN_CONTIGUOUS_SIZE, size)
         val entryBytes = newCapacity.toLong() * Long.SIZE_BYTES
+        val tailCredit = tail?.postingPayloadBytes ?: 0L
         val entriesWork = newCapacity * 2L + size + 4L + (tail?.pageGeometryWork ?: 0L)
         var work = 0L
         if (page == null) {
@@ -277,7 +304,8 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
             val directoryBytes = if (newDirectory) holderCount.toLong() * Long.SIZE_BYTES else 0L
             val pageBytes = contiguousPageBytes(count)
             work = (if (newDirectory) holderCount * 2L + 4L else 0L) + count * 4L + 8L
-            if (contiguousBytes + directoryBytes + pageBytes + entryBytes > CONTIGUOUS_BYTE_BUDGET ||
+            val trackerBytes = directoryBytes + pageBytes
+            if (!fitsCopy(trackerBytes, 0L) || !fitsCopy(trackerBytes + entryBytes, tailCredit) ||
                 work + entriesWork > availableWork
             ) return 0L
             val directory = contiguous ?: arrayOfNulls<ContiguousPage>(holderCount)
@@ -285,21 +313,23 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
             directory[pageIndex] = page
             contiguous = directory
             contiguousPageCount++
-            contiguousBytes += directoryBytes + pageBytes
-            peakContiguousBytes = maxOf(peakContiguousBytes, contiguousBytes)
+            contiguousBytes += trackerBytes
+            recordCopyPeak(0L)
+            updateTailCredit(0L)
         }
         if (page.appends[slot] == 0.toByte()) page.active++
         if (page.appends[slot].toInt() < PROMOTION_APPENDS) page.appends[slot]++
         if (page.appends[slot].toInt() < PROMOTION_APPENDS ||
-            contiguousBytes + entryBytes > CONTIGUOUS_BYTE_BUDGET || work + entriesWork > availableWork
+            !fitsCopy(entryBytes, tailCredit) || work + entriesWork > availableWork
         ) return work
+        recordCopyPeak(entryBytes)
         val entries = LongArray(newCapacity)
         for (index in 0 until size) entries[index] = this[lit, index]
-        releasedTailBytes += tail?.postingPayloadBytes ?: 0L
+        releasedTailBytes += tailCredit
         tail?.retainPageGeometry()
         page.entries[slot] = entries
         contiguousBytes += entryBytes
-        peakContiguousBytes = maxOf(peakContiguousBytes, contiguousBytes)
+        updateTailCredit(tailCredit)
         promotedLists++
         return work + entriesWork
     }
@@ -311,21 +341,26 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         val newBytes = grown.toLong() * Long.SIZE_BYTES
         val work = grown * 2L + flat.size + 4L
         // The old array remains live while copying. A list falls back before exceeding the private allowance.
-        if (grown > size && contiguousBytes + newBytes <= CONTIGUOUS_BYTE_BUDGET) {
+        if (grown > size && fitsCopy(newBytes, flat.size.toLong() * Long.SIZE_BYTES)) {
+            recordCopyPeak(newBytes)
             page.entries[slot] = flat.copyOf(grown)
-            peakContiguousBytes = maxOf(peakContiguousBytes, contiguousBytes + newBytes)
             contiguousBytes += newBytes - flat.size.toLong() * Long.SIZE_BYTES
+            updateTailCredit(0L)
             return work
         }
         val start = seed.start(lit)
         val prefix = minOf(size, capacity)
         for (index in 0 until prefix) setInitial(lit, start + index, flat[index])
-        val restoreWork = (tail(lit)?.restorePagePayload(flat, capacity) ?: 0L) + prefix * 2L + 4L
+        val overflow = tail(lit)
+        val credit = overflow?.postingPayloadBytes ?: 0L
+        recordCopyPeak(credit)
+        val restoreWork = (overflow?.restorePagePayload(flat, capacity) ?: 0L) + prefix * 2L + 4L
         // A live list that outgrew its allocation stays split until it empties.
         page.appends[slot] = RESTORED_LIST
         restoredLists++
         if (grown > size) budgetRestorations++
         releaseContiguous(page, slot)
+        updateTailCredit(-credit)
         return restoreWork
     }
 
@@ -370,8 +405,14 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         val size = previousSizeAndFlags and Int.MAX_VALUE
         val tail = tail(lit)
         if (tail != null) {
-            if (size > capacity) tail.removeLast()
-            else releasePrefix(lit, tail, size - 1, size)
+            if (size > capacity) {
+                val credited = tail.replacesPostingPayload
+                val priorTail = if (credited) tail.postingPayloadBytes else 0L
+                tail.removeLast()
+                if (credited && priorTail != tail.postingPayloadBytes) {
+                    updateTailCredit(tail.postingPayloadBytes - priorTail)
+                }
+            } else releasePrefix(lit, tail, size - 1, size)
             if (size == 1 || capacity != 0) releaseEmptyTail(lit, tail)
         }
         resize(lit, size - 1, capacity, previousSizeAndFlags)
@@ -390,7 +431,12 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         val tail = tail(lit)
         if (tail != null) {
             val capacity = capacity(lit)
+            val credited = tail.replacesPostingPayload
+            val priorTail = if (credited) tail.postingPayloadBytes else 0L
             tail.truncateTo(maxOf(0, count - capacity))
+            if (credited && priorTail != tail.postingPayloadBytes) {
+                updateTailCredit(tail.postingPayloadBytes - priorTail)
+            }
             releasePrefix(lit, tail, count, minOf(size(lit), capacity))
             releaseEmptyTail(lit, tail)
         }
@@ -524,8 +570,12 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         const val RESTORED_LIST: Byte = -1
         const val MAX_TAIL_GEOMETRY = NATIVE_POSTING_SIZE / 8 + 1L
 
-        // Includes the directory and counters, and includes both arrays during a grow.
+        // The steady admission check credits the split tail bytes replaced by a flat owner.
+        // The diagnostic keeps an independent gross ceiling and observes excess after shrink.
         const val CONTIGUOUS_BYTE_BUDGET = 16L * NATIVE_POSTING_SIZE * Long.SIZE_BYTES
+        const val CONTIGUOUS_COPY_LIMIT = CONTIGUOUS_BYTE_BUDGET * 8L
+        // At most the tail payload plus the slack of its final split page.
+        const val MAX_RESTORE_OVERLAP = (NATIVE_POSTING_SIZE + 16L) * Long.SIZE_BYTES
 
         fun contiguousPageBytes(size: Int): Long =
             (size + 2L) * Long.SIZE_BYTES + size + Int.SIZE_BYTES
