@@ -44,6 +44,10 @@ internal class AtomStore(numIntVars: Int) {
     // `atomId*2+1`. Array-indexed to avoid a boxed hash probe per wake on the BCP hot path.
     val watchersByLit: ArrayList<IntArrayList?> = ArrayList()
 
+    // Parallel to [watchersByLit]: each posting's blocking literal, or [NO_BLOCKER]. A clause whose blocker is true
+    // when its watched literal becomes false is satisfied and needs no wake.
+    val blockersByLit: ArrayList<IntArrayList?> = ArrayList()
+
     // Dense by int-var id so the post-tighten wake path pays no boxed hash probe.
     val byIntVar: Array<VarAtomIndex?> = arrayOfNulls(numIntVars)
 
