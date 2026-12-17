@@ -31,6 +31,11 @@ internal fun PropagationState.sweepRetiredGeneralWatches(budget: ReclamationPrep
         budget.visit(4L)
         budget.visit(0L)
         val literal = learned.watchCleanupLiteral
+        if (literal < boolCount && index?.staged == true) {
+            if (!sweepStagedBooleanPosting(index, literal, budget)) return
+            budget.advanced()
+            continue
+        }
         val posting = if (literal < boolCount) index?.byLit?.get(literal)
         else atoms.watchersByLit[literal - boolCount]
         if (posting == null || learned.watchCleanupIndex >= posting.size) {
@@ -53,6 +58,29 @@ internal fun PropagationState.sweepRetiredGeneralWatches(budget: ReclamationPrep
     learned.watchCleanupIndex = 0
 }
 
+private fun PropagationState.sweepStagedBooleanPosting(
+    index: BoolWatcherIndex,
+    literal: Int,
+    budget: ReclamationPreparation,
+): Boolean {
+    val size = index.postingSize(literal)
+    val position = learned.watchCleanupIndex
+    if (position >= size) {
+        if (index.trimStagedTail(literal) { work, scratch -> fundPostingTrim(budget, work, scratch) }) budget.advanced()
+        learned.watchCleanupLiteral++
+        learned.watchCleanupIndex = 0
+    } else {
+        val factor = index.factorAt(literal, position)
+        if (retiredLearnedFactor(factor)) {
+            budget.visit(12L)
+            val moved = index.factorAt(literal, size - 1)
+            if (!unlinkRetiredBooleanWatch(literal, position, size, factor, moved, budget)) return false
+            index.removeAtSwap(literal, position)
+        } else learned.watchCleanupIndex++
+    }
+    return true
+}
+
 private fun PropagationState.removeRetiredWatch(
     literal: Int,
     posting: IntArrayList,
@@ -64,16 +92,26 @@ private fun PropagationState.removeRetiredWatch(
     if (literal < boolCount) {
         val factor = posting[position]
         val moved = posting[posting.size - 1]
-        val replacement = if (position != posting.size - 1 && factor != moved) packWatch(moved, literal) else null
-        val removed = watches.pos.removeAndUpdate(packWatch(factor, literal), replacement, position,
-            { budget.visit(it) }, { budget.visit(0L) })
-        if (!removed) return false
+        if (!unlinkRetiredBooleanWatch(literal, position, posting.size, factor, moved, budget)) return false
         swapPopWatch(posting, watches.blockersByLit[literal], position)
     } else {
         budget.visit(0L)
         posting.removeAtSwap(position)
     }
     return true
+}
+
+private fun PropagationState.unlinkRetiredBooleanWatch(
+    literal: Int,
+    position: Int,
+    size: Int,
+    factor: Int,
+    moved: Int,
+    budget: ReclamationPreparation,
+): Boolean {
+    val replacement = if (position != size - 1 && factor != moved) packWatch(moved, literal) else null
+    return watches.pos.removeAndUpdate(packWatch(factor, literal), replacement, position,
+        { budget.visit(it) }, { budget.visit(0L) })
 }
 
 private fun PropagationState.trimWatchPosting(
@@ -90,6 +128,12 @@ private fun PropagationState.trimPostingArray(posting: IntArrayList, budget: Rec
     if (posting.borrowBackingArray().size <= size) return
     val work = 5L + size * 2L
     val scratch = size * Int.SIZE_BYTES
+    if (!fundPostingTrim(budget, work, scratch)) return
+    posting.trim()
+    budget.advanced()
+}
+
+private fun PropagationState.fundPostingTrim(budget: ReclamationPreparation, work: Long, scratch: Long): Boolean {
     if (!budget.supports(work, scratch)) {
         if (learned.deferredWatchTrimWork == 0L || work < learned.deferredWatchTrimWork) {
             budget.visit(4L)
@@ -97,10 +141,9 @@ private fun PropagationState.trimPostingArray(posting: IntArrayList, budget: Rec
             learned.deferredWatchTrimWork = work
             learned.deferredWatchTrimScratch = scratch
         }
-        return
+        return false
     }
     budget.visit(work, scratch)
     budget.visit(0L)
-    posting.trim()
-    budget.advanced()
+    return true
 }

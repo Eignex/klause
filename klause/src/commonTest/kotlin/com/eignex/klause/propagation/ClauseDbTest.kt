@@ -241,7 +241,7 @@ class ClauseDbTest {
         val factor = session.problem.numFactors + index
         val undo = session.explanationState.undo
         assertTrue(session.explanationState.intMaxReason[0] != factor)
-        assertTrue((0 until undo.size).any { undo.tag[it] == 1 && undo.maxReason[it] == factor })
+        assertTrue((0 until undo.size).any { undo.tagAt(it) == 1 && undo.maxReason[it] == factor })
 
         val retired = session.maintainCapWindow(1, 65_536L, 1_048_576L, { false }) { false }
 

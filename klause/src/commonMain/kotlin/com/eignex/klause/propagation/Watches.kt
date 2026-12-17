@@ -56,7 +56,11 @@ internal fun PropagationState.removeBoolWatch(factorId: Int, lit: Int, onlyIndex
 }
 
 internal fun PropagationState.removeInlineBoolWatches(factor: Int, pairExpected: Boolean): Boolean {
-    val positions = watches.pos.detachInline(factor, pairExpected, watches.byLit)
+    val watches = watches
+    val positions = watches.pos.detachInline(factor, pairExpected) { literal, position ->
+        literal in 0 until watches.compactionLiterals &&
+            position in 0 until watches.postingSize(literal) && watches.factorAt(literal, position) == factor
+    }
     work += watches.pos.lastWork
     if (positions == null) return false
     val firstLiteral = positions.firstKey
@@ -65,9 +69,9 @@ internal fun PropagationState.removeInlineBoolWatches(factor: Int, pairExpected:
     val secondPosition = positions.secondValue
     fun moved(literal: Int, position: Int): Int {
         if (literal < 0) return -1
-        val list = watches.byLit[literal]
-        val movedFactor = if (position < list.size - 1) list[list.size - 1] else -1
-        swapPopWatch(list, watches.blockersByLit[literal], position)
+        val last = watches.postingSize(literal) - 1
+        val movedFactor = if (position < last) watches.factorAt(literal, last) else -1
+        watches.removeAtSwap(literal, position)
         rewindWatchCleanup(literal, position)
         return movedFactor
     }

@@ -7,11 +7,48 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.util.SharingMemoryObservation
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class BoolWatcherIndexTest {
+    @Test
+    fun `staged Boolean watches retain less primitive capacity than eager watches`() {
+        val problem = Problem(256, 0, emptyArray(), arrayOf(Clause(intArrayOf(0, 2))))
+        val projection = PropagationProblem(problem)
+        val eager = PropagationState(projection.problem, Assumptions.None)
+        val staged = PropagationState.preparation(projection, pbLearning = false).asSequence().filterNotNull().last()
+        fun capacity(state: PropagationState): Long {
+            val observation = SharingMemoryObservation(65_536L, 4_096, { false }, {})
+            val snapshot = observation.snapshot { state.sharingMemory(observation) }
+            return assertNotNull(snapshot.completeValues).getValue("sessionWatchCapacityBytes")
+        }
+
+        assertTrue(capacity(staged) < capacity(eager))
+    }
+
+    @Test
+    fun `staged compaction keeps remapped postings aligned with blockers`() {
+        val problem = Problem(4, 0, emptyArray(), arrayOf(Clause(intArrayOf(0, 2))))
+        val state = PropagationState.preparation(PropagationProblem(problem), pbLearning = false)
+            .asSequence().filterNotNull().last()
+        for (second in listOf(4, 6)) {
+            val literals = intArrayOf(0, second)
+            state.addLearnedClause(ClausePropagator(literals.litVars(), IntArray(0), literals), 2)
+        }
+
+        assertTrue(state.forgetLearnedClauses { index, _ -> index == 1 })
+
+        val watches = state.watches
+        assertEquals(listOf(0, 1), (0 until watches.postingSize(0)).map { watches.factorAt(0, it) })
+        assertEquals(listOf(2, 6), (0 until watches.postingSize(0)).map { watches.blockerAt(0, it) })
+        assertEquals(1, watches.pos.getOrDefault(packWatch(1, 0), -1))
+        assertEquals(0, watches.pos.getOrDefault(packWatch(1, 6), -1))
+        assertEquals(0, watches.postingSize(4))
+    }
+
     @Test
     fun `one shot root should fire moved watches in posting order`() {
         val firstSeed = Lit.make(0, true)

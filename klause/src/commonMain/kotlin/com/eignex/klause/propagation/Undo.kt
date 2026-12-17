@@ -6,8 +6,7 @@ import com.eignex.util.collections.MutableIntObjectMap
 
 internal fun PropagationState.logBoolPin(v: Int) {
     recordBoolPinPosition(v, undo.size)
-    undo.tag.add(0)
-    undo.varId.add(v)
+    undo.add(0, v)
     if (problem.numIntVars == 0) return
     undo.level.add(0)
     undo.minLvl.add(0)
@@ -27,8 +26,7 @@ internal fun PropagationState.logIntChange(v: Int) {
     val prior = intDomains[v]
     (boundMovePriorMin[v] ?: LongArrayList(initialCapacity = 4).also { boundMovePriorMin[v] = it }).add(prior.min)
     (boundMovePriorMax[v] ?: LongArrayList(initialCapacity = 4).also { boundMovePriorMax[v] = it }).add(prior.max)
-    undo.tag.add(1)
-    undo.varId.add(v)
+    undo.add(1, v)
     undo.level.add(intLevel[v])
     undo.minLvl.add(intMinLevel[v])
     undo.maxLvl.add(intMaxLevel[v])
@@ -45,8 +43,7 @@ internal fun PropagationState.logIntChange(v: Int) {
 // deep searches on wide hole-list domains quadratic in retained heap. [UndoLog.maxReason] carries the prior
 // hole-history length.
 internal fun PropagationState.logIntCarve(v: Int, value: Long) {
-    undo.tag.add(2)
-    undo.varId.add(v)
+    undo.add(2, v)
     undo.level.add(intLevel[v])
     undo.minLvl.add(intMinLevel[v])
     undo.maxLvl.add(intMaxLevel[v])
@@ -59,9 +56,9 @@ internal fun PropagationState.logIntCarve(v: Int, value: Long) {
     undo.holeHistLen.add(0)
 }
 
-internal fun PropagationState.undoVarAt(i: Int): Int = undo.varId[i]
+internal fun PropagationState.undoVarAt(i: Int): Int = undo.variableAt(i)
 
-internal fun PropagationState.undoIsBoolAt(i: Int): Boolean = undo.tag[i] == 0
+internal fun PropagationState.undoIsBoolAt(i: Int): Boolean = undo.tagAt(i) == 0
 
 // The payload map is allocated only when a snapshottable payload exists, so the common case never allocates.
 internal fun PropagationState.mark(): PropagationState.LevelMark {
@@ -157,9 +154,9 @@ private fun PropagationState.replayVarUndo(undoSize: Int) {
     val numBool = problem.numBoolVars
     var i = undo.size - 1
     while (i >= undoSize) {
-        when (val tag = undo.tag[i]) {
+        when (val tag = undo.tagAt(i)) {
             0 -> { // bool pin — prior state is always unassigned
-                val v = undo.varId[i]
+                val v = undo.variableAt(i)
                 retracting?.invoke(v)
                 val reason = boolReasonAt(v)
                 recheckRetractedLearning(reason)
@@ -186,7 +183,7 @@ private fun PropagationState.replayIntVarUndo(
 ) {
     when (tag) {
         1 -> { // int change — restore the full recorded prior int-var state
-            val v = undo.varId[i]
+            val v = undo.variableAt(i)
             retracting?.invoke(numBool + v)
             recheckRetractedLearning(intMinReason[v])
             recheckRetractedLearning(intMaxReason[v])
@@ -208,7 +205,7 @@ private fun PropagationState.replayIntVarUndo(
         }
 
         2 -> { // interior carve — re-insert the carved value
-            val v = undo.varId[i]
+            val v = undo.variableAt(i)
             retracting?.invoke(numBool + v)
             unassigned?.invoke(numBool + v)
             intDomains[v] = intDomains[v].includeInteriorValue(undo.carved[i])

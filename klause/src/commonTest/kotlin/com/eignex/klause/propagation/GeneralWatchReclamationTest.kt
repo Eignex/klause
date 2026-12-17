@@ -3,6 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.storage.borrowBackingArray
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -10,6 +11,30 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class GeneralWatchReclamationTest {
+    @Test
+    fun `bounded cleanup preserves a base posting and its blocker in staged storage`() {
+        val problem = Problem(4, 0, emptyArray(), arrayOf(Clause(intArrayOf(0, 2))))
+        val preparation = PropagationPreparation(problem, ExecutionControl.Never, 0, false)
+        val session = assertNotNull((1..1000).firstNotNullOfOrNull { preparation.advance() })
+        val state = session.explanationState
+        repeat(8) { session.addLearnedClause(Clause(intArrayOf(0, 4)), 9) }
+        session.maintainCapWindow(0, 65_536L, 4096L, { false }) { false }
+        val generation = session.learnedRetirementGeneration
+
+        repeat(32) {
+            val before = session.work
+            session.compactLearnedClauses(256L, 256L, { false }) { _, _ -> true }
+            assertTrue(session.work - before <= 256L)
+        }
+
+        assertEquals(1, state.watches.postingSize(0))
+        assertEquals(0, state.watches.factorAt(0, 0))
+        assertEquals(2, state.watches.blockerAt(0, 0))
+        assertEquals(0, state.watches.pos.getOrDefault(packWatch(0, 0), -1))
+        assertEquals(0, state.watches.postingSize(4))
+        assertEquals(generation, session.learnedRetirementGeneration)
+    }
+
     @Test
     fun `small grants should release retired postings without changing learned handles`() {
         val session = PropagationSession(Problem(6, 0, emptyArray(),
