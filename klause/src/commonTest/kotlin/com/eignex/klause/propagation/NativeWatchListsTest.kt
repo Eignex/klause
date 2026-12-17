@@ -6,6 +6,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class NativeWatchListsTest {
@@ -52,10 +53,10 @@ class NativeWatchListsTest {
         val capacity = watches.sourceCapacity(2, start)
         val last = watches.size(2, capacity) - 1
 
-        watches[2, 0] = watches.scanPosting(2, last, start, capacity)
+        watches[2, 0] = watches.scanSplitPosting(2, last, start, capacity)
         watches.removeLast(2)
 
-        assertEquals(moved, watches.scanPosting(2, 0, start, capacity))
+        assertEquals(moved, watches.scanSplitPosting(2, 0, start, capacity))
     }
 
     @Test
@@ -112,6 +113,55 @@ class NativeWatchListsTest {
 
         assertTrue(watches.holdsRetired(0))
         assertEquals(before, watchMemory(watches, "ownedPrimitiveBytes"))
+    }
+
+    @Test
+    fun `contiguous postings retain order across tail pages and retirement compaction`() {
+        val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2))), 8)
+        val learned = LongArray(33) { packNativeWatch(it + 1, 4) }
+        for (entry in learned) watches.append(0, entry, Long.MAX_VALUE)
+        assertNotNull(watches.borrowContiguous(0))
+        watches.setRetirementEpoch(0, 7)
+        watches.markLearnedRetired(0)
+
+        watches[0, 0] = watches[0, 15]
+        watches[0, 1] = watches[0, 16]
+        watches.truncateTo(0, 2)
+
+        assertEquals(7, watches.retirementEpoch(0))
+        assertTrue(watches.holdsRetired(0))
+        assertContentEquals(learned.copyOfRange(14, 16), LongArray(watches.size(0)) { watches[0, it] })
+        watches.truncateTo(0, 0)
+        assertNull(watches.borrowContiguous(0))
+        val reinserted = packNativeWatch(0, 6)
+        watches.append(0, reinserted, Long.MAX_VALUE)
+        assertEquals(reinserted, watches[0, 0])
+    }
+
+    @Test
+    fun `contiguous promotion and growth charge relocation in addition to tail geometry`() {
+        val seed = NativeWatchSeed(arrayOf(Clause(intArrayOf(0, 2))), 8)
+        val sparse = NativeWatchLists(seed)
+        val promoted = NativeWatchLists(seed)
+
+        val sparseWork = (1..33).sumOf { sparse.append(0, packNativeWatch(it, 4)) }
+        val promotedWork = (1..33).sumOf { promoted.append(0, packNativeWatch(it, 4), Long.MAX_VALUE) }
+
+        assertTrue(promoted.materializationWork > 0L)
+        assertEquals(sparseWork + promoted.materializationWork, promotedWork)
+    }
+
+    @Test
+    fun `an unfunded contiguous grow restores the split postings`() {
+        val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2))), 8)
+        val entries = LongArray(17) { packNativeWatch(it, if (it == 0) 2 else 4) }
+        for (index in 1 until 16) watches.append(0, entries[index], Long.MAX_VALUE)
+        assertEquals(16, assertNotNull(watches.borrowContiguous(0)).size)
+
+        watches.append(0, entries[16], 0L)
+
+        assertNull(watches.borrowContiguous(0))
+        assertContentEquals(entries, LongArray(watches.size(0)) { watches[0, it] })
     }
 
     private fun watchMemory(watches: NativeWatchLists, metric: String = "ownedReferenceSlots"): Long {

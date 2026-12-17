@@ -2,10 +2,10 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.util.SharingMemoryObservation
 
-internal class NativeWatchEntries(initialSize: Int = 0) {
+internal class NativeWatchEntries(initialSize: Int = 0, geometryOnly: Boolean = false) {
     private val pageOffset = initialSize and PAGE_MASK
-    private var pages = arrayOfNulls<LongArray>(1)
-    private var logicalPageSizes: IntArray? = null
+    private var pages = if (geometryOnly) emptyArray() else arrayOfNulls<LongArray>(1)
+    private var logicalPageSizes = if (geometryOnly) IntArray(1) else null
     private var capacityWords = 0L
     var size = 0
         private set
@@ -39,10 +39,30 @@ internal class NativeWatchEntries(initialSize: Int = 0) {
         checkNotNull(pages[page])[pageSlot(index, page)] = value
     }
 
+    val pageGeometryWork: Long get() = pages.size * 3L + 4L
+
     fun retainPageGeometry() {
-        if (logicalPageSizes != null) return
         logicalPageSizes = IntArray(pages.size) { pages[it]?.size ?: 0 }
         pages = emptyArray()
+    }
+
+    fun restorePagePayload(entries: LongArray, sourceSize: Int): Long {
+        val geometry = checkNotNull(logicalPageSizes)
+        val restored = arrayOfNulls<LongArray>(geometry.size)
+        var work = geometry.size * 2L + 4L
+        for (index in geometry.indices) {
+            val length = geometry[index]
+            if (length == 0) continue
+            val start = if (index == 0) 0 else (index shl PAGE_SHIFT) - pageOffset
+            val count = minOf(length, size - start)
+            val page = LongArray(length)
+            entries.copyInto(page, 0, sourceSize + start, sourceSize + start + count)
+            restored[index] = page
+            work += length * 2L + count + 4L
+        }
+        pages = restored
+        logicalPageSizes = null
+        return work
     }
 
     fun append(value: Long): Long {
@@ -166,7 +186,7 @@ internal class NativeWatchEntries(initialSize: Int = 0) {
         val retained = protectedWords > 0L || prefixProtected
         val protectedBytes = if (retained) 24L + protectedWords * Long.SIZE_BYTES else 0L
         sample.ownedPool(this, primitiveBytes, protectedBytes)
-        sample.ownedReferences(this, 1L, retained)
+        sample.ownedReferences(this, 2L, retained)
         sample.ownedReferences(pages, pages.size.toLong(), retained)
         return retained
     }

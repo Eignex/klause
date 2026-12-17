@@ -72,7 +72,7 @@ internal class NativeSatState(private val state: PropagationState) {
 
     private val watchPos = NativeBaseWatchPositions(baseFactors)
     private val watchSeed = state.projection.nativeWatchSeed()
-    private val watches = NativeWatchLists(watchSeed, diagnosticContiguous = true)
+    private val watches = NativeWatchLists(watchSeed)
 
     // Every literal in `boolPinOrder[0, bcpHead)` is propagated; backtrack truncates it to the trail size.
     var bcpHead = 0
@@ -158,7 +158,8 @@ internal class NativeSatState(private val state: PropagationState) {
     }
 
     private fun addWatch(lit: Int, handle: Int, blocker: Int) {
-        state.work += watches.append(lit, packNativeWatch(handle, blocker))
+        val available = if (state.nativeSat && state.undoLogging) state.workLimit - state.work else -1L
+        state.work += watches.append(lit, packNativeWatch(handle, blocker), available)
     }
 
     private fun cleanupScanAfterRemoval(lit: Int, index: Int, remaining: Int): Int {
@@ -806,23 +807,27 @@ internal class NativeSatState(private val state: PropagationState) {
         return LearnedRetirementResult(LearnedRetirementStatus.Retired, payloadReleased = true)
     }
 
-    internal fun capWindowStatistics(): Map<String, Long> = if (capCalls == 0L) emptyMap() else mapOf(
-        "learnedCapNativeBackend" to 1L,
-        "learnedMetadataPendingRows" to retiredMetadataCount.toLong(),
-        "learnedCapCalls" to capCalls,
-        "learnedCapWork" to capWork,
-        "learnedCapVisits" to capVisits,
-        "learnedCapBoundaryDefers" to capBoundaryDefers,
-        "learnedCapPreparationDefers" to capPreparationDefers,
-        "learnedCapPendingReplayCalls" to capPendingReplayCalls,
-        "learnedCapRankedPasses" to capRanking.passes,
-        "learnedCapPermanentClauses" to permanentCount.toLong(),
-        "learnedCapRetainedSlots" to learnedCount.toLong(),
-        "learnedCapRetiredSlots" to retiredCount.toLong(),
-        "learnedCapActiveClauses" to activeCount.toLong(),
-        "diagnosticContiguousWatchPromotions" to watches.promotedLists,
-        "diagnosticContiguousWatchPromotionsWithOverflow" to watches.promotionsWithOverflow,
-    )
+    internal fun capWindowStatistics(): Map<String, Long> = buildMap {
+        if (capCalls != 0L) {
+            put("learnedCapNativeBackend", 1L)
+            put("learnedMetadataPendingRows", retiredMetadataCount.toLong())
+            put("learnedCapCalls", capCalls)
+            put("learnedCapWork", capWork)
+            put("learnedCapVisits", capVisits)
+            put("learnedCapBoundaryDefers", capBoundaryDefers)
+            put("learnedCapPreparationDefers", capPreparationDefers)
+            put("learnedCapPendingReplayCalls", capPendingReplayCalls)
+            put("learnedCapRankedPasses", capRanking.passes)
+            put("learnedCapPermanentClauses", permanentCount.toLong())
+            put("learnedCapRetainedSlots", learnedCount.toLong())
+            put("learnedCapRetiredSlots", retiredCount.toLong())
+            put("learnedCapActiveClauses", activeCount.toLong())
+        }
+        if (watches.materializationWork != 0L) {
+            put("watchPostingMaterializationWork", watches.materializationWork)
+            put("watchPostingPromotions", watches.promotedLists)
+        }
+    }
 
     fun literalsOf(i: Int): IntArray = clauseLits(baseCount + i)
 
@@ -1166,7 +1171,7 @@ internal class NativeSatState(private val state: PropagationState) {
         var listSize = watches.size(falseLit, sourceCapacity)
         var wi = 0
         while (wi < listSize) {
-            val entry = flat?.get(wi) ?: watches.scanPosting(falseLit, wi, sourceStart, sourceCapacity)
+            val entry = flat?.get(wi) ?: watches.scanSplitPosting(falseLit, wi, sourceStart, sourceCapacity)
             val h = entry.toInt()
             // A satisfied blocker settles the posting without reading the clause.
             val blocker = (entry ushr 32).toInt()
@@ -1215,7 +1220,7 @@ internal class NativeSatState(private val state: PropagationState) {
                 } else {
                     work += watches.removalWork(falseLit) + 4L + watches.prefixWriteWork(falseLit, wi)
                     val last = listSize - 1
-                    val tail = flat?.get(last) ?: watches.scanPosting(falseLit, last, sourceStart, sourceCapacity)
+                    val tail = flat?.get(last) ?: watches.scanSplitPosting(falseLit, last, sourceStart, sourceCapacity)
                     watches[falseLit, wi] = tail
                     watches.removeLast(falseLit)
                 }

@@ -356,6 +356,14 @@ Each eligible column bounds the replacement allocation to 4,096 modeled bytes
 and accounts for the retained array as protected session storage. One-shot
 root propagation and mixed queries keep their sparse columns.
 
+Pure native SAT search can consolidate a watch list after repeated appends
+and after the replacement pages for its source range are paid. Its live source
+and overflow postings then occupy one array. An empty list releases the array.
+Promotion and growth use a per-session byte allowance that covers the directory
+and the overlapping arrays during copying. Growth outside the allowance restores
+the split storage before appending. The propagation ledger charges directory
+allocation, copies, and restoration.
+
 ### Parallel cap
 
 Built-in finite portfolios with more than one lane split the remaining allowance
