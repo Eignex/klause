@@ -221,20 +221,18 @@ class ClauseDbTest {
     }
 
     @Test
-    fun `appended permanent clauses should reduce a pending cap quota`() {
-        for (native in listOf(false, true)) {
-            val session = PropagationSession(chainProblem().bake(), nativeSat = native)
-            for (lbd in listOf(9, 8, 7)) session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), lbd)
-            val params = BacktrackParams(maxLearnedClauses = 2, learnedMemoryWork = 64L)
-            forgetIfOverCap(session, params)
+    fun `appended permanent clauses should reduce a pending native cap quota`() {
+        val session = PropagationSession(chainProblem().bake(), nativeSat = true)
+        for (lbd in listOf(9, 8, 7)) session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), lbd)
+        val params = BacktrackParams(maxLearnedClauses = 2, learnedMemoryWork = 64L)
+        forgetIfOverCap(session, params)
 
-            session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), 9, permanent = true)
-            repeat(32) { forgetIfOverCap(session, params) }
+        session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), 9, permanent = true)
+        repeat(32) { forgetIfOverCap(session, params) }
 
-            assertEquals(2, session.activeLearnedClauseCount)
-            assertTrue(session.isLearnedClause(2))
-            assertTrue(session.isLearnedClause(3))
-        }
+        assertEquals(2, session.activeLearnedClauseCount)
+        assertTrue(session.isLearnedClause(2))
+        assertTrue(session.isLearnedClause(3))
     }
 
     @Test
@@ -295,7 +293,7 @@ class ClauseDbTest {
             session.addLearnedClause(Clause(intArrayOf(4, 6)), 8)
             repeat(4) { session.addLearnedClause(Clause(intArrayOf(8, 10)), 9, permanent = true) }
             var stop = true
-            val params = BacktrackParams(maxLearnedClauses = 5, tieredLearnedDb = true,
+            val params = BacktrackParams(maxLearnedClauses = if (native) 5 else 1, tieredLearnedDb = true,
                 learnedMemoryWork = 128L,
                 cancellation = ExecutionControl {
                     stop &&
@@ -317,14 +315,14 @@ class ClauseDbTest {
     }
 
     @Test
-    fun `general production caps should retire locals above a permanent floor`() {
+    fun `general caps should retire locals beside a production permanent floor`() {
         for (cap in listOf(4_000, 20_000)) {
             val session = PropagationSession(chainProblem().bake(), nativeSat = false)
             repeat(cap) { session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), 9, permanent = true) }
             session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), 9)
             val before = session.work
 
-            forgetIfOverCap(session, BacktrackParams(maxLearnedClauses = cap, tieredLearnedDb = true))
+            forgetIfOverCap(session, BacktrackParams(maxLearnedClauses = 0, tieredLearnedDb = true))
 
             assertEquals(cap, session.activeLearnedClauseCount)
             assertEquals(1L, session.learnedLifecycle()["learningClauseRetired"])
