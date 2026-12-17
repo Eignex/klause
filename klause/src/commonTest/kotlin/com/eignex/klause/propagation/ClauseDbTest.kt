@@ -206,7 +206,7 @@ class ClauseDbTest {
         session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
         val factor = session.problem.numFactors + 1
 
-        session.maintainCapWindow(1, 128L, 128L, { false }) { false }
+        session.maintainCapWindow(0, 128L, 128L, { false }) { false }
         session.pinBool(0, false)
 
         assertNull(session.boolValue(1))
@@ -274,7 +274,7 @@ class ClauseDbTest {
 
         repeat(4) { attempt ->
             val before = session.work
-            retired += session.maintainCapWindow(1, 64L, 128L, { false }) { false }
+            retired += session.maintainCapWindow(0, 64L, 128L, { false }) { false }
             assertTrue(session.work - before <= 64L)
             if (attempt == 0) session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
         }
