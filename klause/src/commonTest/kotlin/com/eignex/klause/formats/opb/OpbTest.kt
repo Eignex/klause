@@ -153,7 +153,10 @@ class OpbTest {
                 assertEquals(3, out.numDeclaredVars)
                 assertEquals(4, out.problem.numBoolVars)
                 val (predicate, restriction) = out.problem.factors.filterIsInstance<PseudoBoolean>()
-                assertContentEquals(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)), predicate.literals)
+                assertContentEquals(
+                    intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)),
+                    predicate.literals,
+                )
                 assertContentEquals(weights, predicate.weights)
                 assertContentEquals(longArrayOf(2L), restriction.weights)
                 val objective = assertNotNull(out.objective)
