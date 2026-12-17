@@ -623,6 +623,7 @@ internal class ResumableMinimize(
                 costAware = params.costAwarePropagation,
                 reasonPreflight = params.reasonPreflight,
                 cumulativeUnarySubsets = problem.numRealVars == 0 && params.useCumulativeUnarySubsets,
+                rebindable = rebindable,
             )).also {
                 if (params.integerRowLearning) it.enableIntegerRowLearning()
                 it.configureArithmeticLearning(params.arithmeticLearningWork, params.arithmeticLearningAllocationBytes)
@@ -952,7 +953,7 @@ internal class ResumableMinimize(
     fun rebind(assumptions: Assumptions, decisionBudget: Long) {
         globalToken = baseCancellation.lifetimeCancellation()
         startRebind()
-        val seeded = session.reseedFrom(assumptions)
+        val seeded = session.reseedFrom(assumptions, reportImplied = false)
         if (prepareReboundRoot(seeded)) acceptReboundRoot(searchSession.initialize())
         finishRebind(decisionBudget)
     }
@@ -972,7 +973,7 @@ internal class ResumableMinimize(
         if (binding.initializer == null) {
             // A logical grant can stop at pin boundaries. The native assertions for one pin can overrun
             // the grant, so they finish under the live stop policy and the containing owner prices the debt.
-            val seeded = session.reseedFrom(assumptions, ::spent)
+            val seeded = session.reseedFrom(assumptions, ::spent, reportImplied = false)
             repairBindingSteps++
             if (session.fixpointCancelled || live()) return false
             if (!prepareReboundRoot(seeded)) {

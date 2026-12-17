@@ -377,8 +377,9 @@ An interrupted repair initialization retains the checked incumbent and the work
 spent opening the repair. A later slice can retry initialization under its current
 allowance; interruption supplies no refutation or optimality claim.
 
-ALNS alternates destroying part of an incumbent with repairing it. Adjacency
-destruction grows breadth-first through factor occurrences. It seeds each new
+ALNS alternates destroying part of an incumbent with repairing it. Random
+destruction shuffles a primitive variable pool and takes its requested prefix.
+Adjacency destruction grows breadth-first through factor occurrences. It seeds each new
 component with a uniform draw from the unreached variables, discarding entries
 as it draws them from a primitive pool. Cancellation discards an unfinished
 proposal. Repair scopes release both ends of unit Boolean definitions, and caller

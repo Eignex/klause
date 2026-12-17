@@ -65,6 +65,7 @@ class PropagationState private constructor(
     prepared: PropagationBuffers?,
     oneShotRoot: Boolean = false,
     reserveEmptyWatchPositions: Boolean = true,
+    rebindable: Boolean = false,
 ) {
     constructor(
         projection: PropagationProblem,
@@ -831,8 +832,9 @@ class PropagationState private constructor(
     var unassignListener: ((Int) -> Unit)? = null
     internal var retractingListener: ((Int) -> Unit)? = null
 
-    internal val undo: UndoLog =
-        UndoLog(pagedBool = !usesNativeSat && problem.numIntVars == 0 && problem.numRealVars == 0)
+    internal val undo: UndoLog = UndoLog(
+        pagedBool = (!usesNativeSat || rebindable) && problem.numIntVars == 0 && problem.numRealVars == 0,
+    )
 
     // Shared by marks taken with no live payload; read-only.
     internal val emptyPayloads: MutableIntObjectMap<SnapshottablePayload> = MutableIntObjectMap(1)
@@ -926,6 +928,17 @@ class PropagationState private constructor(
     }
 
     internal companion object {
+        fun forSession(
+            projection: PropagationProblem,
+            assumptions: Assumptions,
+            nativeSat: Boolean,
+            pbLearning: Boolean,
+            rebindable: Boolean,
+        ): PropagationState = PropagationState(
+            projection, assumptions, nativeSat = nativeSat, pbLearning = pbLearning,
+            prepared = null, rebindable = rebindable,
+        )
+
         fun root(projection: PropagationProblem, assumptions: Assumptions): PropagationState =
             PropagationState(projection, assumptions, nativeSat = true, prepared = null, oneShotRoot = true)
 

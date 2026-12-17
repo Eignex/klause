@@ -708,10 +708,11 @@ Resumable seed processing reads each posting in order. Learned-clause
 compaction rewrites the paired entries and rebuilds their reverse positions.
 Prepared Boolean wakeup indexes share immutable filtered singleton rows across
 variables whose only non-watched subscription is the same factor.
-General Boolean sessions store undo variable IDs in appendable pages with an
-implicit zero tag. A pop replays entries in reverse order and truncates the
-logical prefix. Allocated pages stay available for reuse and count towards
-journal capacity.
+General and rebindable Boolean sessions store undo variable IDs in appendable
+pages with an implicit zero tag. A pop replays entries in reverse order and
+truncates the logical prefix. Allocated pages stay available for reuse and count
+towards journal capacity. Rebinding reconstructs shared root facts from the live
+propagation state, so it only needs the outcome of reseeding.
 Staged Boolean queues retain a fixed base stamp table and grow the stamps for
 appended factors separately. Each fixpoint starts a fresh stamp generation.
 An eligible staged Boolean query with clauses and optional cardinalities can
