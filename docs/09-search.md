@@ -638,13 +638,15 @@ integer rows remain live. Learned-store compaction remaps surviving factor ident
 static event and delta-consumer indexes retain their source ids. Index admission,
 lookup, traversal and remapping retain their work charges.
 
-A clause watches two literals, and each posting keeps a blocking literal beside its
-factor: the clause's other watch when the posting was installed, for Boolean and
-integer bound-atom literals alike. A literal that becomes false wakes only the
-postings whose blocker is not true. A true blocker satisfies the clause and was
-established no later than the falsified watch, so undo clears the watch first; a
-watch rests on a false literal only while a blocker satisfies its clause. Watch
-moves, retired-posting cleanup and compaction keep each blocker with its posting.
+A clause watches two literals, and each posting keeps a blocking literal of its clause
+beside its factor, for Boolean and integer bound-atom literals alike. A posting is
+installed with the clause's other watch as its blocker; a clause that fires and finds
+its other watch true makes that watch the blocker of its false bound-literal posting.
+A literal that becomes false wakes only the postings whose blocker is not true. A
+true blocker satisfies the clause and was established no later than the falsified
+watch, so undo clears the watch first; a watch rests on a false literal only while a
+blocker satisfies its clause. Watch moves, retired-posting cleanup and compaction keep
+each blocker with its posting.
 
 Boolean-only models journal each pin without integer-state padding. Integer undo
 replays saved domains and interior carves. Unconditional root carves are kept in
