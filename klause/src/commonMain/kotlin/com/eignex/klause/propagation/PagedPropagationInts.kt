@@ -1,9 +1,15 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.util.ContiguousColumnPromotion
 import com.eignex.klause.util.SharingMemoryObservation
 
 // Untouched pages read as the column default. The last page fits the actual variable or literal range.
-internal class PagedPropagationInts(private val size: Int, private val default: Int = 0) {
+internal class PagedPropagationInts(
+    private val size: Int,
+    private val default: Int = 0,
+    promotion: ContiguousColumnPromotion? = null,
+) {
+    private val promotion = promotion?.takeIf { it.supports(size, Int.SIZE_BYTES) }
     private var pages = arrayOfNulls<IntArray>(((size.toLong() + PAGE_MASK) ushr PAGE_SHIFT).toInt())
     private var live = IntArray(pages.size)
     private var dense: IntArray? = null
@@ -22,14 +28,20 @@ internal class PagedPropagationInts(private val size: Int, private val default: 
             return
         }
         val pageIndex = index ushr PAGE_SHIFT
-        val page = pages[pageIndex] ?: run {
-            if (value == default) return
-            IntArray(minOf(PAGE_SIZE, size - (pageIndex shl PAGE_SHIFT))) { default }.also {
-                pages[pageIndex] = it
-                pageValues += it.size
-            }
-        }
         val offset = index and PAGE_MASK
+        val page = pages[pageIndex]
+        if (page == null) {
+            if (value == default) return
+            val installed = IntArray(minOf(PAGE_SIZE, size - (pageIndex shl PAGE_SHIFT))) { default }
+            installed[offset] = value
+            pages[pageIndex] = installed
+            live[pageIndex] = 1
+            pageValues += installed.size
+            if (pageValues == size.toLong() && promotion?.admit(pages.size, size) == true) {
+                if (pages.size == 1) installDense(installed) else materialize()
+            }
+            return
+        }
         val old = page[offset]
         page[offset] = value
         if (old == default && value != default) live[pageIndex]++
@@ -43,11 +55,19 @@ internal class PagedPropagationInts(private val size: Int, private val default: 
         dense?.let { return it }
         val array = IntArray(size) { default }
         for (index in pages.indices) pages[index]?.copyInto(array, index shl PAGE_SHIFT)
+        installDense(array)
+        return array
+    }
+
+    private fun installDense(array: IntArray) {
         dense = array
         pages = emptyArray()
         live = IntArray(0)
         pageValues = 0L
-        return array
+    }
+
+    fun observeContiguous(sample: SharingMemoryObservation) {
+        dense?.let { sample.owned(it, it.size.toLong() * Int.SIZE_BYTES, true) }
     }
 
     fun forEachStoredPage(visit: () -> Unit, action: (Int, IntArray) -> Unit) {

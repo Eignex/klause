@@ -8,6 +8,7 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.pollStop
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
@@ -68,52 +69,7 @@ internal fun interface DestroyOperator {
         // exhausted, so coupled variables are re-optimised together (relatedness removal from P. Shaw, "Using
         // Constraint Programming and Local Search Methods to Solve Vehicle Routing Problems", CP 1998,
         // https://doi.org/10.1007/3-540-49481-2_30).
-        val AdjacencyRelated: DestroyOperator = DestroyOperator { rng, problem, _, _, fraction ->
-            val projection = LocalSearchProblem(problem)
-            val totalVars = problem.numBoolVars + problem.numIntVars
-            if (totalVars == 0) return@DestroyOperator FreedVars(emptyIntArray(), emptyIntArray())
-            val k = (fraction * totalVars).toInt().coerceIn(1, totalVars)
-            val freed = BooleanArray(totalVars)
-            val queued = BooleanArray(totalVars)
-            val visitedFactors = BooleanArray(problem.numFactors)
-            var freedCount = 0
-            val queue = IntArrayDeque()
-            fun enqueue(variable: Int) {
-                if (queued[variable]) return
-                queued[variable] = true
-                queue.addLast(variable)
-            }
-            while (freedCount < k) {
-                if (queue.isEmpty()) {
-                    val startCandidates = (0 until totalVars).filter { !freed[it] }
-                    if (startCandidates.isEmpty()) break
-                    val seed = startCandidates[rng.nextInt(startCandidates.size)]
-                    enqueue(seed)
-                }
-                val v = queue.removeFirst()
-                if (freed[v]) continue
-                freed[v] = true
-                freedCount++
-                if (freedCount >= k) break
-                val factorIds = if (v < problem.numBoolVars) {
-                    projection.boolOccurrences[v]
-                } else {
-                    projection.intOccurrences[v - problem.numBoolVars]
-                }
-                for (fid in factorIds) {
-                    if (visitedFactors[fid]) continue
-                    visitedFactors[fid] = true
-                    val f = problem.factors[fid]
-                    for (b in f.boolVars) enqueue(b)
-                    for (i in f.intVars) {
-                        val idx = problem.numBoolVars + i
-                        enqueue(idx)
-                    }
-                }
-            }
-            val freedIds = (0 until totalVars).filter { freed[it] }
-            split(freedIds, problem.numBoolVars)
-        }
+        val AdjacencyRelated: DestroyOperator = AdjacencyDestroy
 
         // A feasible incumbent frees nothing, which Alns scores as a rejected iteration.
         val CurrentlyViolated: DestroyOperator = DestroyOperator { rng, problem, incumbent, _, fraction ->
@@ -208,6 +164,102 @@ internal fun interface DestroyOperator {
             }
             return FreedVars(bools.toIntArray(), ints.toIntArray())
         }
+    }
+}
+
+private object AdjacencyDestroy : DestroyOperator {
+    private val empty = FreedVars(emptyIntArray(), emptyIntArray())
+
+    override fun destroy(
+        rng: Random, problem: BakedProblem, incumbent: Sample, objective: LinearObjective, fraction: Double,
+    ): FreedVars = destroy(rng, problem, incumbent, objective, fraction, Assumptions.None, ExecutionControl.Never)
+
+    override fun destroy(
+        rng: Random,
+        problem: BakedProblem,
+        incumbent: Sample,
+        objective: LinearObjective,
+        fraction: Double,
+        assumptions: Assumptions,
+        cancellation: ExecutionControl,
+    ): FreedVars {
+        val boolCount = problem.numBoolVars
+        val total = boolCount + problem.numIntVars
+        if (total == 0 || cancellation()) return empty
+        val projection = if (problem.numFactors == 0) null else {
+            LocalSearchProblem.adjacencyOccurrences(problem, cancellation) ?: return empty
+        }
+        val k = (fraction * total).toInt().coerceIn(1, total)
+        val remaining = IntArray(total)
+        for (v in remaining.indices) {
+            if (!visit(cancellation)) return empty
+            remaining[v] = v
+        }
+        var left = total
+        val queued = BooleanArray(total)
+        val freed = BooleanArray(total)
+        val visitedFactors = BooleanArray(problem.numFactors)
+        val queue = IntArrayDeque()
+        var freedBools = 0
+
+        fun enqueue(variable: Int) {
+            if (queued[variable]) return
+            queued[variable] = true
+            queue.addLast(variable)
+        }
+
+        for (count in 0 until k) {
+            if (!visit(cancellation)) return empty
+            if (queue.isEmpty()) {
+                // Discard variables reached by a previous BFS as they are drawn. The first live draw is
+                // uniform over the remaining components' variables, and each slot is drawn at most once.
+                var seed: Int
+                do {
+                    if (!visit(cancellation)) return empty
+                    val slot = rng.nextInt(left)
+                    seed = remaining[slot]
+                    remaining[slot] = remaining[--left]
+                } while (queued[seed])
+                enqueue(seed)
+            }
+            val v = queue.removeFirst()
+            freed[v] = true
+            if (v < boolCount) freedBools++
+            if (count + 1 == k) break
+            val graph = projection ?: continue
+            val factors = if (v < boolCount) graph.bools[v] else graph.ints[v - boolCount]
+            for (fid in factors) {
+                if (!visit(cancellation)) return empty
+                if (visitedFactors[fid]) continue
+                visitedFactors[fid] = true
+                val factor = problem.factors[fid]
+                for (b in factor.boolVars) {
+                    if (!visit(cancellation)) return empty
+                    enqueue(b)
+                }
+                for (i in factor.intVars) {
+                    if (!visit(cancellation)) return empty
+                    enqueue(boolCount + i)
+                }
+            }
+        }
+        val bools = IntArray(freedBools)
+        val ints = IntArray(k - freedBools)
+        var b = 0
+        var i = 0
+        for (v in freed.indices) {
+            if (!visit(cancellation)) return empty
+            if (freed[v]) {
+                if (v < boolCount) bools[b++] = v else ints[i++] = v - boolCount
+            }
+        }
+        return if (cancellation()) empty else FreedVars(bools, ints)
+    }
+
+    private fun visit(cancellation: ExecutionControl): Boolean {
+        if (cancellation.pollStop()) return false
+        cancellation.charge(1L)
+        return true
     }
 }
 
