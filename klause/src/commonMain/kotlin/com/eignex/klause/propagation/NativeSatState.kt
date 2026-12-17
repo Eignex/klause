@@ -1134,7 +1134,7 @@ internal class NativeSatState(private val state: PropagationState) {
         val polling = cancellation.stopPolling
         var fireCount = 0
         val trail = state.boolPinOrder
-        val truthPage = boolTruth.borrowSinglePage()
+        val truthPage = boolTruth.borrowContiguous()
         while (bcpHead < trail.size) {
             if (pollable) {
                 val due = polling?.due(1) ?: ((fireCount and CANCEL_POLL_MASK) == 0)

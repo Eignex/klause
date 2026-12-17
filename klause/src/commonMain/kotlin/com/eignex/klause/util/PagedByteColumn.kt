@@ -1,13 +1,15 @@
 package com.eignex.klause.util
 
 // An untouched page reads as zero. The final page covers only the declared range.
-internal class PagedByteColumn(private val size: Int) {
-    private val pages = arrayOfNulls<ByteArray>(((size.toLong() + PAGE_MASK) ushr PAGE_SHIFT).toInt())
+internal class PagedByteColumn(private val size: Int, promotion: ContiguousColumnPromotion? = null) {
+    private val promotion = promotion?.takeIf { it.supports(size, Byte.SIZE_BYTES) }
+    private var pages = arrayOfNulls<ByteArray>(((size.toLong() + PAGE_MASK) ushr PAGE_SHIFT).toInt())
+    private var dense: ByteArray? = null
     var primitiveBytes: Long = 0L
         private set
 
-    // An installed page keeps its identity when its entries change.
-    fun borrowSinglePage(): ByteArray? = if (pages.size == 1) pages[0] else null
+    // A borrowed backing keeps its identity while propagation updates its entries.
+    fun borrowContiguous(): ByteArray? = dense ?: if (pages.size == 1) pages[0] else null
 
     fun copyFullyAllocatedPages(maxSize: Int): ByteArray? {
         if (size > maxSize || pages.size <= 1 || primitiveBytes != size.toLong()) return null
@@ -17,6 +19,8 @@ internal class PagedByteColumn(private val size: Int) {
     }
 
     operator fun get(index: Int): Byte {
+        val contiguous = dense
+        if (contiguous != null) return contiguous[index]
         val page = pages[index ushr PAGE_SHIFT] ?: run {
             checkMissingIndex(index)
             return 0
@@ -25,16 +29,28 @@ internal class PagedByteColumn(private val size: Int) {
     }
 
     operator fun set(index: Int, value: Byte) {
+        val contiguous = dense
+        if (contiguous != null) {
+            contiguous[index] = value
+            return
+        }
         val pageIndex = index ushr PAGE_SHIFT
-        val page = pages[pageIndex] ?: run {
+        val offset = index and PAGE_MASK
+        val page = pages[pageIndex]
+        if (page == null) {
             checkMissingIndex(index)
             if (value == 0.toByte()) return
-            ByteArray(minOf(PAGE_SIZE, size - (pageIndex shl PAGE_SHIFT))).also {
-                pages[pageIndex] = it
-                primitiveBytes += it.size
+            val installed = ByteArray(minOf(PAGE_SIZE, size - (pageIndex shl PAGE_SHIFT)))
+            installed[offset] = value
+            pages[pageIndex] = installed
+            primitiveBytes += installed.size
+            if (primitiveBytes == size.toLong() && promotion?.fund(pages.size, size) == true) {
+                dense = if (pages.size == 1) installed else checkNotNull(copyFullyAllocatedPages(size))
+                pages = emptyArray()
             }
+            return
         }
-        page[index and PAGE_MASK] = value
+        page[offset] = value
     }
 
     private fun checkMissingIndex(index: Int) {
@@ -42,11 +58,16 @@ internal class PagedByteColumn(private val size: Int) {
     }
 
     fun sharingMemory(sample: SharingMemoryObservation) {
+        observeContiguous(sample)
         sample.ownedReferences(pages, pages.size.toLong(), true)
         for (page in pages) {
             sample.step()
             if (page != null) sample.owned(page, page.size.toLong(), true)
         }
+    }
+
+    fun observeContiguous(sample: SharingMemoryObservation) {
+        dense?.let { sample.owned(it, it.size.toLong(), true) }
     }
 
     private companion object {

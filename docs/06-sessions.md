@@ -347,6 +347,13 @@ delivery and nonpublication exits force a poll. Batching grants no work, and a
 stopped query publishes no partial fact, point or conflict. Custom contexts default
 to cancellation only.
 
+Pure native SAT search can consolidate a mutable Boolean column when its last
+backing page is allocated. A sole backing array can transfer directly. Combining
+multiple pages requires work credit to initialize and copy the replacement.
+Each eligible column bounds the replacement allocation to 4,096 modeled bytes
+and accounts for the retained array as protected session storage. One-shot
+root propagation and mixed queries keep their sparse columns.
+
 ### Parallel cap
 
 Built-in finite portfolios with more than one lane split the remaining allowance
