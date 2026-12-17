@@ -72,7 +72,7 @@ internal class NativeSatState(private val state: PropagationState) {
 
     private val watchPos = NativeBaseWatchPositions(baseFactors)
     private val watchSeed = state.projection.nativeWatchSeed()
-    private val watches = NativeWatchLists(watchSeed)
+    private val watches = NativeWatchLists(watchSeed, diagnosticContiguous = true)
 
     // Every literal in `boolPinOrder[0, bcpHead)` is propagated; backtrack truncates it to the trail size.
     var bcpHead = 0
@@ -820,6 +820,8 @@ internal class NativeSatState(private val state: PropagationState) {
         "learnedCapRetainedSlots" to learnedCount.toLong(),
         "learnedCapRetiredSlots" to retiredCount.toLong(),
         "learnedCapActiveClauses" to activeCount.toLong(),
+        "diagnosticContiguousWatchPromotions" to watches.promotedLists,
+        "diagnosticContiguousWatchPromotionsWithOverflow" to watches.promotionsWithOverflow,
     )
 
     fun literalsOf(i: Int): IntArray = clauseLits(baseCount + i)
@@ -1155,6 +1157,7 @@ internal class NativeSatState(private val state: PropagationState) {
     // Returns false on conflict.
     private fun propagateFalse(falseLit: Int, truthPage: ByteArray?): Boolean {
         if (watches.holdsRetired(falseLit)) dropRetiredPostings(falseLit)
+        val flat = watches.borrowContiguous(falseLit)
         val sourceStart = watches.sourceStart(falseLit)
         val sourceCapacity = watches.sourceCapacity(falseLit, sourceStart)
         // Posting and truth reads are charged once per exit instead of one ledger write each.
@@ -1163,7 +1166,7 @@ internal class NativeSatState(private val state: PropagationState) {
         var listSize = watches.size(falseLit, sourceCapacity)
         var wi = 0
         while (wi < listSize) {
-            val entry = watches.scanPosting(falseLit, wi, sourceStart, sourceCapacity)
+            val entry = flat?.get(wi) ?: watches.scanPosting(falseLit, wi, sourceStart, sourceCapacity)
             val h = entry.toInt()
             // A satisfied blocker settles the posting without reading the clause.
             val blocker = (entry ushr 32).toInt()
@@ -1211,7 +1214,9 @@ internal class NativeSatState(private val state: PropagationState) {
                     removeWatchAt(falseLit, wi)
                 } else {
                     work += watches.removalWork(falseLit) + 4L + watches.prefixWriteWork(falseLit, wi)
-                    watches[falseLit, wi] = watches.scanPosting(falseLit, listSize - 1, sourceStart, sourceCapacity)
+                    val last = listSize - 1
+                    val tail = flat?.get(last) ?: watches.scanPosting(falseLit, last, sourceStart, sourceCapacity)
+                    watches[falseLit, wi] = tail
                     watches.removeLast(falseLit)
                 }
                 listSize--
