@@ -374,22 +374,30 @@ internal fun PropagationState.forgetLearnedClauses(
     }
 
     // A learned clause watching a bound atom registers in the atom lists.
-    for (list in atoms.watchersByLit) {
+    for (literal in atoms.watchersByLit.indices) {
         work++
-        if (list == null) continue
+        val list = atoms.watchersByLit[literal] ?: continue
+        val blockers = checkNotNull(atoms.blockersByLit[literal])
         var wi = 0
         for (r in 0 until list.size) {
             work++
             val fid = list[r]
+            val blocker = blockers[r]
             if (fid < refBase) {
+                blockers[wi] = blocker
                 list[wi++] = fid
             } else {
                 val newLearnedIdx = remap[fid - refBase]
-                if (newLearnedIdx >= 0) list[wi++] = refBase + newLearnedIdx
+                if (newLearnedIdx >= 0) {
+                    blockers[wi] = blocker
+                    list[wi++] = refBase + newLearnedIdx
+                }
             }
         }
         list.truncateTo(wi)
+        blockers.truncateTo(wi)
         list.trim()
+        blockers.trim()
     }
 
     // Renumbering learned fids and shifting list positions invalidates every back pointer.
