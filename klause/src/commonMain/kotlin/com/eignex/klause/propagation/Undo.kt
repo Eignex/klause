@@ -128,6 +128,7 @@ internal fun PropagationState.undoTo(mark: PropagationState.LevelMark) {
         it.bcpHead = boolPinOrder.size
         nativeConflictReason = null
     }
+    rewindMixedBaseClauses()
     // Copied again so a later undo to the same mark returns to the same logical state.
     mark.snapshottablePayloads.forEach { fid, payload ->
         refPayloadStore[fid] = payload.snapshotCopy()

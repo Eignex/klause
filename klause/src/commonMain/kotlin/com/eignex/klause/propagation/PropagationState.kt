@@ -15,6 +15,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PagedByteColumn
 import com.eignex.klause.util.ScanMeter
 import com.eignex.klause.util.SharingMemoryObservation
+import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.monotonicNanos
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.Bits
@@ -125,9 +126,11 @@ class PropagationState private constructor(
 
     // Native BCP reads one byte per lookup instead of testing two packed bitsets. All pin and
     // undo writes mirror the canonical bits: 0 is open, 1 is false, and 2 is true.
-    internal val nativeBoolTruth = if (usesNativeSat) {
-        PagedByteColumn(problem.numBoolVars, nativeVariablePromotion)
-    } else null
+    internal val nativeBoolTruth = when {
+        usesNativeSat -> PagedByteColumn(problem.numBoolVars, nativeVariablePromotion)
+        projection.mixedClauseWatches -> PagedByteColumn(problem.numBoolVars)
+        else -> null
+    }
 
     internal var hasDirectBoolWrites: Boolean = false
         private set
@@ -265,6 +268,7 @@ class PropagationState private constructor(
     }
 
     internal fun propEnq(fid: Int) {
+        if (nativeBaseClauseAt(fid)) return
         if (retiredLearnedFactor(fid)) {
             work++
             return
@@ -507,8 +511,10 @@ class PropagationState private constructor(
     internal var workLimit: Long = Long.MAX_VALUE
     internal var preparationIndexWork: Long = 0L
 
-    internal fun preparationStatistics(): Map<String, Long> = if (preparationIndexWork == 0L) emptyMap()
-    else mapOf("propagationPreparationIndexWork" to preparationIndexWork)
+    internal fun preparationStatistics(): Map<String, Long> = buildMap {
+        if (preparationIndexWork != 0L) put("propagationPreparationIndexWork", preparationIndexWork)
+        if (nativeBaseClauses != null) put("propagationMixedClauseSessions", 1L)
+    }
     internal val finiteWork = FinitePropagationWork()
     internal var finiteMutationInterruptible = false
     internal var finiteMaintenanceActive = false
@@ -888,6 +894,12 @@ class PropagationState private constructor(
     internal val nativeEngine: NativeSatState? =
         if (usesNativeSat) NativeSatState(this) else null
 
+    internal var nativeBaseClauses: NativeSatState? = null
+        private set
+
+    internal fun nativeBaseClauseAt(fid: Int): Boolean = nativeBaseClauses != null &&
+        fid in 0 until baseFactorCount && baseFactors[fid] === IndexedPresolveClausePropagator
+
     // Seed reason stashed on a native conflict, so 1UIP needs no factor lookup.
     internal var nativeConflictReason: IntArray? = null
 
@@ -913,7 +925,11 @@ class PropagationState private constructor(
         fun root(projection: PropagationProblem, assumptions: Assumptions): PropagationState =
             PropagationState(projection, assumptions, nativeSat = true, prepared = null, oneShotRoot = true)
 
-        fun preparation(projection: PropagationProblem, pbLearning: Boolean): Iterator<PropagationState?> = sequence {
+        fun preparation(
+            projection: PropagationProblem,
+            pbLearning: Boolean,
+            mixedClauses: MixedClausePreparation? = null,
+        ): Iterator<PropagationState?> = sequence {
             var buffers: PropagationBuffers? = null
             for (next in PropagationBuffers.preparation(projection)) {
                 if (next != null) buffers = next
@@ -921,6 +937,22 @@ class PropagationState private constructor(
             }
             val state = PropagationState(projection, Assumptions.None, false, false, pbLearning, checkNotNull(buffers))
             yield(null)
+            if (projection.mixedClauseWatches) {
+                val visits = checkNotNull(mixedClauses)
+                val problem = projection.problem
+                var seed: NativeWatchSeed? = null
+                for (next in NativeWatchSeed.prepareMixed(problem.factors, 2 * problem.numBoolVars, visits)) {
+                    if (next != null) seed = next
+                    yield(null)
+                }
+                var positions: NativeBaseWatchPositions? = null
+                for (next in NativeBaseWatchPositions.prepareMixed(problem.factors, visits)) {
+                    if (next != null) positions = next
+                    yield(null)
+                }
+                state.nativeBaseClauses = NativeSatState(state, checkNotNull(positions), checkNotNull(seed))
+                yield(null)
+            }
             var visits = 0
             for (fid in projection.enginePropagators.indices) {
                 val propagator = projection.enginePropagators[fid]
@@ -940,6 +972,8 @@ class PropagationState private constructor(
                 if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
             }
             state.reserveWatchPositions()
+            state.preparationIndexWork += mixedClauses?.work ?: 0L
+            state.work += mixedClauses?.work ?: 0L
             yield(state)
         }.iterator()
     }
@@ -1153,7 +1187,7 @@ class PropagationState private constructor(
             if (initialFactor >= 0 || nativeEngine != null) {
                 return drainFixpoint(false, initialFactor, emptyIntArray(), cancellation, false)
             }
-            return fireQueue(cancellation !== ExecutionControl.Never, 0, cancellation, false)
+            return fireSharedFixpoint(cancellation !== ExecutionControl.Never, 0, cancellation, false)
         } finally {
             cancelFloor = previousFloor
             propagationNanos += monotonicNanos() - start
@@ -1161,6 +1195,7 @@ class PropagationState private constructor(
     }
 
     private var rootPreparationStarted = false
+    private var mixedBaseWakes: Iterator<Unit>? = null
 
     internal fun beginRootFixpoint(): Iterator<Unit> = sequence {
         check(nativeEngine == null)
@@ -1176,12 +1211,17 @@ class PropagationState private constructor(
         }
     }.iterator()
 
-    internal fun beginSeedFixpoint(includeLearned: Boolean = false): Iterator<Unit> = sequence {
+    internal fun beginSeedFixpoint(includeLearned: Boolean = false): Iterator<Unit> =
+        prepareDirtyWakes(includeLearned, resetQueue = true)
+
+    private fun prepareDirtyWakes(includeLearned: Boolean, resetQueue: Boolean): Iterator<Unit> = sequence {
         check(nativeEngine == null)
         check(!incremental)
-        conflictSeedFactors.clear()
-        flushPendingChanneling()
-        propBegin(totalFactorCount)
+        if (resetQueue) {
+            conflictSeedFactors.clear()
+            flushPendingChanneling()
+            propBegin(totalFactorCount)
+        }
         var visits = 0
         while (true) {
             val v = pollDirtyBool()
@@ -1234,7 +1274,11 @@ class PropagationState private constructor(
     }.iterator()
 
     internal val rootFixpointPending: Boolean
-        get() = rootInitialPending || propQueue.isNotEmpty() || pendingFiniteMutation != null
+        get() = rootInitialPending || propQueue.isNotEmpty() || pendingFiniteMutation != null || mixedRootWakesPending
+
+    private val mixedRootWakesPending: Boolean get() = nativeBaseClauses?.let {
+        it.bcpHead < boolPinOrder.size || mixedBaseWakes != null || dirtyBools.isNotEmpty()
+    } == true
 
     internal val rootFixpointStarted: Boolean get() = rootPreparationStarted
 
@@ -1244,6 +1288,11 @@ class PropagationState private constructor(
         val start = monotonicNanos()
         finiteWork.cancellation = cancellation
         try {
+            val native = nativeBaseClauses
+            if (native != null && mixedRootWakesPending) {
+                val conflict = advanceMixedRootWakes(native, cancellation)
+                if (conflict != null || mixedRootWakesPending) return conflict
+            }
             return fireQueue(
                 cancellation !== ExecutionControl.Never, 0, cancellation, false,
                 maxFires = PROPAGATION_PREPARATION_BATCH_SIZE, cancelIsPause = true,
@@ -1251,6 +1300,32 @@ class PropagationState private constructor(
         } finally {
             propagationNanos += monotonicNanos() - start
         }
+    }
+
+    private fun advanceMixedRootWakes(native: NativeSatState, cancellation: ExecutionControl): IntArray? {
+        if (mixedBaseWakes == null && native.bcpHead < boolPinOrder.size) {
+            val stopAt = native.bcpHead.toLong() + PROPAGATION_PREPARATION_BATCH_SIZE
+            val batch = object : ExecutionControl(cancellation) {
+                override val stopPolling = StopPolling(PROPAGATION_PREPARATION_BATCH_SIZE)
+                override fun isCancelled(): Boolean = cancellation() || native.bcpHead >= stopAt
+            }
+            val conflict = fireNative(native, false, batch)
+            if (conflict != null) return conflict
+            runCancelled = false
+        }
+        if (cancellation()) return null
+        if (mixedBaseWakes != null || dirtyBools.isNotEmpty()) {
+            val wakes = mixedBaseWakes ?: prepareDirtyWakes(includeLearned = false, resetQueue = false).also {
+                mixedBaseWakes = it
+            }
+            if (wakes.hasNext()) wakes.next() else mixedBaseWakes = null
+        }
+        return null
+    }
+
+    internal fun rewindMixedBaseClauses() {
+        nativeBaseClauses?.bcpHead = boolPinOrder.size
+        mixedBaseWakes = null
     }
 
     private fun drainFixpoint(
@@ -1262,21 +1337,7 @@ class PropagationState private constructor(
     ): IntArray? {
         // The atom store, channeling flush, factor queue and dirty-var drains are inert without integer
         // variables, so the native lane bypasses them.
-        nativeEngine?.let { native ->
-            val attribution = factorAttribution ?: return native.propagate(allFactors, cancellation)
-            val before = work
-            val pins = propagations
-            val start = TimeSource.Monotonic.markNow()
-            val conflict = native.propagate(allFactors, cancellation)
-            val family = 1 shl FactorFamily.Clause.ordinal
-            attribution.note(family, FactorAttribution.Metric.Fires)
-            attribution.note(family, FactorAttribution.Metric.Work, work - before)
-            attribution.note(family, FactorAttribution.Metric.Nanos, start.elapsedNow().inWholeNanoseconds)
-            attribution.note(family, FactorAttribution.Metric.Deductions, propagations - pins)
-            if (conflict != null) attribution.note(family, FactorAttribution.Metric.Conflicts)
-            if (runCancelled) attribution.note(family, FactorAttribution.Metric.Interrupted)
-            return conflict
-        }
+        nativeEngine?.let { return fireNative(it, allFactors, cancellation) }
         // Old seeds would otherwise leak into a new conflict's core.
         conflictSeedFactors.clear()
         // Register channeling clauses queued since the last fixpoint, including during conflict analysis, at
@@ -1291,7 +1352,43 @@ class PropagationState private constructor(
         if (rootBoolWakeOccurrences != null) rootWakeThrough = if (allFactors) -1 else Int.MAX_VALUE
         seedQueue(allFactors, factorCount, initialFactor, initialFactors)
         enqueueLearnedAttachments()
-        return fireQueue(pollable, floor, cancellation, skipExpensiveBake)
+        return fireSharedFixpoint(pollable, floor, cancellation, skipExpensiveBake)
+    }
+
+    private fun fireNative(native: NativeSatState, allFactors: Boolean, cancellation: ExecutionControl): IntArray? {
+        val attribution = factorAttribution ?: return native.propagate(allFactors, cancellation)
+        val before = work
+        val pins = propagations
+        val start = TimeSource.Monotonic.markNow()
+        val conflict = native.propagate(allFactors, cancellation)
+        val family = 1 shl FactorFamily.Clause.ordinal
+        attribution.note(family, FactorAttribution.Metric.Fires)
+        attribution.note(family, FactorAttribution.Metric.Work, work - before)
+        attribution.note(family, FactorAttribution.Metric.Nanos, start.elapsedNow().inWholeNanoseconds)
+        attribution.note(family, FactorAttribution.Metric.Deductions, propagations - pins)
+        if (conflict != null) attribution.note(family, FactorAttribution.Metric.Conflicts)
+        if (runCancelled) attribution.note(family, FactorAttribution.Metric.Interrupted)
+        return conflict
+    }
+
+    private fun fireSharedFixpoint(
+        pollable: Boolean,
+        floor: Int,
+        cancellation: ExecutionControl,
+        skipExpensiveBake: Boolean,
+    ): IntArray? {
+        val native = nativeBaseClauses
+        do {
+            if (native != null && native.bcpHead < boolPinOrder.size && !runCancelled) {
+                val conflict = fireNative(native, false, cancellation)
+                if (conflict != null) return conflict
+                if (runCancelled) return null
+                drainDirtyIntoQueue(atomFactorCap = Int.MAX_VALUE)
+            }
+            val conflict = fireQueue(pollable, floor, cancellation, skipExpensiveBake)
+            if (conflict != null || runCancelled) return conflict
+        } while (native != null && native.bcpHead < boolPinOrder.size)
+        return null
     }
 
     internal fun deferUnfiredAttachments() {

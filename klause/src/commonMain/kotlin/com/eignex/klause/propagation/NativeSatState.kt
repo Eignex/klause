@@ -16,11 +16,16 @@ import com.eignex.util.collections.storage.primitiveCapacityBytes
 // https://doi.org/10.1145/378239.379017) for pure-Boolean problems. A trail-pointer literal sweep
 // avoids factor dispatch and order-literal atoms; the trail, pin machinery and [ConflictAnalyzer] stay shared.
 // Watches belong to the session and may drift across backtracking. Base literals are borrowed from the problem.
-internal class NativeSatState(private val state: PropagationState) {
+internal class NativeSatState(
+    private val state: PropagationState,
+    preparedPositions: NativeBaseWatchPositions? = null,
+    preparedSeed: NativeWatchSeed? = null,
+) {
 
     private val baseFactors = state.problem.factors
     private val baseCount = baseFactors.size
     private val boolTruth = checkNotNull(state.nativeBoolTruth)
+    private val sourceOnly = (preparedSeed != null).also { check(it == (preparedPositions != null)) }
 
     private fun litTrue(lit: Int): Boolean {
         state.work++
@@ -70,8 +75,8 @@ internal class NativeSatState(private val state: PropagationState) {
 
     val importUses = OriginCounts()
 
-    private val watchPos = NativeBaseWatchPositions(baseFactors)
-    private val watchSeed = state.projection.nativeWatchSeed()
+    private val watchPos = preparedPositions ?: NativeBaseWatchPositions(baseFactors)
+    private val watchSeed = preparedSeed ?: state.projection.nativeWatchSeed()
     private val watches = NativeWatchLists(watchSeed)
 
     // Every literal in `boolPinOrder[0, bcpHead)` is propagated; backtrack truncates it to the trail size.
@@ -101,7 +106,7 @@ internal class NativeSatState(private val state: PropagationState) {
         state.preparationIndexWork += learnedPayloads.preparationWork
         // Opening is charged for its logical model-sized setup even when a sibling built the seed.
         state.preparationIndexWork += 2L + watchSeed.populatedLiterals
-        state.work += watchSeed.postingCount
+        if (!sourceOnly) state.work += watchSeed.postingCount
     }
 
     private fun IntArrayList.growTo(n: Int) {
@@ -330,7 +335,8 @@ internal class NativeSatState(private val state: PropagationState) {
     private fun recordConflict(h: Int) {
         state.conflictSeedFactors.add(h)
         if (h >= baseCount && originOf(h - baseCount) == RETAINED_QUERY_ORIGIN) markUsed(h)
-        state.nativeConflictReason = clauseLits(h)
+        // The general analyzer can use the original factor as an arithmetic seed.
+        if (sourceOnly) state.currentFactor = h else state.nativeConflictReason = clauseLits(h)
         val levels = IntHashSet()
         val len = clauseLen(h)
         for (k in 0 until len) {
@@ -349,6 +355,7 @@ internal class NativeSatState(private val state: PropagationState) {
         origin: Int = OWN_ORIGIN,
         ownedLiterals: Boolean = false,
     ): Int {
+        check(!sourceOnly)
         state.learned.lifecycle.note(LearnedKind.Clause, LearnedStage.Constructed)
         val h = appendLearned(lits, lbd, permanent, origin, ownedLiterals)
         state.learned.lifecycle.note(LearnedKind.Clause, LearnedStage.Admitted)
@@ -519,6 +526,15 @@ internal class NativeSatState(private val state: PropagationState) {
         ))
         retiredRootSources?.let { sample.owned(it, it.primitiveCapacityBytes, true) }
         sample.owned(importUses, importUses.allocatedBytes)
+    }
+
+    internal fun baseWatchMemory(sample: SharingMemoryObservation): Long {
+        check(sourceOnly)
+        sample.ownedPool(this, 33L, 33L)
+        watchPos.sharingMemory(sample)
+        boolTruth.sharingMemory(sample)
+        retiredRootSources?.let { sample.owned(it, it.primitiveCapacityBytes, true) }
+        return watches.sharingMemory(sample) { true } + watchPos.primitiveBytes
     }
 
     val count: Int get() = learnedCount
