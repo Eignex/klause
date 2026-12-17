@@ -16,10 +16,23 @@ internal class OpbShapeCensus {
     private val soft = LongArray(RowShape.entries.size)
     private val rawArity = LongArray(9)
     private var top: String = "absent"
+    private var declaredTop: Long? = null
+    private var headers = 0
+    private var earlyRows = 0L
+    private val forced = LongArray(RowShape.entries.size)
 
-    fun softRow(rawTerms: Int, literals: IntArray, constants: IntegralConstants, op: PbOp) {
+    fun header(cost: Long?) {
+        declaredTop = cost
+        headers++
+    }
+
+    fun softRow(rawTerms: Int, literals: IntArray, constants: IntegralConstants, op: PbOp, cost: Long) {
         rawArity[minOf(rawTerms, rawArity.lastIndex)]++
-        soft[classify(literals, constants, op).ordinal]++
+        val shape = classify(literals, constants, op)
+        soft[shape.ordinal]++
+        val currentTop = declaredTop
+        if (headers == 0) earlyRows++
+        if (currentTop != null && cost >= currentTop) forced[shape.ordinal]++
     }
 
     fun topRow(literals: IntArray, constants: IntegralConstants, op: PbOp, topCost: Long) {
@@ -30,8 +43,9 @@ internal class OpbShapeCensus {
     fun report(declared: Int) {
         if (soft.all { it == 0L }) return
         val shapes = RowShape.entries.joinToString(",") { "${it.name}:${soft[it.ordinal]}" }
+        val dominated = RowShape.entries.joinToString(",") { "${it.name}:${forced[it.ordinal]}" }
         val widths = rawArity.withIndex().joinToString(",") { "${it.index}:${it.value}" }
-        startupCheckpoint("opb-soft-shape", "declared=$declared soft=$shapes rawArityLastIsOverflow=$widths top=$top")
+        startupCheckpoint("opb-soft-shape", "declared=$declared soft=$shapes rawArityLastIsOverflow=$widths top=$top headers=$headers earlyRows=$earlyRows costAtLeastTop=$dominated")
     }
 
     private fun classify(literals: IntArray, constants: IntegralConstants, op: PbOp): RowShape {
