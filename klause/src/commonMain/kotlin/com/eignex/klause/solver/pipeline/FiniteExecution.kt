@@ -661,12 +661,14 @@ private fun FiniteSolveRequest.preparationRequest(
     val sourcePreparation = (sourceControls as? SourceFiniteControls.Backtrack)?.params?.let {
         it.lpConfig?.sourcePreparation ?: it.lpPlan.sourcePreparation
     } ?: lpConfig.sourcePreparation ?: LpSourcePreparation.ADMITTED
+    val weighted = shape.preparedPlan.weightedClauses != null
     return FinitePipelineRequest(
         problem = shape.finiteProblem, componentPlan = shape.componentPlan, preparedPlan = shape.preparedPlan,
         engine = engine, objective = shape.linearObjective,
         transformObjective = !protectObjective && shape.localSearchObjective == null,
-        presolveConfig = presolveConfig, explicitPresolveConfig = explicitPresolveConfig,
-        solutionSetSensitive = solutionSetSensitive ||
+        presolveConfig = if (weighted) presolveConfig.forWeightedClauses() else presolveConfig,
+        explicitPresolveConfig = explicitPresolveConfig,
+        solutionSetSensitive = weighted || solutionSetSensitive ||
             (shape.sourceInvocation != null && operation == ExecutionOperation.ENUMERATE),
         cancellation = preparationStop,
         solveCancellation = if (protectObjective) {

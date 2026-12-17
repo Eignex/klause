@@ -16,6 +16,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchSolver
+import com.eignex.klause.localsearch.WeightedClauseOccurrences
 import com.eignex.klause.localsearch.strategy.LocalSearchRecipe
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpRootPointObservation
@@ -42,6 +43,7 @@ import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
+import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.result.SolveStats
@@ -222,23 +224,11 @@ private fun executeSourceMinimum(
     request: FiniteExecutionRequest,
     callbacks: FiniteExecutionCallbacks,
 ): FiniteExecutionResult {
-    val objective = requireNotNull(request.objective)
     val start = TimeSource.Monotonic.markNow()
-    val result = when (val controls = requireNotNull(request.sourceControls)) {
-        is SourceFiniteControls.Backtrack -> BacktrackSolver(request.problem, request.lpSolveContext).minimize(
-            objective, controls.params.copy(cancellation = controls.cancellation.includingStop( request.cancellation),
-                toleranceCheck = request.toleranceCheck, optimalityGap = request.optimalityGap,
-            )
-        )
-        is SourceFiniteControls.LocalSearch -> LocalSearchSolver(
-            request.problem,
-            completion = if (request.problem.numRealVars > 0) {
-                LeafRealCompletion(request.problem, objective, request.toleranceCheck,
-                    numericalLp = request.lpSolveContext.numericalDeductions)
-            } else null,
-        ).minimize(objective, controls.params.copy(cancellation =
-            controls.cancellation.includingStop( request.cancellation)))
-    }
+    val controls = requireNotNull(request.sourceControls)
+    val weighted = request.preparedPlan.weightedClauses?.let(::WeightedClauseObjective)
+    val result = if (weighted == null) executeSourceLinearMinimum(request, controls)
+    else executeSourceWeightedMinimum(request, controls, weighted)
     val sample = result.assignment
     if (sample != null) callbacks.onSample(sample)
     return FiniteExecutionResult.Completed(
@@ -260,7 +250,67 @@ private fun executeSourceMinimum(
     )
 }
 
+private fun executeSourceLinearMinimum(
+    request: FiniteExecutionRequest,
+    controls: SourceFiniteControls,
+): MinimizeResult {
+    val objective = requireNotNull(request.objective)
+    return when (controls) {
+        is SourceFiniteControls.Backtrack -> BacktrackSolver(request.problem, request.lpSolveContext).minimize(
+            objective, controls.params.copy(cancellation = controls.cancellation.includingStop( request.cancellation),
+                toleranceCheck = request.toleranceCheck, optimalityGap = request.optimalityGap,
+            )
+        )
+        is SourceFiniteControls.LocalSearch -> LocalSearchSolver(
+            request.problem,
+            completion = if (request.problem.numRealVars > 0) {
+                LeafRealCompletion(request.problem, objective, request.toleranceCheck,
+                    numericalLp = request.lpSolveContext.numericalDeductions)
+            } else null,
+        ).minimize(objective, controls.params.copy(cancellation =
+            controls.cancellation.includingStop( request.cancellation)))
+    }
+}
+
+private fun executeSourceWeightedMinimum(
+    request: FiniteExecutionRequest,
+    controls: SourceFiniteControls,
+    objective: WeightedClauseObjective,
+): MinimizeResult {
+    val stop = controls.cancellation.includingStop(request.cancellation)
+    return when (controls) {
+        is SourceFiniteControls.Backtrack -> {
+            val relaxation = WeightedClauseRelaxation.prepare(request.problem, objective, stop)
+                ?: return MinimizeResult.Unknown(TerminationReason.Cancelled)
+            val params = controls.params.copy(
+                cancellation = stop,
+                toleranceCheck = request.toleranceCheck?.let { check ->
+                    { sample -> relaxation.sourceSample(sample, stop)?.let(check) == true }
+                },
+                optimalityGap = request.optimalityGap,
+            )
+            val solver = BacktrackSolver(relaxation.problem, request.lpSolveContext)
+            solver.openImprovements(relaxation.objective, params).use { relaxation.sourceMinimum(it, stop) }
+        }
+
+        is SourceFiniteControls.LocalSearch -> {
+            val occurrences = WeightedClauseOccurrences.prepare(objective.source, stop)
+                ?: return MinimizeResult.Unknown(TerminationReason.Cancelled)
+            val solver = LocalSearchSolver(request.problem)
+            solver.engine.improvementsWeighted(objective, occurrences, controls.params.copy(cancellation = stop)).last()
+        }
+    }
+}
+
 private fun executeFixed(request: FiniteExecutionRequest, callbacks: FiniteExecutionCallbacks): FiniteExecutionResult {
+    val weighted = request.preparedPlan.weightedClauses?.let(::WeightedClauseObjective)
+    val relaxation = weighted?.let {
+        WeightedClauseRelaxation.prepare(request.problem, it, request.cancellation)
+            ?: return FiniteExecutionResult.Completed(
+                FiniteExecutionVerdict.UNKNOWN, SolveStats.EMPTY, 0, null, 0,
+                terminationReason = TerminationReason.Cancelled,
+            )
+    }
     val options = if (request.optimize && request.problem.fixedCumulativeScheduling()) {
         ExecutionOptions(ExecutionOption.costAwarePropagation(true)).overriddenBy(request.executionOptions)
     } else request.executionOptions
@@ -280,15 +330,30 @@ private fun executeFixed(request: FiniteExecutionRequest, callbacks: FiniteExecu
             onEvent = request.onEvent,
         ),
     )
-    val solver = BacktrackSolver(request.problem, request.lpSolveContext)
+    val solver = BacktrackSolver(relaxation?.problem ?: request.problem, request.lpSolveContext)
     if (plan.dryRun) return FiniteExecutionResult.DryRun("solver dry-run:", solver.describe(plan.params).lines())
 
-    val params = plan.params.copy(toleranceCheck = request.toleranceCheck, optimalityGap = request.optimalityGap)
+    val tolerance = request.toleranceCheck
+    val params = plan.params.copy(
+        toleranceCheck = if (relaxation == null || tolerance == null) tolerance
+        else { sample -> relaxation.sourceSample(sample, plan.params.cancellation)?.let(tolerance) == true },
+        optimalityGap = request.optimalityGap,
+    )
     val start = TimeSource.Monotonic.markNow()
-    return if (request.optimize) {
-        executeFixedOptimize(solver, params, requireNotNull(request.objective), callbacks, start)
-    } else {
-        executeFixedSatisfy(solver, params, request, callbacks, start)
+    return when {
+        relaxation != null -> {
+            var solutions = 0L
+            val result = solver.openImprovements(relaxation.objective, params).use { stream ->
+                relaxation.sourceMinimum(stream, params.cancellation) { sample ->
+                    solutions++
+                    callbacks.onSample(sample)
+                }
+            }
+            executePortfolioOptimize(result, solutions, callbacks, start, null)
+        }
+
+        request.optimize -> executeFixedOptimize(solver, params, requireNotNull(request.objective), callbacks, start)
+        else -> executeFixedSatisfy(solver, params, request, callbacks, start)
     }
 }
 
@@ -685,6 +750,7 @@ private fun executePortfolio(
         privateRebuildBudgetOnly = request.executionOptions.privateRebuildBudgetOnly ||
             privateScenario !== baseScenario,
         automaticIntegerRows = request.admitsAutomaticIntegerRows(scenario, profile),
+        weightedSource = request.preparedPlan.weightedClauses,
     )
     val start = TimeSource.Monotonic.markNow()
     executor.use {

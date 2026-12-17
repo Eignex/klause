@@ -30,28 +30,41 @@ The resulting `CnfDocument` lowers each clause to a `Clause` factor over 0-based
 Boolean variables. An empty clause lowers to a fresh marker variable constrained
 both true and false, so the contradiction stays an ordinary factor.
 
-## WCNF lowering
+## WCNF
 
-`Dimacs.parseWcnf` accepts both the header form `p wcnf <variables> <clauses> [top]`
+The WCNF parser accepts both the header form `p wcnf <variables> <clauses> [top]`
 and the headerless form, in which hard clauses start with `h` and the variable count
 grows with the literals seen. Each other clause starts with a nonnegative weight;
 with a header, a weight at or above `top` marks a hard clause. An empty hard clause
 makes the instance unsatisfiable; an empty soft clause is always violated and adds
 its weight to a fixed cost; a zero-weight soft clause imposes nothing.
 
-With equal soft weights, unit soft clauses fold directly into the Boolean
-objective. Other soft clauses get fresh relaxation variables equivalent to the
-negation of their disjunctions, so every feasible lowered point carries the exact
-original soft-clause cost. A unit also keeps that encoding if folding would
-overflow a coefficient. The combined fixed cost of empty soft clauses must fit a
-signed 64-bit value.
+`Dimacs.parseWcnfSource` captures the hard factors and the weighted clauses in
+original Boolean coordinates. Soft clauses own their distinct literals and a
+weight. Tautologies carry zero cost. The combined fixed cost of empty soft
+clauses fits a signed 64-bit value, and assignment costs sum exactly even when
+they exceed that range.
 
-Lowering records each penalty's Boolean definition (the conjunction of the
-complemented source literals) in
-[WcnfProblem.boolFolds](../klause/src/commonMain/kotlin/com/eignex/klause/formats/dimacs/DimacsDecoder.kt).
-The equivalence clauses remain the authority for costs; the WCNF CLI forwards the
-definitions to the objective view, so objective moves update a literal and its
-penalty together.
+The WCNF CLI attaches that source objective even when the hard model has no
+clauses. A source composed entirely of unit penalties uses the ordinary
+linear objective path when the sum of its fixed cost and penalties is at
+most 2^53. Equal weights fold into the source columns. When weights differ,
+objective-aware preparation prices exact two-way unit channels in a working
+model, using their definitions for the local-search gradient. The source
+reconstruction drops the channel columns. Other sources retain their original
+Boolean coordinates and local search scores violations directly. A
+worker that needs a linear objective uses a private view in which foldable
+unit costs enter the Boolean objective when all weights agree. Other unit
+costs use a positively priced literal with a two-way channel for branching and
+propagation. Each longer soft clause uses a positively priced guard. Every
+source point extends at its exact cost. A point in the private view projects
+to a source point of equal or lower cost. Complete workers can use their
+regular objective bounds. Published points use original coordinates and their
+exact source costs.
+
+`Dimacs.parseWcnf` also exposes the document API. Its `toProblem` method gives
+callers the linear encoding with the equivalence clauses and Boolean fold
+definitions that fix the cost at every feasible point in that encoding.
 
 ## OPB and WBO lowering
 

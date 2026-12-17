@@ -78,6 +78,23 @@ internal class ProblemFacts(
             lpCeiling: LpConfig,
             objective: LinearObjective? = null,
             observer: ((String, WorkerEligibility) -> Unit)? = null,
+        ): ProblemFacts = capture(problem, profile, lpCeiling, objective, false, observer)
+
+        fun ofWeightedClauses(
+            problem: BakedProblem,
+            profile: ProblemProfile,
+            lpCeiling: LpConfig,
+            hasSoftClauses: Boolean,
+            observer: ((String, WorkerEligibility) -> Unit)?,
+        ): ProblemFacts = capture(problem, profile, lpCeiling, null, hasSoftClauses, observer)
+
+        private fun capture(
+            problem: BakedProblem,
+            profile: ProblemProfile,
+            lpCeiling: LpConfig,
+            objective: LinearObjective?,
+            weightedClauses: Boolean,
+            observer: ((String, WorkerEligibility) -> Unit)?,
         ): ProblemFacts {
             val binary = problem.binaryIntegers
             val binarySource = objective?.binaryIntegerSource
@@ -104,7 +121,7 @@ internal class ProblemFacts(
                         row.isLongUnconditional && (row.isIntegerOnly || binaryView)
                     }
                 },
-                booleanObjective = objective?.let {
+                booleanObjective = weightedClauses || objective?.let {
                     CoreGuidedSearch.eligible(problem, it) &&
                         it.boolWeightValues.any { weight -> weight != 0L }
                 } == true,

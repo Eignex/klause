@@ -1,8 +1,10 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Element
+import com.eignex.klause.formats.dimacs.Dimacs
 import com.eignex.klause.formats.flatzinc.linearObjective
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.flatzinc.sourceAttachment
@@ -25,11 +27,13 @@ import com.eignex.klause.solver.Assignment
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.evaluateCost
 import com.eignex.klause.theory.BuiltInEncoderProvider
 import com.eignex.klause.theory.EncoderProvider
 import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
+import com.eignex.util.io.StringCharSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -40,6 +44,48 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class SourceSetupTest {
+    @Test
+    fun `guarded unit penalties preserve exact costs through source reconstruction`() {
+        val source = Dimacs.parseWcnfSource(StringCharSource("h 1 2 0\n2 0\n5 1 0\n7 -2 0\n3 -1 0\n"))
+        val guarded = Sample(booleanArrayOf(true, true, false, true, true), longArrayOf())
+
+        val shape = SourceSetup.prepare(SourceSetupRequest(
+            SourceAttachment(source), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK,
+        )).finiteShape()
+        val objective = assertNotNull(shape.linearObjective)
+        val mapping = assertNotNull(shape.preparedPlan.finiteSourceMapping)
+        val witness = mapping.reconstructFrom(shape.problem, guarded)
+
+        assertEquals(source.numOriginalBoolVars, witness.numBoolVars)
+        assertEquals(source.evaluateCost(witness), objective.evaluateExact(guarded))
+    }
+
+    @Test
+    fun `the portfolio proves an optimum over a guarded unit objective`() {
+        val source = Dimacs.parseWcnfSource(StringCharSource("h 1 2 0\n3 -1 0\n1 -2 0\n"))
+        val invocation = SourceSetup.prepare(SourceSetupRequest(
+            SourceAttachment(source), ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED,
+        ))
+
+        val result = assertIs<SourceExecutionResult.Finite>(SourceSetup.execute(
+            SourceExecutionRequest(invocation, ExecutionOptions(), nodeBudget = NodeBudget(2_000)),
+        ))
+        val completed = assertIs<FiniteSolveOutcome.Completed>(result.result.outcome)
+
+        assertEquals(FiniteSolveVerdict.OPTIMAL, completed.verdict)
+    }
+
+    @Test
+    fun `unit costs above double integer precision retain the weighted objective`() {
+        val source = Dimacs.parseWcnfSource(StringCharSource("h 1 2 0\n9007199254740992 0\n1 1 0\n1 -2 0\n"))
+
+        val invocation = SourceSetup.prepare(SourceSetupRequest(
+            SourceAttachment(source), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK,
+        ))
+
+        assertSame(source, invocation.finiteShape().preparedPlan.weightedClauses)
+    }
+
     @Test
     fun `captured integer orientations should survive caller mutation until heuristic construction`() {
         val source = Problem(0, 2, arrayOf(IntDomain(0, 1), IntDomain(10, 20)),

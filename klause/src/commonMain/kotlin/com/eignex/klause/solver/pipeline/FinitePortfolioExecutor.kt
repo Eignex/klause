@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.PooledGuidanceObservation
+import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpRootPointObservation
@@ -15,6 +16,7 @@ import com.eignex.klause.portfolio.PortfolioDiagnostics
 import com.eignex.klause.portfolio.PortfolioEvent
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioExecutor
+import com.eignex.klause.portfolio.PortfolioIncumbents
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.SourceWorkerBinding
@@ -32,7 +34,9 @@ import com.eignex.klause.solver.incumbent.IncumbentSource
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.result.SearchEvent
+import com.eignex.klause.solver.validation.finiteWitnessVerifier
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
@@ -105,11 +109,16 @@ internal fun FinitePipeline.portfolioExecutor(
     onSession: ((String, PropagationSession) -> Unit)? = null,
     onRootPoint: ((String, LpRootPointObservation) -> Unit)? = null,
     automaticIntegerRows: Boolean = false,
+    weightedSource: WeightedClauseSource? = null,
 ): PortfolioInvocation {
     require(scenario.diagnosticWorkLimit == null || problem.numRealVars == 0) {
         "portfolio-work requires a finite Boolean/integer source without numerical companions"
     }
-    val profile = ProblemProfile.of(problem, scenario.kind == Kind.COP)
+    val hardProfile = ProblemProfile.of(problem, scenario.kind == Kind.COP)
+    // A soft-only WCNF has clausal structure even though its hard model is empty.
+    val profile = if (problem.numFactors == 0 && (weightedSource?.numSoftClauses ?: 0) > 0) {
+        hardProfile.copy(problemClass = ProblemClass.Sat)
+    } else hardProfile
     val curatedPortfolio = scenario.cores == 1 && scenario.kind == Kind.COP && scenario.engine == EngineMix.MIXED &&
         !scenario.explicitArms && scenario.arms == PortfolioScenario.DEFAULT_ARMS &&
         scenario.btPool == null && scenario.lsPool == null && scenario.btEdit == null
@@ -133,8 +142,12 @@ internal fun FinitePipeline.portfolioExecutor(
         pipelineConfigError("portfolio-probes requires curated elapsed single-core mixed finite optimization " +
             "within the selected policy's source scope")
     }
-    val identity = ModelIdentity.of(problem, objective)
+    val identity = ModelIdentity.of(weightedSource ?: problem, objective)
     val binding = EngineInvocation(preparedPlan, identity, objective)
+    val weightedIncumbents = weightedSource?.let { source ->
+        val cost = WeightedClauseObjective(source)
+        PortfolioIncumbents.exact { sample -> cost.evaluateExact(sample, cancellation) }
+    }
     val companionArms = FiniteCompanionArms.assemble(problem, scenario, objective,
         FiniteCompanionControls(params = numericalCompanions?.params,
             incumbentCompletionCheck = incumbentCompletionCheck,
@@ -153,6 +166,8 @@ internal fun FinitePipeline.portfolioExecutor(
         },
         onGuidance = onGuidance, onSession = onSession, onRootPoint = onRootPoint,
         automaticIntegerRows = automaticIntegerRows,
+        weightedSource = weightedSource,
+        weightedCancellation = cancellation,
     ).map { factory ->
         PortfolioArmFactory(preparedPlan, factory.armId, factory.family, binding = { worker ->
             SourceWorkerBinding(
@@ -193,11 +208,12 @@ internal fun FinitePipeline.portfolioExecutor(
                 }
             },
         ),
-        PortfolioEvidence(identity, CandidateVerifier.trusting())
+        PortfolioEvidence(identity, if (weightedSource == null) CandidateVerifier.trusting() else
+            finiteWitnessVerifier(problem, null, Assumptions.None, cancellation))
             .bindInvocation(binding, cancellation),
         objective,
         onFault,
-        optimizationIncumbents = companionArms.incumbents,
+        optimizationIncumbents = weightedIncumbents ?: companionArms.incumbents,
         preparationStages = companionArms.preparationStages,
         livePreparationStages = companionArms.livePreparationStages,
         objectiveBound = companionArms.objectiveBound,

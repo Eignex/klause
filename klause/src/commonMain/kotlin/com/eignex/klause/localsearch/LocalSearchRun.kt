@@ -20,6 +20,7 @@ internal fun interface LocalSearchCheckpoint : WorkMeter {
     override fun charge(units: Long) = Unit
 
     val inspectionVisits: Long get() = 0L
+    val inspectionBudgetExhausted: Boolean get() = false
     val repairVisits: Long get() = 0L
     val repairWork: WorkMeter get() = this
 }
@@ -56,6 +57,7 @@ internal class LocalSearchRunControl(private val lifetime: ExecutionControl) : L
     val cancellation: ExecutionControl = followStopControl { token }
     val work: Long get() = slice.spent()
     val auxiliaryWork: Long get() = pricedInspections / PROPAGATION_WORK_PER_NODE
+    override val inspectionBudgetExhausted: Boolean get() = slice.remainingNodes() == 0L
 
     override fun charge(units: Long) {
         if (units > 0L) scoringVisits += minOf(units, Long.MAX_VALUE - scoringVisits)
@@ -64,7 +66,7 @@ internal class LocalSearchRunControl(private val lifetime: ExecutionControl) : L
     override fun shouldPause(moves: Long): Boolean {
         pricedInstructions += (moves - instructions).coerceAtLeast(0L) / instructionsPerWork
         instructions = moves
-        return moves >= limit || slice.remainingNodes() == 0L
+        return moves >= limit || inspectionBudgetExhausted
     }
 
     fun offer(

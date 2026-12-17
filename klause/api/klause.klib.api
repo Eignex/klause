@@ -10018,6 +10018,19 @@ final class com.eignex.klause.ir/VarRemap { // com.eignex.klause.ir/VarRemap|nul
     final fun reals(kotlin/IntArray): kotlin/IntArray // com.eignex.klause.ir/VarRemap.reals|reals(kotlin.IntArray){}[0]
 }
 
+final class com.eignex.klause.ir/WeightedClauseSource : com.eignex.klause.ir/SourceSemanticsOwner { // com.eignex.klause.ir/WeightedClauseSource|null[0]
+    final val fixedCost // com.eignex.klause.ir/WeightedClauseSource.fixedCost|{}fixedCost[0]
+        final fun <get-fixedCost>(): kotlin/Long // com.eignex.klause.ir/WeightedClauseSource.fixedCost.<get-fixedCost>|<get-fixedCost>(){}[0]
+    final val numOriginalBoolVars // com.eignex.klause.ir/WeightedClauseSource.numOriginalBoolVars|{}numOriginalBoolVars[0]
+        final fun <get-numOriginalBoolVars>(): kotlin/Int // com.eignex.klause.ir/WeightedClauseSource.numOriginalBoolVars.<get-numOriginalBoolVars>|<get-numOriginalBoolVars>(){}[0]
+    final val numSoftClauses // com.eignex.klause.ir/WeightedClauseSource.numSoftClauses|{}numSoftClauses[0]
+        final fun <get-numSoftClauses>(): kotlin/Int // com.eignex.klause.ir/WeightedClauseSource.numSoftClauses.<get-numSoftClauses>|<get-numSoftClauses>(){}[0]
+    final val problem // com.eignex.klause.ir/WeightedClauseSource.problem|{}problem[0]
+        final fun <get-problem>(): com.eignex.klause.ir/Problem // com.eignex.klause.ir/WeightedClauseSource.problem.<get-problem>|<get-problem>(){}[0]
+    final val semantics // com.eignex.klause.ir/WeightedClauseSource.semantics|{}semantics[0]
+        final fun <get-semantics>(): com.eignex.klause.ir/EffectiveSourceSemantics // com.eignex.klause.ir/WeightedClauseSource.semantics.<get-semantics>|<get-semantics>(){}[0]
+}
+
 final class com.eignex.klause.ir/WideConstants : com.eignex.klause.ir/IntegralConstants { // com.eignex.klause.ir/WideConstants|null[0]
     constructor <init>(com.eignex.klause.ir/WideConsts, com.ionspin.kotlin.bignum.integer/BigInteger) // com.eignex.klause.ir/WideConstants.<init>|<init>(com.eignex.klause.ir.WideConsts;com.ionspin.kotlin.bignum.integer.BigInteger){}[0]
 
@@ -16065,6 +16078,7 @@ final class com.eignex.klause.solver.pipeline/SourceAttachment : com.eignex.klau
     constructor <init>(com.eignex.klause.ir/Problem, kotlin/IntArray, kotlin.collections/List<com.eignex.klause.ir/BoolFoldDefinition>, kotlin.collections/List<com.eignex.klause.ir/DefinitionHint> = ..., com.eignex.klause.ir/SearchHints? = ...) // com.eignex.klause.solver.pipeline/SourceAttachment.<init>|<init>(com.eignex.klause.ir.Problem;kotlin.IntArray;kotlin.collections.List<com.eignex.klause.ir.BoolFoldDefinition>;kotlin.collections.List<com.eignex.klause.ir.DefinitionHint>;com.eignex.klause.ir.SearchHints?){}[0]
     constructor <init>(com.eignex.klause.ir/QuadraticSourceProblem, com.eignex.klause.ir/ProblemSettings) // com.eignex.klause.solver.pipeline/SourceAttachment.<init>|<init>(com.eignex.klause.ir.QuadraticSourceProblem;com.eignex.klause.ir.ProblemSettings){}[0]
     constructor <init>(com.eignex.klause.ir/TranscendentalProblem, com.eignex.klause.ir/ProblemSettings) // com.eignex.klause.solver.pipeline/SourceAttachment.<init>|<init>(com.eignex.klause.ir.TranscendentalProblem;com.eignex.klause.ir.ProblemSettings){}[0]
+    constructor <init>(com.eignex.klause.ir/WeightedClauseSource) // com.eignex.klause.solver.pipeline/SourceAttachment.<init>|<init>(com.eignex.klause.ir.WeightedClauseSource){}[0]
 
     final val definitionHints // com.eignex.klause.solver.pipeline/SourceAttachment.definitionHints|{}definitionHints[0]
         final fun <get-definitionHints>(): kotlin.collections/List<com.eignex.klause.ir/DefinitionHint> // com.eignex.klause.solver.pipeline/SourceAttachment.definitionHints.<get-definitionHints>|<get-definitionHints>(){}[0]
@@ -19763,6 +19777,7 @@ final object com.eignex.klause.formats.dimacs/Dimacs { // com.eignex.klause.form
     final fun parse(kotlin/String): com.eignex.klause.formats.dimacs/CnfDocument // com.eignex.klause.formats.dimacs/Dimacs.parse|parse(kotlin.String){}[0]
     final fun parseWcnf(com.eignex.util.io/CharSource): com.eignex.klause.formats.dimacs/WcnfDocument // com.eignex.klause.formats.dimacs/Dimacs.parseWcnf|parseWcnf(com.eignex.util.io.CharSource){}[0]
     final fun parseWcnf(kotlin/String): com.eignex.klause.formats.dimacs/WcnfDocument // com.eignex.klause.formats.dimacs/Dimacs.parseWcnf|parseWcnf(kotlin.String){}[0]
+    final fun parseWcnfSource(com.eignex.util.io/CharSource, com.eignex.klause.ir/ProblemSettings = ..., com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.ir/WeightedClauseSource // com.eignex.klause.formats.dimacs/Dimacs.parseWcnfSource|parseWcnfSource(com.eignex.util.io.CharSource;com.eignex.klause.ir.ProblemSettings;com.eignex.klause.ir.SemanticOverrides){}[0]
 }
 
 final object com.eignex.klause.formats.json/JsonSchema { // com.eignex.klause.formats.json/JsonSchema|null[0]
@@ -20161,6 +20176,7 @@ final fun (com.eignex.klause.ir/Problem).com.eignex.klause.theory.qflra/supports
 final fun (com.eignex.klause.ir/SearchHints).com.eignex.klause.backtrack/toBacktrackParams(kotlin/Int, kotlin/Int): com.eignex.klause.backtrack/BacktrackParams // com.eignex.klause.backtrack/toBacktrackParams|toBacktrackParams@com.eignex.klause.ir.SearchHints(kotlin.Int;kotlin.Int){}[0]
 final fun (com.eignex.klause.ir/TranscendentalProblem).com.eignex.klause.solver.pipeline/pipelineRequest(): com.eignex.klause.solver.pipeline/TranscendentalTheoryRequest // com.eignex.klause.solver.pipeline/pipelineRequest|pipelineRequest@com.eignex.klause.ir.TranscendentalProblem(){}[0]
 final fun (com.eignex.klause.ir/TranscendentalProblem).com.eignex.klause.solver.pipeline/prepareExecutionPlan(com.eignex.klause.solver/FactorProjectionProviders = ..., com.eignex.klause.util/ExecutionControl = ...): com.eignex.klause.solver.pipeline/PreparedSourcePlan // com.eignex.klause.solver.pipeline/prepareExecutionPlan|prepareExecutionPlan@com.eignex.klause.ir.TranscendentalProblem(com.eignex.klause.solver.FactorProjectionProviders;com.eignex.klause.util.ExecutionControl){}[0]
+final fun (com.eignex.klause.ir/WeightedClauseSource).com.eignex.klause.solver.objective/evaluateCost(com.eignex.klause.solver/Sample): com.eignex.util.numbers/BigFraction // com.eignex.klause.solver.objective/evaluateCost|evaluateCost@com.eignex.klause.ir.WeightedClauseSource(com.eignex.klause.solver.Sample){}[0]
 final fun (com.eignex.klause.lp/RelaxationBuilder).com.eignex.klause.lp/boolColumn(com.eignex.klause.ir/SourceBoolId): com.eignex.klause.lp.engine/LpColumnId? // com.eignex.klause.lp/boolColumn|boolColumn@com.eignex.klause.lp.RelaxationBuilder(com.eignex.klause.ir.SourceBoolId){}[0]
 final fun (com.eignex.klause.lp/RelaxationBuilder).com.eignex.klause.lp/intColumn(com.eignex.klause.propagation/CpIntId): com.eignex.klause.lp.engine/LpColumnId? // com.eignex.klause.lp/intColumn|intColumn@com.eignex.klause.lp.RelaxationBuilder(com.eignex.klause.propagation.CpIntId){}[0]
 final fun (com.eignex.klause.lp/RelaxationBuilder).com.eignex.klause.lp/realColumn(com.eignex.klause.ir/SourceRealId): com.eignex.klause.lp.engine/LpColumnId? // com.eignex.klause.lp/realColumn|realColumn@com.eignex.klause.lp.RelaxationBuilder(com.eignex.klause.ir.SourceRealId){}[0]

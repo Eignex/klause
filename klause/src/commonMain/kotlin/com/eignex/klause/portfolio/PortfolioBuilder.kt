@@ -2,6 +2,7 @@ package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.PooledGuidanceObservation
+import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.InvariantNetworkPreparation
 import com.eignex.klause.localsearch.LocalSearchModel
@@ -27,6 +28,7 @@ import com.eignex.klause.solver.pipeline.PreparedSourceHints
 import com.eignex.klause.solver.pipeline.pipelineConfigError
 import com.eignex.klause.solver.pipeline.prepareExecutionPlan
 import com.eignex.klause.solver.result.SearchEvent
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.concurrent.Mutex
 
 /**
@@ -104,13 +106,22 @@ object PortfolioBuilder {
         onSession: ((String, PropagationSession) -> Unit)? = null,
         onRootPoint: ((String, LpRootPointObservation) -> Unit)? = null,
         automaticIntegerRows: Boolean = false,
+        weightedSource: WeightedClauseSource? = null,
+        weightedCancellation: ExecutionControl = ExecutionControl.Never,
     ): List<FinitePortfolioFactory> {
-        val facts = ProblemFacts.of(problem, profile, scenario.lpCeiling, objective) { recipe, eligibility ->
+        val observe: (String, WorkerEligibility) -> Unit = { recipe, eligibility ->
             onEvent?.invoke("portfolio", SearchEvent.WorkerAdmission(recipe, eligibility.admitted,
                 eligibility.requirements.toString(), eligibility.declines))
         }
+        val facts = if (weightedSource == null) {
+            ProblemFacts.of(problem, profile, scenario.lpCeiling, objective, observe)
+        } else {
+            ProblemFacts.ofWeightedClauses(
+                problem, profile, scenario.lpCeiling, weightedSource.numSoftClauses > 0, observe,
+            )
+        }
         val plan = PortfolioComposition.plan(scenario, facts)
-        if (scenario.btPool != null &&
+        if (weightedSource == null && scenario.btPool != null &&
             plan.arms.any { it is BacktrackWorkerConfig && it.label == BacktrackArm.CoreGuided.label } &&
             (objective == null || !CoreGuidedSearch.admits(problem, objective))
         ) {
@@ -139,19 +150,25 @@ object PortfolioBuilder {
                 is BacktrackWorkerConfig, is CoreGuidedWorkerConfig -> null
             }
         }.toSet()
-        val views = if (strategies.isEmpty()) null else sourceHints?.invoke(strategies)
+        val views = if (strategies.isEmpty() || weightedSource != null) null else sourceHints?.invoke(strategies)
         val selectedSweep = views?.sweep ?: definitionalSweep
         val selectedObjective = views?.objective ?: lsObjective
         val count = maxOf(configs.size, scenario.cores)
         val deferCore = scenario.cores == 1 && scenario.engine == EngineMix.MIXED && scenario.btPool == null
-        val pools = poolsFor(
+        val clausePeers = (0 until count).count { configs[it % configs.size] is BacktrackWorkerConfig } > 1
+        val weighted = weightedSource?.let { source ->
+            WeightedClauseWorkers(source, problem, scenario, weightedCancellation) { view ->
+                poolsFor(scenario, view.problem, null, view.objective, clausePeers)
+            }
+        }
+        val pools = if (weighted == null) poolsFor(
             scenario,
             problem,
             selectedSweep,
             objective,
-            clausePeers = (0 until count).count { configs[it % configs.size] is BacktrackWorkerConfig } > 1,
+            clausePeers = clausePeers,
             acceptedIncumbents = acceptedIncumbents,
-        )
+        ) else null
         return configs.mapIndexed { armId, config ->
             val family = when (config) {
                 is BacktrackWorkerConfig, is CoreGuidedWorkerConfig -> ArmFamily.Backtrack
@@ -193,7 +210,9 @@ object PortfolioBuilder {
                     config.label == LocalSearchArm.CblsPlateauIlsBasin.label &&
                     scenario.cores == 1 && scenario.engine == EngineMix.MIXED &&
                     scenario.lsPool == null && scenario.btPool == null
-                val worker = if (privateCoordinates) {
+                val worker = if (weighted != null) {
+                    weighted.materialize(bounded, index, armId, seed, scenario.lsLambda, onEvent)
+                } else if (privateCoordinates) {
                     bounded.materializeObjectiveCoordinates(
                         objectiveCoordinates, index, armId, seed, scenario.lsLambda, onEvent,
                     )
@@ -201,7 +220,8 @@ object PortfolioBuilder {
                     problem, index, armId, seed, scenario.lsLambda, objective, selectedObjective,
                     selectedSweep, onEvent, pools,
                 )
-                worker.bindEvidence(ModelIdentity.of(problem, objective)).also {
+                worker.bindEvidence(weighted?.identity ?: ModelIdentity.of(problem, objective)).also {
+                    if (weighted != null) it.family = family
                     it.role = plan.seats[armId]
                     it.earlyCoreTrial = config is CoreGuidedWorkerConfig && deferCore && scenario.earlyCoreAdmission
                     it.retainInitialProofCoverage = config is CoreGuidedWorkerConfig && deferCore
@@ -219,8 +239,9 @@ object PortfolioBuilder {
                         if (family == ArmFamily.Backtrack) WorkerObjectiveView.CANONICAL
                         else WorkerObjectiveView.CANONICAL_WITH_GUIDANCE,
                         authority, facts.construction,
-                        sourceMapping = if (privateCoordinates) WorkerSourceMapping.CHECKED_RECONSTRUCTION
-                        else WorkerSourceMapping.WORKING_COORDINATES)
+                        sourceMapping = if (privateCoordinates || weighted != null) {
+                            WorkerSourceMapping.CHECKED_RECONSTRUCTION
+                        } else WorkerSourceMapping.WORKING_COORDINATES)
                     observe("portfolio", SearchEvent.WorkerAdmission(config.label, true,
                         requirements.toString(), emptyList(), selected = true, role = plan.seats[armId]))
                 }
@@ -271,7 +292,7 @@ object PortfolioBuilder {
         objective,
     )
 
-    private fun bindRuntime(worker: PortfolioWorker, binding: EngineInvocation): PortfolioWorker = worker.bindSource(
+    internal fun bindRuntime(worker: PortfolioWorker, binding: EngineInvocation): PortfolioWorker = worker.bindSource(
         SourceWorkerBinding(
             EngineInvocation(
                 binding.preparedPlan,

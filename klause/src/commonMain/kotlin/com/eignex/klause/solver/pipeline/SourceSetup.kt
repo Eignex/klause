@@ -175,9 +175,15 @@ object SourceSetup {
                 stop,
             )
         }
+        val weighted = request.source.weightedClauses
+        val units = weighted?.prepareUnitCosts(stop)
+        if (weighted != null && units?.definitions != null) {
+            units.selectGuardedRoute(request, weighted, projections, stop)?.let { return it }
+        }
+        val linearUnits = units?.takeIf { it.problem === problem }?.objective
         val route = problem.pipelineRoute(
             projections = projections,
-            objective = request.objective,
+            objective = request.objective ?: linearUnits,
             maximize = request.maximize,
             boundCancellation = request.boundCancellation,
             preparationCancellation = stop,
@@ -187,7 +193,10 @@ object SourceSetup {
                 request.operation == ExecutionOperation.ENUMERATE || problem.statesOpenRealComparison(),
             allowExtremumSelectors = request.operation in sourceOperations,
         )
-        return SourceRouteSelection(request, route, stop)
+        val selected = if (weighted != null && linearUnits == null && route is SourceProblemRoute.Finite) {
+            route.copy(preparedPlan = route.preparedPlan.withWeightedClauses(weighted))
+        } else route
+        return SourceRouteSelection(request, selected, stop)
     }
 }
 

@@ -72,9 +72,13 @@ internal class SourceMapping(
     }
 }
 
-internal fun SourceMapping.retainedCoordinates(cancellation: ExecutionControl = ExecutionControl.Never): VarRemap? {
+internal fun SourceMapping.retainedCoordinates(
+    cancellation: ExecutionControl = ExecutionControl.Never,
+    fromSource: Problem = source,
+): VarRemap? {
     if (cancellation()) return null
-    val captured = stages
+    val captured = if (fromSource === source) stages else stages.dropWhile { it.source !== fromSource }
+    if (captured.isEmpty()) return null
     for (stage in captured) {
         cancellation.charge(1)
         if (cancellation() || stage.opaqueReconstruction ||
@@ -85,8 +89,8 @@ internal fun SourceMapping.retainedCoordinates(cancellation: ExecutionControl = 
             return null
         }
     }
-    val bools = IntArray(source.numBoolVars)
-    val ints = IntArray(source.numIntVars)
+    val bools = IntArray(fromSource.numBoolVars)
+    val ints = IntArray(fromSource.numIntVars)
     for (id in bools.indices) {
         cancellation.charge(1)
         if (cancellation()) return null

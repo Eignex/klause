@@ -130,7 +130,10 @@ object FinitePipeline {
     fun prepare(request: FinitePipelineRequest): FinitePipelinePreparation =
         prepare(request, optionalEngineBake = false)
 
-    internal fun prepare(request: FinitePipelineRequest, optionalEngineBake: Boolean): FinitePipelinePreparation {
+    internal fun prepare(
+        request: FinitePipelineRequest,
+        optionalEngineBake: Boolean,
+    ): FinitePipelinePreparation {
         val start = TimeSource.Monotonic.markNow()
         val anchoredTour = request.anchoredTour()
         val requestedConfig = if (request.engine.pureLocalSearch && !request.explicitPresolveConfig) {
@@ -169,13 +172,15 @@ object FinitePipeline {
                     preferFinite = true,
                     providers = request.preparedPlan.factorProjections?.providers ?: FactorProjectionProviders.Default,
                     cancellation = token,
-                ).retainingLinearSource(request.preparedPlan).withWorkingLinearObjective(
-                    (prepared.objective ?: request.objective)?.let {
-                        if (request.preparedPlan.maximize) it.negated() else it
-                    },
-                ).also {
-                    if (it.decline == PreparedPlanDecline.RESOURCE) observation.preparationInterrupted()
-                }
+                ).retainingLinearSource(request.preparedPlan)
+                    .retainingWeightedClauses(request.preparedPlan)
+                    .withWorkingLinearObjective(
+                        (prepared.objective ?: request.objective)?.let {
+                            if (request.preparedPlan.maximize) it.negated() else it
+                        },
+                    ).also {
+                        if (it.decline == PreparedPlanDecline.RESOURCE) observation.preparationInterrupted()
+                    }
             }
         } else {
             request.preparedPlan
@@ -231,7 +236,7 @@ object FinitePipeline {
                     observation.preparationInterrupted()
                     return@observePreparation null
                 }
-                val baked = if (objective == null) {
+                val baked = if (objective == null && sourcePlan.weightedClauses == null) {
                     model.bake(projections, token)
                 } else {
                     model.bakeOptimizationRoot(projections, token)
@@ -292,13 +297,15 @@ object FinitePipeline {
                     providers = providers,
                     projections = projections,
                     cancellation = token,
-                ).retainingLinearSource(request.preparedPlan).withWorkingLinearObjective(
-                    (outcome.objective ?: objective)?.let {
-                        if (request.preparedPlan.maximize) it.negated() else it
-                    },
-                ).also {
-                    if (it.decline == PreparedPlanDecline.RESOURCE) observation.preparationInterrupted()
-                }
+                ).retainingLinearSource(request.preparedPlan)
+                    .retainingWeightedClauses(request.preparedPlan)
+                    .withWorkingLinearObjective(
+                        (outcome.objective ?: objective)?.let {
+                            if (request.preparedPlan.maximize) it.negated() else it
+                        },
+                    ).also {
+                        if (it.decline == PreparedPlanDecline.RESOURCE) observation.preparationInterrupted()
+                    }
             }
         }
         return FinitePipelinePreparation(
@@ -317,6 +324,11 @@ object FinitePipeline {
         }
     }
 }
+
+private fun PreparedSourcePlan.retainingWeightedClauses(sourcePlan: PreparedSourcePlan): PreparedSourcePlan =
+    sourcePlan.sourceWeightedClauses?.let {
+        withWeightedClauses(it, sourcePlan.workingLinearObjective, sourcePlan.objective)
+    } ?: this
 
 private fun FinitePipelineRequest.anchoredTour(): PreparedAnchoredTour? {
     if (engine != FiniteEngine.MIXED || problem.numRealVars != 0 || preparedPlan.maximize ||

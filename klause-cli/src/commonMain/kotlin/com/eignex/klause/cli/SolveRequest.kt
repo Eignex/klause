@@ -15,6 +15,7 @@ import com.eignex.klause.solver.pipeline.maximizeSourceObjective
 import com.eignex.klause.solver.pipeline.pipelineRoute
 import com.eignex.klause.solver.result.LpStats
 import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.util.numbers.BigFraction
 
 // A parsed instance lowered to what the solve driver needs, independent of the mode.
 internal class Solvable(
@@ -30,6 +31,7 @@ internal class Solvable(
     val toleranceCheck: ((Sample) -> Boolean)? = null,
     val numericalCompletion: Boolean = false,
     val sourceInvocation: PreparedSourceInvocation? = finite?.sourceInvocation,
+    val exactObjectiveValue: ((Sample) -> BigFraction)? = null,
 ) {
     fun withToleranceCheck(check: (Sample) -> Boolean): Solvable = Solvable(
         finite,
@@ -42,11 +44,13 @@ internal class Solvable(
         check,
         numericalCompletion,
         sourceInvocation,
+        exactObjectiveValue,
     )
 
     fun withNumericalCompletion(): Solvable = Solvable(
         finite, render, objectiveValue,
         continuousObjectiveValue, rendering, routingLpStats, routingElapsedMs, toleranceCheck, true, sourceInvocation,
+        exactObjectiveValue,
     )
 
     constructor(

@@ -116,7 +116,7 @@ internal fun OptimalityTolerance.gapAllowance(incumbent: BigFraction): BigFracti
 // Largest double at or below this value, so a rounded bound stays proved.
 internal fun BigFraction.floorDouble(): Double = -negated().ceilingDouble()
 
-private fun BigFraction.ceilingDouble(): Double {
+internal fun BigFraction.ceilingDouble(): Double {
     var value = toDouble()
     if (!value.isFinite()) return value
     while (checkNotNull(BigFraction.ofDouble(value)) < this) value = value.nextUp()
