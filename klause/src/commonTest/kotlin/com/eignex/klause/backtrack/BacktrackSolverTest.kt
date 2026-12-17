@@ -250,6 +250,7 @@ class BacktrackSolverTest {
                 SearchConflictResolution.Backjump(
                     object : SearchLearnedConflict {
                         override val decisionLevel: Int = 0
+                        override val asserting: Boolean = true
                         override val lbd: Int = 1
                         override val guardLiterals: IntArray = intArrayOf()
                         override val decisionLevels: IntArray = intArrayOf(1)
