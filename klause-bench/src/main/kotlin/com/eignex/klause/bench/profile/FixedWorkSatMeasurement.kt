@@ -78,6 +78,10 @@ data class FixedWorkRequest(
     val warmups: Int,
     /** Retained trajectory rows for the measured invocation. */
     val traceRows: Int,
+    /** Maximum duration of a continuation in the resumable-search experiment. */
+    val sliceMillis: Long = Long.MAX_VALUE,
+    /** Charged work allowed per continuation, or negative for an unbounded slice. */
+    val sliceWork: Long = -1L,
 )
 
 /** Child JVM entry: `REQUEST.json OUTPUT-DIRECTORY`. */
@@ -142,6 +146,7 @@ object FixedWorkSatMeasurement {
         var initialWork = 0L
         var stats = SolveStats.EMPTY
         var limitReached = false
+        var slices = 0
         try {
             if (model != null && !deadline()) {
                 val base = BacktrackCatalog.byLabel(request.recipe).build(request.seed, null)
@@ -165,10 +170,13 @@ object FixedWorkSatMeasurement {
                         if (request.unit == FixedWorkUnit.WORK) {
                             val remaining = request.limit - handle.work
                             if (remaining <= 0L) break
-                            result = handle.runSlice(stop, Long.MAX_VALUE, remaining)
+                            val allowance = if (request.sliceWork < 0L) remaining else minOf(remaining, request.sliceWork)
+                            slices++
+                            result = handle.runSlice(stop, request.sliceMillis, allowance)
                         } else {
                             if (trajectory.limitReached) break
-                            result = handle.runSlice(stop, Long.MAX_VALUE, -1L)
+                            slices++
+                            result = handle.runSlice(stop, request.sliceMillis, request.sliceWork)
                         }
                     }
                     work = handle.work
@@ -205,7 +213,8 @@ object FixedWorkSatMeasurement {
             put("engine", buildJsonObject {
                 put("kind", "resumable-backtrack")
                 put("nativeSatRequested", true)
-                put("sliceMillis", Long.MAX_VALUE)
+                put("sliceMillis", request.sliceMillis)
+                put("sliceWork", request.sliceWork)
                 put("presolve", false)
                 put("localSearch", false)
                 put("portfolio", false)
@@ -232,6 +241,9 @@ object FixedWorkSatMeasurement {
                 put("propagationWork", counters.propagationWork.sum.toLong())
                 put("rootPropagationWork", counters.rootPropagationWork.sum.toLong())
             })
+            put("continuations", slices)
+            put("propagationNanos", counters.propagationNanos.sum.toLong())
+            put("rootPropagationNanos", counters.rootPropagationNanos.sum.toLong())
             put("trajectory", trajectory.json())
             put("nativeSatClaim", result is SolveResult.Sat)
             put("nativeUnsatClaim", result is SolveResult.Unsat)
