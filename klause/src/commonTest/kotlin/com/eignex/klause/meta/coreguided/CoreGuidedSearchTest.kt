@@ -365,7 +365,7 @@ class CoreGuidedSearchTest {
     }
 
     @Test
-    fun `native segment interruption should pause before its containing allowance is exhausted`() {
+    fun `an interrupted first core query should resume with native clause watches`() {
         val clock = TestTimeSource()
         var interrupted = false
         val params = BacktrackParams(componentFactory = {
@@ -380,8 +380,9 @@ class CoreGuidedSearchTest {
             })
         })
         val objective = LinearObjective(longArrayOf(1))
+        val source = Problem(3, 0, emptyArray(), listOf(Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true)))))
         val search = CoreGuidedSearch(
-            Problem(1, 0, emptyArray(), emptyArray()).bake(),
+            source.bake(),
             objective,
             params,
             LpSolveContext.Production,
@@ -395,6 +396,8 @@ class CoreGuidedSearchTest {
         assertFalse(search.isDone)
         val resumed = assertIs<MinimizeResult.Optimal>(search.runSlice(ExecutionControl.Never, 1_000L, -1L) {})
         assertEquals(0L, objective.evaluateLong(resumed.sample))
+        assertEquals(0L, search.stats.coreGuided.cores)
+        assertEquals(1L, search.stats.search.learning["propagationMixedClauseSessions"])
         search.close()
     }
 

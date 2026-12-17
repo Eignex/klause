@@ -714,8 +714,8 @@ logical prefix. Allocated pages stay available for reuse and count towards
 journal capacity.
 Staged Boolean queues retain a fixed base stamp table and grow the stamps for
 appended factors separately. Each fixpoint starts a fresh stamp generation.
-An eligible staged Boolean query with clauses and cardinalities can index its
-original non-unit clauses in the native watch tables. The clause sweep and
+An eligible staged Boolean query with clauses and optional cardinalities can
+index its original non-unit clauses in the native watch tables. The clause sweep and
 the general wake queue consume the same Boolean trail to a common fixpoint.
 Preparation suspends between batches of source postings, sweep entries and
 general wakes. The native watches retain original factor IDs, so a clause
@@ -726,6 +726,8 @@ implicit decision level zero. Conditioned roots record their Boolean levels.
 Built-in one-shot roots keep forcing factor IDs in pages allocated on demand
 for conflict reporting. Undo positions and Boolean antecedents belong to
 trailed analysis. Custom propagators retain access to dense pin metadata.
+Eager roots with no source factors, including disposable point checks, allocate
+Boolean watch storage only if a watch is used.
 Pseudo-Boolean pins build antecedents only when pin metadata or factor
 attribution consumes them. One-shot conflict reporting follows the forcing
 factor IDs.

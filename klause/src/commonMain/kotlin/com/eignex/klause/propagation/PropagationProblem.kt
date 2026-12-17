@@ -258,18 +258,17 @@ class PropagationProblem private constructor(
                 problem.numIntVars == 0 && problem.numRealVars == 0
             ) {
                 var hasWatchedClause = false
-                var hasCardinality = false
                 var compatible = true
                 for (fid in problem.factors.indices) {
                     when (val factor = problem.factors[fid]) {
                         is Clause -> hasWatchedClause = hasWatchedClause || factor.literals.size >= 2
-                        is Cardinality, is ReifiedCardinality -> hasCardinality = true
+                        is Cardinality, is ReifiedCardinality -> Unit
                         else -> compatible = false
                     }
                     if (mixedClauses.visit()) yield(null)
                     if (!compatible) break
                 }
-                mixedClauseWatches = compatible && hasWatchedClause && hasCardinality
+                mixedClauseWatches = compatible && hasWatchedClause
             }
             val preparation = FactorProjectionPreparation(problem)
             val propagators = arrayOfNulls<Propagator>(problem.numFactors)

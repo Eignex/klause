@@ -916,8 +916,8 @@ class PropagationState private constructor(
                     else projection.enginePropagators[fid]
                     registerFactor(fid, propagator, preparation = true)
                 }
-                // A one-shot fixpoint only needs the watch index when a base factor registers a watch.
-                if (!oneShotRoot || initializedWatches != null) reserveWatchPositions()
+                // A one-shot fixpoint or an empty source does not need append headroom before the first watch.
+                if ((!oneShotRoot && baseFactorCount > 0) || initializedWatches != null) reserveWatchPositions()
             }
         }
     }

@@ -20,6 +20,16 @@ import kotlin.test.assertTrue
 
 class PropagationSessionTest {
     @Test
+    fun `a factorless point should incur no watch index preparation`() {
+        val projection = PropagationProblem(Problem(1, 0, emptyArray(), emptyArray()))
+        val point = Assumptions(bools = mapOf(0 to true))
+        val session = PropagationSession.forPointCheck(projection, point, ExecutionControl.Never)
+
+        assertEquals(true, session.boolValue(0))
+        assertEquals(0L, session.explanationState.preparationIndexWork)
+    }
+
+    @Test
     fun `integer learning configuration should be reported before row admission`() {
         for (enabled in listOf(false, true)) {
             val session = PropagationSession(Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyList()))

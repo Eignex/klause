@@ -895,9 +895,9 @@ same cumulative allowance as query traversal. Augmented queries keep the source'
 established root domains, deductions and captured projections; their additional
 constraints propagate in the query session. General query sessions keep projection
 construction, root propagation and assumption seeding across slices. Native clausal
-opening is atomic, so an interrupted opening keeps its charges, model and pins and
-retries with the retained general preparer rather than repeating native construction
-every slice.
+opening is atomic. An interrupted opening keeps its charges, model and pins and
+retries with the retained staged preparer, which can use native watches for the
+original clauses.
 
 The Boolean worker can carry a bounded set of short native learned clauses from a
 completed query into the next query's root propagation. The OLL owner keeps the
