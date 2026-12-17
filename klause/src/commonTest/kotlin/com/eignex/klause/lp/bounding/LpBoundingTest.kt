@@ -778,7 +778,8 @@ class LpBoundingTest : RuntimeInitializedTest() {
 
     @Test
     fun `a relaxation bound over a real objective term prunes without a consequence`() {
-        val objective = LinearObjective(intCoefficients = longArrayOf(1L, 1L, 0L), realCoefficients = doubleArrayOf(1.0))
+        val objective =
+            LinearObjective(intCoefficients = longArrayOf(1L, 1L, 0L), realCoefficients = doubleArrayOf(1.0))
 
         val learned = heldRowBoundPrune(coveredSum(realTerm = true), held = Double.NaN, cutoff = 3.0, objective)
 
