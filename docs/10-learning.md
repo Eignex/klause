@@ -147,6 +147,9 @@ worker that exhausts after importing such a clause, or under a row that followed
 shared incumbent, reports its search exhausted under a shared bound, and the
 portfolio reads optimality from its own incumbent pool once every lane has checked
 its pending incumbents.
+A neighborhood search instead holds its row at its caller's cutoff, which only
+tightens across rebinds, so its row-derived learning holds in every later binding;
+its session withholds clause exports, because no peer shares that cutoff.
 
 Retraction removes assignments, not admitted deductions. Learned units and objects
 whose implications retract are examined again after undo. Pending attachments survive
