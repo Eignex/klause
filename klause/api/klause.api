@@ -17382,6 +17382,7 @@ public final class com/eignex/klause/solver/search/SearchIntValue : com/eignex/k
 
 public abstract interface class com/eignex/klause/solver/search/SearchLearnedConflict {
 	public abstract fun apply (Lcom/eignex/klause/solver/search/SearchSession;)Lcom/eignex/klause/solver/search/SearchLearnedConflictResult;
+	public abstract fun getAsserting ()Z
 	public abstract fun getDecisionLevel ()I
 	public abstract fun getDecisionLevels ()[I
 	public abstract fun getGuardLiterals ()[I
