@@ -67,6 +67,7 @@ internal object OpbDecoder {
         private var softTop: Long? = null
         private val softCosts = LongArrayList()
         private val softViolations = IntArrayList()
+        private val shapes = OpbShapeCensus()
 
         fun accept(statement: OpbStatement) {
             when (statement) {
@@ -88,7 +89,7 @@ internal object OpbDecoder {
             val literals = builder.lowerLiterals(terms)
             val sat = softCost?.let { builder.newBool() }
             val signedWeights = (terms as? OpbTerms)?.longCoefficients
-            builder.factors += if (signedWeights != null && relation.bound.fitsLong()) {
+            val factor = if (signedWeights != null && relation.bound.fitsLong()) {
                 val bound = relation.bound.toLongExact()
                 if (sat == null) PseudoBoolean(signedWeights, literals, relation.op, bound)
                 else ReifiedPseudoBoolean(sat, signedWeights, literals, relation.op, bound)
@@ -102,7 +103,10 @@ internal object OpbDecoder {
                 if (sat == null) PseudoBoolean(weights, literals, relation.op, relation.bound)
                 else ReifiedPseudoBoolean(sat, weights, literals, relation.op, relation.bound)
             }
+            builder.factors += factor
             if (sat != null) {
+                val softRow = factor as ReifiedPseudoBoolean
+                shapes.softRow(terms.size, softRow.literals, softRow.constants, relation.op)
                 hasObjective = true
                 objectiveConstant += bigIntOf(softCost)
                 softCosts.add(softCost)
@@ -114,7 +118,9 @@ internal object OpbDecoder {
             val top = softTop
             if (top != null && softViolations.size > 0) {
                 if (top == Long.MIN_VALUE) throw OpbLoweringException("OPB soft top is too small: $top")
-                builder.factors += PseudoBoolean(softCosts.toLongArray(), softViolations.toIntArray(), PbOp.LE, top - 1)
+                val topRow = PseudoBoolean(softCosts.toLongArray(), softViolations.toIntArray(), PbOp.LE, top - 1)
+                builder.factors += topRow
+                shapes.topRow(topRow.literals, topRow.constants, PbOp.LE, top)
             }
             val objective = if (hasObjective) {
                 LinearObjectiveSpec(
@@ -137,6 +143,7 @@ internal object OpbDecoder {
             } else {
                 null
             }
+            shapes.report(numDeclaredVars)
             return OpbProblem(builder.build(), objective, builder.boolFolds, numDeclaredVars)
         }
     }

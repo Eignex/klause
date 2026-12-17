@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.portfolio.startupCheckpoint
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.IndexedPresolveClausePropagator
 import com.eignex.klause.factor.bool.IndexedPseudoBooleanPropagator
@@ -243,6 +244,7 @@ class PropagationProblem private constructor(
         ): Iterator<PropagationProblem?> = sequence {
             selection?.requireSource(problem)
             val preparation = FactorProjectionPreparation(problem)
+            startupCheckpoint("propagator-directory", "factors=${problem.numFactors}")
             val propagators = arrayOfNulls<Propagator>(problem.numFactors)
             val linkedDiffnBoxes = LinkedDiffnBoxes()
             yield(null)
@@ -263,6 +265,7 @@ class PropagationProblem private constructor(
             }
             @Suppress("UNCHECKED_CAST")
             val ready = propagators as Array<Propagator>
+            startupCheckpoint("propagator-ready", "factors=${ready.size}")
             var indexes: PropagationIndexes? = null
             for (next in PropagationIndexes.preparation(problem, ready)) {
                 if (next != null) indexes = next
