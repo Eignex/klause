@@ -48,8 +48,11 @@ they exceed that range.
 The WCNF CLI attaches that source objective even when the hard model has no
 clauses. A source composed entirely of unit penalties uses the ordinary
 linear objective path when the sum of its fixed cost and penalties is at
-most 2^53. For other sources, preparation retains the
-original Boolean coordinates and local search scores violations directly. A
+most 2^53. Equal weights fold into the source columns. When weights differ,
+objective-aware preparation prices exact two-way unit channels in a working
+model, using their definitions for the local-search gradient. The source
+reconstruction drops the channel columns. Other sources retain their original
+Boolean coordinates and local search scores violations directly. A
 worker that needs a linear objective uses a private view in which foldable
 unit costs enter the Boolean objective when all weights agree. Other unit
 costs use a positively priced literal with a two-way channel for branching and

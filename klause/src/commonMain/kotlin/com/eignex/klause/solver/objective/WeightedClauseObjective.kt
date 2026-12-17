@@ -42,24 +42,6 @@ internal fun WeightedClauseSource.hasUniformWeights(cancellation: ExecutionContr
     return true
 }
 
-internal fun WeightedClauseSource.linearUnitObjective(cancellation: ExecutionControl): LinearObjective? {
-    // The local-search linear path compares incumbent values as doubles.
-    var exactHeadroom = (1L shl 53) - fixedCost
-    for (index in softWeights.indices) {
-        cancellation.charge(1)
-        val weight = softWeights[index]
-        if (cancellation() || softLiterals[index].size != 1 || weight > exactHeadroom) return null
-        exactHeadroom -= weight
-    }
-    if (cancellation()) return null
-    val costs = WeightedUnitCosts(problem.numBoolVars, fixedCost)
-    for (index in softWeights.indices) {
-        cancellation.charge(1)
-        if (cancellation() || !costs.fold(softLiterals[index][0], softWeights[index])) return null
-    }
-    return costs.objective()
-}
-
 internal class WeightedClauseObjective(val source: WeightedClauseSource) : Objective {
     override fun evaluate(sample: Sample): Double = evaluateExact(sample).toDouble()
 

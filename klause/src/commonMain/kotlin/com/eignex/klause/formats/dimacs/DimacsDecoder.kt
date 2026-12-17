@@ -13,6 +13,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceSemanticsOwner
+import com.eignex.klause.lowering.appendClauseViolationDefinition
 
 /** A WCNF document lowered to hard clauses and a weighted soft-clause objective. */
 data class WcnfProblem(
@@ -92,13 +93,7 @@ fun WcnfDocument.toProblem(
     var relax = numOriginalBoolVars
     for ((index, soft) in softClauses.withIndex()) {
         if (direct[index]) continue
-        factors.add(Clause(intArrayOf(Lit.make(relax, positive = true)) + soft.literals))
-        for (literal in soft.literals) {
-            factors.add(Clause(intArrayOf(Lit.make(relax, positive = false), Lit.negate(literal))))
-        }
-        boolFolds.add(BoolFoldDefinition.takeLiterals(
-            relax, soft.literals.map { Lit.negate(it) }.distinct().toIntArray(), isAnd = true,
-        ))
+        boolFolds.add(appendClauseViolationDefinition(soft.literals, relax) { factors.add(it) })
         weights[relax++] = soft.weight
     }
     if (triviallyUnsat) {

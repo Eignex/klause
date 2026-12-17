@@ -31,7 +31,10 @@ internal fun PreparedSourceInvocation.heuristicHints(
     val plan = requireNotNull(enginePlan)
     val route = engineRoute as? SourceProblemRoute.Finite ?: return null
     val projection = requireNotNull(mapping) { "hint projection requires its source mapping" }
-    require(projection.source === route.problem) { "hint projection belongs to a different source model" }
+    val workingReferences = selection.workingDefinitionReferences
+    require(workingReferences != null || projection.source === route.problem) {
+        "hint projection belongs to a different source model"
+    }
     require(
         problem === projection.target || (
             problem is BakedProblem &&
@@ -50,12 +53,18 @@ internal fun PreparedSourceInvocation.heuristicHints(
     val definitions = source.definitionHints
     val stop = (cancellation or this.cancellation).encodingPreparationScope()
     if (stop()) return null
-    if (definitions.isEmpty() && source.definitionReferences == null) {
+    if (definitions.isEmpty() && source.definitionReferences == null && workingReferences == null) {
         val sweep = unhintedDefinitionSweep(problem, stop) ?: return null
         val functional = objective?.let { sweep.functionalObjective(it, stop) }
         return if (stop()) null else PreparedSourceHints(sweep, functional)
     }
-    val mapped = projectDefinitionHints(plan, projection, definitions, stop) ?: return null
+    val mapped = if (workingReferences == null) {
+        projectDefinitionHints(plan, projection, definitions, stop) ?: return null
+    } else {
+        // The priced folds belong to the guarded model, whose source lift drops their outputs.
+        val retained = projection.retainedCoordinates(stop, fromSource = route.problem) ?: return null
+        ProjectedDefinitionHints(emptyList(), workingReferences.remapped(retained, stop) ?: return null)
+    }
     val hints = mapped.hints
     val references = mapped.references
     if (references == null) {

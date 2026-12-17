@@ -164,9 +164,15 @@ internal class PreparedOperationBinding(
     fun supportedBy(source: PreparedSourceStructure): Boolean {
         val execution = source.execution
         if (weightedClauses != null) {
-            return execution is PreparedExecution.FiniteLinear && source.sourceModel === weightedClauses.problem &&
-                execution.model.numBoolVars == source.sourceBoolCount &&
-                execution.model.numIntVars == 0 && execution.model.numRealVars == 0
+            if (execution !is PreparedExecution.FiniteLinear || source.sourceModel !== weightedClauses.problem ||
+                execution.model.numIntVars != 0 || execution.model.numRealVars != 0
+            ) return false
+            val width = execution.model.numBoolVars
+            val working = workingLinearObjective ?: return width == source.sourceBoolCount
+            return objective != null && objective.boolWeightValues.size <= source.sourceBoolCount &&
+                objective.intCoefficientValues.isEmpty() && objective.realCoefficientValues.isEmpty() &&
+                width >= source.sourceBoolCount && working.boolWeightValues.size <= width &&
+                working.intCoefficientValues.isEmpty() && working.realCoefficientValues.isEmpty()
         }
         if (execution is PreparedExecution.Transcendental && execution.source.hasObjective) {
             return objective == null && quadraticObjective == null &&

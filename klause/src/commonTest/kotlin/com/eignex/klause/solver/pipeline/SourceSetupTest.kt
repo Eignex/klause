@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Element
@@ -44,16 +45,34 @@ import kotlin.test.assertTrue
 
 class SourceSetupTest {
     @Test
-    fun `unit penalties with different weights supply an exact source objective to linear preparation`() {
+    fun `guarded unit penalties preserve exact costs through source reconstruction`() {
         val source = Dimacs.parseWcnfSource(StringCharSource("h 1 2 0\n2 0\n5 1 0\n7 -2 0\n3 -1 0\n"))
-        val sample = Sample(booleanArrayOf(true, true), longArrayOf())
+        val guarded = Sample(booleanArrayOf(true, true, false, true, true), longArrayOf())
 
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
+        val shape = SourceSetup.prepare(SourceSetupRequest(
             SourceAttachment(source), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK,
-        ))
-        val objective = assertNotNull(invocation.finiteShape().linearObjective)
+        )).finiteShape()
+        val objective = assertNotNull(shape.linearObjective)
+        val mapping = assertNotNull(shape.preparedPlan.finiteSourceMapping)
+        val witness = mapping.reconstructFrom(shape.problem, guarded)
 
-        assertEquals(source.evaluateCost(sample), objective.evaluateExact(sample))
+        assertEquals(source.numOriginalBoolVars, witness.numBoolVars)
+        assertEquals(source.evaluateCost(witness), objective.evaluateExact(guarded))
+    }
+
+    @Test
+    fun `the portfolio proves an optimum over a guarded unit objective`() {
+        val source = Dimacs.parseWcnfSource(StringCharSource("h 1 2 0\n3 -1 0\n1 -2 0\n"))
+        val invocation = SourceSetup.prepare(SourceSetupRequest(
+            SourceAttachment(source), ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED,
+        ))
+
+        val result = assertIs<SourceExecutionResult.Finite>(SourceSetup.execute(
+            SourceExecutionRequest(invocation, ExecutionOptions(), nodeBudget = NodeBudget(2_000)),
+        ))
+        val completed = assertIs<FiniteSolveOutcome.Completed>(result.result.outcome)
+
+        assertEquals(FiniteSolveVerdict.OPTIMAL, completed.verdict)
     }
 
     @Test

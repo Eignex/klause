@@ -326,7 +326,9 @@ object FinitePipeline {
 }
 
 private fun PreparedSourcePlan.retainingWeightedClauses(sourcePlan: PreparedSourcePlan): PreparedSourcePlan =
-    sourcePlan.weightedClauses?.let(::withWeightedClauses) ?: this
+    sourcePlan.sourceWeightedClauses?.let {
+        withWeightedClauses(it, sourcePlan.workingLinearObjective, sourcePlan.objective)
+    } ?: this
 
 private fun FinitePipelineRequest.anchoredTour(): PreparedAnchoredTour? {
     if (engine != FiniteEngine.MIXED || problem.numRealVars != 0 || preparedPlan.maximize ||

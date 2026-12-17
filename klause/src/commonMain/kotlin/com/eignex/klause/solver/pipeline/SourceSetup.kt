@@ -10,7 +10,6 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.encodingPreparationScope
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.objective.linearUnitObjective
 import com.eignex.klause.solver.result.LpStats
 import com.eignex.klause.solver.validation.statesStrictMargin
 import com.eignex.klause.solver.validation.strictMargin
@@ -177,7 +176,11 @@ object SourceSetup {
             )
         }
         val weighted = request.source.weightedClauses
-        val linearUnits = weighted?.linearUnitObjective(stop)
+        val units = weighted?.prepareUnitCosts(stop)
+        if (weighted != null && units?.definitions != null) {
+            units.selectGuardedRoute(request, weighted, projections, stop)?.let { return it }
+        }
+        val linearUnits = units?.takeIf { it.problem === problem }?.objective
         val route = problem.pipelineRoute(
             projections = projections,
             objective = request.objective ?: linearUnits,

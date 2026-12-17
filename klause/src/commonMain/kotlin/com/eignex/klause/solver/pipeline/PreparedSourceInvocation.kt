@@ -11,6 +11,7 @@ internal class SourceRouteSelection(
     val route: SourceProblemRoute,
     val cancellation: ExecutionControl,
     val linearSource: PreparedLinearSource? = null,
+    val workingDefinitionReferences: SourceDefinitionReferences? = null,
 ) {
     val source: SourceAttachment get() = request.source
     val operation: ExecutionOperation get() = request.operation
@@ -35,7 +36,7 @@ internal class SourceRouteSelection(
     }
 
     val finiteObjective: LinearObjective? = finite?.let { selected ->
-        val unitObjective = selected.preparedPlan.objective.takeIf { source.weightedClauses != null }
+        val unitObjective = selected.preparedPlan.workingLinearObjective.takeIf { source.weightedClauses != null }
         request.finiteObjective(linearSource?.objective ?: request.objective ?: unitObjective)
     }
 

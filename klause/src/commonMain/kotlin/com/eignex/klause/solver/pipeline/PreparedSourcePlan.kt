@@ -184,11 +184,26 @@ class PreparedSourcePlan private constructor(
     internal val workingLinearObjective: LinearObjective?
         get() = operation.workingLinearObjective ?: operation.objective
 
-    internal val weightedClauses: WeightedClauseSource? get() = operation.weightedClauses
+    internal val sourceWeightedClauses: WeightedClauseSource? get() = operation.weightedClauses
+    internal val weightedClauses: WeightedClauseSource?
+        get() = sourceWeightedClauses.takeIf { workingLinearObjective == null }
 
-    internal fun withWeightedClauses(source: WeightedClauseSource): PreparedSourcePlan {
+    internal fun withWeightedClauses(
+        source: WeightedClauseSource,
+        workingObjective: LinearObjective? = null,
+        sourceObjective: LinearObjective? = null,
+    ): PreparedSourcePlan {
         require(sourceModel === source.problem) { "weighted clauses belong to another source" }
-        return PreparedSourcePlan(preparation, PreparedOperationBinding(weightedClauses = source), finiteSourceMapping)
+        require((sourceObjective == null) == (workingObjective == null)) {
+            "a guarded weighted objective must retain its equivalent source objective"
+        }
+        return PreparedSourcePlan(
+            preparation,
+            PreparedOperationBinding(
+                objective = sourceObjective, workingLinearObjective = workingObjective, weightedClauses = source,
+            ),
+            finiteSourceMapping,
+        )
     }
 
     internal fun withWorkingLinearObjective(objective: LinearObjective?): PreparedSourcePlan = PreparedSourcePlan(
@@ -199,7 +214,7 @@ class PreparedSourcePlan private constructor(
             quadraticObjective,
             quadraticSense,
             objective,
-            weightedClauses,
+            sourceWeightedClauses,
         ),
         finiteSourceMapping,
     )
@@ -272,7 +287,7 @@ class PreparedSourcePlan private constructor(
 
     /** Bind an immutable linear objective without reselecting source ownership. */
     fun withObjective(objective: LinearObjective, maximize: Boolean = false): PreparedSourcePlan {
-        require(!hasLinearSourceCoordinates && weightedClauses == null) {
+        require(!hasLinearSourceCoordinates && sourceWeightedClauses == null) {
             "the source retains its embedded original objective"
         }
         return PreparedSourcePlan(preparation, PreparedOperationBinding(objective, maximize), finiteSourceMapping)
@@ -283,7 +298,7 @@ class PreparedSourcePlan private constructor(
         objective: QuadraticObjectiveSpec,
         sense: ObjectiveSense = ObjectiveSense.MINIMIZE,
     ): PreparedSourcePlan {
-        require(!hasLinearSourceCoordinates && weightedClauses == null) {
+        require(!hasLinearSourceCoordinates && sourceWeightedClauses == null) {
             "the source retains its embedded original objective"
         }
         return PreparedSourcePlan(
