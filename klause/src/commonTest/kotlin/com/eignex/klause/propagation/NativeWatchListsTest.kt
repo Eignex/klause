@@ -126,6 +126,19 @@ class NativeWatchListsTest {
         assertEquals(before, watchMemory(watches, "ownedPrimitiveBytes"))
     }
 
+    @Test
+    fun `marking root retirement should leave the source length storage unallocated`() {
+        val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(63, 64))), 130)
+        val before = watchMemory(watches, "ownedPrimitiveBytes")
+
+        watches.markRootSourceRetired(63)
+
+        assertTrue(watches.holdsRetired(63))
+        assertTrue(watchMemory(watches, "ownedPrimitiveBytes") - before < 64L * Int.SIZE_BYTES)
+        watches.clearRetired(63)
+        assertEquals(before, watchMemory(watches, "ownedPrimitiveBytes"))
+    }
+
     private fun watchMemory(watches: NativeWatchLists, metric: String = "ownedReferenceSlots"): Long {
         val sample = SharingMemoryObservation(1_000L, 32, { false }, {})
         val memory = assertNotNull(sample.snapshot { watches.sharingMemory(sample) { false } }.completeValues)
