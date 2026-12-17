@@ -330,4 +330,67 @@ class AtomsTest {
         assertNull(conflict)
         assertEquals(7, state.intDomains[1].min)
     }
+
+    @Test
+    fun `a clause satisfied by its blocker should not fire when its watched bound literal becomes false`() {
+        val session = PropagationSession(Problem(0, 3, Array(3) { IntDomain(0, 9) }, emptyArray()), nativeSat = false)
+        session.configureAttribution(enabled = true, historicalTables = false)
+        session.addLearnedClause(Clause(IntArray(3) { session.boundGeLit(it, 5, positive = true) }), lbd = 2)
+        session.pinIntAtLeast(1, 5)
+        val fires = session.clauseFires()
+
+        session.pinIntAtMost(0, 4)
+
+        assertEquals(fires, session.clauseFires())
+    }
+
+    @Test
+    fun `a clause skipped while satisfied should propagate once backtracking clears its blocker`() {
+        val session = PropagationSession(Problem(0, 3, Array(3) { IntDomain(0, 9) }, emptyArray()), nativeSat = false)
+        session.configureAttribution(enabled = true, historicalTables = false)
+        session.addLearnedClause(Clause(IntArray(3) { session.boundGeLit(it, 5, positive = true) }), lbd = 2)
+        session.pinIntAtLeast(1, 5)
+        val fires = session.clauseFires()
+        session.pinIntAtMost(0, 4)
+        assertEquals(fires, session.clauseFires())
+        session.popToLevel(0)
+
+        session.pinIntAtMost(0, 4)
+        session.pinIntAtMost(2, 4)
+
+        assertEquals(5, session.intDomain(1).min)
+    }
+
+    @Test
+    fun `interrupting a wake with true blockers should resume the unblocked clauses only`() {
+        val state = freshState(numVars = 2, hi = 255, numBoolVars = 2)
+        state.factorAttribution = FactorAttribution()
+        val thresholds = IntArray(64) { state.atomVarGe(0, it.toLong() + 1) }
+        val blocker = Lit.make(state.atomVarGe(1, 5), true)
+        for (atom in thresholds) {
+            state.addLearnedClause(Clause(intArrayOf(Lit.make(atom, false), blocker, Lit.make(0, true))), lbd = 2)
+        }
+        state.addLearnedClause(Clause(intArrayOf(Lit.make(thresholds.last(), false), Lit.make(1, true))), lbd = 2)
+        state.beginLevel(1, fid = -1)
+        check(state.tightenIntMin(1, 5))
+        assertNull(state.runToFixpoint(allFactors = false))
+        val fires = state.factorAttribution?.snapshot()?.get("factorClauseFires") ?: 0L
+        state.beginLevel(0, fid = -1)
+        state.finiteMutationInterruptible = true
+        state.finiteWork.cancellation = ExecutionControl {
+            state.pendingFiniteMutation != null && state.atoms.truth[thresholds[15] - 2] == 1
+        }
+
+        assertFailsWith<FinitePropagationInterrupted> { state.tightenIntMin(0, 64) }
+        assertNotNull(state.pendingFiniteMutation)
+        assertNull(state.boolValues[1])
+        state.finiteWork.cancellation = ExecutionControl.Never
+        assertNull(state.runToFixpoint(allFactors = false))
+
+        assertEquals(true, state.boolValues[1])
+        assertNull(state.boolValues[0])
+        assertEquals(fires + 1, state.factorAttribution?.snapshot()?.get("factorClauseFires"))
+    }
+
+    private fun PropagationSession.clauseFires(): Long = learnedLifecycle()["factorClauseFires"] ?: 0L
 }

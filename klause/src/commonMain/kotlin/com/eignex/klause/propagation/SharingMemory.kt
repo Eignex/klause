@@ -87,6 +87,7 @@ internal fun PropagationState.sharingMemory(sample: SharingMemoryObservation) {
     sample.ownedReferences(atoms.watchedByVar, atoms.watchedByVar.size.toLong(), true)
     sample.ownedReferences(atoms.kind, atoms.kind.size.toLong(), true)
     sample.ownedReferences(atoms.watchersByLit, atoms.watchersByLit.size.toLong(), true)
+    sample.ownedReferences(atoms.blockersByLit, atoms.blockersByLit.size.toLong(), true)
     var channelBytes = 0L
     for (pending in pendingChanneling) {
         sample.step()
@@ -97,7 +98,7 @@ internal fun PropagationState.sharingMemory(sample: SharingMemoryObservation) {
     sample.record(mapOf(
         "atomCapacityBytes" to atomBytes,
         "atomReferenceSlots" to atoms.kind.size.toLong() + atoms.ant.size + atoms.undoAnt.size +
-            atoms.watchersByLit.size + atoms.byIntVar.size + atoms.watchedByVar.size,
+            atoms.watchersByLit.size + atoms.blockersByLit.size + atoms.byIntVar.size + atoms.watchedByVar.size,
         "pendingChannelingPayloadBytes" to channelBytes,
         "pendingChannelingReferenceSlots" to pendingChanneling.size.toLong(),
         "atomCount" to atoms.intVar.size.toLong(),
@@ -241,12 +242,16 @@ private fun PropagationState.learnedSharingMemory(
     }
     sample.owned(watches.pos, watches.pos.primitiveCapacityBytes, protectedWatchIndex)
     sample.ownedReferences(watches.pos, watches.pos.referenceCapacity, protectedWatchIndex)
-    for (posting in atoms.watchersByLit) {
+    for (literal in atoms.watchersByLit.indices) {
         sample.step()
-        if (posting == null) continue
-        watchers += posting.borrowBackingArray().size.toLong() * Int.SIZE_BYTES
+        val posting = atoms.watchersByLit[literal] ?: continue
+        val blockers = checkNotNull(atoms.blockersByLit[literal])
+        val retained = protectedPosting(sample, posting, protected)
+        watchers += (posting.borrowBackingArray().size.toLong() + blockers.borrowBackingArray().size) * Int.SIZE_BYTES
         sample.owned(posting.borrowBackingArray(), posting.borrowBackingArray().size.toLong() * Int.SIZE_BYTES,
-            protectedPosting(sample, posting, protected))
+            retained)
+        sample.owned(blockers.borrowBackingArray(), blockers.borrowBackingArray().size.toLong() * Int.SIZE_BYTES,
+            retained)
     }
     val events = intEvents
     val overflow = events.overflow
