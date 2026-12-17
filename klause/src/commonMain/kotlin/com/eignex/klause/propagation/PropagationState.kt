@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.factor.arithmetic.ReifiedCardinalityPropagator
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.ClausePropagator
 import com.eignex.klause.factor.bool.IndexedPresolveClausePropagator
@@ -1228,7 +1229,7 @@ class PropagationState private constructor(
             if (v < 0) break
             for (fid in nonBoolWatcherOcc[v]) {
                 work++
-                propEnq(fid)
+                enqueueBoolOccurrence(fid, v)
                 if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
             }
             val falseLit = Lit.make(v, !boolValueBits.get(v))
@@ -1579,7 +1580,7 @@ class PropagationState private constructor(
         if (rootOccurrences == null) {
             val occurrences = nonBoolWatcherOcc[v]
             work += occurrences.size
-            for (fid in occurrences) propEnq(fid)
+            for (fid in occurrences) enqueueBoolOccurrence(fid, v)
         } else {
             try {
                 val occurrences = rootOccurrences.value
@@ -1606,6 +1607,14 @@ class PropagationState private constructor(
             if (blocker == NO_BLOCKER || !litTrue(blocker)) propEnq(factor)
         }
         return true
+    }
+
+    private fun enqueueBoolOccurrence(fid: Int, variable: Int) {
+        if (nativeBaseClauses != null) {
+            val cardinality = baseFactors[fid] as? ReifiedCardinalityPropagator
+            if (cardinality?.wakesOnBoolPin(this, variable) == false) return
+        }
+        propEnq(fid)
     }
 
     // [IntEvent.FIXED_BIT] is added for a singleton result, so a mutator passes only the kind it caused.

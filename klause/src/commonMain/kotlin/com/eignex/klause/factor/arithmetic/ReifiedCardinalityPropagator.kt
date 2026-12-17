@@ -5,6 +5,7 @@ import com.eignex.klause.factor.bool.internals.pbFalseFormAntecedents
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
+import com.eignex.util.arrays.binarySearchInt
 
 internal class ReifiedCardinalityPropagator(
     private val auxBoolVar: Int,
@@ -14,6 +15,17 @@ internal class ReifiedCardinalityPropagator(
     val boolVars: IntArray,
     val intVars: IntArray,
 ) : Propagator {
+
+    internal fun wakesOnBoolPin(state: PropagationState, variable: Int): Boolean {
+        if (max != literals.size || variable == auxBoolVar) return true
+        state.work++
+        if (state.boolValues[auxBoolVar] != false) return true
+        // A false guard on a lower bound requires an at-most count. Only a true term can tighten it.
+        state.work++
+        val value = state.boolValues[variable] ?: return true
+        state.work++
+        return literals.binarySearchInt(Lit.make(variable, value)) >= 0
+    }
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? {
         val auxLit = state.boolValues[auxBoolVar]?.let { Lit.make(auxBoolVar, !it) } ?: Lit.NONE
