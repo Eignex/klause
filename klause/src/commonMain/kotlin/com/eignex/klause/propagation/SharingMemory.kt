@@ -219,6 +219,12 @@ private fun PropagationState.learnedSharingMemory(
     learned.integerRows?.sharingMemory(sample, protectedInteger)
     var watchers = watches.pos.primitiveCapacityBytes
     var protectedWatchIndex = false
+    watchers += watches.observeStagedMemory(sample) { factor ->
+        sample.step()
+        val retained = factor < baseFactorCount || sample.contains(protected, factor - baseFactorCount)
+        protectedWatchIndex = protectedWatchIndex || retained
+        retained
+    }
     sample.ownedReferences(watches.byLit, watches.byLit.size.toLong(), true)
     sample.ownedReferences(watches.blockersByLit, watches.blockersByLit.size.toLong(), true)
     for (literal in watches.byLit.indices) {

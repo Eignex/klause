@@ -1152,12 +1152,10 @@ class PropagationState private constructor(
                 if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
             }
             val falseLit = Lit.make(v, !boolValueBits.get(v))
-            val watchers = watches.byLit[falseLit]
-            val blockers = watches.blockersByLit[falseLit]
-            for (i in 0 until watchers.size) {
+            for (i in 0 until watches.postingSize(falseLit)) {
                 work++
-                val blocker = blockers[i]
-                if (blocker == NO_BLOCKER || !litTrue(blocker)) propEnq(watchers[i])
+                val blocker = watches.blockerAt(falseLit, i)
+                if (blocker == NO_BLOCKER || !litTrue(blocker)) propEnq(watches.factorAt(falseLit, i))
                 if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
             }
             if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)

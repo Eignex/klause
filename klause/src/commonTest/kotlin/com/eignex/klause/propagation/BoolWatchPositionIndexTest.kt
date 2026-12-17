@@ -45,11 +45,30 @@ class BoolWatchPositionIndexTest {
         postings[0].add(0)
         postings[2].add(1)
 
-        assertEquals(null, index.detachInline(0, true, postings))
+        assertEquals(null, index.detachInline(0, true) { literal, position -> postings[literal][position] == 0 })
 
         assertEquals(2, index.size)
         assertEquals(0, index.getOrDefault(0L, -1))
         assertEquals(0, index.getOrDefault(2L, -1))
+    }
+
+    @Test
+    fun `removing a packed base row releases its page beside a live row`() {
+        val index = BoolWatchPositionIndex(2_048, packedBase = true)
+        index.put(packWatch(0, 0), 0)
+        val lowBytes = index.primitiveCapacityBytes
+        val lowReferences = index.referenceCapacity
+        index.putPair(1_024, 0, 1, 2, 0)
+        index.put(packWatch(1_024, 4), 2)
+
+        assertEquals(2, index.removeAndGet(packWatch(1_024, 4), -1))
+        val detached = index.detachInline(1_024, true) { _, _ -> true }
+
+        assertEquals(1, detached?.firstValue)
+        assertEquals(0, detached?.secondValue)
+        assertEquals(0, index.getOrDefault(packWatch(0, 0), -1))
+        assertEquals(lowBytes, index.primitiveCapacityBytes)
+        assertEquals(lowReferences, index.referenceCapacity)
     }
 
     @Test

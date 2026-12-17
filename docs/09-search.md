@@ -696,6 +696,10 @@ One-shot root preparation allocates literal watch pages on demand. A page
 stores each literal's first factor and blocker together, growing a posting
 only when more watches share that literal. It uses the same append, blocker
 filtering and swap-removal rules as the retained search index.
+Staged general queries use the same paired postings. Base-factor reverse
+positions live in pages with two packed positions per row and sparse overflow.
+Resumable seed processing reads each posting in order. Learned-clause
+compaction rewrites the paired entries and rebuilds their reverse positions.
 With built-in propagators and no assumptions, assigned Booleans have
 implicit decision level zero. Conditioned roots record their Boolean levels.
 Built-in one-shot roots keep forcing factor IDs in pages allocated on demand

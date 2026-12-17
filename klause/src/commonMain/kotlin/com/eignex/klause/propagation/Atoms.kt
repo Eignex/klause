@@ -547,9 +547,9 @@ internal fun PropagationState.installLitWatch(
     if (v < problem.numBoolVars) {
         val index = watches
         val copyWork = if (index.hasPresolveSeed) index.prepareMutation(lit) else 0L
-        val indexWork = copyWork + index.pos.put(packWatch(fid, lit), index.postingSize(lit))
+        val indexWork = copyWork + index.pos.put(packWatch(fid, lit), index.postingSize(lit)) +
+            index.append(lit, fid, blocker)
         if (preparation) preparationIndexWork += indexWork else work += indexWork
-        index.append(lit, fid, blocker)
     } else {
         val idx = atomLitWatchIndex(lit)
         val list = atoms.watchersByLit[idx] ?: IntArrayList(initialCapacity = 2).also { atoms.watchersByLit[idx] = it }
