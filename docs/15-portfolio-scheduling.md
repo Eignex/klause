@@ -117,8 +117,10 @@ projection, indexes, watch registration, root propagation, assumptions, LP plann
 and shared-search installation, checkpointing every 256 entries. A handoff that
 reaches its segment deadline returns before search, and the next segment resumes
 without restarting completed steps. A paused cursor cannot publish an assignment or
-an incomplete fixpoint as a refutation; a completed root conflict can. The packed
-native-SAT optimization path opens its root as one operation under the invocation
+an incomplete fixpoint as a refutation; a completed root conflict can. The staged
+Boolean index keeps dense lookup arrays. Unused literals share an empty posting,
+and the first watch on a literal allocates its private posting and blocker lists.
+The packed native-SAT optimization path opens its root as one operation under the invocation
 stop. The scheduler records the opening's work and retains the handle when the
 probe expires. Public satisfaction constructors stay eager. See
 [finite propagation](09-search.md#finite-propagation).

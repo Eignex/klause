@@ -217,27 +217,26 @@ private fun PropagationState.learnedSharingMemory(
     }
     sample.ownedReferences(refPayloadStore, refPayloadStore.size.toLong(), baseFactorCount > 0 || protectedRows)
     learned.integerRows?.sharingMemory(sample, protectedInteger)
-    var watchers = watches.pos.primitiveCapacityBytes
+    val emptyPosting = watches.sharedEmptyPostingStorage
+    val emptyPostingBytes = (emptyPosting?.size ?: 0).toLong() * Int.SIZE_BYTES
+    if (emptyPosting != null) sample.owned(emptyPosting, emptyPostingBytes, true)
+    var watchers = watches.pos.primitiveCapacityBytes + emptyPostingBytes
     var protectedWatchIndex = false
     sample.ownedReferences(watches.byLit, watches.byLit.size.toLong(), true)
     sample.ownedReferences(watches.blockersByLit, watches.blockersByLit.size.toLong(), true)
     for (literal in watches.byLit.indices) {
         sample.step()
         val posting = watches.byLit[literal]
-        val blockers = watches.blockersByLit[literal]
+        val entries = posting.borrowBackingArray()
+        if (entries === emptyPosting) continue
+        val blockers = watches.blockersByLit[literal].borrowBackingArray()
         val retained = protectedPosting(sample, posting, protected)
         protectedWatchIndex = protectedWatchIndex || retained
-        watchers += (posting.borrowBackingArray().size.toLong() + blockers.borrowBackingArray().size) * Int.SIZE_BYTES
-        sample.owned(
-            posting.borrowBackingArray(),
-            posting.borrowBackingArray().size.toLong() * Int.SIZE_BYTES,
-            retained,
-        )
-        sample.owned(
-            blockers.borrowBackingArray(),
-            blockers.borrowBackingArray().size.toLong() * Int.SIZE_BYTES,
-            retained,
-        )
+        val entryBytes = entries.size.toLong() * Int.SIZE_BYTES
+        val blockerBytes = blockers.size.toLong() * Int.SIZE_BYTES
+        watchers += entryBytes + blockerBytes
+        sample.owned(entries, entryBytes, retained)
+        sample.owned(blockers, blockerBytes, retained)
     }
     sample.owned(watches.pos, watches.pos.primitiveCapacityBytes, protectedWatchIndex)
     sample.ownedReferences(watches.pos, watches.pos.referenceCapacity, protectedWatchIndex)
