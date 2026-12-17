@@ -15,7 +15,8 @@ import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.storage.borrowBackingArray
 import com.eignex.util.collections.storage.primitiveCapacityBytes
 
-// Never discards permanent or glue clauses.
+// Never discards permanent or glue clauses. Native passes run here; the general store reduces on the conflict schedule of
+// [LearnedStoreSchedule], and a restart only compacts its retired slots.
 internal fun forgetIfOverCap(
     session: PropagationSession,
     params: BacktrackParams,
@@ -25,7 +26,7 @@ internal fun forgetIfOverCap(
     val cap = params.maxLearnedClauses ?: return
     val startWork = session.work
     val cancelled = { params.cancellation() }
-    if (session.activeLearnedClauseCount > cap || session.nativeCapWindowPending) {
+    if (session.usesNativeSat && (session.reducibleLearnedClauseCount > cap || session.nativeCapWindowPending)) {
         forgetWindow(session, params, cap, startWork, cancelled)
     }
     if (session.learnedClauseCount > session.activeLearnedClauseCount) {

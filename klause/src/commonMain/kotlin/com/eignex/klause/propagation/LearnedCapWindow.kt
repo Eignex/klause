@@ -26,7 +26,9 @@ internal fun PropagationState.maintainGeneralCapWindow(
     val retiredBefore = learned.retiredCount
     val completed = try {
         budget.visit(0L, 64L)
-        learned.capRanking.advance(cap, learned.permanentClauseCount + learned.permanentArithmeticCount, budget,
+        // Permanent rows (model blockers, channeling clauses, the objective cutoff) never retire and sit outside the
+        // cap; counting them would retire every reducible row once they outgrow it.
+        learned.capRanking.advance(cap, 0, budget,
             generalCapPolicy(budget, canDrop, keep))
     } catch (_: ReclamationPreparation.Deferred) {
         // Completed row transactions retain their handles; each resumed row rechecks its current owners.
