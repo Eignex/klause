@@ -29,9 +29,11 @@ object Opb {
         settings: ProblemSettings = KlauseConfig.current.problemSettings(),
         semanticOverrides: SemanticOverrides = SemanticOverrides(),
     ): OpbProblem {
-        val numDeclaredVars = openSource().useSource(OpbSyntax::variableCount)
-        val decoder = OpbDecoder.Lowering(numDeclaredVars, settings, opbSemantics.resolve(semanticOverrides))
-        openSource().useSource { OpbSyntax.read(it, numDeclaredVars, decoder::accept) }
+        val header = openSource().useSource(OpbSyntax::sourceHeader)
+        val decoder = OpbDecoder.Lowering(
+            header.numDeclaredVars, settings, opbSemantics.resolve(semanticOverrides), header.softTop,
+        )
+        openSource().useSource { OpbSyntax.read(it, header.numDeclaredVars, decoder::accept) }
         return decoder.finish()
     }
 }

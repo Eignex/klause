@@ -77,17 +77,20 @@ comments, and the variable count is the largest index referenced. WBO adds a
 nonnegative cost. Coefficients and bounds are parsed at arbitrary integer width.
 
 The parser consumes one semicolon-terminated statement at a time. Direct loading
-from a regular file makes a first pass to find the largest source variable index, so
-auxiliary variables follow the source variables. The second pass lowers each
-statement in order before reading the next, releasing its syntax and temporary
-term arrays. One-shot streams lower from a parsed source document.
+from a regular file makes a first pass to find the largest source variable index
+and final soft top. Auxiliary variables follow the source variables. The second
+pass lowers each statement in order before reading the next, releasing its syntax
+and temporary term arrays. One-shot streams lower from a parsed source document.
 
 Lowering gives each distinct product one shared AND indicator, recorded as a
 `BoolFoldDefinition` for consumers that maintain Boolean definitions. A hard
 relation becomes `PseudoBoolean`; a soft relation becomes `ReifiedPseudoBoolean`
 with a fresh satisfaction literal, and its cost enters the objective on the negation
 of that literal. A soft top adds the hard relation that the total violated cost
-stays below the top.
+stays below the top. With a positive top and nonnegative costs, a penalty at
+or above the top rules out a violation. Its predicate enters the hard model
+directly. The remaining soft rows supply the objective penalties and the
+terms of the top constraint.
 
 Coefficient width allocates no integer channels and selects no other relation;
 [weighted Boolean consumers](02-model.md#weighted-boolean-relations)

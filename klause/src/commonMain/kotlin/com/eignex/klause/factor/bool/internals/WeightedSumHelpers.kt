@@ -385,7 +385,7 @@ internal fun buildSignedLitsByVar(literals: IntArray, exclude: Int = -1): IntLon
 internal inline fun nonReifiedBoolUpdateBreakMakeLoop(
     state: LocalSearchState,
     flippedVar: Int,
-    signedByVar: IntLongMap,
+    signedForVar: (Int) -> Long,
     boolVars: IntArray,
     oldSum: Long,
     newSum: Long,
@@ -395,7 +395,7 @@ internal inline fun nonReifiedBoolUpdateBreakMakeLoop(
     val oldDeg = degreeAt(oldSum, cap)
     val newDeg = degreeAt(newSum, cap)
     for (u in boolVars) {
-        val signedU = signedByVar[u]
+        val signedU = signedForVar(u)
         if (signedU == 0L) continue
         val uPost = state.assignment.boolValue(u)
         val uPre = if (u == flippedVar) !uPost else uPost

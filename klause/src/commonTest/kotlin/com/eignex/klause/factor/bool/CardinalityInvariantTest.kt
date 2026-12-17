@@ -49,6 +49,10 @@ class CardinalityInvariantTest {
                 PseudoBoolean(longArrayOf(2, 4, 3, 1), mixed, PbOp.GE, 5L),
             "pseudo boolean with negative weights" to
                 PseudoBoolean(longArrayOf(2, -3, 4, -1), IntArray(4) { pos(it) }, PbOp.LE, 1L),
+            "pseudo boolean with repeated and cancelling literals" to
+                PseudoBoolean(
+                    longArrayOf(1, 2, 3, 3, 4), intArrayOf(pos(0), pos(0), pos(1), neg(1), pos(2)), PbOp.GE, 5L,
+                ),
             "reified cardinality, mixed polarity" to
                 ReifiedCardinality(auxBoolVar = 4, literals = mixed, min = 1, max = 2),
             "reified pseudo boolean GE with negative literals" to

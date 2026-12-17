@@ -266,6 +266,8 @@ batch ends projection preparation and active callers receive the original failur
 Each variable's occurrence index lists each active factor once, so a move
 updates every invariant reading the coordinate exactly once. Assignments, random
 generators, weights and invariant payloads belong to each live state.
+When preparation also builds a propagation index, a wakeup row with the same
+ordered factors as its full occurrence row shares the backing array.
 
 The objective ratchet is a private scoring factor. With built-in propagation it
 shares the prepared root domains and deductions under a fresh factor selection
@@ -293,6 +295,8 @@ for the linear term view resume in batches of 256 definitions before move scorin
 Reified cardinality and pseudo-Boolean invariants share signed aggregate flip
 accounting with their Boolean break/make helpers. Their truth predicates, initial
 aggregates and repair proposals remain factor-specific.
+Scoring a signed-word `PseudoBoolean` factor reads its ordered coefficients.
+Each live state owns its running activity.
 
 Global cardinality maintains one tally per distinct cover value and evaluates each
 original count entry against its value's tally.

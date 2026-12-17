@@ -50,21 +50,30 @@ internal object OpbDecoder {
         document: OpbDocument,
         settings: ProblemSettings = KlauseConfig.current.problemSettings(),
         semantics: EffectiveSourceSemantics = opbSemantics.resolve(),
-    ): OpbProblem = Lowering(document.numDeclaredVars, settings, semantics).run {
-        document.statements.forEach(::accept)
-        finish()
+    ): OpbProblem {
+        val top = (document.statements.lastOrNull { it is OpbStatement.SoftHeader } as? OpbStatement.SoftHeader)?.top
+        val hasNegativeCost = top != null && top > 0L && document.statements.any {
+            ((it as? OpbStatement.Constraint)?.softCost ?: 0L) < 0L
+        }
+        return Lowering(document.numDeclaredVars, settings, semantics, top, !hasNegativeCost).run {
+            document.statements.forEach(::accept)
+            finish()
+        }
     }
 
     class Lowering(
         private val numDeclaredVars: Int,
         settings: ProblemSettings,
         semantics: EffectiveSourceSemantics,
+        private val expectedSoftTop: Long?,
+        nonnegativeCosts: Boolean = true,
     ) {
         private val builder = Builder(numDeclaredVars, settings, semantics)
         private val objectiveWeights = HashMap<Int, BigInt>()
         private var objectiveConstant = BIG_ZERO
         private var hasObjective = false
         private var softTop: Long? = null
+        private val hardeningTop = expectedSoftTop?.takeIf { nonnegativeCosts && it > 0L }
         private val softCosts = LongArrayList()
         private val softViolations = IntArrayList()
 
@@ -86,7 +95,10 @@ internal object OpbDecoder {
         private fun addConstraint(relation: OpbRelation, softCost: Long?) {
             val terms = relation.terms
             val literals = builder.lowerLiterals(terms)
-            val sat = softCost?.let { builder.newBool() }
+            if (softCost != null) hasObjective = true
+            // A single penalty at or above the top excludes a violation even when every other row holds.
+            val hardened = softCost != null && hardeningTop != null && softCost >= hardeningTop
+            val sat = if (hardened) null else softCost?.let { builder.newBool() }
             val signedWeights = (terms as? OpbTerms)?.longCoefficients
             builder.factors += if (signedWeights != null && relation.bound.fitsLong()) {
                 val bound = relation.bound.toLongExact()
@@ -103,15 +115,16 @@ internal object OpbDecoder {
                 else ReifiedPseudoBoolean(sat, weights, literals, relation.op, relation.bound)
             }
             if (sat != null) {
-                hasObjective = true
-                objectiveConstant += bigIntOf(softCost)
-                softCosts.add(softCost)
+                val cost = checkNotNull(softCost)
+                objectiveConstant += bigIntOf(cost)
+                softCosts.add(cost)
                 softViolations.add(Lit.make(sat, positive = false))
             }
         }
 
         fun finish(): OpbProblem {
             val top = softTop
+            if (top != expectedSoftTop) throw OpbFormatException("soft top changed between input passes")
             if (top != null && softViolations.size > 0) {
                 if (top == Long.MIN_VALUE) throw OpbLoweringException("OPB soft top is too small: $top")
                 builder.factors += PseudoBoolean(softCosts.toLongArray(), softViolations.toIntArray(), PbOp.LE, top - 1)
