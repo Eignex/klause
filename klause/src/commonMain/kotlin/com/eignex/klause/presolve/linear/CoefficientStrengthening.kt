@@ -227,13 +227,14 @@ internal object CoefficientStrengthening {
     }
 
     private fun strengthenPb(factor: PseudoBoolean): Factor? {
-        val g = PresolveShared.gcdOf(factor.weights)
+        val constants = checkNotNull(factor.integerConstants)
+        val g = PresolveShared.gcdOf(constants.coefficients)
         val gcdReduced: PseudoBoolean = if (g <= 1L) {
             factor
         } else {
             when (val reduced = reduceBound(toRel(factor.op), factor.bound, g)) {
                 is Reduced.Bound -> PseudoBoolean(
-                    PresolveShared.divAll(factor.weights, g),
+                    LongArray(factor.size) { constants.coeff(it) / g },
                     factor.literals.copyOf(),
                     factor.op,
                     reduced.bound,
@@ -257,11 +258,12 @@ internal object CoefficientStrengthening {
             PbOp.EQ -> return input
 
             PbOp.GE -> {
+                val constants = checkNotNull(input.integerConstants)
                 var s = 0L
-                for (w in input.weights) s += w
+                for (i in 0 until input.size) s += constants.coeff(i)
                 val nb = s - input.bound
                 PseudoBoolean(
-                    input.weights.copyOf(),
+                    constants.coeffs,
                     IntArray(input.literals.size) { Lit.negate(input.literals[it]) },
                     PbOp.LE,
                     nb,
@@ -271,9 +273,10 @@ internal object CoefficientStrengthening {
         val n = pb.literals.size
         val weights = LongArray(n)
         val lits = IntArray(n)
+        val constants = checkNotNull(pb.integerConstants)
         var bound = pb.bound
         for (i in 0 until n) {
-            val wi = pb.weights[i]
+            val wi = constants.coeff(i)
             if (wi < 0) {
                 weights[i] = -wi
                 lits[i] = Lit.negate(pb.literals[i])

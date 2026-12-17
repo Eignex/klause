@@ -254,8 +254,10 @@ contribute one term with their combined weight. `Cardinality` represents each
 repeated literal by its multiplicity in the linear view. A reified relation
 keeps both directions of equivalence. Signed-word rows keep coefficients in their
 compact representation and materialize an array for consumers that request one.
-Weighted Boolean rows expose a tagged
-`LinearRow` for exact theory installation. Native projections use `Long` arithmetic
+Hard pseudo-Boolean factors retain authored terms separately when coalescing
+changes them and supply a linear form on demand. Order-preserving remaps can
+reuse immutable coefficients. Weighted Boolean rows expose a tagged `LinearRow`
+for exact theory installation. Native projections use `Long` arithmetic
 only when activities and residuals fit it, and exact coalesced sums otherwise.
 Presolve lifting, clique and knapsack bounds and LP rows admit only what they can
 represent; a declined projection leaves finite enforcement intact.

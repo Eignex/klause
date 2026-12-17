@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.bool.internals
 
+import com.eignex.klause.factor.areStrictlyIncreasing
 import com.eignex.klause.factor.coalesceLongTerms
 import com.eignex.klause.factor.coalesceWideTerms
 import com.eignex.klause.ir.IntegerConstants
@@ -46,6 +47,7 @@ internal class PseudoBooleanTerms(
 
     fun remap(mapping: VarRemap): PseudoBooleanTerms {
         val mapped = mapping.lits(sourceLiterals)
+        if (mapped.areStrictlyIncreasing()) return PseudoBooleanTerms(mapped, sourceConstants)
         return when (sourceConstants) {
             is IntegerConstants -> {
                 val sourceWeights = if (sourceLiterals === literals) weights else sourceConstants.coeffs
