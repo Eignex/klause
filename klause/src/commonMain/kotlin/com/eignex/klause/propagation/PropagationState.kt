@@ -10,6 +10,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.difference.DifferenceSystem
+import com.eignex.klause.util.ContiguousColumnPromotion
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PagedByteColumn
 import com.eignex.klause.util.ScanMeter
@@ -83,6 +84,15 @@ class PropagationState private constructor(
     internal var cumulativeUnarySubsets: Boolean = false
 
     private val usesNativeSat = nativeSat && projection.isNativeSatEligible
+    private val nativeVariablePromotion = if (usesNativeSat && !oneShotRoot) {
+        ContiguousColumnPromotion { copyWork ->
+            if (copyWork > workLimit - work) false
+            else {
+                work += copyWork
+                true
+            }
+        }
+    } else null
 
     private val compactRootBools: Boolean
     internal val keepsBoolPinOrder: Boolean
@@ -115,7 +125,9 @@ class PropagationState private constructor(
 
     // Native BCP reads one byte per lookup instead of testing two packed bitsets. All pin and
     // undo writes mirror the canonical bits: 0 is open, 1 is false, and 2 is true.
-    internal val nativeBoolTruth = if (usesNativeSat) PagedByteColumn(problem.numBoolVars) else null
+    internal val nativeBoolTruth = if (usesNativeSat) {
+        PagedByteColumn(problem.numBoolVars, nativeVariablePromotion)
+    } else null
 
     internal var hasDirectBoolWrites: Boolean = false
         private set
@@ -266,7 +278,7 @@ class PropagationState private constructor(
 
     private val nativeBoolLevels = if (usesNativeSat &&
         (!compactRootBools || !assumptions.isEmpty || !assumptions.deductions.isEmpty)
-    ) PagedPropagationInts(problem.numBoolVars, -1) else null
+    ) PagedPropagationInts(problem.numBoolVars, -1, nativeVariablePromotion) else null
     private val boolLevels = prepared?.boolLevel
         ?: if (usesNativeSat || (compactRootBools && assumptions.isEmpty && assumptions.deductions.isEmpty)) null
         else IntArray(problem.numBoolVars) { -1 }
@@ -318,8 +330,9 @@ class PropagationState private constructor(
 
     // Per Boolean variable, the undo-log size when its current pin was logged, so a lazy reason can tell a pin
     // that predates its deduction from a later one ([boolPinnedAt]). Meaningful only while the variable is pinned.
-    private val nativeBoolPinPositions =
-        if (usesNativeSat && !compactRootBools) PagedPropagationInts(problem.numBoolVars) else null
+    private val nativeBoolPinPositions = if (usesNativeSat && !compactRootBools) {
+        PagedPropagationInts(problem.numBoolVars, promotion = nativeVariablePromotion)
+    } else null
     private val boolPinPositions =
         prepared?.boolPinPos ?: if (compactRootBools || usesNativeSat) null else IntArray(problem.numBoolVars)
 
@@ -389,8 +402,9 @@ class PropagationState private constructor(
     @Suppress("DoubleMutabilityForCollection") // lazily allocated on conflict
     internal var conflictLevels: IntArray? = null
 
-    private val nativeBoolReasons =
-        if (usesNativeSat && !compactRootBools) PagedPropagationInts(problem.numBoolVars, -1) else null
+    private val nativeBoolReasons = if (usesNativeSat && !compactRootBools) {
+        PagedPropagationInts(problem.numBoolVars, -1, nativeVariablePromotion)
+    } else null
     private val boolReasons = prepared?.boolReason
         ?: if (compactRootBools || usesNativeSat) null else IntArray(problem.numBoolVars) { -1 }
     private val rootBoolReasons = if (compactRootBools) RootBoolReasons(problem.numBoolVars) else null
@@ -423,6 +437,8 @@ class PropagationState private constructor(
     }
 
     internal fun boolReasonIndexMemory(sample: SharingMemoryObservation): Long {
+        nativeBoolTruth?.observeContiguous(sample)
+        nativeBoolLevels?.observeContiguous(sample)
         nativeBoolReasons?.sharingMemory(sample)
         nativeBoolPinPositions?.sharingMemory(sample)
         for (array in listOfNotNull(boolReasons, boolPinPositions)) {
@@ -637,8 +653,9 @@ class PropagationState private constructor(
     internal val initializedWatches: BoolWatcherIndex?
         get() = if (watchIndex.isInitialized()) watchIndex.value else null
 
-    private val nativeBoolPremises =
-        if (usesNativeSat && !compactRootBools) NativeBoolAntecedents(problem.numBoolVars) else null
+    private val nativeBoolPremises = if (usesNativeSat && !compactRootBools) {
+        NativeBoolAntecedents(problem.numBoolVars, nativeVariablePromotion)
+    } else null
     private val boolPremises = prepared?.boolAntecedents
         ?: if (compactRootBools || usesNativeSat) null else arrayOfNulls<IntArray>(problem.numBoolVars)
 
