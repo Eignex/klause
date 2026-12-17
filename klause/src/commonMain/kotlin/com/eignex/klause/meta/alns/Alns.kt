@@ -381,7 +381,9 @@ internal class Alns(
                 val destroyed = destroyOperators[destroyIdx]
                     .destroy(rng, inner.problem, incumbent, objective, destroyFraction,
                         params.assumptions, params.cancellation)
-                val freed = RepairScope.effective(destroyed, params.assumptions, literalSweep, params.cancellation)
+                val freed = if (params.cancellation()) null else {
+                    RepairScope.effective(destroyed, params.assumptions, literalSweep, params.cancellation)
+                }
                 val attempt = repairTrace?.begin(
                     "alns:$destroyIdx:$repairIdx", params.randomSeed, incumbent, incumbent,
                     destroyed.bools, destroyed.ints, freed?.bools ?: intArrayOf(), freed?.ints ?: intArrayOf(),
@@ -392,7 +394,7 @@ internal class Alns(
                     val exact = bestExact ?: if (problem.numRealVars == 0) objective.evaluateExact(bestSample) else null
                     repairTrace?.recordBest(attempt, bestObj, bestSample, exact)
                 }
-                if (freed == null) {
+                if (freed == null || params.cancellation()) {
                     repairTrace?.finish(attempt, RepairEndpoint.Censored)
                     iter++
                     break
@@ -406,6 +408,11 @@ internal class Alns(
                 }
 
                 val pinAssumptions = RepairScope.pins(inner.problem, incumbent, freed).mergedWith(params.assumptions)
+                if (params.cancellation()) {
+                    repairTrace?.finish(attempt, RepairEndpoint.Censored)
+                    iter++
+                    break
+                }
                 val context = RepairContext(
                     inner, perIterParams, objective, pinAssumptions, incumbent, freed, rng, session,
                     backtrack = backtrack, backtrackParams = backtrackParams,

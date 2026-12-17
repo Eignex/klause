@@ -378,12 +378,14 @@ spent opening the repair. A later slice can retry initialization under its curre
 allowance; interruption supplies no refutation or optimality claim.
 
 ALNS alternates destroying part of an incumbent with repairing it. Adjacency
-destruction grows breadth-first through factor occurrences; repair scopes release
-both ends of unit Boolean definitions, and caller pins stay in the repair
-assumptions. Operator choices use the supplied ALNS random stream. When the
-local-search parameters declare a seed, inner repair seeds also draw from that
-stream. Unseeded ordinary invocations allow the inner solver to choose its own
-seeds.
+destruction grows breadth-first through factor occurrences. It seeds each new
+component with a uniform draw from the unreached variables, discarding entries
+as it draws them from a primitive pool. Cancellation discards an unfinished
+proposal. Repair scopes release both ends of unit Boolean definitions, and caller
+pins stay in the repair assumptions. Operator choices use the supplied ALNS
+random stream. When the local-search parameters declare a seed, inner repair
+seeds also draw from that stream. Unseeded ordinary invocations allow the inner
+solver to choose its own seeds.
 
 Before and during its bootstrap and before each iteration, ALNS acquires a supplied
 assignment and the latest shared incumbent. A supplied assignment must cover all coordinates, satisfy the
