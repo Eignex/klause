@@ -283,12 +283,12 @@ cutoff at a root even when other integer coordinates remain. Signed normalizatio
 uses exact arithmetic; a cutoff outside the learned word-sized kernel declines
 without changing ordinary objective bounds.
 
-A non-rebindable minimization whose discrete objective has more than one term with
-at least one integer term holds one objective cutoff row in its propagation session.
-The session registers the row before search, inactive, and binds it only at the
-search root: `Σ terms ≤ T - 1`, where `T` is the working terms, without the constant,
-of the best incumbent the search knows, evaluated exactly from its assignment. That
-incumbent is its own or one of the verified shared incumbents
+A minimization whose discrete objective has more than one term with at least one
+integer term holds one objective cutoff row in its propagation session. The session
+registers the row before search, inactive, and binds it only at the search root. A
+non-rebindable search binds `Σ terms ≤ T - 1`, where `T` is the working terms,
+without the constant, of the best incumbent the search knows, evaluated exactly from
+its assignment. That incumbent is its own or one of the verified shared incumbents
 `BacktrackParams.sharedIncumbents` carries. The row reads neither the gap nor the
 rounded external cutoff, and each later bound only tightens it. It follows an
 improvement after the model block and a better shared incumbent at the next visit to
@@ -303,6 +303,18 @@ value, which the row already enforces, and keeps it for a tighter gap or externa
 cutoff. A search given shared incumbents reports exhaustion as exhausted under a
 shared bound. `SearchRun` counts every node prune and every conflict that no component
 resolves into a learned consequence as a failure without a reason.
+
+A rebindable neighborhood search binds its row at the first root of each binding to
+the caller's cutoff: `Σ terms ≤ ⌈C - k⌉ - 1`, where `C` is the exact cutoff, or the
+exact value of a floating one, and `k` the objective constant, so the row admits
+exactly the points incumbent admission accepts. The caller keeps its cutoff
+non-increasing over the search's life and the search rejects a cutoff that would
+loosen the row, so everything derived from the row (learned objects, root facts on
+retained pins, relaxation reasons) holds in every later binding. Fragment incumbents
+never bind the row, since a later binding's cutoff may admit points no better than
+them; within a binding they prune through the dominance bound and strict-improvement
+admission, without a reason. The search exports no clause and no global nogood:
+its row rests on a cutoff no peer shares.
 
 Branch proposals determine the next exhaustive split. Component hints order its
 alternatives; source-bound atoms give arithmetic decisions stable Boolean names.

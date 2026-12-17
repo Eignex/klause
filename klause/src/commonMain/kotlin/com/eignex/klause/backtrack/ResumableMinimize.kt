@@ -292,6 +292,9 @@ internal class ResumableMinimize(
     private var cutoffRowPending = false
     private var sharedCutoffVersion = 0L
     private var sharedCutoffBound: BigInt? = null
+    private var externalRowCutoff = Double.NaN
+    private var externalRowExact: BigFraction? = null
+    private var externalRowBound: BigInt? = null
     private var lastBoolCutoffValue: BigFraction? = null
     private var lastOpenCutoff: Long? = null
 
@@ -621,8 +624,7 @@ internal class ResumableMinimize(
         if (!boolWeighted && discreteObjective && single >= 0 && !multiple) {
             singleObj = SingleIntObjective(single, objective.intCoefficientValues[single] > 0L)
         }
-        cutoffRow = !rebindable && discreteObjective && !uncovered && rowInts > 0 && rowBools + rowInts > 1 &&
-            singleObj == null
+        cutoffRow = discreteObjective && !uncovered && rowInts > 0 && rowBools + rowInts > 1 && singleObj == null
         if (params.objectiveGuidedValues && (boolWeighted || intWeighted)) {
             params = params.copy(valueSelector = SolutionGuided(IndomainBest(objective)))
         }
@@ -656,6 +658,8 @@ internal class ResumableMinimize(
             )).also {
                 if (params.integerRowLearning) it.enableIntegerRowLearning()
                 if (cutoffRow) it.holdObjectiveCutoff(objective.boolWeightValues, objective.intCoefficientValues)
+                // A repair's row rests on its caller's cutoff, which no peer shares.
+                if (cutoffRow && rebindable) it.withholdsExports = true
                 it.configureArithmeticLearning(params.arithmeticLearningWork, params.arithmeticLearningAllocationBytes)
                 it.configureIntegerRowAdmission(params.integerRowAdmission, params.integerRowReuse)
                 it.configureFirstIntegerRowSubtree(
@@ -981,7 +985,8 @@ internal class ResumableMinimize(
     }
 
     // LNS repair: re-seeds the persistent session on new assumptions and resets the fragment incumbent, while the LP
-    // warm start and learned clauses survive. The caller must keep the objective cutoff non-increasing.
+    // warm start, learned clauses and the cutoff row's bound survive. The caller must keep the objective cutoff
+    // non-increasing; learning from the row stays valid because its bound never loosens.
     fun rebind(assumptions: Assumptions, decisionBudget: Long) {
         globalToken = baseCancellation.lifetimeCancellation()
         startRebind()
@@ -1312,15 +1317,10 @@ internal class ResumableMinimize(
     }
 
     // Holds the strict improvement over the best incumbent this search knows, its own or a shared one, on the
-    // session's cutoff row. Exhausted iff it empties the root.
+    // session's cutoff row; a repair reads its binding's cutoff in place of a shared incumbent. Exhausted iff it
+    // empties the root.
     private fun tightenCutoffRowAtRoot(): SearchRunDisposition {
-        val own = incumbents.current()?.assignment?.let { objectiveCutoffRowBound(objective, it) }
-        val shared = sharedCutoffRowBound()
-        val bound = when {
-            own == null -> shared ?: return SearchRunDisposition.Continue
-            shared == null || own <= shared -> own
-            else -> shared
-        }
+        val bound = cutoffRowTarget() ?: return SearchRunDisposition.Continue
         val last = lastCutoffBound
         // A model that improves nothing still re-runs the row, so the root it is blocked at holds the row's fixpoint,
         // which the skipped domain-sum prune relies on.
@@ -1343,6 +1343,37 @@ internal class ResumableMinimize(
         return SearchRunDisposition.Continue
     }
 
+    // A repair takes only its binding's cutoff: its fragment incumbents never bind the row, since the next binding's
+    // cutoff may admit points no better than them and a row bound never loosens.
+    private fun cutoffRowTarget(): BigInt? {
+        if (rebindable) return externalCutoffRowBound()
+        val own = incumbents.current()?.assignment?.let { objectiveCutoffRowBound(objective, it) }
+        val shared = sharedCutoffRowBound()
+        return when {
+            own == null -> shared
+            shared == null || own <= shared -> own
+            else -> shared
+        }
+    }
+
+    // The row bound of a repair binding's cutoff, from the value admission compares against: the caller's exact
+    // cutoff, else the exact value of its floating one, so the row admits exactly the points the caller asked for. The
+    // caller's cutoff never increases, so neither does this bound, and whatever the row derived holds in every later
+    // binding.
+    private fun externalCutoffRowBound(): BigInt? {
+        val exact = exactObjectiveBoundSupplier?.invoke()
+        val cutoff = externalCutoff()
+        if (cutoff == externalRowCutoff && exact == externalRowExact) return externalRowBound
+        val value = exact ?: if (cutoff.isFinite()) BigFraction.ofDouble(cutoff) else null
+        val bound = value?.let { (it - BigFraction.ofLong(objective.constant)).ceilInteger() - BIG_ONE }
+        val held = lastCutoffBound
+        require(held == null || (bound != null && bound <= held)) { "repair objective cutoff must be non-increasing" }
+        externalRowCutoff = cutoff
+        externalRowExact = exact
+        externalRowBound = bound
+        return bound
+    }
+
     // The row bound of the best shared incumbent, evaluated exactly from its verified assignment, so neither the
     // rounded cutoff the bound supplier reports nor any optimality gap reaches the row. Null until a shared incumbent
     // assigns every problem variable.
@@ -1359,12 +1390,13 @@ internal class ResumableMinimize(
     }
 
     // A shared incumbent better than the row's bound enters the row at the search root, where no open level holds a
-    // deduction made under the old bound; a row whose fixpoint was cut re-runs there too. Exhausted iff it empties
-    // the root.
+    // deduction made under the old bound; a row whose fixpoint was cut re-runs there too. A repair takes its
+    // binding's cutoff here, at the first root of each binding. Exhausted iff it empties the root.
     private fun followCutoffRowAtRoot(): SearchRunDisposition {
         if (!cutoffRow) return SearchRunDisposition.Continue
         if (!cutoffRowPending) {
-            val shared = sharedCutoffRowBound() ?: return SearchRunDisposition.Continue
+            val shared = (if (rebindable) externalCutoffRowBound() else sharedCutoffRowBound())
+                ?: return SearchRunDisposition.Continue
             val last = lastCutoffBound
             if (last != null && shared >= last) return SearchRunDisposition.Continue
         }
@@ -1855,7 +1887,9 @@ internal class ResumableMinimize(
                 if (res is PropagationResult.Unsat) return true
             }
             // Complete source premises make these feasibility clauses independent of the incumbent.
-            params.clauseExchange?.publishGlobal(session.asSharedClause(nogood, nogood.size))
+            if (!session.withholdsExports) {
+                params.clauseExchange?.publishGlobal(session.asSharedClause(nogood, nogood.size))
+            }
         }
         return false
     }
