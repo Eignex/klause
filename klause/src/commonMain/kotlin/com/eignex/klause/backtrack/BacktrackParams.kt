@@ -346,8 +346,6 @@ data class BacktrackParams(
     val costAwarePropagation: Boolean = false,
     /** Check recorded redundancy failures before reconstructing sibling historical reasons. */
     val reasonPreflight: Boolean = false,
-    /** Bounded propositional rebuild diagnostics within root simplification; zero disables capture. */
-    val rootRebuildCaptureVisits: Int = 0,
     /**
      * Private Boolean work: zero disables, positive values bound manual trials, and -1 selects
      * automatic parity admission within a 4,194,304-work grant.
@@ -384,7 +382,6 @@ data class BacktrackParams(
 ) : SolverParams {
     init {
         require(arithmeticLearningWork >= 0L && arithmeticLearningAllocationBytes >= 0L)
-        require(rootRebuildCaptureVisits in 0..1_048_576) { "rebuild capture visits must be in 0..1048576" }
         require(privateRebuildWork in -1L..1_048_576L) {
             "private rebuild work must be -1 (automatic) or in 0..1048576"
         }

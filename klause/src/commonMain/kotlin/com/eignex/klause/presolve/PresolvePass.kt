@@ -225,20 +225,6 @@ enum class PresolvePass(
             StructuralReduction.reduce(problem, ctx.cancellation, ctx.preserveStructure)
     },
 
-    /** Bounded joint-tuple filtering of overlapping tables and table-to-MDD root composition. */
-    COMPOSE_EXTENSIONAL(
-        "extensional",
-        Stage.PROBLEM,
-        Capability.SOURCE,
-        PresolveTiming.MEDIUM,
-        preservesSolutionSet = true,
-        autoEligible = false,
-        skipAfterEmpty = true,
-    ) {
-        override fun applySource(problem: Problem, ctx: PresolveContext) =
-            Presolve.composeExtensional(problem, ctx.cancellation).asSourceDelta()
-    },
-
     /**
      * Folds a clause over sole-use single-variable reified-comparison indicators into one
      * [com.eignex.klause.factor.arithmetic.ComparisonClause]. Finite preparation keeps clauses over columns
@@ -394,23 +380,6 @@ enum class PresolvePass(
     },
 
     /**
-     * Value precedence (Y. C. Law and J. H. M. Lee, "Global Constraints for Integer and Set Value
-     * Precedence", CP 2004, https://doi.org/10.1007/978-3-540-30201-8_28). Opt-in: each of this and
-     * [BREAK_SYMMETRIES] disables the other's detection, so it is an alternative to the value pin.
-     */
-    VALUE_PRECEDENCE(
-        "value-precede",
-        Stage.PROBLEM,
-        Capability.FINITE,
-        PresolveTiming.MEDIUM,
-        preservesSolutionSet = false,
-        autoEligible = false,
-    ) {
-        override fun applyFinite(problem: BakedProblem, ctx: PresolveContext) =
-            Presolve.breakValuePrecedence(problem, ctx.objectiveIntVars, ctx.cancellation)
-    },
-
-    /**
      * Dual fixing: pins a variable to a bound when the objective and constraint structure guarantee an
      * optimum there. Not solution-set preserving.
      */
@@ -447,20 +416,6 @@ enum class PresolvePass(
         ) = DominatedVariables.fixDominatedVariables(
             problem, ctx.objectiveIntCoeffs, ctx.objectiveBoolCoeffs, ctx.cancellation, occurrences,
         )
-    },
-
-    /** Strict-cost replacement across every unconditional ground Table reading a coordinate. */
-    SUBSTITUTE_TABLE_VALUES(
-        "table-substitution",
-        Stage.PROBLEM,
-        Capability.FINITE,
-        PresolveTiming.MEDIUM,
-        preservesSolutionSet = false,
-        autoEligible = false,
-        skipAfterEmpty = true,
-    ) {
-        override fun applyFinite(problem: BakedProblem, ctx: PresolveContext) =
-            TableValueSubstitution.reduce(problem, ctx)
     },
 
     /** Construction-time failed-literal probing, run by [RootBaker]. */
@@ -618,16 +573,6 @@ enum class PresolvePass(
         autoEligible = true,
     ),
 
-    /** Replace exclusively owned Table partitions of plain AllDifferent by Boolean placement choices. */
-    SUBSTITUTE_TUPLE_PACKING(
-        "tuple-packing",
-        Stage.EXTERNAL,
-        Capability.FINITE,
-        PresolveTiming.MEDIUM,
-        preservesSolutionSet = true,
-        autoEligible = false,
-    ),
-
     /**
      * LP-relaxation harvest, run by [PresolvePipeline] between round-engine fixpoints. Exhaustive tier since
      * it solves an LP per probe; it skips a relaxation too large to probe within the search's budget.
@@ -682,7 +627,7 @@ enum class PresolvePass(
         PROBE_FAILED_LITERALS, -> problem.numBoolVars > 0
         ELIMINATE_AFFINE_SINGLETONS, REDUCE_DIOPHANTINE, PROJECT_SINGLETON_INEQUALITIES,
         FUSE_LINEAR_BOUNDS,
-        VALUE_PRECEDENCE, PROBE_INT_BOUNDS, PROBE_INT_HOLES, SUBSTITUTE_BINARY_COLUMNS, -> problem.numIntVars > 0
+        PROBE_INT_BOUNDS, PROBE_INT_HOLES, SUBSTITUTE_BINARY_COLUMNS, -> problem.numIntVars > 0
         MERGE_DUPLICATE_COLUMNS -> problem.numIntVars >= 2
         else -> true
     }

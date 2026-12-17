@@ -53,7 +53,7 @@ internal fun PresolveInvocation?.recordStructuralImpact(
     limit: Int,
     token: ExecutionControl,
 ) {
-    if (this == null || limit == 0 || (pass != "affine" && pass != "structural" && pass != "extensional")) return
+    if (this == null || limit == 0 || (pass != "affine" && pass != "structural")) return
     val view = StructuralImpactView(limit, token)
     for (id in dropped) {
         if (!view.factor("Removed", problem.factors[id], problem)) break

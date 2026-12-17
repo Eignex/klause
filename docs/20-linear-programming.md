@@ -307,11 +307,6 @@ The lift reduces the equality endpoint and the objective bound modulo the diviso
 before applying signs or differences. If the lifted bound exceeds the signed
 domain representation, propagation keeps the available objective bound.
 
-Finite tuple-packing substitution exposes placement selectors as ordinary Boolean
-columns. Per-Table choice rows and shared occupied-value capacities use the core
-cardinality projection, independently of scalar Table hull admission. Native source
-reconstruction recovers the selected tuples; an LP point alone supplies no witness.
-
 ### Bounding and explanations
 
 [LpPropagator](../klause/src/commonMain/kotlin/com/eignex/klause/lp/bounding/LpPropagator.kt)

@@ -12,7 +12,6 @@ import com.eignex.klause.presolve.linear.LinearSubSumAggregation
 import com.eignex.klause.presolve.linear.SingletonInequalityProjection
 import com.eignex.klause.presolve.structural.ComparisonClauseFold
 import com.eignex.klause.presolve.structural.DuplicateColumns
-import com.eignex.klause.presolve.structural.ExtensionalComposition
 import com.eignex.klause.presolve.structural.RedundantConstraints
 import com.eignex.klause.presolve.structural.StructuralReduction
 import com.eignex.klause.propagation.BakedProblem
@@ -30,10 +29,6 @@ import com.eignex.klause.util.ExecutionControl
  * The passes live in per-technique units; this object is their entry surface.
  */
 object Presolve {
-
-    /** Intersect bounded shared tuples of ground tables and compose their projections into MDDs. */
-    fun composeExtensional(problem: Problem, cancellation: ExecutionControl = ExecutionControl.Never): PassDelta =
-        ExtensionalComposition.reduce(problem.factors, cancellation)
 
     /** GCD plus bounded-integer coefficient strengthening for
      *  [com.eignex.klause.factor.arithmetic.Linear] and pseudo-Boolean constraints. */
@@ -248,16 +243,6 @@ object Presolve {
         objectiveBoolVars: Set<Int> = emptySet(),
         cancellation: ExecutionControl = ExecutionControl.Never,
     ): SourceDelta = SymmetryBreaking.breakSourceSymmetries(problem, objectiveIntVars, objectiveBoolVars, cancellation)
-
-    /** Value-precedence breaking over interchangeable value orbits. See [SymmetryBreaking]. */
-    fun breakValuePrecedence(problem: BakedProblem, objectiveIntVars: Set<Int> = emptySet()): PassDelta =
-        breakValuePrecedence(problem, objectiveIntVars, ExecutionControl.Never)
-
-    internal fun breakValuePrecedence(
-        problem: BakedProblem,
-        objectiveIntVars: Set<Int>,
-        cancellation: ExecutionControl,
-    ): PassDelta = SymmetryBreaking.breakValuePrecedence(problem, objectiveIntVars, cancellation)
 
     /** Dual fixing / dominated-variable reductions. See [DominatedVariables]. */
     fun fixDominatedVariables(

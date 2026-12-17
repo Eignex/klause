@@ -264,7 +264,7 @@ internal object SymmetryBreaking {
             val internal = (0 until problem.numIntVars)
                 .filter { it !in objectiveIntVars && domainWithin(columns.finite(it), orbitSet) }
             when {
-                // Value precedence (see [breakValuePrecedence]): one representative per value-symmetry class
+                // Value precedence (Law and Lee, CP 2004): one representative per value-symmetry class
                 // survives, strictly stronger than pinning a single variable. With one variable it degrades
                 // to the single-variable pin.
                 chainPrecedence && internal.size >= 2 -> {
@@ -393,41 +393,6 @@ internal object SymmetryBreaking {
             for (value in start..end) values.add(value)
         }
         return incidence
-    }
-
-    // Value precedence via the native [ValuePrecede] propagator (Law and Lee, "Global Constraints for Integer
-    // and Set Value Precedence", CP 2004, https://doi.org/10.1007/978-3-540-30201-8_28): each verified orbit's
-    // values are introduced in sorted order over the variables whose domain lies within it. Every solution
-    // can be relabeled into this form, so one representative per class survives. Objective variables are
-    // excluded.
-    fun breakValuePrecedence(
-        problem: BakedProblem,
-        objectiveIntVars: Set<Int> = emptySet(),
-        cancellation: ExecutionControl = ExecutionControl.Never,
-    ): PassDelta {
-        val n = problem.numIntVars
-        val columns = activeColumns(problem, FiniteSymmetryColumns(problem), cancellation) ?: return PassDelta()
-        val heldInts = columns.heldInts(objectiveIntVars)
-        val orbits = verifiedValueOrbits(problem, columns, cancellation) ?: return PassDelta()
-        val extra = ArrayList<Factor>()
-        for (orbit in orbits) {
-            if (cancellation()) break
-            if (heldInts.any { columns.contains(it, orbit.first()) }) continue
-            val orbitSet = LongHashSet()
-            orbit.forEach { orbitSet.add(it) }
-            val seq = IntArrayList()
-            for (x in 0 until n) {
-                if (x !in heldInts && domainWithin(columns.finite(x), orbitSet)) seq.add(x)
-            }
-            if (seq.size < 2) continue
-            val sortedValues = orbit.sorted()
-            val seqArray = seq.toIntArray()
-            for (i in 0 until sortedValues.size - 1) {
-                extra.add(ValuePrecede(sortedValues[i], sortedValues[i + 1], seqArray))
-            }
-        }
-        if (extra.isEmpty()) return PassDelta()
-        return PassDelta(addedFactors = extra)
     }
 
     // Unions the value pairs whose transposition verifies; groups beyond [MAX_VERIFIED_GROUP] are skipped.

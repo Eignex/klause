@@ -145,32 +145,6 @@ retaining companion parameters. `verbose=true` requests logging; omission infers
 from those parameters. Quiet comparisons also use `debug=false`,
 `param.portfolio-progress=false` and `harness-jfr=false`. CLI statistics remain enabled.
 
-## Private rebuild qualification capture
-
-Enable `param.root-simplification=true` and
-`param.root-rebuild-capture-visits=8192` with explicit containing
-`param.inprocessing-work` and `param.inprocessing-root-work` grants. The opt-in scan
-runs after stable-ID simplification at eligible scheduled roots and shares I2's work,
-cooldown and debt controls. Keep capture disabled as an equal-total-allowance control.
-`nativeInprocessRootRebuildComplete` counts full views; `Partial` and `Unsupported`
-withhold conclusions. `ProgressPins` excludes the original baked-root facts.
-`StableRemoved`/`StableShortened` count changes already handled without elimination;
-`NewCandidates` counts unfixed columns newly meeting the non-growing resolvent-pair
-proxy described in [the contract](../docs/07-presolve.md#private-worker-qualification).
-It does not build resolvents or qualify objectives, arithmetic passes or learned imports.
-Aggregated views can revisit the same facts. `ScratchBytes` is cumulative modeled
-array allocation, not a peak; a view uses at most `18 * floor(visits / 10)` primitive
-bytes and retains no capture buffers. `CaptureWork` is included in root `Work` and
-worker work, not additional work to sum. Tiny grants may leave every scan partial.
-
-Qualification compares the same hashed source, seed, runtime, physical allocation
-and containing allowances with stable-ID work alone. Production activation requires
-the [private generation contract](../docs/07-presolve.md#private-worker-qualification),
-bounded ownership/reclamation, compatible consuming workers and a benefit after
-all lifecycle costs. A lack of new candidates describes only that complete
-propositional control. Unsupported/partial views need an applicability or grant
-diagnosis; these observations do not retire the rebuilding objective.
-
 `lab/integer-authority-cuts.json` pairs fixed-node numerical frontier runs on
 seeded OPB cycle packing and matching cardinality sources. It records the root
 bound, cut work, checked frontier outcome and source bytes. Select `shapes`,
@@ -825,10 +799,6 @@ independent source checks. The counts describe representation rather than benefi
 partial impact observations cannot establish full deltas. Disable the impact scan
 in timing controls to separate diagnostic cost.
 
-The existing `xcsp3-core/table-substitution-interior`, `-hole` and
-`-outside-reader` controls exercise `presolve=default,+table-substitution`
-against the default. They qualify exact optimization-scoped value exclusion,
-separately from affine Table-column substitution and structural Table reduction.
 Use `portfolio-work` only for compatible mixed/LS worker comparisons, retain its
 logical trace, and distinguish emergency interruption from completed work.
 

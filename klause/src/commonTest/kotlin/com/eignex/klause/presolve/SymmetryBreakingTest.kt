@@ -71,9 +71,6 @@ class SymmetryBreakingTest {
     private fun broken(problem: Problem): Problem =
         problem.bake().let { it.withPassDelta(Presolve.breakSymmetries(it), BakeConfig.NONE) }
 
-    private fun precedence(problem: Problem): Problem =
-        problem.bake().let { it.withPassDelta(Presolve.breakValuePrecedence(it), BakeConfig.NONE) }
-
     private fun checkSound(name: String, problem: Problem, expectReduced: Boolean) {
         val broken = broken(problem)
         val orig = countFeasible(problem)
@@ -94,19 +91,16 @@ class SymmetryBreakingTest {
         val problem = Problem(3, 3, Array(3) { IntDomain(0, 2) }, emptyList()).bake()
 
         assertTrue(Presolve.breakSymmetries(problem).isEmpty)
-        assertTrue(Presolve.breakValuePrecedence(problem).isEmpty)
     }
 
     @Test
     fun `an interrupted active column scan should post no symmetry break`() {
         val problem = Problem(0, 4, Array(4) { IntDomain(0, 2) }, listOf(AllDifferent(intArrayOf(1, 3)))).bake()
 
-        for (pass in listOf(PresolvePass.BREAK_SYMMETRIES, PresolvePass.VALUE_PRECEDENCE)) {
-            val budget = PresolveBudget(6)
-            val context = PresolveContext(cancellation = budget.orSpent(ExecutionControl.Never))
+        val budget = PresolveBudget(6)
+        val context = PresolveContext(cancellation = budget.orSpent(ExecutionControl.Never))
 
-            assertTrue(pass.applyFinite(problem, context).isEmpty)
-        }
+        assertTrue(PresolvePass.BREAK_SYMMETRIES.applyFinite(problem, context).isEmpty)
     }
 
     @Test
@@ -114,7 +108,7 @@ class SymmetryBreakingTest {
         val problem = Problem(0, 3, Array(3) { IntDomain(0, 2) }, listOf(AllDifferent(intArrayOf(0, 2)))).bake()
 
         val result = Presolver.run(
-            problem, PresolveConfig.parse("off,+symmetry,+value-precede"), PresolveContext(solutionSetSensitive = true),
+            problem, PresolveConfig.parse("off,+symmetry"), PresolveContext(solutionSetSensitive = true),
         )
 
         assertTrue(result.passesFired.isEmpty())
@@ -346,14 +340,10 @@ class SymmetryBreakingTest {
         ).bake()
         val optimal = longArrayOf(1, 0, 1, 2)
 
-        for (delta in listOf(
-            Presolve.breakSymmetries(problem, objectiveIntVars = setOf(1)),
-            Presolve.breakValuePrecedence(problem, objectiveIntVars = setOf(1)),
-        )) {
-            val reduced = problem.withPassDelta(delta, BakeConfig.NONE)
+        val delta = Presolve.breakSymmetries(problem, objectiveIntVars = setOf(1))
+        val reduced = problem.withPassDelta(delta, BakeConfig.NONE)
 
-            assertTrue(isFeasible(reduced, BooleanArray(0), optimal))
-        }
+        assertTrue(isFeasible(reduced, BooleanArray(0), optimal))
     }
 
     @Test
@@ -365,12 +355,10 @@ class SymmetryBreakingTest {
             listOf(AllDifferent(intArrayOf(0, 2))),
         ).bake()
 
-        for (delta in listOf(Presolve.breakSymmetries(problem), Presolve.breakValuePrecedence(problem))) {
-            val chains = delta.addedFactors.filterIsInstance<ValuePrecede>()
+        val chains = Presolve.breakSymmetries(problem).addedFactors.filterIsInstance<ValuePrecede>()
 
-            assertEquals(setOf(0L to 1L, 1L to 2L), chains.map { it.s to it.t }.toSet())
-            assertTrue(chains.all { it.xs.contentEquals(intArrayOf(0, 2)) })
-        }
+        assertEquals(setOf(0L to 1L, 1L to 2L), chains.map { it.s to it.t }.toSet())
+        assertTrue(chains.all { it.xs.contentEquals(intArrayOf(0, 2)) })
     }
 
     @Test
@@ -383,7 +371,7 @@ class SymmetryBreakingTest {
             listOf(AllDifferent(intArrayOf(0, 1, 2))),
         ).bake()
 
-        val chains = Presolve.breakValuePrecedence(problem).addedFactors.filterIsInstance<ValuePrecede>()
+        val chains = Presolve.breakSymmetries(problem).addedFactors.filterIsInstance<ValuePrecede>()
 
         assertEquals(setOf(0L to 2L, 2L to 4L), chains.map { it.s to it.t }.toSet())
         assertTrue(chains.all { it.xs.contentEquals(intArrayOf(0, 1)) })
@@ -468,31 +456,6 @@ class SymmetryBreakingTest {
             ),
         )
         checkSound("composite bool-int", problem, expectReduced = true)
-    }
-
-    @Test
-    fun `value precedence should keep one solution per value-symmetry class`() {
-        // Bell(3) = 5 set partitions of three variables.
-        val problem = Problem(
-            0, 3, Array(3) { IntDomain(0, 2) }, List(3) { Table(intArrayOf(it), longArrayOf(0, 1, 2)) },
-        )
-        val broken = precedence(problem)
-        val orig = countFeasible(problem)
-        val after = countFeasible(broken)
-        assertTrue(after < orig, "expected reduction: $orig -> $after")
-        assertEquals(orig > 0, after > 0)
-        assertEquals(5, after)
-    }
-
-    @Test
-    fun `an ordering linear should block value precedence`() {
-        val problem = Problem(
-            0,
-            2,
-            Array(2) { IntDomain(0, 2) },
-            listOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0)),
-        )
-        assertTrue(Presolve.breakValuePrecedence(problem.bake()).isEmpty)
     }
 
     @Test

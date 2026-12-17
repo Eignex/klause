@@ -2,7 +2,6 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -32,15 +31,9 @@ class PresolvePassTest {
                 Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
             ),
         ).bake()
-        val precedence = Problem(
-            0, 3, Array(3) { IntDomain(0, 2) },
-            listOf(AllDifferent(intArrayOf(0, 1, 2))),
-        ).bake()
-
         for ((pass, problem) in listOf(
             PresolvePass.PROBE to probing,
             PresolvePass.IMPLICATION_GRAPH to implications,
-            PresolvePass.VALUE_PRECEDENCE to precedence,
         )) {
             assertFalse(pass.applyFinite(problem, PresolveContext.EMPTY).isEmpty, pass.id)
             var polls = 0
@@ -76,22 +69,6 @@ class PresolvePassTest {
             assertTrue(budget.rootPropagationWork > 0, pass.id)
             assertTrue(budget.spent() >= 53 * (budget.rootConstructionEntries + budget.rootPropagationWork), pass.id)
         }
-    }
-
-    @Test
-    fun `value precedence should stop when orbit discovery spends the supplied budget`() {
-        val problem = Problem(
-            0, 3, Array(3) { IntDomain(0, 2) },
-            listOf(AllDifferent(intArrayOf(0, 1, 2))),
-        ).bake()
-        val budget = PresolveBudget(3)
-
-        val delta = PresolvePass.VALUE_PRECEDENCE.applyFinite(
-            problem, PresolveContext(cancellation = budget.orSpent(ExecutionControl.Never)),
-        )
-
-        assertTrue(delta.isEmpty)
-        assertEquals(3L, budget.spent())
     }
 
     @Test

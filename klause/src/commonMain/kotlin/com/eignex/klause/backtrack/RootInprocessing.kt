@@ -106,7 +106,6 @@ internal class RootSimplificationPass : InprocessingPass {
                 simplify(session, params, budget, admitNewWork)
                 if (!maintenanceFirst) retirement.advance(session, params, budget)
                 maintenanceFirst = !maintenanceFirst
-                if (admitNewWork) PrivateRebuildCapture.observe(session, budget, params.rootRebuildCaptureVisits)
             } finally {
                 retirement.finishSlice(session)
             }
