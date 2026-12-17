@@ -14,8 +14,6 @@ internal class LearnedRowActivity private constructor(
     private val state: PropagationState,
     private val coeffs: LongArray,
     private val vars: IntArray,
-    private val sortedVars: IntArray,
-    private val sortedTerms: IntArray,
 ) : Trailed {
     private val seen = LongArray(vars.size)
 
@@ -53,15 +51,15 @@ internal class LearnedRowActivity private constructor(
 
     fun termOf(variable: Int): Int {
         var low = 0
-        var high = sortedVars.size - 1
+        var high = vars.size - 1
         while (low <= high) {
             state.work++
             val middle = (low + high) ushr 1
-            val value = sortedVars[middle]
+            val value = vars[middle]
             when {
                 value < variable -> low = middle + 1
                 value > variable -> high = middle - 1
-                else -> return sortedTerms[middle]
+                else -> return middle
             }
         }
         return -1
@@ -114,8 +112,6 @@ internal class LearnedRowActivity private constructor(
     fun sharingMemory(sample: SharingMemoryObservation, protected: Boolean) {
         sample.owned(this, 2L * Long.SIZE_BYTES + 1L, protected)
         sample.owned(seen, seen.size.toLong() * Long.SIZE_BYTES, protected)
-        sample.owned(sortedVars, sortedVars.size.toLong() * Int.SIZE_BYTES, protected)
-        sample.owned(sortedTerms, sortedTerms.size.toLong() * Int.SIZE_BYTES, protected)
         val terms = priorTerm.borrowBackingArray()
         val bounds = priorBound.borrowBackingArray()
         val minima = priorMinimum.borrowBackingArray()
@@ -129,13 +125,11 @@ internal class LearnedRowActivity private constructor(
 
         private fun minimizingBound(coefficient: Long, min: Long, max: Long): Long = if (coefficient > 0L) min else max
 
-        // The activity of a row over distinct [vars], or null when a variable repeats.
+        // The activity of a row over strictly increasing [vars], as conflict rows store them, or null otherwise.
         fun of(state: PropagationState, coeffs: LongArray, vars: IntArray): LearnedRowActivity? {
-            val order = vars.indices.sortedBy { vars[it] }
             state.work += vars.size.toLong()
-            val sortedVars = IntArray(vars.size) { vars[order[it]] }
-            for (index in 1 until sortedVars.size) if (sortedVars[index] == sortedVars[index - 1]) return null
-            return LearnedRowActivity(state, coeffs, vars, sortedVars, IntArray(vars.size) { order[it] })
+            for (index in 1 until vars.size) if (vars[index] <= vars[index - 1]) return null
+            return LearnedRowActivity(state, coeffs, vars)
         }
     }
 }
