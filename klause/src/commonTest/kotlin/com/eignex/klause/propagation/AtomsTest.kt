@@ -411,6 +411,25 @@ class AtomsTest {
     }
 
     @Test
+    fun `a clause found satisfied by its other watch should not wake again on the same false literal`() {
+        val state = freshState(numVars = 3, hi = 9)
+        val clause = state.addLearnedClause(Clause(IntArray(3) { Lit.make(state.atomVarGe(it, 5), true) }), lbd = 2)
+        state.beginLevel(0, fid = -1)
+        check(state.tightenIntMax(0, 4))
+        assertNull(state.runToFixpoint(allFactors = false))
+        check(state.tightenIntMin(2, 5))
+        assertNull(state.runToFixpoint(allFactors = false))
+        val beforeFalse = state.mark()
+        check(state.tightenIntMax(1, 4))
+        assertNull(state.runToFixpoint(allFactors = false))
+        state.undoTo(beforeFalse)
+
+        check(state.tightenIntMax(1, 4))
+
+        assertFalse(state.queuesWake(clause))
+    }
+
+    @Test
     fun `a clause skipped while satisfied should propagate once backtracking clears its blocker`() {
         val session = PropagationSession(Problem(0, 3, Array(3) { IntDomain(0, 9) }, emptyArray()), nativeSat = false)
         session.addLearnedClause(Clause(IntArray(3) { session.boundGeLit(it, 5, positive = true) }), lbd = 2)
