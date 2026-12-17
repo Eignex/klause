@@ -78,6 +78,17 @@ internal class NativeSatState(
     private val watchPos = preparedPositions ?: NativeBaseWatchPositions(baseFactors)
     private val watchSeed = preparedSeed ?: state.projection.nativeWatchSeed()
     private val watches = NativeWatchLists(watchSeed)
+    private var watchTransitionsSuppressed = false
+
+    internal fun <T> withoutWatchTransitions(operation: () -> T): T {
+        val previous = watchTransitionsSuppressed
+        watchTransitionsSuppressed = true
+        return try {
+            operation()
+        } finally {
+            watchTransitionsSuppressed = previous
+        }
+    }
 
     // Every literal in `boolPinOrder[0, bcpHead)` is propagated; backtrack truncates it to the trail size.
     var bcpHead = 0
@@ -162,8 +173,17 @@ internal class NativeSatState(
         retiredMetadataCount++
     }
 
-    private fun addWatch(lit: Int, handle: Int, blocker: Int) {
-        state.work += watches.append(lit, packNativeWatch(handle, blocker))
+    private fun addWatch(lit: Int, handle: Int, blocker: Int, pendingWork: Long = -1L) {
+        val available = if (pendingWork >= 0L) availableWatchWork(pendingWork) else -1L
+        state.work += watches.append(lit, packNativeWatch(handle, blocker), available)
+    }
+
+    private fun availableWatchWork(pendingWork: Long = 0L): Long {
+        if (!state.nativeSat || !state.undoLogging ||
+            watchTransitionsSuppressed || state.finiteMaintenanceActive
+        ) return -1L
+        val remaining = state.workLimit - state.work
+        return if (pendingWork <= remaining) remaining - pendingWork else -1L
     }
 
     private fun cleanupScanAfterRemoval(lit: Int, index: Int, remaining: Int): Int {
@@ -822,21 +842,29 @@ internal class NativeSatState(
         return LearnedRetirementResult(LearnedRetirementStatus.Retired, payloadReleased = true)
     }
 
-    internal fun capWindowStatistics(): Map<String, Long> = if (capCalls == 0L) emptyMap() else mapOf(
-        "learnedCapNativeBackend" to 1L,
-        "learnedMetadataPendingRows" to retiredMetadataCount.toLong(),
-        "learnedCapCalls" to capCalls,
-        "learnedCapWork" to capWork,
-        "learnedCapVisits" to capVisits,
-        "learnedCapBoundaryDefers" to capBoundaryDefers,
-        "learnedCapPreparationDefers" to capPreparationDefers,
-        "learnedCapPendingReplayCalls" to capPendingReplayCalls,
-        "learnedCapRankedPasses" to capRanking.passes,
-        "learnedCapPermanentClauses" to permanentCount.toLong(),
-        "learnedCapRetainedSlots" to learnedCount.toLong(),
-        "learnedCapRetiredSlots" to retiredCount.toLong(),
-        "learnedCapActiveClauses" to activeCount.toLong(),
-    )
+    internal fun capWindowStatistics(): Map<String, Long> = buildMap {
+        if (capCalls != 0L) {
+            put("learnedCapNativeBackend", 1L)
+            put("learnedMetadataPendingRows", retiredMetadataCount.toLong())
+            put("learnedCapCalls", capCalls)
+            put("learnedCapWork", capWork)
+            put("learnedCapVisits", capVisits)
+            put("learnedCapBoundaryDefers", capBoundaryDefers)
+            put("learnedCapPreparationDefers", capPreparationDefers)
+            put("learnedCapPendingReplayCalls", capPendingReplayCalls)
+            put("learnedCapRankedPasses", capRanking.passes)
+            put("learnedCapPermanentClauses", permanentCount.toLong())
+            put("learnedCapRetainedSlots", learnedCount.toLong())
+            put("learnedCapRetiredSlots", retiredCount.toLong())
+            put("learnedCapActiveClauses", activeCount.toLong())
+        }
+        if (watches.materializationWork != 0L) {
+            put("watchPostingMaterializationWork", watches.materializationWork)
+            put("watchPostingPromotions", watches.promotedLists)
+            put("watchPostingRestorations", watches.restoredLists)
+            put("watchPostingTrims", watches.trimmedLists)
+        }
+    }
 
     fun literalsOf(i: Int): IntArray = clauseLits(baseCount + i)
 
@@ -1170,16 +1198,19 @@ internal class NativeSatState(
 
     // Returns false on conflict.
     private fun propagateFalse(falseLit: Int, truthPage: ByteArray?): Boolean {
-        if (watches.holdsRetired(falseLit)) dropRetiredPostings(falseLit)
+        val cleaned = watches.holdsRetired(falseLit)
+        if (cleaned) dropRetiredPostings(falseLit)
+        val flat = watches.borrowContiguous(falseLit)
         val sourceStart = watches.sourceStart(falseLit)
         val sourceCapacity = watches.sourceCapacity(falseLit, sourceStart)
         // Posting and truth reads are charged once per exit instead of one ledger write each.
         var work = 0L
         // A replacement is non-false, so moving a watch can only shrink this literal's list.
         var listSize = watches.size(falseLit, sourceCapacity)
+        val initialSize = listSize
         var wi = 0
         while (wi < listSize) {
-            val entry = watches.scanPosting(falseLit, wi, sourceStart, sourceCapacity)
+            val entry = flat?.get(wi) ?: watches.scanSplitPosting(falseLit, wi, sourceStart, sourceCapacity)
             val h = entry.toInt()
             // A satisfied blocker settles the posting without reading the clause.
             val blocker = (entry ushr 32).toInt()
@@ -1227,24 +1258,36 @@ internal class NativeSatState(
                     removeWatchAt(falseLit, wi)
                 } else {
                     work += watches.removalWork(falseLit) + 4L + watches.prefixWriteWork(falseLit, wi)
-                    watches[falseLit, wi] = watches.scanPosting(falseLit, listSize - 1, sourceStart, sourceCapacity)
+                    val last = listSize - 1
+                    val tail = flat?.get(last) ?: watches.scanSplitPosting(falseLit, last, sourceStart, sourceCapacity)
+                    watches[falseLit, wi] = tail
                     watches.removeLast(falseLit)
                 }
                 listSize--
-                addWatch(newLit, h, otherLit)
+                addWatch(newLit, h, otherLit, pendingWork = work)
                 continue
             }
             state.work += work + 1L
             work = 0L
             if (otherTruth == 1 + (otherLit and 1)) {
+                if (flat != null && (cleaned || initialSize != listSize)) trimWatchStorage(falseLit)
                 recordConflict(h)
                 return false
             }
-            if (!pinUnit(h, otherIdx)) return false
+            if (!pinUnit(h, otherIdx)) {
+                if (flat != null && (cleaned || initialSize != listSize)) trimWatchStorage(falseLit)
+                return false
+            }
             wi++
         }
         state.work += work
+        if (flat != null && (cleaned || initialSize != listSize)) trimWatchStorage(falseLit)
         return true
+    }
+
+    private fun trimWatchStorage(lit: Int) {
+        val grant = availableWatchWork()
+        if (grant > 0L) state.work += watches.trimAfterFalseSweep(lit, grant)
     }
 
     private fun watchTruth(lit: Int, truthPage: ByteArray?): Int {

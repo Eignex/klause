@@ -356,6 +356,16 @@ Each eligible column bounds the replacement allocation to 4,096 modeled bytes
 and accounts for the retained array as protected session storage. One-shot
 root propagation and mixed queries keep their sparse columns.
 
+Pure native SAT search can consolidate source and overflow postings during a watch
+move after the source replacement pages are paid and the overflow is populated.
+Admission prices the directory and retained capacity above the displaced tail
+payload. A separate per-session cap bounds physical arrays and overlap during a
+copy. The retained array can shrink after a sweep releases its borrow and the
+containing work ceiling funds the copy. Optional copies stay outside root
+inprocessing. Growth beyond the allowances restores one list's bounded split
+storage and charges the restoration. A restored list stays split until it empties.
+Empty lists release their arrays and a directory page releases with its last list.
+
 ### Parallel cap
 
 Built-in finite portfolios with more than one lane split the remaining allowance

@@ -6,6 +6,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class NativeWatchListsTest {
@@ -52,10 +53,10 @@ class NativeWatchListsTest {
         val capacity = watches.sourceCapacity(2, start)
         val last = watches.size(2, capacity) - 1
 
-        watches[2, 0] = watches.scanPosting(2, last, start, capacity)
+        watches[2, 0] = watches.scanSplitPosting(2, last, start, capacity)
         watches.removeLast(2)
 
-        assertEquals(moved, watches.scanPosting(2, 0, start, capacity))
+        assertEquals(moved, watches.scanSplitPosting(2, 0, start, capacity))
     }
 
     @Test
@@ -112,6 +113,111 @@ class NativeWatchListsTest {
 
         assertTrue(watches.holdsRetired(0))
         assertEquals(before, watchMemory(watches, "ownedPrimitiveBytes"))
+    }
+
+    @Test
+    fun `contiguous postings retain order across tail pages and retirement compaction`() {
+        val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2))), 8)
+        val learned = LongArray(33) { packNativeWatch(it + 1, 4) }
+        watches.refreshBlocker(0, 0, packNativeWatch(0, 4))
+        for (entry in learned) watches.append(0, entry, Long.MAX_VALUE)
+        assertNotNull(watches.borrowContiguous(0))
+        watches.setRetirementEpoch(0, 7)
+        watches.markLearnedRetired(0)
+
+        watches[0, 0] = watches[0, 15]
+        watches[0, 1] = watches[0, 16]
+        watches.truncateTo(0, 2)
+
+        assertEquals(7, watches.retirementEpoch(0))
+        assertTrue(watches.holdsRetired(0))
+        assertContentEquals(learned.copyOfRange(14, 16), LongArray(watches.size(0)) { watches[0, it] })
+        watches.truncateTo(0, 0)
+        assertNull(watches.borrowContiguous(0))
+        val reinserted = packNativeWatch(0, 6)
+        watches.append(0, reinserted, Long.MAX_VALUE)
+        assertEquals(reinserted, watches[0, 0])
+    }
+
+    @Test
+    fun `contiguous promotion and growth charge relocation in addition to tail geometry`() {
+        val seed = NativeWatchSeed(arrayOf(Clause(intArrayOf(0, 2))), 8)
+        val sparse = NativeWatchLists(seed)
+        val promoted = NativeWatchLists(seed)
+        val source = packNativeWatch(0, 4)
+        sparse.refreshBlocker(0, 0, source)
+        promoted.refreshBlocker(0, 0, source)
+
+        val sparseWork = (1..33).sumOf { sparse.append(0, packNativeWatch(it, 4)) }
+        val promotedWork = (1..33).sumOf { promoted.append(0, packNativeWatch(it, 4), Long.MAX_VALUE) }
+
+        assertTrue(promoted.materializationWork > 0L)
+        assertEquals(sparseWork + promoted.materializationWork, promotedWork)
+    }
+
+    @Test
+    fun `a list that outgrows its contiguous limit restores the split postings`() {
+        val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2))), 8)
+        val entries = LongArray(NATIVE_POSTING_SIZE + 1) { packNativeWatch(it, 4) }
+        watches.refreshBlocker(0, 0, entries[0])
+        for (index in 1 until entries.lastIndex) watches.append(0, entries[index], Long.MAX_VALUE)
+        assertEquals(NATIVE_POSTING_SIZE, assertNotNull(watches.borrowContiguous(0)).size)
+
+        watches.append(0, entries.last(), Long.MAX_VALUE)
+
+        assertNull(watches.borrowContiguous(0))
+        assertContentEquals(entries, LongArray(watches.size(0)) { watches[0, it] })
+        watches.truncateTo(0, 2)
+        for (index in 2..12) watches.append(0, entries[index], Long.MAX_VALUE)
+        assertNull(watches.borrowContiguous(0))
+        watches.truncateTo(0, 0)
+        for (index in 0..16) watches.append(0, entries[index], Long.MAX_VALUE)
+        assertNotNull(watches.borrowContiguous(0))
+    }
+
+    @Test
+    fun `promotion waits when its copy would spend unavailable work`() {
+        val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2))), 8)
+        watches.refreshBlocker(0, 0, packNativeWatch(0, 4))
+        for (handle in 1..15) watches.append(0, packNativeWatch(handle, 4), Long.MAX_VALUE)
+
+        watches.append(0, packNativeWatch(16, 4), 1L)
+
+        assertNull(watches.borrowContiguous(0))
+        assertEquals(17, watches.size(0))
+    }
+
+    @Test
+    fun `trimming a shrunken list waits for a funded copy`() {
+        val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2))), 8)
+        val entries = LongArray(97) { packNativeWatch(it, 4) }
+        watches.refreshBlocker(0, 0, entries[0])
+        for (index in 1 until entries.size) watches.append(0, entries[index], Long.MAX_VALUE)
+        watches.truncateTo(0, 20)
+        val initialCapacity = assertNotNull(watches.borrowContiguous(0)).size
+
+        assertEquals(0L, watches.trimAfterFalseSweep(0, 1L))
+        assertEquals(initialCapacity, assertNotNull(watches.borrowContiguous(0)).size)
+        assertTrue(watches.trimAfterFalseSweep(0, Long.MAX_VALUE) > 0L)
+
+        assertTrue(assertNotNull(watches.borrowContiguous(0)).size < initialCapacity)
+        assertContentEquals(entries.copyOf(20), LongArray(watches.size(0)) { watches[0, it] })
+    }
+
+    @Test
+    fun `contiguous capacity includes tail geometry through release`() {
+        val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2))), 8)
+        watches.refreshBlocker(0, 0, packNativeWatch(0, 4))
+        for (handle in 1..16) watches.append(0, packNativeWatch(handle, 4), Long.MAX_VALUE)
+        val metric = "sessionContiguousPostingBytes"
+        val initial = watchMemory(watches, metric)
+
+        for (handle in 17..32) watches.append(0, packNativeWatch(handle, 4), Long.MAX_VALUE)
+
+        assertTrue(initial > 0L)
+        assertEquals(initial + 2L * Int.SIZE_BYTES, watchMemory(watches, metric))
+        watches.truncateTo(0, 0)
+        assertEquals(0L, watchMemory(watches, metric))
     }
 
     private fun watchMemory(watches: NativeWatchLists, metric: String = "ownedReferenceSlots"): Long {

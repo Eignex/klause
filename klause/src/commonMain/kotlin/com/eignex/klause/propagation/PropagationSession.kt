@@ -459,14 +459,19 @@ class PropagationSession private constructor(
         val previous = requiredInprocessingCancellation
         if (previous == null) requiredInprocessingCancellation = cancellation
         return try {
-            withCancellation(token, operation)
+            withCancellation(token) { withoutNativeWatchTransitions(operation) }
         } finally {
             requiredInprocessingCancellation = previous
         }
     }
 
     private fun <T> withRequiredInprocessingCancellation(operation: () -> T): T =
-        usingCancellation(requiredInprocessingCancellation ?: cancellation, operation)
+        usingCancellation(requiredInprocessingCancellation ?: cancellation) { withoutNativeWatchTransitions(operation) }
+
+    private fun <T> withoutNativeWatchTransitions(operation: () -> T): T {
+        val native = state.nativeEngine ?: return operation()
+        return native.withoutWatchTransitions(operation)
+    }
 
     internal fun <T> withCancellation(token: ExecutionControl, operation: () -> T): T = usingCancellation(
         if (token === cancellation || token === ExecutionControl.Never) {
