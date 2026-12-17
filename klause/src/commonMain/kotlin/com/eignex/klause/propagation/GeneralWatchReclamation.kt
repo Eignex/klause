@@ -73,9 +73,8 @@ private fun PropagationState.sweepStagedBooleanPosting(
         val factor = index.factorAt(literal, position)
         if (retiredLearnedFactor(factor)) {
             budget.visit(12L)
-            if (!unlinkRetiredBooleanWatch(literal, position, size, factor, index.factorAt(literal, size - 1), budget)) {
-                return false
-            }
+            val moved = index.factorAt(literal, size - 1)
+            if (!unlinkRetiredBooleanWatch(literal, position, size, factor, moved, budget)) return false
             index.removeAtSwap(literal, position)
         } else learned.watchCleanupIndex++
     }

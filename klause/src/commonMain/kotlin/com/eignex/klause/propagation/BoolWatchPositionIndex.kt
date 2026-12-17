@@ -42,18 +42,23 @@ internal class BoolWatchPositionIndex(private val baseLimit: Int = 0, private va
         // A zero-initialized page encodes an empty row without a separate initialization pass.
         override var first: Long
             get() = page.words[2 * offset] - 1L
-            set(value) { page.words[2 * offset] = value + 1L }
+            set(value) {
+                page.words[2 * offset] = value + 1L
+            }
         override var second: Long
             get() = page.words[2 * offset + 1] - 1L
-            set(value) { page.words[2 * offset + 1] = value + 1L }
+            set(value) {
+                page.words[2 * offset + 1] = value + 1L
+            }
         override var overflow: MutableLongIntIndex?
             get() = page.overflow?.get(offset)
             set(value) {
-                val rows = page.overflow ?: if (value == null) return else arrayOfNulls<MutableLongIntIndex>(page.size).also {
-                    page.overflow = it
-                    packedReferences += it.size
-                    lastWork += it.size + 1L
-                }
+                val rows = page.overflow
+                    ?: if (value == null) return else arrayOfNulls<MutableLongIntIndex>(page.size).also {
+                        page.overflow = it
+                        packedReferences += it.size
+                        lastWork += it.size + 1L
+                    }
                 rows[offset] = value
             }
     }

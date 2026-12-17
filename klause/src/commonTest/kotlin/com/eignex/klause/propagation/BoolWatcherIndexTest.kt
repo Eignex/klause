@@ -48,6 +48,7 @@ class BoolWatcherIndexTest {
         assertEquals(0, watches.pos.getOrDefault(packWatch(1, 6), -1))
         assertEquals(0, watches.postingSize(4))
     }
+
     @Test
     fun `one shot root should fire moved watches in posting order`() {
         val firstSeed = Lit.make(0, true)

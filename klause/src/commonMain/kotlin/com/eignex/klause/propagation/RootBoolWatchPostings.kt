@@ -37,8 +37,9 @@ internal class RootBoolWatchPostings(numBoolVars: Int, private val chargeGrowth:
     fun append(literal: Int, factor: Int, blocker: Int): Long {
         val pageId = literal shr WATCH_PAGE_SHIFT
         var growth = 0L
-        val slots = if (chargeGrowth) minOf(WATCH_PAGE_SIZE.toLong(), literalCount - (pageId.toLong() shl WATCH_PAGE_SHIFT))
-            .toInt() else WATCH_PAGE_SIZE
+        val slots = if (chargeGrowth) {
+            minOf(WATCH_PAGE_SIZE.toLong(), literalCount - (pageId.toLong() shl WATCH_PAGE_SHIFT)).toInt()
+        } else WATCH_PAGE_SIZE
         val page = pages[pageId] ?: Page(slots).also {
             pages[pageId] = it
             if (chargeGrowth) growth += slots + 1L

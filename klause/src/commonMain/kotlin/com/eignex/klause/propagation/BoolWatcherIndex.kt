@@ -34,7 +34,8 @@ internal class BoolWatcherIndex(
     // `removeBoolWatch` verifies the position and falls back to a scan on mismatch.
     var pos: BoolWatchPositionIndex = newPositions(if (presolveSeed == null) baseFactorCount else 0)
 
-    fun newPositions(baseFactorCount: Int): BoolWatchPositionIndex = BoolWatchPositionIndex(baseFactorCount, packedBase = staged)
+    fun newPositions(baseFactorCount: Int): BoolWatchPositionIndex =
+        BoolWatchPositionIndex(baseFactorCount, packedBase = staged)
 
     private fun densePostings(numBoolVars: Int): Array<IntArrayList> =
         if (rootPostings == null) Array(2 * numBoolVars) { IntArrayList(initialCapacity = 2) } else emptyArray()
