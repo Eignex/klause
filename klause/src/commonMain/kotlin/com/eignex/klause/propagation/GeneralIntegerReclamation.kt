@@ -2,19 +2,21 @@ package com.eignex.klause.propagation
 
 internal fun PropagationState.sweepRetiredGeneralIntegerRows(budget: ReclamationPreparation) {
     if (incremental || nativeEngine != null) return
-    if (learned.integerRows.isNullOrEmpty() && intEvents.overflow != null) {
+    // The held objective cutoff row subscribes to the same index, so only without it does an empty cache drop it whole.
+    if (learned.integerRows.isNullOrEmpty() && objectiveCutoffIndex < 0 && intEvents.overflow != null) {
         budget.visit(16L)
         budget.visit(0L)
         intEvents.overflow = null
         budget.advanced()
     }
-    val rows = learned.integerRows ?: return
-    val scratch = rows.trimmingScratchBytes
-    if (rows.trimmingWork > 0L && budget.supports(rows.trimmingWork, scratch)) {
-        budget.visit(rows.trimmingWork, scratch)
-        budget.visit(0L)
-        rows.trim()
-        budget.advanced()
+    learned.integerRows?.let { rows ->
+        val scratch = rows.trimmingScratchBytes
+        if (rows.trimmingWork > 0L && budget.supports(rows.trimmingWork, scratch)) {
+            budget.visit(rows.trimmingWork, scratch)
+            budget.visit(0L)
+            rows.trim()
+            budget.advanced()
+        }
     }
     val overflow = intEvents.overflow ?: return
     if (learned.retiredCount > 0) overflow.sweep(learned.retiredCount, budget) { retiredLearnedFactor(it) }
