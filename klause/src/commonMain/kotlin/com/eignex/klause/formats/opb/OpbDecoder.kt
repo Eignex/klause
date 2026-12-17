@@ -2,6 +2,7 @@ package com.eignex.klause.formats.opb
 
 import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.EffectiveSourceSemantics
@@ -20,9 +21,12 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.CheckedLongOverflowException
+import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.subExact
 import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
 
@@ -50,21 +54,30 @@ internal object OpbDecoder {
         document: OpbDocument,
         settings: ProblemSettings = KlauseConfig.current.problemSettings(),
         semantics: EffectiveSourceSemantics = opbSemantics.resolve(),
-    ): OpbProblem = Lowering(document.numDeclaredVars, settings, semantics).run {
-        document.statements.forEach(::accept)
-        finish()
+    ): OpbProblem {
+        val top = (document.statements.lastOrNull { it is OpbStatement.SoftHeader } as? OpbStatement.SoftHeader)?.top
+        val hasNegativeCost = top != null && top > 0L && document.statements.any {
+            ((it as? OpbStatement.Constraint)?.softCost ?: 0L) < 0L
+        }
+        return Lowering(document.numDeclaredVars, settings, semantics, top, !hasNegativeCost).run {
+            document.statements.forEach(::accept)
+            finish()
+        }
     }
 
     class Lowering(
         private val numDeclaredVars: Int,
         settings: ProblemSettings,
         semantics: EffectiveSourceSemantics,
+        private val expectedSoftTop: Long?,
+        nonnegativeCosts: Boolean = true,
     ) {
         private val builder = Builder(numDeclaredVars, settings, semantics)
         private val objectiveWeights = HashMap<Int, BigInt>()
         private var objectiveConstant = BIG_ZERO
         private var hasObjective = false
         private var softTop: Long? = null
+        private val hardeningTop = expectedSoftTop?.takeIf { nonnegativeCosts && it > 0L }
         private val softCosts = LongArrayList()
         private val softViolations = IntArrayList()
 
@@ -86,10 +99,14 @@ internal object OpbDecoder {
         private fun addConstraint(relation: OpbRelation, softCost: Long?) {
             val terms = relation.terms
             val literals = builder.lowerLiterals(terms)
-            val sat = softCost?.let { builder.newBool() }
+            if (softCost != null) hasObjective = true
+            // A single penalty at or above the top excludes a violation even when every other row holds.
+            val hardened = softCost != null && hardeningTop != null && softCost >= hardeningTop
+            val sat = if (hardened) null else softCost?.let { builder.newBool() }
             val signedWeights = (terms as? OpbTerms)?.longCoefficients
             builder.factors += if (signedWeights != null && relation.bound.fitsLong()) {
                 val bound = relation.bound.toLongExact()
+                if (hardened && appendHardClause(literals, signedWeights, relation.op, bound)) return
                 if (sat == null) PseudoBoolean(signedWeights, literals, relation.op, bound)
                 else ReifiedPseudoBoolean(sat, signedWeights, literals, relation.op, bound)
             } else {
@@ -99,19 +116,63 @@ internal object OpbDecoder {
                     val iterator = terms.iterator()
                     Array(terms.size) { iterator.next().coefficient }
                 }
+                if (hardened && relation.bound.fitsLong() && weights.all { it.fitsLong() }) {
+                    val narrowWeights = LongArray(weights.size) { weights[it].toLongExact() }
+                    if (appendHardClause(literals, narrowWeights, relation.op, relation.bound.toLongExact())) return
+                }
                 if (sat == null) PseudoBoolean(weights, literals, relation.op, relation.bound)
                 else ReifiedPseudoBoolean(sat, weights, literals, relation.op, relation.bound)
             }
             if (sat != null) {
-                hasObjective = true
-                objectiveConstant += bigIntOf(softCost)
-                softCosts.add(softCost)
+                val cost = checkNotNull(softCost)
+                objectiveConstant += bigIntOf(cost)
+                softCosts.add(cost)
                 softViolations.add(Lit.make(sat, positive = false))
             }
         }
 
+        private fun appendHardClause(literals: IntArray, weights: LongArray, op: PbOp, bound: Long): Boolean {
+            if (op == PbOp.EQ) return false
+            val flip = op == PbOp.LE
+            return try {
+                var required = if (flip) subExact(0L, bound) else bound
+                for (weight in weights) {
+                    required = if (flip) addExact(required, maxOf(0L, weight))
+                    else subExact(required, minOf(0L, weight))
+                }
+                if (required <= 0L) return true
+                var count = 0
+                var below = 0L
+                for (weight in weights) {
+                    val magnitude = checkedMagnitude(weight)
+                    if (magnitude >= required) count++
+                    else {
+                        below = addExact(below, magnitude)
+                        if (below >= required) return false
+                    }
+                }
+                if (count == 0) return false
+                // One retained literal pays the bound. All discarded literals together fall short.
+                val clause = if (count == literals.size) literals else IntArray(count)
+                var out = 0
+                for (index in literals.indices) {
+                    val weight = weights[index]
+                    if (checkedMagnitude(weight) < required) continue
+                    val literal = literals[index]
+                    clause[out++] = if ((weight < 0L) != flip) Lit.negate(literal) else literal
+                }
+                builder.factors += Clause(clause)
+                true
+            } catch (_: CheckedLongOverflowException) {
+                false
+            }
+        }
+
+        private fun checkedMagnitude(weight: Long): Long = if (weight < 0L) subExact(0L, weight) else weight
+
         fun finish(): OpbProblem {
             val top = softTop
+            if (top != expectedSoftTop) throw OpbFormatException("soft top changed between input passes")
             if (top != null && softViolations.size > 0) {
                 if (top == Long.MIN_VALUE) throw OpbLoweringException("OPB soft top is too small: $top")
                 builder.factors += PseudoBoolean(softCosts.toLongArray(), softViolations.toIntArray(), PbOp.LE, top - 1)

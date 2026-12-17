@@ -27,9 +27,29 @@ internal object OpbSyntax {
         return OpbDocument(numDeclaredVars, statements)
     }
 
-    fun variableCount(source: CharSource): Int {
+    data class SourceHeader(val numDeclaredVars: Int, val softTop: Long?)
+
+    fun sourceHeader(source: CharSource): SourceHeader {
         var maxVariableIndex = 0
+        var firstInStatement = true
+        var readTop = false
+        var softTop: Long? = null
         scan(source) { line, from, to ->
+            when {
+                line[from] == ';' -> {
+                    firstInStatement = true
+                    readTop = false
+                }
+                firstInStatement -> {
+                    firstInStatement = false
+                    readTop = to - from == 5 && line.regionMatches(from, "soft:", 0, 5)
+                    if (readTop) softTop = null
+                }
+                readTop -> {
+                    softTop = parseLongOrNull(from, to) { line[it] }
+                    readTop = false
+                }
+            }
             val prefix = if (line[from] == '~') from + 1 else from
             if (prefix < to && line[prefix] == 'x') {
                 val index = parseLongOrNull(prefix + 1, to) { line[it] }
@@ -38,7 +58,7 @@ internal object OpbSyntax {
                 }
             }
         }
-        return maxVariableIndex
+        return SourceHeader(maxVariableIndex, softTop)
     }
 
     fun read(source: CharSource, variableCount: Int? = null, onStatement: (OpbStatement) -> Unit): Int {

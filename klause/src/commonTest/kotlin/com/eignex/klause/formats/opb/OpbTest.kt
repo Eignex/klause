@@ -141,6 +141,35 @@ class OpbTest {
     }
 
     @Test
+    fun `a penalty at the soft top should become a hard clause in source coordinates`() {
+        val relations = listOf("2 x1 -2 x2 1 x3 >= 0", "-2 x1 2 x2 -1 x3 <= 0")
+        for (relation in relations) {
+            val text = "soft: 5; [5] $relation; [2] 1 x3 >= 1;"
+            val streamed = com.eignex.klause.formats.opb.Opb.parseProblem({ StringCharSource(text) })
+            for (out in listOf(Opb.parse(text), streamed)) {
+                assertEquals(3, out.numDeclaredVars)
+                assertEquals(4, out.problem.numBoolVars)
+                val clause = out.problem.factors.filterIsInstance<Clause>().single()
+                assertContentEquals(intArrayOf(Lit.make(0, true), Lit.make(1, false)), clause.literals)
+                val restriction = out.problem.factors.filterIsInstance<PseudoBoolean>().single()
+                assertContentEquals(longArrayOf(2L), restriction.weights)
+                val objective = assertNotNull(out.objective)
+                assertContentEquals(longArrayOf(0L, 0L, 0L, -2L), objective.boolWeights)
+                assertEquals(2L, objective.constant)
+            }
+        }
+    }
+
+    @Test
+    fun `a later soft top should determine which penalties are allowed`() {
+        val text = "soft: 4; [5] 1 x1 >= 1; soft: 10;"
+
+        val out = com.eignex.klause.formats.opb.Opb.parseProblem({ StringCharSource(text) })
+
+        assertEquals(1, out.problem.factors.filterIsInstance<ReifiedPseudoBoolean>().size)
+    }
+
+    @Test
     fun `a constraint statement missing its terminator or operator should be rejected`() {
         val malformed = listOf("+1 x1 >= 1", "+1 x1 1 ;")
         for (text in malformed) {
@@ -174,6 +203,17 @@ class OpbTest {
         assertEquals(factor.auxBoolVar, factor.activator)
         assertEquals(0, out.problem.numIntVars)
         assertNotNull(out.objective)
+    }
+
+    @Test
+    fun `a forced soft row with wide weights should keep its exact hard body`() {
+        val wide = "18446744073709551616"
+        val out = Opb.parse("soft: 5; [5] $wide x1 >= 1;")
+
+        val factor = out.problem.factors.filterIsInstance<PseudoBoolean>().single()
+        assertEquals(parseBigInt(wide), factor.constants.exactCoeff(0))
+        assertEquals(1, out.problem.numBoolVars)
+        assertEquals(0L, assertNotNull(out.objective).constant)
     }
 
     @Test
@@ -239,6 +279,15 @@ class OpbTest {
     @Test
     fun `direct problem loading rejects a changed source variable range`() {
         val passes = listOf("1 x1 >= 1;", "1 x2 >= 1;").iterator()
+
+        assertFailsWith<OpbFormatException> {
+            com.eignex.klause.formats.opb.Opb.parseProblem({ StringCharSource(passes.next()) })
+        }
+    }
+
+    @Test
+    fun `direct problem loading rejects a changed soft top`() {
+        val passes = listOf("soft: 5; [5] 1 x1 >= 1;", "soft: 10; [5] 1 x1 >= 1;").iterator()
 
         assertFailsWith<OpbFormatException> {
             com.eignex.klause.formats.opb.Opb.parseProblem({ StringCharSource(passes.next()) })

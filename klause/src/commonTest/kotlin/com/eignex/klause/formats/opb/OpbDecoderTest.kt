@@ -183,4 +183,16 @@ class OpbDecoderTest {
             assertEquals(sourceValue, loweredValue, "assignment $mask")
         }
     }
+
+    @Test
+    fun `a negative document penalty can offset a cost at or above the top`() {
+        val document = Opb.parse("soft: 5; [8] 1 x1 >= 1; [4] 1 x2 >= 1;")
+        val statements = document.statements.toMutableList()
+        val second = statements[2] as OpbStatement.Constraint
+        statements[2] = second.copy(softCost = -4L)
+
+        val lowered = document.copy(statements = statements).toProblem()
+
+        assertEquals(2, lowered.problem.factors.filterIsInstance<ReifiedPseudoBoolean>().size)
+    }
 }
