@@ -127,7 +127,7 @@ class PropagationProblem private constructor(
         }
     }
 
-    /** Propagator occurrences indexed by Boolean variable. */
+    /** Borrowed read-only Boolean occurrences by variable. Rows may be shared with [nonBoolWatcherBoolOccurrences]. */
     val boolOccurrences: Array<IntArray> by boolOccurrenceIndex
 
     internal fun readyBoolOccurrences(variable: Int): IntArray? {
@@ -135,7 +135,7 @@ class PropagationProblem private constructor(
         return ready?.get(variable)
     }
 
-    /** Propagator occurrences indexed by integer variable. */
+    /** Borrowed read-only integer occurrences by variable. Rows may be shared with [nonIntEventWatcherIntOccurrences]. */
     val intOccurrences: Array<IntArray> by lazy {
         preparedIndexes?.intOccurrences ?: run {
             if (problem.numIntVars == 0) {
@@ -146,7 +146,7 @@ class PropagationProblem private constructor(
         }
     }
 
-    /** Boolean occurrences excluding factors with literal watchers. */
+    /** Borrowed read-only occurrences without literal watchers. Rows may be shared with [boolOccurrences]. */
     val nonBoolWatcherBoolOccurrences: Array<IntArray> by lazy {
         preparedIndexes?.nonBoolOccurrences ?: if (clausalPresolve) {
             Array(problem.numBoolVars) { emptyIntArray() }
@@ -187,7 +187,7 @@ class PropagationProblem private constructor(
         preparedIndexes?.intDeltas ?: (!isNativeSatEligible && enginePropagators.any { it.consumesIntEventDelta })
     }
 
-    /** Integer occurrences excluding factors with typed event subscriptions for that variable. */
+    /** Borrowed read-only occurrences without typed event subscriptions. Rows may be shared with [intOccurrences]. */
     val nonIntEventWatcherIntOccurrences: Array<IntArray> by lazy {
         preparedIndexes?.nonIntOccurrences ?: run {
             if (!usesIntEventWatchers) {

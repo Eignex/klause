@@ -22,6 +22,9 @@ import kotlin.test.assertTrue
 
 class PropagationProblemTest {
 
+    private fun preparedProjection(problem: Problem): PropagationProblem =
+        PropagationProblem.preparation(problem).asSequence().filterNotNull().single()
+
     @Test
     fun `sessions sharing a native projection should keep their decisions independent`() {
         val problem = Problem(
@@ -47,13 +50,15 @@ class PropagationProblemTest {
     fun `the watcher-filtered bool list should drop a watcher-using factor from every variable`() {
         val clause = Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))
         val pb = PseudoBoolean(longArrayOf(1, 2), intArrayOf(Lit.make(1, true), Lit.make(2, true)), PbOp.LE, 2L)
-        val occ = PropagationProblem(Problem(3, 0, emptyArray(), listOf(clause, pb)))
-        assertEquals(listOf(0), occ.boolOccurrences[0].toList())
-        assertEquals(listOf(0, 1), occ.boolOccurrences[1].toList())
-        assertEquals(listOf(1), occ.boolOccurrences[2].toList())
-        assertTrue(occ.nonBoolWatcherBoolOccurrences[0].isEmpty())
-        assertEquals(listOf(1), occ.nonBoolWatcherBoolOccurrences[1].toList())
-        assertEquals(listOf(1), occ.nonBoolWatcherBoolOccurrences[2].toList())
+        val problem = Problem(3, 0, emptyArray(), listOf(clause, pb))
+        for (occ in listOf(PropagationProblem(problem), preparedProjection(problem))) {
+            assertEquals(listOf(0), occ.boolOccurrences[0].toList())
+            assertEquals(listOf(0, 1), occ.boolOccurrences[1].toList())
+            assertEquals(listOf(1), occ.boolOccurrences[2].toList())
+            assertTrue(occ.nonBoolWatcherBoolOccurrences[0].isEmpty())
+            assertEquals(listOf(1), occ.nonBoolWatcherBoolOccurrences[1].toList())
+            assertEquals(listOf(1), occ.nonBoolWatcherBoolOccurrences[2].toList())
+        }
     }
 
     @Test
@@ -62,7 +67,7 @@ class PropagationProblemTest {
         val pb = PseudoBoolean(longArrayOf(1, 2), intArrayOf(Lit.make(1, true), Lit.make(2, true)), PbOp.LE, 2L)
         val problem = Problem(3, 0, emptyArray(), listOf(clause, pb, pb))
 
-        val projection = PropagationProblem.preparation(problem).asSequence().filterNotNull().single()
+        val projection = preparedProjection(problem)
 
         assertSame(projection.boolOccurrences[2], projection.nonBoolWatcherBoolOccurrences[2])
     }
@@ -86,13 +91,15 @@ class PropagationProblemTest {
         val watching = AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 3, boundsConsistent = true)
         val plain = AllDifferent(intArrayOf(1, 2), domainMin = 0, domainSize = 3)
         val domains = arrayOf(IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2))
-        val occ = PropagationProblem(Problem(0, 3, domains, listOf(watching, plain)))
-        assertEquals(listOf(0), occ.intOccurrences[0].toList())
-        assertEquals(listOf(0, 1), occ.intOccurrences[1].toList())
-        assertEquals(listOf(1), occ.intOccurrences[2].toList())
-        assertTrue(occ.nonIntEventWatcherIntOccurrences[0].isEmpty())
-        assertEquals(listOf(1), occ.nonIntEventWatcherIntOccurrences[1].toList())
-        assertEquals(listOf(1), occ.nonIntEventWatcherIntOccurrences[2].toList())
+        val problem = Problem(0, 3, domains, listOf(watching, plain))
+        for (occ in listOf(PropagationProblem(problem), preparedProjection(problem))) {
+            assertEquals(listOf(0), occ.intOccurrences[0].toList())
+            assertEquals(listOf(0, 1), occ.intOccurrences[1].toList())
+            assertEquals(listOf(1), occ.intOccurrences[2].toList())
+            assertTrue(occ.nonIntEventWatcherIntOccurrences[0].isEmpty())
+            assertEquals(listOf(1), occ.nonIntEventWatcherIntOccurrences[1].toList())
+            assertEquals(listOf(1), occ.nonIntEventWatcherIntOccurrences[2].toList())
+        }
     }
 
     @Test
