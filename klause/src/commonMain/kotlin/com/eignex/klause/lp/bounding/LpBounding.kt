@@ -47,6 +47,7 @@ import com.eignex.klause.lp.relaxation.CutSourceWork
 import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
 import com.eignex.klause.lp.relaxation.LpExplanation
 import com.eignex.klause.lp.relaxation.LpRelaxation
+import com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.LearnedConstraint
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
@@ -210,13 +211,19 @@ internal fun LpEngine.observeSolveCost(sink: SolveStatsSink, solver: LpSolver) {
     noteSolveOps(solver.lastWorkOps)
 }
 
-// The explanation is null when learning is off or the prune has no expressible reason.
+// The explanation is null when learning is off or the prune has no expressible reason. An explanation that rests on
+// the objective cutoff is not pooled, since pooled clauses assume no incumbent.
 internal class LpNodeOutcome(
     val prune: Boolean,
     val basis: Basis?,
     val explanation: IntArray? = null,
     val queryDeferred: Boolean = false,
+    val kind: LpPruneKind? = null,
+    val restsOnCutoff: Boolean = false,
 )
+
+// What refuted a pruned node, for the counters that split pruned nodes by whether they carry a reason.
+internal enum class LpPruneKind { FARKAS, CUT_FARKAS, BOUND, COMPONENT_BOUND, TRIAL, PROPAGATION, FIXING, ROWS, STRICT }
 
 // Bounded, restart-spanning dedup of LP clauses. Entries record whether the persistent CP session
 // already holds the clause so restart sharing does not register it twice; retained keys outlive a drain.
@@ -419,7 +426,7 @@ internal fun LpEngine.sparseSafePrune(
                     } else {
                         null
                     }
-                    return LpNodeOutcome(true, null, clause)
+                    return LpNodeOutcome(true, null, clause, kind = LpPruneKind.FARKAS)
                 }
             }
         }
@@ -478,7 +485,7 @@ internal fun LpEngine.sparseSafePrune(
     if (floatResult == null) observeNodeWorkStop(simplex)
     val result = floatResult ?: run {
         if (pruneWithComponentBound(relaxation, simplex, bound, sink, cancellation)) {
-            return LpNodeOutcome(true, null)
+            return LpNodeOutcome(true, null, kind = LpPruneKind.COMPONENT_BOUND)
         }
         if (lpCounterResults.read(model, solveContext.certificationPolicy)?.witness != null) {
             return LpNodeOutcome(false, null)
@@ -510,7 +517,7 @@ internal fun LpEngine.sparseSafePrune(
             hints?.recordInfeasible()
             // A ray citing an auxiliary column or unbacked non-global row prunes reason-less.
             val clause = if (learn) learnedClause(relaxation, ray, session, sink, localRay) else null
-            return LpNodeOutcome(true, null, clause)
+            return LpNodeOutcome(true, null, clause, kind = LpPruneKind.FARKAS)
         }
         return LpNodeOutcome(false, null)
     }
@@ -528,7 +535,7 @@ internal fun LpEngine.sparseSafePrune(
     val canFix = canPrune || objectiveCeiling != null
     if (!canFix && !canPropagate) {
         if (rowMeter != null && applyMixedRowBounds(relaxation, session, sink, learn, cancellation, rowMeter)) {
-            return LpNodeOutcome(true, null)
+            return LpNodeOutcome(true, null, kind = LpPruneKind.ROWS)
         }
         if (cancellation.pollStop()) return LpNodeOutcome(false, optimalBasis)
         val constant = cutPool.constantContradiction()
@@ -546,7 +553,7 @@ internal fun LpEngine.sparseSafePrune(
         return when (outcome) {
             is LpCutOutcome.Pruned -> {
                 hints?.recordInfeasible()
-                LpNodeOutcome(true, null, outcome.explanation)
+                LpNodeOutcome(true, null, outcome.explanation, kind = LpPruneKind.CUT_FARKAS)
             }
             is LpCutOutcome.Solved -> {
                 hints?.recordPoint(this, outcome.relaxation, outcome.result)
@@ -559,7 +566,7 @@ internal fun LpEngine.sparseSafePrune(
     val cutOutcome = foldSelectedCuts(session, relaxation, result, cancellation, sink, learn)
     if (cutOutcome is LpCutOutcome.Pruned) {
         hints?.recordInfeasible()
-        return LpNodeOutcome(true, null, cutOutcome.explanation)
+        return LpNodeOutcome(true, null, cutOutcome.explanation, kind = LpPruneKind.CUT_FARKAS)
     }
     val cutSolved = cutOutcome as LpCutOutcome.Solved
     if (cancellation.pollStop()) return LpNodeOutcome(false, null)
@@ -606,7 +613,7 @@ internal fun LpEngine.sparseSafePrune(
             when (outcome) {
                 is LpCutOutcome.Pruned -> {
                     hints?.recordInfeasible()
-                    return LpNodeOutcome(true, null, outcome.explanation)
+                    return LpNodeOutcome(true, null, outcome.explanation, kind = LpPruneKind.CUT_FARKAS)
                 }
                 is LpCutOutcome.Solved -> {
                     if (outcome.relaxation.model === boundRel.model) break
@@ -691,7 +698,7 @@ internal fun LpEngine.sparseSafePrune(
                 observeCutUse(boundRel, numerical, "BOUND_PRUNE")
                 sink.lp.observePrune()
                 LpClaim.BOUND.consumed(sink.lp.certificationObserver(LpRoute.NODE))
-                return LpNodeOutcome(true, null)
+                return boundPrune(boundRel, numerical, session, sink, learn)
             }
         }
         sourceRange = if (canPropagate) sourceObjectiveRange(boundRel) else null
@@ -718,7 +725,7 @@ internal fun LpEngine.sparseSafePrune(
                 sink.lp.observePrune()
                 observeCutUse(boundRel, cert, "BOUND_PRUNE")
                 LpClaim.BOUND.consumed(sink.lp.certificationObserver(LpRoute.NODE))
-                return LpNodeOutcome(true, null)
+                return boundPrune(boundRel, cert, session, sink, learn)
             }
         }
         // Neither the float safe bound nor the integer-multiplier bound dominates, so take the tighter.
@@ -745,7 +752,7 @@ internal fun LpEngine.sparseSafePrune(
             observeAcceptedCutBoundUse(boundRel, cert, boundRes.duals, cutoff, "BOUND_PRUNE")
             sink.lp.observePrune()
             LpClaim.BOUND.consumed(sink.lp.certificationObserver(LpRoute.NODE))
-            return LpNodeOutcome(true, null)
+            return boundPrune(boundRel, cert, session, sink, learn)
         }
     }
     // With learning, propagate the exact certified bound, the only one the reduced-cost reason proves;
@@ -783,10 +790,11 @@ internal fun LpEngine.sparseSafePrune(
                 observeAcceptedCutBoundUse(boundRel, cert, boundRes.duals, sourceLower, "OBJECTIVE_PROPAGATION")
             }
             if (res is PropagationResult.Unsat) {
+                nodeLearned = res.learnedClause as? LearnedConstraint
                 recordPruneBound(Double.POSITIVE_INFINITY)
                 sink.lp.observePrune()
                 LpClaim.BOUND.consumed(sink.lp.certificationObserver(LpRoute.NODE))
-                return LpNodeOutcome(true, null)
+                return LpNodeOutcome(true, null, kind = LpPruneKind.PROPAGATION)
             }
         }
     }
@@ -801,7 +809,7 @@ internal fun LpEngine.sparseSafePrune(
         }
     ) {
         recordPruneBound(fixingBound)
-        return LpNodeOutcome(true, null)
+        return LpNodeOutcome(true, null, kind = LpPruneKind.FIXING)
     }
     if (canFix && cert != null) for ((index, candidate) in additionalCertificates.withIndex()) {
         if (cancellation.pollStop()) return LpNodeOutcome(false, optimalBasis)
@@ -812,13 +820,13 @@ internal fun LpEngine.sparseSafePrune(
                     objectiveAscending, learn, cancellation, objectiveCeiling)
             }) {
             recordPruneBound(fixingBound)
-            return LpNodeOutcome(true, null)
+            return LpNodeOutcome(true, null, kind = LpPruneKind.FIXING)
         }
     }
     if (rowMeter != null &&
         applyMixedRowBounds(boundRel, session, sink, learn, cancellation, rowMeter, relaxer) { optimalBasis = null }
     ) {
-        return LpNodeOutcome(true, null)
+        return LpNodeOutcome(true, null, kind = LpPruneKind.ROWS)
     }
     if (session.decisionLevel == 0 && boundRes.optimal && optimalBasis != null) {
         recordSettledRetainedRoot(session, boundRel.model, bound, objectiveVar, objectiveAscending)
@@ -895,7 +903,7 @@ internal fun LpEngine.sparseCertifiedPrune(
         recordPruneBound(pruneBound)
         sink.lp.observePrune()
         LpClaim.BOUND.consumed(sink.lp.certificationObserver(LpRoute.NODE))
-        return LpNodeOutcome(true, null)
+        return LpNodeOutcome(true, null, kind = LpPruneKind.BOUND)
     }
     val lb = objectiveLowerBound(
         relaxation.model, result.duals, sink.lp.certificationObserver(LpRoute.NODE), charged = true,
@@ -907,7 +915,7 @@ internal fun LpEngine.sparseCertifiedPrune(
         recordPruneBound(full.floorDouble())
         sink.lp.observePrune()
         LpClaim.BOUND.consumed(sink.lp.certificationObserver(LpRoute.NODE))
-        LpNodeOutcome(true, null)
+        LpNodeOutcome(true, null, kind = LpPruneKind.BOUND)
     } else {
         LpNodeOutcome(false, null)
     }
@@ -962,6 +970,7 @@ private fun LpEngine.strictSourcePrune(
             } else {
                 null
             },
+            kind = LpPruneKind.STRICT,
         )
     }
     val lower = result.lowerBound
@@ -970,7 +979,7 @@ private fun LpEngine.strictSourcePrune(
         recordPruneBound((lower + BigFraction.ofLong(relaxation.objectiveConstant)).floorDouble())
         sink.lp.observePrune()
         LpClaim.BOUND.consumed(sink.lp.certificationObserver(LpRoute.NODE))
-        return LpNodeOutcome(true, null)
+        return LpNodeOutcome(true, null, kind = LpPruneKind.STRICT)
     }
     return null
 }
@@ -1026,6 +1035,30 @@ internal fun numericalSourceLowerBound(lower: Double, objectiveConstant: Long): 
         abs(sum) < EXACT_INTEGER_DOUBLE_LIMIT
     ) return sum
     return sum - 2 * UNIT_ROUNDOFF * (abs(lower) + abs(constant))
+}
+
+// The relaxation bound refutes the node through the held cutoff row only when the certificate itself reaches the value
+// the row refutes; a bound that needed an external cutoff or the optimality gap prunes without a reason. The row is a
+// root fact, so the clause is the certificate's premises alone, and the objective is integral wherever a row is held,
+// so the certificate's bound rounds up.
+private fun LpEngine.boundPrune(
+    relaxation: LpRelaxation,
+    cert: LpDeductionCertificate?,
+    session: PropagationSession,
+    sink: SolveStatsSink,
+    learn: Boolean,
+): LpNodeOutcome {
+    val held = heldObjectiveCutoff
+    if (!learn || held.isNaN()) return LpNodeOutcome(true, null, kind = LpPruneKind.BOUND)
+    val observer = sink.lp.certificationObserver(LpRoute.NODE)
+    val proved = cert?.objectiveBoundCeil(relaxation.objectiveConstant)
+    val reason = when {
+        cert == null -> null.also { sink.observeDeduction("BOUND_REASON_UNCERTIFIED") }
+        proved == null || proved < held.toLong() -> null.also { sink.observeDeduction("BOUND_REASON_BELOW_ROW") }
+        else -> LpExplanation.objectiveBoundReason(relaxation, cert, session, observer)
+            .also { sink.observeReason("BOUND", it != null) }
+    }
+    return LpNodeOutcome(true, null, reason, kind = LpPruneKind.BOUND, restsOnCutoff = true)
 }
 
 // An empty numerical ray refutes the node without a combination a learned clause can cite.

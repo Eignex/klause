@@ -1331,6 +1331,18 @@ class PropagationSession private constructor(
     fun implyIntAtMostWithReason(v: Int, hi: Long, reason: IntArray): PropagationResult =
         implyAtCurrentLevel { state.tightenIntMax(v, hi, reason) }
 
+    // Like the eager reason variants, but the reason stays a [PremiseList] payload until analysis reads it.
+    internal fun implyIntAtMostWithPremises(v: Int, hi: Long, premises: IntArray): PropagationResult =
+        implyAtCurrentLevel { state.tightenIntMax(v, hi, state.premiseReason(premises)) }
+
+    internal fun implyIntAtLeastWithPremises(v: Int, lo: Long, premises: IntArray): PropagationResult =
+        implyAtCurrentLevel { state.tightenIntMin(v, lo, state.premiseReason(premises)) }
+
+    internal fun implyBoolWithPremises(v: Int, value: Boolean, premises: IntArray): PropagationResult =
+        implyAtCurrentLevel { state.pinBool(v, value, state.premiseReason(premises)) }
+
+    internal fun premiseLiterals(premises: IntArray): IntArray = state.premiseLiterals(premises)
+
     private fun implyAtCurrentLevel(apply: () -> Boolean): PropagationResult {
         if (decisionLevel == 0) recordScopedAssertion() else assertionRevision++
         bakedUnsat?.let { return it }
@@ -1566,6 +1578,19 @@ class PropagationSession private constructor(
 
     internal fun analyzeConflictClause(conflictClause: IntArray): ConflictAnalyzer.AnalysisResult =
         state.conflictAnalyzer.analyzeConflictClause(conflictClause)
+
+    // Whether every literal of a false clause is false at level 0, so the clause refutes the root itself; analysis
+    // learns nothing from such a clause.
+    internal fun refutesRoot(clause: IntArray): Boolean {
+        val bools = problem.numBoolVars
+        for (literal in clause) {
+            val variable = Lit.variable(literal)
+            val level = if (variable < bools) state.booleanReasons.levelAt(variable)
+            else state.atomLevelForConflict(state.atomIdOf(variable))
+            if (level > 0) return false
+        }
+        return true
+    }
 
     /** True when this session runs the native-SAT lane; its learned clauses live in the arena store,
      *  not the general database, so clause-database introspection routes differently. */
