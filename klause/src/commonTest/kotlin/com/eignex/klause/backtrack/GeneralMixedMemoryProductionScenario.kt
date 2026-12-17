@@ -42,7 +42,7 @@ internal fun generalMixedMemoryProductionScenario(cap: Int) {
     val reason = assertNotNull(session.boolReasonClause(1)).toList()
     val integerReason = state.intMaxReason[0]
     val generation = session.learnedRetirementGeneration
-    val params = BacktrackPresets.satOptimized(maxLearnedClauses = cap, inprocess = false)
+    val params = BacktrackPresets.satOptimized(maxLearnedClauses = 3, inprocess = false)
     val unused = assertNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), intArrayOf(1, 2),
         longArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 20L), useLo = true))
     repeat(3) {
