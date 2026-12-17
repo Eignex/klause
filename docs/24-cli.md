@@ -19,23 +19,19 @@ the optimizing tier for long runs.
 
 ### JVM startup cache
 
-On HotSpot JDK 25, train an ahead-of-time cache with `--help` to reuse startup classes across
-short JVM invocations. These POSIX shell commands use the installed launcher on `PATH`.
+Loading and linking classes takes a large share of a short JVM solve. The JVM distribution ships
+an ahead-of-time cache, `lib/klause-cli.aot`, and the launcher passes it with `-XX:AOTCache`.
+`recordAotCache` builds it from a training run of
+[AotTraining](../klause-cli/src/jvmMain/kotlin/com/eignex/klause/cli/AotTraining.kt). That run solves
+smoke-corpus inputs for every frontend in one JVM, using the Gradle JDK 25 toolchain and the
+launcher's JVM options. The training classpath is a staged copy of `lib/` in launcher order, so
+the cache matches the installed and relocated distribution.
 
-```sh
-aot_options="-XX:-AOTClassLinking"
-KLAUSE_CLI_OPTS="$aot_options -XX:AOTCacheOutput=klause.aot" klause-cli --help > /dev/null
-KLAUSE_CLI_OPTS="$aot_options -XX:AOTCache=klause.aot -Xlog:aot*=off:stdout -Xlog:aot*=warning:stderr" \
-  klause-cli input.cnf
-```
-
-HotSpot builds the cache when the help command exits. Keep the cache outside the installation and
-use the same installed distribution, JDK build, platform and JVM runtime settings for training
-and reuse. Rebuild the cache when any of those change.
-
-The reuse command sends AOT diagnostics to stderr. HotSpot can fall back to a normal run if the
-cache is missing or incompatible. For troubleshooting, add `-XX:AOTMode=on` to fail if the JVM
-cannot load the cache.
+HotSpot maps the cache only when it matches the running JDK build, platform and jars. Otherwise
+the CLI starts without it. A rejected cache would log to stdout, where solver output goes, so the
+launcher turns the `aot` and `cds` log tags off. For troubleshooting, add
+`-Xlog:aot*=info:stderr -XX:AOTMode=on` to `KLAUSE_CLI_OPTS`; the JVM then fails when it cannot
+load the cache.
 See the [Java launcher reference](https://docs.oracle.com/en/java/javase/25/docs/specs/man/java.html#ahead-of-time-cache).
 
 ## Formats and dispatch

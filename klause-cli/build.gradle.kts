@@ -75,6 +75,93 @@ kotlin {
 
 // A solve of seconds never repays the optimizing compiler; JAVA_OPTS or KLAUSE_CLI_OPTS can raise the tier for
 // long runs.
+val cliTierJvmOpt = "-XX:TieredStopAtLevel=1"
+
+// Class loading and linking take a large share of a short JVM solve, so the JVM distribution ships an AOT
+// cache recorded by a training run over the inputs below. The launcher maps it when it matches the running
+// JDK and jars and starts without it otherwise. A rejected cache logs to stdout, where solver output goes,
+// so the launcher silences the cache's log tags.
+val aotCacheName = "klause-cli.aot"
+val aotAppHome = "__APP_HOME__"
+val aotLogJvmOpt = "-Xlog:aot*=off,cds*=off"
+val aotTrainingCorpus = rootProject.layout.projectDirectory.dir("klause-bench/smoke-corpus")
+val aotTrainingCases = listOf(
+    listOf("smtlib/lra-scoped-near-parallel.smt2"),
+    listOf("smtlib/lra-scoped-near-parallel-unsat.smt2"),
+    listOf("smtlib/lra-rational.smt2"),
+    listOf("smtlib/idl-relative-wheel.smt2"),
+    listOf("smtlib/lia-disjunction.smt2"),
+    listOf("smtlib/lia-opt.smt2"),
+    listOf("smtlib/lira-strict-chain.smt2"),
+    listOf("smtlib/real-function-congruence.smt2"),
+    listOf("smtlib/wide-array-function.smt2"),
+    listOf("smtlib/euclidean-conflict.smt2"),
+    listOf("dimacs/random3sat-50-200.cnf"),
+    listOf("dimacs/maxsat-tiny.wcnf"),
+    listOf("opb/setcover-tiny.opb"),
+    listOf("xcsp3/magic-square-3.xml"),
+    listOf("xcsp3/sum-opt-tiny.xml"),
+    listOf("mps/blend-tiny.mps"),
+    listOf("mps/pure-real-min.mps", "--exact"),
+    listOf("lp/semi-continuous.lp"),
+    listOf("nl/feasible.nl"),
+    listOf("real-finite-domains-v1/guarded-values.fzn"),
+    listOf("divmod/truncating.fzn"),
+)
+
+val startScriptsForJvm = tasks.named<CreateStartScripts>("startScriptsForJvm")
+
 tasks.withType<CreateStartScripts>().configureEach {
-    doFirst { defaultJvmOpts = (defaultJvmOpts ?: emptyList()) + "-XX:TieredStopAtLevel=1" }
+    // Locals keep script object references out of the configuration cache.
+    val appHome = aotAppHome
+    val launcherJvmOpts = listOf(cliTierJvmOpt, "-XX:AOTCache=$appHome/lib/$aotCacheName", aotLogJvmOpt)
+    inputs.property("launcherJvmOpts", launcherJvmOpts)
+    doFirst { defaultJvmOpts = (defaultJvmOpts ?: emptyList()) + launcherJvmOpts }
+    // The start script quotes its default options literally, so the cache path is spliced in afterwards.
+    doLast {
+        val unix = unixScript
+        unix.writeText(unix.readText().replace("$appHome/lib/", "'\"\$APP_HOME\"'/lib/"))
+        val windows = windowsScript
+        windows.writeText(windows.readText().replace("$appHome/lib/", "%APP_HOME%\\lib\\"))
+    }
+}
+
+// The cache records the classpath relative to its common directory, so a staged lib/ in launcher order
+// produces a cache that the installed lib/ matches.
+val stageAotTrainingLib = tasks.register<Sync>("stageAotTrainingLib") {
+    from(startScriptsForJvm.map { checkNotNull(it.classpath) })
+    into(layout.buildDirectory.dir("aot-training/lib"))
+}
+
+val recordAotCache = tasks.register<JavaExec>("recordAotCache") {
+    group = "distribution"
+    description = "Records the JVM distribution's AOT cache from a training run."
+    val stagedLib = layout.buildDirectory.dir("aot-training/lib")
+    val launcherOrder = startScriptsForJvm.map { script -> checkNotNull(script.classpath).map { it.name } }
+    dependsOn(stageAotTrainingLib)
+    classpath(stagedLib.zip(launcherOrder) { lib, names -> names.map { lib.file(it) } })
+    mainClass.set("com.eignex.klause.cli.AotTraining")
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) })
+    val cache = layout.buildDirectory.file("aot-training/$aotCacheName")
+    outputs.file(cache)
+    val corpus = aotTrainingCorpus
+    val cases = aotTrainingCases
+    inputs.files(cases.map { corpus.file(it.first()) }).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.property("trainingCases", cases)
+    jvmArgs(cliTierJvmOpt, aotLogJvmOpt)
+    jvmArgumentProviders += CommandLineArgumentProvider {
+        listOf("-XX:AOTCacheOutput=${cache.get().asFile.absolutePath}")
+    }
+    argumentProviders += CommandLineArgumentProvider {
+        cases.flatMapIndexed { index, case ->
+            val separator = if (index == 0) emptyList() else listOf("::")
+            separator + corpus.file(case.first()).asFile.absolutePath + case.drop(1) + listOf("-t", "10000")
+        }
+    }
+    doFirst { cache.get().asFile.delete() }
+    doLast { check(cache.get().asFile.isFile) { "the training run wrote no AOT cache" } }
+}
+
+the<DistributionContainer>().named("jvm") {
+    contents { from(recordAotCache) { into("lib") } }
 }
