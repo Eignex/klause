@@ -95,6 +95,22 @@ class PropagationPreparationTest {
     }
 
     @Test
+    fun `a learned Boolean clause grows only the additional queue stamps`() {
+        val problem = Problem(4, 0, emptyArray(), Array(64) { Clause(intArrayOf(4, 6)) })
+        val preparation = PropagationPreparation(problem, ExecutionControl.Never, 0, false)
+        val session = assertNotNull((1..1000).firstNotNullOfOrNull { preparation.advance() })
+        val capacityKey = "sessionQueueStampCapacityBytes"
+        val before = assertNotNull(session.sharingMemory().completeValues).getValue(capacityKey)
+
+        assertIs<PropagationResult.Implied>(session.addLearnedClause(Clause(intArrayOf(0, 2)), lbd = 2))
+        assertIs<PropagationResult.Implied>(session.pinBool(0, false))
+
+        val after = assertNotNull(session.sharingMemory().completeValues).getValue(capacityKey)
+        assertTrue(after > before && after < before * 2)
+        assertEquals(true, session.boolValue(1))
+    }
+
+    @Test
     fun `a prepared seed conflict should retain its certified named prefix`() {
         val problem = Problem(3, 0, emptyArray(), arrayOf(
             Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),

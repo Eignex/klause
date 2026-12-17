@@ -18,6 +18,15 @@ internal class PresolveClauseWatchSeed private constructor(
 
     fun factorAt(literal: Int, position: Int): Int = postings[offsets[literal] + position]
 
+    fun blockerAt(literal: Int, position: Int): Int {
+        val literals = (factors[factorAt(literal, position)] as Clause).literals
+        return when {
+            literals.size == 1 -> NO_BLOCKER
+            literals[0] == literal -> literals[1]
+            else -> literals[0]
+        }
+    }
+
     inline fun forEach(literal: Int, charge: (Int) -> Unit, visit: (factor: Int, blocker: Int) -> Unit) {
         val end = offsets[literal + 1]
         val start = offsets[literal]

@@ -1,9 +1,10 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.util.MutableLongIntIndex
-import com.eignex.util.collections.IntArrayList
 
-internal class BoolWatchPositionIndex(private val baseLimit: Int = 0) {
+private const val BASE_WATCH_PAGE_SIZE = 1024
+
+internal class BoolWatchPositionIndex(private val baseLimit: Int = 0, private val packedBase: Boolean = false) {
     internal interface Positions {
         val firstKey: Int
         val firstValue: Int
@@ -15,15 +16,59 @@ internal class BoolWatchPositionIndex(private val baseLimit: Int = 0) {
         var live = 0
     }
 
-    private class Row : Positions {
-        var first = -1L
-        var second = -1L
+    private interface MutableRow : Positions {
+        var first: Long
+        var second: Long
+        var overflow: MutableLongIntIndex?
         override val firstKey: Int get() = (first ushr 32).toInt()
         override val firstValue: Int get() = first.toInt()
         override val secondKey: Int get() = (second ushr 32).toInt()
         override val secondValue: Int get() = second.toInt()
-        var overflow: MutableLongIntIndex? = null
     }
+
+    private class Row : MutableRow {
+        override var first = -1L
+        override var second = -1L
+        override var overflow: MutableLongIntIndex? = null
+    }
+
+    private class BasePage(val size: Int) {
+        val words = LongArray(2 * size)
+        var overflow: Array<MutableLongIntIndex?>? = null
+        var live = 0
+    }
+
+    private inner class BaseRow(private val page: BasePage, private val offset: Int) : MutableRow {
+        // A zero-initialized page encodes an empty row without a separate initialization pass.
+        override var first: Long
+            get() = page.words[2 * offset] - 1L
+            set(value) {
+                page.words[2 * offset] = value + 1L
+            }
+        override var second: Long
+            get() = page.words[2 * offset + 1] - 1L
+            set(value) {
+                page.words[2 * offset + 1] = value + 1L
+            }
+        override var overflow: MutableLongIntIndex?
+            get() = page.overflow?.get(offset)
+            set(value) {
+                val rows = page.overflow
+                    ?: if (value == null) return else arrayOfNulls<MutableLongIntIndex>(page.size).also {
+                        page.overflow = it
+                        packedReferences += it.size
+                        lastWork += it.size + 1L
+                    }
+                rows[offset] = value
+            }
+    }
+
+    private val packedPages = if (packedBase) {
+        arrayOfNulls<BasePage>(((baseLimit.toLong() + BASE_WATCH_PAGE_SIZE - 1) / BASE_WATCH_PAGE_SIZE).toInt())
+    } else emptyArray()
+    private var packedDirectoryWork = packedPages.size.toLong()
+    private var packedWords = 0L
+    private var packedReferences = 0L
 
     private var baseRows = emptyArray<Row?>()
     private var reservationRows = emptyArray<Row?>()
@@ -41,9 +86,11 @@ internal class BoolWatchPositionIndex(private val baseLimit: Int = 0) {
         private set
     var lastWork = 0L
         private set
-    val primitiveCapacityBytes: Long get() = 68L + directories * 4L + rows * 16L + overflowBytes
+    val primitiveCapacityBytes: Long get() =
+        68L + directories * 4L + rows * 16L + packedWords * Long.SIZE_BYTES + overflowBytes
     val referenceCapacity: Long get() =
-        3L + baseRows.size + reservationRows.size + directories * 17L + rows + overflowReferences
+        3L + baseRows.size + reservationRows.size + directories * 17L + rows +
+            packedPages.size + packedReferences + overflowReferences
 
     fun reserve(first: Int, count: Int): Long {
         require(first >= baseLimit && count >= 0 && reservationRows.isEmpty())
@@ -150,18 +197,21 @@ internal class BoolWatchPositionIndex(private val baseLimit: Int = 0) {
         return lastWork
     }
 
-    fun detachInline(factor: Int, pairExpected: Boolean, postings: Array<IntArrayList>): Positions? {
+    fun detachInline(factor: Int, pairExpected: Boolean, valid: (literal: Int, position: Int) -> Boolean): Positions? {
         lastWork = 0L
         val row = findRow(factor, true) ?: return null
         if (row.overflow != null || row.firstKey < 0 || (pairExpected && row.secondKey < 0)) return null
-        fun valid(literal: Int, position: Int): Boolean = literal in postings.indices &&
-            position in 0 until postings[literal].size && postings[literal][position] == factor
         if (!valid(row.firstKey, row.firstValue) ||
             (row.secondKey >= 0 && !valid(row.secondKey, row.secondValue))) return null
+        val positions = if (row is Row) row else Row().also {
+            it.first = row.first
+            it.second = row.second
+            lastWork += 8L
+        }
         size -= if (row.secondKey >= 0) 2 else 1
         lastWork++
         dropRow(factor)
-        return row
+        return positions
     }
 
     fun remove(key: Long): Boolean {
@@ -205,7 +255,7 @@ internal class BoolWatchPositionIndex(private val baseLimit: Int = 0) {
     private fun pack(literal: Int, position: Int): Long =
         (literal.toLong() shl 32) or (position.toLong() and 0xFFFFFFFFL)
 
-    private fun fundedRow(key: Long, fund: (Long) -> Unit): Row? {
+    private fun fundedRow(key: Long, fund: (Long) -> Unit): MutableRow? {
         fund(depth + 2L)
         if (key.toInt() < 0) return null
         val row = findRow((key ushr 32).toInt()) ?: return null
@@ -213,9 +263,10 @@ internal class BoolWatchPositionIndex(private val baseLimit: Int = 0) {
         return row.takeIf { read(it, key.toInt(), -1) >= 0 }
     }
 
-    private fun hasInlinePosition(row: Row, literal: Int): Boolean = row.firstKey == literal || row.secondKey == literal
+    private fun hasInlinePosition(row: MutableRow, literal: Int): Boolean =
+        row.firstKey == literal || row.secondKey == literal
 
-    private fun read(row: Row, literal: Int, default: Int, record: Boolean = false): Int {
+    private fun read(row: MutableRow, literal: Int, default: Int, record: Boolean = false): Int {
         if (record) lastWork += 2L
         return when (literal) {
             row.firstKey -> row.firstValue
@@ -228,7 +279,7 @@ internal class BoolWatchPositionIndex(private val baseLimit: Int = 0) {
         }
     }
 
-    private fun update(row: Row, literal: Int, value: Int) {
+    private fun update(row: MutableRow, literal: Int, value: Int) {
         lastWork++
         when (literal) {
             row.firstKey -> row.first = pack(literal, value)
@@ -237,7 +288,7 @@ internal class BoolWatchPositionIndex(private val baseLimit: Int = 0) {
         }
     }
 
-    private fun remove(factor: Int, row: Row, literal: Int, default: Int): Int {
+    private fun remove(factor: Int, row: MutableRow, literal: Int, default: Int): Int {
         lastWork += 2L
         val previous = when (literal) {
             row.firstKey -> row.firstValue.also { row.first = -1L }
@@ -266,9 +317,14 @@ internal class BoolWatchPositionIndex(private val baseLimit: Int = 0) {
         return previous
     }
 
-    private fun findRow(factor: Int, record: Boolean = false): Row? {
+    private fun findRow(factor: Int, record: Boolean = false): MutableRow? {
         if (factor in 0 until baseLimit) {
             if (record) lastWork++
+            if (packedBase) {
+                val page = packedPages[factor / BASE_WATCH_PAGE_SIZE] ?: return null
+                val offset = factor % BASE_WATCH_PAGE_SIZE
+                return if (page.emptyAt(offset)) null else BaseRow(page, offset)
+            }
             return baseRows.getOrNull(factor)
         }
         val reserved = factor.toLong() - reservationFirst
@@ -286,8 +342,9 @@ internal class BoolWatchPositionIndex(private val baseLimit: Int = 0) {
         return node.entries[factor and 15] as? Row
     }
 
-    private fun ensureRow(factor: Int): Row {
+    private fun ensureRow(factor: Int): MutableRow {
         if (factor < baseLimit) {
+            if (packedBase) return ensurePackedRow(factor)
             if (baseRows.isEmpty()) {
                 baseRows = arrayOfNulls(baseLimit)
                 lastWork += baseLimit + 1L
@@ -351,6 +408,10 @@ internal class BoolWatchPositionIndex(private val baseLimit: Int = 0) {
 
     private fun dropRow(factor: Int) {
         if (factor < baseLimit) {
+            if (packedBase) {
+                dropPackedRow(factor)
+                return
+            }
             baseRows[factor] = null
             rows--
             lastWork += 2L
@@ -380,6 +441,43 @@ internal class BoolWatchPositionIndex(private val baseLimit: Int = 0) {
             depth = 0
             directories--
             lastWork += 3L
+        }
+    }
+
+    private fun BasePage.emptyAt(offset: Int): Boolean =
+        words[2 * offset] == 0L && words[2 * offset + 1] == 0L && overflow?.get(offset) == null
+
+    private fun ensurePackedRow(factor: Int): MutableRow {
+        lastWork += 1L + packedDirectoryWork
+        packedDirectoryWork = 0L
+        val pageIndex = factor / BASE_WATCH_PAGE_SIZE
+        val count = minOf(BASE_WATCH_PAGE_SIZE, baseLimit - pageIndex * BASE_WATCH_PAGE_SIZE)
+        val page = packedPages[pageIndex] ?: BasePage(count).also {
+            packedPages[pageIndex] = it
+            packedWords += it.words.size
+            packedReferences += 2L
+            lastWork += it.words.size + 1L
+        }
+        val offset = factor % BASE_WATCH_PAGE_SIZE
+        if (page.emptyAt(offset)) {
+            page.live++
+            lastWork++
+        }
+        return BaseRow(page, offset)
+    }
+
+    private fun dropPackedRow(factor: Int) {
+        val pageIndex = factor / BASE_WATCH_PAGE_SIZE
+        val page = checkNotNull(packedPages[pageIndex])
+        val offset = factor % BASE_WATCH_PAGE_SIZE
+        page.words[2 * offset] = 0L
+        page.words[2 * offset + 1] = 0L
+        lastWork += 3L
+        if (--page.live == 0) {
+            packedPages[pageIndex] = null
+            packedWords -= page.words.size
+            packedReferences -= 2L + (page.overflow?.size ?: 0)
+            lastWork++
         }
     }
 

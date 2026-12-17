@@ -120,7 +120,7 @@ private fun PropagationState.protectedLearnedMemory(
     intMaxReason.forEach(::protect)
     for (i in 0 until undo.size) {
         sample.step()
-        if (undo.tag[i] == 1) {
+        if (undo.tagAt(i) == 1) {
             protect(undo.minReason[i])
             protect(undo.maxReason[i])
         }
@@ -219,6 +219,12 @@ private fun PropagationState.learnedSharingMemory(
     learned.integerRows?.sharingMemory(sample, protectedInteger)
     var watchers = watches.pos.primitiveCapacityBytes
     var protectedWatchIndex = false
+    watchers += watches.observeStagedMemory(sample) { factor ->
+        sample.step()
+        val retained = factor < baseFactorCount || sample.contains(protected, factor - baseFactorCount)
+        protectedWatchIndex = protectedWatchIndex || retained
+        retained
+    }
     sample.ownedReferences(watches.byLit, watches.byLit.size.toLong(), true)
     sample.ownedReferences(watches.blockersByLit, watches.blockersByLit.size.toLong(), true)
     for (literal in watches.byLit.indices) {
@@ -306,6 +312,7 @@ private fun PropagationState.learnedSharingMemory(
         "sessionWatchCapacityBytes" to watchers,
         "sessionWatchIndexReferenceSlots" to watches.pos.referenceCapacity,
         "sessionQueueCapacityBytes" to propQueue.primitiveCapacityBytes + atoms.dirtyFactors.primitiveCapacityBytes,
+        "sessionQueueStampCapacityBytes" to propagationQueueStampCapacityBytes,
         "propagationScheduleCapacityBytes" to (propagationSchedule?.capacityBytes ?: 0L),
         "pendingAttachments" to learned.pendingAttach.size.toLong(),
         "importUseCapacityBytes" to learned.importUses.allocatedBytes,
@@ -316,10 +323,10 @@ private fun PropagationState.learnedSharingMemory(
 }
 
 private fun PropagationState.reasonIndexMemory(sample: SharingMemoryObservation) {
-    val journal = listOf(undo.tag, undo.varId, undo.level, undo.minLvl, undo.maxLvl,
-        undo.minReason, undo.maxReason, undo.holeHistLen)
+    val journal = listOf(undo.level, undo.minLvl, undo.maxLvl, undo.minReason, undo.maxReason, undo.holeHistLen)
     var journalBytes = undo.carved.primitiveCapacityBytes
     sample.owned(undo.carved, undo.carved.primitiveCapacityBytes, true)
+    journalBytes += undo.observeEntryMemory(sample)
     for (column in journal) {
         sample.step()
         journalBytes += column.borrowBackingArray().size.toLong() * Int.SIZE_BYTES

@@ -77,7 +77,9 @@ internal class ReifiedCardinalityPropagator(
                     !upBranchFeasible && downBranchFeasible -> {
                         val cap = min - trueCount - 1
                         if (cap == 0) {
-                            val ant = pbFalseFormAntecedents(state, literals, excludeVar = -1, extraLit = a)
+                            val ant = if (max == literals.size) {
+                                falseLowerBoundReason(state, a, trueCount)
+                            } else pbFalseFormAntecedents(state, literals, excludeVar = -1, extraLit = a)
                             for (lit in literals) {
                                 val v = Lit.variable(lit)
                                 if (state.boolValues[v] != null) continue
@@ -89,5 +91,26 @@ internal class ReifiedCardinalityPropagator(
                 true
             },
         )
+    }
+
+    private fun falseLowerBoundReason(state: PropagationState, auxAntecedent: Int, trueCount: Int): IntArray? {
+        if (!state.needsBoolPinAntecedents) return null
+        if (trueCount == 0) return intArrayOf(auxAntecedent)
+
+        // The guard rules out reaching min. Equal literals are adjacent, and one premise covers all their occurrences.
+        val reason = state.pbAntecedentBuf
+        reason.clear()
+        reason.add(auxAntecedent)
+        var previous = Lit.NONE
+        var remaining = trueCount
+        for (lit in literals) {
+            val variable = Lit.variable(lit)
+            val value = state.boolValues[variable] ?: continue
+            if (!Lit.evaluate(lit, value)) continue
+            if (lit != previous && variable != auxBoolVar) reason.add(Lit.negate(lit))
+            previous = lit
+            if (--remaining == 0) break
+        }
+        return reason.toIntArray()
     }
 }

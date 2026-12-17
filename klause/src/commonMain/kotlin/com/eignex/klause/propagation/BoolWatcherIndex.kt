@@ -1,6 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayList
 
@@ -8,30 +9,33 @@ import com.eignex.util.collections.IntArrayList
 // and a pop only reverts pins, which adds non-false literals.
 internal class BoolWatcherIndex(
     numBoolVars: Int,
-    preparedWatches: Array<IntArrayList>? = null,
-    preparedBlockers: Array<IntArrayList>? = null,
-    preparedPositions: BoolWatchPositionIndex? = null,
     baseFactorCount: Int = 0,
     compactRoot: Boolean = false,
     private val presolveSeed: PresolveClauseWatchSeed? = null,
+    val staged: Boolean = false,
 ) {
-    private val rootPostings = if (compactRoot || presolveSeed != null) RootBoolWatchPostings(numBoolVars) else null
+    private val rootPostings = if (staged || compactRoot || presolveSeed != null) {
+        RootBoolWatchPostings(numBoolVars, chargeGrowth = staged)
+    } else null
     private val privatePostings = presolveSeed?.let { Bits(2 * numBoolVars) }
+    val compactionLiterals: Int = if (staged || rootPostings == null) 2 * numBoolVars else 0
 
     val hasPresolveSeed: Boolean get() = presolveSeed != null
     val presolveSeedWork: Long? get() = presolveSeed?.constructionWork
 
     /** Factor ids to fire when the literal ([Lit.make] encoding) becomes false. */
-    val byLit: Array<IntArrayList> = preparedWatches ?: densePostings(numBoolVars)
+    val byLit: Array<IntArrayList> = densePostings(numBoolVars)
 
     // Index-aligned with [byLit]: a true blocker proves the watcher satisfied, so the wake is skipped. A stale
     // blocker is sound because it is still a real literal of the factor. [NO_BLOCKER] always fires.
-    val blockersByLit: Array<IntArrayList> = preparedBlockers ?: densePostings(numBoolVars)
+    val blockersByLit: Array<IntArrayList> = densePostings(numBoolVars)
 
     // Back pointers map a factor and literal to its position in the mutable posting list.
     // `removeBoolWatch` verifies the position and falls back to a scan on mismatch.
-    var pos: BoolWatchPositionIndex =
-        preparedPositions ?: BoolWatchPositionIndex(if (presolveSeed == null) baseFactorCount else 0)
+    var pos: BoolWatchPositionIndex = newPositions(if (presolveSeed == null) baseFactorCount else 0)
+
+    fun newPositions(baseFactorCount: Int): BoolWatchPositionIndex =
+        BoolWatchPositionIndex(baseFactorCount, packedBase = staged)
 
     private fun densePostings(numBoolVars: Int): Array<IntArrayList> =
         if (rootPostings == null) Array(2 * numBoolVars) { IntArrayList(initialCapacity = 2) } else emptyArray()
@@ -49,6 +53,11 @@ internal class BoolWatcherIndex(
         return seedFor(literal)?.factorAt(literal, position) ?: compact.factorAt(literal, position)
     }
 
+    fun blockerAt(literal: Int, position: Int): Int {
+        val compact = rootPostings ?: return blockersByLit[literal][position]
+        return seedFor(literal)?.blockerAt(literal, position) ?: compact.blockerAt(literal, position)
+    }
+
     // Only a changed literal needs mutable postings and a materialized reverse index.
     fun prepareMutation(literal: Int): Long {
         val seed = seedFor(literal) ?: return 0L
@@ -63,14 +72,42 @@ internal class BoolWatcherIndex(
         return work
     }
 
-    fun append(literal: Int, factor: Int, blocker: Int) {
-        if (rootPostings == null) {
-            byLit[literal].add(factor)
-            blockersByLit[literal].add(blocker)
-        } else {
-            rootPostings.append(literal, factor, blocker)
+    fun append(literal: Int, factor: Int, blocker: Int): Long {
+        rootPostings?.let { return it.append(literal, factor, blocker) }
+        byLit[literal].add(factor)
+        blockersByLit[literal].add(blocker)
+        return 0L
+    }
+
+    fun overwrite(literal: Int, position: Int, factor: Int, blocker: Int) {
+        if (rootPostings != null) rootPostings.set(literal, position, factor, blocker)
+        else {
+            byLit[literal][position] = factor
+            blockersByLit[literal][position] = blocker
         }
     }
+
+    fun truncateAndTrim(literal: Int, size: Int) {
+        if (rootPostings != null) rootPostings.truncateAndTrim(literal, size)
+        else {
+            val factors = byLit[literal]
+            val blockers = blockersByLit[literal]
+            factors.truncateTo(size)
+            blockers.truncateTo(size)
+            factors.trim()
+            blockers.trim()
+        }
+    }
+
+    fun trimStagedTail(literal: Int, fund: (work: Long, scratch: Long) -> Boolean): Boolean =
+        checkNotNull(rootPostings).trimTail(literal, fund)
+
+    fun prepareStagedRemap(budget: ReclamationPreparation) {
+        if (staged) checkNotNull(rootPostings).prepareRemap(budget, compactionLiterals)
+    }
+
+    fun observeStagedMemory(sample: SharingMemoryObservation, protected: (Int) -> Boolean): Long =
+        if (staged) checkNotNull(rootPostings).observeMemory(sample, protected) else 0L
 
     fun removeAtSwap(literal: Int, position: Int) {
         if (rootPostings == null) {
@@ -96,21 +133,8 @@ internal class BoolWatcherIndex(
 
     companion object {
         fun preparation(numBoolVars: Int, baseFactorCount: Int): Sequence<BoolWatcherIndex?> = sequence {
-            val watches = arrayOfNulls<IntArrayList>(2 * numBoolVars)
             yield(null)
-            val blockers = arrayOfNulls<IntArrayList>(2 * numBoolVars)
-            yield(null)
-            for (lit in watches.indices) {
-                watches[lit] = IntArrayList(initialCapacity = 2)
-                blockers[lit] = IntArrayList(initialCapacity = 2)
-                if ((lit + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
-            }
-            val positions = BoolWatchPositionIndex(baseFactorCount)
-            yield(null)
-            @Suppress("UNCHECKED_CAST")
-            yield(BoolWatcherIndex(
-                numBoolVars, watches as Array<IntArrayList>, blockers as Array<IntArrayList>, positions,
-            ))
+            yield(BoolWatcherIndex(numBoolVars, baseFactorCount = baseFactorCount, staged = true))
         }
     }
 }

@@ -95,8 +95,8 @@ internal fun PropagationState.addLearnedClause(
         val first = watchers[0]
         val second = watchers[1]
         work += index.pos.putPair(newFid, first, index.postingSize(first), second, index.postingSize(second))
-        index.append(first, newFid, blockers?.getOrNull(0) ?: NO_BLOCKER)
-        index.append(second, newFid, blockers?.getOrNull(1) ?: NO_BLOCKER)
+        work += index.append(first, newFid, blockers?.getOrNull(0) ?: NO_BLOCKER)
+        work += index.append(second, newFid, blockers?.getOrNull(1) ?: NO_BLOCKER)
     } else {
         for (i in watchers.indices) installLitWatch(watchers[i], newFid, blockers?.getOrNull(i) ?: NO_BLOCKER)
     }
@@ -334,30 +334,23 @@ internal fun PropagationState.forgetLearnedClauses(
         if (rows.isEmpty()) learned.integerRows = null
     }
 
-    for (lit in watches.byLit.indices) {
+    for (lit in 0 until watches.compactionLiterals) {
         work++
-        val list = watches.byLit[lit]
-        val blockers = watches.blockersByLit[lit] // compacted in lockstep so indices stay aligned
         var wi = 0
-        for (r in 0 until list.size) {
+        for (r in 0 until watches.postingSize(lit)) {
             work++
-            val fid = list[r]
-            val blocker = blockers[r]
+            val fid = watches.factorAt(lit, r)
+            val blocker = watches.blockerAt(lit, r)
             if (fid < refBase) {
-                blockers[wi] = blocker
-                list[wi++] = fid
+                watches.overwrite(lit, wi++, fid, blocker)
             } else {
                 val newLearnedIdx = remap[fid - refBase]
                 if (newLearnedIdx >= 0) {
-                    blockers[wi] = blocker
-                    list[wi++] = refBase + newLearnedIdx
+                    watches.overwrite(lit, wi++, refBase + newLearnedIdx, blocker)
                 }
             }
         }
-        list.truncateTo(wi)
-        blockers.truncateTo(wi)
-        list.trim()
-        blockers.trim()
+        watches.truncateAndTrim(lit, wi)
     }
 
     // A learned clause watching a bound atom registers in the atom lists.
@@ -381,13 +374,12 @@ internal fun PropagationState.forgetLearnedClauses(
 
     // Renumbering learned fids and shifting list positions invalidates every back pointer.
     work++
-    watches.pos = BoolWatchPositionIndex(baseFactorCount)
-    for (lit in watches.byLit.indices) {
+    watches.pos = watches.newPositions(baseFactorCount)
+    for (lit in 0 until watches.compactionLiterals) {
         work++
-        val list = watches.byLit[lit]
-        for (i in 0 until list.size) {
+        for (i in 0 until watches.postingSize(lit)) {
             work++
-            work += watches.pos.put(packWatch(list[i], lit), i)
+            work += watches.pos.put(packWatch(watches.factorAt(lit, i), lit), i)
         }
     }
 
@@ -411,7 +403,7 @@ internal fun PropagationState.forgetLearnedClauses(
     remapReasons(intMinReason, remap, refBase)
     remapReasons(intMaxReason, remap, refBase)
     for (i in 0 until undo.size) {
-        if (undo.tag[i] == 1) {
+        if (undo.tagAt(i) == 1) {
             work++
             undo.minReason[i] = remappedReason(undo.minReason[i], remap, refBase)
             undo.maxReason[i] = remappedReason(undo.maxReason[i], remap, refBase)
@@ -535,7 +527,7 @@ internal fun PropagationState.collectLearnedReferences(retained: BooleanArray, v
     intMaxReason.forEach(::protect)
     for (i in 0 until undo.size) {
         visit()
-        if (undo.tag[i] == 1) {
+        if (undo.tagAt(i) == 1) {
             protect(undo.minReason[i])
             protect(undo.maxReason[i])
         }

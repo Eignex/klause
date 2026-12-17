@@ -692,10 +692,25 @@ fire retains the total activity interval and tests a free literal by
 subtracting its contribution to that interval. Signed activity checks select the
 arithmetic width before propagation. Learned weighted watches keep their own ordered
 cover and update its live membership in the propagation state.
+When a false reified cardinality has a vacuous upper bound, propagation at the
+lower threshold cites the false selector and the true inputs already counted.
+The immutable reason lists each input once while the count includes multiplicity.
 One-shot root preparation allocates literal watch pages on demand. A page
 stores each literal's first factor and blocker together, growing a posting
 only when more watches share that literal. It uses the same append, blocker
 filtering and swap-removal rules as the retained search index.
+Staged general queries use the same paired postings. Base-factor reverse
+positions live in pages with two packed positions per row and sparse overflow.
+Resumable seed processing reads each posting in order. Learned-clause
+compaction rewrites the paired entries and rebuilds their reverse positions.
+Prepared Boolean wakeup indexes share immutable filtered singleton rows across
+variables whose only non-watched subscription is the same factor.
+General Boolean sessions store undo variable IDs in appendable pages with an
+implicit zero tag. A pop replays entries in reverse order and truncates the
+logical prefix. Allocated pages stay available for reuse and count towards
+journal capacity.
+Staged Boolean queues retain a fixed base stamp table and grow the stamps for
+appended factors separately. Each fixpoint starts a fresh stamp generation.
 With built-in propagators and no assumptions, assigned Booleans have
 implicit decision level zero. Conditioned roots record their Boolean levels.
 Built-in one-shot roots keep forcing factor IDs in pages allocated on demand
