@@ -14,6 +14,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -40,6 +41,7 @@ class PropagationPreparationTest {
         one.pinInt(0, 2)
 
         assertSame(one.projection.boolOccurrences[0], two.projection.boolOccurrences[0])
+        assertNotSame(one.projection.propagators[0], two.projection.propagators[0])
         assertEquals(IntDomain(2, 2), one.intDomain(0))
         assertEquals(IntDomain(0, 3), two.intDomain(0))
     }
