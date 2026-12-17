@@ -172,10 +172,12 @@ object FixedWorkSatMeasurement {
                             if (remaining <= 0L) break
                             val allowance = if (request.sliceWork < 0L) remaining else minOf(remaining, request.sliceWork)
                             slices++
+                            trajectory.slice = slices
                             result = handle.runSlice(stop, request.sliceMillis, allowance)
                         } else {
                             if (trajectory.limitReached) break
                             slices++
+                            trajectory.slice = slices
                             result = handle.runSlice(stop, request.sliceMillis, request.sliceWork)
                         }
                     }
@@ -380,12 +382,16 @@ object FixedWorkSatMeasurement {
         private var written = 0L
         private var nextCheckpoint = FIRST_CHECKPOINT
         private val checkpoints = ArrayList<JsonObject>()
+        private val proofCheckpoints = ArrayList<JsonObject>()
+        private var proofLow = LOW_SEED
+        private var proofHigh = HIGH_SEED
         private var meter: Meter? = null
         private var limitSnapshot: JsonObject? = null
         private var prefix: JsonObject? = null
 
         var limitReached = false
             private set
+        var slice = 0
 
         fun start(meter: Meter) {
             this.meter = meter
@@ -400,6 +406,16 @@ object FixedWorkSatMeasurement {
         fun committed(variable: VarRef, value: Long) {
             decisions++
             row('C', kind(variable), variable.varId.toLong(), value)
+            if (decisions % 512L == 0L || decisions == limit) {
+                proofCheckpoints += buildJsonObject {
+                    put("decisions", decisions)
+                    put("conflicts", conflicts)
+                    put("digest", "%016x%016x".format(Locale.ROOT, proofHigh, proofLow))
+                    put("elapsedNs", meter?.elapsedNs())
+                    put("threadCpuNs", meter?.threadCpuNs())
+                    put("slice", slice)
+                }
+            }
             if (unit == FixedWorkUnit.DECISIONS && decisions == limit) markLimit()
         }
 
@@ -449,6 +465,7 @@ object FixedWorkSatMeasurement {
             counts().forEach { (key, value) -> put(key, value) }
             put("prefix", prefix ?: JsonNull)
             put("checkpoints", JsonArray(checkpoints))
+            put("proofCheckpoints", JsonArray(proofCheckpoints))
             put("rowLimit", rowLimit)
             put("rowsWritten", written)
             put("rowsTruncated", writer != null && events > written)
@@ -469,6 +486,11 @@ object FixedWorkSatMeasurement {
         private fun row(tag: Char, vararg values: Long) {
             fold(tag.code.toLong())
             for (value in values) fold(value)
+            // Provisional picks and learned-count observations can repeat when an assertion pauses.
+            if (tag != 'P' && tag != 'K') {
+                foldProof(tag.code.toLong())
+                for (value in values) foldProof(value)
+            }
             events++
             if (events == nextCheckpoint) {
                 checkpoints += buildJsonObject {
@@ -488,6 +510,11 @@ object FixedWorkSatMeasurement {
         private fun fold(value: Long) {
             low = mix(low xor value) * LOW_MULTIPLIER
             high = mix(high + value) xor (high ushr HIGH_SHIFT)
+        }
+
+        private fun foldProof(value: Long) {
+            proofLow = mix(proofLow xor value) * LOW_MULTIPLIER
+            proofHigh = mix(proofHigh + value) xor (proofHigh ushr HIGH_SHIFT)
         }
 
         private fun kind(variable: VarRef?): Long = when (variable) {
