@@ -17,6 +17,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PropagationProblemTest {
@@ -53,6 +54,17 @@ class PropagationProblemTest {
         assertTrue(occ.nonBoolWatcherBoolOccurrences[0].isEmpty())
         assertEquals(listOf(1), occ.nonBoolWatcherBoolOccurrences[1].toList())
         assertEquals(listOf(1), occ.nonBoolWatcherBoolOccurrences[2].toList())
+    }
+
+    @Test
+    fun `prepared wakeup rows should share their full row when every factor wakes`() {
+        val clause = Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))
+        val pb = PseudoBoolean(longArrayOf(1, 2), intArrayOf(Lit.make(1, true), Lit.make(2, true)), PbOp.LE, 2L)
+        val problem = Problem(3, 0, emptyArray(), listOf(clause, pb, pb))
+
+        val projection = PropagationProblem.preparation(problem).asSequence().filterNotNull().single()
+
+        assertSame(projection.boolOccurrences[2], projection.nonBoolWatcherBoolOccurrences[2])
     }
 
     @Test
