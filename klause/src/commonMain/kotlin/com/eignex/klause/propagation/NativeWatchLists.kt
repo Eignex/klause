@@ -57,11 +57,19 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
 
     fun sourceCapacity(lit: Int, start: Int): Int = seed.start(lit + 1) - start
 
-    fun size(lit: Int): Int = header(lit)?.lengths?.get(lit and HEADER_MASK) ?: capacity(lit)
+    // A fresh length page uses the source lengths. The sign bit represents an explicit empty list.
+    private fun storedLength(lit: Int, page: HeaderPage?): Int = page?.lengths?.get(lit and HEADER_MASK) ?: 0
 
-    fun size(lit: Int, capacity: Int): Int {
-        val lengths = headers[lit ushr HEADER_SHIFT]?.lengths ?: return capacity
-        return lengths[lit and HEADER_MASK]
+    fun size(lit: Int): Int {
+        val stored = storedLength(lit, header(lit))
+        return if (stored == 0) capacity(lit) else stored and Int.MAX_VALUE
+    }
+
+    fun size(lit: Int, capacity: Int): Int = size(lit, header(lit), capacity)
+
+    private fun size(lit: Int, page: HeaderPage?, capacity: Int): Int {
+        val stored = storedLength(lit, page)
+        return if (stored == 0) capacity else stored and Int.MAX_VALUE
     }
 
     fun holdsRetired(lit: Int): Boolean {
@@ -71,8 +79,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
 
     fun markRootSourceRetired(lit: Int) {
         val present = header(lit)
-        val size = present?.lengths?.get(lit and HEADER_MASK) ?: capacity(lit)
-        if (size == 0) return
+        if (size(lit, present, capacity(lit)) == 0) return
         // A root retirement needs a single marker. The length array belongs to list mutations.
         val page = present ?: openHeader(lit)
         page.retiredSources = page.retiredSources or sourceBit(lit)
@@ -90,26 +97,26 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         releaseHeaderIfEmpty(lit, page)
     }
 
-    private fun writeLength(lit: Int, present: HeaderPage?, capacity: Int, value: Int): Long {
+    private fun writeLength(lit: Int, present: HeaderPage?, capacity: Int, size: Int) {
+        val value = when (size) {
+            capacity -> 0
+            0 -> Int.MIN_VALUE
+            else -> size
+        }
         val slot = lit and HEADER_MASK
-        val page = present ?: if (value == capacity) return 0L else openHeader(lit)
+        val page = present ?: if (value == 0) return else openHeader(lit)
         val lengths = page.lengths ?: run {
-            if (value == capacity) return 0L
-            val base = lit - slot
-            val fresh = IntArray(headerCapacity(lit)) { seed.capacity(base + it) }
-            fresh[slot] = value
-            page.lengths = fresh
-            page.changedLengths = 1
-            return lengthPageWork(fresh.size) + if (present == null) HEADER_OPEN_WORK else 0L
+            if (value == 0) return
+            IntArray(headerCapacity(lit)).also { page.lengths = it }
         }
         val previous = lengths[slot]
+        if (previous == value) return
         lengths[slot] = value
-        if (previous == capacity && value != capacity) page.changedLengths++
-        if (previous != capacity && value == capacity && --page.changedLengths == 0) {
+        if (previous == 0) page.changedLengths++
+        if (value == 0 && --page.changedLengths == 0) {
             page.lengths = null
             releaseHeaderIfEmpty(lit, page)
         }
-        return 0L
     }
 
     private fun releaseHeaderIfEmpty(lit: Int, page: HeaderPage) {
@@ -124,7 +131,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         val tails = present ?: arrayOfNulls<NativeWatchEntries>(headerCapacity(lit)).also { page.tails = it }
         tails[lit and HEADER_MASK] = tail
         page.tailCount++
-        return if (present == null) tails.size + 5L else 3L
+        return if (present == null) tails.size + 7L else 3L
     }
 
     fun retirementEpoch(lit: Int): Int = tail(lit)?.retirementEpoch ?: 0
@@ -187,10 +194,9 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
 
     fun append(lit: Int, entry: Long): Long {
         val capacity = capacity(lit)
-        val present = header(lit)
-        val page = present ?: openHeader(lit)
-        val index = page.lengths?.get(lit and HEADER_MASK) ?: capacity
-        var work = if (present == null) HEADER_OPEN_WORK else 0L
+        val page = header(lit) ?: openHeader(lit)
+        val index = size(lit, page, capacity)
+        var work = 0L
         var tail = tail(lit, page)
         if (tail == null && (index >= capacity || isLearned(entry))) {
             tail = NativeWatchEntries(capacity)
@@ -205,17 +211,16 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
             }
             work++
         } else work += checkNotNull(tail).append(entry)
-        return work + writeLength(lit, page, capacity, index + 1)
+        writeLength(lit, page, capacity, index + 1)
+        return work
     }
 
     fun removalWork(lit: Int): Long {
+        val tail = tail(lit) ?: return 1L
         val capacity = capacity(lit)
-        val page = header(lit)
-        val opening = if (page?.lengths == null) lengthOpeningWork(lit, page) else 0L
-        val tail = tail(lit, page) ?: return opening + 1L
         val directoryWork = if (tail.size <= 1) 3L else 0L
-        if (capacity == 0) return opening + tail.removalWork + directoryWork
-        return opening + directoryWork + if (tail.size > 0) tail.removalWork + 2L else 4L
+        if (capacity == 0) return tail.removalWork + directoryWork
+        return directoryWork + if (tail.size > 0) tail.removalWork + 2L else 4L
     }
 
     fun removalScratchBytes(lit: Int): Long {
@@ -227,7 +232,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     fun removeLast(lit: Int) {
         val capacity = capacity(lit)
         val page = header(lit)
-        val size = page?.lengths?.get(lit and HEADER_MASK) ?: capacity
+        val size = size(lit, page, capacity)
         val tail = tail(lit, page)
         resize(lit, page, size - 1, capacity)
         if (tail != null) {
@@ -238,21 +243,19 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     }
 
     fun truncationWork(lit: Int, count: Int): Long {
-        val capacity = capacity(lit)
         val page = header(lit)
-        val lengths = page?.lengths
-        val opening = if (lengths == null && count != capacity) lengthOpeningWork(lit, page) else 0L
-        val tail = tail(lit, page) ?: return opening + 1L
-        val size = lengths?.get(lit and HEADER_MASK) ?: capacity
+        val tail = tail(lit, page) ?: return 1L
+        val capacity = capacity(lit)
+        val size = size(lit, page, capacity)
         val prefixRemoved = (minOf(size, capacity) - count).coerceAtLeast(0)
         val directoryWork = if (count <= capacity) 3L else 0L
-        return opening + tail.truncationWork(maxOf(0, count - capacity)) + prefixRemoved * 2L + 2L + directoryWork
+        return tail.truncationWork(maxOf(0, count - capacity)) + prefixRemoved * 2L + 2L + directoryWork
     }
 
     fun truncateTo(lit: Int, count: Int) {
         val capacity = capacity(lit)
         val page = header(lit)
-        val size = page?.lengths?.get(lit and HEADER_MASK) ?: capacity
+        val size = size(lit, page, capacity)
         val tail = tail(lit, page)
         resize(lit, page, count, capacity)
         if (tail != null) {
@@ -284,28 +287,23 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         }
     }
 
-    private fun lengthOpeningWork(lit: Int, page: HeaderPage?): Long =
-        lengthPageWork(headerCapacity(lit)) + if (page == null) HEADER_OPEN_WORK else 0L
-
-    private fun lengthPageWork(length: Int): Long = length * 4L + 4L
-
     private fun lengthPageBytes(lit: Int): Long = headerCapacity(lit).toLong() * Int.SIZE_BYTES
 
     fun prepareReclamationStorage(budget: ReclamationPreparation) {
-        var lengthSlots = 0
+        var sizePageBytes = 0L
         for (lit in 0 until literalCount) {
             budget.visit()
             val tail = tail(lit)
             val bytes = capacity(lit).toLong() * Long.SIZE_BYTES + (tail?.primitiveBytes ?: 0L)
             val refs = tail?.referenceSlots ?: 0L
             if (bytes != 0L) budget.atomic(bytes + refs, bytes + refs * Long.SIZE_BYTES)
-            if (lengthSlots == 0 && (tail?.learnedPrefixSize ?: 0) > 0 && size(lit) == capacity(lit)) {
+            if (sizePageBytes == 0L && (tail?.learnedPrefixSize ?: 0) > 0 && size(lit) == capacity(lit)) {
                 // Earlier truncations can return this page to defaults before the refilled slot shrinks.
-                lengthSlots = headerCapacity(lit)
+                sizePageBytes = lengthPageBytes(lit)
             }
-            if (lengthSlots != 0 && endsHeader(lit)) {
-                budget.atomic(lengthPageWork(lengthSlots), lengthSlots.toLong() * Int.SIZE_BYTES)
-                lengthSlots = 0
+            if (sizePageBytes != 0L && endsHeader(lit)) {
+                budget.atomic(sizePageBytes, sizePageBytes)
+                sizePageBytes = 0L
             }
         }
     }
@@ -327,7 +325,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
             sample.step()
             val page = header(lit)
             val capacity = capacity(lit)
-            val size = page?.lengths?.get(lit and HEADER_MASK) ?: capacity
+            val size = size(lit, page, capacity)
             postings += size
             val tail = tail(lit, page)
             val retained = if (tail == null) false else {
@@ -381,7 +379,6 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         const val HEADER_SHIFT = 6
         const val HEADER_SIZE = 1 shl HEADER_SHIFT
         const val HEADER_MASK = HEADER_SIZE - 1
-        const val HEADER_OPEN_WORK = 6L
         const val HEADER_PRIMITIVE_BYTES = 2L * Int.SIZE_BYTES + Long.SIZE_BYTES
         const val HEADER_BYTES = HEADER_PRIMITIVE_BYTES + 2L * Long.SIZE_BYTES
     }

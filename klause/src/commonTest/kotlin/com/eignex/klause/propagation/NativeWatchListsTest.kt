@@ -117,6 +117,7 @@ class NativeWatchListsTest {
     fun `retiring a refilled source slot should use the existing watch sidecar`() {
         val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 256, 258))), 260)
         watches.removeLast(0)
+        assertEquals(0, watches.size(0))
         watches.append(0, packNativeWatch(1, 258))
         val before = watchMemory(watches, "ownedPrimitiveBytes")
 
