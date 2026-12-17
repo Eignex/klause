@@ -132,6 +132,10 @@ Read `klause-bench/README.md` before benchmarking. In short:
   correct encoding is fine; refusing a solvable model is not.
 - When an encoding cannot match the source semantics, reject the input. A wrong answer is worse than a
   missing feature.
+- An option that no default, preset or automatic policy sets has one of three fates: it becomes the
+  default because the capability is standard, it stays while an open issue names it as a live
+  experiment, or it is deleted with its code. A failed qualification deletes the switch unless the
+  capability is standard, and then the issue stays open until it is the default.
 - Numerical mode never reverts to exact. Under a positive feasibility tolerance, the MPS and FlatZinc default,
   every LP decision comes from the float engine under its tolerances. Nothing falls back to, retries in or
   re-checks with exact arithmetic: no exact certification, exact point recovery, exact elimination, exact
