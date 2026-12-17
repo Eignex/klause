@@ -1374,6 +1374,14 @@ class PropagationSession private constructor(
     internal val activeLearnedClauseCount: Int
         get() = retainedState?.let { it.nativeEngine?.activeCount ?: it.learned.activeCount } ?: 0
 
+    // The rows a cap counts: native counts every active clause, the general store only rows that may retire.
+    internal val reducibleLearnedClauseCount: Int
+        get() = retainedState?.let { state ->
+            state.nativeEngine?.activeCount ?: state.learned.let {
+                it.activeCount - it.permanentClauseCount - it.permanentArithmeticCount
+            }
+        } ?: 0
+
     internal val learnedRetirementGeneration: Long
         get() = retainedState?.selectedRetirements?.generation ?: -1L
 
