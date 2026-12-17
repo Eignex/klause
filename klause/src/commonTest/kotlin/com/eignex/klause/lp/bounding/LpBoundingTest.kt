@@ -24,8 +24,8 @@ import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.Learned
-import com.eignex.klause.propagation.CpSearchComponent
 import com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.LearnedConstraint
+import com.eignex.klause.propagation.CpSearchComponent
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.objective.LinearObjective
@@ -809,7 +809,8 @@ class LpBoundingTest : RuntimeInitializedTest() {
 
     @Test
     fun `a relaxation bound over a real objective term prunes without a consequence`() {
-        val objective = LinearObjective(intCoefficients = longArrayOf(1L, 1L, 0L), realCoefficients = doubleArrayOf(1.0))
+        val objective =
+            LinearObjective(intCoefficients = longArrayOf(1L, 1L, 0L), realCoefficients = doubleArrayOf(1.0))
 
         val learned = heldRowBoundPrune(coveredSum(realTerm = true), held = Double.NaN, cutoff = 3.0, objective)
 
