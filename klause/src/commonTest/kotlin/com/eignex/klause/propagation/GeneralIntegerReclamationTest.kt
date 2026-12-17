@@ -9,6 +9,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -46,6 +47,18 @@ class GeneralIntegerReclamationTest {
         session.addLearnedIntegerRow(next, 2)
         assertNotNull(state.intEvents.overflow)
         assertEquals(IntDomain(0, 8), session.intDomain(0))
+    }
+
+    @Test
+    fun `an empty integer cache should keep the held objective cutoff awake`() {
+        val session = PropagationSession(Problem(0, 2, Array(2) { IntDomain(0, 10) }, emptyList()), nativeSat = false)
+        session.holdObjectiveCutoff(longArrayOf(), longArrayOf(1, 1))
+        session.tightenObjectiveCutoff(bigIntOf(5))
+
+        session.reclaimLearnedMemory(0L, maxWork = 65_536L, maxScratchBytes = 1_048_576L)
+        session.pinIntAtLeast(0, 4)
+
+        assertEquals(1L, session.intDomain(1).max)
     }
 
     @Test
