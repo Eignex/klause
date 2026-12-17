@@ -44,6 +44,21 @@ class NativeWatchListsTest {
     }
 
     @Test
+    fun `a scan should reread the source slot after swapping in overflow`() {
+        val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2)), Clause(intArrayOf(2, 4))), 6)
+        val moved = packNativeWatch(2, 4)
+        watches.append(2, moved)
+        val start = watches.sourceStart(2)
+        val capacity = watches.sourceCapacity(2, start)
+        val last = watches.size(2, capacity) - 1
+
+        watches[2, 0] = watches.scanPosting(2, last, start, capacity)
+        watches.removeLast(2)
+
+        assertEquals(moved, watches.scanPosting(2, 0, start, capacity))
+    }
+
+    @Test
     fun `a learned posting should carry its retirement epoch after moving into a source slot`() {
         val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2, 4))), 6)
         val learned = packNativeWatch(1, 4)

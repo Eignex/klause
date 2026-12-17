@@ -134,11 +134,11 @@ class Portfolio(
     /** Told about each arm the run quarantines for a refuted claim. */
     private val onFault: ((ArmFault) -> Unit)? = null,
     /**
-     * Least share of the run's segment time each arm is owed; empty owes none. An arm below its share is scheduled
-     * before the policy chooses, so a complete search that earns no credit until it proves something is not starved.
+     * Minimum share per arm, measured in segment time or solve-wide node charges in bounded serial satisfaction.
+     * Empty owes none. An arm below its share is scheduled before the policy chooses.
      */
     private val minShares: DoubleArray = DoubleArray(0),
-    /** Charged-work scheduling and streaming diagnostics; null uses elapsed-time scheduling. */
+    /** Optional charged-work schedule and streaming diagnostics for reproducible experiments. */
     private val diagnostics: PortfolioDiagnostics? = null,
     /** Optional reward policy, independent of coverage and admission; null uses ordinary rewards. */
     private val rewardPolicy: PortfolioRewardPolicy? = null,
@@ -262,7 +262,7 @@ class Portfolio(
 
     @Suppress("TooGenericExceptionCaught")
     private fun solveRun(cancellation: ExecutionControl): SolveResult {
-        val run = Schedule(cancellation, arrayOfNulls<ResumableSolve>(workers.size))
+        val run = Schedule(cancellation, arrayOfNulls<ResumableSolve>(workers.size), reserveByNodeBudget = true)
         lastBooleanProofTasks = 0
         lastBooleanProofCompleted = 0
         lastBooleanProofWork = 0L
@@ -977,7 +977,11 @@ class Portfolio(
     // locked; a handle is advanced only by the lane holding its arm; preparation hints are read only while the arm
     // is idle.
     @Suppress("TooGenericExceptionCaught")
-    private inner class Schedule<H : AutoCloseable>(cancellation: ExecutionControl, val handles: Array<H?>) {
+    private inner class Schedule<H : AutoCloseable>(
+        cancellation: ExecutionControl,
+        val handles: Array<H?>,
+        reserveByNodeBudget: Boolean = false,
+    ) {
         private val scopedReward = if (rewardPolicy is SourceRateReward)
             rewardPolicy.fresh(workers.map { it.family }) else rewardPolicy
         val pricesAcceptedGains: Boolean get() = scopedReward is SourceRateReward
@@ -1145,6 +1149,9 @@ class Portfolio(
 
         private val continuationBudget = nodeBudget.takeIf { lanes == 1 && diagnostics == null }
         private var decisionContinuation: DecisionContinuation? = null
+        private val reservedBudget = continuationBudget.takeIf { reserveByNodeBudget && minShares.isNotEmpty() }
+        private val armNodeCharges = reservedBudget?.let { LongArray(workers.size) }
+        private var totalNodeCharges = 0L
 
         fun recordAcceptedImprovement(claim: Claim) {
             hasAcceptedImprovement = true
@@ -1287,6 +1294,11 @@ class Portfolio(
                             armNanos[claim.arm] += spent
                             progressLog.active(claim.arm, spent)
                             totalNanos += spent
+                            if (reservedBudget != null && armNodeCharges != null) {
+                                val charged = reservedBudget.spent - claim.decisionStart
+                                armNodeCharges[claim.arm] += charged
+                                totalNodeCharges += charged
+                            }
                         }
                     } catch (failure: Throwable) {
                         val primary = segmentFailure ?: throw failure
@@ -1580,8 +1592,12 @@ class Portfolio(
             var deficit = 0.0
             for (arm in eligibleArms) {
                 if (busy[arm] || retired[arm]) continue
-                val short = if (diagnostics != null) minShares[arm] * chargedWork - armWork[arm]
-                else minShares[arm] * totalNanos - armNanos[arm]
+                val share = minShares[arm]
+                val short = when {
+                    diagnostics != null -> share * chargedWork - armWork[arm]
+                    armNodeCharges != null -> share * totalNodeCharges - armNodeCharges[arm]
+                    else -> share * totalNanos - armNanos[arm]
+                }
                 if (short > deficit) {
                     owed = arm
                     deficit = short

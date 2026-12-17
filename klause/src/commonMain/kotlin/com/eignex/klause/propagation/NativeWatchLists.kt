@@ -43,6 +43,10 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
 
     private fun capacity(lit: Int): Int = seed.capacity(lit)
 
+    fun sourceStart(lit: Int): Int = seed.start(lit)
+
+    fun sourceCapacity(lit: Int, start: Int): Int = seed.start(lit + 1) - start
+
     private fun sizeAndFlags(lit: Int, capacity: Int): Int = sizes[lit] xor capacity
 
     private fun setSizeAndFlags(lit: Int, value: Int) {
@@ -50,6 +54,8 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     }
 
     fun size(lit: Int): Int = sizeAndFlags(lit, capacity(lit)) and Int.MAX_VALUE
+
+    fun size(lit: Int, capacity: Int): Int = sizeAndFlags(lit, capacity) and Int.MAX_VALUE
 
     fun holdsRetired(lit: Int): Boolean = sizeAndFlags(lit, capacity(lit)) < 0 || tail(lit)?.holdsRetired == true
 
@@ -119,6 +125,12 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         return if (index < capacity) initialAt(lit, seed.start(lit) + index)
         else checkNotNull(tail(lit))[index - capacity]
     }
+
+    // Keep the scan reader small enough to inline without holding an overflow reference.
+    fun scanPosting(lit: Int, index: Int, sourceStart: Int, capacity: Int): Long =
+        if (index < capacity) initialAt(lit, sourceStart + index) else overflowAt(lit, index - capacity)
+
+    private fun overflowAt(lit: Int, index: Int): Long = checkNotNull(tail(lit))[index]
 
     fun prefixWriteWork(lit: Int, index: Int): Long {
         if (index >= capacity(lit)) return 0L

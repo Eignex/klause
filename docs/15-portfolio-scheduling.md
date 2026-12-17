@@ -65,6 +65,9 @@ half). The finite CLI exposes `slice-work`, `slice-max-work` and `slice-growth`
 and reports the effective settings.
 On one lane, pure-real linear satisfaction with neighborhood workers assigns the
 complete worker half the initial probe weight. The other workers share the remainder.
+In ordinary single-lane satisfaction, an explicit minimum share uses the solve-wide
+decision/move charges when the invocation has a node limit. The initial probes and
+segment deadlines still apply. Without a node limit, ordinary shares use active time.
 
 Backtrack arms charge decisions, propagation visits and LP work to their scheduler
 at the [slice prices](06-sessions.md#resource-allowances); the solve-wide
@@ -863,7 +866,7 @@ Clausal complete-search recipes use clause learning, EMA restarts and a true-fir
 saved phase; their balanced and stable variants differ in VSIDS decay (0.975, 0.99)
 and database cap (4000, 2000). Pseudo-Boolean models keep their cutting-plane
 palette. Clausal satisfaction leads with the balanced recipe and, in a curated
-sequential pool, reserves 98% of active time for it after the initial probes, because
+sequential pool, gives its 98% minimum share priority after the initial probes because
 a refutation emits no incumbent progress from which rewards could predict it. Its
 local-search slots lead with fixed-break probSAT.
 
