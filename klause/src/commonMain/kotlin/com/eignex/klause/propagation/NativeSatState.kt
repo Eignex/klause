@@ -1168,7 +1168,8 @@ internal class NativeSatState(private val state: PropagationState) {
             // A satisfied blocker settles the posting without reading the clause.
             val blocker = (entry ushr 32).toInt()
             work += 2L
-            if (watchTruth(blocker, truthPage) == 2 - (blocker and 1)) {
+            val blockerTruth = watchTruth(blocker, truthPage)
+            if (blockerTruth == 2 - (blocker and 1)) {
                 wi++
                 continue
             }
@@ -1185,16 +1186,25 @@ internal class NativeSatState(private val state: PropagationState) {
             val lIdx = if (slot0IsFalse) i0 else i1
             val otherIdx = if (slot0IsFalse) i1 else i0
             val otherLit = lits[otherIdx]
-            val otherTruth = watchTruth(otherLit, truthPage)
+            val otherTruth = if (otherLit == blocker) blockerTruth else watchTruth(otherLit, truthPage)
             work++
             if (otherTruth == 2 - (otherLit and 1)) {
-                if (blocker != otherLit) work += watches.refreshBlocker(falseLit, wi, packNativeWatch(h, otherLit))
+                work += watches.refreshBlocker(falseLit, wi, packNativeWatch(h, otherLit))
                 wi++
                 continue
             }
             val scan = learnedWatch + NativeLearnedMetadata.SCAN - NativeLearnedMetadata.WATCH_FIRST
-            val scanStart = learnedRow?.get(scan) ?: 0
-            val replacement = findNonFalse(lits, lIdx, otherIdx, scanStart, truthPage)
+            val replacement = when (len) {
+                2 -> -1
+                3 -> {
+                    val remaining = 3 - lIdx - otherIdx
+                    val lit = lits[remaining]
+                    // A blocker from an earlier watch pair can occupy the remaining slot.
+                    val isFalse = if (lit == blocker) blockerTruth == 1 + (lit and 1) else litFalse(lit)
+                    if (isFalse) -1 else remaining
+                }
+                else -> findNonFalse(lits, lIdx, otherIdx, learnedRow?.get(scan) ?: 0, truthPage)
+            }
             if (replacement >= 0) {
                 val slot = if (slot0IsFalse) 0 else 1
                 if (learnedRow == null) {
@@ -1238,11 +1248,6 @@ internal class NativeSatState(private val state: PropagationState) {
 
     private fun findNonFalse(lits: IntArray, lIdx: Int, otherIdx: Int, scanStart: Int, truthPage: ByteArray?): Int {
         val len = lits.size
-        if (len == 2) return -1
-        if (len == 3) {
-            val remaining = 3 - lIdx - otherIdx
-            return if (!litFalse(lits[remaining])) remaining else -1
-        }
         var found = -1
         var inspected = 0L
         var k = scanStart
