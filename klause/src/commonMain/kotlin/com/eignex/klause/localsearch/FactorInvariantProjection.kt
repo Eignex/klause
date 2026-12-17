@@ -148,7 +148,7 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
     }
 
     is PseudoBoolean -> if (permitsLongPseudoBoolean(constants)) {
-        PseudoBooleanInvariant(boolVars, weights, literals, op, bound)
+        PseudoBooleanInvariant(this)
     } else {
         ExactPseudoBooleanInvariant(constants, literals, op)
     }

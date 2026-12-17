@@ -1,37 +1,48 @@
 package com.eignex.klause.factor.bool
 
-import com.eignex.klause.factor.bool.internals.buildSignedWeightByVar
 import com.eignex.klause.factor.bool.internals.nonReifiedBoolUpdateBreakMakeLoop
 import com.eignex.klause.factor.bool.internals.pbDegree
 import com.eignex.klause.factor.bool.internals.pbDistance
 import com.eignex.klause.factor.bool.internals.pbHolds
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.LongConstList
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move.BoolFlip
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.model.PbOp
+import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntLongMap
 import com.eignex.util.collections.MutableLongObjectMap
 
 internal class PseudoBooleanInvariant(
-    private val boolVars: IntArray,
-    private val weights: LongArray,
-    private val literals: IntArray,
-    private val op: PbOp,
-    private val bound: Long,
+    private val source: PseudoBoolean,
 ) : Invariant {
 
-    private val signedByVar: IntLongMap = buildSignedWeightByVar(weights, literals, exclude = -1)
+    private val words get() = checkNotNull(source.integerConstants)
+    private val literals get() = source.literals
+    private val op get() = source.op
+    private val bound get() = words.bound
 
-    private fun signedForVar(v: Int): Long = signedByVar[v]
+    private fun signedForVar(variable: Int, weights: LongConstList = words.coefficients): Long {
+        val first = literals.binarySearchInt(Lit.make(variable, positive = true))
+        var term = if (first < 0) first.inv() else first
+        var weight = 0L
+        while (term < literals.size && Lit.variable(literals[term]) == variable) {
+            weight += signed(literals[term], weights.at(term))
+            term++
+        }
+        return weight
+    }
+
+    private fun signed(literal: Int, weight: Long): Long = if (Lit.isPositive(literal)) weight else -weight
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
+        val weights = words.coefficients
         var sum = 0L
         for (i in literals.indices) {
             if (Lit.evaluate(literals[i], state.assignment.boolValue(Lit.variable(literals[i])))) {
-                sum += weights[i]
+                sum += weights.at(i)
             }
         }
         state.longPayload[factorId] = sum
@@ -70,11 +81,13 @@ internal class PseudoBooleanInvariant(
         val sum = state.longPayload[factorId]
         if (pbHolds(sum, op, bound)) return
         val curDist = pbDistance(sum, op, bound)
+        val weights = words.coefficients
         for (i in literals.indices) {
             val lit = literals[i]
             val v = Lit.variable(lit)
             val isTrue = Lit.evaluate(lit, state.assignment.boolValue(v))
-            val change = if (isTrue) -weights[i] else weights[i]
+            val weight = weights.at(i)
+            val change = if (isTrue) -weight else weight
             if (pbDistance(sum + change, op, bound) <= curDist) sink.addChannelingBoolFlip(state, v)
         }
     }
@@ -82,13 +95,14 @@ internal class PseudoBooleanInvariant(
     override fun proposeStructuredMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         if (literals.size < 2) return
         val sum = state.longPayload[factorId]
+        val weights = words.coefficients
         val trueByWeight = MutableLongObjectMap<IntArrayList>()
         val falseByWeight = MutableLongObjectMap<IntArrayList>()
         for (i in literals.indices) {
             val lit = literals[i]
             val v = Lit.variable(lit)
             val isTrue = Lit.evaluate(lit, state.assignment.boolValue(v))
-            val effW = if (Lit.isPositive(lit)) weights[i] else -weights[i]
+            val effW = signed(lit, weights.at(i))
             val bucket = if (isTrue) trueByWeight else falseByWeight
             bucket.getOrPut(effW) { IntArrayList() }.add(v)
         }
@@ -123,7 +137,8 @@ internal class PseudoBooleanInvariant(
                 val lit = literals[i]
                 val v = Lit.variable(lit)
                 val isTrue = Lit.evaluate(lit, state.assignment.boolValue(v))
-                val change = if (isTrue) -weights[i] else weights[i]
+                val weight = weights.at(i)
+                val change = if (isTrue) -weight else weight
                 val newSum = sum + change
                 if (op == PbOp.LE && newSum <= bound) {
                     sink.addBoolFlip(v)
@@ -137,14 +152,26 @@ internal class PseudoBooleanInvariant(
     override val maintainsBreakMakeIncrementally: Boolean get() = true
 
     override fun updateBoolBreakMakeForFlip(state: LocalSearchState, factorId: Int, flippedVar: Int) {
-        val signedFlipped = signedForVar(flippedVar)
+        val words = words
+        val weights = words.coefficients
+        val signedFlipped = signedForVar(flippedVar, weights)
         if (signedFlipped == 0L) return
         val newSum = state.longPayload[factorId]
         val flippedPost = state.assignment.boolValue(flippedVar)
         val changeV = if (flippedPost) signedFlipped else -signedFlipped
         val oldSum = newSum - changeV
-        nonReifiedBoolUpdateBreakMakeLoop(state, flippedVar, signedByVar, boolVars, oldSum, newSum) { sum, cap ->
-            pbDegree(sum, op, bound, cap)
+        val op = op
+        // The variables and canonical literals follow the same variable order.
+        var term = 0
+        nonReifiedBoolUpdateBreakMakeLoop(state, flippedVar, { variable ->
+            var weight = 0L
+            while (term < literals.size && Lit.variable(literals[term]) == variable) {
+                weight += signed(literals[term], weights.at(term))
+                term++
+            }
+            weight
+        }, source.boolVars, oldSum, newSum) { sum, cap ->
+            pbDegree(sum, op, words.bound, cap)
         }
     }
 

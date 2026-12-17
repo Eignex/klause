@@ -167,7 +167,7 @@ internal class CardinalityInvariant(
         nonReifiedBoolUpdateBreakMakeLoop(
             state,
             flippedVar,
-            signedByVar,
+            { signedByVar[it] },
             boolVars,
             oldN,
             newN,
