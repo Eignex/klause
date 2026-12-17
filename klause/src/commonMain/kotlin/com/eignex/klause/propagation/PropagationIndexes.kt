@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.factor.bool.IndexedPresolveClausePropagator
 import com.eignex.klause.ir.Problem
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntHashSet
@@ -48,9 +49,10 @@ internal class PropagationIndexes(
                 }
                 deltas = deltas || prop.consumesIntEventDelta
                 if (prop !== NoPropagator) {
+                    val wakesOnBool = prop.initialBoolWatchers == null && prop !== IndexedPresolveClausePropagator
                     for (v in problem.factors[fid].boolVars) {
                         boolCounts[v]++
-                        if (prop.initialBoolWatchers == null) nonBoolCounts[v]++
+                        if (wakesOnBool) nonBoolCounts[v]++
                         if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
                     }
                     for (v in problem.factors[fid].intVars) {
@@ -97,13 +99,14 @@ internal class PropagationIndexes(
             for (fid in propagators.indices) {
                 val prop = propagators[fid]
                 if (prop !== NoPropagator) {
+                    val wakesOnBool = prop.initialBoolWatchers == null && prop !== IndexedPresolveClausePropagator
                     val watchedInts = watched?.get(fid)
                     var singletonWake: IntArray? = null
                     for (v in problem.factors[fid].boolVars) {
                         val row = checkNotNull(bools[v])
                         val wake = nonBools[v]
                         row[boolCounts[v]++] = fid
-                        if (wake !== row && prop.initialBoolWatchers == null) {
+                        if (wake !== row && wakesOnBool) {
                             if (wake == null) {
                                 nonBools[v] = singletonWake ?: intArrayOf(fid).also { singletonWake = it }
                             } else wake[nonBoolCounts[v]++] = fid

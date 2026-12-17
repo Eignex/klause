@@ -5,32 +5,20 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.util.PagedByteColumn
 import com.eignex.klause.util.SharingMemoryObservation
 
-internal class NativeBaseWatchPositions(factors: Array<out Factor>) {
-    private var packedPages: PagedByteColumn? = PagedByteColumn(factors.size)
+internal class NativeBaseWatchPositions private constructor(
+    factorCount: Int,
+    private val wideRows: LongArray,
+    private val wideStarts: IntArray,
+    private val wide: IntArray,
+) {
+    private var packedPages: PagedByteColumn? = PagedByteColumn(factorCount)
     private var contiguous: ByteArray? = null
-    private var wideRows = LongArray(0)
-    private var wideStarts = IntArray(0)
-    private val wide: IntArray
 
-    init {
-        var count = 0
-        for (handle in factors.indices) {
-            if ((factors[handle] as Clause).literals.size <= PACKED_LIMIT) continue
-            if (wideRows.isEmpty()) {
-                wideRows = LongArray(((factors.size.toLong() + 63L) ushr 6).toInt())
-                wideStarts = IntArray(wideRows.size)
-            }
-            val group = handle ushr 6
-            wideRows[group] = wideRows[group] or (1L shl (handle and 63))
-            count++
-        }
-        var start = 0
-        for (group in wideRows.indices) {
-            wideStarts[group] = start
-            start += wideRows[group].countOneBits()
-        }
-        wide = IntArray(2 * count)
-    }
+    constructor(factors: Array<out Factor>) : this(Builder(factors).apply { buildClausal() })
+
+    private constructor(builder: Builder) : this(
+        builder.factors.size, builder.wideRows, builder.wideStarts, IntArray(2 * builder.count),
+    )
 
     operator fun get(handle: Int, slot: Int, length: Int): Int {
         val delta = if (length <= PACKED_LIMIT) {
@@ -84,8 +72,56 @@ internal class NativeBaseWatchPositions(factors: Array<out Factor>) {
         else checkNotNull(packedPages).sharingMemory(sample)
     }
 
-    private companion object {
-        const val PACKED_LIMIT = 16
-        const val MAX_CONTIGUOUS_BYTES = 2_048
+    private class Builder(val factors: Array<out Factor>) {
+        var wideRows = LongArray(0)
+            private set
+        var wideStarts = IntArray(0)
+            private set
+        var count = 0
+            private set
+        private var start = 0
+
+        private fun record(handle: Int) {
+            if (wideRows.isEmpty()) {
+                wideRows = LongArray(((factors.size.toLong() + 63L) ushr 6).toInt())
+                wideStarts = IntArray(wideRows.size)
+            }
+            val group = handle ushr 6
+            wideRows[group] = wideRows[group] or (1L shl (handle and 63))
+            count++
+        }
+
+        private fun place(group: Int) {
+            wideStarts[group] = start
+            start += wideRows[group].countOneBits()
+        }
+
+        fun buildClausal() {
+            for (handle in factors.indices) {
+                if ((factors[handle] as Clause).literals.size > PACKED_LIMIT) record(handle)
+            }
+            for (group in wideRows.indices) place(group)
+        }
+
+        fun prepareMixed(visits: MixedClausePreparation): Sequence<NativeBaseWatchPositions?> = sequence {
+            for (handle in factors.indices) {
+                val factor = factors[handle]
+                if (factor is Clause && factor.literals.size > PACKED_LIMIT) record(handle)
+                if (visits.visit()) yield(null)
+            }
+            for (group in wideRows.indices) {
+                place(group)
+                if (visits.visit()) yield(null)
+            }
+            yield(NativeBaseWatchPositions(this@Builder))
+        }
+    }
+
+    companion object {
+        private const val PACKED_LIMIT = 16
+        private const val MAX_CONTIGUOUS_BYTES = 2_048
+
+        fun prepareMixed(factors: Array<out Factor>, visits: MixedClausePreparation): Sequence<NativeBaseWatchPositions?> =
+            Builder(factors).prepareMixed(visits)
     }
 }

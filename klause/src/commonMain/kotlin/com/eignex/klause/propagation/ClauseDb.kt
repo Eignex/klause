@@ -25,6 +25,7 @@ internal fun PropagationState.forEachBinaryPartner(lit: Int, action: (other: Int
         it.forEachBinaryPartner(lit, action)
         return
     }
+    nativeBaseClauses?.forEachBinaryPartner(lit, action)
     val index = watches
     for (i in 0 until index.postingSize(lit)) {
         val factor = index.factorAt(lit, i)
@@ -54,8 +55,9 @@ internal fun PropagationState.factorAt(fid: Int): Propagator = when {
 
     retiredLearnedFactor(fid) -> NoPropagator
 
-    fid < baseFactorCount ->
-        if (nativeEngine == null) baseFactors[fid] else problem.factors[fid].propagatorProjection()
+    fid < baseFactorCount -> if (nativeEngine != null || nativeBaseClauseAt(fid)) {
+        problem.factors[fid].propagatorProjection()
+    } else baseFactors[fid]
 
     nativeEngine != null -> {
         val literals = nativeEngine.literalsOf(fid - baseFactorCount)

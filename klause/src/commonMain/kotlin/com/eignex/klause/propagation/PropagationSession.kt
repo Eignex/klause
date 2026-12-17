@@ -295,8 +295,9 @@ class PropagationSession private constructor(
 
     internal fun rootSourceClauseSize(factor: Int): Int {
         if (simplifiedRootSources?.contains(factor) == true) return 0
-        return if (usesNativeSat) (problem.factors[factor] as? Clause)?.literals?.size ?: 0
-        else (projection.enginePropagators[factor] as? ClausePropagator)?.literals?.size ?: 0
+        return if (usesNativeSat || state.nativeBaseClauseAt(factor)) {
+            (problem.factors[factor] as? Clause)?.literals?.size ?: 0
+        } else (projection.enginePropagators[factor] as? ClausePropagator)?.literals?.size ?: 0
     }
 
     internal fun rootClauseLiterals(
@@ -307,8 +308,9 @@ class PropagationSession private constructor(
     ): IntArray? {
         if (simplifiedRootSources?.contains(factor) == true) return null
         if (factor < problem.numFactors) {
-            val literals = if (usesNativeSat) (problem.factors[factor] as? Clause)?.literals
-            else (projection.enginePropagators[factor] as? ClausePropagator)?.literals
+            val literals = if (usesNativeSat || state.nativeBaseClauseAt(factor)) {
+                (problem.factors[factor] as? Clause)?.literals
+            } else (projection.enginePropagators[factor] as? ClausePropagator)?.literals
             if (literals == null || literals.size > limit) return null
             state.work += literals.size
             if (!literals.all { lit -> Lit.variable(lit) < problem.numBoolVars }) {
@@ -357,7 +359,7 @@ class PropagationSession private constructor(
         check(canSimplifyRoot && factor < problem.numFactors)
         val retired = simplifiedRootSources ?: HashSet<Int>().also { simplifiedRootSources = it }
         retired.add(factor)
-        val native = state.nativeEngine
+        val native = state.nativeEngine ?: state.nativeBaseClauses?.takeIf { state.nativeBaseClauseAt(factor) }
         if (native != null) native.retireRootSource(factor)
         else if (!state.removeInlineBoolWatches(factor, literals.size > 1)) {
             for (literal in literals) state.removeBoolWatch(factor, literal, onlyIndexed = true)

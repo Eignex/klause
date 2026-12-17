@@ -36,6 +36,17 @@ internal class SharedPropagationIndexes(
     }
 }
 
+internal class MixedClausePreparation {
+    var work = 0L
+        private set
+
+    fun visit(units: Long = 1L): Boolean {
+        val batch = work / PROPAGATION_PREPARATION_BATCH_SIZE
+        work += units
+        return work / PROPAGATION_PREPARATION_BATCH_SIZE != batch
+    }
+}
+
 internal class PropagationPreparation(
     problem: Problem,
     private val cancellation: ExecutionControl,
@@ -48,8 +59,12 @@ internal class PropagationPreparation(
     private val reasonPreflight: Boolean = false,
     private val retainedRootClauses: List<RetainedBooleanClause> = emptyList(),
     sharedIndexes: SharedPropagationIndexes? = null,
+    allowMixedClauseWatches: Boolean = false,
 ) {
-    private val projections = PropagationProblem.preparation(problem, sharedIndexes = sharedIndexes)
+    private val mixedClauses = if (allowMixedClauseWatches) MixedClausePreparation() else null
+    private val projections = PropagationProblem.preparation(
+        problem, sharedIndexes = sharedIndexes, mixedClauses = mixedClauses,
+    )
     private var projection: PropagationProblem? = null
     private var state: PropagationState? = null
     private var states: Iterator<PropagationState?>? = null
@@ -62,7 +77,7 @@ internal class PropagationPreparation(
     var isUnsat: Boolean = false
         private set
 
-    val work: Long get() = state?.work ?: 0L
+    val work: Long get() = state?.work ?: mixedClauses?.work ?: 0L
     val propagationNanos: Long get() = state?.propagationNanos ?: 0L
     fun learning(): Map<String, Long> = (state?.factorAttribution?.snapshot() ?: emptyMap()) +
         (state?.propagationSchedule?.snapshot() ?: emptyMap())
@@ -76,7 +91,7 @@ internal class PropagationPreparation(
             return null
         }
         val live = state ?: run {
-            val builder = states ?: PropagationState.preparation(projected, pbLearning).also { states = it }
+            val builder = states ?: PropagationState.preparation(projected, pbLearning, mixedClauses).also { states = it }
             state = builder.next()?.also {
                 it.cancelFloor = propagationCancelFloor
                 it.cumulativeUnarySubsets = cumulativeUnarySubsets

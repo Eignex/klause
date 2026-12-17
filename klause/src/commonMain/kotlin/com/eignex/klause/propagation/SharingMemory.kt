@@ -217,7 +217,7 @@ private fun PropagationState.learnedSharingMemory(
     }
     sample.ownedReferences(refPayloadStore, refPayloadStore.size.toLong(), baseFactorCount > 0 || protectedRows)
     learned.integerRows?.sharingMemory(sample, protectedInteger)
-    var watchers = watches.pos.primitiveCapacityBytes
+    var watchers = watches.pos.primitiveCapacityBytes + (nativeBaseClauses?.baseWatchMemory(sample) ?: 0L)
     var protectedWatchIndex = false
     watchers += watches.observeStagedMemory(sample) { factor ->
         sample.step()
