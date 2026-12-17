@@ -289,6 +289,7 @@ internal class ResumableMinimize(
     private var lastObjBoundAsserted: Long? = null
     private var cutoffRow = false
     private var lastCutoffBound: BigInt? = null
+    private var cutoffRowPending = false
     private var sharedCutoffVersion = 0L
     private var sharedCutoffBound: BigInt? = null
     private var lastBoolCutoffValue: BigFraction? = null
@@ -1293,9 +1294,14 @@ internal class ResumableMinimize(
         }
     }
 
-    // True iff the bound empties the root, proving the incumbent optimal.
-    private fun assertObjectiveBoundAtRoot(): Boolean {
-        val selected = singleObj ?: return if (cutoffRow) tightenCutoffRowAtRoot() else postBoolObjectiveCutoffAtRoot()
+    // Exhausted iff the bound empties the root, proving the incumbent optimal.
+    private fun assertObjectiveBoundAtRoot(): SearchRunDisposition {
+        if (singleObj == null && cutoffRow) return tightenCutoffRowAtRoot()
+        return if (assertObjectiveVarBoundAtRoot()) SearchRunDisposition.Exhausted else SearchRunDisposition.Continue
+    }
+
+    private fun assertObjectiveVarBoundAtRoot(): Boolean {
+        val selected = singleObj ?: return postBoolObjectiveCutoffAtRoot()
         val objectiveVar = selected.varId
         val b = objVarBest ?: return false
         val ascending = selected.ascending
@@ -1306,25 +1312,35 @@ internal class ResumableMinimize(
     }
 
     // Holds the strict improvement over the best incumbent this search knows, its own or a shared one, on the
-    // session's cutoff row. True iff it empties the root.
-    private fun tightenCutoffRowAtRoot(): Boolean {
+    // session's cutoff row. Exhausted iff it empties the root.
+    private fun tightenCutoffRowAtRoot(): SearchRunDisposition {
         val own = incumbents.current()?.assignment?.let { objectiveCutoffRowBound(objective, it) }
         val shared = sharedCutoffRowBound()
         val bound = when {
-            own == null -> shared ?: return false
+            own == null -> shared ?: return SearchRunDisposition.Continue
             shared == null || own <= shared -> own
             else -> shared
         }
         val last = lastCutoffBound
         // A model that improves nothing still re-runs the row, so the root it is blocked at holds the row's fixpoint,
         // which the skipped domain-sum prune relies on.
-        if (last != null && bound >= last) return session.tightenObjectiveCutoff(last) is PropagationResult.Unsat
-        lastCutoffBound = bound
+        val target = if (last != null && bound >= last) last else bound
+        lastCutoffBound = target
+        val result = session.tightenObjectiveCutoff(target)
+        if (result == null) {
+            // The session reverted the cut fixpoint, so the root lacks the row's fixpoint: the domain-sum prune runs
+            // at every cutoff until a later root re-runs the row.
+            lpEngine.heldObjectiveCutoff = Double.NaN
+            cutoffRowPending = true
+            return if (pausable) SearchRunDisposition.Pause else SearchRunDisposition.Indeterminate
+        }
+        cutoffRowPending = false
+        if (result is PropagationResult.Unsat) return SearchRunDisposition.Exhausted
         // From the incumbent's objective value on, every node already fails the row, so the domain-sum prune would
         // repeat it.
-        val refuted = bound + BIG_ONE + bigIntOf(objective.constant)
+        val refuted = target + BIG_ONE + bigIntOf(objective.constant)
         lpEngine.heldObjectiveCutoff = if (refuted.abs() <= EXACT_DOUBLE_INTEGER) refuted.toDouble() else Double.NaN
-        return session.tightenObjectiveCutoff(bound) is PropagationResult.Unsat
+        return SearchRunDisposition.Continue
     }
 
     // The row bound of the best shared incumbent, evaluated exactly from its verified assignment, so neither the
@@ -1343,13 +1359,18 @@ internal class ResumableMinimize(
     }
 
     // A shared incumbent better than the row's bound enters the row at the search root, where no open level holds a
-    // deduction made under the old bound. True iff it empties the root.
-    private fun followSharedIncumbentAtRoot(): Boolean {
-        if (!cutoffRow) return false
-        val shared = sharedCutoffRowBound() ?: return false
-        val last = lastCutoffBound
-        if (last != null && shared >= last) return false
-        return tightenCutoffRowAtRoot()
+    // deduction made under the old bound; a row whose fixpoint was cut re-runs there too. Exhausted iff it empties
+    // the root.
+    private fun followCutoffRowAtRoot(): SearchRunDisposition {
+        if (!cutoffRow) return SearchRunDisposition.Continue
+        if (!cutoffRowPending) {
+            val shared = sharedCutoffRowBound() ?: return SearchRunDisposition.Continue
+            val last = lastCutoffBound
+            if (last != null && shared >= last) return SearchRunDisposition.Continue
+        }
+        val tightened = tightenCutoffRowAtRoot()
+        if (tightened != SearchRunDisposition.Continue) return tightened
+        return publishRootToPeers()
     }
 
     // Bounds open columns from the incumbent cutoff at level 0; see objectiveCutoffBounds. Re-runs only after an
@@ -1930,7 +1951,15 @@ internal class ResumableMinimize(
                 SearchRunDisposition.Indeterminate -> return SearchNodeDisposition.Indeterminate
                 SearchRunDisposition.Continue -> Unit
             }
-            if (context.decisionLevel == 0 && followSharedIncumbentAtRoot()) return SearchNodeDisposition.Prune
+            if (context.decisionLevel == 0) {
+                when (followCutoffRowAtRoot()) {
+                    // A root with no frame left to try, so the prune exhausts the search.
+                    SearchRunDisposition.Exhausted -> return SearchNodeDisposition.Prune
+                    SearchRunDisposition.Pause -> return SearchNodeDisposition.Pause
+                    SearchRunDisposition.Indeterminate -> return SearchNodeDisposition.Indeterminate
+                    SearchRunDisposition.Continue -> Unit
+                }
+            }
             val externalBound = externalCutoff()
             val effectiveBound = if (externalBound < bestObj) externalBound else bestObj
             if (rebindable && discreteObjective) {
@@ -2205,9 +2234,15 @@ internal class ResumableMinimize(
     private fun applyObjectiveBound(): SearchRunDisposition {
         session.installObjectiveBoolBound(objective.boolWeightValues)
         if (rebindable) return SearchRunDisposition.Continue
-        if (assertObjectiveBoundAtRoot() || tightenOpenColumnsAtRoot()) return SearchRunDisposition.Exhausted
+        val asserted = assertObjectiveBoundAtRoot()
+        if (asserted != SearchRunDisposition.Continue) return asserted
+        if (tightenOpenColumnsAtRoot()) return SearchRunDisposition.Exhausted
+        return publishRootToPeers()
+    }
+
+    // Objective cutoffs alter native CP bounds at the root; peers must see the tightened facts.
+    private fun publishRootToPeers(): SearchRunDisposition {
         if (params.componentFactory == null) return SearchRunDisposition.Continue
-        // Objective cutoffs alter native CP bounds at the root; peers must see the tightened facts.
         val initialized = cp.initialize(searchSession)
         val result = if (initialized == ComponentResult.Consistent) searchSession.propagate() else initialized
         return when (result) {
