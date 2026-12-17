@@ -135,7 +135,10 @@ class PropagationProblem private constructor(
         return ready?.get(variable)
     }
 
-    /** Borrowed read-only integer occurrences by variable. Rows may be shared with [nonIntEventWatcherIntOccurrences]. */
+    /**
+     * Borrowed read-only integer occurrences by variable.
+     * Rows may be shared with [nonIntEventWatcherIntOccurrences].
+     */
     val intOccurrences: Array<IntArray> by lazy {
         preparedIndexes?.intOccurrences ?: run {
             if (problem.numIntVars == 0) {
@@ -187,7 +190,10 @@ class PropagationProblem private constructor(
         preparedIndexes?.intDeltas ?: (!isNativeSatEligible && enginePropagators.any { it.consumesIntEventDelta })
     }
 
-    /** Borrowed read-only occurrences without typed event subscriptions. Rows may be shared with [intOccurrences]. */
+    /**
+     * Borrowed read-only occurrences without a typed event subscription for the variable.
+     * Rows may be shared with [intOccurrences].
+     */
     val nonIntEventWatcherIntOccurrences: Array<IntArray> by lazy {
         preparedIndexes?.nonIntOccurrences ?: run {
             if (!usesIntEventWatchers) {
