@@ -40,8 +40,8 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     private fun fitsCopy(newBytes: Long): Boolean =
         contiguousBytes + newBytes <= CONTIGUOUS_COPY_LIMIT - MAX_RESTORE_OVERLAP
 
-    private fun fitsAdmission(newBytes: Long, released: Long, scratch: Long = 0L): Boolean =
-        fitsCopy(newBytes + scratch) && contiguousBytes - replacedTailBytes + newBytes - released <= CONTIGUOUS_BYTE_BUDGET
+    private fun fitsAdmission(newBytes: Long, released: Long): Boolean =
+        fitsCopy(newBytes) && contiguousBytes - replacedTailBytes + newBytes - released <= CONTIGUOUS_BYTE_BUDGET
 
     private class TailPage(size: Int) {
         val entries = arrayOfNulls<NativeWatchEntries>(size)
@@ -214,14 +214,23 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         val index = previousSizeAndFlags and Int.MAX_VALUE
         var work = 0L
         var flat = borrowContiguous(lit)
-        if (flat != null && index == flat.size) {
-            work = extendOrRestore(lit, flat, index, capacity)
-            materializationWork += work
-            flat = borrowContiguous(lit)
-        }
         var tail = tail(lit)
-        if (tail == null && (index >= capacity || isLearned(entry))) {
+        val needsTail = tail == null && (index >= capacity || isLearned(entry))
+        if (flat != null) {
+            val newGeometry = when {
+                needsTail -> Int.SIZE_BYTES.toLong()
+                index >= capacity -> tail?.appendGeometryAllocationBytes() ?: 0L
+                else -> 0L
+            }
+            if (index == flat.size || newGeometry != 0L) {
+                work = prepareFlatAppend(lit, flat, index, capacity, tail, newGeometry)
+                materializationWork += work
+                flat = borrowContiguous(lit)
+            }
+        }
+        if (needsTail) {
             tail = NativeWatchEntries(capacity, geometryOnly = flat != null)
+            if (flat != null) contiguousBytes += tail.allocatedGeometryBytes
             work += installTail(lit, tail)
         }
         if (index < capacity) {
@@ -235,9 +244,13 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         } else {
             val entries = checkNotNull(tail)
             val priorTail = if (flat != null) entries.postingPayloadBytes else 0L
+            val priorGeometry = if (flat != null) entries.allocatedGeometryBytes else 0L
             work += entries.append(entry)
-            if (flat != null && priorTail != entries.postingPayloadBytes) {
-                replacedTailBytes += credit(flat.size, entries.postingPayloadBytes) - credit(flat.size, priorTail)
+            if (flat != null) {
+                contiguousBytes += entries.allocatedGeometryBytes - priorGeometry
+                if (priorTail != entries.postingPayloadBytes) {
+                    replacedTailBytes += credit(flat.size, entries.postingPayloadBytes) - credit(flat.size, priorTail)
+                }
             }
         }
         resize(lit, index + 1, capacity, previousSizeAndFlags)
@@ -277,7 +290,8 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         val newCapacity = flatCapacity(size)
         val entryBytes = newCapacity.toLong() * Long.SIZE_BYTES
         val tailCredit = credit(newCapacity, tail.postingPayloadBytes)
-        val geometryBytes = tail.postingGeometryBytes
+        val geometryBytes = tail.splitDirectoryGeometryBytes
+        val storageBytes = entryBytes + geometryBytes
         val entriesWork = newCapacity * 2L + size + 4L + tail.pageGeometryWork
         var work = 0L
         if (page == null) {
@@ -287,7 +301,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
             val pageBytes = contiguousPageBytes(count)
             work = (if (newDirectory) holderCount * 2L + 4L else 0L) + count * 4L + 8L
             val trackerBytes = directoryBytes + pageBytes
-            if (!fitsAdmission(trackerBytes + entryBytes, tailCredit, geometryBytes) ||
+            if (!fitsAdmission(trackerBytes + storageBytes, tailCredit) ||
                 work + entriesWork > availableWork
             ) return 0L
             val directory = contiguous ?: arrayOfNulls<ContiguousPage>(holderCount)
@@ -296,36 +310,45 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
             contiguous = directory
             contiguousPageCount++
             contiguousBytes += trackerBytes
-        } else if (!fitsAdmission(entryBytes, tailCredit, geometryBytes) || entriesWork > availableWork) return 0L
+        } else if (!fitsAdmission(storageBytes, tailCredit) || entriesWork > availableWork) return 0L
         val entries = LongArray(newCapacity)
         for (index in 0 until size) entries[index] = this[lit, index]
         tail.retainPageGeometry()
         page.states[slot] = PROMOTED_LIST
         page.active++
         page.entries[slot] = entries
-        contiguousBytes += entryBytes
+        contiguousBytes += storageBytes
         replacedTailBytes += tailCredit
         promotedLists++
         return work + entriesWork
     }
 
-    private fun extendOrRestore(lit: Int, flat: LongArray, size: Int, capacity: Int): Long {
+    private fun prepareFlatAppend(
+        lit: Int,
+        flat: LongArray,
+        size: Int,
+        capacity: Int,
+        tail: NativeWatchEntries?,
+        newGeometry: Long,
+    ): Long {
         val page = checkNotNull(contiguous?.get(lit ushr TAIL_SHIFT))
         val slot = lit and TAIL_MASK
-        val grown = flatCapacity(size + 1)
-        val newBytes = grown.toLong() * Long.SIZE_BYTES
-        val oldBytes = flat.size.toLong() * Long.SIZE_BYTES
-        val tailBytes = tail(lit)?.postingPayloadBytes ?: 0L
+        val growFlat = size == flat.size
+        val grown = if (growFlat) flatCapacity(size + 1) else flat.size
+        val newBytes = if (growFlat) grown.toLong() * Long.SIZE_BYTES else 0L
+        val oldBytes = if (growFlat) flat.size.toLong() * Long.SIZE_BYTES else 0L
+        val oldGeometry = if (newGeometry != 0L) tail?.allocatedGeometryBytes ?: 0L else 0L
+        val tailBytes = tail?.postingPayloadBytes ?: 0L
         val creditIncrease = credit(grown, tailBytes) - credit(flat.size, tailBytes)
-        val work = grown * 2L + flat.size + 4L
-        // The old array remains live while copying. A list falls back before exceeding the private allowance.
-        if (grown > size && fitsAdmission(newBytes, oldBytes + creditIncrease)) {
-            page.entries[slot] = flat.copyOf(grown)
-            contiguousBytes += newBytes - oldBytes
-            replacedTailBytes += creditIncrease
-            return work
+        // Fund both copies against the same physical capacity even when one append needs them together.
+        if (grown <= size || !fitsAdmission(newBytes + newGeometry, oldBytes + oldGeometry + creditIncrease)) {
+            return restoreSplit(lit, flat, size, capacity, page, slot)
         }
-        return restoreSplit(lit, flat, size, capacity, page, slot)
+        if (!growFlat) return 0L
+        page.entries[slot] = flat.copyOf(grown)
+        contiguousBytes += newBytes - oldBytes
+        replacedTailBytes += creditIncrease
+        return grown * 2L + flat.size + 4L
     }
 
     fun trimAfterFalseSweep(lit: Int, availableWork: Long): Long {
@@ -356,11 +379,13 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         for (index in 0 until prefix) setInitial(lit, start + index, flat[index])
         val overflow = tail(lit)
         val credit = credit(flat.size, overflow?.postingPayloadBytes ?: 0L)
+        val geometryBytes = overflow?.allocatedGeometryBytes ?: 0L
         val restoreWork = (overflow?.restorePagePayload(flat, capacity) ?: 0L) + prefix * 2L + 4L
         // A live list that outgrew its allocation stays split until it empties.
         page.states[slot] = RESTORED_LIST
         restoredLists++
         releaseContiguous(page, slot)
+        contiguousBytes -= geometryBytes
         replacedTailBytes -= credit
         return restoreWork
     }
@@ -456,7 +481,9 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     }
 
     private fun releaseEmptyTail(lit: Int, tail: NativeWatchEntries) {
-        if (tail.size == 0 && tail.learnedPrefixSize == 0) clearTail(lit)
+        if (tail.size != 0 || tail.learnedPrefixSize != 0) return
+        contiguousBytes -= tail.allocatedGeometryBytes
+        clearTail(lit)
     }
 
     fun prepareReclamationStorage(budget: ReclamationPreparation) {
@@ -555,7 +582,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
             }
         }
         if (directory != null) sample.ownedReferences(directory, directory.size.toLong(), protectedContiguousDirectory)
-        sample.record(mapOf("sessionWatchEntries" to postings))
+        sample.record(mapOf("sessionWatchEntries" to postings, "sessionContiguousPostingBytes" to contiguousBytes))
         return bytes
     }
 

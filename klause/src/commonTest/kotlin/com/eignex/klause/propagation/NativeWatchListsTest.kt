@@ -204,6 +204,22 @@ class NativeWatchListsTest {
         assertContentEquals(entries.copyOf(20), LongArray(watches.size(0)) { watches[0, it] })
     }
 
+    @Test
+    fun `contiguous capacity includes tail geometry through release`() {
+        val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2))), 8)
+        watches.refreshBlocker(0, 0, packNativeWatch(0, 4))
+        for (handle in 1..16) watches.append(0, packNativeWatch(handle, 4), Long.MAX_VALUE)
+        val metric = "sessionContiguousPostingBytes"
+        val initial = watchMemory(watches, metric)
+
+        for (handle in 17..32) watches.append(0, packNativeWatch(handle, 4), Long.MAX_VALUE)
+
+        assertTrue(initial > 0L)
+        assertEquals(initial + 2L * Int.SIZE_BYTES, watchMemory(watches, metric))
+        watches.truncateTo(0, 0)
+        assertEquals(0L, watchMemory(watches, metric))
+    }
+
     private fun watchMemory(watches: NativeWatchLists, metric: String = "ownedReferenceSlots"): Long {
         val sample = SharingMemoryObservation(1_000L, 32, { false }, {})
         val memory = assertNotNull(sample.snapshot { watches.sharingMemory(sample) { false } }.completeValues)

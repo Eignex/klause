@@ -23,7 +23,8 @@ internal class NativeWatchEntries(initialSize: Int = 0, geometryOnly: Boolean = 
     var learnedPrefixSize = 0
     val primitiveBytes: Long get() = 24L + capacityWords * Long.SIZE_BYTES
     val postingPayloadBytes: Long get() = capacityWords * Long.SIZE_BYTES
-    val postingGeometryBytes: Long get() = pages.size.toLong() * Int.SIZE_BYTES
+    val splitDirectoryGeometryBytes: Long get() = pages.size.toLong() * Int.SIZE_BYTES
+    val allocatedGeometryBytes: Long get() = (logicalPageSizes?.size ?: 0).toLong() * Int.SIZE_BYTES
     val replacesPostingPayload: Boolean get() = logicalPageSizes != null
     val referenceSlots: Long get() = (logicalPageSizes?.size ?: pages.size) + 1L
 
@@ -31,6 +32,13 @@ internal class NativeWatchEntries(initialSize: Int = 0, geometryOnly: Boolean = 
 
     private fun pageSlot(position: Int, page: Int): Int =
         if (page == 0) position else (position + pageOffset) and PAGE_MASK
+
+    fun appendGeometryAllocationBytes(): Long {
+        val geometry = logicalPageSizes ?: return 0L
+        val index = pageIndex(size)
+        if (index < geometry.size) return 0L
+        return maxOf(geometry.size * 2, index + 1).toLong() * Int.SIZE_BYTES
+    }
 
     operator fun get(index: Int): Long {
         val page = pageIndex(index)
