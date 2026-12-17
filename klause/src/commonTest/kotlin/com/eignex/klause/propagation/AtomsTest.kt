@@ -345,6 +345,22 @@ class AtomsTest {
     }
 
     @Test
+    fun `a clause found satisfied by its other watch should not fire again on the same false literal`() {
+        val session = PropagationSession(Problem(0, 3, Array(3) { IntDomain(0, 9) }, emptyArray()), nativeSat = false)
+        session.configureAttribution(enabled = true, historicalTables = false)
+        session.addLearnedClause(Clause(IntArray(3) { session.boundGeLit(it, 5, positive = true) }), lbd = 2)
+        session.pinIntAtMost(0, 4)
+        session.pinIntAtLeast(2, 5)
+        session.pinIntAtMost(1, 4)
+        session.popLast()
+        val fires = session.clauseFires()
+
+        session.pinIntAtMost(1, 4)
+
+        assertEquals(fires, session.clauseFires())
+    }
+
+    @Test
     fun `a clause skipped while satisfied should propagate once backtracking clears its blocker`() {
         val session = PropagationSession(Problem(0, 3, Array(3) { IntDomain(0, 9) }, emptyArray()), nativeSat = false)
         session.configureAttribution(enabled = true, historicalTables = false)

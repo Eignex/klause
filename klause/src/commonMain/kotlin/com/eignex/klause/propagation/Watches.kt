@@ -102,3 +102,13 @@ internal fun PropagationState.resyncBoolWatchPos(lit: Int) {
         work += index.pos.put(packWatch(index.factorAt(lit, i), lit), i)
     }
 }
+
+// A false watched bound literal whose clause the other watch satisfies takes that watch as its blocker, so later
+// falsifications skip the clause while the watch stays true. Boolean postings keep their installed blocker.
+internal fun PropagationState.refreshAtomBlocker(factorId: Int, watched: Int, blocker: Int) {
+    if (Lit.variable(watched) < problem.numBoolVars) return
+    val index = atomLitWatchIndex(watched)
+    val posting = atoms.watchersByLit[index] ?: return
+    val position = posting.indexOf(factorId)
+    if (position >= 0) checkNotNull(atoms.blockersByLit[index])[position] = blocker
+}
