@@ -23,6 +23,7 @@ internal class NativeWatchEntries(initialSize: Int = 0, geometryOnly: Boolean = 
     var learnedPrefixSize = 0
     val primitiveBytes: Long get() = 24L + capacityWords * Long.SIZE_BYTES
     val postingPayloadBytes: Long get() = capacityWords * Long.SIZE_BYTES
+    val postingGeometryBytes: Long get() = pages.size.toLong() * Int.SIZE_BYTES
     val replacesPostingPayload: Boolean get() = logicalPageSizes != null
     val referenceSlots: Long get() = (logicalPageSizes?.size ?: pages.size) + 1L
 

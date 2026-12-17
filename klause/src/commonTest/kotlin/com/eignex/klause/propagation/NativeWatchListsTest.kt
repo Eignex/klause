@@ -171,7 +171,7 @@ class NativeWatchListsTest {
         for (index in 2..12) watches.append(0, entries[index], Long.MAX_VALUE)
         assertNull(watches.borrowContiguous(0))
         watches.truncateTo(0, 0)
-        for (index in 0..8) watches.append(0, entries[index], Long.MAX_VALUE)
+        for (index in 0..16) watches.append(0, entries[index], Long.MAX_VALUE)
         assertNotNull(watches.borrowContiguous(0))
     }
 
@@ -179,12 +179,29 @@ class NativeWatchListsTest {
     fun `promotion waits when its copy would spend unavailable work`() {
         val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2))), 8)
         watches.refreshBlocker(0, 0, packNativeWatch(0, 4))
-        for (handle in 1..7) watches.append(0, packNativeWatch(handle, 4), Long.MAX_VALUE)
+        for (handle in 1..15) watches.append(0, packNativeWatch(handle, 4), Long.MAX_VALUE)
 
-        watches.append(0, packNativeWatch(8, 4), 1L)
+        watches.append(0, packNativeWatch(16, 4), 1L)
 
         assertNull(watches.borrowContiguous(0))
-        assertEquals(9, watches.size(0))
+        assertEquals(17, watches.size(0))
+    }
+
+    @Test
+    fun `trimming a shrunken list waits for a funded copy`() {
+        val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2))), 8)
+        val entries = LongArray(97) { packNativeWatch(it, 4) }
+        watches.refreshBlocker(0, 0, entries[0])
+        for (index in 1 until entries.size) watches.append(0, entries[index], Long.MAX_VALUE)
+        watches.truncateTo(0, 20)
+        val initialCapacity = assertNotNull(watches.borrowContiguous(0)).size
+
+        assertEquals(0L, watches.trimAfterFalseSweep(0, 1L))
+        assertEquals(initialCapacity, assertNotNull(watches.borrowContiguous(0)).size)
+        assertTrue(watches.trimAfterFalseSweep(0, Long.MAX_VALUE) > 0L)
+
+        assertTrue(assertNotNull(watches.borrowContiguous(0)).size < initialCapacity)
+        assertContentEquals(entries.copyOf(20), LongArray(watches.size(0)) { watches[0, it] })
     }
 
     private fun watchMemory(watches: NativeWatchLists, metric: String = "ownedReferenceSlots"): Long {

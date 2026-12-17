@@ -78,9 +78,17 @@ internal class NativeSatState(
     private val watchPos = preparedPositions ?: NativeBaseWatchPositions(baseFactors)
     private val watchSeed = preparedSeed ?: state.projection.nativeWatchSeed()
     private val watches = NativeWatchLists(watchSeed)
-    private var flatPostingVisits = 0L
-    private var splitPostingVisits = 0L
-    private var restoredPostingVisits = 0L
+    private var watchTransitionsSuppressed = false
+
+    internal fun <T> withoutWatchTransitions(operation: () -> T): T {
+        val previous = watchTransitionsSuppressed
+        watchTransitionsSuppressed = true
+        return try {
+            operation()
+        } finally {
+            watchTransitionsSuppressed = previous
+        }
+    }
 
     // Every literal in `boolPinOrder[0, bcpHead)` is propagated; backtrack truncates it to the trail size.
     var bcpHead = 0
@@ -166,12 +174,14 @@ internal class NativeSatState(
     }
 
     private fun addWatch(lit: Int, handle: Int, blocker: Int, pendingWork: Long = -1L) {
-        val remaining = state.workLimit - state.work
-        val mayPromote = pendingWork >= 0L && state.nativeSat && state.undoLogging && !state.finiteMaintenanceActive
-        val available = if (mayPromote && remaining >= pendingWork) {
-            remaining - pendingWork
-        } else -1L
+        val available = if (pendingWork >= 0L) availableWatchWork(pendingWork) else -1L
         state.work += watches.append(lit, packNativeWatch(handle, blocker), available)
+    }
+
+    private fun availableWatchWork(pendingWork: Long = 0L): Long {
+        if (!state.nativeSat || !state.undoLogging || watchTransitionsSuppressed || state.finiteMaintenanceActive) return -1L
+        val remaining = state.workLimit - state.work
+        return if (pendingWork <= remaining) remaining - pendingWork else -1L
     }
 
     private fun cleanupScanAfterRemoval(lit: Int, index: Int, remaining: Int): Int {
@@ -850,19 +860,8 @@ internal class NativeSatState(
             put("watchPostingMaterializationWork", watches.materializationWork)
             put("watchPostingPromotions", watches.promotedLists)
             put("watchPostingRestorations", watches.restoredLists)
+            put("watchPostingTrims", watches.trimmedLists)
         }
-        put("diagnosticFlatPostingVisits", flatPostingVisits)
-        put("diagnosticSplitPostingVisits", splitPostingVisits)
-        put("diagnosticRestoredPostingVisits", restoredPostingVisits)
-        put("diagnosticBudgetRestorations", watches.budgetRestorations)
-        put("diagnosticGrossPostingBytesAtClose", watches.diagnosticGrossPostingBytes())
-        put("diagnosticReplacedTailBytesAtClose", watches.diagnosticReplacedTailBytes())
-        put("diagnosticTailBytesReleasedAtPromotion", watches.releasedTailBytes)
-        put("diagnosticPeakContiguousBytes", watches.peakContiguousBytes)
-        put("diagnosticPeakIncrementalBytes", watches.peakIncrementalBytes)
-        put("diagnosticPeakIncrementalCopyBytes", watches.peakIncrementalCopyBytes)
-        put("diagnosticTrimmedLists", watches.trimmedLists)
-        put("diagnosticShrinkRestorations", watches.shrinkRestorations)
     }
 
     fun literalsOf(i: Int): IntArray = clauseLits(baseCount + i)
@@ -1200,7 +1199,6 @@ internal class NativeSatState(
         val cleaned = watches.holdsRetired(falseLit)
         if (cleaned) dropRetiredPostings(falseLit)
         val flat = watches.borrowContiguous(falseLit)
-        val restored = flat == null && watches.isRestored(falseLit)
         val sourceStart = watches.sourceStart(falseLit)
         val sourceCapacity = watches.sourceCapacity(falseLit, sourceStart)
         // Posting and truth reads are charged once per exit instead of one ledger write each.
@@ -1270,31 +1268,24 @@ internal class NativeSatState(
             state.work += work + 1L
             work = 0L
             if (otherTruth == 1 + (otherLit and 1)) {
-                finishPostingSweep(falseLit, flat != null, restored, wi + initialSize - listSize + 1,
-                    cleaned || initialSize != listSize)
+                if (flat != null && (cleaned || initialSize != listSize)) trimWatchStorage(falseLit)
                 recordConflict(h)
                 return false
             }
             if (!pinUnit(h, otherIdx)) {
-                finishPostingSweep(falseLit, flat != null, restored, wi + initialSize - listSize + 1,
-                    cleaned || initialSize != listSize)
+                if (flat != null && (cleaned || initialSize != listSize)) trimWatchStorage(falseLit)
                 return false
             }
             wi++
         }
         state.work += work
-        finishPostingSweep(falseLit, flat != null, restored, wi + initialSize - listSize, cleaned || initialSize != listSize)
+        if (flat != null && (cleaned || initialSize != listSize)) trimWatchStorage(falseLit)
         return true
     }
 
-    private fun finishPostingSweep(literal: Int, flat: Boolean, restored: Boolean, visits: Int, shrank: Boolean) {
-        if (flat) {
-            flatPostingVisits += visits
-            if (shrank) state.work += watches.trimAfterFalseSweep(literal)
-        } else {
-            splitPostingVisits += visits
-            if (restored) restoredPostingVisits += visits
-        }
+    private fun trimWatchStorage(lit: Int) {
+        val grant = availableWatchWork()
+        if (grant > 0L) state.work += watches.trimAfterFalseSweep(lit, grant)
     }
 
     private fun watchTruth(lit: Int, truthPage: ByteArray?): Int {
