@@ -5,6 +5,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.result.ConflictAnalysisStatsSink
+import com.eignex.klause.solver.search.AtomPremiseVisit
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.RegisteredTheoryDecision
@@ -22,6 +23,7 @@ import com.eignex.klause.solver.search.SearchModel
 import com.eignex.klause.solver.search.SearchModelBlocker
 import com.eignex.klause.solver.search.SearchModelKey
 import com.eignex.klause.solver.search.SearchSession
+import com.eignex.klause.solver.search.atomPremiseVisit
 import com.eignex.klause.solver.search.canExplainAtoms
 import com.eignex.klause.solver.search.explainAtoms
 import com.eignex.util.collections.IntArrayList
@@ -92,21 +94,20 @@ class CpSearchComponent(
         }
 
     private fun usableIntegerRow(learned: ConflictAnalyzer.AnalysisResult.LearnedIntegerRow): Boolean {
-        val usable = checkIntegerRow(learned)
-        if (!usable) {
-            // Native and mapped resolution can both consult one row.
-            if (learned !== lastUnusableRow) {
-                lastUnusableRow = learned
-                session.explanationState.integerRowsUnusable++
-            }
-            session.explanationState.arithmeticLearningTrace?.record("integer.decline.shared-assertion-or-premise")
+        val unusable = integerRowUnusable(learned) ?: return true
+        // Native and mapped resolution can both consult one row.
+        if (learned !== lastUnusableRow) {
+            lastUnusableRow = learned
+            session.explanationState.integerRowsUnusable++
+            session.explanationState.integerRowsUnusableBy[unusable.ordinal]++
         }
-        return usable
+        session.explanationState.arithmeticLearningTrace?.record("integer.decline.shared-assertion-or-premise")
+        return false
     }
 
-    private fun checkIntegerRow(learned: ConflictAnalyzer.AnalysisResult.LearnedIntegerRow): Boolean {
+    private fun integerRowUnusable(learned: ConflictAnalyzer.AnalysisResult.LearnedIntegerRow): IntegerRowUnusable? {
         try {
-            val context = sharedContext as? SearchSession ?: return false
+            val context = sharedContext as? SearchSession ?: return IntegerRowUnusable.SharedContext
             var nativeTarget = sharedRootLevel
             for (level in minOf(nativeLevelBySharedLevel.size - 1, analysisSharedLevel - 1) downTo 0) {
                 if (nativeLevelBySharedLevel[level] <= learned.backjumpLevel) {
@@ -115,8 +116,8 @@ class CpSearchComponent(
                 }
             }
             val state = session.explanationState
-            val trail = state.integerLearningTrailAtLevel?.invoke(nativeTarget) ?: return false
-            if (!learned.row.assertsAt(state, trail)) return false
+            val trail = state.integerLearningTrailAtLevel?.invoke(nativeTarget) ?: return IntegerRowUnusable.TargetTrail
+            if (!learned.row.assertsAt(state, trail)) return IntegerRowUnusable.MappedAssertion
             if (learned.row.guard != Lit.NONE) {
                 val guard = learned.row.guard
                 val variable = Lit.variable(guard)
@@ -124,30 +125,47 @@ class CpSearchComponent(
                     SearchAtomPremise.Asserted(SearchDecision.Bool(guard))
                 } else {
                     val atom = state.atomIdOf(variable)
-                    if (!Lit.isPositive(guard) || state.atoms.kind[atom] != AtomKind.EQ) return false
+                    if (!Lit.isPositive(guard) || state.atoms.kind[atom] != AtomKind.EQ) {
+                        return IntegerRowUnusable.GuardShape
+                    }
                     val source = sourceIntId(state.atoms.intVar[atom])
                     val value = state.atoms.threshold[atom]
-                    if (context.intLowerBound(source) != value || context.intUpperBound(source) != value) return false
+                    if (context.intLowerBound(source) != value || context.intUpperBound(source) != value) {
+                        return IntegerRowUnusable.GuardShape
+                    }
                     SearchAtomPremise.All(listOf(context.intLowerBoundPremise(source),
                         context.intUpperBoundPremise(source)))
                 }
                 if (!context.canExplainAtoms(premise, maxNodes = 128)) {
-                    return false
+                    return IntegerRowUnusable.GuardPremise
                 }
             }
             for (variable in learned.row.variables) {
-                if (context.cancelled()) return false
+                if (context.cancelled()) return IntegerRowUnusable.Cancelled
                 val source = sourceIntId(variable)
-                if (!context.canExplainAtoms(context.intLowerBoundPremise(source), maxNodes = 128)) return false
-                if (!context.canExplainAtoms(context.intUpperBoundPremise(source), maxNodes = 128)) return false
+                boundPremiseUnusable(context.atomPremiseVisit(context.intLowerBoundPremise(source), maxNodes = 128))
+                    ?.let { return it }
+                boundPremiseUnusable(context.atomPremiseVisit(context.intUpperBoundPremise(source), maxNodes = 128))
+                    ?.let { return it }
             }
-            return !context.cancelled()
+            return if (context.cancelled()) IntegerRowUnusable.Cancelled else null
         } catch (_: CheckedLongOverflowException) {
-            return false
+            return IntegerRowUnusable.Overflow
         } catch (_: FinitePropagationInterrupted) {
             session.explanationState.runCancelled = true
-            return false
+            return IntegerRowUnusable.Cancelled
         }
+    }
+
+    private fun boundPremiseUnusable(visit: AtomPremiseVisit): IntegerRowUnusable? = when (visit) {
+        AtomPremiseVisit.Complete -> null
+        AtomPremiseVisit.Limit -> IntegerRowUnusable.BoundPremiseLimit
+        AtomPremiseVisit.Unavailable -> IntegerRowUnusable.BoundPremiseUnavailable
+        AtomPremiseVisit.Uncited -> IntegerRowUnusable.BoundPremiseUncited
+        AtomPremiseVisit.ReplayOwner -> IntegerRowUnusable.BoundPremiseReplayOwner
+        AtomPremiseVisit.ReplayOrder -> IntegerRowUnusable.BoundPremiseReplayOrder
+        AtomPremiseVisit.ReplayBuild -> IntegerRowUnusable.BoundPremiseReplayBuild
+        AtomPremiseVisit.Cancelled -> IntegerRowUnusable.Cancelled
     }
 
     private fun usableMixedPb(learned: ConflictAnalyzer.AnalysisResult.LearnedPb): Boolean {
@@ -779,4 +797,24 @@ fun interface CpBranching {
     data object None : CpBranching {
         override fun alternatives(session: PropagationSession, sourceIntId: (Int) -> Int): List<SearchDecision>? = null
     }
+}
+
+// Why a derived row could not be applied on the shared trail; [key] names the lifecycle counter.
+internal enum class IntegerRowUnusable {
+    SharedContext,
+    TargetTrail,
+    MappedAssertion,
+    GuardShape,
+    GuardPremise,
+    BoundPremiseLimit,
+    BoundPremiseUnavailable,
+    BoundPremiseUncited,
+    BoundPremiseReplayOwner,
+    BoundPremiseReplayOrder,
+    BoundPremiseReplayBuild,
+    Cancelled,
+    Overflow,
+    ;
+
+    val key: String = "learningIntegerUnusable$name"
 }

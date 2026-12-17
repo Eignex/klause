@@ -1674,7 +1674,7 @@ class PropagationSession private constructor(
             else mapOf("coreQueryLearningConsumed" to it.learned.retainedQueryUses)) + conflictAccounting(it)
         if (it.integerRowLearning) counts + IntegerLearningDecline.entries.associate { cause ->
             cause.key to it.integerRowDeclines[cause.ordinal]
-        } + mapOf(
+        } + integerDeclineCauses(it) + mapOf(
             "learningIntegerUnusable" to it.integerRowsUnusable,
             "learningIntegerSessions" to 1L,
             "learningIntegerDerived" to it.integerRowsDerived,
@@ -1695,6 +1695,18 @@ class PropagationSession private constructor(
             "learningIntegerFirstSiblingWakeSkips" to it.integerRowFirstSiblingWakeSkips,
         ) else counts
     } ?: retiredLifecycle
+
+    // Splits of learningIntegerDeclineNoQualifiedEndpoint and learningIntegerUnusable; zero counts are omitted.
+    private fun integerDeclineCauses(state: PropagationState): Map<String, Long> = buildMap {
+        for (cause in IntegerEndpointDecline.entries) {
+            put(cause.key, state.integerEndpointDeclines[cause.ordinal])
+            put(cause.presentKey, state.integerEndpointPresent[cause.ordinal])
+        }
+        put("learningIntegerEndpointAfterPivot", state.integerEndpointDeclinesAfterPivot)
+        put("learningIntegerEndpointAfterUnasserted", state.integerEndpointDeclinesAfterUnasserted)
+        put("learningIntegerEndpointAfterDuplicate", state.integerEndpointDeclinesAfterDuplicate)
+        for (cause in IntegerRowUnusable.entries) put(cause.key, state.integerRowsUnusableBy[cause.ordinal])
+    }.filterValues { it != 0L }
 
     // Zero counts are omitted, so sessions that never analyse a conflict report no extra keys.
     private fun conflictAccounting(state: PropagationState): Map<String, Long> = mapOf(

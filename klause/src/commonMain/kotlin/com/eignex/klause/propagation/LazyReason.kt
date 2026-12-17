@@ -74,6 +74,9 @@ internal inline fun <T> PropagationState.withLinearBoundReasonScratch(
 internal fun isLazyReason(reason: IntArray?): Boolean =
     reason != null && reason.isNotEmpty() && reason[0] == LAZY_MARKER
 
+internal fun isPremiseReason(reason: IntArray?): Boolean =
+    reason != null && isLazyReason(reason) && reason[1] == PREMISES
+
 internal fun PropagationState.lazyReason(payload: IntArray, factorId: Int = currentFactor): IntArray {
     val out = lazyReasonSlots(payload.size, factorId)
     payload.copyInto(out, LAZY_PAYLOAD)

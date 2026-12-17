@@ -1247,4 +1247,163 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
         assertEquals(Lit.make(0, true), learned.row.guard)
         assertTrue(learned.fallbackClause.literals.contains(Lit.make(0, false)))
     }
+
+    @Test
+    fun `a row without a qualified endpoint should count the furthest endpoint cause`() {
+        val holed = { span: Long -> IntDomain(0, span).excludeValue(2) }
+        val bool = { value: Boolean -> SearchDecision.Bool(Lit.make(0, value)) }
+        val cases = listOf(
+            Triple(IntegerEndpointDecline.Decision, Problem(1, 4,
+                arrayOf(IntDomain(0, 12), IntDomain(0, 11), IntDomain(0, 8), IntDomain(0, 10)), arrayOf(
+                    Linear(intArrayOf(-1, 3, -1), intArrayOf(0, 2, 3), LinearOp.LE, -3),
+                    Linear(intArrayOf(-1, -1, 1), intArrayOf(0, 1, 3), LinearOp.LE, 7),
+                    Linear(intArrayOf(1, 2, -3, 2), intArrayOf(0, 1, 2, 3), LinearOp.LE, 0),
+                )), listOf(bool(true), SearchDecision.IntAtMost(3, 0))),
+            Triple(IntegerEndpointDecline.OtherFactor, Problem(2, 2, arrayOf(IntDomain(0, 4), IntDomain(0, 9)), arrayOf(
+                Linear(intArrayOf(2, 2), intArrayOf(0, 1), LinearOp.LE, 5),
+                Linear(intArrayOf(2, -3), intArrayOf(0, 1), LinearOp.LE, 6),
+                Table(intArrayOf(1, 0), longArrayOf(0, 0, 1, 2, 2, 1)),
+            )), listOf(bool(true), SearchDecision.IntAtLeast(1, 1))),
+            Triple(IntegerEndpointDecline.History, Problem(1, 4,
+                arrayOf(holed(9), IntDomain(0, 10), IntDomain(0, 11), IntDomain(0, 12)), arrayOf(
+                    ReifiedLinear(0, intArrayOf(-3, 1, -3, 3), intArrayOf(0, 1, 2, 3), LinearOp.LE, 6),
+                    ReifiedLinear(0, intArrayOf(2, 2), intArrayOf(1, 2), LinearOp.LE, -1),
+                    Linear(intArrayOf(1, -2, 3), intArrayOf(0, 2, 3), LinearOp.LE, -1),
+                )), listOf(bool(false), SearchDecision.IntAtLeast(0, 1))),
+            Triple(IntegerEndpointDecline.Used, Problem(1, 4,
+                arrayOf(holed(11), IntDomain(0, 5), IntDomain(0, 8), IntDomain(0, 9)), arrayOf(
+                    ReifiedLinear(0, intArrayOf(1, 2, -3, 1), intArrayOf(0, 1, 2, 3), LinearOp.LE, -2),
+                    Linear(intArrayOf(-1, 3, -2, 1), intArrayOf(0, 1, 2, 3), LinearOp.LE, -1),
+                    Linear(intArrayOf(3, 1), intArrayOf(0, 3), LinearOp.LE, 6),
+                )), listOf(bool(false), SearchDecision.IntAtLeast(3, 5), SearchDecision.IntAtMost(0, 0),
+                SearchDecision.IntAtLeast(2, 2))),
+            Triple(IntegerEndpointDecline.Source, Problem(2, 2, arrayOf(IntDomain(0, 4), IntDomain(0, 7)), arrayOf(
+                ReifiedLinear(1, intArrayOf(3, 1), intArrayOf(0, 1), LinearOp.LE, 6),
+                ReifiedLinear(1, intArrayOf(-1, 3), intArrayOf(0, 1), LinearOp.LE, 9),
+                ReifiedLinear(0, intArrayOf(-2, 2), intArrayOf(0, 1), LinearOp.LE, 0),
+            )), listOf(bool(true), SearchDecision.IntAtLeast(1, 3))),
+            Triple(IntegerEndpointDecline.RawEndpoint, Problem(0, 2, arrayOf(holed(9), IntDomain(0, 6)), arrayOf(
+                Linear(intArrayOf(-2, 1), intArrayOf(0, 1), LinearOp.LE, -2),
+                Linear(intArrayOf(1, 3), intArrayOf(0, 1), LinearOp.LE, 5),
+            )), listOf(SearchDecision.IntAtLeast(1, 1))),
+            Triple(IntegerEndpointDecline.CombinationShape, Problem(0, 3,
+                arrayOf(holed(6), IntDomain(0, 7), IntDomain(0, 5)), arrayOf(
+                    Linear(intArrayOf(2, -1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+                    Linear(intArrayOf(-2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, -3),
+                )), listOf(SearchDecision.IntAtLeast(2, 2))),
+            Triple(IntegerEndpointDecline.Nonconflicting, Problem(0, 4,
+                arrayOf(holed(8), IntDomain(0, 11), IntDomain(0, 11), IntDomain(0, 3)), arrayOf(
+                    Linear(intArrayOf(3, -1, 2), intArrayOf(1, 2, 3), LinearOp.LE, -3),
+                    Linear(intArrayOf(-1, -2), intArrayOf(1, 3), LinearOp.LE, -3),
+                )), listOf(SearchDecision.IntAtMost(2, 6))),
+        )
+        for ((cause, problem, decisions) in cases) {
+            val native = PropagationSession(problem, pbLearning = false).apply { enableIntegerRowLearning() }
+            val results = decisions.map {
+                when (it) {
+                    is SearchDecision.Bool -> native.pinBool(Lit.variable(it.literal), Lit.isPositive(it.literal))
+                    is SearchDecision.IntAtLeast -> native.pinIntAtLeast(it.variable, it.lower)
+                    is SearchDecision.IntAtMost -> native.pinIntAtMost(it.variable, it.upper)
+                    else -> error("unused decision kind")
+                }
+            }
+
+            val counts = native.learnedLifecycle()
+
+            assertIs<PropagationResult.Unsat>(results.last(), cause.name)
+            assertEquals(1L, counts["learningIntegerDeclineNoQualifiedEndpoint"], cause.name)
+            assertEquals(mapOf(cause.key to 1L),
+                counts.filterKeys { it.startsWith("learningIntegerEndpointDecline") }, cause.name)
+        }
+    }
+
+    @Test
+    fun `an endpoint bound without an arithmetic reason should count its reason kind`() {
+        for (cause in listOf(IntegerEndpointDecline.Clause, IntegerEndpointDecline.RelaxationPremise,
+            IntegerEndpointDecline.ExternalReason)) {
+            val state = PropagationState(Problem(1, 2, arrayOf(IntDomain(0, 5), IntDomain(0, 5)), arrayOf(
+                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3),
+                Clause(intArrayOf(Lit.make(0, true))),
+            )), Assumptions.None)
+            state.undoLogging = true
+            state.integerRowLearning = true
+            val trails = mutableListOf(state.undo.size)
+            state.integerLearningTrailAtLevel = { trails.getOrNull(it) }
+            assertTrue(state.pinBoolAsDecision(0, true))
+            state.currentFactor = if (cause == IntegerEndpointDecline.Clause) 1 else -1
+            val premise = intArrayOf(Lit.make(0, false))
+            assertTrue(state.tightenIntMin(1, 2, if (cause == IntegerEndpointDecline.RelaxationPremise) {
+                state.premiseReason(PremiseList().apply { literal(Lit.make(0, false)) }.payload())
+            } else premise))
+            trails += state.undo.size
+            assertTrue(state.setIntMinAsDecision(0, 2))
+
+            assertIs<ConflictAnalyzer.AnalysisResult.Learned>(state.conflictAnalyzer.analyze(0))
+
+            assertEquals(1L, state.integerEndpointDeclines[cause.ordinal], cause.name)
+            assertEquals(1L, state.integerEndpointDeclines.sum(), cause.name)
+        }
+    }
+
+    @Test
+    fun `endpoint decline causes should sum to the declines without a qualified endpoint`() {
+        val native = PropagationSession(Problem(1, 3,
+            arrayOf(IntDomain(0, 8), IntDomain(0, 7), IntDomain(0, 3)), arrayOf(
+                Linear(intArrayOf(1, 1, -2), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+                Linear(intArrayOf(-1, -2, 3), intArrayOf(0, 1, 2), LinearOp.LE, -3),
+                ReifiedLinear(0, intArrayOf(2, 1), intArrayOf(0, 2), LinearOp.LE, 3),
+            )), pbLearning = false).apply { enableIntegerRowLearning() }
+        native.pinBool(0, false)
+        native.pinIntAtMost(2, 1)
+        native.pinIntAtMost(1, 4)
+        native.pinIntAtLeast(1, 4)
+        native.pinIntAtMost(1, 3)
+
+        native.pinIntAtLeast(2, 2)
+
+        val counts = native.learnedLifecycle()
+        val causes = counts.filterKeys { it.startsWith("learningIntegerEndpointDecline") }
+        assertTrue(causes.size > 1)
+        assertEquals(counts["learningIntegerDeclineNoQualifiedEndpoint"], causes.values.sum())
+    }
+
+    @Test
+    fun `a decline after a nonasserting combination should count the unasserted derivation`() {
+        val native = PropagationSession(Problem(1, 4,
+            arrayOf(IntDomain(0, 12), IntDomain(0, 11), IntDomain(0, 8), IntDomain(0, 10)), arrayOf(
+                Linear(intArrayOf(-1, 3, -1), intArrayOf(0, 2, 3), LinearOp.LE, -3),
+                Linear(intArrayOf(-1, -1, 1), intArrayOf(0, 1, 3), LinearOp.LE, 7),
+                Linear(intArrayOf(1, 2, -3, 2), intArrayOf(0, 1, 2, 3), LinearOp.LE, 0),
+            )), pbLearning = false).apply { enableIntegerRowLearning() }
+        assertIs<PropagationResult.Implied>(native.pinBool(0, true))
+
+        assertIs<PropagationResult.Unsat>(native.pinIntAtMost(3, 0))
+
+        val counts = native.learnedLifecycle()
+        assertEquals(1L, counts["learningIntegerEndpointAfterPivot"])
+        assertEquals(1L, counts["learningIntegerEndpointAfterUnasserted"])
+    }
+
+    @Test
+    fun `an unavailable shared bound premise should count its unusable cause`() {
+        val native = PropagationSession(Problem(0, 3,
+            arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)), arrayOf(
+                Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+                Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+            ))).apply { enableIntegerRowLearning() }
+        val peer = object : SearchComponent {
+            override fun initialize(context: SearchContext): ComponentResult =
+                context.publish(SearchDecision.IntAtMost(2, 7))
+        }
+        val cp = CpSearchComponent(native)
+        val shared = SearchSession(listOf(peer, cp), atoms = SearchAtomRegistry(0))
+        assertIs<ComponentResult.Consistent>(shared.initialize())
+        assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.IntAtLeast(0, 2)))
+
+        assertFalse(cp.prefersNativeConflictAnalysis)
+
+        val counts = native.learnedLifecycle()
+        assertEquals(mapOf(IntegerRowUnusable.BoundPremiseUnavailable.key to 1L),
+            counts.filterKeys { it.startsWith("learningIntegerUnusable") && it != "learningIntegerUnusable" })
+    }
 }
