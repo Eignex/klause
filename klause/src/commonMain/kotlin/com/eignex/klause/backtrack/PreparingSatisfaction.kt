@@ -23,6 +23,7 @@ internal class PreparingSatisfaction(
     private val containingSlice: ExecutionControl = ExecutionControl.Never,
     retainedRootClauses: List<RetainedBooleanClause> = emptyList(),
     private val onCompletedQuery: ((PropagationSession, Boolean) -> Unit)? = null,
+    allowMixedClauseWatches: Boolean = false,
 ) : ResumableSolve {
     private val lifetime = params.cancellation.lifetimeCancellation()
     private var token = params.cancellation
@@ -36,6 +37,7 @@ internal class PreparingSatisfaction(
         costAware = params.costAwarePropagation,
         reasonPreflight = params.reasonPreflight,
         retainedRootClauses = retainedRootClauses,
+        allowMixedClauseWatches = allowMixedClauseWatches,
     )
     private var session: PropagationSession? = null
     private var seeding: Iterator<PropagationResult?>? = null

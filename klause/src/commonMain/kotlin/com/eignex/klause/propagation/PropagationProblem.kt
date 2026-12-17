@@ -1,5 +1,7 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.factor.arithmetic.ReifiedCardinality
+import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.IndexedPresolveClausePropagator
 import com.eignex.klause.factor.bool.IndexedPseudoBooleanPropagator
@@ -30,6 +32,7 @@ class PropagationProblem private constructor(
     internal val mutablePresolve: Boolean = false,
     private val preparedLinkedDiffnBoxes: LinkedDiffnBoxes? = null,
     shareNativeWatchSeed: Boolean = false,
+    internal val mixedClauseWatches: Boolean = false,
 ) {
     /** Construct a private propagation projection over [problem]. */
     constructor(problem: Problem) : this(problem, null, null, (problem as? BakedProblem)?.factorProjections)
@@ -247,8 +250,27 @@ class PropagationProblem private constructor(
             problem: Problem,
             selection: PreparedFactorProjections? = (problem as? BakedProblem)?.factorProjections,
             sharedIndexes: SharedPropagationIndexes? = null,
+            mixedClauses: MixedClausePreparation? = null,
         ): Iterator<PropagationProblem?> = sequence {
             selection?.requireSource(problem)
+            var mixedClauseWatches = false
+            if (mixedClauses != null && selection?.nativePropagation != false &&
+                problem.numIntVars == 0 && problem.numRealVars == 0
+            ) {
+                var hasWatchedClause = false
+                var hasCardinality = false
+                var compatible = true
+                for (fid in problem.factors.indices) {
+                    when (val factor = problem.factors[fid]) {
+                        is Clause -> hasWatchedClause = hasWatchedClause || factor.literals.size >= 2
+                        is Cardinality, is ReifiedCardinality -> hasCardinality = true
+                        else -> compatible = false
+                    }
+                    if (mixedClauses.visit()) yield(null)
+                    if (!compatible) break
+                }
+                mixedClauseWatches = compatible && hasWatchedClause && hasCardinality
+            }
             val preparation = FactorProjectionPreparation(problem)
             val propagators = arrayOfNulls<Propagator>(problem.numFactors)
             val linkedDiffnBoxes = LinkedDiffnBoxes()
@@ -258,7 +280,9 @@ class PropagationProblem private constructor(
                 if ((factor is Diffn && factor.varSize) || (factor is DifferenceSystem && !factor.privateVertices)) {
                     for (step in preparation.prepareDiffnEndIndex()) yield(null)
                 }
-                val propagator = selection?.propagator(fid, preparation)
+                val propagator = if (mixedClauseWatches && factor is Clause && factor.literals.size >= 2) {
+                    IndexedPresolveClausePropagator
+                } else selection?.propagator(fid, preparation)
                     ?: factor.propagatorProjection(preparation)
                 propagators[fid] = propagator
                 if (propagator is DiffnPropagator) {
@@ -270,7 +294,7 @@ class PropagationProblem private constructor(
             }
             @Suppress("UNCHECKED_CAST")
             val ready = propagators as Array<Propagator>
-            val shared = sharedIndexes?.takeIf { it.problem === problem }
+            val shared = sharedIndexes?.takeIf { !mixedClauseWatches && it.problem === problem }
             val privateSteps = if (shared == null) PropagationIndexes.preparation(problem, ready).iterator() else null
             var indexes: PropagationIndexes? = null
             while (indexes == null) {
@@ -278,7 +302,7 @@ class PropagationProblem private constructor(
                 yield(null)
             }
             yield(PropagationProblem(problem, ready, indexes, selection,
-                preparedLinkedDiffnBoxes = linkedDiffnBoxes))
+                preparedLinkedDiffnBoxes = linkedDiffnBoxes, mixedClauseWatches = mixedClauseWatches))
         }.iterator()
     }
 
