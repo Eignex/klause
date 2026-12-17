@@ -44,6 +44,9 @@ class SearchRun internal constructor(
     private var pendingModel: AssembledSearchModel? = null
     internal var excludeModelAtRoot: ((AssembledSearchModel) -> SearchRunDisposition?)? = null
 
+    // The level the run never backtracks below: 0, or the conditioned root a scoped run was reset at.
+    internal val rootLevel: Int get() = minimumDecisionLevel
+
     // Failures that reach the traversal as a prune without a reason, or as a conflict no component resolves into a
     // learned consequence; each steps back chronologically. Spans resets, like the session's learning counters.
     internal var failuresWithoutReason = 0L

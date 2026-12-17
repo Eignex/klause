@@ -1853,6 +1853,9 @@ class PropagationSession private constructor(
     fun exportGlueClauses(maxLbd: Int, maxLen: Int, skipPermanent: Boolean = false): List<SharedClause> =
         checkNotNull(exportGlueClausesBounded(maxLbd, maxLen, skipPermanent) { false })
 
+    // Set by a search whose learning rests on a bound no peer shares, such as a repair's objective cutoff row.
+    internal var withholdsExports = false
+
     internal fun exportGlueClausesBounded(
         maxLbd: Int,
         maxLen: Int,
@@ -1861,6 +1864,7 @@ class PropagationSession private constructor(
         cancelled: () -> Boolean,
     ): List<SharedClause>? {
         val out = ArrayList<SharedClause>()
+        if (withholdsExports) return out
         var tokens = LongArray(0)
         for (i in 0 until learnedClauseCount) {
             if (cancelled()) return null
