@@ -73,6 +73,9 @@ internal class NativeSatState(private val state: PropagationState) {
     private val watchPos = NativeBaseWatchPositions(baseFactors)
     private val watchSeed = state.projection.nativeWatchSeed()
     private val watches = NativeWatchLists(watchSeed)
+    private var countedWatchMoves = 0L
+    private var countedLastWatchMoves = 0L
+    private var countedLastSourceMoves = 0L
 
     // Every literal in `boolPinOrder[0, bcpHead)` is propagated; backtrack truncates it to the trail size.
     var bcpHead = 0
@@ -806,7 +809,15 @@ internal class NativeSatState(private val state: PropagationState) {
         return LearnedRetirementResult(LearnedRetirementStatus.Retired, payloadReleased = true)
     }
 
-    internal fun capWindowStatistics(): Map<String, Long> = if (capCalls == 0L) emptyMap() else mapOf(
+    internal fun capWindowStatistics(): Map<String, Long> = watchMoveCensus() + capStatistics()
+
+    private fun watchMoveCensus(): Map<String, Long> = mapOf(
+        "watchMovesCensus" to countedWatchMoves,
+        "lastWatchMovesCensus" to countedLastWatchMoves,
+        "lastSourceMovesCensus" to countedLastSourceMoves,
+    )
+
+    private fun capStatistics(): Map<String, Long> = if (capCalls == 0L) emptyMap() else mapOf(
         "learnedCapNativeBackend" to 1L,
         "learnedMetadataPendingRows" to retiredMetadataCount.toLong(),
         "learnedCapCalls" to capCalls,
@@ -1210,6 +1221,11 @@ internal class NativeSatState(private val state: PropagationState) {
                     state.work += watchRemovalWork(falseLit, wi)
                     removeWatchAt(falseLit, wi)
                 } else {
+                    countedWatchMoves++
+                    if (wi == listSize - 1) {
+                        countedLastWatchMoves++
+                        if (wi < sourceCapacity) countedLastSourceMoves++
+                    }
                     work += watches.removalWork(falseLit) + 4L + watches.prefixWriteWork(falseLit, wi)
                     watches[falseLit, wi] = watches.scanPosting(falseLit, listSize - 1, sourceStart, sourceCapacity)
                     watches.removeLast(falseLit)
