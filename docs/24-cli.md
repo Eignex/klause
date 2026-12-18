@@ -19,18 +19,19 @@ the optimizing tier for long runs.
 
 ### JVM startup cache
 
-`:klause-cli:installJvm` trains an ahead-of-time cache (`klause.aot`) automatically beside the
-installed distribution and attaches it in `~/.local/bin/klause`. For a standalone `klause-cli`
-distribution on `PATH`, you can also train one manually on HotSpot JDK 25:
+`:klause-cli:installJvm` trains an ahead-of-time cache (`klause.aot`) automatically on a small
+mixed-engine optimization solve beside the installed distribution and attaches it in
+`~/.local/bin/klause`. For a standalone `klause-cli` distribution on `PATH`, you can also train
+one manually on HotSpot JDK 25:
 
 ```sh
 aot_options="-XX:-AOTClassLinking"
-KLAUSE_CLI_OPTS="$aot_options -XX:AOTCacheOutput=klause.aot" klause-cli --help > /dev/null
+KLAUSE_CLI_OPTS="$aot_options -XX:AOTCacheOutput=klause.aot" klause-cli -e mixed -s model.fzn > /dev/null
 KLAUSE_CLI_OPTS="$aot_options -XX:AOTCache=klause.aot -Xlog:aot*=off:stdout -Xlog:aot*=warning:stderr" \
   klause-cli input.cnf
 ```
 
-HotSpot builds the cache when the help command exits. Keep the cache outside the installation and
+HotSpot builds the cache when the training command exits. Keep the cache outside the installation and
 use the same installed distribution, JDK build, platform and JVM runtime settings for training
 and reuse. Rebuild the cache when any of those change.
 

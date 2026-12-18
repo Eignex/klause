@@ -238,22 +238,36 @@ afterEvaluate {
             val launcher = File(shareDir, if (isWindows) "bin/klause-cli.bat" else "bin/klause-cli")
             if (!isWindows) launcher.setExecutable(true)
 
-            // Train a HotSpot JDK 25 AOT startup cache beside the installed distribution (best effort).
+            // Train a HotSpot JDK 25 AOT startup cache on a tiny mixed-engine optimization solve so the
+            // parser, presolve, portfolio, LP, and statistics classes are cached (best effort).
             val aotCache = File(shareDir, "klause.aot")
             val aotAvailable = !aotCache.absolutePath.any(Char::isWhitespace) && runCatching {
-                val cmd = if (isWindows) {
-                    listOf("cmd", "/c", launcher.absolutePath, "solve", "--help")
-                } else {
-                    listOf(launcher.absolutePath, "solve", "--help")
+                val trainingModel = Files.createTempFile("klause-aot-", ".fzn").toFile()
+                try {
+                    trainingModel.writeText(
+                        "var 1..4: x :: output_var;\n" +
+                            "var 1..4: y :: output_var;\n" +
+                            "constraint int_ne(x, y);\n" +
+                            "constraint int_lin_le([1, 1], [x, y], 5);\n" +
+                            "solve maximize x;\n",
+                        Charsets.UTF_8,
+                    )
+                    val cmd = if (isWindows) {
+                        listOf("cmd", "/c", launcher.absolutePath, "-e", "mixed", "-s", trainingModel.absolutePath)
+                    } else {
+                        listOf(launcher.absolutePath, "-e", "mixed", "-s", trainingModel.absolutePath)
+                    }
+                    val proc = ProcessBuilder(cmd).apply {
+                        environment()["JAVA_HOME"] = jdkHome
+                        environment()["KLAUSE_CLI_OPTS"] =
+                            "-XX:-AOTClassLinking -XX:AOTCacheOutput=${aotCache.absolutePath}"
+                        redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                        redirectError(ProcessBuilder.Redirect.DISCARD)
+                    }.start()
+                    proc.waitFor() == 0 && aotCache.isFile
+                } finally {
+                    trainingModel.delete()
                 }
-                val proc = ProcessBuilder(cmd).apply {
-                    environment()["JAVA_HOME"] = jdkHome
-                    environment()["KLAUSE_CLI_OPTS"] =
-                        "-XX:-AOTClassLinking -XX:AOTCacheOutput=${aotCache.absolutePath}"
-                    redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                    redirectError(ProcessBuilder.Redirect.DISCARD)
-                }.start()
-                proc.waitFor() == 0 && aotCache.isFile
             }.getOrDefault(false)
             val aotOpts = if (aotAvailable) {
                 "-XX:-AOTClassLinking -XX:AOTCache=${aotCache.absolutePath} " +
