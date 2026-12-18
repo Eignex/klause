@@ -1,0 +1,248 @@
+package com.eignex.klause.presolve
+
+import com.eignex.klause.ir.IntBounds
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceFormat
+import com.eignex.klause.ir.SourceSemantics
+import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.ir.Term
+import com.eignex.util.collections.Bits
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.minus
+import com.eignex.util.numbers.unaryMinus
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+class MatrixRowTest {
+
+    @Test
+    fun `negated Boolean literals canonicalize to positive variables and coalesce duplicates`() {
+        val b0 = Lit.make(0, true)
+        val nb0 = Lit.make(0, false)
+        val b1 = Lit.make(1, true)
+        val nb1 = Lit.make(1, false)
+
+        // 3*b0 + 2*!b0 + 4*!b1 <= 7  <=>  (3 - 2)*b0 - 4*b1 <= 7 - 2 - 4 = 1
+        val row = MatrixRow.ofLong(
+            refs = intArrayOf(Term.ofLit(b0), Term.ofLit(nb0), Term.ofLit(nb1)),
+            coeffs = longArrayOf(3L, 2L, 4L),
+            hasLower = false,
+            lower = 0L,
+            hasUpper = true,
+            upper = 7L,
+        )
+
+        val longRow = assertIs<MatrixRow.LongRow>(row)
+        assertEquals(2, longRow.size)
+        assertEquals(Term.ofLit(b0), longRow.ref(0))
+        assertEquals(1L, longRow.coeff(0))
+        assertEquals(Term.ofLit(b1), longRow.ref(1))
+        assertEquals(-4L, longRow.coeff(1))
+        assertEquals(1L, longRow.upper)
+    }
+
+    @Test
+    fun `Boolean polarity shift overflow promotes compact Long row to WideRow`() {
+        val nb0 = Lit.make(0, false)
+        val row = MatrixRow.ofLong(
+            refs = intArrayOf(Term.ofLit(nb0)),
+            coeffs = longArrayOf(Long.MAX_VALUE),
+            hasLower = true,
+            lower = Long.MIN_VALUE,
+            hasUpper = false,
+            upper = 0L,
+        )
+
+        val wide = assertIs<MatrixRow.WideRow>(row)
+        assertEquals(1, wide.size)
+        assertEquals(-bigIntOf(Long.MAX_VALUE), wide.coeff(0))
+        assertEquals(bigIntOf(Long.MIN_VALUE) - bigIntOf(Long.MAX_VALUE), wide.lower)
+    }
+
+    @Test
+    fun `single Boolean row folding pins variables tombstones tautologies and refutes contradictions`() {
+        val problem = Problem.of(3, IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null), emptyArray())
+        val cols = MatrixColumns.fromProblem(problem)
+
+        val pinTrue = MatrixRow.ofLong(intArrayOf(Term.ofLit(Lit.make(0, true))), longArrayOf(2L), true, 1L, false, 0L)
+        val res0 = assertIs<RowFoldResult.Tombstone>(pinTrue.foldUnconditional(cols))
+        assertEquals(0, res0.changedBool)
+        assertEquals(true, cols.boolValueOrNull(0))
+
+        val tautology = MatrixRow.ofLong(
+            intArrayOf(Term.ofLit(Lit.make(1, true))), longArrayOf(1L), false, 0L, true, 5L,
+        )
+        val res1 = assertIs<RowFoldResult.Tombstone>(tautology.foldUnconditional(cols))
+        assertEquals(-1, res1.changedBool)
+        assertFalse(cols.isBoolPinned(1))
+
+        val unsat = MatrixRow.ofLong(intArrayOf(Term.ofLit(Lit.make(2, true))), longArrayOf(2L), true, 1L, true, 1L)
+        assertIs<RowFoldResult.Tombstone>(unsat.foldUnconditional(cols))
+        assertTrue(cols.infeasible)
+    }
+
+    @Test
+    fun `single integer exact folding uses floor and ceil division and refutes indivisible equalities`() {
+        val openLo = Bits(3).apply {
+            set(0)
+            set(1)
+            set(2)
+        }
+        val openHi = Bits(3).apply {
+            set(0)
+            set(1)
+            set(2)
+        }
+        val bounds = IntBounds.fromModelBounds(longArrayOf(0L, 0L, 0L), longArrayOf(0L, 0L, 0L), openLo, openHi)
+        val cols = MatrixColumns.fromProblem(Problem.of(0, bounds, emptyArray()))
+
+        // 2*x0 in [3, 7] -> x0 in [2, 3]
+        val posRow = MatrixRow.ofLong(intArrayOf(Term.ofIntVar(0)), longArrayOf(2L), true, 3L, true, 7L)
+        assertIs<RowFoldResult.Tombstone>(posRow.foldUnconditional(cols))
+        assertEquals(2L, cols.intLower(0))
+        assertEquals(3L, cols.intUpper(0))
+
+        // -2*x1 in [-7, -3] -> x1 in [2, 3]
+        val negRow = MatrixRow.ofLong(intArrayOf(Term.ofIntVar(1)), longArrayOf(-2L), true, -7L, true, -3L)
+        assertIs<RowFoldResult.Tombstone>(negRow.foldUnconditional(cols))
+        assertEquals(2L, cols.intLower(1))
+        assertEquals(3L, cols.intUpper(1))
+
+        // 2*x2 == 3 -> infeasible immediately
+        val indivisible = MatrixRow.ofLong(intArrayOf(Term.ofIntVar(2)), longArrayOf(2L), true, 3L, true, 3L)
+        assertIs<RowFoldResult.Tombstone>(indivisible.foldUnconditional(cols))
+        assertTrue(cols.infeasible)
+    }
+
+    @Test
+    fun `single integer disequality tombstones indivisible or closed and retains open interior`() {
+        val openHi = Bits(2).apply { set(1) }
+        val bounds = IntBounds.fromModelBounds(longArrayOf(0L, 0L), longArrayOf(5L, 5L), null, openHi)
+        val cols = MatrixColumns.fromProblem(Problem.of(0, bounds, emptyArray()))
+
+        // 2*x0 != 3 -> indivisible -> tombstone without changing domain
+        val indiv = MatrixRow.ofLong(
+            intArrayOf(Term.ofIntVar(0)), longArrayOf(2L), false, 3L, false, 0L, excluded = true,
+        )
+        assertIs<RowFoldResult.Tombstone>(indiv.foldUnconditional(cols))
+        assertEquals(null, cols.intDomainOrNull(0))
+
+        // 2*x0 != 4 -> x0 != 2 carved from closed [0, 5] and tombstoned
+        val closedCarve = MatrixRow.ofLong(
+            intArrayOf(Term.ofIntVar(0)), longArrayOf(2L), false, 4L, false, 0L, excluded = true,
+        )
+        assertIs<RowFoldResult.Tombstone>(closedCarve.foldUnconditional(cols))
+        assertTrue(cols.isIntValueExcluded(0, 2L))
+
+        // x1 != 3 on [0, +inf) -> retained
+        val openInterior = MatrixRow.ofLong(
+            intArrayOf(Term.ofIntVar(1)), longArrayOf(1L), false, 3L, false, 0L, excluded = true,
+        )
+        assertIs<RowFoldResult.Retain>(openInterior.foldUnconditional(cols))
+    }
+
+    @Test
+    fun `single real exact folding folds dyadic bounds and preserves non dyadic strict and disequality rows`() {
+        val problem = Problem.of(
+            numBoolVars = 0,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
+            factors = emptyArray(),
+            numRealVars = 4,
+            realLower = DoubleArray(4) { Double.NEGATIVE_INFINITY },
+            realUpper = DoubleArray(4) { Double.POSITIVE_INFINITY },
+        )
+        val cols = MatrixColumns.fromProblem(problem)
+
+        // 2*r0 >= 3 -> r0 >= 1.5 (exact dyadic) -> folded and tombstoned
+        val dyadic = MatrixRow.ofLong(intArrayOf(Term.ofRealVar(0)), longArrayOf(2L), true, 3L, false, 0L)
+        assertIs<RowFoldResult.Tombstone>(dyadic.foldUnconditional(cols))
+        assertEquals(1.5, cols.realLower(0))
+
+        // 3*r1 == 1 -> non-dyadic exact -> retained untouched
+        val nonDyadic = MatrixRow.ofLong(intArrayOf(Term.ofRealVar(1)), longArrayOf(3L), true, 1L, true, 1L)
+        assertIs<RowFoldResult.Retain>(nonDyadic.foldUnconditional(cols))
+        assertFalse(cols.hasRealLower(1))
+        assertFalse(cols.hasRealUpper(1))
+
+        // r2 < 5.0 -> strict -> retained
+        val strict = MatrixRow.ofDouble(
+            intArrayOf(Term.ofRealVar(2)), doubleArrayOf(1.0), Double.NEGATIVE_INFINITY, 5.0, upperStrict = true,
+        )
+        assertIs<RowFoldResult.Retain>(strict.foldUnconditional(cols))
+        assertFalse(cols.hasRealUpper(2))
+
+        // r3 != 0.0 -> disequality -> retained
+        val disEq = MatrixRow.ofDouble(
+            intArrayOf(Term.ofRealVar(3)), doubleArrayOf(1.0), 0.0, Double.POSITIVE_INFINITY, excluded = true,
+        )
+        assertIs<RowFoldResult.Retain>(disEq.foldUnconditional(cols))
+    }
+
+    @Test
+    fun `numerical tolerance mode folds real and float integer rows conservatively without exact fallback`() {
+        val numSemantics = SourceSemantics(
+            format = SourceFormat.MPS,
+            feasibilityTolerance = SourceTolerance(
+                absolute = SemanticRational.of(BIG_ONE, bigIntOf(10_000_000L)),
+            ),
+        ).resolve()
+        val problem = Problem.of(
+            numBoolVars = 0,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(0L), longArrayOf(10L), null, null),
+            factors = emptyArray(),
+            numRealVars = 1,
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
+            semantics = numSemantics,
+        )
+        val cols = MatrixColumns.fromProblem(problem)
+
+        // 3.0 * r0 == 1.0 in numerical mode folds with outward binary64 rounding and tombstones.
+        val realEq = MatrixRow.ofDouble(intArrayOf(Term.ofRealVar(0)), doubleArrayOf(3.0), 1.0, 1.0)
+        assertIs<RowFoldResult.Tombstone>(realEq.foldUnconditional(cols))
+        assertTrue(cols.realLower(0) <= 1.0 / 3.0)
+        assertTrue(cols.realUpper(0) >= 1.0 / 3.0)
+        assertTrue(cols.realUpper(0) - cols.realLower(0) < 1e-14)
+
+        // 1.0 * x0 <= 2.0 - 5e-8 keeps x0 == 2 feasible within 1e-7 tolerance.
+        val intFloat = MatrixRow.ofDouble(
+            intArrayOf(Term.ofIntVar(0)), doubleArrayOf(1.0), Double.NEGATIVE_INFINITY, 2.0 - 5e-8,
+        )
+        assertIs<RowFoldResult.Tombstone>(intFloat.foldUnconditional(cols))
+        assertEquals(2L, cols.intUpper(0))
+    }
+
+    @Test
+    fun `fixed column substitution cascades through activator and multi row chains into bound folds`() {
+        val problem = Problem.of(
+            numBoolVars = 1,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(0L, 0L), longArrayOf(10L, 10L), null, null),
+            factors = emptyArray(),
+        )
+        val matrix = PresolveMatrix(problem, MatrixColumns.fromProblem(problem))
+        // b0 <-> (x0 == 4)
+        matrix.addRow(
+            MatrixRow.ofLong(intArrayOf(Term.ofIntVar(0)), longArrayOf(1L), true, 4L, true, 4L, activator = 0),
+        )
+        // x0 + x1 == 9
+        matrix.addRow(
+            MatrixRow.ofLong(intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)), longArrayOf(1L, 1L), true, 9L, true, 9L),
+        )
+        matrix.pinBool(0, true)
+
+        assertTrue(matrix.propagateFixedColumns())
+
+        assertFalse(matrix.infeasible)
+        assertEquals(0, matrix.liveRowCount)
+        assertTrue(matrix.columns.isIntFixed(0))
+        assertEquals(4L, matrix.columns.intFixedValue(0))
+        assertTrue(matrix.columns.isIntFixed(1))
+        assertEquals(5L, matrix.columns.intFixedValue(1))
+    }
+}

@@ -72,4 +72,6 @@ class PresolveInvocationStats internal constructor(
     val nativeWork: Long = 0L,
     /** Bounded rewrite counts; empty when disabled, Complete=0 for an incomplete view. */
     val structuralImpact: Map<String, Long> = emptyMap(),
+    /** Counted matrix row visits recorded during this invocation. */
+    val rowVisits: Long = 0L,
 )
