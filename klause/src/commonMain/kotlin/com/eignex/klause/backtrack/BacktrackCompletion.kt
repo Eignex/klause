@@ -119,7 +119,7 @@ internal class LpFeasibilityComponent(
     val preparesRoot: Boolean
         get() {
             val plan = engine.params.lpPlan
-            return plan.pruneHulls || plan.variableShaving ||
+            return plan.variableShaving ||
                 (plan.rootCutHarvest && (engine.lpSeparators.isNotEmpty() || plan.gomoryEnabled || plan.mirEnabled))
         }
 

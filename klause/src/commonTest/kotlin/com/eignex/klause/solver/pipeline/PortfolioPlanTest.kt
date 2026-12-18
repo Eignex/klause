@@ -53,23 +53,18 @@ class PortfolioPlanTest {
         val scenario = buildPortfolioScenario(params, 17L, 1, Kind.COP, EngineMix.MIXED, 6)
 
         assertEquals(1000L, scenario.diagnosticWorkLimit)
-        assertFalse(scenario.sharingMemory)
         assertFailsWith<PipelineConfigException> {
             buildPortfolioScenario(EngineParams(listOf("portfolio-work=1000")), 17L, 2, Kind.COP, EngineMix.MIXED, 6)
         }
     }
 
     @Test
-    fun `sharing memory controls work without diagnostic scheduling`() {
-        val params = EngineParams(listOf("sharing-memory=true", "sharing-memory-work=7", "sharing-memory-scratch=1",
-            "sharing-memory-bytes=500"))
+    fun `sharing memory byte limit works without diagnostic scheduling`() {
+        val params = EngineParams(listOf("sharing-memory-bytes=500"))
 
         val scenario = buildPortfolioScenario(params, 17L, 1, Kind.COP, EngineMix.MIXED, 6)
 
-        assertTrue(scenario.sharingMemory)
         assertEquals(null, scenario.diagnosticWorkLimit)
-        assertEquals(7L, scenario.sharingMemoryWork)
-        assertEquals(1, scenario.sharingMemoryScratch)
         assertEquals(500L, scenario.sharingMemoryBytes)
     }
 
@@ -213,8 +208,6 @@ class PortfolioPlanTest {
             listOf("slice-growth=Infinity"),
             listOf("portfolio-work=0"),
             listOf("portfolio-work=-1"),
-            listOf("sharing-memory-work=-1"),
-            listOf("sharing-memory-scratch=-1"),
             listOf("sharing-memory-bytes=-1"),
         )) {
             assertFailsWith<PipelineConfigException> {
@@ -337,7 +330,7 @@ class PortfolioPlanTest {
 
     @Test
     fun `root LP overrides should preserve independent node techniques`() {
-        val params = EngineParams(listOf("lp-variable-shaving=true", "lp-prune-hulls=true", "lp-root-cuts=false"))
+        val params = EngineParams(listOf("lp-variable-shaving=true", "lp-root-cuts=false"))
         val edit = checkNotNull(backtrackOverride(params, allowSelectors = true))
         val base = BacktrackParams(lpPlan = LpPlan(bounding = true, cuts = true))
 
@@ -345,7 +338,6 @@ class PortfolioPlanTest {
         params.finish("backtrack", BACKTRACK_OVERRIDE_KEYS.joinToString())
 
         assertTrue(edited.lpPlan.variableShaving)
-        assertTrue(edited.lpPlan.pruneHulls)
         assertFalse(edited.lpPlan.rootCutHarvest)
         assertTrue(edited.lpPlan.cuts)
         assertTrue(edited.lpPlan.bounding)

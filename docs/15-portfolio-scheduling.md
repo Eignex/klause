@@ -439,25 +439,6 @@ must also be available. Capture omits the redundant propagated difference graph
 from the relaxation. The ordinary finite recipes, identities, seeds, sharing
 channels and completion authority apply alongside repair.
 
-`companion-integers=true` admits general bounded integers under the same
-remaining checks. `companion-after-incumbent=true` defers
-companion queries until the pool accepts a source incumbent, while factory
-construction still belongs to the invocation. `companion-admission=funded` requires
-that deferral and a containing deadline, admits the pair only when both requested
-lifetimes fit, and postpones shared affine capture and private construction to the
-first companion query, within that query's time grant, the construction segment
-ceiling and the time left after both lifetimes. `progress-funded` also waits for a
-strictly improving accepted incumbent after the first witness; rejected proposals,
-repeated points, deductions, idle sharing credit and an incumbent from before the
-invocation do not count, and waiting workers receive no query or capture. Deferred
-capture is attempted once for the pair inside the opening worker's query and
-lifetime; cancelled queries and empty time grants cannot start it. Each worker
-rechecks its remaining lifetime before opening, and a late start or unavailable
-capture retires it without a source verdict. None of these controls changes finite
-recipes, indices, seed positions, coverage floors, work and allocation ceilings or
-reseeding rules. The numerical repair arm funds its own lifetime and checks the
-remaining time again before it opens.
-
 Ordinary preparation captures the shared affine model before worker factories run.
 Its time spans difference-factor filtering and immutable capture, excludes
 factories, queries, candidate checks and retirement, belongs to the containing solve
@@ -624,48 +605,6 @@ The captured seed enters before newer external offers, which can lie outside its
 private pins. Newer offers still require receiving checks.
 Receiving restrictions capture their coordinate maps together under existing funding,
 preserving original bounds and aggregate rows.
-With incumbent completion and `source-capacity-branch-guidance=true`, the finite
-numerical companion can prefer closing a capacity from a checked received incumbent when a paid fractional
-split already points toward that side. Short signed source rows link an active
-binary-controlled capacity to an inactive one. The frontier prefers at most two
-linked closures on any path and retains both sides of each exact split. Graph
-capture uses the worker's existing grant, and points found on these paths pass the
-ordinary source publication checks.
-With `source-joint-capacity-poses=true` as well, Joint repair can use the same
-paid capacity links for the matching source. An empty topology skips ranked
-setup.
-From a checked center it ranks linked exchanges by the fixed part of the affine
-source objective and consults a bounded sequence of fully pinned poses with
-continuous recourse before the agreement query. A paid pause retains its current
-pose under the owner's grant and lifetime. The ranked query can offer a point after
-the working and original source checks. Its proof stays within its own pins, and the
-ordinary proposal remains available when ranked repair finds no improvement.
-
-With `source-joint-mixed-residual=true` and incumbent completion, Joint repair can
-project paired affine equalities that bind binaries and signed real residuals to
-a common objective cap. An exact checked center supplies the binary pose and the
-agreement pins. Joint can carry a pending pose across its existing search turns,
-with its source, pins and cutoff fixed. A receiving query records the checked
-offer and its version. The enclosing repair turn spends its remaining instructions
-on the private pose after the receiving query yields. The projected rows give
-the continuous values for a changed pose. Joint verifies the working rows and
-inherited restrictions, then checks the original source again before offering a
-strict improvement. The repair worker pays for projection, search and checks from
-its existing grant. The incumbent and ordinary query retain their own scope.
-
-With `source-automatic-incumbent-reuse=true`, Numerical traversal can use an
-exact received point that offers a linked capacity exchange with a positive
-saving in fixed objective costs. The worker pays for topology, applicability and
-both source checks within its current grant before using the point to order a
-split. An explicit completion setting takes precedence over automatic selection.
-The frontier retains its depth preference through later verified discoveries. A
-capacity closure still requires the current checked imported point.
-
-Joint can use the allowance left after a receiving query yields to reconstruct
-and check a mixed residual center. The ordinary query retains its own cutoff.
-Joint uses the checked offer's objective and ordered agreement pins for the
-private repair pose. It checks an improved pose on the original source before
-publication.
 
 Imported points remain query incumbents
 and centers and earn no discovery reward: only a point the repair query produces

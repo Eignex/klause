@@ -87,68 +87,20 @@ class PortfolioBuilderTest {
     }
 
     @Test
-    fun `materialized workers select the pool layout from integer coordinates`() {
-        for (integerCount in listOf(0, 1)) {
-            val problem = Problem(2, integerCount, Array(integerCount) { IntDomain(0, 1) },
-                listOf(Clause(intArrayOf(0, 2)))).bake()
-            val scenario = PortfolioScenario(1, 2, Kind.CSP, EngineMix.BACKTRACK, sharingMemory = true)
-            val workers = PortfolioBuilder.build(problem, scenario)
-
-            try {
-                workers.forEach { it.solve(ExecutionControl.Never) }
-
-                val expected = if (integerCount == 0) 1L else 0L
-                assertTrue(workers.all {
-                    requireNotNull(it.sharingMeter).snapshot().clauses.getValue("peakPoolBooleanOnly") == expected
-                })
-            } finally {
-                workers.forEach { it.close() }
-            }
-        }
-    }
-
-    @Test
     fun `materialized workers enforce the configured shared byte limit`() {
         val problem = Problem(2, 0, emptyArray(), listOf(
             Clause(intArrayOf(0, 2)), Clause(intArrayOf(0, 3)),
             Clause(intArrayOf(1, 2)), Clause(intArrayOf(1, 3)),
         )).bake()
-        val scenario = PortfolioScenario(1, 2, Kind.CSP, EngineMix.BACKTRACK,
-            sharingMemory = true, sharingMemoryBytes = 0L)
+        val scenario = PortfolioScenario(1, 2, Kind.CSP, EngineMix.BACKTRACK, sharingMemoryBytes = 0L)
         val workers = PortfolioBuilder.build(problem, scenario)
 
         try {
             workers.forEach { it.solve(ExecutionControl.Never) }
             val samples = workers.map { requireNotNull(it.sharingMeter).snapshot().clauses }
-            assertTrue(samples.any { (it["seenDeclined"] ?: 0L) + (it["poolDeclined"] ?: 0L) > 0L })
-            assertTrue(samples.all { it.getValue("peakPoolOwnedBytes") == 0L })
+            assertTrue(samples.any { (it["seenDeclined"] ?: 0L) > 0L })
         } finally {
             workers.forEach { it.close() }
-        }
-    }
-
-    @Test
-    fun `memory observation is independently controlled through materialized workers`() {
-        for (enabled in listOf(false, true)) {
-            val problem = Problem(2, 0, emptyArray(), listOf(Clause(intArrayOf(0, 2)))).bake()
-            val scenario = PortfolioScenario(1, 2, Kind.CSP, EngineMix.BACKTRACK,
-                diagnosticWorkLimit = 1000L, sharingMemory = enabled, sharingMemoryWork = 1L)
-            val workers = PortfolioBuilder.build(problem, scenario)
-
-            try {
-                for (worker in workers) {
-                    worker.solve(ExecutionControl.Never)
-                    val stats = requireNotNull(worker.sharingMeter).snapshot().clauses
-                    if (enabled) {
-                        assertTrue(stats.getValue("accountingWork") > 0L)
-                        assertEquals(1L, stats.getValue("peakMemorySamplePartial"))
-                    } else {
-                        assertFalse("memorySampleWork" in stats)
-                    }
-                }
-            } finally {
-                workers.forEach { it.close() }
-            }
         }
     }
 

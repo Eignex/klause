@@ -296,18 +296,14 @@ object LpAutoConfig {
         val cutEligible = allDifferent || globalCardinality
         val schedulingCutEligible = completionCuts && base.schedulingCompletionCuts &&
             (base.cuts || config.resolved(LpTechnique.CUTS)) && config.resolved(LpTechnique.SCHEDULING_COMPLETION) &&
-            !base.objectiveCone && !base.realResidual && !problem.intBounds.hasOpenSides
+            !base.realResidual && !problem.intBounds.hasOpenSides
         val structApplicable =
             lpEmittable || cutEligible || pseudoBoolean || circuit || constArrayElement ||
                 table || nValue || regular || mdd || gccCount || makespanPlans > 0 || diffnPlans > 0 ||
                 arrayMinMax || product ||
                 (schedulingCutEligible && objective != null && hasSchedulingObjectivePair(problem, objective))
-        // An objective-cone request drops the big-M rows and every variable disconnected from the
-        // objective, so it is treated as fitting every cap.
-        val coneRequested = base.objectiveCone
-        val baseFits = coneRequested || cells <= baseCap
-        val lpActive = structApplicable && config.resolved(LpTechnique.BOUNDING) &&
-            (coneRequested || cells <= ceilingCap)
+        val baseFits = cells <= baseCap
+        val lpActive = structApplicable && config.resolved(LpTechnique.BOUNDING) && cells <= ceilingCap
 
         val makespanLp = lpActive && makespanPlans > 0
         val diffnLp = lpActive && diffnPlans > 0
@@ -393,13 +389,12 @@ object LpAutoConfig {
             sparseGuard(trace, true, 5, !problem.intBounds.hasOpenSides) &&
             sparseGuard(trace, true, 6, !base.componentOwnership) &&
             sparseGuard(trace, true, 7, !base.lbTreeSearch) &&
-            sparseGuard(trace, true, 8, !coneRequested) &&
-            sparseGuard(trace, true, 9, cells > baseCap) &&
-            sparseGuard(trace, true, 10, !plan.cuts) &&
-            sparseGuard(trace, true, 11, !plan.booleanRlt) &&
-            sparseGuard(trace, true, 12, !plan.impliedBoundCuts) &&
-            sparseGuard(trace, true, 13, !plan.flowCoverCuts) &&
-            sparseGuard(trace, true, 14, config.overrides.none { (technique, enabled) ->
+            sparseGuard(trace, true, 8, cells > baseCap) &&
+            sparseGuard(trace, true, 9, !plan.cuts) &&
+            sparseGuard(trace, true, 10, !plan.booleanRlt) &&
+            sparseGuard(trace, true, 11, !plan.impliedBoundCuts) &&
+            sparseGuard(trace, true, 12, !plan.flowCoverCuts) &&
+            sparseGuard(trace, true, 13, config.overrides.none { (technique, enabled) ->
                 enabled && technique.timing == LpTiming.EXHAUSTIVE
             })
         val sparse = if (sparseGuard(trace, false, 0, true) &&
@@ -432,7 +427,7 @@ object LpAutoConfig {
                 rootMaxWork = minOf(base.rootMaxWork.takeIf { it > 0L } ?: SPARSE_LP_MAX_WORK, SPARSE_LP_MAX_WORK,
                     if (automaticSparse) sparseTrialQueryWork else SPARSE_LP_MAX_WORK),
                 rootBudgetFraction = base.rootBudgetFraction, rootBudgetMillis = base.rootBudgetMillis,
-                lpWorkBudgetFraction = base.lpWorkBudgetFraction, boundMaxPivots = base.boundMaxPivots,
+                lpWorkBudgetFraction = base.lpWorkBudgetFraction,
                 boundEvery = base.boundEvery, warmStart = base.warmStart, branching = base.branching,
                 componentOwnership = base.componentOwnership, componentReuse = base.componentReuse,
                 sourcePreparation = sourcePreparation,
@@ -440,7 +435,7 @@ object LpAutoConfig {
         }
         observe?.invoke(LpAdmission(rows, baseCols, cells, structApplicable,
             config.resolved(LpTechnique.BOUNDING).also { trace?.boundingPermitted = it },
-            (coneRequested || cells <= ceilingCap).also { trace?.withinCeiling = it }, base.bounding, plan,
+            (cells <= ceilingCap).also { trace?.withinCeiling = it }, base.bounding, plan,
             if (base.element) null else selection.elementIndexes.toSet(), sparse,
             trace?.snapshot(config.emphasis, sparseOverride, sparsePermitted, automaticSparse,
                 rows, baseCols, cells, baseCap, ceilingCap, structApplicable, sparseTrialAllowed,

@@ -31,8 +31,8 @@ class FinitePortfolioLpCaptureTest {
             sparseOverride = null,
             sparsePermitted = true,
             automaticEligible = true,
-            automaticEvaluated = 32767L,
-            automaticPassed = 32767L,
+            automaticEvaluated = 16383L,
+            automaticPassed = 16383L,
             outerEvaluated = 63L,
             outerPassed = 63L,
             estimatedRows = 3L,
@@ -229,8 +229,8 @@ class FinitePortfolioLpCaptureTest {
             sparseOverride = null,
             sparsePermitted = true,
             automaticEligible = true,
-            automaticEvaluated = 32767L,
-            automaticPassed = 32767L,
+            automaticEvaluated = 16383L,
+            automaticPassed = 16383L,
             outerEvaluated = 63L,
             outerPassed = 63L,
             estimatedRows = 3L,
@@ -772,8 +772,7 @@ class FinitePortfolioLpCaptureTest {
 
         val parameters = FinitePortfolioLpCapture.parameters(options)
 
-        assertEquals(listOf("companion-integers=true", "companion-active-ms=4000",
-            "companion-after-incumbent=true", "companion-admission=progress-funded", "companion-repair=fixed",
+        assertEquals(listOf("companion-active-ms=4000", "companion-repair=fixed",
             "source-incumbent-completion=$handoff", "portfolio-progress=true", "portfolio-reward=ordinary",
             "phase-retention=0.25", "reseed-stale-threshold=3", "portfolio-probes=ordinary",
             "portfolio-proof-workers=retained", "portfolio-proof-share=0.5"), parameters)
@@ -825,19 +824,18 @@ class FinitePortfolioLpCaptureTest {
 
         assertEquals(FinitePortfolioLpCapture.parameters(options + ("capture-mode" to "joint-before")), parameters)
         assertTrue("portfolio-progress=false" in parameters)
-        assertTrue("companion-admission=ordinary" in parameters)
+        assertTrue("companion-repair=fixed" in parameters)
         assertTrue(parameters.none { it.startsWith("source-refutation-center-step=") })
     }
 
     @Test
-    fun `handoff capture should keep ordinary binary admission and the incumbent gate`() {
+    fun `handoff capture should keep ordinary binary admission and companion settings`() {
         val options = mapOf("suite" to "unused", "problem" to "unused", "sha256" to "unused",
             "seed" to "1", "handoff" to "true", "capture-mode" to "joint-handoff")
 
         val parameters = FinitePortfolioLpCapture.parameters(options)
 
-        assertEquals(listOf("companion-integers=false", "companion-active-ms=4000",
-            "companion-after-incumbent=true", "companion-admission=ordinary", "companion-repair=fixed",
+        assertEquals(listOf("companion-active-ms=4000", "companion-repair=fixed",
             "source-incumbent-completion=true", "portfolio-progress=false",
             "portfolio-proof-workers=complete", "portfolio-proof-share=0.5"), parameters)
     }
@@ -906,8 +904,6 @@ class FinitePortfolioLpCaptureTest {
             it.substringBefore('=') to it.substringAfter('=')
         }
 
-        assertEquals("ordinary", parameters["companion-admission"])
-        assertEquals("false", parameters["companion-after-incumbent"])
         assertEquals("4000", parameters["companion-active-ms"])
         assertEquals("fixed", parameters["companion-repair"])
         assertEquals("complete", parameters["portfolio-proof-workers"])

@@ -137,9 +137,7 @@ internal object FinitePortfolioLpCapture {
                     "capture-guidance")
             })
             if (captureJoint) require((options["captures"]?.toInt() ?: 0) == 0)
-            return listOf("companion-integers=${mode != "joint-handoff"}", "companion-active-ms=4000",
-                "companion-after-incumbent=${mode == "joint-handoff"}",
-                "companion-admission=ordinary", "companion-repair=fixed",
+            return listOf("companion-active-ms=4000", "companion-repair=fixed",
                 "source-incumbent-completion=true", "portfolio-progress=false",
                 "portfolio-proof-workers=complete", "portfolio-proof-share=0.5") +
                 listOfNotNull(centerStep?.let { "source-refutation-center-step=$it" })
@@ -148,8 +146,7 @@ internal object FinitePortfolioLpCapture {
             require(!handoff) { "ordinary portfolio policy requires handoff=false" }
             return listOf("portfolio-progress=$progress")
         }
-        return listOf("companion-integers=true", "companion-active-ms=4000",
-            "companion-after-incumbent=true", "companion-admission=progress-funded", "companion-repair=fixed",
+        return listOf("companion-active-ms=4000", "companion-repair=fixed",
             "source-incumbent-completion=$handoff", "portfolio-progress=$progress", "portfolio-reward=ordinary",
             "phase-retention=0.25", "reseed-stale-threshold=3", "portfolio-probes=ordinary",
             "portfolio-proof-workers=$preset", "portfolio-proof-share=0.5")
@@ -638,7 +635,7 @@ internal object FinitePortfolioLpCapture {
                 return
             }
             require(configuration.all { it != null })
-            val automatic = completedGuard(automaticEvaluated, automaticPassed, 15)
+            val automatic = completedGuard(automaticEvaluated, automaticPassed, 14)
             val considered = completedGuard(outerEvaluated, outerPassed, 6)
             require(automaticEligible == automatic)
             require((automaticPassed and 1L != 0L) == (sparseOverride != true))

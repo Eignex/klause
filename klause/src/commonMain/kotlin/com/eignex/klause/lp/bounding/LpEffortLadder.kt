@@ -28,7 +28,7 @@ internal class LpEffortLadder(
     private val reprobeMax: Int = 8192,
 ) {
     companion object {
-        // Shared by LpEffortGovernor and LpPivotBudget; each admits observations under its own conditions.
+        // Shared by LpEffortGovernor; each consumer admits observations under its own conditions.
         const val DEFAULT_WARMUP: Int = 64
 
         // `Int.MAX_VALUE` instead makes a demotion irreversible.

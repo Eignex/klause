@@ -31,9 +31,7 @@ import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpProjectionMeter
 import com.eignex.klause.lp.engine.LpSolveStep
-import com.eignex.klause.lp.engine.PdhgStop
 import com.eignex.klause.lp.engine.ReconstructionLimits
-import com.eignex.klause.lp.engine.RestartedPdhg
 import com.eignex.klause.lp.engine.RevisedSimplex
 import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.engine.ceilLong
@@ -95,32 +93,24 @@ internal object RootMultiplierProfile {
         val query = containing or ExecutionControl.after(options.getValue("root-ms").toLong().milliseconds)
         val work = options.getValue("producer-work").toLong()
         val warmWork = options.getValue("warm-work").toLong()
-        val useSimplex = options.getValue("producer") == "simplex"
+        require(options.getValue("producer") == "simplex") { "unsupported producer: ${options["producer"]}" }
         val warm = if (warmWork > 0L) prepareWarm(model, warmWork, work, query) else null
-        val setup = if (useSimplex) openSimplex(model, warm?.simplex, work, query) else {
-            warm?.simplex?.close()
-            null
-        }
+        val setup = openSimplex(model, warm?.simplex, work, query)
         val consumer = BoundConsumer(model, input.numerical, relaxation.objectiveConstant,
             options.getValue("check-work").toLong(), query, queryStarted)
         consumer.check(baseline = true) { DoubleArray(model.m) }
         try {
-            if (useSimplex) {
-                val opened = requireNotNull(setup)
-                val simplex = opened.simplex
-                if (simplex != null) runSimplex(simplex, work, opened.work, query, consumer) else {
-                    println("c producerStop=PREPARATION")
-                    println("c producerWork=${opened.work}")
-                }
-            } else {
-                runPdhg(model, warm?.result, work, query, consumer)
+            val simplex = setup.simplex
+            if (simplex != null) runSimplex(simplex, work, setup.work, query, consumer) else {
+                println("c producerStop=PREPARATION")
+                println("c producerWork=${setup.work}")
             }
         } finally {
-            setup?.simplex?.close()
+            setup.simplex?.close()
         }
         println("c warmRequested=${warmWork > 0L}")
         println("c warmUsable=${warm?.result != null}")
-        println("c warmBasisAdopted=${setup?.adopted == true}")
+        println("c warmBasisAdopted=${setup.adopted}")
         println("c warmNs=${warm?.nanos ?: 0L}")
         println("c warmWork=${warm?.work ?: 0L}")
         consumer.report()
@@ -208,43 +198,6 @@ internal object RootMultiplierProfile {
         println("c simplexOptimalCandidate=${result?.optimal == true}")
         println("c simplexWarmStarted=${result?.warmStarted == true}")
         println("c simplexLuMaxFill=${result?.luMaxFill}")
-    }
-
-    private fun runPdhg(
-        model: LpModel,
-        warm: FloatLpResult?,
-        grant: Long,
-        stop: ExecutionControl,
-        consumer: BoundConsumer,
-    ) {
-        val opening = RestartedPdhg.open(model, stop, grant, warm)
-        val producer = opening.producer
-        var work = opening.work
-        var iterations = 0L
-        var restarts = 0L
-        var termination = opening.stop
-        if (producer != null) {
-            if (warm != null) consumer.check { producer.multipliers(stop) }
-            for (step in 1..CHECKPOINTS) {
-                if (stop()) break
-                val target = checkpoint(grant, step)
-                if (target <= work) continue
-                val progress = producer.advance(stop, target - work, Int.MAX_VALUE)
-                work += progress.work
-                iterations += progress.iterations
-                restarts += progress.restarts
-                termination = progress.stop
-                if (progress.iterations > 0 || progress.restarts > 0) {
-                    consumer.check { producer.multipliers(stop) }
-                    consumer.check { producer.multipliers(stop, averaged = true) }
-                }
-                if (termination == PdhgStop.CANCELLED || termination == PdhgStop.NUMERICAL) break
-            }
-        }
-        println("c producerStop=${if (stop()) PdhgStop.CANCELLED else termination}")
-        println("c producerWork=$work")
-        println("c pdhgIterations=$iterations")
-        println("c pdhgRestarts=$restarts")
     }
 
     private fun checkpoint(grant: Long, step: Int): Long = grant ushr (CHECKPOINTS - step)

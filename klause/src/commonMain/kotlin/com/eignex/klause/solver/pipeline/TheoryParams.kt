@@ -99,8 +99,6 @@ data class TheoryParams(
     val sourceRefutationReuse: Boolean = false,
     /** Imply integral source bounds from checked refutations at unit prefixes in numerical traversal. */
     val sourceRefutationPropagation: Boolean = false,
-    /** Compatibility field for older callers. Must be false. */
-    val sourceRefutationResolution: Boolean = false,
     /** Complete advisory discrete incumbent coordinates before exact companion admission. */
     val sourceIncumbentCompletion: Boolean = false,
     /** Schedule touched linear rows and deliver explained interval consequences before numerical checks. */
@@ -111,7 +109,6 @@ data class TheoryParams(
     val sourceRefutationCenterStep: Boolean = false,
 ) {
     init {
-        require(!sourceRefutationResolution) { "source-refutation-resolution has been removed" }
         require(!sourceRefutationCenterStep || sourceIncumbentCompletion) {
             "source-refutation-center-step requires source-incumbent-completion"
         }

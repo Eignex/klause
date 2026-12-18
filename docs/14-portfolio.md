@@ -265,11 +265,10 @@ per reduction window rather than exports or checks.
 
 #### Memory observation
 
-`sharing-memory=true` enables bounded retained-memory samples, independently of
-the [work diagnostic schedule](15-portfolio-scheduling.md#reproducible-diagnostics). A sample charges every
-store, reference and deduplication visit to one allowance with a scratch-entry cap,
-polls cancellation, and never changes deductive state, invokes retirement or
-materializes a reason. `PropagationSession.sharingMemory` returns a
+Bounded retained-memory samples charge every store, reference and deduplication visit
+to one allowance with a scratch-entry cap,
+poll cancellation, and never change deductive state, invoke retirement or
+materialize a reason. `PropagationSession.sharingMemory` returns a
 `SharingMemorySnapshot` that is `COMPLETE`, `PARTIAL` or `STALE`; only
 `completeValues` may be used as a complete sample, and only finished categories
 appear in a partial one. Complete describes traversal coverage of the modeled

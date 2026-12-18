@@ -70,13 +70,6 @@ internal fun FinitePipeline.portfolioExecutor(
     onEvent, onFault, preparedPlan, cancellation, false,
 )
 
-internal class FiniteIncumbentReuseControls(
-    val capacityBranchGuidance: Boolean = false,
-    val jointCapacityPoses: Boolean = false,
-    val jointMixedResidual: Boolean = false,
-    val automatic: Boolean = false,
-)
-
 internal fun FinitePipeline.portfolioExecutor(
     problem: BakedProblem,
     scenario: PortfolioScenario,
@@ -98,11 +91,8 @@ internal fun FinitePipeline.portfolioExecutor(
     includeRestartingProof: Boolean = false,
     probePolicy: InitialProbePolicy = InitialProbePolicy.ORDINARY,
     booleanProofTasks: Boolean? = false,
-    fundedCompanions: Boolean = false,
-    waitForCompanionImprovement: Boolean = false,
     privateRebuildBudgetOnly: Boolean = false,
     adaptiveCompanionRepair: Boolean = false,
-    incumbentReuse: FiniteIncumbentReuseControls = FiniteIncumbentReuseControls(),
     onLpQuery: ((String, Double?, LpQueryObservation) -> Unit)? = null,
     onGuidance: ((String, PooledGuidanceObservation) -> Unit)? = null,
     onJointRepair: ((String, Long, JointRepairObservation) -> Unit)? = null,
@@ -151,12 +141,10 @@ internal fun FinitePipeline.portfolioExecutor(
     val companionArms = FiniteCompanionArms.assemble(problem, scenario, objective,
         FiniteCompanionControls(params = numericalCompanions?.params,
             incumbentCompletionCheck = incumbentCompletionCheck,
-            funded = fundedCompanions, waitForImprovement = waitForCompanionImprovement,
             adaptiveRepair = adaptiveCompanionRepair, onJointRepair = onJointRepair,
             frontierProofLearning = numericalCompanions?.frontierProofLearning ?: SourceProofLearning.Automatic,
             frontierBranching = numericalCompanions?.frontierBranching ?: SourceReliabilityBranching.Automatic,
-            numericalRepairCheck = numericalCompanions?.numericalRepairCheck,
-            incumbentReuse = incumbentReuse),
+            numericalRepairCheck = numericalCompanions?.numericalRepairCheck),
         cancellation, onEvent)
     val finiteFactories = PortfolioBuilder.factories(
         problem, scenario, objective, lsObjective, definitionalSweep, onEvent,
@@ -215,7 +203,6 @@ internal fun FinitePipeline.portfolioExecutor(
         onFault,
         optimizationIncumbents = weightedIncumbents ?: companionArms.incumbents,
         preparationStages = companionArms.preparationStages,
-        livePreparationStages = companionArms.livePreparationStages,
         objectiveBound = companionArms.objectiveBound,
     ) { workers ->
         companionArms.bindWorkers(workers)

@@ -116,8 +116,7 @@ internal object MpsLpAdmission {
             put("aggressiveAdmission", admission(problem, LpConfig.AGGRESSIVE))
             put("mixedRecipes", recipes(problem as BakedProblem, objective, EngineMix.MIXED))
             put("cpRecipes", recipes(problem, objective, EngineMix.BACKTRACK))
-            put("full", shape(problem, objective, false, stop))
-            put("objectiveCone", shape(problem, objective, true, stop))
+            put("full", shape(problem, objective, stop))
             put("javaVersion", System.getProperty("java.version"))
             put("jvmMaxHeapBytes", Runtime.getRuntime().maxMemory())
             put("os", System.getProperty("os.name"))
@@ -202,7 +201,6 @@ internal object MpsLpAdmission {
     internal fun rootRelaxation(
         problem: Problem,
         objective: LinearObjective?,
-        cone: Boolean,
         stop: ExecutionControl,
         element: Boolean = false,
         elementIndexes: Set<Int>? = null,
@@ -213,7 +211,7 @@ internal object MpsLpAdmission {
         val type = Class.forName("com.eignex.klause.lp.relaxation.CpToLpRelaxation")
         val constructor = type.constructors.single { it.parameterTypes.last().simpleName == "DefaultConstructorMarker" }
         val defaultMask = constructor.parameterCount - 2
-        check(defaultMask in 22..31 && constructor.parameterTypes[defaultMask] == Int::class.javaPrimitiveType)
+        check(defaultMask in 20..31 && constructor.parameterTypes[defaultMask] == Int::class.javaPrimitiveType)
         val values = arrayOfNulls<Any>(constructor.parameterCount)
         constructor.parameterTypes.forEachIndexed { index, parameter ->
             if (parameter == Boolean::class.javaPrimitiveType) values[index] = false
@@ -222,9 +220,8 @@ internal object MpsLpAdmission {
         values[1] = objective
         values[2] = element
         values[3] = table
-        values[11] = cone
-        values[21] = elementIndexes
-        values[defaultMask] = (1 or (1 shl 1) or (1 shl 2) or (1 shl 3) or (1 shl 11) or (1 shl 21)).inv()
+        values[19] = elementIndexes
+        values[defaultMask] = (1 or (1 shl 1) or (1 shl 2) or (1 shl 3) or (1 shl 19)).inv()
         val relaxer = constructor.newInstance(*values)
         val domainType = Class.forName("com.eignex.klause.lp.relaxation.RootDomains")
         val domains = domainType.constructors.single().newInstance(problem)
@@ -235,9 +232,8 @@ internal object MpsLpAdmission {
         return build.invoke(relaxer, domains, emptyList<Any>(), stop)
     }
 
-    private fun shape(problem: Problem, objective: LinearObjective?, cone: Boolean,
-        stop: ExecutionControl): JsonObject {
-        val relaxation = rootRelaxation(problem, objective, cone, stop)
+    private fun shape(problem: Problem, objective: LinearObjective?, stop: ExecutionControl): JsonObject {
+        val relaxation = rootRelaxation(problem, objective, stop)
         val model = get(relaxation, "Model")
         val rows = get(model, "M") as Int
         val columns = get(model, "N") as Int

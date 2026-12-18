@@ -211,11 +211,11 @@ class BooleanProofPortfolioTest {
     }
 
     @Test
-    fun `a worker awaiting improvement should decline Boolean proof tasks`() {
+    fun `a worker awaiting incumbent should decline Boolean proof tasks`() {
         val scenario = PortfolioScenario(1, 2, Kind.CSP, EngineMix.BACKTRACK,
             btPool = listOf { BacktrackCatalog.byLabel("first-fail") })
         val workers = PortfolioBuilder.build(problem, scenario)
-        workers[0].startAfterAcceptedImprovement = true
+        workers[0].startAfterIncumbent = true
         try {
             var decline: String? = null
             assertNull(BooleanProofPortfolio.forWorkers(workers, probeFirst = true) { decline = it })

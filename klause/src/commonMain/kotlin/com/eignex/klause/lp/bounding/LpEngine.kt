@@ -2,7 +2,6 @@ package com.eignex.klause.lp.bounding
 
 import com.eignex.klause.bound.CumulativeEnergeticBound
 import com.eignex.klause.bound.CumulativeFlowBound
-import com.eignex.klause.bound.KnapsackLagrangianBound
 import com.eignex.klause.bound.LagrangianBound
 import com.eignex.klause.bound.LagrangianDualBound
 import com.eignex.klause.bound.SchedulingFeasibilityBound
@@ -15,8 +14,6 @@ import com.eignex.klause.factor.global.GlobalCardinality
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.lp.HullFamily
-import com.eignex.klause.lp.LpHullGroupKey
 import com.eignex.klause.lp.cut.AggregationMirSeparator
 import com.eignex.klause.lp.cut.AllDifferentSeparator
 import com.eignex.klause.lp.cut.AssignmentObjectiveCut
@@ -64,8 +61,6 @@ import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.PersistentLpSolver
 import com.eignex.klause.lp.engine.newPersistentLpSolver
-import com.eignex.klause.lp.lpHullFamily
-import com.eignex.klause.lp.lpHullGroupKey
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LeafRealResult
 import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
@@ -1041,10 +1036,8 @@ internal class LpEngine(
 
     private var elementIndexes: Set<Int>? = null
 
-    // The ineffective-hull probe builds variants with whole families or factor groups turned off.
     private fun buildRelaxer(
         plan: LpPlan,
-        suppressedHullFactors: Set<Int> = emptySet(),
         deferred: Boolean = false,
     ): CpToLpRelaxation? =
         if (plan.bounding) {
@@ -1061,12 +1054,10 @@ internal class LpEngine(
                 mddHull = plan.mdd,
                 gccCountHull = plan.gccCount,
                 circuitArcs = plan.circuit,
-                objectiveCone = plan.objectiveCone,
                 realResidual = plan.realResidual,
                 linMaxTightFace = plan.linMaxTightFace,
                 productMcCormick = plan.productMcCormick,
                 booleanRlt = plan.booleanRlt,
-                suppressedHullFactors = suppressedHullFactors,
                 auxiliarySources = auxiliarySources,
                 deferred = deferred,
                 projections = projections,
@@ -1097,7 +1088,6 @@ internal class LpEngine(
         omitBoundRows = sourcePreparation == LpSourcePreparation.ADMITTED,
         onTemplateWork = ::noteNodeOverhead)
 
-    // Rebuilt once by pruneIneffectiveHulls when a hull is dropped.
     var lpRelaxer: CpToLpRelaxation? = null
         private set
 
@@ -1146,7 +1136,6 @@ internal class LpEngine(
         }
     }
     private var lagBound: LagrangianBound? = null
-    private var knapsackLagBound: KnapsackLagrangianBound? = null
     private var energeticBound: CumulativeEnergeticBound? = null
     private var cumulativeFlowBound: CumulativeFlowBound? = null
     private var stripEnergyBound: StripEnergyMakespanBound? = null
@@ -1401,13 +1390,6 @@ internal class LpEngine(
     }
 
     private var componentFundingDeclineObserved = false
-
-    private val lpPivotBudget = LpPivotBudget(
-        cap = params.lpPlan.boundMaxPivots,
-        warmupSolves = LpEffortLadder.DEFAULT_WARMUP,
-    )
-
-    internal fun nodePivotBudget(): Int = lpPivotBudget.pivots()
 
     private val lpWorkBudget = LpWorkBudget(
         minOps = MIN_NODE_WORK_OPS,
@@ -1698,7 +1680,7 @@ internal class LpEngine(
         onOwnerReleased = ::forgetRetainedRoot,
         effort = {
             LpEffortProfile(
-                iterations = nodePivotBudget(),
+                iterations = 0,
                 work = nodePreparationWorkBudget(),
                 trackDegeneracy = adaptiveWork,
                 pricing = pricingOptions,
@@ -2266,7 +2248,6 @@ internal class LpEngine(
             componentNodeCadence.record(automaticNodeComponentOwner(session), effectiveBound, outcome.prune)
             pendingSolveOps = 0L
             if (lpEffortGovernor.isDemoted) sink.lp.observeDemoted()
-            lpPivotBudget.observe(pruned = outcome.prune, couldPrune = effectiveBound.isFinite())
             if (outcome.basis != null) {
                 while (lpBasisByDepth.size <= depth) lpBasisByDepth.add(null)
                 lpBasisByDepth[depth] = outcome.basis
@@ -2292,57 +2273,6 @@ internal class LpEngine(
 
     // Drops each hull group whose removal leaves the root LP optimum unchanged, then rebuilds the relaxer
     // once. Per-factor hulls go by group (Element properties sharing an index together); driver-emitted
-    // hulls carry no factor tag and go by whole family. Comparison uses the true LP optimum, not the safe
-    // under-estimate, so a hull's real tightening is visible. Decided once, before the persistent base.
-    fun pruneIneffectiveHulls(cancellation: ExecutionControl) {
-        val relaxer = lpRelaxer ?: return
-        val full = rootLpObjective(relaxer, cancellation)
-        if (full.isNaN()) return
-        // Removing a hull can only loosen a minimisation optimum; a NaN probe keeps the hull.
-        val suppressed = mutableSetOf<Int>()
-        val hullIds = try {
-            relaxer.build(PropagationSession(problem, cancellation), cancellation = cancellation).hullFactorIds
-        } catch (_: LpAssemblyCancelled) {
-            return
-        }
-        val groups = LinkedHashMap<LpHullGroupKey, MutableSet<Int>>()
-        for ((index, factorId) in hullIds.withIndex()) {
-            if (index % CONSTRUCTION_BATCH_SIZE == 0 && cancellation()) return
-            groups.getOrPut(problem.factors[factorId].lpHullGroupKey(factorId)) { LinkedHashSet() }.add(factorId)
-        }
-        if (groups.keys.any { it.family == HullFamily.ELEMENT }) {
-            for ((factorId, factor) in problem.factors.withIndex()) {
-                if (factorId % CONSTRUCTION_BATCH_SIZE == 0 && cancellation()) return
-                if (factor.lpHullFamily() == HullFamily.ELEMENT) groups[factor.lpHullGroupKey(factorId)]?.add(factorId)
-            }
-        }
-        for (group in groups.values) {
-            if (cancellation()) return
-            val probe = buildRelaxer(params.lpPlan, suppressed + group) ?: continue
-            val bound = rootLpObjective(probe, cancellation)
-            if (!bound.isNaN() && bound >= full - HULL_PRUNE_TOL) suppressed.addAll(group)
-        }
-        var plan = params.lpPlan
-        for (disable in HULL_DISABLERS) {
-            val candidate = disable(plan) ?: continue
-            val probe = buildRelaxer(candidate, suppressed) ?: continue
-            val bound = rootLpObjective(probe, cancellation)
-            if (!bound.isNaN() && bound >= full - HULL_PRUNE_TOL) plan = candidate
-        }
-        if (plan !== params.lpPlan || suppressed.isNotEmpty()) lpRelaxer = buildRelaxer(plan, suppressed)
-    }
-
-    private companion object {
-        const val HULL_PRUNE_TOL = 1e-6
-
-        // Driver-emitted hulls only; each returns null when its family is already off.
-        val HULL_DISABLERS: List<(LpPlan) -> LpPlan?> = listOf(
-            { p -> if (p.cumulativeTimeIndexed) p.copy(cumulativeTimeIndexed = false) else null },
-            { p -> if (p.diffn) p.copy(diffn = false) else null },
-            { p -> if (p.booleanRlt) p.copy(booleanRlt = false) else null },
-        )
-    }
-
     init {
         if (!deferred) preparation().forEach { }
     }
@@ -2415,7 +2345,7 @@ internal class LpEngine(
         structuralCutSupport = structuralCutSupport || params.lpPlan.circuit
         val schedulingResources = IntArrayList()
         val schedulingCuts = params.lpPlan.schedulingCompletionCuts && params.lpPlan.cuts &&
-            !params.lpPlan.objectiveCone && !params.lpPlan.realResidual && !problem.intBounds.hasOpenSides
+            !params.lpPlan.realResidual && !problem.intBounds.hasOpenSides
         if (params.lpPlan.cuts && (!structuralCutSupport || schedulingCuts)) {
             for ((index, factor) in problem.factors.withIndex()) {
                 if (factor is AllDifferent || factor is GlobalCardinality || factor is PseudoBoolean) {
@@ -2477,11 +2407,6 @@ internal class LpEngine(
             owner.preparation().forEach { yield(Unit) }
             lagBound = owner.takeIf { it.applicable }
         }
-        if (params.lpPlan.knapsackLagrangian) {
-            val owner = KnapsackLagrangianBound(problem, objective, deferred = true)
-            owner.preparation().forEach { yield(Unit) }
-            knapsackLagBound = owner.takeIf { it.applicable }
-        }
         if (params.lpPlan.energeticReasoning) {
             val factors = ArrayList<Cumulative>()
             for (fid in problem.factors.indices) {
@@ -2513,7 +2438,6 @@ internal class LpEngine(
             energeticBound?.let { SchedulingFeasibilityArm(it, params.lpPlan.energeticEvery) },
             cumulativeFlowBound?.let { SchedulingFeasibilityArm(it, params.lpPlan.cumulativeFlowEvery) },
             lagBound?.let { LagrangianArm(it) },
-            knapsackLagBound?.let { LagrangianArm(it) },
             LpSimplexBound(),
         )
     }.iterator()

@@ -34,7 +34,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.microseconds
-import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 
 class FiniteNumericalCompanionsTest {
@@ -274,93 +273,6 @@ class FiniteNumericalCompanionsTest {
     }
 
     @Test
-    fun `funded companions should avoid capture when cancellation precedes every query`() {
-        for ((afterImprovement, unavailable) in listOf(false to false, false to true, true to false, true to true)) {
-            val factors = if (unavailable) arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(0), LinearOp.NE, 0))
-            else emptyArray()
-            val model = Problem(0, 1, arrayOf(IntDomain(0, 1)), factors, numRealVars = 1,
-                realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
-            val objective = LinearObjective(intCoefficients = longArrayOf(1))
-            val plan = model.prepareExecutionPlan(objective, preferFinite = true)
-            val scenario = PortfolioScenario.sequential(Kind.COP).copy(companionAfterIncumbent = true)
-            val clock = TestTimeSource()
-
-            val params = TheoryParams(sourceIncumbentCompletion = afterImprovement)
-            val result = FinitePipeline.portfolioExecutor(model, scenario, objective, null, null, null, null,
-                plan, ExecutionControl.until(clock.markNow() + 30.seconds), numericalCompletion = true,
-                numericalCompanions = FiniteNumericalOptions(params),
-                fundedCompanions = true,
-                waitForCompanionImprovement = afterImprovement, adaptiveCompanionRepair = afterImprovement).use {
-                it.minimize(ExecutionControl { true }, null)
-            }
-
-            val stages = result.stats.smt.completeSearchStages.orEmpty()
-            assertEquals(0L, stages["finiteCompanionPreparationAttempts"])
-            assertEquals(0L, stages["finiteCompanionPreparationNs"])
-            assertEquals(0L, stages["finiteCompanionPreparationReady"])
-            assertEquals(0L, stages["finiteCompanionPreparationUnavailable"])
-            assertTrue(result.stats.portfolio.arms.all { it.lifecycle.firstQueryNanos == null })
-        }
-    }
-
-    @Test
-    fun `unfunded companion admission should preserve the finite worker slots and seeds`() {
-        val model = Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyArray(), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(1))
-        val plan = model.prepareExecutionPlan(objective, preferFinite = true)
-        val scenario = PortfolioScenario.sequential(Kind.COP).copy(companionAfterIncumbent = true)
-        val events = mutableListOf<SearchEvent.WorkerAdmission>()
-        val clock = TestTimeSource()
-        val lifetime = ExecutionControl.until(clock.markNow() + 5.seconds)
-        val baseline = FinitePipeline.portfolioExecutor(model, scenario, objective, null, null, null, null,
-            plan, lifetime, numericalCompletion = true)
-        val candidate = FinitePipeline.portfolioExecutor(model, scenario, objective, null, null,
-            { _, event -> if (event is SearchEvent.WorkerAdmission) events += event }, null,
-            plan, lifetime, numericalCompletion = true,
-            numericalCompanions = FiniteNumericalOptions(TheoryParams(sourceIncumbentCompletion = true)),
-            fundedCompanions = true, waitForCompanionImprovement = true, adaptiveCompanionRepair = true)
-
-        baseline.use { before ->
-            candidate.use { after ->
-                assertEquals(before.resources.slots.map { it.seed }, after.resources.slots.map { it.seed })
-            }
-        }
-
-        val declined = events.filter { it.recipe.endsWith("finite-companion") || it.recipe.endsWith("joint-companion") }
-        assertEquals(2, declined.size)
-        assertTrue(declined.all {
-            !it.admitted && !it.selected && it.declines == listOf("companion-lifetime-unfunded")
-        })
-    }
-
-    @Test
-    fun `funded admission should preserve an explicit finite selection`() {
-        for (explicit in listOf(PortfolioScenario.sequential(Kind.COP).copy(explicitArms = true),
-            PortfolioScenario.sequential(Kind.COP).copy(arms = 1))) {
-            val model = Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyArray(), numRealVars = 1,
-                realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
-            val objective = LinearObjective(intCoefficients = longArrayOf(1))
-            val plan = model.prepareExecutionPlan(objective, preferFinite = true)
-            val scenario = explicit.copy(companionAfterIncumbent = true)
-            val clock = TestTimeSource()
-            val lifetime = ExecutionControl.until(clock.markNow() + 30.seconds)
-            val baseline = FinitePipeline.portfolioExecutor(model, scenario, objective, null, null, null, null,
-                plan, lifetime, numericalCompletion = true)
-            val candidate = FinitePipeline.portfolioExecutor(model, scenario, objective, null, null, null, null,
-                plan, lifetime, numericalCompletion = true,
-                numericalCompanions = FiniteNumericalOptions(TheoryParams(sourceIncumbentCompletion = true)),
-                fundedCompanions = true, waitForCompanionImprovement = true, adaptiveCompanionRepair = true)
-
-            baseline.use { before ->
-                candidate.use { after ->
-                    assertEquals(before.resources.slots.map { it.seed }, after.resources.slots.map { it.seed })
-                }
-            }
-        }
-    }
-
-    @Test
     fun `preparation should time ready and cancelled affine captures`() {
         for (ready in listOf(false, true)) {
             val model = Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyArray(), numRealVars = 1,
@@ -391,7 +303,7 @@ class FiniteNumericalCompanionsTest {
                 realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
             val objective = LinearObjective(intCoefficients = longArrayOf(1))
             val plan = model.prepareExecutionPlan(objective, preferFinite = true)
-            val scenario = PortfolioScenario.sequential(Kind.COP).copy(companionAfterIncumbent = true)
+            val scenario = PortfolioScenario.sequential(Kind.COP)
 
             val result = FinitePipeline.portfolioExecutor(model, scenario, objective, null, null, null, null,
                 plan, ExecutionControl.Never, numericalCompletion = true,
@@ -457,23 +369,24 @@ class FiniteNumericalCompanionsTest {
     }
 
     @Test
-    fun `general integer companion admission should explain its fragment and containing costs`() {
-        val model = Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyArray(), numRealVars = 1,
+    fun `companion admission should explain its fragment and containing costs`() {
+        val general = Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyArray(), numRealVars = 1,
+            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
+        val binary = Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyArray(), numRealVars = 1,
             realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
         val scenario = PortfolioScenario.sequential(Kind.COP)
         val params = TheoryParams(sourceLpWorkLimit = 100, sourceLpAllocationLimit = 200)
 
-        val ordinary = finiteNumericalCompanionEligibility(model, scenario, objective, params)
-        val trial = finiteNumericalCompanionEligibility(model, scenario.copy(companionIntegers = true),
-            objective, params)
+        val declined = finiteNumericalCompanionEligibility(general, scenario, objective, params)
+        val admitted = finiteNumericalCompanionEligibility(binary, scenario, objective, params)
 
-        assertEquals(listOf("binary-integers-required"), ordinary.declines)
-        assertEquals(emptyList(), trial.declines)
-        assertEquals(2L, trial.requirements.construction.columns)
-        assertEquals(50L, trial.requirements.construction.lpWorkLimit)
-        assertEquals(100L, trial.requirements.construction.allocationLimit)
-        assertEquals(4_000L, trial.requirements.construction.activeMillis)
+        assertEquals(listOf("binary-integers-required"), declined.declines)
+        assertEquals(emptyList(), admitted.declines)
+        assertEquals(2L, admitted.requirements.construction.columns)
+        assertEquals(50L, admitted.requirements.construction.lpWorkLimit)
+        assertEquals(100L, admitted.requirements.construction.allocationLimit)
+        assertEquals(4_000L, admitted.requirements.construction.activeMillis)
     }
 
     @Test
@@ -481,8 +394,7 @@ class FiniteNumericalCompanionsTest {
         val model = Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyArray(), numRealVars = 1,
             realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
-        val scenario = PortfolioScenario.sequential(Kind.COP).copy(
-            companionAfterIncumbent = true, companionActiveMillis = 7_000)
+        val scenario = PortfolioScenario.sequential(Kind.COP).copy(companionActiveMillis = 7_000)
 
         val eligibility = finiteNumericalCompanionEligibility(model, scenario, objective, TheoryParams())
 
@@ -492,12 +404,12 @@ class FiniteNumericalCompanionsTest {
 
     @Test
     fun `integrated companions should report distinct proof authority and preserve finite workers`() {
-        val model = Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyArray(), numRealVars = 1,
+        val model = Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyArray(), numRealVars = 1,
             realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
         val plan = model.prepareExecutionPlan(objective, preferFinite = true)
         val events = mutableListOf<SearchEvent.WorkerAdmission>()
-        val scenario = PortfolioScenario.sequential(Kind.COP).copy(companionIntegers = true)
+        val scenario = PortfolioScenario.sequential(Kind.COP)
         val executor = FinitePipeline.portfolioExecutor(model, scenario, objective, null, null,
             { _, event -> if (event is SearchEvent.WorkerAdmission) events += event },
             null, plan, ExecutionControl.Never, numericalCompletion = true,

@@ -1143,7 +1143,6 @@ class Portfolio(
         private val families = FamilyPolicy(bandit.random, profile?.let(FamilyPrior::of) ?: FamilyPrior.UNIFORM)
         private var improving = false
         private var feasibilityComplete = false
-        private var hasAcceptedImprovement = false
         private var incumbentElapsed: DoubleArray? = null
         private var cutoffElapsed: DoubleArray? = null
 
@@ -1154,7 +1153,6 @@ class Portfolio(
         private var totalNodeCharges = 0L
 
         fun recordAcceptedImprovement(claim: Claim) {
-            hasAcceptedImprovement = true
             val budget = continuationBudget ?: return
             decisionContinuation = null
             claim.continuationCeiling = (budget.decisionsLeft() * (1.0 - improvementProofShare)).toLong()
@@ -1321,9 +1319,7 @@ class Portfolio(
                 for (arm in firstWitnessArms) if (!busy[arm]) retire(arm, "first-witness")
             }
             if (remaining == 0) return@locked null
-            val dedicated = diagnostics == null && lanes == workers.size && workers.none {
-                it.startAfterIncumbent || it.startAfterAcceptedImprovement
-            }
+            val dedicated = diagnostics == null && lanes == workers.size && workers.none { it.startAfterIncumbent }
             val available = eligibleArms().let { arms -> availability?.let { arms.filter(it) } ?: arms }
             val eligible = initialHeuristicEligibility(available)
             val earlyCore = if (dedicated) null else earlyCoreTrials.firstOrNull {
@@ -1439,10 +1435,7 @@ class Portfolio(
         }
 
         private fun eligibleArms(): List<Int> {
-            val available = workers.indices.filter {
-                (!workers[it].startAfterIncumbent || feasibilityComplete) &&
-                    (!workers[it].startAfterAcceptedImprovement || hasAcceptedImprovement)
-            }
+            val available = workers.indices.filter { !workers[it].startAfterIncumbent || feasibilityComplete }
             val first = available.filter { !workers[it].improvementOnly }
             val eligible = if (improving || first.all { retired[it] }) available else first
             val complete = first.filter(::isCoreCoverageWorker)

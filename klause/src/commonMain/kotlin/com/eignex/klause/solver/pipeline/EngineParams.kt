@@ -145,10 +145,10 @@ val BACKTRACK_OVERRIDE_KEYS = listOf(
     "inprocessing-work", "inprocessing-root-work", "inprocessing-probe-work", "inprocessing-subsume-work",
     "inprocessing-vivify-work", "inprocessing-interval", "inprocessing-growth", "inprocessing-cooldown",
     "inprocessing-warmup-work", "inprocessing-probe-interval",
-    "lp-objective-cone", "lp-auto-off-reprobe",
-    "lp-knapsack-lagrangian", "lp-component-split", "lp-component-reuse",
-    "lp-bound-max-pivots", "lp-adaptive-work",
-    "lp-branching", "lp-directional-gains", "lp-directional-advice", "lp-variable-shaving", "lp-prune-hulls", "lp-root-cuts",
+    "lp-auto-off-reprobe",
+    "lp-component-split", "lp-component-reuse",
+    "lp-adaptive-work",
+    "lp-branching", "lp-directional-gains", "lp-directional-advice", "lp-variable-shaving", "lp-root-cuts",
     "pb-learning", "pb-objective-cutoff", "integer-row-learning", "integer-row-admission", "integer-row-reuse",
     "arithmetic-learning-work", "arithmetic-learning-allocation-bytes",
     "propagation-attribution", "historical-table-reasons",
@@ -208,18 +208,14 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
     val inprocessingGrowth = p[ExecutionOption.inprocessingGrowth]
     val inprocessingCooldown = p[ExecutionOption.inprocessingCooldown]
     val inprocessingWarmupWork = p[ExecutionOption.inprocessingWarmupWork]
-    val lpCone = p[ExecutionOption.lpObjectiveCone]
     val lpAutoOff = p[ExecutionOption.lpAutoOffReprobe]
-    val lpKnapsack = p[ExecutionOption.lpKnapsackLagrangian]
     val lpComponentSplit = p[ExecutionOption.lpComponentSplit]
     val lpComponentReuse = p[ExecutionOption.lpComponentReuse]
-    val lpBoundMaxPivots = p[ExecutionOption.lpBoundMaxPivots]
     val lpAdaptiveWork = p[ExecutionOption.lpAdaptiveWork]
     val lpBranching = p[ExecutionOption.lpBranching]
     val lpDirectionalGains = p[ExecutionOption.lpDirectionalGains]
     val lpDirectionalAdvice = p[ExecutionOption.lpDirectionalAdvice]
     val lpVariableShaving = p[ExecutionOption.lpVariableShaving]
-    val lpPruneHulls = p[ExecutionOption.lpPruneHulls]
     val lpRootCuts = p[ExecutionOption.lpRootCuts]
     val pbLearning = p[ExecutionOption.pbLearning]
     val integerRowLearning = p[ExecutionOption.integerRowLearning]
@@ -249,9 +245,9 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
         inprocessingWork, inprocessingRootWork, inprocessingProbeWork, inprocessingSubsumeWork,
         inprocessingVivifyWork, inprocessingInterval, inprocessingGrowth, inprocessingCooldown,
         inprocessingWarmupWork, inprocessingProbeInterval,
-        lpCone, lpAutoOff, lpKnapsack, lpComponentSplit, lpComponentReuse,
-        lpBoundMaxPivots, lpAdaptiveWork,
-        lpBranching, lpVariableShaving, lpPruneHulls, lpRootCuts, pbLearning,
+        lpAutoOff, lpComponentSplit, lpComponentReuse,
+        lpAdaptiveWork,
+        lpBranching, lpVariableShaving, lpRootCuts, pbLearning,
         pbObjectiveCutoff, integerRowLearning, integerRowAdmission, integerRowReuse,
         arithmeticLearningWork, arithmeticLearningAllocationBytes,
         propagationAttribution, historicalTableReasons, costAwarePropagation,
@@ -301,18 +297,14 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
         inprocessingGrowth?.let { out = out.copy(inprocessingGrowth = it) }
         inprocessingCooldown?.let { out = out.copy(inprocessingCooldown = it) }
         inprocessingWarmupWork?.let { out = out.copy(inprocessingWarmupWork = it) }
-        lpCone?.let { out = out.copy(lpPlan = out.lpPlan.copy(objectiveCone = it)) }
         lpAutoOff?.let { out = out.copy(lpPlan = out.lpPlan.copy(autoOffReprobe = it)) }
-        lpKnapsack?.let { out = out.copy(lpPlan = out.lpPlan.copy(knapsackLagrangian = it)) }
         lpComponentSplit?.let { out = out.copy(lpPlan = out.lpPlan.copy(componentSplit = it)) }
         lpComponentReuse?.let { out = out.copy(lpPlan = out.lpPlan.copy(componentReuse = it)) }
-        lpBoundMaxPivots?.let { out = out.copy(lpPlan = out.lpPlan.copy(boundMaxPivots = it)) }
         lpAdaptiveWork?.let { out = out.copy(lpPlan = out.lpPlan.copy(boundAdaptiveWork = it)) }
         lpBranching?.let { out = out.copy(lpPlan = out.lpPlan.copy(branching = it)) }
         lpDirectionalGains?.let { out = out.copy(lpDirectionalGains = it) }
         lpDirectionalAdvice?.let { out = out.copy(lpDirectionalAdvice = it) }
         lpVariableShaving?.let { out = out.copy(lpPlan = out.lpPlan.copy(variableShaving = it)) }
-        lpPruneHulls?.let { out = out.copy(lpPlan = out.lpPlan.copy(pruneHulls = it)) }
         lpRootCuts?.let { out = out.copy(lpPlan = out.lpPlan.copy(rootCutHarvest = it)) }
         pbLearning?.let { out = out.copy(pbLearning = it) }
         integerRowLearning?.let { out = out.copy(integerRowLearning = it) }
@@ -688,17 +680,10 @@ internal fun buildPortfolioScenario(
     val sliceGrowth = p[ExecutionOption.sliceGrowth]
     val diagnosticWorkLimit = p[ExecutionOption.portfolioWork]
     val rootMaintenance = p[ExecutionOption.rootMaintenance] ?: true
-    val sharingMemory = p[ExecutionOption.sharingMemory] ?: false
     val sharingMemoryBytes = p[ExecutionOption.sharingMemoryBytes]
     if (sharingMemoryBytes != null &&
         sharingMemoryBytes < 0L) pipelineConfigError("sharing memory bytes must be nonnegative")
-    val sharingMemoryWork = p[ExecutionOption.sharingMemoryWork] ?: 32_768L
-    val sharingMemoryScratch = p[ExecutionOption.sharingMemoryScratch] ?: 4_096
-    if (sharingMemoryWork < 0L ||
-        sharingMemoryScratch < 0) pipelineConfigError("sharing memory limits must be nonnegative")
     val earlyCoreAdmission = p[ExecutionOption.coreEarly] ?: false
-    val companionIntegers = p[ExecutionOption.companionIntegers] ?: false
-    val companionAfterIncumbent = p[ExecutionOption.companionAfterIncumbent] ?: false
     val companionActiveMillis = p[ExecutionOption.companionActiveMillis] ?: 4_000L
     val portfolioProgress = p[ExecutionOption.portfolioProgress] ?: false
     if (companionActiveMillis !in 1..60_000) pipelineConfigError("companion-active-ms must be in [1, 60000]")
@@ -728,7 +713,7 @@ internal fun buildPortfolioScenario(
     if (sliceGrowth != null && (!sliceGrowth.isFinite() || sliceGrowth < 1.0)) {
         pipelineConfigError("slice-growth must be finite and >= 1")
     }
-    p.finish("portfolio", "arms, ls, bt, seed, lambda, clause-share-lbd, clause-share-len, slice-work, slice-max-work, slice-growth, portfolio-work, root-maintenance, sharing-memory, sharing-memory-bytes, sharing-memory-work, sharing-memory-scratch, portfolio-progress, portfolio-reward, core-early, companion-integers, companion-after-incumbent, companion-active-ms, core-refinement, phase-retention, reseed-stale-threshold, ls-residuals, ls-phase-times")
+    p.finish("portfolio", "arms, ls, bt, seed, lambda, clause-share-lbd, clause-share-len, slice-work, slice-max-work, slice-growth, portfolio-work, root-maintenance, sharing-memory-bytes, portfolio-progress, portfolio-reward, core-early, companion-active-ms, core-refinement, phase-retention, reseed-stale-threshold, ls-residuals, ls-phase-times")
     if (armsParam != null && (ls != null || bt != null)) {
         pipelineConfigError("portfolio: set either `arms=N` or `ls=/bt=`, not both")
     }
@@ -769,14 +754,9 @@ internal fun buildPortfolioScenario(
         maxSliceWork = effectiveMaxSliceWork,
         sliceGrowth = sliceGrowth ?: 1.5,
         diagnosticWorkLimit = diagnosticWorkLimit,
-        sharingMemory = sharingMemory,
         sharingMemoryBytes = sharingMemoryBytes,
-        sharingMemoryWork = sharingMemoryWork,
-        sharingMemoryScratch = sharingMemoryScratch,
         earlyCoreAdmission = earlyCoreAdmission,
         coreRefinement = coreRefinement,
-        companionIntegers = companionIntegers,
-        companionAfterIncumbent = companionAfterIncumbent,
         companionActiveMillis = companionActiveMillis,
         reportPortfolioProgress = portfolioProgress,
         rewardPolicy = rewardPolicy,

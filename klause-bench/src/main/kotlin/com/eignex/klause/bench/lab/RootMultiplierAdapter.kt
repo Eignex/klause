@@ -36,7 +36,7 @@ internal object RootMultiplierAdapter : BenchSuite {
 
     override fun plan(request: BenchRequest): List<BenchCase> {
         val producer = request.parameters["param.multiplier-producer"]
-        require(producer in setOf("census", "simplex", "pdhg"))
+        require(producer in setOf("census", "simplex"))
         val planner = if ("cases" in request.parameters) FrozenSourceSuite else KlauseLabSuite
         return planner.plan(request).onEach { case ->
             require(case.attributes["format"] in setOf("MPS", "OPB", "XCSP3") && case.resources.cpus == 1)

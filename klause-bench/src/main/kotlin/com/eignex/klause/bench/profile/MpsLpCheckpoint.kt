@@ -22,7 +22,7 @@ internal object MpsLpCheckpoint {
 
     fun measure(problem: Problem, objective: LinearObjective, out: File) {
         val stop = ExecutionControl.after(30.seconds)
-        val prepared = MpsLpAdmission.rootRelaxation(problem, objective, false, stop)
+        val prepared = MpsLpAdmission.rootRelaxation(problem, objective, stop)
         val sourceModel = requireNotNull(call(prepared, "getModel"))
         val authority = Class.forName(ENGINE + "LpModelAuthorityKt").methods.single {
             it.name == "authoritativeModel" && it.parameterCount == 1

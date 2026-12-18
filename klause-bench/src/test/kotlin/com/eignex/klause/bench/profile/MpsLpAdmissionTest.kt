@@ -36,7 +36,7 @@ class MpsLpAdmissionTest {
             listOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1)))
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
 
-        val relaxation = MpsLpAdmission.rootRelaxation(problem, objective, false, ExecutionControl.Never)
+        val relaxation = MpsLpAdmission.rootRelaxation(problem, objective, ExecutionControl.Never)
         val model = relaxation.javaClass.getMethod("getModel").invoke(relaxation)
 
         assertEquals(1, model.javaClass.getMethod("getM").invoke(model))

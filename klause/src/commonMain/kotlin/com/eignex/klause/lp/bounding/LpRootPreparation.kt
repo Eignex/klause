@@ -6,7 +6,6 @@ import com.eignex.klause.util.ExecutionControl
 
 internal fun LpEngine.harvestRootRelaxation(token: ExecutionControl): CpToLpRelaxation? {
     rootBoundBeforeSchedulingCuts = null
-    if (params.lpPlan.pruneHulls) pruneIneffectiveHulls(token)
     val relaxer = lpRelaxer ?: return null
     val gomory = params.lpPlan.gomoryEnabled
     val mir = params.lpPlan.mirEnabled

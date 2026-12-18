@@ -45,9 +45,6 @@ internal class AlnsWorkerConfig private constructor(
     private val numericalCompletion: Boolean,
     private val toleranceCheck: ((Sample) -> Boolean)?,
     private val workScheduled: Boolean = false,
-    private val sharingMemory: Boolean = false,
-    private val sharingMemoryWork: Long = 32_768L,
-    private val sharingMemoryScratch: Int = 4_096,
     private val sharingMemoryBytes: Long? = null,
     private val connectedRepairLp: LpConfig? = null,
     private val numericalLp: Boolean = false,
@@ -62,49 +59,43 @@ internal class AlnsWorkerConfig private constructor(
     fun withToleranceCheck(check: (Sample) -> Boolean): AlnsWorkerConfig =
         AlnsWorkerConfig(
             profile, nodeBudget, numericalCompletion, check,
-            workScheduled, sharingMemory, sharingMemoryWork, sharingMemoryScratch, sharingMemoryBytes,
-            connectedRepairLp, numericalLp,
+            workScheduled, sharingMemoryBytes, connectedRepairLp, numericalLp,
         )
 
     override fun withNodeBudget(budget: NodeBudget): WorkerConfig =
         AlnsWorkerConfig(
             profile, budget, numericalCompletion, toleranceCheck,
-            workScheduled, sharingMemory, sharingMemoryWork, sharingMemoryScratch, sharingMemoryBytes,
-            connectedRepairLp, numericalLp,
+            workScheduled, sharingMemoryBytes, connectedRepairLp, numericalLp,
         )
 
     fun withNumericalCompletion(): AlnsWorkerConfig =
         AlnsWorkerConfig(
             profile, nodeBudget, true, toleranceCheck,
-            workScheduled, sharingMemory, sharingMemoryWork, sharingMemoryScratch, sharingMemoryBytes,
-            connectedRepairLp, numericalLp,
+            workScheduled, sharingMemoryBytes, connectedRepairLp, numericalLp,
         )
 
     override fun withNumericalLp(): AlnsWorkerConfig =
         AlnsWorkerConfig(
             profile, nodeBudget, numericalCompletion, toleranceCheck,
-            workScheduled, sharingMemory, sharingMemoryWork, sharingMemoryScratch, sharingMemoryBytes,
-            connectedRepairLp, true,
+            workScheduled, sharingMemoryBytes, connectedRepairLp, true,
         )
 
     fun withWorkScheduling(): AlnsWorkerConfig =
         AlnsWorkerConfig(
             profile, nodeBudget, numericalCompletion, toleranceCheck,
-            true, sharingMemory, sharingMemoryWork, sharingMemoryScratch, sharingMemoryBytes,
-            connectedRepairLp, numericalLp,
+            true, sharingMemoryBytes, connectedRepairLp, numericalLp,
         )
 
-    fun withSharingMemory(enabled: Boolean, work: Long, scratch: Int, bytes: Long? = null): AlnsWorkerConfig =
+    fun withSharingMemoryBytes(bytes: Long?): AlnsWorkerConfig =
         AlnsWorkerConfig(
             profile, nodeBudget, numericalCompletion, toleranceCheck,
-            workScheduled, enabled, work, scratch, bytes,
-            connectedRepairLp, numericalLp,
+            workScheduled, bytes, connectedRepairLp, numericalLp,
         )
 
     fun withConnectedRepairLp(ceiling: LpConfig): AlnsWorkerConfig =
         AlnsWorkerConfig(
             profile, nodeBudget, numericalCompletion, toleranceCheck,
-            workScheduled, sharingMemory, sharingMemoryWork, sharingMemoryScratch, sharingMemoryBytes,
+            workScheduled, sharingMemoryBytes,
             LpConfig.AUTO.cappedUnder(ceiling).takeIf { it.resolved(LpTechnique.BOUNDING) }, numericalLp,
         )
 
@@ -207,9 +198,7 @@ internal class AlnsWorkerConfig private constructor(
 
     private fun repairParams(seed: Long, meter: SharingMeter, tolerance: ((Sample) -> Boolean)?): BacktrackParams {
         // Fragment pins and incumbent bounds stay local to each repair.
-        val clauses = SharedClausePool(measureMemory = sharingMemory,
-            memorySampleWork = sharingMemoryWork, memorySampleScratchEntries = sharingMemoryScratch,
-            softLimitBytes = sharingMemoryBytes)
+        val clauses = SharedClausePool(softLimitBytes = sharingMemoryBytes)
         return BacktrackParams(
             randomSeed = seed,
             clauseExchange = PoolClauseExchange(

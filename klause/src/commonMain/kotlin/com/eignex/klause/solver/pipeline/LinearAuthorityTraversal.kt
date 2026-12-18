@@ -81,8 +81,7 @@ internal class LinearAuthorityTraversal(
     private val gap: OptimalityGap? = null,
     private val useSourceGap: Boolean = true,
     private val gapTolerance: OptimalityTolerance? = source.semantics?.effective?.optimalityTolerance,
-    private var guideIncumbent: Boolean = false,
-    private val preferCapacityClosure: ((SourceCoordinate) -> Boolean)? = null,
+    private val guideIncumbent: Boolean = false,
     private val proofLearning: SourceProofLearning = SourceProofLearning.Disabled,
     private val reliabilityBranching: SourceReliabilityBranching = SourceReliabilityBranching.SourceOrder,
     private val probeCutoff: () -> BigFraction? = { incumbent()?.second },
@@ -279,10 +278,6 @@ internal class LinearAuthorityTraversal(
     var rootBound: SourceEvidence? = null
         private set
 
-    fun setIncumbentGuidance(enabled: Boolean) {
-        guideIncumbent = enabled
-    }
-
     fun frontierRank(): BigFraction? {
         val minimizes = source.scope.objective?.sense == com.eignex.klause.ir.ObjectiveSense.MINIMIZE
         var best: BigFraction? = null
@@ -348,7 +343,6 @@ internal class LinearAuthorityTraversal(
                     if (aggregate.row != split.row) return ComponentResult.Indeterminate
                     val selected = if (aggregate.upper) split.below else split.above
                     selected.assertion = decision
-                    selected.capacityClosures = maxOf(selected.capacityClosures, current.capacityClosures)
                     path += context.decisionLevel to selected
                     return ComponentResult.Consistent
                 }
@@ -374,7 +368,6 @@ internal class LinearAuthorityTraversal(
             else -> return ComponentResult.Indeterminate
         }
         child.assertion = decision
-        child.capacityClosures = maxOf(child.capacityClosures, current.capacityClosures)
         path += context.decisionLevel to child
         return ComponentResult.Consistent
     }
@@ -418,7 +411,6 @@ internal class LinearAuthorityTraversal(
             observe("numericalRefutationUnitDeductions")
             val child = if (exclusion.upper) split.above else split.below
             child.assertion = SearchDecision.Theory(survivor)
-            child.capacityClosures = maxOf(child.capacityClosures, node.capacityClosures)
             path += context.decisionLevel to child
             val result = context.imply(survivor.literal, explanation)
             if (result !is ComponentResult.Indeterminate) refutations.consumed(exclusion.id)
@@ -456,7 +448,6 @@ internal class LinearAuthorityTraversal(
         val atom = (survivor.payload as? SourceBoundPredicate)?.sourceBound ?: return false
         val child = if (atom.upper) split.below else split.above
         child.assertion = SearchDecision.Theory(survivor)
-        child.capacityClosures = maxOf(child.capacityClosures, current.capacityClosures)
         path += context.decisionLevel to child
         return context.imply(survivor.literal, explanation) is ComponentResult.Consistent
     }
@@ -734,10 +725,6 @@ internal class LinearAuthorityTraversal(
                     }
                 }
             }
-            if (preferCapacityClosure != null && selected.second.isZero && current.capacityClosures < 2) {
-                val value = result.fractional.firstOrNull { it.first == selected.first }?.second
-                current.canPreferCapacityClosure = value != null && value + value <= BigFraction.ONE
-            }
             observe("numericalFractionalSplits")
             return if (resourceStopped || (propagateRefutations && budget.funding?.paused == true))
                 SearchNodeDisposition.Pause
@@ -800,7 +787,6 @@ internal class LinearAuthorityTraversal(
     }
 
     private fun offerWitness(sample: Sample) {
-        if (current.capacityClosures > 0) sample.capacityBranchWitness = true
         onIncumbent(sample)
     }
 
@@ -809,7 +795,7 @@ internal class LinearAuthorityTraversal(
             return listOf(true, false).map { SearchDecision.Theory(AggregateAlternative(split.row, it)) }
         }
         val split = current.split as? CoverageSplit.Integer ?: return null
-        val ordinaryUpper = if (guideIncumbent && !cancellation() &&
+        val preferUpper = if (guideIncumbent && !cancellation() &&
             (budget.funding?.availableWork ?: Long.MAX_VALUE) > 1L) {
             budget.observe(preparation = 1L)
             incumbent()?.first?.let { sample ->
@@ -818,19 +804,11 @@ internal class LinearAuthorityTraversal(
                     split.threshold
             } ?: false
         } else false
-        if (ordinaryUpper) observe("numericalIncumbentBranchPreferences")
+        if (preferUpper) observe("numericalIncumbentBranchPreferences")
         // Fund the exact split before the optional branch-order setup.
         val atom = if (propagateRefutations) {
             integerAtom(context, split.coordinate, split.threshold) ?: return null
         } else null
-        val preferClosure = ordinaryUpper && current.canPreferCapacityClosure && current.capacityClosures < 2 &&
-            preferCapacityClosure?.invoke(split.coordinate) == true
-        if (preferClosure) {
-            val guided = split.below
-            if (guided.capacityClosures <= current.capacityClosures) observe("numericalCapacityGuidedBranches")
-            guided.capacityClosures = maxOf(guided.capacityClosures, current.capacityClosures + 1)
-        }
-        val preferUpper = ordinaryUpper && !preferClosure
         atom?.alternatives()?.let { return if (preferUpper) it.asReversed() else it }
         return (if (preferUpper) listOf(false, true) else listOf(true, false)).map {
             SearchDecision.Theory(IntegerAlternative(split.coordinate, split.threshold, it))
@@ -989,8 +967,6 @@ private class CoverageNode(val condition: SourceCondition) {
     var coveredBound: SourceEvidence? = null
     var checkedCutoff: SourceBoundImport? = null
     var pending: Boolean = false
-    var canPreferCapacityClosure = false
-    var capacityClosures = 0
     var partialBound: SourceEvidence? = null
     var paidBound: SourceEvidence? = null
     var enteredPaidBound: SourceEvidence? = null

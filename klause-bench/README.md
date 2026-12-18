@@ -1152,7 +1152,7 @@ For phase/lifetime diagnosis use `param.portfolio-progress=true` to retain physi
 creation/query/retirement, incumbent availability/read/import/consumption and settled
 phase/cost events in CLI stderr. `armPhase.*`, `armLifecycle.*` and
 `portfolioInvocationNs` statistics retain bounded summaries even without streaming.
-Compare `param.companion-after-incumbent=true` or a separately varied
+Compare a separately varied
 `param.companion-active-ms=N` with the same admission, rewards, coverage, source,
 seed, preparation and containing core-time allowance. The default lifetime is
 4,000 ms; changing it does not extend the outer deadline or LP allocation/work limits.
@@ -1170,21 +1170,6 @@ inside containing solve time, separate from factory, query and retirement counte
 it does not fund extra active time. Sampled JFR allocations cannot replace it when
 choosing a construction or useful-lifetime policy. Whole-job costs still retain
 exceptions that prevent a final invocation result.
-
-`param.companion-admission=funded` requires `param.companion-after-incumbent=true`
-and an elapsed deadline. It keeps the capability gate and explicit selections,
-declines a pair without room for both requested active lifetimes, and defers shared
-capture and private service construction until a funded first query. Capture pays
-the current query grant and cannot consume the reserved pair lifetime. Opening a
-later sibling requires room for that worker's requested lifetime. This control does
-not extend any active, work or allocation allowance; ordinary admission is default.
-`finiteCompanionAdmissionDeclined` and `finiteCompanionStartDeclines` distinguish
-initial funding from late opening refusals. Deferred preparation counters are
-inside the opening worker's segment, so do not add them to that segment again.
-Retain zero-query and unavailable captures. Compare ordinary-off, incumbent-gated
-eager construction, funded construction and a useful direct control with the same
-source, budget, reward, coverage and reseed settings before selecting production
-admission. A funded window alone does not establish useful handoff or net benefit.
 
 `param.portfolio-reward=ordinary|source|source-rate|source-rate-family` varies rewards
 independently of admission and coverage. `source` retains ordinary feasibility rewards, then rewards only
@@ -1265,15 +1250,6 @@ coordinates still require completion and exact original-source checking before u
 `jointRepairIncumbentPreparationStarts` counts these preparation requests, before
 source checking admits a center. Retain unsuccessful and paused preparation/proposal
 costs; continuation alone establishes no checked progress.
-
-`param.companion-integers=true` trials bounded general-integer/continuous numerical
-companions on the ordinary finite route. `false` retains the binary-only gate.
-Both settings capture `admission` lines with fragment, objective, proof authority,
-source mapping, retained state, setup dimensions, numerical resource limits and
-explicit decline reasons. Capture dimensions are setup estimates, not measured RSS.
-Use source-matched current default, binary-gate and expanded-gate controls with identical preparation,
-seeds and containing budgets. Preserve qualified binary sources as admission
-controls.
 
 Compare independently checked feasibility and original objectives, routing and
 construction time, worker initialization/segments/active-time retirement, source LP

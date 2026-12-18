@@ -283,33 +283,6 @@ class CpToLpRelaxationTest {
     }
 
     @Test
-    fun `objective cone should drop big-M rows yet still bound the critical path`() {
-        val p = Problem(
-            numBoolVars = 2,
-            numIntVars = 4,
-            intDomains = arrayOf(IntDomain(0, 20), IntDomain(0, 20), IntDomain(0, 20), IntDomain(0, 40)),
-            factors = arrayOf<Factor>(
-                Linear(intArrayOf(1, -1), intArrayOf(1, 0), LinearOp.GE, 3),
-                Linear(intArrayOf(1, -1), intArrayOf(2, 1), LinearOp.GE, 4),
-                Linear(intArrayOf(1, -1), intArrayOf(3, 2), LinearOp.GE, 5),
-                ReifiedLinear(0, intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, -3),
-                ReifiedLinear(1, intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.LE, -4),
-            ),
-        )
-        val objective = LinearObjective(intCoefficients = longArrayOf(0L, 0L, 0L, 1L))
-        val full = CpToLpRelaxation(p, objective).build(PropagationSession(p))
-        val cone = CpToLpRelaxation(p, objective, objectiveCone = true).build(PropagationSession(p))
-
-        assertEquals(3, cone.model.m)
-        assertTrue(cone.model.n < full.model.n)
-        assertTrue(cone.colIsBool.none { it })
-        val coneSol = solveLp(cone.model)
-        assertEquals(FloatLpStatus.OPTIMAL, coneSol.status)
-        assertEquals(12.0, coneSol.objectiveValue, eps)
-        assertTrue(coneSol.objectiveValue <= solveLp(full.model).objectiveValue + eps)
-    }
-
-    @Test
     fun `RLT relaxation bound should stay below the integer optimum and no weaker than plain`() {
         val problem = Problem(
             0,
