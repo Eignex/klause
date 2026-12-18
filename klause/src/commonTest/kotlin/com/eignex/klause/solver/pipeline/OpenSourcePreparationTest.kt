@@ -1,7 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.RealAbs
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
@@ -38,7 +38,7 @@ class OpenSourcePreparationTest {
     @Test
     fun `certified deletion should retain immutable rows with reduced source attribution`() {
         val row = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0)
-        val model = Problem(0, 0, emptyArray(), arrayOf<Factor>(row, row, RealAbs(0, 1)),
+        val model = Problem(0, 0, emptyArray(), arrayOf<Factor>(row, row, Abs.real(0, 1)),
             numRealVars = 2, realLower = doubleArrayOf(-2.0, 0.0), realUpper = doubleArrayOf(2.0, 2.0))
         val projections = FactorProjectionProviders.Default.prepare(model)
         val captured = model.componentPlan(projections)

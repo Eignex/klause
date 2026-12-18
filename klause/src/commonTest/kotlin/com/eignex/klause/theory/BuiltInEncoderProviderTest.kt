@@ -1,10 +1,8 @@
 package com.eignex.klause.theory
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
 import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.arithmetic.RealProduct
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.ir.Factor
@@ -79,7 +77,7 @@ class BuiltInEncoderProviderTest {
 
     @Test
     fun `remapped polynomial products should preserve every source role`() {
-        val original = ContinuousProduct(2, 3, 4)
+        val original = Product.real(2, 3, 4)
         for (roles in listOf(Triple(0, 0, 1), Triple(0, 1, 0), Triple(1, 0, 0), Triple(0, 0, 0))) {
             val (a, b, result) = roles
             val mapped = original.remap(VarRemap(intArrayOf(), intArrayOf(), intArrayOf(-1, -1, a, b, result)))
@@ -129,7 +127,7 @@ class BuiltInEncoderProviderTest {
             0,
             1,
             arrayOf(IntDomain(0, 3)),
-            arrayOf<Factor>(RealProduct(0, 0, 0, -5.0, 5.0)),
+            arrayOf<Factor>(Product.mixed(0, 0, 0, -5.0, 5.0)),
             numRealVars = 1,
             realLower = doubleArrayOf(-5.0),
             realUpper = doubleArrayOf(5.0),
@@ -153,7 +151,7 @@ class BuiltInEncoderProviderTest {
             0,
             1,
             arrayOf(IntDomain(0, 3)),
-            arrayOf<Factor>(RealProduct(0, 0, 0, -5.0, 5.0)),
+            arrayOf<Factor>(Product.mixed(0, 0, 0, -5.0, 5.0)),
             numRealVars = 1,
             realLower = doubleArrayOf(-5.0),
             realUpper = doubleArrayOf(5.0),
@@ -192,7 +190,7 @@ class BuiltInEncoderProviderTest {
                 Array(2) { IntDomain(-1, 3).excludeValue(2) },
                 arrayOf<Factor>(
                     product,
-                    RealProduct(0, 0, 1, -5.0, 5.0),
+                    Product.mixed(0, 0, 1, -5.0, 5.0),
                 ),
                 numRealVars = 2,
                 realLower = doubleArrayOf(-5.0, -5.0),

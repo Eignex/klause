@@ -5,7 +5,6 @@ import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.factor.table.Mdd
-import com.eignex.klause.factor.table.RealElement
 import com.eignex.klause.factor.table.Regular
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.factor.tree.RootedTree
@@ -35,23 +34,15 @@ internal class DiffnPayload(
     val nonStrict: Boolean = false,
 )
 
-// `result = array(index - indexOffset)` over constant [values] or column [vars]; exactly one is present.
+// `result = array(index - indexOffset)` over integer or binary64 ([real]) constants or column [vars].
 @Serializable
 internal class ElementPayload(
     val index: Int,
     val result: Int,
     val values: LongArray? = null,
+    val realValues: DoubleArray? = null,
     val vars: IntArray? = null,
-    val indexOffset: Int = 1,
-)
-
-// [ElementPayload] with binary64 constants or real column [vars].
-@Serializable
-internal class RealElementPayload(
-    val index: Int,
-    val result: Int,
-    val values: DoubleArray? = null,
-    val vars: IntArray? = null,
+    val real: Boolean = false,
     val indexOffset: Int = 1,
 )
 
@@ -109,11 +100,13 @@ private class BinaryDiffnPayload(
 )
 
 @Serializable
-private class BinaryRealElementPayload(
+private class BinaryElementPayload(
     val index: Int,
     val result: Int,
-    val values: PresentCollection<DoubleArray>? = null,
+    val values: PresentCollection<LongArray>? = null,
+    val realValues: PresentCollection<DoubleArray>? = null,
     val vars: PresentCollection<IntArray>? = null,
+    val real: Boolean = false,
     val indexOffset: Int = 1,
 )
 
@@ -134,20 +127,21 @@ private fun flatten(rows: List<LongArray>, arity: Int): LongArray {
 }
 
 private fun ElementPayload.toElement(): Element {
+    if (real) {
+        require(values == null) { "real element accepts no integer 'values'" }
+        require((realValues == null) != (vars == null)) { "state exactly one of 'realValues' and 'vars'" }
+        return if (vars != null) {
+            Element.real(index, result, vars, indexOffset)
+        } else {
+            Element.real(index, result, requireNotNull(realValues), indexOffset)
+        }
+    }
+    require(realValues == null) { "integer element accepts no 'realValues'" }
     require((values == null) != (vars == null)) { "state exactly one of 'values' and 'vars'" }
     return if (vars != null) {
         Element(index, result, LongArray(vars.size) { vars[it].toLong() }, true, indexOffset)
     } else {
         Element(index, result, requireNotNull(values), false, indexOffset)
-    }
-}
-
-private fun RealElementPayload.toElement(): RealElement {
-    require((values == null) != (vars == null)) { "state exactly one of 'values' and 'vars'" }
-    return if (vars != null) {
-        RealElement(index, result, vars, indexOffset)
-    } else {
-        RealElement(index, result, requireNotNull(values), indexOffset)
     }
 }
 
@@ -196,32 +190,33 @@ internal fun structureFactorCodecs(): List<FactorCodec<*, *>> = listOf(
     factorCodec<Element, ElementPayload>(
         "element",
         { e ->
-            if (e.arrIsVars) {
-                val vars = IntArray(e.arr.size) { e.arr[it].toInt() }
-                ElementPayload(e.idx, e.result, vars = vars, indexOffset = e.indexOffset)
-            } else {
-                ElementPayload(e.idx, e.result, values = e.arr, indexOffset = e.indexOffset)
-            }
-        },
-        { it.toElement() },
-    ),
-    factorCodec<RealElement, RealElementPayload>(
-        "realElement",
-        { e ->
-            if (e.arrIsVars) {
-                RealElementPayload(e.idx, e.result, vars = e.entries, indexOffset = e.indexOffset)
-            } else {
-                RealElementPayload(e.idx, e.result, values = e.constants, indexOffset = e.indexOffset)
+            when {
+                e.isReal && e.arrIsVars ->
+                    ElementPayload(e.idx, e.result, vars = e.realEntries, real = true, indexOffset = e.indexOffset)
+                e.isReal ->
+                    ElementPayload(
+                        e.idx, e.result, realValues = e.realConstants, real = true, indexOffset = e.indexOffset,
+                    )
+                e.arrIsVars -> {
+                    val vars = IntArray(e.arr.size) { e.arr[it].toInt() }
+                    ElementPayload(e.idx, e.result, vars = vars, indexOffset = e.indexOffset)
+                }
+                else -> ElementPayload(e.idx, e.result, values = e.arr, indexOffset = e.indexOffset)
             }
         },
         { it.toElement() },
     ).withNonJsonPayload(
         { p ->
-            BinaryRealElementPayload(
-                p.index, p.result, p.values?.let(::PresentCollection), p.vars?.let(::PresentCollection), p.indexOffset,
+            BinaryElementPayload(
+                p.index, p.result, p.values?.let(::PresentCollection), p.realValues?.let(::PresentCollection),
+                p.vars?.let(::PresentCollection), p.real, p.indexOffset,
             )
         },
-        { p -> RealElementPayload(p.index, p.result, p.values?.elements, p.vars?.elements, p.indexOffset) },
+        { p ->
+            ElementPayload(
+                p.index, p.result, p.values?.elements, p.realValues?.elements, p.vars?.elements, p.real, p.indexOffset,
+            )
+        },
     ),
     factorCodec<Table, TablePayload>(
         "table",

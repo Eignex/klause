@@ -1,7 +1,6 @@
 package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.arithmetic.RealProduct
 import com.eignex.klause.formats.flatzinc.FlatZincCompiler.IntegerFloatImage
 import com.eignex.klause.formats.flatzinc.FlatZincCompiler.IntegerFloatProduct
 import com.eignex.klause.ir.LinearOp
@@ -112,7 +111,7 @@ internal fun FlatZincCompiler.emitIntegerFloatProduct(
         )
     }
     factors.add(
-        RealProduct(
+        Product.mixed(
             image.variable,
             other.bk.varId,
             product,

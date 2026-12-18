@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -39,7 +39,7 @@ class AffineOptimizationExecutionScopeTest(private val engine: FiniteEngine, pri
             1,
             2,
             arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
-            arrayOf(AllDifferent(intArrayOf(0, 1), 0, 2), ContinuousProduct(0, 0, 1)),
+            arrayOf(AllDifferent(intArrayOf(0, 1), 0, 2), Product.real(0, 0, 1)),
             numRealVars = 2,
             realLower = doubleArrayOf(1.0, 1.0),
             realUpper = doubleArrayOf(1.0, 1.0),

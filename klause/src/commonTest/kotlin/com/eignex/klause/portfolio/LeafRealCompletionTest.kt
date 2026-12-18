@@ -3,7 +3,7 @@ package com.eignex.klause.portfolio
 import com.eignex.klause.backtrack.tolerantAcceptance
 import com.eignex.klause.backtrack.tolerantReals
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.RealProduct
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.checkMpsWitness
 import com.eignex.klause.formats.mps.toLinearSourceProblem
@@ -130,7 +130,7 @@ class LeafRealCompletionTest {
     @Test
     fun `conditioned completion should install the current integer operand`() {
         val source = Problem(0, 1, arrayOf(IntDomain(0, 1)),
-            arrayOf(RealProduct(0, 0, 1, 1.0, 1.0)), numRealVars = 2,
+            arrayOf(Product.mixed(0, 0, 1, 1.0, 1.0)), numRealVars = 2,
             realLower = doubleArrayOf(1.0, 0.0), realUpper = doubleArrayOf(1.0, 1.0))
         val completion = LeafRealCompletion(source, objective = null)
 

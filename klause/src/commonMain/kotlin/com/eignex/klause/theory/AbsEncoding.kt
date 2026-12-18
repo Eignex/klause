@@ -1,47 +1,21 @@
 package com.eignex.klause.theory
 
 import com.eignex.klause.factor.arithmetic.Abs
-import com.eignex.klause.factor.arithmetic.AffineAbs
-import com.eignex.klause.factor.arithmetic.RealAbs
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.lowering.absoluteValueRows
-import com.eignex.klause.lowering.affineAbsoluteValueRows
 import com.eignex.klause.lowering.polynomialRow
-import com.eignex.klause.lowering.realAbsoluteValueRows
 
 internal object AbsEncoding {
     val linear = Encoder(EncoderSupport.EQUIVALENT) { factor, encoding ->
-        factor as Abs
-        for (form in absoluteValueRows(factor.operand, factor.result)) encoding.linear(form)
-        null
-    }
-
-    val affineLinear = Encoder(EncoderSupport.EQUIVALENT) { factor, encoding ->
-        for (form in affineAbsoluteValueRows(factor as AffineAbs)) encoding.linear(form)
-        null
-    }
-
-    val affinePolynomial = Encoder(EncoderSupport.EQUIVALENT) { factor, encoding ->
-        installPolynomial(affineAbsoluteValueRows(factor as AffineAbs), encoding)
-    }
-
-    val realLinear = Encoder(EncoderSupport.EQUIVALENT) { factor, encoding ->
-        factor as RealAbs
-        for (form in realAbsoluteValueRows(factor.operand, factor.result)) encoding.linear(form)
+        for (form in absoluteValueRows(factor as Abs)) encoding.linear(form)
         null
     }
 
     val polynomial = Encoder(EncoderSupport.EQUIVALENT) { factor, encoding ->
-        factor as Abs
-        installPolynomial(absoluteValueRows(factor.operand, factor.result), encoding)
-    }
-
-    val realPolynomial = Encoder(EncoderSupport.EQUIVALENT) { factor, encoding ->
-        factor as RealAbs
-        installPolynomial(realAbsoluteValueRows(factor.operand, factor.result), encoding)
+        installPolynomial(absoluteValueRows(factor as Abs), encoding)
     }
 
     private fun installPolynomial(forms: List<LinearForm>, encoding: TheoryEncoding): EncoderDecline? {

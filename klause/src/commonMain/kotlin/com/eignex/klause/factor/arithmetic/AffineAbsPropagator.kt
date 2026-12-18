@@ -22,16 +22,18 @@ import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
 
-internal class AffineAbsPropagator(private val factor: AffineAbs) : Propagator {
+internal class AffineAbsPropagator(private val factor: Abs) : Propagator {
+    private val affineOperand = checkNotNull(factor.affineOperand)
+    private val affineResult = checkNotNull(factor.affineResult)
     private val lowerRows = factor.linearForm.rows
-    private val positive = factor.result.comparedTo(factor.operand, BIG_ONE, LinearOp.EQ)
-    private val negative = factor.result.comparedTo(factor.operand, -BIG_ONE, LinearOp.EQ)
+    private val positive = affineResult.comparedTo(affineOperand, BIG_ONE, LinearOp.EQ)
+    private val negative = affineResult.comparedTo(affineOperand, -BIG_ONE, LinearOp.EQ)
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         for (row in lowerRows) if (!enforce(row, state)) return false
-        val (lo, hi) = range(factor.operand, state)
+        val (lo, hi) = range(affineOperand, state)
         val magnitude = maxOf(lo.abs(), hi.abs())
-        val upper = factor.result.comparedTo(AbsAffineValue(emptyMap(), magnitude), BIG_ONE, LinearOp.LE)
+        val upper = affineResult.comparedTo(AbsAffineValue(emptyMap(), magnitude), BIG_ONE, LinearOp.LE)
         if (!enforce(upper, state)) return false
         val positivePossible = possible(positive, state)
         val negativePossible = possible(negative, state)

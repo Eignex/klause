@@ -6,10 +6,9 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.compile.compile
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
+import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.RealArrayMinMax
-import com.eignex.klause.factor.arithmetic.RealProduct
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.scheduling.Cumulative
@@ -301,7 +300,7 @@ class SourceStrategyTest {
             numBoolVars = 0,
             numIntVars = 1,
             intDomains = arrayOf(IntDomain(5, 5)),
-            factors = listOf(RealArrayMinMax(2, intArrayOf(0, 1), max = true)),
+            factors = listOf(ArrayMinMax.real(2, intArrayOf(0, 1), max = true)),
             numRealVars = 3,
             realLower = doubleArrayOf(0.0, 0.0, 0.0),
             realUpper = doubleArrayOf(1.0, 2.0, 3.0),
@@ -324,7 +323,7 @@ class SourceStrategyTest {
             numBoolVars = 0,
             numIntVars = 0,
             intDomains = emptyArray(),
-            factors = listOf(RealArrayMinMax(2, intArrayOf(0, 1), max = true)),
+            factors = listOf(ArrayMinMax.real(2, intArrayOf(0, 1), max = true)),
             numRealVars = 3,
             realLower = doubleArrayOf(0.0, 0.0, 1.0),
             realUpper = doubleArrayOf(1.0, 1.0, 1.0),
@@ -345,7 +344,7 @@ class SourceStrategyTest {
             numBoolVars = 0,
             numIntVars = 0,
             intDomains = emptyArray(),
-            factors = listOf(RealArrayMinMax(2, intArrayOf(0, 1), max = false)),
+            factors = listOf(ArrayMinMax.real(2, intArrayOf(0, 1), max = false)),
             numRealVars = 3,
             realLower = doubleArrayOf(1.0, 2.0, 0.0),
             realUpper = doubleArrayOf(4.0, 5.0, 6.0),
@@ -441,7 +440,7 @@ class SourceStrategyTest {
             2,
             arrayOf(IntDomain(0, 2), IntDomain(0, 2).excludeValue(1)),
             arrayOf(
-                RealProduct(0, 0, 1, 1.0, 1.0),
+                Product.mixed(0, 0, 1, 1.0, 1.0),
                 Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
                 AllDifferent(intArrayOf(0, 1), 0, 3),
             ),
@@ -468,7 +467,7 @@ class SourceStrategyTest {
             0,
             1,
             arrayOf(IntDomain(integer, integer)),
-            arrayOf(RealProduct(0, 0, 1, 1.0, 1.0)),
+            arrayOf(Product.mixed(0, 0, 1, 1.0, 1.0)),
             numRealVars = 2,
             realLower = doubleArrayOf(1.0, 9007199254740992.0),
             realUpper = doubleArrayOf(1.0, 9007199254740994.0),
@@ -488,7 +487,7 @@ class SourceStrategyTest {
             3,
             arrayOf(IntDomain(0, 2).excludeValue(1), IntDomain(0, 2), IntDomain(0, 1)),
             arrayOf(
-                RealProduct(0, 0, 1, 1.0, 1.0),
+                Product.mixed(0, 0, 1, 1.0, 1.0),
                 AllDifferent(intArrayOf(0, 1), 0, 3),
                 Linear(intArrayOf(1), intArrayOf(2), LinearOp.GE, 0),
             ),
@@ -521,8 +520,8 @@ class SourceStrategyTest {
             2,
             arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
             arrayOf(
-                RealProduct(0, 0, 1, 1.0, 1.0),
-                RealProduct(0, 0, 2, 1.0, 1.0),
+                Product.mixed(0, 0, 1, 1.0, 1.0),
+                Product.mixed(0, 0, 2, 1.0, 1.0),
                 Linear(intArrayOf(1), intArrayOf(1), LinearOp.GE, 0),
             ),
             openIntHi = booleanArrayOf(false, true),
@@ -543,7 +542,7 @@ class SourceStrategyTest {
             2,
             arrayOf(IntDomain(0, 2), IntDomain(0, 2).excludeValue(1)),
             arrayOf(
-                RealProduct(0, 0, 1, 1.0, 1.0),
+                Product.mixed(0, 0, 1, 1.0, 1.0),
                 Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
                 AllDifferent(intArrayOf(0, 1), 0, 3),
             ),
@@ -574,7 +573,7 @@ class SourceStrategyTest {
             0,
             0,
             emptyArray(),
-            arrayOf(ContinuousProduct(0, 0, 1)),
+            arrayOf(Product.real(0, 0, 1)),
             numRealVars = 2,
             realLower = doubleArrayOf(-2.0, 1.0),
             realUpper = doubleArrayOf(2.0, 1.0),
@@ -684,7 +683,7 @@ class SourceStrategyTest {
                 "product" to NamedConstraint((x * y) eq 1.0),
             ),
         ).compile()
-        val factor = compiled.problem.factors.filterIsInstance<ContinuousProduct>().single()
+        val factor = compiled.problem.factors.filterIsInstance<Product>().single { it.isReal }
         for (strategy in listOf(BacktrackSolver.source(compiled), LocalSearchSolver.source(compiled))) {
             val witness = assertIs<OpenTheoryResult.Sat>(strategy.solve()).assignment
             val first = assertNotNull(witness.algebraicRealValue(factor.a))
@@ -722,7 +721,7 @@ class SourceStrategyTest {
             Array(2) { IntDomain(0, 1) },
             arrayOf<Factor>(
                 Table(intArrayOf(0, 1), longArrayOf(0, 1, 1, 0)),
-                ContinuousProduct(0, 0, 1),
+                Product.real(0, 0, 1),
             ),
             numRealVars = 2,
             realLower = doubleArrayOf(-2.0, 2.0),
@@ -788,7 +787,7 @@ class SourceStrategyTest {
             0,
             0,
             emptyArray(),
-            arrayOf<Factor>(ContinuousProduct(0, 0, 1)),
+            arrayOf<Factor>(Product.real(0, 0, 1)),
             numRealVars = 2,
             realLower = doubleArrayOf(-2.0, 2.0),
             realUpper = doubleArrayOf(2.0, 2.0),
@@ -811,7 +810,7 @@ class SourceStrategyTest {
             1,
             0,
             emptyArray(),
-            arrayOf<Factor>(ContinuousProduct(0, 0, 1)),
+            arrayOf<Factor>(Product.real(0, 0, 1)),
             numRealVars = 2,
             realLower = doubleArrayOf(-1.0, 0.0),
             realUpper = doubleArrayOf(1.0, 0.0),
@@ -838,7 +837,7 @@ class SourceStrategyTest {
             0,
             0,
             emptyArray(),
-            arrayOf<Factor>(ContinuousProduct(0, 0, 1)),
+            arrayOf<Factor>(Product.real(0, 0, 1)),
             numRealVars = 2,
             realLower = doubleArrayOf(-1.0, 0.0),
             realUpper = doubleArrayOf(1.0, 0.0),
@@ -883,7 +882,7 @@ class SourceStrategyTest {
             0,
             0,
             emptyArray(),
-            arrayOf<Factor>(ContinuousProduct(0, 0, 1)),
+            arrayOf<Factor>(Product.real(0, 0, 1)),
             numRealVars = 2,
             realLower = doubleArrayOf(-1.0, Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(1.0, Double.POSITIVE_INFINITY),

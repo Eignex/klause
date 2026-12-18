@@ -1,7 +1,7 @@
 package com.eignex.klause.solver.validation
 
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.IntDomain
@@ -24,7 +24,7 @@ import kotlin.test.assertIs
 class ProjectedSourceWitnessTest {
     @Test
     fun `an additional callback cannot establish a violated original product`() {
-        val source = Problem(0, 0, emptyArray<IntDomain>(), arrayOf(ContinuousProduct(0, 0, 1)), numRealVars = 2,
+        val source = Problem(0, 0, emptyArray<IntDomain>(), arrayOf(Product.real(0, 0, 1)), numRealVars = 2,
             realLower = doubleArrayOf(0.0, 0.0), realUpper = doubleArrayOf(1.0, 1.0))
         val checker = source.withFactors(emptyArray()).bake()
         val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.5, 0.0),
@@ -52,7 +52,7 @@ class ProjectedSourceWitnessTest {
         }
     }
 
-    private fun tolerantProduct() = Problem(0, 0, emptyArray<IntDomain>(), arrayOf(ContinuousProduct(0, 0, 1)),
+    private fun tolerantProduct() = Problem(0, 0, emptyArray<IntDomain>(), arrayOf(Product.real(0, 0, 1)),
         numRealVars = 2, realLower = doubleArrayOf(0.0, 0.0), realUpper = doubleArrayOf(1.0, 1.0),
         semantics = SourceSemantics(SourceFormat.IR,
             feasibilityTolerance = SourceTolerance(SemanticRational.of(bigIntOf(3), bigIntOf(10)))).resolve())

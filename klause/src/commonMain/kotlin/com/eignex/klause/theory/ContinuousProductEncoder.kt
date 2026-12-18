@@ -1,6 +1,6 @@
 package com.eignex.klause.theory
 
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
@@ -9,19 +9,61 @@ import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.SourceBoolId
+import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.Term
 import com.eignex.klause.solver.pipeline.ExactSearchRow
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
-internal fun continuousProductEncoder(factor: ContinuousProduct, target: EncodingTarget): Encoder = when {
-    target == EncodingTarget.POLYNOMIAL -> polynomialProduct
-    target == EncodingTarget.LINEAR && factor.finiteChoices != null -> finiteLinearProduct
-    else -> Encoder(EncoderSupport.UNSUPPORTED)
+internal fun productEncoder(factor: Product, target: EncodingTarget): Encoder = when (factor.kind) {
+    Product.Kind.INTEGER -> if (target == EncodingTarget.POLYNOMIAL) integerPolynomialProduct else unsupportedProduct
+    Product.Kind.MIXED -> when (target) {
+        EncodingTarget.POLYNOMIAL -> mixedPolynomialProduct
+        EncodingTarget.LINEAR -> conditionedMixedProduct(factor)
+        else -> unsupportedProduct
+    }
+    Product.Kind.REAL -> when {
+        target == EncodingTarget.POLYNOMIAL -> continuousPolynomialProduct
+        target == EncodingTarget.LINEAR && factor.finiteChoices != null -> finiteLinearProduct
+        else -> unsupportedProduct
+    }
 }
 
-private val polynomialProduct = Encoder(EncoderSupport.DIRECT) { view, encoding ->
-    view as ContinuousProduct
+private val unsupportedProduct = Encoder(EncoderSupport.UNSUPPORTED)
+
+private val integerPolynomialProduct = Encoder(EncoderSupport.DIRECT) { view, encoding ->
+    view as Product
+    encoding.polynomial(PolynomialRealFormula.Atom(
+        PolynomialExpression.Product(listOf(encoding.integer(SourceIntId(view.a)),
+            encoding.integer(SourceIntId(view.b)))), PolynomialRelation.EQ,
+        encoding.integer(SourceIntId(view.result))))
+    null
+}
+
+private val mixedPolynomialProduct = Encoder(EncoderSupport.DIRECT) { view, encoding ->
+    view as Product
+    encoding.polynomial(PolynomialRealFormula.Atom(
+        PolynomialExpression.Product(listOf(encoding.integer(SourceIntId(view.intOperand)),
+            encoding.real(SourceRealId(view.realOperand)))), PolynomialRelation.EQ,
+        encoding.real(SourceRealId(view.result))))
+    null
+}
+
+private fun conditionedMixedProduct(factor: Product): Encoder = Encoder(
+    EncoderSupport.CONDITIONED, listOf(SourceIntId(factor.intOperand)),
+) { view, encoding ->
+    view as Product
+    val value = encoding.fixedInteger(SourceIntId(view.intOperand)) ?: return@Encoder EncoderDecline.CONDITIONS
+    encoding.linear(ExactSearchRow.of(
+        intArrayOf(Term.ofRealVar(view.result), Term.ofRealVar(view.realOperand)),
+        listOf(BigFraction.ONE, BigFraction.of(value, BIG_ONE).negated()), LinearOp.EQ, BigFraction.ZERO,
+    ).linearForm)
+    null
+}
+
+private val continuousPolynomialProduct = Encoder(EncoderSupport.DIRECT) { view, encoding ->
+    view as Product
     encoding.polynomial(PolynomialRealFormula.Atom(
         PolynomialExpression.Product(listOf(encoding.real(SourceRealId(view.a)),
             encoding.real(SourceRealId(view.b)))), PolynomialRelation.EQ,
@@ -51,7 +93,7 @@ private val polynomialProduct = Encoder(EncoderSupport.DIRECT) { view, encoding 
 }
 
 private val finiteLinearProduct = Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
-    view as ContinuousProduct
+    view as Product
     val choices = checkNotNull(view.finiteChoices)
     val other = if (choices.operand == view.a) view.b else view.a
     val cover = ArrayList<LinearRow>()

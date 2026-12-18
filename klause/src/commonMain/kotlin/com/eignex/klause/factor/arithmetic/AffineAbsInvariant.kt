@@ -22,17 +22,19 @@ import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
 
-internal class AffineAbsInvariant(private val factor: AffineAbs) : Invariant {
+internal class AffineAbsInvariant(factor: Abs) : Invariant {
+    private val affineOperand = checkNotNull(factor.affineOperand)
+    private val affineResult = checkNotNull(factor.affineResult)
     private val branches = listOf(
-        factor.result.comparedTo(factor.operand, BIG_ONE, LinearOp.EQ),
-        factor.result.comparedTo(factor.operand, -BIG_ONE, LinearOp.EQ),
+        affineResult.comparedTo(affineOperand, BIG_ONE, LinearOp.EQ),
+        affineResult.comparedTo(affineOperand, -BIG_ONE, LinearOp.EQ),
     )
 
     private fun residual(state: LocalSearchState, changed: Int = -1, value: Long = 0L): BigInt {
         val at: (Int) -> Long = { variable ->
             if (variable == changed) value else state.assignment.intValue(variable)
         }
-        return (factor.operand.value(at).abs() - factor.result.value(at)).abs()
+        return (affineOperand.value(at).abs() - affineResult.value(at)).abs()
     }
 
     private fun score(state: LocalSearchState, changed: Int = -1, value: Long = 0L): Int {

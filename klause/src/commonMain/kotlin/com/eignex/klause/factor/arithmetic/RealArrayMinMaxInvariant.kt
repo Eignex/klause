@@ -4,7 +4,7 @@ import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 
-internal class RealArrayMinMaxInvariant(private val factor: RealArrayMinMax) : Invariant {
+internal class RealArrayMinMaxInvariant(private val factor: ArrayMinMax) : Invariant {
     private fun extreme(state: LocalSearchState, changed: Int = -1, value: Double = 0.0): Double {
         var selected = if (factor.max) Double.NEGATIVE_INFINITY else Double.POSITIVE_INFINITY
         for (operand in factor.xs) {

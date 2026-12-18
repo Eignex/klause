@@ -42,11 +42,16 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
 
     is AllDifferent -> allDifferentInvariantProjection()
 
-    is Abs -> AbsInvariant(operand, result)
+    is Abs -> when {
+        isReal -> RealAbsInvariant(operand, result)
+        isAffine -> AffineAbsInvariant(this)
+        else -> AbsInvariant(operand, result)
+    }
 
-    is AffineAbs -> AffineAbsInvariant(this)
-
-    is ArrayMinMax -> ArrayMinMaxInvariant(result, xs, max)
+    // A leaf-enforced real extremum is inert in search: the candidate completion states it and checks every point.
+    is ArrayMinMax -> if (isReal) {
+        if (leafEnforced) NoInvariant else RealArrayMinMaxInvariant(this)
+    } else ArrayMinMaxInvariant(result, xs, max)
 
     is Cardinality -> CardinalityInvariant(boolVars, literals, min, max)
 
@@ -66,7 +71,7 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
 
     is Diffn -> DiffnInvariant(xs, ys, widths, heights, widthVars, heightVars, nonStrict, n, ::varToRectOf)
 
-    is Element -> ElementInvariant(idx, result, arr, arrIsVars, indexOffset)
+    is Element -> if (isReal) RealElementInvariant(this) else ElementInvariant(idx, result, arr, arrIsVars, indexOffset)
 
     is GlobalCardinality -> GlobalCardinalityInvariant(
         xs,
@@ -134,11 +139,13 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
             FloatObjectiveBoundInvariant(boolVars, boolWeights, intVars, intCoeffs, realVars, realCoeffs, bound)
         }
 
-    is WideDivMod -> WideDivModInvariant(this)
+    is DivMod -> if (isWide) WideDivModInvariant(this) else DivModInvariant(this)
 
-    is DivMod -> DivModInvariant(this)
-
-    is Product -> ProductInvariant(a, b, result)
+    is Product -> when (kind) {
+        Product.Kind.INTEGER -> ProductInvariant(a, b, result)
+        Product.Kind.MIXED -> RealProductInvariant(intOperand, realOperand, result)
+        Product.Kind.REAL -> ContinuousProductInvariant(this)
+    }
 
     is Power -> when (val coordinate = base) {
         is Power.Coordinate.Integer -> PowerInvariant(coordinate.id.index, exponent,
@@ -153,16 +160,7 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
         ExactPseudoBooleanInvariant(constants, literals, op)
     }
 
-    is RealAbs -> RealAbsInvariant(operand, result)
     is RealFiniteDomain -> NoInvariant
-    // A leaf-enforced extremum is inert in search: the candidate completion states it and checks every point.
-    is RealArrayMinMax -> if (leafEnforced) NoInvariant else RealArrayMinMaxInvariant(this)
-
-    is RealProduct -> RealProductInvariant(intOperand, realOperand, result)
-
-    is ContinuousProduct -> ContinuousProductInvariant(this)
-
-    is RealElement -> RealElementInvariant(this)
 
     is ReifiedRealLinear -> RealRowInvariant(vars, intCoeffs, realVars, realCoeffs, op, bound, strict, aux)
 

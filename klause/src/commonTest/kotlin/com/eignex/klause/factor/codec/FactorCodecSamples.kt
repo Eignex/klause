@@ -2,10 +2,8 @@ package com.eignex.klause.factor.codec
 
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.AbsAffineValue
-import com.eignex.klause.factor.arithmetic.AffineAbs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.ComparisonClause
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
 import com.eignex.klause.factor.arithmetic.DivMod
 import com.eignex.klause.factor.arithmetic.DivModExpression
 import com.eignex.klause.factor.arithmetic.DivisionConvention
@@ -16,16 +14,12 @@ import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.arithmetic.RealAbs
-import com.eignex.klause.factor.arithmetic.RealArrayMinMax
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
 import com.eignex.klause.factor.arithmetic.RealLinearInterval
-import com.eignex.klause.factor.arithmetic.RealProduct
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
-import com.eignex.klause.factor.arithmetic.WideDivMod
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.GaussianXor
@@ -48,7 +42,6 @@ import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.factor.table.Mdd
-import com.eignex.klause.factor.table.RealElement
 import com.eignex.klause.factor.table.Regular
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.factor.tree.RootedTree
@@ -127,22 +120,22 @@ internal fun factorCodecSamples(): List<Pair<String, Factor>> = listOf(
     "product" to Product(0, 1, 2),
     "power" to Power(0, 2, 1),
     "power" to Power(Power.Coordinate.Real(SourceRealId(0)), 3, Power.Coordinate.Real(SourceRealId(1))),
-    "realProduct" to RealProduct(0, 0, 1, -5.0, Double.POSITIVE_INFINITY),
-    "continuousProduct" to ContinuousProduct(0, 1, 2),
-    "continuousProduct" to ContinuousProduct(
+    "product" to Product.mixed(0, 0, 1, -5.0, Double.POSITIVE_INFINITY),
+    "product" to Product.real(0, 1, 2),
+    "product" to Product.real(
         0, 1, 2, 0, doubleArrayOf(0.5, -1.0), intArrayOf(lit(0), lit(1, false)),
     ),
     "abs" to Abs(0, 1),
-    "realAbs" to RealAbs(0, 1),
-    "affineAbs" to AffineAbs(
+    "abs" to Abs.real(0, 1),
+    "abs" to Abs(
         AbsAffineValue(mapOf(0 to wide, 1 to bigIntOf(-2)), bigIntOf(3)),
         AbsAffineValue(mapOf(2 to BIG_ONE), BIG_ZERO),
     ),
     "arrayMinMax" to ArrayMinMax(0, intArrayOf(1, 2, 2), true),
-    "realArrayMinMax" to RealArrayMinMax(0, intArrayOf(1, 2), false),
+    "arrayMinMax" to ArrayMinMax.real(0, intArrayOf(1, 2), false),
     "divMod" to DivMod(0, 1, 2, 3),
     "divMod" to DivMod(0, wide, 1, 2, DivisionConvention.EUCLIDEAN),
-    "wideDivMod" to WideDivMod(
+    "divMod" to DivMod(
         DivModExpression(mapOf(0 to wide), BIG_ONE),
         bigIntOf(7),
         DivModExpression(mapOf(1 to BIG_ONE), BIG_ZERO),
@@ -195,8 +188,8 @@ internal fun factorCodecSamples(): List<Pair<String, Factor>> = listOf(
     "diffn" to Diffn(intArrayOf(0, 1), intArrayOf(2, 3), longArrayOf(1, 2), longArrayOf(2, 1), nonStrict = true),
     "element" to Element(0, 1, longArrayOf(Long.MIN_VALUE, 0, Long.MAX_VALUE), false, 0),
     "element" to Element(0, 1, longArrayOf(2, 3), true),
-    "realElement" to RealElement(0, 1, intArrayOf(2, 3), 1),
-    "realElement" to RealElement(0, 1, doubleArrayOf(-0.5, 1e-300), 0),
+    "element" to Element.real(0, 1, intArrayOf(2, 3), 1),
+    "element" to Element.real(0, 1, doubleArrayOf(-0.5, 1e-300), 0),
     "table" to Table(intArrayOf(0, 1), longArrayOf(1, 2, 3, 4), longArrayOf(1, 5, 3, 4)),
     "regular" to Regular(intArrayOf(0, 1), 2, 2, longArrayOf(1, 2, 2, 0), 1, intArrayOf(2)),
     "mdd" to Mdd(intArrayOf(0), intArrayOf(1, 1), intArrayOf(0, 1), longArrayOf(0, 5, 0), 0, intArrayOf(0), 3),

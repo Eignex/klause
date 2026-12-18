@@ -1,7 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialExpression
@@ -46,7 +46,7 @@ class QuadraticObjectiveProgressTest(
         fun initializeSolver() {
             OpenTheoryPipeline.minimize(
                 Problem(
-                    0, 0, emptyArray(), arrayOf(ContinuousProduct(0, 0, 1)), numRealVars = 2,
+                    0, 0, emptyArray(), arrayOf(Product.real(0, 0, 1)), numRealVars = 2,
                     realLower = doubleArrayOf(1.0, 2.0), realUpper = doubleArrayOf(2.0, 2.0),
                 ).pipelineRequest(),
                 QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(
@@ -88,7 +88,7 @@ class QuadraticObjectiveProgressTest(
         } else {
             OpenTheoryPipeline.minimize(
                 Problem(
-                    0, 0, emptyArray(), arrayOf(ContinuousProduct(0, 0, 1)), numRealVars = 2,
+                    0, 0, emptyArray(), arrayOf(Product.real(0, 0, 1)), numRealVars = 2,
                     realLower = doubleArrayOf(1.0, 2.0), realUpper = doubleArrayOf(2.0, 2.0),
                 ).pipelineRequest(),
                 objective, params, engine, sense,

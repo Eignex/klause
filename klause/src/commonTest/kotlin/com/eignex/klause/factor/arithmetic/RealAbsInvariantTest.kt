@@ -16,7 +16,7 @@ class RealAbsInvariantTest {
                 0,
                 0,
                 emptyArray(),
-                arrayOf(RealAbs(0, result)),
+                arrayOf(Abs.real(0, result)),
                 numRealVars = 2,
                 realLower = doubleArrayOf(-4.0, -4.0),
                 realUpper = doubleArrayOf(4.0, 4.0),

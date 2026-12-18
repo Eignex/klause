@@ -2,10 +2,8 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.arithmetic.RealProduct
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.SolveResult
@@ -48,14 +46,14 @@ class SmtLibProductsTest {
                 "(assert (and (<= 1 x 3) (= (* (to_real x) y) 6)))",
         )
 
-        assertTrue(parsed.model.factors.any { it is RealProduct })
+        assertTrue(parsed.model.factors.any { it is Product && it.isMixed })
     }
 
     @Test
     fun `real products should use the shared continuous product factor`() {
         val parsed = SmtLib.parse("(declare-const x Real) (assert (= (* x x) 2))")
 
-        assertTrue(parsed.model.factors.any { it is ContinuousProduct })
+        assertTrue(parsed.model.factors.any { it is Product && it.isReal })
     }
 
     @Test

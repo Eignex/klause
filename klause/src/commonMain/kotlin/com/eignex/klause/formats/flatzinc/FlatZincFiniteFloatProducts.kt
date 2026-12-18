@@ -1,6 +1,6 @@
 package com.eignex.klause.formats.flatzinc
 
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -40,13 +40,13 @@ internal fun FlatZincCompiler.emitFiniteFloatProduct(a: FloatRef, b: FloatRef, r
     val selectA = aValues != null && (bValues == null || aValues.size <= bValues.size)
     val values = if (selectA) aValues else bValues
     if (values == null) {
-        factors.add(ContinuousProduct(first.bk.varId, second.bk.varId, output))
+        factors.add(Product.real(first.bk.varId, second.bk.varId, output))
         return
     }
     val selected = if (selectA) first else second
     val tolerance = sourceSemantics.effective.feasibilityTolerance
     val guards = tolerance?.takeUnless { it.isExact }?.let { productChoiceGuards(selected.bk, values, it) }
-    factors.add(ContinuousProduct(first.bk.varId, second.bk.varId, output, selected.bk.varId, values, guards))
+    factors.add(Product.real(first.bk.varId, second.bk.varId, output, selected.bk.varId, values, guards))
 }
 
 private fun FlatZincCompiler.productChoiceGuards(

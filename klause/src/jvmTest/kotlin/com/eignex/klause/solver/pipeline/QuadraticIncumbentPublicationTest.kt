@@ -2,7 +2,7 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchParams
@@ -43,7 +43,7 @@ class QuadraticIncumbentPublicationTest(
             0,
             0,
             emptyArray(),
-            arrayOf(ContinuousProduct(0, 0, 1)),
+            arrayOf(Product.real(0, 0, 1)),
             numRealVars = 2,
             realLower = doubleArrayOf(-1.0, Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(1.0, Double.POSITIVE_INFINITY),

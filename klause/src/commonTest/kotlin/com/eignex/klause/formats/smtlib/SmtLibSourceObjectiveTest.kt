@@ -1,6 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.FiniteEngine
@@ -30,7 +30,7 @@ class SmtLibSourceObjectiveTest {
             SourceSetup.execute(SourceExecutionRequest(invocation)))
 
         assertNull(source.quadraticObjective)
-        assertEquals(1, source.model.factors.count { it is ContinuousProduct })
+        assertEquals(1, source.model.factors.count { it is Product && it.isReal })
         assertEquals(1.0, objective.realCoefficients[source.realVarNames.getValue("x")])
         assertEquals(BigFraction.ofLong(9),
             assertIs<QuadraticOptimizationResult.Optimal>(execution.result.result).incumbent.value.rational)
@@ -43,7 +43,7 @@ class SmtLibSourceObjectiveTest {
         assertNotNull(source.quadraticObjective)
         assertNull(source.objective)
         assertEquals(1, source.model.numRealVars)
-        assertEquals(0, source.model.factors.count { it is ContinuousProduct })
+        assertEquals(0, source.model.factors.count { it is Product && it.isReal })
     }
 
     @Test

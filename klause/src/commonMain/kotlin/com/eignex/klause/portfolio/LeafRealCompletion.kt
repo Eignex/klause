@@ -1,8 +1,8 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.LP_WORK_PER_NODE
-import com.eignex.klause.factor.arithmetic.RealAbs
-import com.eignex.klause.factor.arithmetic.RealArrayMinMax
+import com.eignex.klause.factor.arithmetic.Abs
+import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.CandidateCompletion
 import com.eignex.klause.localsearch.Completion
@@ -49,7 +49,7 @@ internal class LeafRealCompletion(
     private val encoding = LinearCompletionEncoding(encoders)
     private val exactChoices = !context.numericalDeductions && !toleranceCheck.permitsToleranceOptimum()
     private val absCompletion = if (exactChoices &&
-        problem.factors.any { it is RealAbs || (it as? RealArrayMinMax)?.leafEnforced == true }
+        problem.factors.any { (it is Abs && it.isReal) || (it is ArrayMinMax && it.isReal && it.leafEnforced) }
     ) AbsRealCompletion(problem) else null
     private val realFactors = problem.factors.indices.filter { problem.factors[it].variables.reals.isNotEmpty() }
         .toIntArray()

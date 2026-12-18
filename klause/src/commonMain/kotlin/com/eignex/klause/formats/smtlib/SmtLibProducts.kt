@@ -1,8 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.arithmetic.RealProduct
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.lowering.IntComb
@@ -100,10 +98,10 @@ internal fun Compiler.Builder.realProduct(parts: List<RealComb>): Res.R {
                     val left = if (leftInt != null) mixedProductIntColumn(leftInt) else productRealColumn(result)
                     val right = if (rightInt != null) mixedProductIntColumn(rightInt) else productRealColumn(part)
                     factors.add(if (leftInt != null) {
-                        RealProduct(left, right, value, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY)
+                        Product.mixed(left, right, value, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY)
                     } else if (rightInt != null) {
-                        RealProduct(right, left, value, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY)
-                    } else ContinuousProduct(left, right, value))
+                        Product.mixed(right, left, value, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY)
+                    } else Product.real(left, right, value))
                     RealComb(emptyMap(), mapOf(value to BigFraction.ONE), BigFraction.ZERO)
                 }
             }

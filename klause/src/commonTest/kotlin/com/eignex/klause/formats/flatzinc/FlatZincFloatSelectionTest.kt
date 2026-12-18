@@ -2,8 +2,8 @@ package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.factor.arithmetic.RealArrayMinMax
-import com.eignex.klause.factor.table.RealElement
+import com.eignex.klause.factor.arithmetic.ArrayMinMax
+import com.eignex.klause.factor.table.Element
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.SolveResult
@@ -53,7 +53,7 @@ class FlatZincFloatSelectionTest {
 
         val value = program.floatVarsByName.getValue("x")
         assertEquals(0.375, assertIs<SolveResult.Sat>(result).assignment.reals[value.varId])
-        assertEquals(1, program.problem.factors.filterIsInstance<RealElement>().size)
+        assertEquals(1, program.problem.factors.count { it is Element && it.isReal })
     }
 
     @Test
@@ -84,7 +84,7 @@ class FlatZincFloatSelectionTest {
             val sample = assertIs<SolveResult.Sat>(result).assignment
             assertEquals(expected, sample.approximateRealValue(value.varId))
         }
-        assertEquals(1, program.problem.factors.filterIsInstance<RealElement>().size)
+        assertEquals(1, program.problem.factors.count { it is Element && it.isReal })
     }
 
     @Test
@@ -159,7 +159,7 @@ class FlatZincFloatSelectionTest {
                     """.trimIndent(),
                     exactFloats = true,
                 )
-            val relation = program.problem.factors.filterIsInstance<RealArrayMinMax>().single()
+            val relation = program.problem.factors.filterIsInstance<ArrayMinMax>().single { it.isReal }
 
             val result = BacktrackSolver.source(program.problem).solve()
 

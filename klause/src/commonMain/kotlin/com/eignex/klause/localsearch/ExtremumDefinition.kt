@@ -27,7 +27,7 @@ internal fun extremumDefinitions(
     val definitions = ArrayList<ExtremumDefinition>()
     for (f in factors) {
         if (cancellation.definitionStopped()) return emptyList()
-        if (f !is ArrayMinMax || !hinted[f.result]) continue
+        if (f !is ArrayMinMax || f.isReal || !hinted[f.result]) continue
         definitions.add(ExtremumDefinition(f.result, f, -1))
         known[f.result] = true
         extremeOutputs[f.result] = true

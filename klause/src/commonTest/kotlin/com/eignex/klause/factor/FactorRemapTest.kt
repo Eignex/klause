@@ -4,7 +4,6 @@ import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.arithmetic.RealProduct
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
@@ -217,7 +216,7 @@ class FactorRemapTest {
             op = LinearOp.LE,
             bound = 7.5,
         ),
-        "RealProduct" to RealProduct(
+        "RealProduct" to Product.mixed(
             intOperand = 2,
             realOperand = 4,
             result = 9,

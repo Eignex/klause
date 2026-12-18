@@ -1,8 +1,8 @@
 package com.eignex.klause.theory
 
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
-import com.eignex.klause.factor.arithmetic.RealAbs
-import com.eignex.klause.factor.arithmetic.RealArrayMinMax
+import com.eignex.klause.factor.arithmetic.Abs
+import com.eignex.klause.factor.arithmetic.ArrayMinMax
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
@@ -170,8 +170,8 @@ internal class PreparedLeafRealSearch(
 // leaf-enforced extremum or a product with unguarded finite choices states a disjunction that no single linear
 // relaxation decides.
 internal fun Problem.requiresRealCompletionSearch(): Boolean = factors.any {
-    it is RealAbs || it is RealFiniteDomain || (it is RealArrayMinMax && it.leafEnforced) ||
-        (it is ContinuousProduct && it.finiteChoices != null && !it.finiteChoices.hasGuards)
+    (it is Abs && it.isReal) || it is RealFiniteDomain || (it is ArrayMinMax && it.isReal && it.leafEnforced) ||
+        (it is Product && it.isReal && it.finiteChoices != null && !it.finiteChoices.hasGuards)
 }
 
 // Whether a fixed discrete point's reals can have an optimum off the leaf LP: a relation the completion search needs,

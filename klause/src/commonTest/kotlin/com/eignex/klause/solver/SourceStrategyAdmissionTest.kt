@@ -2,8 +2,8 @@ package com.eignex.klause.solver
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -62,7 +62,7 @@ class SourceStrategyAdmissionTest {
             0,
             1,
             arrayOf(IntDomain(0, 1)),
-            arrayOf<Factor>(ContinuousProduct(0, 0, 1)),
+            arrayOf<Factor>(Product.real(0, 0, 1)),
             numRealVars = 2,
             realLower = doubleArrayOf(-1.0, 0.0),
             realUpper = doubleArrayOf(1.0, 0.0),
@@ -148,7 +148,7 @@ class SourceStrategyAdmissionTest {
             0,
             0,
             emptyArray(),
-            arrayOf<Factor>(ContinuousProduct(0, 0, 1)),
+            arrayOf<Factor>(Product.real(0, 0, 1)),
             numRealVars = 2,
             realLower = doubleArrayOf(-1.0, 0.0),
             realUpper = doubleArrayOf(1.0, 0.0),
@@ -178,7 +178,7 @@ class SourceStrategyAdmissionTest {
             0,
             0,
             emptyArray(),
-            arrayOf<Factor>(ContinuousProduct(0, 0, 1)),
+            arrayOf<Factor>(Product.real(0, 0, 1)),
             numRealVars = 2,
             realLower = doubleArrayOf(-1.0, 0.0),
             realUpper = doubleArrayOf(1.0, 0.0),

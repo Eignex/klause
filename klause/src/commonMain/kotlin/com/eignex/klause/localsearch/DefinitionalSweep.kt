@@ -238,12 +238,12 @@ class DefinitionalSweep internal constructor(
             }
             for (factor in factors) {
                 if (cancellation.definitionStopped()) return null
-                if (factor is Abs) claim(factor.result, factor, -1)
+                if (factor is Abs && factor.isSimpleInteger) claim(factor.result, factor, -1)
             }
             val isProductResult = BooleanArray(numIntVars)
             for (f in factors) {
                 if (cancellation.definitionStopped()) return null
-                if (f is Product) {
+                if (f is Product && f.isInteger) {
                     claim(f.result, f, -1)
                     if (f.result in 0 until numIntVars) isProductResult[f.result] = true
                 }
@@ -271,7 +271,7 @@ class DefinitionalSweep internal constructor(
                     for (v in f.intVars) {
                         if (cancellation.definitionStopped()) return null
                         if (v in 0 until numIntVars) {
-                            if (f !is Product && f !is Power) nonProductOcc[v]++
+                            if (!(f is Product && f.isInteger) && f !is Power) nonProductOcc[v]++
                         }
                     }
                 }

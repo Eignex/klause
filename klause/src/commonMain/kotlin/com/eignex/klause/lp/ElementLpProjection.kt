@@ -12,6 +12,10 @@ import com.eignex.util.collections.LongArrayList
 // bilinear result channel to two big-M rows per position. The one-hot row confines `idx` to the enumerated
 // box, so an open-sided `idx` is declined: the hull would drop positions the model admits.
 internal fun Element.emitLpRelaxation(builder: RelaxationBuilder) {
+    if (isReal) {
+        emitRealLpRelaxation(builder)
+        return
+    }
     if (!builder.hullEnabled()) return
     if (!builder.statesBothBounds(idx)) return
     val choices = retainedChoices(builder.rootDomain(idx)) ?: return
@@ -23,7 +27,29 @@ internal fun Element.emitLpRelaxation(builder: RelaxationBuilder) {
     if (arrIsVars) emitResultBigM(builder, selCols, positions) else emitResultChannel(builder, selCols, positions)
 }
 
+private fun Element.emitRealLpRelaxation(builder: RelaxationBuilder) {
+    builder.linearRow(LinearOp.GE, intArrayOf(idx), longArrayOf(1), indexOffset.toLong())
+    builder.linearRow(LinearOp.LE, intArrayOf(idx), longArrayOf(1), indexOffset.toLong() + size - 1)
+    // A finite box invented for an open source index cannot select its real equality.
+    if (!builder.statesBothBounds(idx)) return
+    val domain = builder.liveDomain(idx)
+    if (domain.min != domain.max) return
+    val position = position(domain.min) ?: return
+    val output = builder.realColumn(result)
+    if (output < 0) return
+    if (arrIsVars) {
+        val selected = builder.realColumn(realEntries[position])
+        if (selected < 0) return
+        builder.realRowForIntValue(idx, domain.min, intArrayOf(output, selected), doubleArrayOf(1.0, -1.0),
+            LinearOp.EQ, 0.0)
+    } else {
+        builder.realRowForIntValue(idx, domain.min, intArrayOf(output), doubleArrayOf(1.0),
+            LinearOp.EQ, realConstants[position])
+    }
+}
+
 internal fun Element.estimateLpHull(boxes: RootBoxes): LpSizeEstimate? {
+    if (isReal) return null
     var result: LpSizeEstimate? = null
     sequence<Unit> { result = prepareLpHull(this@estimateLpHull, boxes) }.forEach { }
     return result
@@ -34,6 +60,7 @@ internal suspend fun SequenceScope<Unit>.prepareLpHull(
     boxes: RootBoxes,
     shared: ElementLpChoices = ElementLpChoices(),
 ): LpSizeEstimate? {
+    if (factor.isReal) return null
     val arr = factor.arr
     val idx = factor.idx
     val result = factor.result

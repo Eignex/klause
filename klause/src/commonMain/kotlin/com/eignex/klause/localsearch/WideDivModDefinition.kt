@@ -1,7 +1,7 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.factor.arithmetic.DivMod
 import com.eignex.klause.factor.arithmetic.DivModExpression
-import com.eignex.klause.factor.arithmetic.WideDivMod
 import com.eignex.klause.factor.arithmetic.integerDivMod
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -19,19 +19,21 @@ import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 
 internal class WideDivModDefinition(
-    private val relation: WideDivMod,
+    private val relation: DivMod,
     override val out: Int,
     private val quotient: Boolean,
     private val expression: DivModExpression,
     private val weight: BigInt,
     private val radix: BigInt?,
 ) : SweepNode {
+    private val dividend = checkNotNull(relation.wideDividend)
+    private val divisor = checkNotNull(relation.constantDivisor)
     override val outIsBool: Boolean get() = false
     override val boolInputs: IntArray get() = emptyIntArray()
-    override val intInputs: IntArray = relation.dividend.coefficients.keys.toIntArray()
+    override val intInputs: IntArray = dividend.coefficients.keys.toIntArray()
 
     override fun eval(assignment: Assignment, domains: Array<IntDomain>): Long {
-        val outputs = integerDivMod(relation.dividend.evaluate(assignment::intValue), relation.divisor,
+        val outputs = integerDivMod(dividend.evaluate(assignment::intValue), divisor,
             relation.convention) ?: return SweepNode.NO_WRITE
         val value = (if (quotient) outputs.first else outputs.second) - expression.constant
         var digit = checkNotNull(integerDivMod(value, weight, relation.convention)).first
@@ -53,8 +55,11 @@ internal fun wideDivModDefinitions(
     for (factor in problem.factors) {
         cancellation.charge(1)
         if (cancellation()) return emptyList()
-        val relation = factor as? WideDivMod ?: continue
-        for ((expression, quotient) in listOf(relation.quotient to true, relation.remainder to false)) {
+        val relation = (factor as? DivMod)?.takeIf { it.isWide } ?: continue
+        val wideDividend = checkNotNull(relation.wideDividend)
+        val wideQuotient = checkNotNull(relation.wideQuotient)
+        val wideRemainder = checkNotNull(relation.wideRemainder)
+        for ((expression, quotient) in listOf(wideQuotient to true, wideRemainder to false)) {
             val count = expression.coefficients.size.toLong()
             cancellation.charge(count * (1L + count.toString(2).length))
             if (cancellation()) return emptyList()
@@ -80,8 +85,8 @@ internal fun wideDivModDefinitions(
                 val next = weights.getOrNull(i + 1)?.value
                 val radix = next?.div(weight)
                 val validRadix = radix == null || (radix > BIG_ONE && radix * weight == next)
-                if (!validRadix || output in relation.dividend.coefficients ||
-                    (output in relation.quotient.coefficients && output in relation.remainder.coefficients) ||
+                if (!validRadix || output in wideDividend.coefficients ||
+                    (output in wideQuotient.coefficients && output in wideRemainder.coefficients) ||
                     !problem.intBounds.hasLower(output) || problem.intBounds.lower(output) == Long.MIN_VALUE) continue
                 definitions += WideDivModDefinition(relation, output, quotient, expression, weight, radix)
             }

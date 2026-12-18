@@ -60,7 +60,7 @@ internal fun elementResultDefinitions(
     val definitions = ArrayList<SweepNode>()
     for (factor in problem.factors) {
         if (cancellation.definitionStopped()) return emptyList()
-        val element = factor as? Element ?: continue
+        val element = (factor as? Element)?.takeIf { !it.isReal } ?: continue
         val output = element.result
         val bounds = problem.intBounds
         // NO_WRITE reserves Long.MIN_VALUE, so that output remains searched.

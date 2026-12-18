@@ -1,10 +1,9 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
 import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.RealProduct
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.formats.smtlib.SmtLib
@@ -112,7 +111,7 @@ class PreparedSourcePlanTest {
             3,
             arrayOf(domain, IntDomain(0, 2), IntDomain(0, 1)),
             arrayOf(
-                ContinuousProduct(0, 0, 1),
+                Product.real(0, 0, 1),
                 AllDifferent(intArrayOf(0, 1), 0, 3),
                 Linear(intArrayOf(1), intArrayOf(2), LinearOp.GE, 0),
             ),
@@ -153,7 +152,7 @@ class PreparedSourcePlanTest {
             0,
             1,
             arrayOf(IntDomain(1, 2)),
-            arrayOf(RealProduct(0, 0, 1, 1.0, 4.0)),
+            arrayOf(Product.mixed(0, 0, 1, 1.0, 4.0)),
             numRealVars = 2,
             realLower = doubleArrayOf(1.0, 4.0),
             realUpper = doubleArrayOf(4.0, 4.0),
@@ -173,7 +172,7 @@ class PreparedSourcePlanTest {
             2,
             arrayOf(IntDomain(0, 3), IntDomain(0, 3).excludeValue(1)),
             arrayOf(
-                ContinuousProduct(0, 0, 0),
+                Product.real(0, 0, 0),
                 Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2),
                 AllDifferent(intArrayOf(0, 1), 0, 4),
             ),
@@ -207,7 +206,7 @@ class PreparedSourcePlanTest {
             2,
             arrayOf(IntDomain(0, 2), IntDomain(0, 2).excludeValue(1)),
             arrayOf(
-                RealProduct(0, 0, 1, 1.0, 1.0),
+                Product.mixed(0, 0, 1, 1.0, 1.0),
                 AllDifferent(intArrayOf(0, 1), 0, 3),
             ),
             numRealVars = 2,
@@ -229,7 +228,7 @@ class PreparedSourcePlanTest {
     @Test
     fun `selected complete linear encoding should override a nonlinear factor representation`() {
         for (support in listOf(EncoderSupport.DIRECT, EncoderSupport.EQUIVALENT)) {
-            val product = ContinuousProduct(0, 0, 0)
+            val product = Product.real(0, 0, 0)
             val source = Problem(
                 0,
                 1,
@@ -889,7 +888,7 @@ class PreparedSourcePlanTest {
             0,
             1,
             arrayOf(IntDomain(0, 2)),
-            arrayOf(ContinuousProduct(0, 0, 1), row),
+            arrayOf(Product.real(0, 0, 1), row),
             numRealVars = 2,
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(2.0, 4.0),
@@ -923,9 +922,9 @@ class PreparedSourcePlanTest {
             2,
             arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
             arrayOf(
-                ContinuousProduct(0, 0, 2),
+                Product.real(0, 0, 2),
                 AllDifferent(intArrayOf(0, 1), 0, 3),
-                RealProduct(1, 0, 1, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY),
+                Product.mixed(1, 0, 1, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY),
             ),
             numRealVars = 3,
             realLower = doubleArrayOf(0.0, Double.NEGATIVE_INFINITY, 2.0),

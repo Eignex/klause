@@ -78,7 +78,7 @@ Its rounding can differ from a sequential row sum. Strict boundaries, reificatio
 and integer indicators use the resulting activity; nonfinite enabled activities
 remain violated. These degrees grant no source acceptance authority.
 
-`ContinuousProduct`, real `Power`, `RealProduct` and `RealAbs` grade floating
+Real and mixed `Product`, real `Power` and real `Abs` grade floating
 assignments with native invariants while retaining their exact source relations.
 Scores substitute every aliased role together, repairs respect declared real bounds
 and keep both inverse signs, and nonfinite arithmetic never scores zero.

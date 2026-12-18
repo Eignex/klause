@@ -168,7 +168,9 @@ hull is a relaxation, and open arithmetic encoders claim no NValue coverage.
 dividend's sign; `EUCLIDEAN` requires a nonnegative remainder. Both require a
 nonzero divisor, the exact equation
 `dividend = divisor * quotient + remainder`, and remainder magnitude smaller than
-the divisor's. `WideDivMod` keeps exact affine digit views beyond signed-word range.
+the divisor's. For values wider than a signed word, `DivMod` also carries an exact
+affine digit-view form over a literal divisor so arbitrary-width values remain on
+the factor and never enter `IntDomain`, the trail or the LP core.
 
 Frontends share outputs only for identical operands and convention. Schema,
 FlatZinc and XCSP3 compilation use a private `lowering.DivModRelationIndex`, keyed
@@ -181,26 +183,29 @@ eligible outputs and correlated repairs.
 
 ### Absolute-value relations
 
-`Abs` retains `result = |operand|`. Linear encoding requires nonnegativity and the
-disjunction of positive and negative equalities; polynomial encoding retains the
-same formula. `AffineAbs` supports wide exact affine operands and `RealAbs` real coordinates. Aliases and remapping
-preserve operand and result roles.
+`Abs` retains `result = |operand|` over integer coordinates, real coordinates, or
+wide exact affine integer expressions (keeping arbitrary-width digit sums on the
+factor). Linear encoding requires nonnegativity and the disjunction of positive
+and negative equalities; polynomial encoding retains the same formula. Aliases and
+remapping preserve operand and result roles.
 
 ### Extrema and element relations
 
-`ArrayMinMax` and integer `Element` keep their native payloads, and their linear,
-difference and polynomial encoders share relation construction in `lowering`. An
-extremum bounds every operand and equals at least one of them; an element guards
-each selected equality by its exact index value. Native finite projections remain
-available alongside arithmetic participation.
+`ArrayMinMax` and `Element` each cover both integer and real coordinates, and
+their linear, difference (integer forms) and polynomial encoders share relation
+construction in `lowering`. An extremum bounds every operand and equals at least
+one of them; an element guards each selected equality by its exact integer index
+value. Native finite projections remain available alongside arithmetic participation
+for integer forms, while real `Element` retains integer index-bound propagation.
 
-`RealArrayMinMax` and `RealElement` are the real-valued counterparts: their implied
-inequalities form a relaxation, and complete encoders also require the selected
-equality. With a positive feasibility tolerance, finite satisfaction and optimization
-use `lowering.lowerRealExtremum` to state each extremum as linear rows and indicator
-rows over 0/1 selectors. The float LP enforces those rows as search chooses an
-attaining operand. Numerical enumeration over the original discrete coordinates
-keeps the extremum leaf-enforced, so ties add no discrete assignments.
+For real-valued `ArrayMinMax` and `Element`, implied inequalities form a
+relaxation and complete encoders also require the selected equality. With a
+positive feasibility tolerance, finite satisfaction and optimization use
+`lowering.lowerRealExtremum` to state each real extremum as linear rows and
+indicator rows over 0/1 selectors. The float LP enforces those rows as search
+chooses an attaining operand. Numerical enumeration over the original discrete
+coordinates keeps the real extremum leaf-enforced, so ties add no discrete
+assignments.
 
 ### Exact linear source relations
 
@@ -269,6 +274,12 @@ objective normalization.
 `factor.global.Distinct` retains exact affine operands over integer, Boolean and
 real coordinates with arbitrary-width rational coefficients. An optional activator
 is equivalent to the whole relation, so a false activator requires a collision.
+It stays separate from `AllDifferent` because the two carry incompatible contracts:
+`AllDifferent` is a bare-integer finite-domain global with per-position optional
+presence, excepted values, bounds-consistency mode, value-symmetry anonymity,
+disjoint-interval splitting, Lagrangian bounds and Hall/assignment cuts, whereas
+`Distinct` combines multi-namespace rational affine terms with whole-relation
+Boolean equivalence.
 Unguarded unit integer operands `x + c` use original-coordinate matching/Hall
 filtering with exact integer offsets and historical source bound/hole reasons.
 Other finite operands and reified relations retain pinned checking. Local search grades collisions exactly
@@ -278,14 +289,16 @@ pairwise comparisons, and polynomial encoders defer the expansion to query
 normalization. Finite sources with complete native support stay with their finite
 owner.
 
-### Finite real product choices
+### Products
 
-`ContinuousProduct` retains an exact real product and may capture a declared finite
-operand domain with Boolean literals equivalent to each operand value. The linear
-encoder installs an exact value cover, guarded product rows and guard equivalences;
-the polynomial encoder enforces the same domain, guards and product. Witness checks
-include the product, domain and guards, and rays keep the finite operand fixed.
-Unguarded products receive no LP completion authority.
+`Product` retains `result = a * b` in three coordinate kinds: integer (`Int × Int → Int`),
+mixed (`Int × Real → Real`, carrying the real operand's declared bounds for McCormick
+relaxation), and real (`Real × Real → Real`). A real `Product` may also capture a
+declared finite operand domain with Boolean literals equivalent to each operand
+value. The linear encoder installs an exact value cover, guarded product rows and
+guard equivalences; the polynomial encoder enforces the same domain, guards and
+product. Witness checks include the product, domain and guards, and rays keep the
+finite operand fixed. Unguarded real products receive no LP completion authority.
 
 ## Engine projections and factor capabilities
 
@@ -389,11 +402,9 @@ single role as a supported-model flag.
 | `Linear`, `ExactLinear`, `LinearIndicator`, reified linear rows | Integer forms; continuous forms need source completion | Yes | Yes |
 | `AllDifferent`, `Distinct` | Yes for finite coordinates | Yes | Yes |
 | `Increasing`, `ComparisonClause` | Yes | Yes | Yes |
-| Integer `Product` | Yes | None unless a source reduction makes it affine | Yes |
-| `RealProduct` | Continuous completion required | Conditioned integer operand | Yes |
-| `ContinuousProduct` | Continuous completion required | Declared finite operand choices | Yes |
-| `Abs`, `AffineAbs`, element and extrema relations | Integer forms; real forms need completion | Yes | Yes |
-| `DivMod`, `WideDivMod` | Yes | Literal or conditioned divisor; wide affine division has a literal divisor | Yes |
+| `Product` | Integer form; mixed and real forms need continuous completion | Conditioned integer operand (mixed) or declared finite operand choices (real) | Yes |
+| `Abs`, `Element`, `ArrayMinMax` | Integer forms (and integer index bounds on real `Element`); real forms need completion | Yes | Yes |
+| `DivMod` | Yes (coordinate and wide affine forms) | Literal or conditioned divisor; wide affine form has a literal divisor | Yes |
 | `Power` | Integer form | Affine exponent or conditioned integer base | Yes |
 | `RealFiniteDomain` | Empty membership refutes; other cases need completion | Yes | Yes |
 | `ExactRealEquality` | No finite projection | No | Algebraic values; symbolic values need function completion |

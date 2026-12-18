@@ -3,8 +3,8 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.PooledGuidanceKind
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
@@ -134,7 +134,7 @@ class SourceExecutionTest {
         val source = Problem(2, 0, emptyArray(), arrayOf(
             Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
             Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
-            ContinuousProduct(0, 0, 1),
+            Product.real(0, 0, 1),
         ), numRealVars = 2, realLower = doubleArrayOf(1.0, 1.0), realUpper = doubleArrayOf(1.0, 1.0))
         val original = source.pipelineRequest()
         val budget = PresolveBudget(1_000_000)
@@ -156,7 +156,7 @@ class SourceExecutionTest {
         val source = Problem(2, 0, emptyArray(), arrayOf(
             Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
             Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
-            ContinuousProduct(0, 0, 1),
+            Product.real(0, 0, 1),
         ), numRealVars = 2, realLower = doubleArrayOf(1.0, 1.0), realUpper = doubleArrayOf(1.0, 1.0))
         val invocation = SourceSetup.prepare(SourceSetupRequest(
             SourceAttachment(source), ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
@@ -181,7 +181,7 @@ class SourceExecutionTest {
         val source = Problem(2, 0, emptyArray(), arrayOf(
             Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
             Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
-            ContinuousProduct(0, 0, 1),
+            Product.real(0, 0, 1),
         ), numRealVars = 2, realLower = doubleArrayOf(1.0, 1.0), realUpper = doubleArrayOf(1.0, 1.0))
         val invocation = SourceSetup.prepare(SourceSetupRequest(
             SourceAttachment(source), ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
@@ -202,7 +202,7 @@ class SourceExecutionTest {
         val source = Problem(2, 0, emptyArray(), arrayOf(
             Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
             Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
-            ContinuousProduct(0, 0, 1),
+            Product.real(0, 0, 1),
         ), numRealVars = 2, realLower = doubleArrayOf(1.0, 1.0), realUpper = doubleArrayOf(1.0, 1.0))
         val invocation = SourceSetup.prepare(SourceSetupRequest(
             SourceAttachment(source), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK,
@@ -226,7 +226,7 @@ class SourceExecutionTest {
         val source = Problem(2, 0, emptyArray(), arrayOf(
             Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
             Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
-            ContinuousProduct(0, 0, 1),
+            Product.real(0, 0, 1),
         ), numRealVars = 2, realLower = doubleArrayOf(1.0, 1.0), realUpper = doubleArrayOf(1.0, 1.0))
         val original = source.pipelineRequest()
         val preparation = original.prepareSource(PresolveConfig.parse("off,+bve"), null,
@@ -451,7 +451,7 @@ class SourceExecutionTest {
             0,
             0,
             emptyArray(),
-            arrayOf(ContinuousProduct(0, 0, 1)),
+            arrayOf(Product.real(0, 0, 1)),
             numRealVars = 2,
             realLower = doubleArrayOf(1.0, 1.0),
             realUpper = doubleArrayOf(1.0, 1.0),
@@ -479,7 +479,7 @@ class SourceExecutionTest {
             0,
             0,
             emptyArray(),
-            arrayOf(ContinuousProduct(0, 0, 1)),
+            arrayOf(Product.real(0, 0, 1)),
             numRealVars = 2,
             realLower = doubleArrayOf(1.0, 1.0),
             realUpper = doubleArrayOf(1.0, 1.0),

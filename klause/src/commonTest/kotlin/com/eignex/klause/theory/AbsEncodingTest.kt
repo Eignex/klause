@@ -5,11 +5,8 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.AbsAffineValue
-import com.eignex.klause.factor.arithmetic.AffineAbs
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.RealAbs
-import com.eignex.klause.factor.arithmetic.RealProduct
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.ir.Factor
@@ -72,7 +69,7 @@ class AbsEncodingTest {
             Array(2) { IntDomain(-2, 2) },
             arrayOf<Factor>(
                 Abs(0, 1),
-                RealProduct(0, 0, 1, 0.0, 0.0),
+                Product.mixed(0, 0, 1, 0.0, 0.0),
             ),
             numRealVars = 2,
             realLower = doubleArrayOf(0.0, 0.0),
@@ -166,8 +163,8 @@ class AbsEncodingTest {
             0,
             emptyArray(),
             arrayOf<Factor>(
-                ContinuousProduct(0, 0, 2),
-                RealAbs(0, 1),
+                Product.real(0, 0, 2),
+                Abs.real(0, 1),
                 Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, -1.0),
             ),
             numRealVars = 3,
@@ -195,7 +192,7 @@ class AbsEncodingTest {
         val source = parsed.problem
         val plan = source.prepareExecutionPlan()
         val integer = parsed.intVarsByName.getValue("n")
-        val relation = source.factors.filterIsInstance<RealAbs>().single()
+        val relation = source.factors.filterIsInstance<Abs>().single { it.isReal }
 
         val result = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source).solve())
 
@@ -215,7 +212,7 @@ class AbsEncodingTest {
                 constraint float_abs(x,y); constraint float_lin_eq([3.0],[x],-1.0); solve satisfy;""",
             exactFloats = true,
         )
-        val relation = parsed.problem.factors.filterIsInstance<RealAbs>().single()
+        val relation = parsed.problem.factors.filterIsInstance<Abs>().single { it.isReal }
 
         val result = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.problem).solve())
 
@@ -230,7 +227,7 @@ class AbsEncodingTest {
                 constraint float_eq(x,0.0); constraint float_eq(y,1.0); solve satisfy;""",
             exactFloats = true,
         )
-        assertIs<LinearForm.Relaxation>(parsed.problem.factors.filterIsInstance<RealAbs>().single().linearForm)
+        assertIs<LinearForm.Relaxation>(parsed.problem.factors.filterIsInstance<Abs>().single { it.isReal }.linearForm)
 
         val result = BacktrackSolver.source(parsed.problem).solve()
 
@@ -259,7 +256,7 @@ class AbsEncodingTest {
             exactFloats = true,
         )
         val source = parsed.problem
-        val relation = source.factors.filterIsInstance<RealAbs>().single()
+        val relation = source.factors.filterIsInstance<Abs>().single { it.isReal }
         val boolean = parsed.boolVarsByName.getValue("zero")
         val queries = OpenExactNeighborhood(source, TheoryParams(), preparedSource = source.prepareExecutionPlan())
         queries.use {
@@ -284,7 +281,7 @@ class AbsEncodingTest {
                 "(assert (= (abs (* 9223372036854775808 x)) 9223372036854775808)) " +
                 "(assert (distinct x (- 1))) (assert (distinct x 1))",
         ).model
-        val relation = source.factors.filterIsInstance<AffineAbs>().single()
+        val relation = source.factors.filterIsInstance<Abs>().single { it.isAffine }
 
         val result = BacktrackSolver.source(source).solve()
 
@@ -315,7 +312,7 @@ class AbsEncodingTest {
 
             assertTrue(sample.boolValue(0))
             assertTrue(sample.exactIntValue(input.intVarNames.getValue("x")).toString() in setOf("-1", "1"))
-            assertTrue(source.factors.filterIsInstance<AffineAbs>().single().isSatisfied(sample::exactIntValue))
+            assertTrue(source.factors.filterIsInstance<Abs>().single { it.isAffine }.isSatisfied(sample::exactIntValue))
             assertEquals(SourceEvidenceCheck.Checked, binding.checkWitness(sample, ExecutionControl.Never))
             val rejected = sample.copy(bools = sample.bools.also { values -> values[0] = false })
             assertEquals(
@@ -336,8 +333,8 @@ class AbsEncodingTest {
             2,
             Array(2) { IntDomain(-2, 2) },
             arrayOf<Factor>(
-                AffineAbs(AbsAffineValue(mapOf(0 to scale), BIG_ZERO), AbsAffineValue(mapOf(1 to scale), BIG_ZERO)),
-                RealProduct(0, 0, 1, 0.0, 0.0),
+                Abs(AbsAffineValue(mapOf(0 to scale), BIG_ZERO), AbsAffineValue(mapOf(1 to scale), BIG_ZERO)),
+                Product.mixed(0, 0, 1, 0.0, 0.0),
             ),
             numRealVars = 2,
             realLower = doubleArrayOf(0.0, 0.0),

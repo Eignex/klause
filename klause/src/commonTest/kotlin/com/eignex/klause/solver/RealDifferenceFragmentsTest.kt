@@ -1,7 +1,7 @@
 package com.eignex.klause.solver
 
 import com.eignex.klause.factor.arithmetic.ExactLinear
-import com.eignex.klause.factor.table.RealElement
+import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -46,7 +46,7 @@ class RealDifferenceFragmentsTest {
             arrayOf(
                 ExactLinear.of(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
                     LinearOp.EQ, BigFraction.ONE),
-                RealElement(0, 0, doubleArrayOf(0.0, 1.0), indexOffset = 0),
+                Element.real(0, 0, doubleArrayOf(0.0, 1.0), indexOffset = 0),
             ),
             numRealVars = 1, realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
@@ -114,7 +114,7 @@ class RealDifferenceFragmentsTest {
             ExactLinear.of(intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
                 listOf(BigFraction.ONE, BigFraction.ONE.negated()), LinearOp.LE, BigFraction.ZERO,
                 strict = true, activator = 0),
-            RealElement(0, 0, intArrayOf(1, 2), indexOffset = 0),
+            Element.real(0, 0, intArrayOf(1, 2), indexOffset = 0),
         ), numRealVars = 3, realLower = DoubleArray(3) { Double.NEGATIVE_INFINITY },
             realUpper = DoubleArray(3) { Double.POSITIVE_INFINITY }).bake()
             .withRealDifferenceSystem(ExecutionControl.Never)
@@ -137,7 +137,7 @@ class RealDifferenceFragmentsTest {
             ExactLinear.of(intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
                 listOf(BigFraction.ONE, BigFraction.ONE.negated()), LinearOp.LE, BigFraction.ZERO,
                 strict = true, activator = 0),
-            RealElement(0, 0, intArrayOf(1, 2), indexOffset = 0),
+            Element.real(0, 0, intArrayOf(1, 2), indexOffset = 0),
         ), numRealVars = 3, realLower = DoubleArray(3) { Double.NEGATIVE_INFINITY },
             realUpper = DoubleArray(3) { Double.POSITIVE_INFINITY }).bake()
             .withRealDifferenceSystem(ExecutionControl.Never)
@@ -165,7 +165,7 @@ class RealDifferenceFragmentsTest {
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) }, arrayOf(
             ExactLinear.of(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
                 LinearOp.EQ, BigFraction.ONE),
-            RealElement(0, 0, doubleArrayOf(0.0, 1.0), indexOffset = 0),
+            Element.real(0, 0, doubleArrayOf(0.0, 1.0), indexOffset = 0),
         ), numRealVars = 1, realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY)).bake()
             .withRealDifferenceSystem(ExecutionControl.Never)
@@ -188,7 +188,7 @@ class RealDifferenceFragmentsTest {
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) }, arrayOf(
             ExactLinear.of(intArrayOf(Term.ofRealVar(2)), listOf(BigFraction.ONE),
                 LinearOp.EQ, BigFraction.ONE),
-            RealElement(1, 2, doubleArrayOf(0.0, 1.0), indexOffset = 0),
+            Element.real(1, 2, doubleArrayOf(0.0, 1.0), indexOffset = 0),
         ), numRealVars = 3, realLower = DoubleArray(3) { Double.NEGATIVE_INFINITY },
             realUpper = DoubleArray(3) { Double.POSITIVE_INFINITY }).bake()
             .withRealDifferenceSystem(ExecutionControl.Never)
@@ -225,7 +225,7 @@ class RealDifferenceFragmentsTest {
     @Test
     fun `stopped real graph preparation should discard its prefix and retain spent work`() {
         val problem = Problem(0, 1, arrayOf(IntDomain(0, 1)), arrayOf(
-            RealElement(0, 0, doubleArrayOf(0.0, 1.0), indexOffset = 0),
+            Element.real(0, 0, doubleArrayOf(0.0, 1.0), indexOffset = 0),
         ), numRealVars = 1, realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY)).bake()
         var work = 0L
@@ -284,7 +284,7 @@ class RealDifferenceFragmentsTest {
         val problem = Problem(0, 1, arrayOf(IntDomain(0, 1)), arrayOf(
             ExactLinear.of(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
                 LinearOp.EQ, BigFraction.ONE),
-            RealElement(0, 0, doubleArrayOf(0.0, 1.0), indexOffset = 0),
+            Element.real(0, 0, doubleArrayOf(0.0, 1.0), indexOffset = 0),
         ), numRealVars = 1, realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY))
 

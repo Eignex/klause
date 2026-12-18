@@ -107,9 +107,10 @@ term false.
 
 ## Absolute-value source forms
 
-Schema integer `abs` and `realAbs`, FlatZinc `int_abs`, SMT-LIB integer `abs` and XCSP3
-`abs`/`dist` retain [absolute-value relations](02-model.md#absolute-value-relations).
-Wide SMT-LIB and XCSP3 operands can use `AffineAbs`. FlatZinc floats use `RealAbs`.
+Schema integer `abs` and `realAbs`, FlatZinc `int_abs` and `float_abs`, SMT-LIB
+integer `abs` and XCSP3 `abs`/`dist` retain [absolute-value relations](02-model.md#absolute-value-relations)
+as `Abs`, using its wide affine form for wide SMT-LIB and XCSP3 operands and its
+real form for FlatZinc floats.
 SMT-LIB real `abs` is unsupported, and the other file formats have no absolute-value
 syntax.
 
@@ -410,11 +411,11 @@ available; unsupported operations return undecided.
 
 ### Product representations
 
-| Factor | Source relation | Execution |
+| Form | Source relation | Execution |
 |---|---|---|
-| `Product` | Int × Int → Int | Finite propagation and search |
-| `RealProduct` | Finite Int × Real → Real | Exact linear completion once the integer is fixed; LP relaxation otherwise |
-| `ContinuousProduct` | Real × Real → Real | Exact polynomial completion beside finite factors |
+| `Product` (`INTEGER`) | Int × Int → Int | Finite propagation and search |
+| `Product` (`MIXED`) | Finite Int × Real → Real | Exact linear completion once the integer is fixed; LP relaxation otherwise |
+| `Product` (`REAL`) | Real × Real → Real | Exact polynomial completion beside finite factors |
 
 The DSL admits product equalities such as `(x * x * y) eq z`, `(x * y) eq 2.0`
 and `((x + 0.5) * y) eq z`; multiplication by a constant stays affine.

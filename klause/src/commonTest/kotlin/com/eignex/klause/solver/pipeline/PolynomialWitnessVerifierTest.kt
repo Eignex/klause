@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.factor.arithmetic.RealProduct
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
@@ -21,7 +21,7 @@ class PolynomialWitnessVerifierTest {
             numBoolVars = 0,
             numIntVars = 1,
             intDomains = arrayOf(IntDomain(0, 2)),
-            factors = arrayOf(RealProduct(0, 0, 0, 1.0, 1.0)),
+            factors = arrayOf(Product.mixed(0, 0, 0, 1.0, 1.0)),
             numRealVars = 1,
             realLower = doubleArrayOf(1.0),
             realUpper = doubleArrayOf(1.0),
@@ -49,7 +49,7 @@ class PolynomialWitnessVerifierTest {
             numBoolVars = 0,
             numIntVars = 1,
             intDomains = arrayOf(IntDomain(0, 2)),
-            factors = arrayOf(RealProduct(0, 0, 0, 1.0, 1.0)),
+            factors = arrayOf(Product.mixed(0, 0, 0, 1.0, 1.0)),
             numRealVars = 1,
             realLower = doubleArrayOf(1.0),
             realUpper = doubleArrayOf(1.0),
@@ -81,7 +81,7 @@ class PolynomialWitnessVerifierTest {
             numBoolVars = 0,
             numIntVars = 1,
             intDomains = arrayOf(IntDomain(0, 2)),
-            factors = arrayOf(RealProduct(0, 0, 0, 1.0, 1.0)),
+            factors = arrayOf(Product.mixed(0, 0, 0, 1.0, 1.0)),
             numRealVars = 1,
             realLower = doubleArrayOf(1.0),
             realUpper = doubleArrayOf(1.0),

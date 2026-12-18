@@ -3,7 +3,7 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.selector.IndomainMin
-import com.eignex.klause.factor.arithmetic.RealProduct
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
@@ -139,7 +139,7 @@ class PolynomialStrategyAdaptersTest {
             1,
             1,
             arrayOf(IntDomain(1, 1)),
-            arrayOf(clause, RealProduct(0, 0, 0, 1.0, 1.0)),
+            arrayOf(clause, Product.mixed(0, 0, 0, 1.0, 1.0)),
             numRealVars = 1,
             realLower = doubleArrayOf(1.0),
             realUpper = doubleArrayOf(1.0),
@@ -175,7 +175,7 @@ class PolynomialStrategyAdaptersTest {
             numBoolVars = 0,
             numIntVars = 1,
             intDomains = arrayOf(IntDomain(0, 2)),
-            factors = arrayOf(RealProduct(0, 0, 0, 1.0, 1.0)),
+            factors = arrayOf(Product.mixed(0, 0, 0, 1.0, 1.0)),
             numRealVars = 1,
             realLower = doubleArrayOf(1.0),
             realUpper = doubleArrayOf(1.0),
@@ -213,7 +213,7 @@ class PolynomialStrategyAdaptersTest {
             numBoolVars = 0,
             numIntVars = 1,
             intDomains = arrayOf(IntDomain(0, 0)),
-            factors = arrayOf(RealProduct(0, 0, 0, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY)),
+            factors = arrayOf(Product.mixed(0, 0, 0, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY)),
             numRealVars = 1,
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
@@ -267,7 +267,7 @@ class PolynomialStrategyAdaptersTest {
             numBoolVars = 0,
             numIntVars = 1,
             intDomains = arrayOf(IntDomain(0, 1)),
-            factors = arrayOf(RealProduct(0, 0, 0, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY)),
+            factors = arrayOf(Product.mixed(0, 0, 0, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY)),
             numRealVars = 1,
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
@@ -344,7 +344,7 @@ class PolynomialStrategyAdaptersTest {
             0,
             2,
             arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
-            arrayOf(RealProduct(0, 0, 0, 1.0, 1.0)),
+            arrayOf(Product.mixed(0, 0, 0, 1.0, 1.0)),
             numRealVars = 1,
             realLower = doubleArrayOf(1.0),
             realUpper = doubleArrayOf(1.0),
@@ -380,7 +380,7 @@ class PolynomialStrategyAdaptersTest {
             0,
             1,
             arrayOf(IntDomain(0, 2)),
-            arrayOf(RealProduct(0, 0, 0, 1.0, 1.0)),
+            arrayOf(Product.mixed(0, 0, 0, 1.0, 1.0)),
             numRealVars = 1,
             realLower = doubleArrayOf(1.0),
             realUpper = doubleArrayOf(1.0),
@@ -415,7 +415,7 @@ class PolynomialStrategyAdaptersTest {
             0,
             1,
             arrayOf(IntDomain(1, 1)),
-            arrayOf(RealProduct(0, 0, 0, 1.0, 1.0)),
+            arrayOf(Product.mixed(0, 0, 0, 1.0, 1.0)),
             numRealVars = 1,
             realLower = doubleArrayOf(1.0),
             realUpper = doubleArrayOf(1.0),

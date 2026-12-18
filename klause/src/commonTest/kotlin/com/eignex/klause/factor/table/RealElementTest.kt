@@ -24,7 +24,7 @@ class RealElementTest {
             0,
             1,
             arrayOf(IntDomain(1, 1)),
-            arrayOf<Factor>(RealElement(0, 0, intArrayOf(0))),
+            arrayOf<Factor>(Element.real(0, 0, intArrayOf(0))),
             numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
@@ -44,7 +44,7 @@ class RealElementTest {
             0,
             1,
             arrayOf(IntDomain(1, 3)),
-            arrayOf<Factor>(RealElement(0, 0, doubleArrayOf(3.0, 1.0, 2.0))),
+            arrayOf<Factor>(Element.real(0, 0, doubleArrayOf(3.0, 1.0, 2.0))),
             numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(4.0),
@@ -64,7 +64,7 @@ class RealElementTest {
             0,
             1,
             arrayOf(IntDomain(Int.MAX_VALUE.toLong() + 1, Int.MAX_VALUE.toLong() + 1)),
-            arrayOf<Factor>(RealElement(0, 0, doubleArrayOf(1.5, 2.5), indexOffset = Int.MAX_VALUE)),
+            arrayOf<Factor>(Element.real(0, 0, doubleArrayOf(1.5, 2.5), indexOffset = Int.MAX_VALUE)),
             numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(3.0),
@@ -82,8 +82,8 @@ class RealElementTest {
             1,
             arrayOf(IntDomain(1, 2)),
             arrayOf<Factor>(
-                RealElement(0, 0, doubleArrayOf(1.0, 2.0)),
-                RealElement(0, 0, doubleArrayOf(2.0, 1.0)),
+                Element.real(0, 0, doubleArrayOf(1.0, 2.0)),
+                Element.real(0, 0, doubleArrayOf(2.0, 1.0)),
             ),
             numRealVars = 1,
             realLower = doubleArrayOf(0.0),
@@ -101,7 +101,7 @@ class RealElementTest {
             0,
             1,
             arrayOf(IntDomain(1, 2)),
-            arrayOf<Factor>(RealElement(0, 0, doubleArrayOf(1.0, 2.0))),
+            arrayOf<Factor>(Element.real(0, 0, doubleArrayOf(1.0, 2.0))),
             numRealVars = 1,
             realLower = doubleArrayOf(2.0),
             realUpper = doubleArrayOf(2.0),
@@ -123,7 +123,7 @@ class RealElementTest {
             0,
             1,
             arrayOf(IntDomain(2, 2)),
-            arrayOf<Factor>(RealElement(0, 1, intArrayOf(0, 1))),
+            arrayOf<Factor>(Element.real(0, 1, intArrayOf(0, 1))),
             numRealVars = 2,
             realLower = doubleArrayOf(2.0, 3.0),
             realUpper = doubleArrayOf(2.0, 3.0),
@@ -140,7 +140,7 @@ class RealElementTest {
             0,
             1,
             arrayOf(IntDomain(0, 0)),
-            arrayOf<Factor>(RealElement(0, 0, doubleArrayOf(), indexOffset = 0)),
+            arrayOf<Factor>(Element.real(0, 0, doubleArrayOf(), indexOffset = 0)),
             numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
@@ -153,14 +153,14 @@ class RealElementTest {
 
     @Test
     fun `remapping should preserve real selection order and coordinate namespaces`() {
-        val source = RealElement(1, 0, intArrayOf(0, 1, 0), indexOffset = -2)
+        val source = Element.real(1, 0, intArrayOf(0, 1, 0), indexOffset = -2)
 
-        val remapped = assertIs<RealElement>(source.remap(VarRemap(intArrayOf(), intArrayOf(1, 0), intArrayOf(1, 0))))
+        val remapped = assertIs<Element>(source.remap(VarRemap(intArrayOf(), intArrayOf(1, 0), intArrayOf(1, 0))))
 
         assertEquals(0, remapped.idx)
         assertEquals(1, remapped.result)
         assertEquals(-2, remapped.indexOffset)
-        assertContentEquals(intArrayOf(1, 0, 1), remapped.entries)
+        assertContentEquals(intArrayOf(1, 0, 1), remapped.realEntries)
         assertNotEquals(source.structuralKey(), remapped.structuralKey())
     }
 }

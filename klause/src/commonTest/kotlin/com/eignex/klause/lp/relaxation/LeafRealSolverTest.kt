@@ -1,10 +1,9 @@
 package com.eignex.klause.lp.relaxation
 
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
 import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
-import com.eignex.klause.factor.arithmetic.RealProduct
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -263,7 +262,7 @@ class LeafRealSolverTest {
             0,
             0,
             emptyArray(),
-            arrayOf(ContinuousProduct(0, 0, 1)),
+            arrayOf(Product.real(0, 0, 1)),
             numRealVars = 2,
             realLower = doubleArrayOf(1.0, 2.0),
             realUpper = doubleArrayOf(1.0, 2.0),
@@ -370,7 +369,7 @@ class LeafRealSolverTest {
             1,
             arrayOf(IntDomain(1, 3)),
             arrayOf(
-                RealProduct(0, 0, 1, 0.0, 5.0),
+                Product.mixed(0, 0, 1, 0.0, 5.0),
                 Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0), intArrayOf(1), LinearOp.EQ, 6L),
             ),
             numRealVars = 2,

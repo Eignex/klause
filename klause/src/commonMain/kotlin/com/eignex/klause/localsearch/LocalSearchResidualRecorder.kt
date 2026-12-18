@@ -55,7 +55,7 @@ internal class LocalSearchResidualRecorder {
                 val bools = factor.boolVars.distinct()
                 val ints = when (factor) {
                     is Cumulative -> cumulativeCoordinates(state, fid, factor)
-                    is Element -> elementCoordinates(state, factor)
+                    is Element -> if (!factor.isReal) elementCoordinates(state, factor) else factor.intVars.distinct()
                     else -> factor.intVars.distinct()
                 }
                 LocalSearchResidualFactor(

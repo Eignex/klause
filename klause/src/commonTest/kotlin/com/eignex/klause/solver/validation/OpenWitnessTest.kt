@@ -1,9 +1,8 @@
 package com.eignex.klause.solver.validation
 
+import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.arithmetic.RealArrayMinMax
-import com.eignex.klause.factor.arithmetic.RealProduct
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -61,7 +60,7 @@ class OpenWitnessTest {
     @Test
     fun `real min max points should be checked before discrete propagation`() {
         for (maximum in listOf(false, true)) {
-            val source = Problem(0, 0, emptyArray(), arrayOf(RealArrayMinMax(2, intArrayOf(0, 1), maximum)),
+            val source = Problem(0, 0, emptyArray(), arrayOf(ArrayMinMax.real(2, intArrayOf(0, 1), maximum)),
                 numRealVars = 3, realLower = doubleArrayOf(0.0, 1.0, 0.0),
                 realUpper = doubleArrayOf(2.0, 3.0, 3.0))
             val point = Sample(booleanArrayOf(), longArrayOf(),
@@ -77,7 +76,7 @@ class OpenWitnessTest {
 
     @Test
     fun `invalid real min max points should be rejected before discrete propagation`() {
-        val source = Problem(0, 0, emptyArray(), arrayOf(RealArrayMinMax(2, intArrayOf(0, 1), true)),
+        val source = Problem(0, 0, emptyArray(), arrayOf(ArrayMinMax.real(2, intArrayOf(0, 1), true)),
             numRealVars = 3, realLower = doubleArrayOf(0.0, 1.0, 0.0), realUpper = doubleArrayOf(2.0, 3.0, 3.0))
         val point = Sample(booleanArrayOf(), longArrayOf(), reals = doubleArrayOf(0.0, 1.0, 0.0),
             exactReals = listOf(BigFraction.ZERO, BigFraction.ONE, BigFraction.ZERO))
@@ -90,7 +89,7 @@ class OpenWitnessTest {
     @Test
     fun `valid real relations should not hide a violated discrete product`() {
         val source = Problem(0, 3, Array(3) { IntDomain(0, 9) },
-            arrayOf(RealArrayMinMax(2, intArrayOf(0, 1), true), Product(0, 1, 2)),
+            arrayOf(ArrayMinMax.real(2, intArrayOf(0, 1), true), Product(0, 1, 2)),
             numRealVars = 3, realLower = doubleArrayOf(0.0, 1.0, 0.0), realUpper = doubleArrayOf(2.0, 3.0, 3.0))
         val point = Sample(booleanArrayOf(), longArrayOf(2, 3, 5), reals = doubleArrayOf(0.0, 1.0, 1.0),
             exactReals = listOf(BigFraction.ZERO, BigFraction.ONE, BigFraction.ONE))
@@ -102,7 +101,7 @@ class OpenWitnessTest {
 
     @Test
     fun `cross domain relations should be checked before discrete projection`() {
-        val source = Problem(0, 1, arrayOf(IntDomain(0, 3)), arrayOf(RealProduct(0, 0, 1, 0.0, 2.0)),
+        val source = Problem(0, 1, arrayOf(IntDomain(0, 3)), arrayOf(Product.mixed(0, 0, 1, 0.0, 2.0)),
             numRealVars = 2, realLower = doubleArrayOf(0.0, 0.0), realUpper = doubleArrayOf(2.0, 6.0))
         val point = Sample(booleanArrayOf(), longArrayOf(2), reals = doubleArrayOf(1.0, 3.0),
             exactReals = listOf(BigFraction.ONE, BigFraction.ofLong(3)))
@@ -130,7 +129,7 @@ class OpenWitnessTest {
     @Test
     fun `discrete point checking should retain captured provider factories`() {
         val source = Problem(0, 3, Array(3) { IntDomain(0, 9) },
-            arrayOf(RealArrayMinMax(2, intArrayOf(0, 1), true), Product(0, 1, 2)),
+            arrayOf(ArrayMinMax.real(2, intArrayOf(0, 1), true), Product(0, 1, 2)),
             numRealVars = 3, realLower = doubleArrayOf(0.0, 1.0, 0.0), realUpper = doubleArrayOf(2.0, 3.0, 3.0))
         var selecting = true
         val providers = FactorProjectionProviders(propagation = PropagationProjectionProvider { factor ->

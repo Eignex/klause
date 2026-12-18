@@ -80,7 +80,7 @@ internal class NValueClauseCompletion(
 
                 is Xor -> xorRepairs(factor)
 
-                is Element -> elementRepairs(factor)
+                is Element -> if (!factor.isReal) elementRepairs(factor) else emptyList()
 
                 else -> emptyList()
             }
@@ -190,7 +190,7 @@ internal class NValueClauseCompletion(
         if (occurrences.size > MAX_INDEX_OCCURRENCES) return null
         val elements = ArrayList<Element>()
         for (fid in occurrences) {
-            val element = state.problem.factors[fid] as? Element ?: continue
+            val element = (state.problem.factors[fid] as? Element)?.takeIf { !it.isReal } ?: continue
             if (element.idx == index) elements += element
         }
         val seen = LongHashSet()
@@ -320,7 +320,7 @@ internal class NValueClauseCompletion(
     private fun enqueueFactor(fid: Int) {
         if (pending.size >= MAX_FACTOR_VISITS) return
         val factor = state.problem.factors[fid]
-        if (factor is Clause || factor is Xor || factor is Element ||
+        if (factor is Clause || factor is Xor || (factor is Element && !factor.isReal) ||
             (factor is ReifiedLinear && predicate(factor) != null)
         ) {
             pending.add(fid)

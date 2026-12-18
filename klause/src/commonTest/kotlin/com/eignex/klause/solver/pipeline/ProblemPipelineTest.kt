@@ -1,8 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.RealProduct
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.NValue
@@ -394,7 +393,7 @@ class ProblemPipelineTest {
 
     @Test
     fun `shared polynomial routing should keep the affine objective and source direction`() {
-        for (factor in listOf(ContinuousProduct(0, 0, 1), RealProduct(0, 0, 1, -1.0, 1.0))) {
+        for (factor in listOf(Product.real(0, 0, 1), Product.mixed(0, 0, 1, -1.0, 1.0))) {
             for (maximize in listOf(false, true)) {
                 val source = Problem(
                     0,

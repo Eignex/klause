@@ -1,9 +1,9 @@
 package com.eignex.klause.schema
 
+import com.eignex.klause.factor.arithmetic.Abs
+import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.RealAbs
-import com.eignex.klause.factor.arithmetic.RealArrayMinMax
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.codec.FactorCodecs
@@ -12,7 +12,7 @@ import com.eignex.klause.factor.global.AllDifferentTuples
 import com.eignex.klause.factor.global.Distinct
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.global.ValuePrecede
-import com.eignex.klause.factor.table.RealElement
+import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -184,20 +184,20 @@ fun pseudoBoolean(weights: List<BigInt>, lits: List<BoolTerm>, op: PbOp, bound: 
 
 /** `result = |operand|` over reals. */
 fun realAbs(operand: FloatHandle, result: FloatHandle): BoolExpr =
-    factor(RealAbs(0, 1), reals = listOf(operand, result))
+    factor(Abs.real(0, 1), reals = listOf(operand, result))
 
 /** `result = min(xs)` over reals. */
 fun realMin(result: FloatHandle, xs: List<FloatHandle>): BoolExpr =
-    factor(RealArrayMinMax(0, IntArray(xs.size) { it + 1 }, max = false), reals = listOf(result) + xs)
+    factor(ArrayMinMax.real(0, IntArray(xs.size) { it + 1 }, max = false), reals = listOf(result) + xs)
 
 /** `result = max(xs)` over reals. */
 fun realMax(result: FloatHandle, xs: List<FloatHandle>): BoolExpr =
-    factor(RealArrayMinMax(0, IntArray(xs.size) { it + 1 }, max = true), reals = listOf(result) + xs)
+    factor(ArrayMinMax.real(0, IntArray(xs.size) { it + 1 }, max = true), reals = listOf(result) + xs)
 
 /** `result = items(index - indexOffset)` over real variables. */
 fun realElement(index: IntTerm, items: List<FloatHandle>, result: FloatHandle, indexOffset: Int = 0): BoolExpr =
     factor(
-        RealElement(0, 0, IntArray(items.size) { it + 1 }, indexOffset),
+        Element.real(0, 0, IntArray(items.size) { it + 1 }, indexOffset),
         ints = listOf(index),
         reals = listOf(result) + items,
     )
@@ -205,7 +205,7 @@ fun realElement(index: IntTerm, items: List<FloatHandle>, result: FloatHandle, i
 /** `result = values(index - indexOffset)` over binary64 constants. */
 @JvmName("realElementOfValues")
 fun realElement(index: IntTerm, values: List<Double>, result: FloatHandle, indexOffset: Int = 0): BoolExpr =
-    factor(RealElement(0, 0, values.toDoubleArray(), indexOffset), ints = listOf(index), reals = listOf(result))
+    factor(Element.real(0, 0, values.toDoubleArray(), indexOffset), ints = listOf(index), reals = listOf(result))
 
 /** This real takes one of [values]. */
 infix fun FloatHandle.inValues(values: Collection<Double>): BoolExpr =

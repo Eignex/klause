@@ -168,7 +168,7 @@ internal class NValueEliminationMoves(
             if (occurrences.size > MAX_INDEX_OCCURRENCES) return null
             val elements = ArrayList<Element>()
             for (fid in occurrences) {
-                val element = state.problem.factors[fid] as? Element ?: continue
+                val element = (state.problem.factors[fid] as? Element)?.takeIf { !it.isReal } ?: continue
                 if (element.idx == variable && element.arrIsVars &&
                     state.invariants?.elementResultDefinition(element.result)?.factor === element
                 ) {

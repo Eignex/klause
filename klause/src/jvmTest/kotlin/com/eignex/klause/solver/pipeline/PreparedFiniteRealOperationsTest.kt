@@ -8,9 +8,9 @@ import com.eignex.klause.count.SampleQuality
 import com.eignex.klause.count.SamplingConfig
 import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Power
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
-import com.eignex.klause.factor.arithmetic.RealProduct
-import com.eignex.klause.factor.table.RealElement
+import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -48,8 +48,8 @@ class PreparedFiniteRealOperationsTest(private val relation: String, private val
         val factor: Factor = when (relation) {
             "membership" -> RealFiniteDomain(0, doubleArrayOf(0.0, 1.0))
             "empty-membership" -> RealFiniteDomain(0, doubleArrayOf())
-            "element" -> RealElement(0, 0, doubleArrayOf(0.0, 1.0), indexOffset = 0)
-            "product" -> RealProduct(0, 0, 0, 1.0, 1.0)
+            "element" -> Element.real(0, 0, doubleArrayOf(0.0, 1.0), indexOffset = 0)
+            "product" -> Product.mixed(0, 0, 0, 1.0, 1.0)
             "affine-power" -> Power(Power.Coordinate.Real(SourceRealId(0)), 1,
                 Power.Coordinate.Real(SourceRealId(1)))
             "exact-row" -> ExactLinear.of(intArrayOf(Term.ofRealVar(0), Term.ofIntVar(0)),

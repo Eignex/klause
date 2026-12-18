@@ -1,6 +1,6 @@
 package com.eignex.klause.lp.relaxation
 
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.values
@@ -323,7 +323,7 @@ internal fun LpRelaxation.leafResult(
     sink: LpStatsSink?,
 ): LeafRealResult {
     certified.float?.let { sink?.observeComponentSplit(it.blocks) }
-    if (problem.factors.any { it is ContinuousProduct && !it.hasCompleteLpCompletion() } &&
+    if (problem.factors.any { it is Product && it.isReal && !it.hasCompleteLpCompletion() } &&
         certified.verdict != LpVerdict.INFEASIBLE) {
         return LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
     }
@@ -363,7 +363,7 @@ internal fun LpRelaxation.exactLeafResult(
     objective: LinearObjective?,
     sample: Sample,
 ): LeafRealResult {
-    if (problem.factors.any { it is ContinuousProduct && it.finiteChoices?.hasGuards != true }) {
+    if (problem.factors.any { it is Product && it.isReal && it.finiteChoices?.hasGuards != true }) {
         return LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
     }
     val unboundedness = certified.unboundedness
@@ -389,7 +389,7 @@ internal fun LpRelaxation.toleranceUnboundedLeaf(
     objective: LinearObjective?,
     sample: Sample,
 ): LeafRealResult {
-    if (problem.factors.any { it is ContinuousProduct }) {
+    if (problem.factors.any { it is Product && it.isReal }) {
         return LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
     }
     val reals = floatReals(recession.point.primal, problem)

@@ -77,7 +77,7 @@ class DivModInvariantTest {
             """.trimIndent(),
         )
         val source = parsed.model
-        val relation = source.factors.filterIsInstance<WideDivMod>().single()
+        val relation = source.factors.filterIsInstance<DivMod>().single { it.isWide }
         val factorId = source.factors.indexOf(relation)
         val state = LocalSearchState(LocalSearchModel.open(source), Random(1))
         val sweep = assertNotNull(DefinitionalSweep.infer(source))
@@ -96,8 +96,8 @@ class DivModInvariantTest {
             },
         )
         assertEquals(0, state.factors[factorId].violationDegree(state, factorId))
-        assertEquals(bigIntOf(1), relation.quotient.evaluate(state.assignment::intValue))
-        assertEquals(bigIntOf(2), relation.remainder.evaluate(state.assignment::intValue))
+        assertEquals(bigIntOf(1), checkNotNull(relation.wideQuotient).evaluate(state.assignment::intValue))
+        assertEquals(bigIntOf(2), checkNotNull(relation.wideRemainder).evaluate(state.assignment::intValue))
     }
 
     @Test

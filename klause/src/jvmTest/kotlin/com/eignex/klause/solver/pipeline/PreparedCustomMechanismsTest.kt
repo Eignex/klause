@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.Factor
@@ -82,7 +82,7 @@ class PreparedCustomMechanismsTest(
             }
         } else clause
         val native = arrayOf(relation, AllDifferent(intArrayOf(0, 1), 0, 2))
-        val factors = if (route == "polynomial") native + ContinuousProduct(0, 0, 0) else native
+        val factors = if (route == "polynomial") native + Product.real(0, 0, 0) else native
         val source = Problem(1, 2, Array(2) { IntDomain(0, 1) }, factors,
             numRealVars = if (route == "polynomial") 1 else 0,
             realLower = if (route == "polynomial") doubleArrayOf(0.0) else doubleArrayOf(),
