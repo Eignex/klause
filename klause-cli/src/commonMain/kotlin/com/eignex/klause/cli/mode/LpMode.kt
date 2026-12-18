@@ -30,7 +30,7 @@ internal object LpMode : CliMode {
             resetOutput()
             val overrides = context.sourceOverrides(lpSemantics)
             val model = openInputText(path).useSource { Lp.parse(it, overrides) }
-            describeObjective(model.objectiveSense)
+            describeObjective(model.objectiveSense, context)
             if (model.hasFunctionConstraints) {
                 if (model.semantics.relaxesFeasibility) {
                     return solveNumericalQuadraticSource(model.semantics, model.rowNames, context, start,

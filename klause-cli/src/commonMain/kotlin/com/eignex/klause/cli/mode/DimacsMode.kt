@@ -8,7 +8,9 @@ import com.eignex.klause.cli.fileName
 import com.eignex.klause.cli.openInputText
 import com.eignex.klause.cli.output.BufferedBestOutput
 import com.eignex.klause.cli.output.OutputProtocol
+import com.eignex.klause.cli.output.ParsedWitness
 import com.eignex.klause.cli.output.Verdict
+import com.eignex.klause.cli.output.parseDimacsWitness
 import com.eignex.klause.formats.dimacs.Dimacs
 import com.eignex.klause.formats.dimacs.dimacsSemantics
 import com.eignex.klause.formats.dimacs.toProblem
@@ -37,6 +39,8 @@ internal object DimacsMode : CliMode {
         }
 
         override fun output(context: RunContext): OutputProtocol = DimacsOutput()
+
+        override fun parseWitness(rendered: String): ParsedWitness = parseDimacsWitness(rendered)
     }
 }
 

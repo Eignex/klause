@@ -3,6 +3,7 @@ package com.eignex.klause.cli.mode
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.Solvable
 import com.eignex.klause.cli.output.OutputProtocol
+import com.eignex.klause.cli.output.ParsedWitness
 
 // Matched in order by `--format` name or file extension.
 internal val MODES: List<CliMode> =
@@ -12,6 +13,8 @@ internal val MODES: List<CliMode> =
 internal interface ModeSession {
     fun load(path: String, context: RunContext): Solvable
     fun output(context: RunContext): OutputProtocol
+
+    fun parseWitness(rendered: String): ParsedWitness = ParsedWitness(rawText = rendered.trim())
 
     // Returns false to use the single-source driver.
     fun runCommands(path: String, context: RunContext): Boolean = false

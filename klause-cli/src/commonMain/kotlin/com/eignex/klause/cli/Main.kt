@@ -5,11 +5,14 @@ import com.eignex.klause.cli.command.CliAction
 import com.eignex.klause.cli.command.parseCliCommand
 import com.eignex.klause.cli.config.CliKnobs
 import com.eignex.klause.cli.config.CliOptions
+import com.eignex.klause.cli.config.OutputFormat
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.mode.CliMode
 import com.eignex.klause.cli.mode.MODES
 import com.eignex.klause.cli.mode.MiniZincMode
+import com.eignex.klause.cli.mode.SmtLibMode
+import com.eignex.klause.cli.output.StructuredOutput
 import com.eignex.klause.cli.output.sourceQualified
 import com.eignex.klause.formats.FormatException
 import com.eignex.klause.formats.mps.MpsLoweringException
@@ -107,6 +110,9 @@ private fun executeSolve(options: CliOptions) {
     if (options.miniZinc.hasAny && mode != MiniZincMode) {
         usageError("--ozn, --output-objective, and --output-complete-assignment require MiniZinc/FlatZinc mode")
     }
+    if (options.outputFormat != OutputFormat.AUTO && mode == SmtLibMode) {
+        usageError("--output ${options.outputFormat.id} is not supported for interactive SMT-LIB scripts")
+    }
     val config = try {
         loadCliConfig()
     } catch (error: IllegalArgumentException) {
@@ -126,8 +132,16 @@ private fun executeSolve(options: CliOptions) {
     val loadStart = nowMillis()
     val solvable = session.load(path, context)
     context.loadElapsedMs = nowMillis() - loadStart
-    val output = session.output(context).sourceQualified(context.sourceSemantics, mode.commentPrefix)
+    val structured = if (options.outputFormat == OutputFormat.AUTO) null else StructuredOutput(
+        formatName = mode.names.first(),
+        outputFormat = options.outputFormat,
+        parseWitness = session::parseWitness,
+        enumerate = options.allSolutions || (options.solutionCap ?: 1L) > 1L,
+        expectStatistics = context.statistics,
+    )
+    val output = structured ?: session.output(context).sourceQualified(context.sourceSemantics, mode.commentPrefix)
     SolveCore.solve(solvable, context, output)
+    structured?.flushFinal()
 }
 
 internal fun pickMode(options: CliOptions, path: String): CliMode {

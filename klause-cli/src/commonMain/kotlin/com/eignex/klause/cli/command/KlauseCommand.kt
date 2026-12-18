@@ -6,13 +6,16 @@ import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.LP_PRICING_KEY
 import com.eignex.klause.cli.config.MiniZincOptions
 import com.eignex.klause.cli.config.OPEN_BOUND_PROOF_KEY
+import com.eignex.klause.cli.config.OutputFormat
 import com.eignex.klause.cli.config.PRESOLVE_WORK_LIMIT_KEY
 import com.eignex.klause.cli.config.SourceOptions
 import com.eignex.klause.cli.config.defaultEngine
 import com.eignex.klause.cli.config.defaultLp
 import com.eignex.klause.cli.config.engineIds
 import com.eignex.klause.cli.config.integerBound
+import com.eignex.klause.cli.config.outputFormatIds
 import com.eignex.klause.cli.config.parseDurationMillis
+import com.eignex.klause.cli.config.parseOutputFormat
 import com.eignex.klause.cli.config.realBound
 import com.eignex.klause.cli.config.semanticNumber
 import com.eignex.klause.cli.minizinc.MiniZincInstaller
@@ -62,13 +65,15 @@ internal class KlauseRootCommand(private val onAction: (CliAction) -> Unit) : Cl
 
     override fun help(context: Context): String =
         "${BuildInfo.versionLine()} — constraint, SAT/MaxSAT, MIP, and SMT solver.\n\n" +
-            "Invoke directly with a model file (`$CLI_NAME [options] <file>`) as shorthand for `$CLI_NAME solve`."
+            "Invoke directly with a model file (`$CLI_NAME [options] <file>`) as shorthand for `$CLI_NAME solve`. " +
+            "Run `$CLI_NAME solve --help` to see all solving flags."
 
     override fun helpEpilog(context: Context): String =
         listOf(
             "Examples:",
             "  $CLI_NAME model.fzn",
             "  $CLI_NAME -e cp -p 4 -t 30s model.mps",
+            "  $CLI_NAME -o json model.fzn",
             "  $CLI_NAME solve --format dimacs - < instance.cnf",
             "  $CLI_NAME minizinc install",
             "  $CLI_NAME params lp",
@@ -243,6 +248,12 @@ internal class SolveCommand(private val onAction: (CliAction) -> Unit) : CliktCo
         metavar = "NAME",
         help = "Input format: " + MODES.joinToString(" | ") { it.names.first() },
     )
+    val output by option(
+        "-o",
+        "--output",
+        metavar = "FORMAT",
+        help = "Output format: ${outputFormatIds()} (aliases: plain, quiet; default: auto)",
+    ).convert("FORMAT") { raw -> parseOutputFormat(raw) }
     val general by GeneralOptions()
     val engine by EngineOptions()
     val source by SourceSemanticOptions()
@@ -256,7 +267,8 @@ internal class SolveCommand(private val onAction: (CliAction) -> Unit) : CliktCo
     override fun helpEpilog(context: Context): String = ENVIRONMENT_HELP_EPILOG
 
     override fun run() {
-        onAction(CliAction.Solve(buildCliOptions(file, format, general, engine, source, flatZinc)))
+        val options = buildCliOptions(file, format, output ?: OutputFormat.AUTO, general, engine, source, flatZinc)
+        onAction(CliAction.Solve(options))
     }
 }
 
@@ -332,6 +344,12 @@ internal class FormatsCommand(private val onAction: (CliAction) -> Unit) : Clikt
             appendLine()
             appendLine("Compression suffixes stripped before extension detection: .gz, .zst, .xz, .bz2")
             appendLine("Stdin: pass `-` as FILE together with `--format <name>` (text formats only).")
+            appendLine()
+            appendLine("Output formats (-o / --output <format>):")
+            appendLine("  auto         input format's standard protocol (default)")
+            appendLine("  json         uniform structured JSON object")
+            appendLine("  human        readable terminal output (alias: plain)")
+            appendLine("  status       verdict, objective, and optional stats without assignments (alias: quiet)")
         }.trimEnd()
         onAction(CliAction.Output(text))
     }
@@ -428,6 +446,7 @@ internal class MinizincUninstallCommand(
 private fun buildCliOptions(
     file: String,
     format: String?,
+    outputFormat: OutputFormat,
     general: GeneralOptions,
     engine: EngineOptions,
     source: SourceSemanticOptions,
@@ -453,6 +472,7 @@ private fun buildCliOptions(
     return CliOptions(
         inputPath = file,
         formatOverride = format,
+        outputFormat = outputFormat,
         engine = engine.engine,
         freeSearch = general.freeSearch,
         timeLimitMs = general.timeLimitMs,

@@ -8,7 +8,9 @@ import com.eignex.klause.cli.fileName
 import com.eignex.klause.cli.openInputText
 import com.eignex.klause.cli.output.BufferedBestOutput
 import com.eignex.klause.cli.output.OutputProtocol
+import com.eignex.klause.cli.output.ParsedWitness
 import com.eignex.klause.cli.output.Verdict
+import com.eignex.klause.cli.output.parseXcspWitness
 import com.eignex.klause.formats.xcsp3.Xcsp3
 import com.eignex.klause.formats.xcsp3.xcsp3Semantics
 import com.eignex.klause.ir.ObjectiveSense
@@ -47,6 +49,8 @@ internal object Xcsp3Mode : CliMode {
         }
 
         override fun output(context: RunContext): OutputProtocol = XcspOutput()
+
+        override fun parseWitness(rendered: String): ParsedWitness = parseXcspWitness(rendered)
     }
 }
 
