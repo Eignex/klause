@@ -8,7 +8,9 @@ import com.eignex.klause.cli.fileName
 import com.eignex.klause.cli.openInputText
 import com.eignex.klause.cli.output.BufferedBestOutput
 import com.eignex.klause.cli.output.OutputProtocol
+import com.eignex.klause.cli.output.ParsedWitness
 import com.eignex.klause.cli.output.Verdict
+import com.eignex.klause.cli.output.parseWcnfWitness
 import com.eignex.klause.formats.dimacs.Dimacs
 import com.eignex.klause.formats.dimacs.wcnfSemantics
 import com.eignex.klause.solver.Sample
@@ -43,6 +45,8 @@ internal object WcnfMode : CliMode {
         }
 
         override fun output(context: RunContext): OutputProtocol = WcnfOutput()
+
+        override fun parseWitness(rendered: String): ParsedWitness = parseWcnfWitness(rendered)
     }
 }
 

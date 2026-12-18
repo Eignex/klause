@@ -56,7 +56,9 @@ The root command exposes five subcommands:
 - `minizinc install|uninstall [--dir DIR] [--executable PATH]`: installs or removes `klause.msc`
   and the embedded MiniZinc predicate library in `~/.minizinc` so `minizinc --solver klause` works
   from a standalone binary without wrappers or `MZN_SOLVER_PATH`.
-- `params [filter]`: lists available `--param key=value` solver parameters and environment knobs.
+- `params [filter] [--category GROUP]`: lists available `--param key=value` solver parameters
+  grouped by subsystem (`general`, `presolve`, `portfolio`, `backtrack`, `lp`, `local-search`,
+  `arithmetic`, `env`), showing accepted value forms and descriptions.
 - `formats`: lists supported input formats, extensions, aliases and compression suffixes.
 - `completions bash|zsh|fish`: emits a shell completion script.
 
@@ -74,7 +76,12 @@ The root command exposes five subcommands:
 
 `--format <name>` takes priority over the input extension. An unrecognized
 extension exits with status 2 and asks for `--format`. Passing `-` as the input path reads a text
-format from stdin when `--format` is given; binary `.nl` rejects stdin. A trailing `.zst`,
+format from stdin when `--format` is given; binary `.nl` rejects stdin. `-o` / `--output <format>`
+separates output rendering from input parsing: `auto` (default) uses the input format's standard
+protocol, `json` emits one structured JSON object (status, objective, bounds, assignment or
+enumerated solutions, and optional statistics), `human` (alias `plain`) renders readable terminal
+output, and `status` (alias `quiet`) prints only the verdict, objective, and optional statistics
+without dumping assignments. Interactive SMT-LIB scripts require `--output auto`. A trailing `.zst`,
 `.xz`, `.gz` or `.bz2` suffix is set aside before the extension is matched, and reading it can
 require the matching decompressor (`zstd`, `xz`, `gzip`, `bzip2`) on `PATH`. MiniZinc source
 models go through the
@@ -200,6 +207,8 @@ defers reclamation. Protected state can exceed the soft limit. The policy uses
 identity-deduplicated primitive ownership plus eight bytes per modeled live reference;
 this is separate from heap measurements and diagnostic payload-category sums.
 
+- `-o` / `--output <format>`: output mode (`auto`, `json`, `human` / `plain`, `status` / `quiet`;
+  default `auto`).
 - `-a` / `--all-solutions`, `-n <count>`: enumeration (satisfy). Finite enumeration uses a
   single complete backtrack traversal for every engine; only an exhausted traversal
   earns the completeness marker. Reaching `-n` retains the requested witnesses

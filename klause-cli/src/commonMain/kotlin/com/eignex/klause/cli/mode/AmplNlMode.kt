@@ -28,7 +28,7 @@ internal object AmplNlMode : CliMode {
             resetOutput()
             val overrides = context.sourceOverrides(amplNlSemantics)
             val model = openInputBinary(path).use { AmplNl.parse(it, overrides) }
-            describeObjective(model.sense)
+            describeObjective(model.sense, context)
             val source = model.source
             if (model.isNumericalPolynomial) {
                 return solveNumericalQuadraticSource(source.semantics, emptyList(), context, start,

@@ -6,13 +6,16 @@ import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.LP_PRICING_KEY
 import com.eignex.klause.cli.config.MiniZincOptions
 import com.eignex.klause.cli.config.OPEN_BOUND_PROOF_KEY
+import com.eignex.klause.cli.config.OutputFormat
 import com.eignex.klause.cli.config.PRESOLVE_WORK_LIMIT_KEY
 import com.eignex.klause.cli.config.SourceOptions
 import com.eignex.klause.cli.config.defaultEngine
 import com.eignex.klause.cli.config.defaultLp
 import com.eignex.klause.cli.config.engineIds
 import com.eignex.klause.cli.config.integerBound
+import com.eignex.klause.cli.config.outputFormatIds
 import com.eignex.klause.cli.config.parseDurationMillis
+import com.eignex.klause.cli.config.parseOutputFormat
 import com.eignex.klause.cli.config.realBound
 import com.eignex.klause.cli.config.semanticNumber
 import com.eignex.klause.cli.minizinc.MiniZincInstaller
@@ -25,7 +28,6 @@ import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.presolve.PresolveEmphasis
 import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.solver.pipeline.ExecutionOption
-import com.eignex.klause.solver.pipeline.NODE_LIMIT_KEY
 import com.github.ajalt.clikt.completion.CompletionGenerator
 import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.Context
@@ -62,13 +64,15 @@ internal class KlauseRootCommand(private val onAction: (CliAction) -> Unit) : Cl
 
     override fun help(context: Context): String =
         "${BuildInfo.versionLine()} — constraint, SAT/MaxSAT, MIP, and SMT solver.\n\n" +
-            "Invoke directly with a model file (`$CLI_NAME [options] <file>`) as shorthand for `$CLI_NAME solve`."
+            "Invoke directly with a model file (`$CLI_NAME [options] <file>`) as shorthand for `$CLI_NAME solve`. " +
+            "Run `$CLI_NAME solve --help` to see all solving flags."
 
     override fun helpEpilog(context: Context): String =
         listOf(
             "Examples:",
             "  $CLI_NAME model.fzn",
             "  $CLI_NAME -e cp -p 4 -t 30s model.mps",
+            "  $CLI_NAME -o json model.fzn",
             "  $CLI_NAME solve --format dimacs - < instance.cnf",
             "  $CLI_NAME minizinc install",
             "  $CLI_NAME params lp",
@@ -82,51 +86,55 @@ internal class GeneralOptions : OptionGroup(name = "General options") {
     val allSolutions by option(
         "-a",
         "--all-solutions",
-        help = "Report all solutions (satisfy) or improving incumbents (optimize)",
+        help = "Report all solutions (satisfy) or improving incumbents (optimize) (default: off)",
     ).flag(default = false)
 
-    val freeSearch by option("-f", "--free-search", help = "Ignore model search annotations (same as -e cp)")
-        .flag(default = false)
+    val freeSearch by option(
+        "-f",
+        "--free-search",
+        help = "Ignore model search annotations; same as -e cp (default: off)",
+    ).flag(default = false)
 
     val solutionCap by option(
         "-n",
         "--num-solutions",
         metavar = "COUNT",
-        help = "Stop after reporting COUNT solutions (satisfy)",
+        help = "Stop after reporting COUNT solutions in satisfy mode (default: 1; unlimited with -a)",
     ).convert("COUNT") { raw -> raw.toLongOrNull() ?: usageError("-n expects an integer, got `$raw`") }
 
     val timeLimitMs by option(
         "-t",
         "--time-limit",
         metavar = "DURATION",
-        help = "Wall-clock time limit in ms or duration (e.g. 5000, 30s, 2m)",
+        help = "Wall-clock time limit in ms or duration, e.g. 5000, 30s, 2m (default: none)",
     ).convert("DURATION") { raw -> parseDurationMillis(raw, "-t") }
 
-    val randomSeed by option("-r", "--random-seed", metavar = "SEED", help = "Random seed")
+    val randomSeed by option("-r", "--random-seed", metavar = "SEED", help = "Random seed (default: 0)")
         .convert("SEED") { raw -> raw.toLongOrNull() ?: usageError("-r expects an integer, got `$raw`") }
 
     val parallel by option("-p", "--parallel", metavar = "CORES", help = "Solve with CORES parallel lanes (default: 1)")
         .convert("CORES") { raw -> raw.toIntOrNull() ?: usageError("-p expects an integer, got `$raw`") }
 
-    val statistics by option("-s", "--statistics", help = "Print solving statistics")
+    val statistics by option("-s", "--statistics", help = "Print solving statistics (default: off)")
         .flag(default = false)
 
-    val verbose by option("-v", "--verbose", help = "Log progress to stderr")
+    val verbose by option("-v", "--verbose", help = "Log progress to stderr (default: off)")
         .flag(default = false)
 
     val debug by option(
         "--debug",
-        help = "Print statistics with lightweight runtime instrumentation (env: KLAUSE_DEBUG)",
+        help = "Print statistics with lightweight runtime instrumentation (default: off; env: KLAUSE_DEBUG)",
     ).flag(default = false)
 
     val exact by option(
         "--exact",
-        help = "Certify LP deductions exactly; zero source tolerance where applicable",
+        help = "Certify LP deductions exactly; zero source tolerance where applicable (default: off)",
     ).flag(default = false)
 
     val reproducible by option(
         "--reproducible",
-        help = "Schedule presolve, portfolio slices, coverage and companions from charged work (single-core)",
+        help = "Schedule presolve, portfolio slices, coverage and companions from charged work " +
+            "(single-core; default: off)",
     ).flag(default = false)
 }
 
@@ -141,7 +149,7 @@ internal class EngineOptions : OptionGroup(name = "Engine and solver options") {
     val engineParams by option(
         "--param",
         metavar = "KEY=VALUE",
-        help = "Repeatable solver parameter; run `$CLI_NAME params` to list keys",
+        help = "Repeatable solver parameter; run `$CLI_NAME params` to list keys (default: none)",
     ).multiple()
 
     val presolve by option(
@@ -162,69 +170,73 @@ internal class EngineOptions : OptionGroup(name = "Engine and solver options") {
 internal class SourceSemanticOptions : OptionGroup(name = "Source semantics") {
     val linearToleranceEnvelope by option(
         "--source-tolerance-envelope",
-        help = "Enable exact LP cuts over an absolute MPS tolerance envelope",
+        help = "Enable exact LP cuts over an absolute MPS tolerance envelope (default: off)",
     ).flag("--no-source-tolerance-envelope", default = false)
 
     val unboundedIntLo by option(
         "--unbounded-int-lo",
         metavar = "INT|open",
-        help = "Default lower bound for undeclared integers",
+        help = "Default lower bound for undeclared integers (default: format-defined)",
     )
     val unboundedIntHi by option(
         "--unbounded-int-hi",
         metavar = "INT|open",
-        help = "Default upper bound for undeclared integers",
+        help = "Default upper bound for undeclared integers (default: format-defined)",
     )
     val unboundedRealLo by option(
         "--unbounded-real-lo",
         metavar = "NUM|open",
-        help = "Default lower bound for undeclared reals",
+        help = "Default lower bound for undeclared reals (default: format-defined)",
     )
     val unboundedRealHi by option(
         "--unbounded-real-hi",
         metavar = "NUM|open",
-        help = "Default upper bound for undeclared reals",
+        help = "Default upper bound for undeclared reals (default: format-defined)",
     )
 
     val absoluteTolerance by option(
         "--source-absolute-tolerance",
         metavar = "NUM",
-        help = "Absolute source feasibility slack",
+        help = "Absolute source feasibility slack (default: format-defined)",
     )
     val relativeTolerance by option(
         "--source-relative-tolerance",
         metavar = "NUM",
-        help = "Relative source feasibility slack",
+        help = "Relative source feasibility slack (default: format-defined)",
     )
     val absoluteOptimalityTolerance by option(
         "--source-absolute-optimality-tolerance",
         metavar = "NUM",
-        help = "Absolute source optimality gap",
+        help = "Absolute source optimality gap (default: format-defined)",
     )
     val relativeOptimalityTolerance by option(
         "--source-relative-optimality-tolerance",
         metavar = "NUM",
-        help = "Relative source optimality gap",
+        help = "Relative source optimality gap (default: format-defined)",
     )
     val infiniteBound by option(
         "--source-infinite-bound",
         metavar = "NUM",
-        help = "Least bound magnitude read as infinite",
+        help = "Least bound magnitude read as infinite (default: format-defined)",
     )
     val smallCoefficient by option(
         "--source-small-coefficient",
         metavar = "NUM",
-        help = "Greatest constraint coefficient read as zero",
+        help = "Greatest constraint coefficient read as zero (default: format-defined)",
     )
     val largeCoefficient by option(
         "--source-large-coefficient",
         metavar = "NUM|none",
-        help = "Least constraint coefficient rejected, or none",
+        help = "Least constraint coefficient rejected, or none (default: format-defined)",
     )
 }
 
 internal class FlatZincOptions : OptionGroup(name = "MiniZinc / FlatZinc options") {
-    val oznPath by option("--ozn", metavar = "FILE", help = "MiniZinc output model (.ozn) for solution reconstruction")
+    val oznPath by option(
+        "--ozn",
+        metavar = "FILE",
+        help = "MiniZinc output model (.ozn) for solution reconstruction (default: none)",
+    )
     val outputObjective by option(
         "--output-objective",
         help = "Append _objective = <value>; to each FlatZinc solution",
@@ -241,8 +253,14 @@ internal class SolveCommand(private val onAction: (CliAction) -> Unit) : CliktCo
     val format by option(
         "--format",
         metavar = "NAME",
-        help = "Input format: " + MODES.joinToString(" | ") { it.names.first() },
+        help = "Input format: ${MODES.joinToString(" | ") { it.names.first() }} (default: auto-detect)",
     )
+    val output by option(
+        "-o",
+        "--output",
+        metavar = "FORMAT",
+        help = "Output format: ${outputFormatIds()} (aliases: plain, quiet; default: auto)",
+    ).convert("FORMAT") { raw -> parseOutputFormat(raw) }
     val general by GeneralOptions()
     val engine by EngineOptions()
     val source by SourceSemanticOptions()
@@ -256,65 +274,132 @@ internal class SolveCommand(private val onAction: (CliAction) -> Unit) : CliktCo
     override fun helpEpilog(context: Context): String = ENVIRONMENT_HELP_EPILOG
 
     override fun run() {
-        onAction(CliAction.Solve(buildCliOptions(file, format, general, engine, source, flatZinc)))
+        val options = buildCliOptions(file, format, output ?: OutputFormat.AUTO, general, engine, source, flatZinc)
+        onAction(CliAction.Solve(options))
     }
 }
 
 internal class ParamsCommand(private val onAction: (CliAction) -> Unit) : CliktCommand(name = "params") {
+    val category by option(
+        "-c",
+        "--category",
+        metavar = "GROUP",
+        help = "Filter by group: ${PARAM_CATEGORIES.joinToString(" | ") { it.first }} | env (default: all)",
+    )
     val filter by argument(name = "FILTER", help = "Optional case-insensitive substring filter").optional()
 
     override fun help(context: Context): String =
-        "List available `--param key=value` solver parameters and environment knobs."
+        "List available `--param key=value` solver parameters with accepted values, defaults, descriptions, " +
+            "and environment knobs."
 
     override fun run() {
         val needle = filter?.lowercase()
+        val selectedCategory = category?.lowercase()?.also { raw ->
+            val valid = PARAM_CATEGORIES.map { it.first } + "env"
+            if (raw !in valid) usageError("--category expects ${valid.joinToString(" | ")}, got `$category`")
+        }
         fun matches(vararg fields: String): Boolean =
             needle == null || fields.any { needle in it.lowercase() }
 
-        val cliOwned = listOf(
-            OPEN_BOUND_PROOF_KEY to "true|false (CLI routing bound-proof toggle)",
-            PRESOLVE_WORK_LIMIT_KEY to "auto|unlimited|<integer> (CLI shared presolve work budget)",
-            NODE_LIMIT_KEY to "auto|unlimited|<integer> (CLI shared node allowance)",
-            LP_PRICING_KEY to "min-bound-support|largest-pivot (zero-objective LP entering pricing)",
-        ).filter { (k, v) -> matches(k, v) }
-
-        val solverParams = ExecutionOption.entries
-            .filter { it.id != NODE_LIMIT_KEY && matches(it.id, it.valueType) }
+        val cliExtra = listOf(
+            ParamDoc(
+                OPEN_BOUND_PROOF_KEY,
+                "true|false",
+                "true",
+                "general",
+                "Include open-model bound-proof routing when proving optimality.",
+            ),
+            ParamDoc(
+                PRESOLVE_WORK_LIMIT_KEY,
+                "auto|unlimited|<integer>",
+                "auto",
+                "presolve",
+                "Shared presolve work allowance.",
+            ),
+            ParamDoc(
+                LP_PRICING_KEY,
+                "min-bound-support|largest-pivot",
+                "min-bound-support",
+                "lp",
+                "Zero-objective LP entering variable pricing policy.",
+            ),
+        )
+        val solverDocs = ExecutionOption.entries.map { opt ->
+            ParamDoc(opt.id, opt.valueType, opt.defaultValue, opt.category, opt.description)
+        }
+        val allParams = (cliExtra + solverDocs)
+            .filter { doc ->
+                (selectedCategory == null || doc.category == selectedCategory) &&
+                    matches(doc.id, doc.valueType, doc.defaultValue, doc.category, doc.description)
+            }
             .sortedBy { it.id }
 
-        val envKnobs = buildList {
-            add("KLAUSE_ENGINE" to "default engine (${CliKnobs.engine})")
-            add("KLAUSE_LP" to "default LP ceiling (${CliKnobs.lp})")
-            add("KLAUSE_PORTFOLIO_ARMS" to "default portfolio arm count (${CliKnobs.portfolioArms})")
-            add("KLAUSE_DEBUG" to "enable runtime debug statistics (${CliKnobs.debug})")
-            add("KLAUSE_PRESOLVE_BUDGET_MS" to "explicit presolve time ceiling in ms (${CliKnobs.presolveBudgetMs})")
-            add("KLAUSE_PRESOLVE_BUDGET_FRACTION" to "presolve share of -t (${CliKnobs.presolveBudgetFraction})")
-            for (key in KlauseConfigSchema.keys) {
-                val env = key.propertyKey.uppercase().replace('.', '_')
-                add(env to "core config property (${key.propertyKey})")
-            }
-        }.filter { (k, v) -> matches(k, v) }
+        val envKnobs = if (selectedCategory == null || selectedCategory == "env") {
+            buildList {
+                add("KLAUSE_ENGINE" to "Default engine (${CliKnobs.engine})")
+                add("KLAUSE_LP" to "Default LP ceiling (${CliKnobs.lp})")
+                add("KLAUSE_PORTFOLIO_ARMS" to "Default portfolio arm count (${CliKnobs.portfolioArms})")
+                add("KLAUSE_DEBUG" to "Enable runtime debug statistics (${CliKnobs.debug})")
+                add(
+                    "KLAUSE_PRESOLVE_BUDGET_MS" to
+                        "Explicit presolve time ceiling in ms (${CliKnobs.presolveBudgetMs})",
+                )
+                add(
+                    "KLAUSE_PRESOLVE_BUDGET_FRACTION" to
+                        "Presolve share of -t (${CliKnobs.presolveBudgetFraction})",
+                )
+                for (key in KlauseConfigSchema.keys) {
+                    val env = key.propertyKey.uppercase().replace('.', '_')
+                    add(env to "Core config property (${key.propertyKey})")
+                }
+            }.filter { (k, v) -> matches(k, v, "env") }
+        } else {
+            emptyList()
+        }
 
         val text = buildString {
-            if (cliOwned.isNotEmpty()) {
-                appendLine("CLI allowance and routing parameters (--param key=value):")
-                for ((k, v) in cliOwned) appendLine("  ${k.padEnd(36)} $v")
-                appendLine()
-            }
-            if (solverParams.isNotEmpty()) {
-                appendLine("Solver parameters (--param key=value):")
-                for (opt in solverParams) appendLine("  ${opt.id.padEnd(36)} ${opt.valueType}")
+            for ((catId, heading) in PARAM_CATEGORIES) {
+                val entries = allParams.filter { it.category == catId }
+                if (entries.isEmpty()) continue
+                appendLine("$heading (`--category $catId`):")
+                for (entry in entries) {
+                    appendLine("  ${entry.id.padEnd(36)} ${entry.valueType}  (default: ${entry.defaultValue})")
+                    appendLine("    ${entry.description}")
+                }
                 appendLine()
             }
             if (envKnobs.isNotEmpty()) {
-                appendLine("Environment variables (also accepted as JVM system properties):")
+                appendLine("Environment variables (also accepted as JVM system properties; `--category env`):")
                 for ((k, v) in envKnobs) appendLine("  ${k.padEnd(36)} $v")
             }
         }.trimEnd()
 
-        onAction(CliAction.Output(text.ifEmpty { "No parameters matching `$filter`." }))
+        val emptyHint = when {
+            filter != null && category != null -> "No parameters matching `$filter` in category `$category`."
+            filter != null -> "No parameters matching `$filter`."
+            else -> "No parameters in category `$category`."
+        }
+        onAction(CliAction.Output(text.ifEmpty { emptyHint }))
     }
 }
+
+private data class ParamDoc(
+    val id: String,
+    val valueType: String,
+    val defaultValue: String,
+    val category: String,
+    val description: String,
+)
+
+private val PARAM_CATEGORIES = listOf(
+    "general" to "General & allowances",
+    "presolve" to "Presolve",
+    "portfolio" to "Portfolio & parallelism",
+    "backtrack" to "Backtrack / CP-SAT",
+    "lp" to "LP relaxation & source LP",
+    "local-search" to "Local search & ALNS",
+    "arithmetic" to "Open & nonlinear arithmetic",
+)
 
 internal class FormatsCommand(private val onAction: (CliAction) -> Unit) : CliktCommand(name = "formats") {
     override fun help(context: Context): String =
@@ -332,6 +417,12 @@ internal class FormatsCommand(private val onAction: (CliAction) -> Unit) : Clikt
             appendLine()
             appendLine("Compression suffixes stripped before extension detection: .gz, .zst, .xz, .bz2")
             appendLine("Stdin: pass `-` as FILE together with `--format <name>` (text formats only).")
+            appendLine()
+            appendLine("Output formats (-o / --output <format>):")
+            appendLine("  auto         input format's standard protocol (default)")
+            appendLine("  json         uniform structured JSON object")
+            appendLine("  human        readable terminal output (alias: plain)")
+            appendLine("  status       verdict, objective, and optional stats without assignments (alias: quiet)")
         }.trimEnd()
         onAction(CliAction.Output(text))
     }
@@ -428,6 +519,7 @@ internal class MinizincUninstallCommand(
 private fun buildCliOptions(
     file: String,
     format: String?,
+    outputFormat: OutputFormat,
     general: GeneralOptions,
     engine: EngineOptions,
     source: SourceSemanticOptions,
@@ -453,6 +545,7 @@ private fun buildCliOptions(
     return CliOptions(
         inputPath = file,
         formatOverride = format,
+        outputFormat = outputFormat,
         engine = engine.engine,
         freeSearch = general.freeSearch,
         timeLimitMs = general.timeLimitMs,

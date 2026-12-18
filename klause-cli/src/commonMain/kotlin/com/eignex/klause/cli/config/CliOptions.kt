@@ -26,6 +26,7 @@ internal data class MiniZincOptions(
 internal data class CliOptions(
     val inputPath: String? = null,
     val formatOverride: String? = null,
+    val outputFormat: OutputFormat = OutputFormat.AUTO,
     val engine: String? = null,
     val freeSearch: Boolean = false,
     val timeLimitMs: Long? = null,

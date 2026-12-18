@@ -7,9 +7,11 @@ import com.eignex.klause.cli.driver.preparedSourceSolvable
 import com.eignex.klause.cli.openInputText
 import com.eignex.klause.cli.output.ArithmeticOutput
 import com.eignex.klause.cli.output.OutputProtocol
+import com.eignex.klause.cli.output.ParsedWitness
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.VerdictContext
 import com.eignex.klause.cli.output.arithmeticObjectiveText
+import com.eignex.klause.cli.output.parseFlatZincWitness
 import com.eignex.klause.cli.output.softVerdictCause
 import com.eignex.klause.cli.readInputText
 import com.eignex.klause.cli.stats.caStatPairs
@@ -149,6 +151,8 @@ internal object MiniZincMode : CliMode {
 
         override fun output(context: RunContext): OutputProtocol =
             MiniZincOutput(sourceSemantics, floatSource)
+
+        override fun parseWitness(rendered: String): ParsedWitness = parseFlatZincWitness(rendered)
     }
 }
 

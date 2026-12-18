@@ -8,7 +8,9 @@ import com.eignex.klause.cli.fileName
 import com.eignex.klause.cli.openInputText
 import com.eignex.klause.cli.output.BufferedBestOutput
 import com.eignex.klause.cli.output.OutputProtocol
+import com.eignex.klause.cli.output.ParsedWitness
 import com.eignex.klause.cli.output.Verdict
+import com.eignex.klause.cli.output.parseOpbWitness
 import com.eignex.klause.formats.opb.Opb
 import com.eignex.klause.formats.opb.opbSemantics
 import com.eignex.klause.formats.opb.toProblem
@@ -46,6 +48,8 @@ internal object OpbMode : CliMode {
         }
 
         override fun output(context: RunContext): OutputProtocol = OpbOutput()
+
+        override fun parseWitness(rendered: String): ParsedWitness = parseOpbWitness(rendered)
     }
 }
 

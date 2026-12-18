@@ -1,16 +1,19 @@
 package com.eignex.klause.cli.mode
 
+import com.eignex.klause.cli.config.OutputFormat
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.Solvable
 import com.eignex.klause.cli.driver.interruptedSolvable
 import com.eignex.klause.cli.driver.linearSourceSolvable
 import com.eignex.klause.cli.output.BufferedArithmeticOutput
 import com.eignex.klause.cli.output.OutputProtocol
+import com.eignex.klause.cli.output.ParsedWitness
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.arithmeticObjectiveText
 import com.eignex.klause.cli.output.linearFeasibilityRowScale
 import com.eignex.klause.cli.output.linearNumericalSemantics
 import com.eignex.klause.cli.output.linearOptimalityTolerance
+import com.eignex.klause.cli.output.parseKeyValueWitness
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.ObjectiveSense
@@ -46,8 +49,10 @@ internal abstract class LinearSourceSession(private val format: SourceFormat) : 
         state = LinearSourceOutputState()
     }
 
-    protected fun describeObjective(sense: ObjectiveSense?) {
-        println("c sourceObjectiveSense=${sense?.name ?: "SATISFY"}")
+    protected fun describeObjective(sense: ObjectiveSense?, context: RunContext) {
+        if (context.options.outputFormat == OutputFormat.AUTO) {
+            println("c sourceObjectiveSense=${sense?.name ?: "SATISFY"}")
+        }
     }
 
     protected fun solveSource(
@@ -102,8 +107,10 @@ internal abstract class LinearSourceSession(private val format: SourceFormat) : 
         analytic: Boolean = false,
     ) {
         context.sourceSemantics = semantics
-        println("c numericalSemantics=${linearNumericalSemantics(semantics)}")
-        println("c optimalityTolerance=${linearOptimalityTolerance(semantics)}")
+        if (context.options.outputFormat == OutputFormat.AUTO) {
+            println("c numericalSemantics=${linearNumericalSemantics(semantics)}")
+            println("c optimalityTolerance=${linearOptimalityTolerance(semantics)}")
+        }
         state = LinearSourceOutputState(
             semantics.declared.undeclaredIntegers != semantics.effective.undeclaredIntegers ||
                 semantics.declared.undeclaredReals != semantics.effective.undeclaredReals,
@@ -123,6 +130,8 @@ internal abstract class LinearSourceSession(private val format: SourceFormat) : 
             format = format,
         )
     }
+
+    final override fun parseWitness(rendered: String): ParsedWitness = parseKeyValueWitness(rendered)
 }
 
 private class LinearSourceOutputState(
