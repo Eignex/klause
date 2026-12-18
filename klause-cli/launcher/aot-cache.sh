@@ -1,8 +1,9 @@
 
 # The AOT cache maps only under the JDK that recorded it and over jars with the sizes and modification times it
 # recorded, and a JVM that rejects a cache also drops its default class data archive. The build gives every
-# jar and the recorded JDK's release file one fixed modification time, so the cache is passed only when the
-# running JDK's release file matches and every jar still carries that time.
+# jar and the recorded JDK's release file the fixed epoch time 946684800 (2000-01-01T00:00:00Z), so the cache
+# is passed only when the cache exists, the running JDK's release file matches, and every jar still carries
+# that recorded time.
 aot_cache=$APP_HOME/lib/klause-cli.aot
 aot_release=$aot_cache.release
 if [ -n "$JAVA_HOME" ] ; then
@@ -19,7 +20,8 @@ else
     done
     aot_java_home=${aot_java%/bin/java}
 fi
-if cmp -s "$aot_java_home/release" "$aot_release" 2> /dev/null ; then
+aot_mtime=$( stat -c %Y "$aot_release" 2> /dev/null || stat -f %m "$aot_release" 2> /dev/null )
+if [ -f "$aot_cache" ] && [ "$aot_mtime" = 946684800 ] && cmp -s "$aot_java_home/release" "$aot_release" 2> /dev/null ; then
     aot_usable=true
     for aot_jar in "$APP_HOME"/lib/*.jar ; do
         if [ "$aot_jar" -nt "$aot_release" ] || [ "$aot_jar" -ot "$aot_release" ] ; then
