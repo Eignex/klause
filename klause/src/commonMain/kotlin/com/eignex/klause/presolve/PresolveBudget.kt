@@ -99,7 +99,13 @@ class PresolveBudget(
         if (!completed) return false
         val output = last.output
         if (output.occurrences == null) return false
-        val occurrencesMatch = input.occurrences == null || output.occurrences == input.occurrences
+        val occurrencesMatch = if (input.occurrences != null) {
+            output.occurrences == input.occurrences
+        } else {
+            observations.lastOrNull {
+                it.lane == PresolveLane.SOURCE && it.output.occurrences != null
+            }?.output?.occurrences == output.occurrences
+        }
         return occurrencesMatch && output.factors == input.factors &&
             output.booleans == input.booleans && output.integers == input.integers && output.reals == input.reals
     }

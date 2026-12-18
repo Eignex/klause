@@ -251,6 +251,36 @@ class LinearSubSumAggregationTest {
     }
 
     @Test
+    fun `partially overlapping set-partitioning equalities should reject fill-in while contained ones contract`() {
+        val overlapping = Problem(
+            0,
+            5,
+            Array(5) { IntDomain(0, 1) },
+            listOf(
+                Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.EQ, 1),
+                Linear(intArrayOf(1, 1, 1, 1), intArrayOf(0, 1, 3, 4), LinearOp.EQ, 1),
+            ),
+        )
+        assertTrue(LinearSubSumAggregation.sparsifyRows(overlapping).isEmpty)
+
+        val contained = Problem(
+            0,
+            4,
+            Array(4) { IntDomain(0, 1) },
+            listOf(
+                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 1),
+                Linear(intArrayOf(1, 1, 1, 1), intArrayOf(0, 1, 2, 3), LinearOp.EQ, 1),
+            ),
+        )
+        val delta = LinearSubSumAggregation.sparsifyRows(contained)
+        assertEquals(listOf(1), delta.droppedIndices.toList())
+        val replacement = delta.addedFactors.single() as Linear
+        assertEquals(listOf(2, 3), replacement.vars.toList())
+        assertEquals(listOf(1L, 1L), replacement.integerConstants?.coeffs?.toList())
+        assertEquals(0L, replacement.integerConstants?.bound)
+    }
+
+    @Test
     fun `wide and real-bearing rows should remain outside integer row sparsification`() {
         val equality = Linear(intArrayOf(2, 3, 5), intArrayOf(0, 1, 2), LinearOp.EQ, 7)
         val target = Linear(intArrayOf(4, 6, 7), intArrayOf(0, 1, 2), LinearOp.LE, 12)

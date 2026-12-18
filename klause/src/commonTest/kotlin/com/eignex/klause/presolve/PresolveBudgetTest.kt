@@ -1,5 +1,6 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.solver.result.PresolveInvocationOutcome
 import com.eignex.klause.solver.result.PresolveLane
 import com.eignex.klause.solver.result.PresolveSizeStats
 import com.eignex.klause.util.ArithmeticExecution
@@ -257,5 +258,40 @@ class PresolveBudgetTest {
     @Test
     fun `the phase token should fire when the outer token does`() {
         assertTrue(PresolveBudget(100).orSpent(ExecutionControl { true })())
+    }
+
+    @Test
+    fun `sourceCovers should reject unmeasured finite match when a later source pass changed occurrences`() {
+        val budget = PresolveBudget(1_000L)
+        budget.observe(
+            PresolvePass.SUBSUME_CLAUSES,
+            PresolveLane.SOURCE,
+            { PresolveSizeStats(2, 3, 0, occurrences = 6L) },
+        ) { inv ->
+            inv?.outputOccurrences = 6L
+            inv?.outcome = PresolveInvocationOutcome.COMPLETE_MISS
+        }
+        assertTrue(
+            budget.sourceCovers(
+                PresolvePass.SUBSUME_CLAUSES,
+                PresolveSizeStats(2, 3, 0),
+                allowUnmeasuredOccurrences = true,
+            ),
+        )
+        budget.observe(
+            PresolvePass.STRENGTHEN_COEFFICIENTS,
+            PresolveLane.SOURCE,
+            { PresolveSizeStats(2, 3, 0, occurrences = 6L) },
+        ) { inv ->
+            inv?.outputOccurrences = 5L
+            inv?.outcome = PresolveInvocationOutcome.CHANGED
+        }
+        assertFalse(
+            budget.sourceCovers(
+                PresolvePass.SUBSUME_CLAUSES,
+                PresolveSizeStats(2, 3, 0),
+                allowUnmeasuredOccurrences = true,
+            ),
+        )
     }
 }
