@@ -143,7 +143,7 @@ class PresolveRoundEngineTest {
     fun `an expensive empty analysis should require more change as its measured work rises`() {
         val expensive = PresolvePass.AGGREGATE_SUB_SUMS
         val cheap = PresolvePass.STRENGTHEN_COEFFICIENTS
-        for ((work, expected) in listOf(11L to 2, 1_100L to 1)) {
+        for ((work, expected) in listOf(10L to 2, 100L to 1)) {
             val host = ScriptedHost(
                 1_000, mapOf(cheap to listOf(10L)), budget = PresolveBudget(Long.MAX_VALUE),
                 work = mapOf(expensive to work),
@@ -163,7 +163,7 @@ class PresolveRoundEngineTest {
             for ((yield, expected) in listOf(1L to 1, 50L to 2)) {
                 val host = ScriptedHost(
                     1_000, mapOf(expensive to listOf(yield), cheap to listOf(10L)),
-                    budget = PresolveBudget(Long.MAX_VALUE), work = mapOf(expensive to 1_100L), narrowed = narrowed,
+                    budget = PresolveBudget(Long.MAX_VALUE), work = mapOf(expensive to 100L), narrowed = narrowed,
                 )
 
                 val runs = runs(listOf(expensive, cheap), host)
@@ -182,7 +182,7 @@ class PresolveRoundEngineTest {
         )) {
             val host = ScriptedHost(
                 100, mapOf(expensive to listOf(pins), cheap to listOf(changes)),
-                budget = PresolveBudget(Long.MAX_VALUE), work = mapOf(expensive to 2_881L), fixed = true,
+                budget = PresolveBudget(Long.MAX_VALUE), work = mapOf(expensive to 289L), fixed = true,
             )
 
             val runs = runs(listOf(expensive, cheap), host)
@@ -222,7 +222,7 @@ class PresolveRoundEngineTest {
         val cheap = PresolvePass.STRENGTHEN_COEFFICIENTS
         val host = ScriptedHost(
             1_000, mapOf(cheap to listOf(50L, 50L)), budget = PresolveBudget(Long.MAX_VALUE),
-            work = mapOf(expensive to 1_600L), interrupted = setOf(expensive),
+            work = mapOf(expensive to 100L), interrupted = setOf(expensive),
         )
 
         val runs = runs(listOf(expensive, cheap), host)

@@ -47,18 +47,11 @@ internal const val CAPPED_PROBE_TOTAL_BUDGET = 20_000
 internal const val AGGRESSIVE_PROBE_BUDGET_PER_VAR = 4_096
 internal const val AGGRESSIVE_PROBE_TOTAL_BUDGET = 250_000
 
-// Per entry unit, relative to one simplex operation, on top of the pass's own charges.
+// Per entry unit, relative to one simplex operation, for non-matrix external transforms.
+// Matrix-native passes charge operations directly and use unit weight.
 internal val PresolvePass.baseWorkWeight: Long
-    get() = when (this) {
-        PresolvePass.REMOVE_REDUNDANT -> 10L
-        PresolvePass.FOLD_COMPARISON_CLAUSES -> 18L
-        PresolvePass.BREAK_SYMMETRIES, PresolvePass.BREAK_OBJECTIVE_SYMMETRIES -> 16L
-        PresolvePass.AGGREGATE_SUB_SUMS -> 11L
-        PresolvePass.REDUCE_DIOPHANTINE, PresolvePass.DUAL_FIX -> 10L
-        PresolvePass.REDUCE_STRUCTURAL -> 7L
-        PresolvePass.ELIMINATE_AFFINE_SINGLETONS, PresolvePass.MERGE_DUPLICATE_COLUMNS -> 5L
-        PresolvePass.PROJECT_SINGLETON_INEQUALITIES -> 3L
-        PresolvePass.STRENGTHEN_COEFFICIENTS, PresolvePass.MERGE_AMO_CLIQUES, PresolvePass.DERIVE_XOR_UNITS -> 1L
+    get() = when {
+        stage == PresolvePass.Stage.PROBLEM || this == PresolvePass.SUBSTITUTE_BINARY_COLUMNS -> 1L
         else -> DEFAULT_PASS_BASE_WORK_WEIGHT
     }
 
@@ -134,7 +127,6 @@ private class MatrixRoundHost(
         private set
     val state = MatrixPassState(isFinite = isFinite, passes = passes, finiteBase = finiteBase)
     private val lane = if (isFinite) PresolveLane.FINITE else PresolveLane.SOURCE
-    private val entrySize = PresolveEntrySize(initialCtx.presolveBudget)
 
     // Lazy pure-clausal check to avoid allocating PresolveMatrix when only non-clausal passes touch SAT models.
     private var pureClausalChecked = false
@@ -176,6 +168,14 @@ private class MatrixRoundHost(
             if (obj != null && it.objective !== obj) it.setObjective(obj)
             return it
         }
+        if (token.admission != null) {
+            val minLoadWork = problem.numBoolVars.toLong() + problem.numIntVars + problem.numRealVars +
+                problem.factors.size
+            if (!token.fitsPresolveEntry(minLoadWork)) {
+                ctx.presolveBudget?.activeInvocation?.interrupted = true
+                return null
+            }
+        }
         val loaded = if (isFinite && finiteBase != null) {
             PresolveMatrixCodec.loadFinite(
                 finiteBase,
@@ -215,23 +215,6 @@ private class MatrixRoundHost(
 
     private fun liveFactorCount(): Int = matrix?.liveSlotCount ?: problem.factors.size
 
-    private fun entryUnitsFor(pass: PresolvePass, token: ExecutionControl): Pair<Long?, Long?> {
-        val m = matrix
-        if (m != null) {
-            if (ctx.presolveBudget == null && token.accounting == null) return 0L to 0L
-            val rawUnits = m.liveSlotCount.toLong() + m.liveTermCount
-            val payUnits = if (!isFinite && pass == PresolvePass.REMOVE_REDUNDANT && rawUnits > 0L) {
-                rawUnits - m.liveClauseTermCount
-            } else {
-                rawUnits
-            }
-            return rawUnits to payUnits
-        }
-        val rawUnits = entrySize.units(problem, token)
-        val payUnits = if (isFinite) rawUnits else entrySize.sourcePassUnits(pass, rawUnits)
-        return rawUnits to payUnits
-    }
-
     // Runs SUBSTITUTE_BINARY_COLUMNS directly on the session matrix ahead of round 1.
     fun runBinarySubstitution(allowMixedObjective: Boolean): Boolean {
         val base = finiteBase ?: return false
@@ -254,13 +237,6 @@ private class MatrixRoundHost(
                 }
                 return@observe
             }
-            val (rawUnits, payUnits) = entryUnitsFor(PresolvePass.SUBSTITUTE_BINARY_COLUMNS, token)
-            inv.recordEntries(rawUnits)
-            if (!token.payPresolveEntry(PresolvePass.SUBSTITUTE_BINARY_COLUMNS, payUnits)) {
-                inv?.interrupted = true
-                inv?.outcome = PresolveInvocationOutcome.INTERRUPTED
-                return@observe
-            }
             if (token.presolveStopped()) {
                 inv?.outcome = PresolveInvocationOutcome.INTERRUPTED
                 return@observe
@@ -271,6 +247,7 @@ private class MatrixRoundHost(
                 inv?.outcome = PresolveInvocationOutcome.INTERRUPTED
                 return@observe
             }
+            inv.recordEntries(m.liveSlotCount.toLong() + m.liveTermCount)
             val res = BinaryColumnSubstitution.substituteOnMatrix(
                 matrix = m,
                 objectiveIntVars = ctx.objectiveIntVars,
@@ -373,10 +350,6 @@ private class MatrixRoundHost(
         val touched = m.changeLog.drainSlotIds(sparsifyWatchCursor, m.slotCount) { m.isLive(it) }
         var relevant = false
         for (slot in touched) {
-            if (!m.isLive(slot)) {
-                relevant = true
-                break
-            }
             val row = m.rowOrNull(slot) ?: continue
             if (isUnconditionalIntegralRow(row)) {
                 relevant = true
@@ -459,18 +432,28 @@ private class MatrixRoundHost(
                     (pass != PresolvePass.ELIMINATE_AFFINE_SINGLETONS || state.hasAffineWork(matrix, token))
             },
         ) { invocation ->
-            val (rawUnits, payUnits) = entryUnitsFor(pass, token)
-            if (rawUnits == null || payUnits == null) return@observeRoundPass PassOutcome.UNFUNDED
-            invocation.recordEntries(rawUnits)
-            if (isFinite && ctx.presolveBudget.repeatsSource(pass, invocation)) {
+            if (matrix == null && isPureClausalNoOpPass(pass)) {
+                if (!pureClausalChecked && token.admission != null &&
+                    !token.fitsPresolveEntry(problem.factors.size.toLong())
+                ) {
+                    invocation?.interrupted = true
+                    return@observeRoundPass PassOutcome.INTERRUPTED
+                }
+                if (isPureClausal()) return@observeRoundPass PassOutcome.UNCHANGED
+            }
+            matrix?.let { loaded ->
+                invocation.recordEntries(loaded.liveSlotCount.toLong() + loaded.liveTermCount)
+            }
+            if (isFinite &&
+                ctx.presolveBudget.repeatsSource(pass, invocation, allowUnmeasuredOccurrences = matrix == null)
+            ) {
                 return@observeRoundPass PassOutcome.SKIPPED
             }
-            if (!token.payPresolveEntry(pass, payUnits)) return@observeRoundPass PassOutcome.UNFUNDED
             if (token.presolveStopped()) return@observeRoundPass PassOutcome.UNCHANGED
-            if (matrix == null && isPureClausal() && isPureClausalNoOpPass(pass)) {
-                return@observeRoundPass PassOutcome.UNCHANGED
-            }
             val m = ensureMatrix(token) ?: return@observeRoundPass PassOutcome.INTERRUPTED
+            if (invocation?.input?.occurrences == null) {
+                invocation.recordEntries(m.liveSlotCount.toLong() + m.liveTermCount)
+            }
             val slotCountBefore = m.slotCount
             val slotLogBefore = m.changeLog.slotLogSize
             val boolLogBefore = m.changeLog.boolColLogSize
@@ -617,8 +600,12 @@ private class MatrixRoundHost(
     override fun changedUnits(): Long = changed
 }
 
-private fun PresolveBudget?.repeatsSource(pass: PresolvePass, invocation: PresolveInvocation?): Boolean =
-    this != null && invocation != null && sourceCovers(pass, invocation.input)
+private fun PresolveBudget?.repeatsSource(
+    pass: PresolvePass,
+    invocation: PresolveInvocation?,
+    allowUnmeasuredOccurrences: Boolean = false,
+): Boolean = this != null && invocation != null &&
+    sourceCovers(pass, invocation.input, allowUnmeasuredOccurrences = allowUnmeasuredOccurrences)
 
 /** Runs enabled problem-transform passes to a bounded fixpoint. */
 object Presolver {

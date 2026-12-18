@@ -62,7 +62,7 @@ class PresolveInvocationTest {
                 val source = Problem(0, 2, Array(2) { IntDomain(0, 10) }, List(8) { factor })
                 val problem = if (lane == PresolveLane.FINITE) source.bake() else source
                 reads = 0
-                val budget = PresolveBudget(40L)
+                val budget = PresolveBudget(8L)
                 val token = budget.orSpent(ExecutionControl.Never)
                 val context = PresolveContext(presolveBudget = budget)
                 val config = PresolveConfig.parse(if (lane == PresolveLane.SOURCE) "off,+$id" else "off,+$id,+bce")
@@ -75,7 +75,7 @@ class PresolveInvocationTest {
                 assertEquals(0, reads, "$id $lane")
                 val call = budget.invocations.first { it.pass == id }
                 assertEquals(PresolveInvocationOutcome.INTERRUPTED, call.outcome)
-                assertEquals(8L, call.work)
+                assertEquals(0L, call.work)
                 assertTrue(budget.spent() <= budget.allowance)
             }
         }
@@ -309,7 +309,7 @@ class PresolveInvocationTest {
         ), budget.orSpent(ExecutionControl.Never))
 
         assertEquals(0, budget.invocations.sumOf { it.fixedColumns })
-        assertEquals(2L, budget.entrySizeVisits)
+        assertEquals(0L, budget.entrySizeVisits)
     }
 
     @Test
@@ -642,7 +642,7 @@ class PresolveInvocationTest {
     }
 
     @Test
-    fun `unchanged source calls should reuse aggregate size and retain complete misses`() {
+    fun `unchanged source calls should avoid whole model entry scans and retain complete misses`() {
         val problem = Problem(
             0, 2, arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
             List(8) { Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 15) },
@@ -654,12 +654,12 @@ class PresolveInvocationTest {
 
         repeat(2) { Presolver.runSource(problem, config, context, token) }
 
-        assertEquals(8L, budget.entrySizeVisits)
+        assertEquals(0L, budget.entrySizeVisits)
         assertEquals(2, budget.invocations.size)
         assertTrue(budget.invocations.all { it.outcome == PresolveInvocationOutcome.COMPLETE_MISS })
         assertTrue(budget.invocations.all { it.lane == PresolveLane.SOURCE && it.work > 0L })
         assertEquals(budget.spent(), budget.invocations.sumOf { it.work })
-        assertEquals(budget.invocations[0].work - 8L, budget.invocations[1].work)
+        assertEquals(budget.invocations[0].work, budget.invocations[1].work)
     }
 
     @Test
@@ -759,7 +759,7 @@ class PresolveInvocationTest {
     }
 
     @Test
-    fun `unchanged finite schedules should reuse the source factor aggregate`() {
+    fun `unchanged finite schedules should avoid whole model entry scans`() {
         val budget = PresolveBudget(Long.MAX_VALUE)
         val problem = Problem(
             0, 2, Array(2) { IntDomain(0, 2) },
@@ -771,7 +771,7 @@ class PresolveInvocationTest {
 
         repeat(2) { Presolver.run(problem, config, context, token) }
 
-        assertEquals(1L, budget.entrySizeVisits)
+        assertEquals(0L, budget.entrySizeVisits)
         assertTrue(budget.invocations.all { it.outcome == PresolveInvocationOutcome.COMPLETE_MISS })
         assertEquals(2, budget.invocations.size)
     }
@@ -835,7 +835,7 @@ class PresolveInvocationTest {
         ), calls.map { it.outcome })
         assertTrue(calls.last().work <= 4L)
         assertEquals(null, calls.last().input.occurrences)
-        assertEquals(2L, budget.entrySizeVisits)
+        assertEquals(0L, budget.entrySizeVisits)
     }
 
     @Test

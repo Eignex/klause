@@ -13,6 +13,7 @@ import com.eignex.klause.presolve.Presolve
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveContext
+import com.eignex.klause.presolve.PresolveEmphasis
 import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.presolve.PresolveShared.withPassDelta
 import com.eignex.klause.presolve.Presolver
@@ -298,11 +299,21 @@ class LinearSubSumAggregationTest {
     }
 
     @Test
-    fun `sparsification should remain opt-in for solution-set-sensitive requests`() {
-        val context = PresolveContext(solutionSetSensitive = true)
-
-        assertFalse(PresolveConfig.DEFAULT.resolved(PresolvePass.SPARSIFY_LINEAR_ROWS, context))
-        assertTrue(PresolveConfig.parse("off,+sparsify").resolved(PresolvePass.SPARSIFY_LINEAR_ROWS, context))
+    fun `default and aggressive presets should enable sparsification including solution-set-sensitive requests`() {
+        for (context in listOf(PresolveContext.EMPTY, PresolveContext(solutionSetSensitive = true))) {
+            for (emphasis in PresolveEmphasis.entries) {
+                val expected = emphasis == PresolveEmphasis.DEFAULT || emphasis == PresolveEmphasis.AGGRESSIVE
+                assertEquals(
+                    expected,
+                    PresolveConfig(emphasis).resolved(PresolvePass.SPARSIFY_LINEAR_ROWS, context),
+                    "$emphasis $context",
+                )
+            }
+        }
+        assertTrue(
+            PresolveConfig.parse("off,+sparsify")
+                .resolved(PresolvePass.SPARSIFY_LINEAR_ROWS, PresolveContext(solutionSetSensitive = true)),
+        )
     }
 
     @Test

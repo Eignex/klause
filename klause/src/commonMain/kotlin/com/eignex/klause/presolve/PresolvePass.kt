@@ -191,14 +191,14 @@ enum class PresolvePass(
         autoEligible = true,
     ),
 
-    /** Exact row subtraction to strictly fewer nonzero terms; opt-in since density alone does not predict cost. */
+    /** Exact row subtraction against retained integer equalities to strictly fewer nonzero terms. */
     SPARSIFY_LINEAR_ROWS(
         "sparsify",
         Stage.PROBLEM,
         Capability.SOURCE,
         PresolveTiming.MEDIUM,
         preservesSolutionSet = true,
-        autoEligible = false,
+        autoEligible = true,
         skipAfterEmpty = true,
     ),
 
@@ -384,7 +384,7 @@ enum class PresolvePass(
         Capability.SOURCE,
         PresolveTiming.MEDIUM,
         preservesSolutionSet = true,
-        autoEligible = false,
+        autoEligible = true,
     ),
 
     /** Blocked-clause elimination over the pure-SAT part. Satisfiability-preserving only. */
@@ -451,7 +451,8 @@ enum class PresolvePass(
     // domains do not reach their criteria, so a completed source run over the same model stands in for it.
     // A spending heuristic, not a soundness argument.
     internal val finiteRepeatsSource: Boolean
-        get() = this == BREAK_SYMMETRIES || this == MERGE_AMO_CLIQUES || this == DUAL_FIX || this == REMOVE_REDUNDANT
+        get() = this == BREAK_SYMMETRIES || this == MERGE_AMO_CLIQUES || this == DUAL_FIX ||
+            this == REMOVE_REDUNDANT || this == SPARSIFY_LINEAR_ROWS || this == SUBSUME_CLAUSES
 
     // A source run that would examine nothing declines, so its record never stands in for the finite analysis.
     internal fun sourceEligible(problem: Problem): Boolean = when (this) {
