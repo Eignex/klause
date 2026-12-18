@@ -170,7 +170,7 @@ internal object PresolveMatrixCodec {
             val newRealUpper = if (columns.realColumnsModified) columns.copyRealUpper() else source.realUpper
             val newMask = if (anyImplied) BooleanArray(outFactors.size) { outImplied[it] } else null
             Problem(
-                numBoolVars = source.numBoolVars,
+                numBoolVars = columns.numBoolVars,
                 numIntVars = source.numIntVars,
                 declaredIntDomains = newIntDomains,
                 factors = outFactors.toTypedArray(),

@@ -20,13 +20,13 @@ internal enum class IntExcludeResult {
 
 // Mutable column bounds and sparse hole overrides across all three Term namespaces.
 internal class MatrixColumns private constructor(
-    val numBoolVars: Int,
+    numBoolVars: Int,
     val numIntVars: Int,
     val numRealVars: Int,
     val semantics: EffectiveSourceSemantics,
     private val storageSettings: DomainStorageSettings,
-    private val boolState: ByteArray,
-    private val initialBoolPins: Bits,
+    private var boolState: ByteArray,
+    private var initialBoolPins: Bits,
     private val intLower: LongArray,
     private val intUpper: LongArray,
     private val openIntLower: Bits,
@@ -36,6 +36,8 @@ internal class MatrixColumns private constructor(
     private val realUpper: DoubleArray,
     infeasibleOnLoad: Boolean,
 ) {
+    var numBoolVars: Int = numBoolVars
+        private set
     val relaxesRows: Boolean = semantics.relaxesRows(numRealVars)
 
     // Pre-converted float tolerance parameters used only when relaxesRows is true; never falls back to exact.
@@ -541,6 +543,36 @@ internal class MatrixColumns private constructor(
 
     internal fun restoreInfeasibleFlag(value: Boolean) {
         infeasible = value
+    }
+
+    internal fun appendBoolColumns(count: Int): Int {
+        require(count >= 0) { "count must be non-negative: $count" }
+        val start = numBoolVars
+        if (count == 0) return start
+        val nextCount = start + count
+        boolState = boolState.copyOf(nextCount)
+        val nextPins = Bits(nextCount)
+        for (b in 0 until start) {
+            if (initialBoolPins[b]) nextPins.set(b)
+        }
+        initialBoolPins = nextPins
+        numBoolVars = nextCount
+        boolColumnsModified = true
+        return start
+    }
+
+    internal fun shrinkBoolColumns(targetCount: Int, savedModified: Boolean) {
+        require(targetCount in 0..numBoolVars) { "invalid target bool count $targetCount (current $numBoolVars)" }
+        if (targetCount < numBoolVars) {
+            boolState = boolState.copyOf(targetCount)
+            val nextPins = Bits(targetCount)
+            for (b in 0 until targetCount) {
+                if (initialBoolPins[b]) nextPins.set(b)
+            }
+            initialBoolPins = nextPins
+            numBoolVars = targetCount
+        }
+        boolColumnsModified = savedModified
     }
 
     companion object {

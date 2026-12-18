@@ -35,7 +35,7 @@ internal class MatrixChangeCursor internal constructor(
 
 // Append-only change logs for slots and columns, read incrementally via per-pass MatrixChangeCursors.
 internal class MatrixChangeLog(
-    private val numBoolVars: Int,
+    private var numBoolVars: Int,
     private val numIntVars: Int,
     private val numRealVars: Int,
 ) {
@@ -75,6 +75,20 @@ internal class MatrixChangeLog(
         boolColLog.truncateTo(boolSize)
         intColLog.truncateTo(intSize)
         realColLog.truncateTo(realSize)
+    }
+
+    fun growBoolVars(newCount: Int) {
+        if (newCount <= numBoolVars) return
+        numBoolVars = newCount
+        if (colStamp.size < newCount) {
+            colStamp = IntArray(maxOf(newCount, colStamp.size * 2))
+            colStampGen = 0
+        }
+    }
+
+    fun shrinkBoolVars(targetCount: Int) {
+        if (targetCount >= numBoolVars) return
+        numBoolVars = targetCount
     }
 
     fun syncToHead(cursor: MatrixChangeCursor) {

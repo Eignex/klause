@@ -94,6 +94,19 @@ internal fun maximalPersistentAmoCliques(
     val cliques = ScanMeter(cancellation).use { scan ->
         collectCliques(factors, includeKnapsacks = false, scan).takeIf { scan.check() }
     } ?: return emptyList()
+    return maximalPersistentAmoCliquesFromBase(cliques, cancellation, fundWork)
+}
+
+internal fun maximalPersistentAmoCliquesFromBase(
+    cliques: List<Set<Int>>,
+    cancellation: ExecutionControl = ExecutionControl.Never,
+    fundWork: ((Long) -> Boolean)? = null,
+    slotCountForCharge: Int = 0,
+): List<Set<Int>> {
+    if (fundWork == null) {
+        cancellation.charge(CLIQUE_MERGE_WORK_WEIGHT * (slotCountForCharge + cliques.sumOf { it.size.toLong() }))
+        return mergeCliques(cliques, cancellation)
+    }
     if (cliques.size >= 2 && !fundWork(cliques.sumOf { it.size.toLong() } * GRAPH_WORK_PER_MEMBERSHIP)) {
         return emptyList()
     }

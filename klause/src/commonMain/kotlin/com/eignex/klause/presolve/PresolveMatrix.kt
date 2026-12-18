@@ -28,6 +28,8 @@ internal class MatrixUndoJournal(
     val savedIntColLogSize: Int,
     val savedRealColLogSize: Int,
     val savedColumnsInfeasible: Boolean,
+    val savedNumBoolVars: Int,
+    val savedBoolColumnsModified: Boolean,
 ) {
     sealed interface Entry {
         class BoolCol(
@@ -282,6 +284,19 @@ internal class PresolveMatrix internal constructor(
         return true
     }
 
+    fun appendBoolColumns(count: Int, control: ExecutionControl = ExecutionControl.Never): Int {
+        require(count >= 0) { "count must be non-negative: $count" }
+        if (count == 0) return numBoolVars
+        control.charge(count.toLong())
+        val start = columns.appendBoolColumns(count)
+        occurrences.growBoolVars(columns.numBoolVars)
+        changeLog.growBoolVars(columns.numBoolVars)
+        modified = true
+        return start
+    }
+
+    fun addBoolColumn(control: ExecutionControl = ExecutionControl.Never): Int = appendBoolColumns(1, control)
+
     fun tightenIntLower(v: Int, newLower: Long, control: ExecutionControl = ExecutionControl.Never): Boolean {
         control.charge(1L)
         if (!columns.tightenIntLower(v, newLower, activeTransaction)) return false
@@ -449,10 +464,12 @@ internal class PresolveMatrix internal constructor(
         newRow: MatrixRow,
         foldSingleVar: Boolean = true,
         control: ExecutionControl = ExecutionControl.Never,
+        origin: Factor? = null,
     ): Boolean {
         val oldRow = rowOrNull(slot) ?: return false
         control.charge(1L + newRow.size)
         var toStore = newRow
+        var nextOrigin = origin
         if (foldSingleVar && (newRow.size == 0 || (newRow.isUnconditional && newRow.size == 1))) {
             when (val folded = newRow.foldUnconditional(columns, activeTransaction)) {
                 is RowFoldResult.Tombstone -> {
@@ -462,6 +479,7 @@ internal class PresolveMatrix internal constructor(
                 }
                 is RowFoldResult.Retain -> {
                     recordFoldColumnChange(folded.changedBool, folded.changedInt, folded.changedReal)
+                    if (folded.row !== newRow) nextOrigin = null
                     toStore = folded.row
                 }
             }
@@ -470,7 +488,7 @@ internal class PresolveMatrix internal constructor(
         activeTransaction?.recordReplacedRow(slot, oldRow, toStore, oldOrigin)
         occurrences.updateRow(slot, oldRow, toStore)
         rows[slot] = toStore
-        origins[slot] = null
+        origins[slot] = nextOrigin
         liveTermCount += (toStore.size - oldRow.size).toLong()
         changeLog.recordSlot(slot)
         modified = true
@@ -788,6 +806,8 @@ internal class PresolveMatrix internal constructor(
             savedIntColLogSize = changeLog.intColLogSize,
             savedRealColLogSize = changeLog.realColLogSize,
             savedColumnsInfeasible = columns.infeasible,
+            savedNumBoolVars = columns.numBoolVars,
+            savedBoolColumnsModified = columns.boolColumnsModified,
         )
     }
 
@@ -857,6 +877,11 @@ internal class PresolveMatrix internal constructor(
             journal.savedIntColLogSize,
             journal.savedRealColLogSize,
         )
+        if (columns.numBoolVars > journal.savedNumBoolVars) {
+            occurrences.shrinkBoolVars(journal.savedNumBoolVars)
+            changeLog.shrinkBoolVars(journal.savedNumBoolVars)
+            columns.shrinkBoolColumns(journal.savedNumBoolVars, journal.savedBoolColumnsModified)
+        }
         liveSlotCount = journal.savedLiveSlotCount
         liveRowCount = journal.savedLiveRowCount
         liveNonLinearCount = journal.savedLiveNonLinearCount

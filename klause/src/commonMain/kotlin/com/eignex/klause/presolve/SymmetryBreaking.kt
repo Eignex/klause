@@ -11,6 +11,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.ir.intdomain.boundRestrictionWork
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.objective.LinearObjective
@@ -22,10 +23,320 @@ import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntObjectMap
 
+internal class SymmetryBreakingResult(
+    val changed: Boolean,
+    val infeasible: Boolean,
+    val interrupted: Boolean,
+    val clippedValueSets: Map<Int, IntDomain> = emptyMap(),
+)
+
 internal object SymmetryBreaking {
 
     // Verification is quadratic in the group size; skipping only forgoes symmetries.
     private const val MAX_VERIFIED_GROUP = 40
+
+    fun sourceExaminesOnMatrix(matrix: PresolveMatrix): Boolean =
+        matrix.numRealVars > 0 || (0 until matrix.numIntVars).any { !matrix.columns.isIntClosed(it) }
+
+    fun supportsObjectiveSymmetriesOnMatrix(
+        matrix: PresolveMatrix,
+        objective: LinearObjective?,
+        solutionSetSensitive: Boolean,
+        modelBreaksSymmetry: Boolean,
+    ): Boolean =
+        objective != null && !solutionSetSensitive && !modelBreaksSymmetry &&
+            matrix.numRealVars == 0 && !matrix.columns.semantics.relaxesRows(0) &&
+            objective.realCoefficientValues.all { it == 0.0 }
+
+    // Runs symmetry breaking (ordinary or objective-preserving) directly over PresolveMatrix, reading
+    // active columns from matrix.occurrences and column state from matrix.columns, and ingesting newly
+    // posted symmetry-breaking factors directly into the matrix without invalidating the session.
+    fun breakOnMatrix(
+        matrix: PresolveMatrix,
+        cursor: MatrixChangeCursor,
+        isFinite: Boolean,
+        objectiveIntVars: Set<Int> = emptySet(),
+        objectiveBoolVars: Set<Int> = emptySet(),
+        objective: LinearObjective? = null,
+        useObjectiveSymmetry: Boolean = false,
+        solutionSetSensitive: Boolean = false,
+        modelBreaksSymmetry: Boolean = false,
+        control: ExecutionControl = ExecutionControl.Never,
+    ): SymmetryBreakingResult {
+        if (matrix.infeasible) {
+            return SymmetryBreakingResult(changed = false, infeasible = true, interrupted = false)
+        }
+        if (solutionSetSensitive || (useObjectiveSymmetry && modelBreaksSymmetry)) {
+            matrix.syncCursor(cursor)
+            return SymmetryBreakingResult(changed = false, infeasible = false, interrupted = false)
+        }
+        if (cursor.hasVisitedSlots &&
+            !matrix.changeLog.hasPendingSlots(cursor) &&
+            !matrix.changeLog.hasPendingBoolCols(cursor) &&
+            !matrix.changeLog.hasPendingIntCols(cursor) &&
+            !matrix.changeLog.hasPendingRealCols(cursor)
+        ) {
+            return SymmetryBreakingResult(changed = false, infeasible = false, interrupted = false)
+        }
+        if (control()) return SymmetryBreakingResult(changed = false, infeasible = false, interrupted = true)
+
+        if (!isFinite && !sourceExaminesOnMatrix(matrix)) {
+            matrix.syncCursor(cursor)
+            return SymmetryBreakingResult(changed = false, infeasible = false, interrupted = false)
+        }
+
+        // One-shot guard: if a SymmetryHandling factor is already live, skip.
+        for (slot in 0 until matrix.slotCount) {
+            if (matrix.isNonLinear(slot) && matrix.factorOrNull(slot) is SymmetryHandling) {
+                matrix.syncCursor(cursor)
+                return SymmetryBreakingResult(changed = false, infeasible = false, interrupted = false)
+            }
+        }
+
+        // Build lightweight live-factor snapshot reusing unmodified factors/origins directly.
+        val liveFactors = ArrayList<Factor>(matrix.liveSlotCount)
+        var roundCost = 0L
+        for (slot in 0 until matrix.slotCount) {
+            if (!matrix.isLive(slot)) continue
+            if ((slot and 63) == 0 && control()) {
+                return SymmetryBreakingResult(changed = false, infeasible = false, interrupted = true)
+            }
+            val f = matrix.factorOrNull(slot) ?: matrix.originOrNull(slot)
+            if (f != null) {
+                liveFactors.add(f)
+                roundCost += (f.intVars.size + f.boolVars.size).toLong() * f.structuralKeyWeight
+            } else {
+                val row = matrix.rowOrNull(slot) ?: continue
+                for (emitted in PresolveMatrixCodec.materializeRow(row)) {
+                    liveFactors.add(emitted)
+                    roundCost += (emitted.intVars.size + emitted.boolVars.size).toLong() * emitted.structuralKeyWeight
+                }
+            }
+            if (roundCost > GENERATOR_ROUND_COST_BUDGET) {
+                matrix.syncCursor(cursor)
+                return SymmetryBreakingResult(changed = false, infeasible = false, interrupted = false)
+            }
+        }
+
+        val view = Problem(
+            numBoolVars = matrix.numBoolVars,
+            numIntVars = matrix.numIntVars,
+            declaredIntDomains = matrix.source.declaredIntDomains,
+            factors = liveFactors.toTypedArray(),
+            hasSymmetryBreaking = matrix.source.hasSymmetryBreaking,
+            numRealVars = matrix.numRealVars,
+            realLower = matrix.source.realLower,
+            realUpper = matrix.source.realUpper,
+            settings = matrix.source.settings,
+            semantics = matrix.source.semantics,
+        )
+
+        val symCols = MatrixSymmetryColumns(matrix)
+        val occ = matrix.occurrences
+        control.charge(matrix.numIntVars.toLong() + matrix.numBoolVars)
+        if (control()) return SymmetryBreakingResult(changed = false, infeasible = false, interrupted = true)
+        val readInts = BooleanArray(matrix.numIntVars) { occ.intDegree(it) > 0 }
+        val readBools = BooleanArray(matrix.numBoolVars) { occ.boolDegree(it) > 0 }
+        val active = ActiveSymmetryColumns(symCols, readInts, readBools)
+
+        val extra: List<Factor>
+        var clips: Map<Int, IntDomain> = emptyMap()
+        if (!isFinite) {
+            val clipped = captureSourceMatrixClips(matrix, active, control)
+                ?: return SymmetryBreakingResult(changed = false, infeasible = matrix.infeasible, interrupted = true)
+            if (matrix.infeasible) {
+                matrix.syncCursor(cursor)
+                return SymmetryBreakingResult(changed = true, infeasible = true, interrupted = false)
+            }
+            val heldInts = active.heldInts(objectiveIntVars)
+            val heldBools = active.heldBools(objectiveBoolVars)
+            val added = ArrayList<Factor>()
+            added.addAll(transpositionOrders(view, active, heldInts, heldBools, control))
+            added.addAll(breakValueSymmetry(view, active, heldInts, control, chainPrecedence = false))
+            extra = added
+            if (extra.isNotEmpty() && clipped.isNotEmpty()) {
+                val work = matrix.numIntVars.toLong()
+                val remaining = control.admission?.quotaAvailable
+                if (remaining != null && work > remaining) {
+                    control.presolveBudget()?.activeInvocation?.interrupted = true
+                    return SymmetryBreakingResult(changed = false, infeasible = false, interrupted = true)
+                }
+                control.charge(work)
+                if (control()) return SymmetryBreakingResult(changed = false, infeasible = false, interrupted = true)
+                clips = clipped
+            }
+        } else {
+            val useObj = useObjectiveSymmetry &&
+                supportsObjectiveSymmetriesOnMatrix(matrix, objective, solutionSetSensitive, modelBreaksSymmetry)
+            if (useObj) {
+                val obj = requireNotNull(objective)
+                val ints = obj.intCoefficientValues
+                val bools = obj.boolWeightValues
+                control.charge(ints.size.toLong() + bools.size)
+                if (control()) return SymmetryBreakingResult(changed = false, infeasible = false, interrupted = true)
+                val objInts = ints.indices.filter { ints[it] != 0L }.toSet()
+                val objBools = bools.indices.filter { bools[it] != 0L }.toSet()
+                extra = breakingsWithActive(view, active, objInts, objBools, control, obj)
+            } else {
+                extra = breakingsWithActive(view, active, objectiveIntVars, objectiveBoolVars, control, null)
+            }
+        }
+
+        if (extra.isEmpty()) {
+            if (!control()) matrix.syncCursor(cursor)
+            return SymmetryBreakingResult(changed = false, infeasible = false, interrupted = control())
+        }
+
+        for (f in extra) {
+            PresolveMatrixCodec.ingestFactor(
+                matrix = matrix,
+                factor = f,
+                isImplied = false,
+                scan = control,
+                foldSingleVar = false,
+                markAsModified = true,
+            )
+        }
+        matrix.syncCursor(cursor)
+        return SymmetryBreakingResult(
+            changed = true,
+            infeasible = matrix.infeasible,
+            interrupted = false,
+            clippedValueSets = clips,
+        )
+    }
+
+    private fun breakingsWithActive(
+        problem: Problem,
+        active: ActiveSymmetryColumns,
+        objectiveIntVars: Set<Int>,
+        objectiveBoolVars: Set<Int>,
+        cancellation: ExecutionControl,
+        objective: LinearObjective?,
+    ): List<Factor> {
+        val heldInts = active.heldInts(objectiveIntVars)
+        val heldBools = active.heldBools(objectiveBoolVars)
+        val variableHeldInts = if (objective == null) heldInts else active.heldInts(emptySet())
+        val variableHeldBools = if (objective == null) heldBools else active.heldBools(emptySet())
+        val generators = findGenerators(problem, active, variableHeldInts, variableHeldBools, cancellation, objective)
+        val scalarLex = scalarTotalOrders(
+            problem, generators, variableHeldInts, variableHeldBools, objective, cancellation,
+        )
+        val valuePins = breakValueSymmetry(problem, active, heldInts, cancellation, chainPrecedence = true)
+        val extra = ArrayList<Factor>()
+        if (generators.isNotEmpty()) {
+            val order = objective?.let { cost ->
+                val nInt = problem.numIntVars
+                (0 until nInt + problem.numBoolVars).sortedBy { v ->
+                    val coefficient = if (v < nInt) cost.intCoefficientValues.getOrElse(v) { 0L }
+                    else cost.boolWeightValues.getOrElse(v - nInt) { 0L }
+                    coefficient == 0L
+                }.toIntArray()
+            }
+            extra.add(SymmetryHandling(generators, order))
+        }
+        extra.addAll(scalarLex)
+        extra.addAll(valuePins)
+        return extra
+    }
+
+    private fun captureSourceMatrixClips(
+        matrix: PresolveMatrix,
+        active: ActiveSymmetryColumns,
+        control: ExecutionControl,
+    ): Map<Int, IntDomain>? {
+        val clipped = LinkedHashMap<Int, IntDomain>()
+        val source = matrix.source
+        val bounds = source.intBounds
+        val cols = matrix.columns
+        return PresolveScan(control).use { scan ->
+            for (v in 0 until matrix.numIntVars) {
+                if (scan.poll()) return@use null
+                if (!active.active(v) || !cols.isIntClosed(v)) continue
+                scan.charge(1L)
+                val declared = source.intDomainOrNull(v)
+                val work = if (declared != null && bounds.hasLower(v) && bounds.hasUpper(v) &&
+                    (declared.min < bounds.lower(v) || declared.max > bounds.upper(v))
+                ) {
+                    declared.boundRestrictionWork()
+                } else {
+                    0L
+                }
+                val remaining = scan.admission?.quotaAvailable
+                if (remaining != null && work > remaining) {
+                    scan.presolveBudget()?.activeInvocation?.interrupted = true
+                    return@use null
+                }
+                scan.charge(work)
+                if (scan.poll()) return@use null
+                val dom = cols.closedIntDomainOrNull(v)
+                if (dom == null) {
+                    matrix.markInfeasible()
+                    return@use clipped
+                }
+                if (work > 0L) clipped[v] = dom
+            }
+            if (scan()) null else clipped
+        }
+    }
+
+    private class MatrixSymmetryColumns(
+        private val matrix: PresolveMatrix,
+    ) : SymmetryColumns {
+        private val cols = matrix.columns
+
+        override fun finite(v: Int): IntDomain? = cols.closedIntDomainOrNull(v)
+
+        override fun contains(v: Int, value: Long): Boolean = !cols.isIntValueExcluded(v, value)
+
+        override fun seed(v: Int): RefineKey = finite(v)?.let(::matrixDomainSeed) ?: RefineKey(
+            longArrayOf(
+                SPACE_INT,
+                SEED_OPEN_RANGE_TAG,
+                if (cols.hasIntLower(v)) 1L else 0L,
+                if (cols.hasIntLower(v)) cols.intLower(v) else 0L,
+                if (cols.hasIntUpper(v)) 1L else 0L,
+                if (cols.hasIntUpper(v)) cols.intUpper(v) else 0L,
+            ),
+        )
+
+        override fun boolSeed(v: Int): RefineKey = when (cols.boolValueOrNull(v)) {
+            null -> MATRIX_FREE_BOOL_SEED
+            true -> RefineKey(longArrayOf(SPACE_BOOL, SEED_BOOL_FIXED_TAG, 1L))
+            false -> RefineKey(longArrayOf(SPACE_BOOL, SEED_BOOL_FIXED_TAG, 0L))
+        }
+    }
+
+    private const val SEED_DOMAIN_TAG = 0L
+    private const val SEED_BOOL_TAG = 2L
+    private const val SEED_DOMAIN_SURVIVORS_TAG = 5L
+    private const val SEED_OPEN_RANGE_TAG = 6L
+    private const val SEED_BOOL_FIXED_TAG = 7L
+    private val MATRIX_FREE_BOOL_SEED = RefineKey(longArrayOf(SPACE_BOOL, SEED_BOOL_TAG))
+
+    private fun matrixDomainSeed(d: IntDomain): RefineKey {
+        val survivors = d.spanOrNull()
+        if (survivors != null && survivors.size <= d.holeCount) {
+            val words = LongArray(4 + survivors.size)
+            words[0] = SPACE_INT
+            words[1] = SEED_DOMAIN_SURVIVORS_TAG
+            words[2] = d.min
+            words[3] = d.max
+            var i = 4
+            survivors.forEach { words[i++] = it }
+            return RefineKey(words)
+        }
+        val holes = LongArrayList()
+        d.forEachHole { holes.add(it) }
+        val words = LongArray(5 + holes.size)
+        words[0] = SPACE_INT
+        words[1] = SEED_DOMAIN_TAG
+        words[2] = d.min
+        words[3] = d.max
+        words[4] = holes.size.toLong()
+        for (i in 0 until holes.size) words[5 + i] = holes[i]
+        return RefineKey(words)
+    }
 
     // Breaks a variable transposition only when it maps the factor multiset onto itself, verified by
     // comparing remapped `Factor.structuralKey` counts, so it is sound by construction. Candidates come from

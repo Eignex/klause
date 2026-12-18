@@ -247,6 +247,17 @@ object Presolver {
                 PresolvePass.PROJECT_SINGLETON_INEQUALITIES -> matrixBridge.runSingletonSource(current, ctx, token)
                 PresolvePass.MERGE_DUPLICATE_COLUMNS -> matrixBridge.runDupColumnsSource(current, ctx, token)
                 PresolvePass.DUAL_FIX -> matrixBridge.runDualFixSource(current, ctx, token)
+                PresolvePass.REDUCE_STRUCTURAL -> matrixBridge.runStructuralSource(current, ctx, token)
+                PresolvePass.FOLD_COMPARISON_CLAUSES -> matrixBridge.runComparisonFoldSource(current, ctx, token)
+                PresolvePass.DERIVE_XOR_UNITS -> matrixBridge.runXorSource(current, token)
+                PresolvePass.SUBSUME_CLAUSES -> matrixBridge.runClauseSubsumeSource(current, token)
+                PresolvePass.MERGE_AMO_CLIQUES -> matrixBridge.runAmoSource(current, token)
+                PresolvePass.IMPLICATION_GRAPH -> matrixBridge.runImplicationSource(current, ctx, token)
+                PresolvePass.ELIMINATE_BOOL_VARS -> matrixBridge.runBveSource(current, ctx, token)
+                PresolvePass.ELIMINATE_BLOCKED_CLAUSES -> matrixBridge.runBceSource(current, ctx, token)
+                PresolvePass.PROBE_OPEN_RANGES -> matrixBridge.runProbeOpenSource(current, token)
+                PresolvePass.PROBE -> matrixBridge.runProbeSource(current, token)
+                PresolvePass.BREAK_SYMMETRIES -> matrixBridge.runSymmetrySource(current, ctx, token)
                 else -> {
                     val context = ctx.withCancellation(token)
                     pass.applyIndexedSource(current, context) {
@@ -424,6 +435,20 @@ object Presolver {
                             matrixBridge.runSingletonFinite(current, ctx, token)
                         PresolvePass.MERGE_DUPLICATE_COLUMNS -> matrixBridge.runDupColumnsFinite(current, ctx, token)
                         PresolvePass.DUAL_FIX -> matrixBridge.runDualFixFinite(current, ctx, token)
+                        PresolvePass.REDUCE_STRUCTURAL -> matrixBridge.runStructuralFinite(current, ctx, token)
+                        PresolvePass.FOLD_COMPARISON_CLAUSES ->
+                            matrixBridge.runComparisonFoldFinite(current, ctx, token)
+                        PresolvePass.DERIVE_XOR_UNITS -> matrixBridge.runXorFinite(current, token)
+                        PresolvePass.SUBSUME_CLAUSES -> matrixBridge.runClauseSubsumeFinite(current, token)
+                        PresolvePass.MERGE_AMO_CLIQUES -> matrixBridge.runAmoFinite(current, token)
+                        PresolvePass.IMPLICATION_GRAPH -> matrixBridge.runImplicationFinite(current, ctx, token)
+                        PresolvePass.ELIMINATE_BOOL_VARS -> matrixBridge.runBveFinite(current, ctx, token)
+                        PresolvePass.ELIMINATE_BLOCKED_CLAUSES -> matrixBridge.runBceFinite(current, ctx, token)
+                        PresolvePass.PROBE_OPEN_RANGES -> matrixBridge.runProbeOpenFinite(current, token)
+                        PresolvePass.PROBE -> matrixBridge.runProbeFinite(current, token)
+                        PresolvePass.BREAK_SYMMETRIES -> matrixBridge.runSymmetryFinite(current, ctx, token)
+                        PresolvePass.BREAK_OBJECTIVE_SYMMETRIES ->
+                            matrixBridge.runObjectiveSymmetryFinite(current, ctx, token)
                         else -> pass.applyFinite(current, ctx.withCancellation(token))
                     }
                     if (delta.infeasible) return@observeRoundPass PassOutcome.INFEASIBLE
@@ -578,6 +603,19 @@ object Presolver {
                             matrixBridge.runSingletonFinite(input, ctx, token)
                         PresolvePass.MERGE_DUPLICATE_COLUMNS -> matrixBridge.runDupColumnsFinite(input, ctx, token)
                         PresolvePass.DUAL_FIX -> matrixBridge.runDualFixFinite(input, ctx, token)
+                        PresolvePass.REDUCE_STRUCTURAL -> matrixBridge.runStructuralFinite(input, ctx, token)
+                        PresolvePass.FOLD_COMPARISON_CLAUSES -> matrixBridge.runComparisonFoldFinite(input, ctx, token)
+                        PresolvePass.DERIVE_XOR_UNITS -> matrixBridge.runXorFinite(input, token)
+                        PresolvePass.SUBSUME_CLAUSES -> matrixBridge.runClauseSubsumeFinite(input, token)
+                        PresolvePass.MERGE_AMO_CLIQUES -> matrixBridge.runAmoFinite(input, token)
+                        PresolvePass.IMPLICATION_GRAPH -> matrixBridge.runImplicationFinite(input, ctx, token)
+                        PresolvePass.ELIMINATE_BOOL_VARS -> matrixBridge.runBveFinite(input, ctx, token)
+                        PresolvePass.ELIMINATE_BLOCKED_CLAUSES -> matrixBridge.runBceFinite(input, ctx, token)
+                        PresolvePass.PROBE_OPEN_RANGES -> matrixBridge.runProbeOpenFinite(input, token)
+                        PresolvePass.PROBE -> matrixBridge.runProbeFinite(input, token)
+                        PresolvePass.BREAK_SYMMETRIES -> matrixBridge.runSymmetryFinite(input, ctx, token)
+                        PresolvePass.BREAK_OBJECTIVE_SYMMETRIES ->
+                            matrixBridge.runObjectiveSymmetryFinite(input, ctx, token)
                         else -> pass.applyIncremental(input, ctx.withCancellation(token), session.occurrences)
                     }
                     if (delta.infeasible) return@observeRoundPass PassOutcome.INFEASIBLE
@@ -645,19 +683,7 @@ object Presolver {
         }
     }
 
-    private fun isMatrixPass(pass: PresolvePass): Boolean = when (pass) {
-        PresolvePass.STRENGTHEN_COEFFICIENTS,
-        PresolvePass.REDUCE_DIOPHANTINE,
-        PresolvePass.REMOVE_REDUNDANT,
-        PresolvePass.ELIMINATE_AFFINE_SINGLETONS,
-        PresolvePass.AGGREGATE_SUB_SUMS,
-        PresolvePass.SPARSIFY_LINEAR_ROWS,
-        PresolvePass.DROP_DEPENDENT_EQUALITIES,
-        PresolvePass.PROJECT_SINGLETON_INEQUALITIES,
-        PresolvePass.MERGE_DUPLICATE_COLUMNS,
-        PresolvePass.DUAL_FIX, -> true
-        else -> false
-    }
+    private fun isMatrixPass(pass: PresolvePass): Boolean = pass.stage == PresolvePass.Stage.PROBLEM
 
     private fun composeReconstructs(reconstructs: List<(Sample) -> Sample>): (Sample) -> Sample =
         PresolveRoundEngine.compose(reconstructs)

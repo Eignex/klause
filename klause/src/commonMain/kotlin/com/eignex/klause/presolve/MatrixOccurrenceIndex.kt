@@ -13,20 +13,23 @@ private const val EAGER_REMOVE_LIMIT = 32
 // Single shared variable-to-slot occurrence index across Bool, Int and Real namespaces,
 // covering both MatrixRow slots and non-linear Factor slots with exact O(1) live degrees.
 internal class MatrixOccurrenceIndex(
-    val numBoolVars: Int,
+    numBoolVars: Int,
     val numIntVars: Int,
     val numRealVars: Int,
 ) {
-    private val boolSlots: Array<IntArrayList?> = arrayOfNulls(numBoolVars)
+    var numBoolVars: Int = numBoolVars
+        private set
+
+    private var boolSlots: Array<IntArrayList?> = arrayOfNulls(numBoolVars)
     private val intSlots: Array<IntArrayList?> = arrayOfNulls(numIntVars)
     private val realSlots: Array<IntArrayList?> = arrayOfNulls(numRealVars)
 
-    private val boolDegrees = IntArray(numBoolVars)
+    private var boolDegrees = IntArray(numBoolVars)
     private val intDegrees = IntArray(numIntVars)
     private val realDegrees = IntArray(numRealVars)
 
     // Marks columns whose occurrence list may contain stale or duplicate live-slot entries after an in-place row edit.
-    private val boolDirty = Bits(numBoolVars)
+    private var boolDirty = Bits(numBoolVars)
     private val intDirty = Bits(numIntVars)
     private val realDirty = Bits(numRealVars)
 
@@ -47,6 +50,34 @@ internal class MatrixOccurrenceIndex(
         Term.isBool(term) -> boolDegrees[Lit.variable(Term.lit(term))]
         Term.isInt(term) -> intDegrees[Term.intVar(term)]
         else -> realDegrees[Term.realVar(term)]
+    }
+
+    internal fun growBoolVars(newCount: Int) {
+        if (newCount <= numBoolVars) return
+        boolSlots = boolSlots.copyOf(newCount)
+        boolDegrees = boolDegrees.copyOf(newCount)
+        val nextDirty = Bits(newCount)
+        for (b in 0 until numBoolVars) {
+            if (boolDirty[b]) nextDirty.set(b)
+        }
+        boolDirty = nextDirty
+        numBoolVars = newCount
+        if (varStamp.size < newCount) {
+            varStamp = IntArray(maxOf(newCount, varStamp.size * 2))
+            varStampGen = 0
+        }
+    }
+
+    internal fun shrinkBoolVars(targetCount: Int) {
+        if (targetCount >= numBoolVars) return
+        boolSlots = boolSlots.copyOf(targetCount)
+        boolDegrees = boolDegrees.copyOf(targetCount)
+        val nextDirty = Bits(targetCount)
+        for (b in 0 until targetCount) {
+            if (boolDirty[b]) nextDirty.set(b)
+        }
+        boolDirty = nextDirty
+        numBoolVars = targetCount
     }
 
     internal fun indexRow(slot: Int, row: MatrixRow) {

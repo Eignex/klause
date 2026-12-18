@@ -174,7 +174,8 @@ rebuilt or re-baked after productive passes.
 ### Storage
 
 The matrix holds column state for all three `Term` variable namespaces: Boolean
-truth pins, integer bounds with open-side tracking and optional sparse finite value
+truth pins (with in-place Boolean column growth and transaction rollback for
+binary-column substitution), integer bounds with open-side tracking and optional sparse finite value
 sets with holes, and real lower and upper interval endpoints (`-Infinity` and
 `+Infinity` when open). A stable-slot table stores linear rows alongside non-linear
 factors (clauses and structured globals); dropped slots are tombstoned in place and
@@ -213,7 +214,8 @@ in the same round.
 
 ### Pass execution and charging
 
-Each pass is written once against the session matrix, dispatching on mathematical
+Each problem-stage pass is written once against the session matrix — covering linear,
+structural, Boolean/clausal, interval probing and symmetry reductions — dispatching on mathematical
 row and column properties — unconditional versus activated, discrete versus
 continuous, exact versus tolerance-relaxed, closed versus open sides and finite
 holes — rather than separate source and finite pass bodies or concrete `Factor`

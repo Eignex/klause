@@ -117,6 +117,72 @@ internal sealed class MatrixRow(
 
     fun containsReal(r: Int): Boolean = indexOfRef(Term.ofRealVar(r)) >= 0
 
+    // Remaps Boolean term variables and activator according to boolMap, coalescing colliding terms.
+    fun remapBools(boolMap: IntArray): MatrixRow {
+        val nextAct = if (activator == LinearRow.ALWAYS) LinearRow.ALWAYS else boolMap[activator]
+        var changed = nextAct != activator
+        if (!changed && hasBools) {
+            for (k in refs.indices) {
+                val r = refs[k]
+                if (Term.isBool(r)) {
+                    val v = Lit.variable(Term.lit(r))
+                    if (boolMap[v] != v) {
+                        changed = true
+                        break
+                    }
+                }
+            }
+        }
+        if (!changed) return this
+        val mappedRefs = IntArray(refs.size) { k ->
+            val r = refs[k]
+            if (Term.isBool(r)) {
+                val lit = Term.lit(r)
+                Term.ofLit(Lit.make(boolMap[Lit.variable(lit)], Lit.isPositive(lit)))
+            } else {
+                r
+            }
+        }
+        return when (this) {
+            is LongRow -> ofLong(
+                refs = mappedRefs,
+                coeffs = coeffs,
+                hasLower = hasLower,
+                lower = lower,
+                hasUpper = hasUpper,
+                upper = upper,
+                lowerStrict = lowerStrict,
+                upperStrict = upperStrict,
+                excluded = excluded,
+                activator = nextAct,
+                lowerDivisor = lowerDivisor,
+                upperDivisor = upperDivisor,
+            )
+            is WideRow -> ofWide(
+                refs = mappedRefs,
+                coeffs = coeffs,
+                lower = lower,
+                upper = upper,
+                lowerStrict = lowerStrict,
+                upperStrict = upperStrict,
+                excluded = excluded,
+                activator = nextAct,
+                lowerDivisor = lowerDivisor,
+                upperDivisor = upperDivisor,
+            )
+            is DoubleRow -> ofDouble(
+                refs = mappedRefs,
+                coeffs = coeffs,
+                lower = lower,
+                upper = upper,
+                lowerStrict = lowerStrict,
+                upperStrict = upperStrict,
+                excluded = excluded,
+                activator = nextAct,
+            )
+        }
+    }
+
     // Compact 64-bit integral storage (fast path, zero BigInt allocations on common rows).
     class LongRow internal constructor(
         refs: IntArray,
