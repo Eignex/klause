@@ -6,7 +6,7 @@ import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.impliedEqualities
-import com.eignex.klause.lp.bounding.redundantConstraints
+import com.eignex.klause.lp.bounding.redundantConstraintReductions
 import com.eignex.klause.lp.bounding.rootInfeasible
 import com.eignex.klause.lp.bounding.rootLpBoundsNoBake
 import com.eignex.klause.lp.bounding.rootLpInfeasibleNoBake
@@ -254,17 +254,18 @@ fun lpHarvestReporting(
         engine.shaveObjectiveLb(o.varId, o.ascending, cancellation)?.let { lb -> o.varId to lb }
     }
     // Constraints the LP proves implied by the rest — dropped permanently (solution-set-preserving).
-    val redundant = if (plan.variableShaving) engine.redundantConstraints(cancellation).toHashSet() else emptySet()
+    val redundant = if (plan.variableShaving) engine.redundantConstraintReductions(cancellation) else null
     // Differences the LP proves pinned to a constant — added as `=` factors for the next presolve round's
     // affine elimination to fold out, shrinking the variable space (this transform only adds the factor).
     val equalities = if (plan.variableShaving) engine.impliedEqualities(cancellation) else emptyList()
-    if (shaved.isEmpty() && objLb == null && redundant.isEmpty() && equalities.isEmpty()) {
+    val redundantCount = redundant?.removedCount ?: 0
+    if (shaved.isEmpty() && objLb == null && redundantCount == 0 && equalities.isEmpty()) {
         return LpHarvestResult(problem, LpHarvestReport(), sink.snapshot().lp)
     }
     val report = LpHarvestReport(
         boundsShaved = shaved.size,
         objectiveLbRaised = objLb != null,
-        constraintsRemoved = redundant.size,
+        constraintsRemoved = redundantCount,
         equalitiesAdded = equalities.size,
         relaxationCols = size?.cols ?: 0,
         relaxationRows = size?.rows ?: 0,
@@ -281,10 +282,13 @@ fun lpHarvestReporting(
     // cannot empty the domain.
     objLb?.let { (varId, lb) -> domains[varId] = domains[varId].withMinAtLeast(lb) }
     // Both keep the variable space, so no reconstruction is needed here.
-    val factors = if (redundant.isEmpty() && equalities.isEmpty()) {
+    val factors = if (redundantCount == 0 && equalities.isEmpty()) {
         problem.factors
     } else {
-        (problem.factors.filterIndexed { idx, _ -> idx !in redundant } + equalities).toTypedArray()
+        val dropped = redundant?.droppedIndices
+        val replacements = redundant?.replacements.orEmpty()
+        (problem.factors.filterIndexed { idx, _ -> dropped?.contains(idx) != true } + replacements + equalities)
+            .toTypedArray()
     }
     val transformed = RootBaker.reseed(
         BakedProblem(

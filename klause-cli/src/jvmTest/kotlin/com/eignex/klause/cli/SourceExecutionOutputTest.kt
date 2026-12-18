@@ -26,7 +26,7 @@ class SourceExecutionOutputTest {
     @Test
     fun `unchanged open preparation should render effort fields`() {
         val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SmtLib.parse("(declare-const x Real) (assert (> x 0))").source,
+            SmtLib.parse("(declare-const x Real) (declare-const y Real) (assert (> (+ x y) 0))").source,
             ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
         ))
         val solvable = preparedSourceSolvable(invocation, { error("open source is not finite") }, { "point" })

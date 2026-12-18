@@ -580,7 +580,11 @@ internal class MatrixSessionBridge(
         )
         val changedInts = m.changeLog.drainIntCols(tempCursor)
         var tightening: IntBounds.Tightening? = null
+        var clippedValueSets: MutableMap<Int, IntDomain>? = null
+        var extraHoleFactors: MutableList<Factor>? = null
         val curBounds = problem.intBounds
+        val canClipStated = !curBounds.hasOpenSides ||
+            (curBounds.size > 0 && problem.declaredIntDomains.statedOrNull(0) != null)
         for (v in changedInts) {
             if (m.columns.hasIntLower(v)) {
                 val lo = m.columns.intLower(v)
@@ -594,8 +598,36 @@ internal class MatrixSessionBridge(
                     (tightening ?: curBounds.tightening().also { tightening = it }).atMost(v, hi)
                 }
             }
+            val nextDom = m.columns.intDomainOrNull(v)
+            if (nextDom != null && nextDom.holeCount > 0L) {
+                val prevDom = problem.intDomainOrNull(v)
+                if (prevDom == null || nextDom != prevDom) {
+                    if (canClipStated && curBounds.hasLower(v) && curBounds.hasUpper(v)) {
+                        (clippedValueSets ?: LinkedHashMap<Int, IntDomain>().also { clippedValueSets = it })[v] =
+                            nextDom
+                    } else {
+                        val extras = extraHoleFactors ?: ArrayList<Factor>().also { extraHoleFactors = it }
+                        var cur = nextDom.min + 1L
+                        val limit = nextDom.max
+                        while (cur < limit) {
+                            if (cur !in nextDom && (prevDom == null || cur in prevDom)) {
+                                extras.add(
+                                    com.eignex.klause.factor.arithmetic.Linear(
+                                        longArrayOf(1L),
+                                        intArrayOf(v),
+                                        com.eignex.klause.ir.LinearOp.NE,
+                                        cur,
+                                    ),
+                                )
+                            }
+                            cur++
+                        }
+                    }
+                }
+            }
         }
         val bounds = tightening?.build()
+        val clips = clippedValueSets ?: emptyMap()
 
         val changedReals = m.changeLog.drainRealCols(tempCursor)
         var realLo: DoubleArray? = null
@@ -613,14 +645,23 @@ internal class MatrixSessionBridge(
             if (anyHi) realHi = candHi
         }
 
-        if (bounds == null && realLo == null && realHi == null && fDelta.isNoOp(problem.factors)) {
+        val addedFactors = if (extraHoleFactors == null) {
+            fDelta.addedFactors
+        } else {
+            mappingValid = false
+            fDelta.addedFactors + extraHoleFactors
+        }
+        if (bounds == null && clips.isEmpty() && realLo == null && realHi == null &&
+            extraHoleFactors == null && fDelta.isNoOp(problem.factors)
+        ) {
             return SourceDelta()
         }
         commitFactorMapping(fDelta.droppedIndices, fDelta.addedSlots)
         return SourceDelta(
             droppedIndices = fDelta.droppedIndices,
-            addedFactors = fDelta.addedFactors,
+            addedFactors = addedFactors,
             bounds = bounds,
+            clippedValueSets = clips,
             realLower = realLo,
             realUpper = realHi,
         )
