@@ -24,7 +24,9 @@ class FixedWorkSatAdapterTest {
             it.inputs.single().sha256 == it.parameters["sha256"] &&
                 it.inputs.single().path == it.parameters["source-path"]
         })
-        assertTrue(cases.all { it.resources.cpus == 1 && it.resources.timeoutSeconds == 30L + 60L + 60L })
+        assertTrue(cases.all {
+            it.resources.cpus == 1 && it.resources.memoryMiB == 2560L && it.resources.timeoutSeconds == 30L + 60L + 60L
+        })
         assertEquals(4, cases.map { it.attributes.getValue("comparisonKey") }.distinct().size)
     }
 

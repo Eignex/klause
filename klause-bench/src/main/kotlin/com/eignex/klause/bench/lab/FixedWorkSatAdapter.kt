@@ -326,7 +326,7 @@ internal object FixedWorkSatSuite : BenchSuite {
     private const val DEFAULT_HEAP_MIB = 2048
     private const val MIN_HEAP_MIB = 256
     private const val MAX_HEAP_MIB = 3072
-    private const val NATIVE_HEADROOM_MIB = 1024L
+    private const val NATIVE_HEADROOM_MIB = 512L
     private const val PROCESS_MARGIN_SECONDS = 60L
     private const val CASE_MARGIN_SECONDS = 60L
     private const val MAX_SOURCE_BYTES = 64 * 1024 * 1024
