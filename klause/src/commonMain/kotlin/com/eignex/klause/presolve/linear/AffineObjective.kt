@@ -1,6 +1,7 @@
 package com.eignex.klause.presolve.linear
 
-import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.ir.Term
+import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntHashSet
@@ -30,15 +31,15 @@ internal class AffineObjective(private val source: LinearObjective, private val 
         }
     }
 
-    fun permits(definition: Linear, pivot: Int): Boolean {
-        val variable = definition.vars[pivot]
+    fun permits(row: MatrixRow.LongRow, pivot: Int): Boolean {
+        val variable = Term.intVar(row.refs[pivot])
         if (!coefficients.containsKey(variable)) return true
-        if (definition.vars.size != 2) return false
-        val row = definition.integerConstants ?: return false
-        val coefficient = row.coeff(pivot)
-        if (coefficient == 0L || coefficient == Long.MIN_VALUE || row.coeff(1 - pivot) != -coefficient) return false
-        if (row.bound % coefficient != 0L || (row.bound == Long.MIN_VALUE && coefficient == -1L)) return false
-        return substitution(variable, definition.vars[1 - pivot], row.bound / coefficient) != null
+        if (row.size != 2) return false
+        val coefficient = row.coeffs[pivot]
+        if (coefficient == 0L || coefficient == Long.MIN_VALUE || row.coeffs[1 - pivot] != -coefficient) return false
+        val bound = row.lower
+        if (bound % coefficient != 0L || (bound == Long.MIN_VALUE && coefficient == -1L)) return false
+        return substitution(variable, Term.intVar(row.refs[1 - pivot]), bound / coefficient) != null
     }
 
     fun substitute(candidate: AffineSingletons.AffineCandidate): (() -> Unit)? {

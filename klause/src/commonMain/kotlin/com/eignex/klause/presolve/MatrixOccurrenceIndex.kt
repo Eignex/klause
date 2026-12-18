@@ -209,6 +209,45 @@ internal class MatrixOccurrenceIndex(
 
     internal fun restoreTombstonedFactor(factor: Factor): Int = adjustFactorDegrees(factor, 1)
 
+    internal fun updateFactor(slot: Int, oldFactor: Factor, newFactor: Factor): Int {
+        var oldCount = 0
+        val oldBools = oldFactor.boolVars
+        if (oldBools.isNotEmpty()) {
+            val stamp = nextVarStamp()
+            for (v in oldBools) {
+                if (varStamp[v] != stamp) {
+                    varStamp[v] = stamp
+                    removeSlotOnEdit(boolSlots, boolDegrees, boolDirty, v, slot)
+                    oldCount++
+                }
+            }
+        }
+        val oldInts = oldFactor.intVars
+        if (oldInts.isNotEmpty()) {
+            val stamp = nextVarStamp()
+            for (v in oldInts) {
+                if (varStamp[v] != stamp) {
+                    varStamp[v] = stamp
+                    removeSlotOnEdit(intSlots, intDegrees, intDirty, v, slot)
+                    oldCount++
+                }
+            }
+        }
+        val oldReals = oldFactor.variables.reals
+        if (oldReals.isNotEmpty()) {
+            val stamp = nextVarStamp()
+            for (r in oldReals) {
+                if (varStamp[r] != stamp) {
+                    varStamp[r] = stamp
+                    removeSlotOnEdit(realSlots, realDegrees, realDirty, r, slot)
+                    oldCount++
+                }
+            }
+        }
+        val newCount = indexFactor(slot, newFactor)
+        return newCount - oldCount
+    }
+
     internal fun rollbackAddedFactor(slot: Int, factor: Factor) {
         val bools = factor.boolVars
         if (bools.isNotEmpty()) {

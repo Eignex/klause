@@ -69,8 +69,9 @@ preserves the comparison; no domain, objective or variable elimination is involv
 Sparsification holds normalized candidates as sorted signed-word rows and
 indexes the active equality's coefficients during its metered estimate.
 Overlap incidence, width, ratio and checked coefficient-growth limits bound attempts.
-If every term cancels, a zero term represents the constant comparison.
-Both row-rewrite passes discard unfinished attempts and keep completed replacements
+If every term cancels, the constant comparison folds in place to a refutation or drops as a tautology.
+Both row-rewrite passes operate directly on the session matrix's shared occurrence index and change
+cursors, discard unfinished attempts and keep completed replacements
 with their unchanged equality premises. They retain the original rows when source
 feasibility tolerance relaxes integer relations: a relaxed equality cannot substitute
 for an exact definition, and widening a replacement row does not preserve the independent
@@ -79,22 +80,24 @@ source bands. Typed integer relations remain eligible even in a model with real 
 Affine singleton elimination and singleton inequality projection require reconstruction;
 projection stays off for solution-set-sensitive queries.
 An integer alias remaps factors that mention the eliminated column with one stored
-source-target pair. Source bound rows carry the eliminated column's effective
-declared endpoints. Other coordinates keep their identities. The working occurrence
-index borrows session readers and copies each column when it is first edited. It
-tracks removal positions for high-degree columns, including repeated references
-from the same factor.
+source-target pair, updating matrix rows and non-linear factors in place. Source bound
+rows carry the eliminated column's effective declared endpoints and fold single-variable
+bounds directly into matrix columns. Other coordinates keep their identities.
+Affine elimination reads the session matrix's shared occurrence index and change cursors,
+metering matrix reads, occurrence traversals, pivot admission, row and factor rewrites,
+and objective substitutions directly to the phase allowance, and declines rows that
+positive feasibility tolerance relaxes.
 Unrepresentable affine constants, partner coefficients or carried-bound arithmetic
 retain the source definition. A residue projection whose numerator exceeds the
 signed word retains its equality, since division can still yield a representable
 source value. Partner spans must fit the bounded scan without subtraction overflow.
-Singleton projection meters occurrence lookups, row specialization, candidate
-and rewrite scans through the invocation token. Standalone passes meter occurrence
-construction as well. The pass polls at bounded
+Singleton projection reads live integer degrees from the session matrix's shared
+occurrence index and meters column, occurrence, candidate and rewrite scans through
+the invocation token. The pass polls at bounded
 strides and before publishing each row with its reconstruction; an interrupted
-occurrence index supplies no projection, and completed rows survive a later stop.
-Both lanes share the row scan. A closed relaxing side pins the projected column
-at its domain endpoint and shifts the row bound. An open relaxing side removes
+scan retains completed projections with their reconstruction.
+Both lanes share the matrix scan. A closed relaxing side pins the projected column
+at its domain endpoint and shifts the row bound. An open relaxing side tombstones
 the inequality and reconstructs the projected column from the remaining terms.
 
 ### Structural reductions
@@ -149,9 +152,11 @@ preparation substitutes no columns and always folds them.
 Reconstruction restores their truth after integer reconstruction and
 before source checking, and excludes them from direct search/definition hints.
 Duplicate-column merging replaces matching linear columns by their representable
-sum; an unrepresentable sum declines the merge, and a call that declines every
-merge leaves the model unchanged. Both lanes group eligible columns by the same
-row signatures, reading integer coefficients through the occurrence index.
+sum in place on the session matrix, widening representatives inside a matrix transaction
+so interrupted merges roll back cleanly; an unrepresentable sum declines the merge, and a
+call that declines every merge leaves the model unchanged. Both lanes group eligible
+columns by canonical sorted-slot row signatures read directly through the shared occurrence
+index and change cursors.
 Source merging requires the sum to have the representative's
 declared range and reads the actual endpoints of each declared value set.
 Reconstruction computes the feasible split
@@ -161,14 +166,16 @@ The quotient used for an open split rounds and clamps before converting to the
 witness representation. A recovered integer outside the machine word stays
 arbitrary precision.
 Dual fixing selects a bound when neither occurrences nor the objective prefer
-the opposite direction. Its shared safety scan charges factor and term visits;
+the opposite direction, pinning integer and Boolean columns directly into the session
+matrix. Its shared safety scan reads the matrix and charges row, factor and term visits;
 an incomplete scan supplies no fixings. Dual fixing changes the solution set.
 
 Boolean cover dominance extends dual fixing: a positive-cost unfixed Boolean read
 only by positive unconditional cover clauses can be pinned false if a strictly
 cheaper nonnegative-cost column covers every one of its clauses. Other readers,
-unit pins and finite root fixings exclude either column. Exact subset checks use
-the session's stable Boolean readers; incomplete indexing publishes nothing.
+unit pins and finite root fixings exclude either column. Exact subset checks read
+the session matrix's shared Boolean occurrence index directly; incomplete scanning
+publishes nothing.
 With a prepared objective index, the comparison cap uses its nonzero column
 count alongside reader visits. The phase allowance charges the work performed.
 Strictly decreasing costs make replacement chains acyclic, preserving an optimum.

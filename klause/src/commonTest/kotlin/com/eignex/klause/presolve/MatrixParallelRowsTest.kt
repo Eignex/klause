@@ -312,4 +312,66 @@ class MatrixParallelRowsTest {
         assertEquals(1L, budget.invocations.last().rowVisits)
         assertEquals(2, matrix.liveRowCount)
     }
+
+    @Test
+    fun `exact mode non-dyadic double promotion re-indexes surviving wide row for incremental reconcile`() {
+        // Row 0: 3*r0 + 6*r1 <= 1  (scale 3, normalized upper = 1/3 — non-dyadic at scale 1)
+        // Row 1: 1*r0 + 2*r1 >= 1/4  (scale 1, normalized lower = 1/4)
+        // Wait: 1/4 * 3 = 3/4 (dyadic at scale 3!). To force non-dyadic at BOTH scales:
+        // Row 0: 3*r0 + 6*r1 <= 1 (normalized upper = 1/3; at scale 5 -> 5/3 non-dyadic)
+        // Row 1: 5*r0 + 10*r1 >= 1 (normalized lower = 1/5; at scale 3 -> 3/5 non-dyadic)
+        val problem = Problem(
+            numBoolVars = 0,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
+            factors = arrayOf(
+                Linear(
+                    intVars = intArrayOf(), intCoeffs = doubleArrayOf(),
+                    realVars = intArrayOf(0, 1), realCoeffs = doubleArrayOf(3.0, 6.0),
+                    op = LinearOp.LE, bound = 1.0,
+                ),
+                Linear(
+                    intVars = intArrayOf(), intCoeffs = doubleArrayOf(),
+                    realVars = intArrayOf(0, 1), realCoeffs = doubleArrayOf(5.0, 10.0),
+                    op = LinearOp.GE, bound = 1.0,
+                ),
+            ),
+            numRealVars = 2,
+            realLower = doubleArrayOf(0.0, 0.0),
+            realUpper = doubleArrayOf(10.0, 10.0),
+        )
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        assertFalse(matrix.columns.relaxesRows)
+        val parallel = MatrixParallelRows()
+
+        val first = parallel.reconcile(matrix)
+        assertTrue(first.changed)
+        assertFalse(first.infeasible)
+        assertEquals(1, matrix.liveRowCount)
+        assertTrue(matrix.isLive(0))
+        assertTrue(matrix.rowOrNull(0) !is MatrixRow.DoubleRow)
+
+        // Add an exact integral row (15*r0 + 30*r1 <= 4, i.e., r0 + 2*r1 <= 4/15 < 1/3, > 1/5) on a second round.
+        // Slot 0 must still be indexed in exactRealBuckets so incremental reconcile merges slot 2 into slot 0.
+        matrix.addRow(
+            PresolveMatrixCodec.rowFromExactLinear(
+                com.eignex.klause.factor.arithmetic.ExactLinear.of(
+                    intArrayOf(
+                        com.eignex.klause.ir.Term.ofRealVar(0),
+                        com.eignex.klause.ir.Term.ofRealVar(1),
+                    ),
+                    listOf(
+                        com.eignex.util.numbers.BigFraction.ofLong(15L),
+                        com.eignex.util.numbers.BigFraction.ofLong(30L),
+                    ),
+                    LinearOp.LE,
+                    com.eignex.util.numbers.BigFraction.ofLong(4L),
+                ),
+            ),
+            foldSingleVar = false,
+        )
+        val second = parallel.reconcile(matrix)
+        assertTrue(second.changed)
+        assertFalse(second.infeasible)
+        assertEquals(1, matrix.liveRowCount)
+    }
 }

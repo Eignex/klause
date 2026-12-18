@@ -1,24 +1,27 @@
 package com.eignex.klause.presolve.structural
 
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.presolve.ColumnRanges
+import com.eignex.klause.ir.Term
+import com.eignex.klause.presolve.MatrixChangeCursor
+import com.eignex.klause.presolve.MatrixColumns
+import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PassDelta
-import com.eignex.klause.presolve.Presolve
+import com.eignex.klause.presolve.PresolveMatrix
+import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.RebuildStep
 import com.eignex.klause.presolve.SharedIntOccurrence
 import com.eignex.klause.presolve.SourceDelta
 import com.eignex.klause.presolve.SourceRebuilds
-import com.eignex.klause.presolve.equivalentLinear
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
@@ -27,10 +30,18 @@ import com.eignex.util.numbers.minOf
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.toLongExact
 
+internal class DuplicateColumnsResult(
+    val changed: Boolean,
+    val interrupted: Boolean,
+    val finiteBatches: List<List<ColumnMerge>> = emptyList(),
+)
+
 internal object DuplicateColumns {
 
-    // Work units per factor, column, term, signature entry or rewrite visit in either lane.
+    // Work units per factor, column, term, signature entry or rewrite visit.
     private const val DUPLICATE_COLUMNS_WORK_WEIGHT = 10L
+    private const val OPEN_PATTERNS = 4
+    private const val SPLIT_BOUND_LIMIT = 1L shl 61
 
     private class Interrupted : RuntimeException()
 
@@ -38,74 +49,74 @@ internal object DuplicateColumns {
         if (!scan.visit(DUPLICATE_COLUMNS_WORK_WEIGHT)) throw Interrupted()
     }
 
-    private const val OPEN_PATTERNS = 4
+    // Unified duplicate-column merging directly on PresolveMatrix, using the shared occurrence index
+    // and dirty cursors with zero pass-private SharedIntOccurrence construction.
+    fun mergeOnMatrix(
+        matrix: PresolveMatrix,
+        cursor: MatrixChangeCursor,
+        objectiveIntVars: Set<Int>,
+        isFinite: Boolean,
+        control: ExecutionControl = ExecutionControl.Never,
+    ): DuplicateColumnsResult {
+        if (matrix.infeasible || matrix.numIntVars < 2) {
+            matrix.syncCursor(cursor)
+            return DuplicateColumnsResult(changed = false, interrupted = false)
+        }
+        if (cursor.hasVisitedSlots &&
+            !matrix.changeLog.hasPendingSlots(cursor) &&
+            !matrix.changeLog.hasPendingIntCols(cursor)
+        ) {
+            return DuplicateColumnsResult(changed = false, interrupted = false)
+        }
+        if (control()) return DuplicateColumnsResult(changed = false, interrupted = true)
 
-    private const val SPLIT_BOUND_LIMIT = 1L shl 61
-
-    // Integer columns `x` and `y` occurring in exactly the same [Linear] rows with the same coefficient in
-    // each merge into `z = x + y` in `x`'s slot, whose domain widens to `[min(x) + min(y), max(x) + max(y)]`.
-    // Equal coefficients make `a_f·x + a_f·y` and `a_f·z` the same form, and with both domains contiguous
-    // every admitted `z` splits back into a feasible `(x, y)`, so verdict and optimum are preserved.
-    //
-    // Not merged: objective variables (the objective reads ids directly), holed domains (a split could land
-    // in a hole), and variables in any non-[Linear] factor (read value-wise, not as a column coefficient).
-    //
-    // A class of K duplicates folds in K − 1 batches, each over the representative's domain as widened by the
-    // batches before it; reconstruction undoes them last-first, so every split is two-variable and contiguous.
-    fun mergeDuplicateColumns(
-        problem: BakedProblem,
-        objectiveIntVars: Set<Int> = emptySet(),
-        sharedIntOcc: SharedIntOccurrence? = null,
-        incrementalTouchedVars: IntArray? = null,
-        cancellation: ExecutionControl = ExecutionControl.Never,
-    ): PassDelta {
-        val scan = ScanMeter(cancellation)
+        val scan = ScanMeter(control)
         return try {
-            mergeFinite(problem, objectiveIntVars, sharedIntOcc, incrementalTouchedVars, scan)
+            val res = if (isFinite) {
+                mergeFiniteOnMatrix(matrix, objectiveIntVars, scan, control)
+            } else {
+                mergeSourceOnMatrix(matrix, objectiveIntVars, scan, control)
+            }
+            if (!res.interrupted) matrix.syncCursor(cursor)
+            res
         } catch (_: Interrupted) {
-            // Aggregation changes every occurrence together with its reconstruction and widened domain.
-            PassDelta()
+            DuplicateColumnsResult(changed = false, interrupted = true)
         } finally {
             scan.flush()
+            if (scan.stopped) control()
         }
     }
 
-    private fun mergeFinite(
-        problem: BakedProblem,
+    private fun mergeFiniteOnMatrix(
+        matrix: PresolveMatrix,
         objectiveIntVars: Set<Int>,
-        sharedIntOcc: SharedIntOccurrence?,
-        incrementalTouchedVars: IntArray?,
         scan: ScanMeter,
-    ): PassDelta {
-        if (problem.numIntVars < 2 || !scan.check()) return PassDelta()
-        val n = problem.numIntVars
-        val occurrence = sharedIntOcc?.takeIf { it.matches(problem.factors, n) { visit(scan) } }
-        // A class collapses fully when the pass fires, so a new class can only form on a touched variable;
-        // with none column-eligible the full scan would find only singletons.
-        if (incrementalTouchedVars != null && occurrence != null &&
-            !anyTouchedColumnEligible(incrementalTouchedVars, occurrence, problem, objectiveIntVars, scan)
-        ) {
-            return PassDelta()
-        }
-        // Folding one duplicate into its representative removes only the dropped column's own term, so no
-        // surviving column's signature or eligibility changes: both are computed once over the input.
-        val domains = Array(n) {
-            visit(scan)
-            problem.rootIntDomain(it)
-        }
-        val classes = duplicateClasses(problem, ColumnRanges.of(domains), objectiveIntVars, scan, occurrence)
+        control: ExecutionControl,
+    ): DuplicateColumnsResult {
+        if (!scan.check()) return DuplicateColumnsResult(changed = false, interrupted = true)
+        val n = matrix.numIntVars
+        val columns = matrix.columns
+        val classes = duplicateClassesOnMatrix(matrix, objectiveIntVars, isFinite = true, scan, control)
         val maxClassSize = classes.values.maxOfOrNull {
             visit(scan)
             it.size
         } ?: 0
-        if (maxClassSize < 2) return PassDelta()
-        // Batch k folds the k-th duplicate of every class into its representative, widening the aggregate's
-        // domain to the running Minkowski sum. Batches undo last-first, which makes the split exact.
+        if (maxClassSize < 2) return DuplicateColumnsResult(changed = false, interrupted = false)
+
         val keepOf = IntArray(n) {
             visit(scan)
             it
         }
+        val runningLo = LongArray(n) {
+            visit(scan)
+            if (columns.hasIntLower(it)) columns.intLower(it) else 0L
+        }
+        val runningHi = LongArray(n) {
+            visit(scan)
+            if (columns.hasIntUpper(it)) columns.intUpper(it) else 0L
+        }
         val batches = ArrayList<List<ColumnMerge>>()
+        val mergedDrops = IntArrayList()
         for (k in 1 until maxClassSize) {
             val merges = ArrayList<ColumnMerge>()
             for (members in classes.values) {
@@ -113,114 +124,193 @@ internal object DuplicateColumns {
                 if (members.size <= k) continue
                 val rep = members[0]
                 val drop = members[k]
-                val keep = domains[rep]
-                // The Minkowski sum must be representable: two columns at the open-domain clamp (2^62 each)
-                // sum to 2^63, which wraps to Long.MIN_VALUE and would wrongly refute the model. Saturating
-                // instead would admit a `z` no `(x, y)` can realise, so the pair is left unmerged.
-                val lo = addExactOrNull(keep.min, domains[drop].min) ?: continue
-                val hi = addExactOrNull(keep.max, domains[drop].max) ?: continue
-                merges.add(ColumnMerge(keep = rep, drop = drop, keepDomain = keep, dropDomain = domains[drop]))
+                val lo = addExactOrNull(runningLo[rep], runningLo[drop]) ?: continue
+                val hi = addExactOrNull(runningHi[rep], runningHi[drop]) ?: continue
+                val keepDom = IntDomain(runningLo[rep], runningHi[rep])
+                val dropDom = IntDomain(runningLo[drop], runningHi[drop])
+                merges.add(ColumnMerge(keep = rep, drop = drop, keepDomain = keepDom, dropDomain = dropDom))
                 keepOf[drop] = rep
-                // The session reseeds on this widen via [PassDelta.domains].
-                domains[rep] = IntDomain(lo, hi)
+                mergedDrops.add(drop)
+                runningLo[rep] = lo
+                runningHi[rep] = hi
             }
             if (merges.isNotEmpty()) batches.add(merges)
         }
-        // A declined merge touches no factor, domain or column, so with none accepted the model stays as it is.
-        if (batches.isEmpty()) return PassDelta()
-        val workFactors = Array(problem.factors.size) {
-            visit(scan)
-            aggregateColumns(problem.factors[it], keepOf, scan)
-        }
-        val dropped = IntArrayList()
-        val added = ArrayList<Factor>()
-        problem.factors.forEachIndexed { i, f ->
-            visit(scan)
-            if (workFactors[i] !== f) {
-                dropped.add(i)
-                added.add(workFactors[i])
+        if (batches.isEmpty()) return DuplicateColumnsResult(changed = false, interrupted = false)
+
+        // Commit column domain widenings and row term drops atomically in a matrix transaction.
+        val committed = matrix.runTransaction(control) {
+            for (batch in batches) {
+                for (merge in batch) {
+                    visit(scan)
+                    val rep = merge.keep
+                    matrix.widenIntColumn(rep, runningLo[rep], runningHi[rep], control)
+                }
             }
+            rewriteMergedRows(matrix, keepOf, mergedDrops, scan, control)
+            if (!scan.check()) throw Interrupted()
+            true
         }
-        if (!scan.check()) throw Interrupted()
-        return PassDelta(dropped.toIntArray(), added, domains, DuplicateColumnMerges(batches)::reconstruct)
+        if (committed != true) return DuplicateColumnsResult(changed = false, interrupted = true)
+        return DuplicateColumnsResult(changed = true, interrupted = false, finiteBatches = batches)
     }
 
-    // A source delta can narrow a range but never widen one, so `y` merges only into a representative `r`
-    // whose declared range already is the aggregate's: each side open on `r`, or `y` closed at `0` there.
-    // The open-side pattern absorbing the most members of a class picks `r`. Holed columns stay out.
-    fun mergeSourceDuplicateColumns(
-        problem: Problem,
+    private fun mergeSourceOnMatrix(
+        matrix: PresolveMatrix,
         objectiveIntVars: Set<Int>,
-        cancellation: ExecutionControl = ExecutionControl.Never,
-    ): SourceDelta {
-        val scan = ScanMeter(cancellation)
-        return try {
-            mergeSource(problem, objectiveIntVars, scan)
-        } catch (_: Interrupted) {
-            SourceDelta()
-        } finally {
-            scan.flush()
-        }
-    }
-
-    private fun mergeSource(problem: Problem, objectiveIntVars: Set<Int>, scan: ScanMeter): SourceDelta {
-        val n = problem.numIntVars
-        if (n < 2 || !scan.check()) return SourceDelta()
-        val ranges = ColumnRanges.of(problem.declaredIntDomains)
-        val classes = duplicateClasses(problem, ranges, objectiveIntVars, scan, sourceBounds = problem.intBounds)
-        val factors = problem.factors
+        scan: ScanMeter,
+        control: ExecutionControl,
+    ): DuplicateColumnsResult {
+        if (!scan.check()) return DuplicateColumnsResult(changed = false, interrupted = true)
+        val n = matrix.numIntVars
+        val columns = matrix.columns
+        val classes = duplicateClassesOnMatrix(matrix, objectiveIntVars, isFinite = false, scan, control)
         val keepOf = IntArray(n) {
             visit(scan)
             it
         }
         val steps = ArrayList<RebuildStep>()
+        val mergedDrops = IntArrayList()
         for (members in classes.values) {
             visit(scan)
             if (members.size < 2) continue
-            val rep = sourceRepresentative(members, ranges, scan) ?: continue
+            val rep = sourceRepresentative(members, columns, scan) ?: continue
             val folded = IntArrayList()
             for (k in 0 until members.size) {
                 visit(scan)
                 val y = members[k]
-                if (y != rep && absorbs(rep, y, ranges)) folded.add(y)
+                if (y != rep && absorbs(rep, y, columns)) folded.add(y)
             }
             for (k in folded.size - 1 downTo 0) {
                 visit(scan)
                 val y = folded[k]
                 keepOf[y] = rep
-                steps.add(splitStep(rep, y, ranges))
+                mergedDrops.add(y)
+                steps.add(splitStep(rep, y, columns))
                 steps.add(RebuildStep.AffineValue(rep, 0L, intArrayOf(rep, y), longArrayOf(1L, -1L), 1L))
             }
         }
-        if (steps.isEmpty()) return SourceDelta()
-        val dropped = IntArrayList()
-        val added = ArrayList<Factor>()
-        factors.forEachIndexed { i, f ->
-            visit(scan)
-            val rewritten = aggregateColumns(f, keepOf, scan)
-            if (rewritten !== f) {
-                dropped.add(i)
-                added.add(rewritten)
-            }
+        if (steps.isEmpty()) return DuplicateColumnsResult(changed = false, interrupted = false)
+
+        val committed = matrix.runTransaction(control) {
+            rewriteMergedRows(matrix, keepOf, mergedDrops, scan, control)
+            matrix.pushRebuild(SourceRebuilds(steps))
+            if (!scan.check()) throw Interrupted()
+            true
         }
-        if (!scan.check()) throw Interrupted()
-        return SourceDelta(dropped.toIntArray(), added, rebuild = SourceRebuilds(steps))
+        if (committed != true) return DuplicateColumnsResult(changed = false, interrupted = true)
+        return DuplicateColumnsResult(changed = true, interrupted = false)
     }
 
-    private fun sourceRepresentative(members: IntArrayList, ranges: ColumnRanges, scan: ScanMeter): Int? {
+    private fun rewriteMergedRows(
+        matrix: PresolveMatrix,
+        keepOf: IntArray,
+        mergedDrops: IntArrayList,
+        scan: ScanMeter,
+        control: ExecutionControl,
+    ) {
+        val touchedSlots = IntHashSet()
+        for (k in 0 until mergedDrops.size) {
+            visit(scan)
+            val drop = mergedDrops[k]
+            val slots = matrix.liveIntSlots(drop, ExecutionControl.Never)
+            for (slot in slots) {
+                visit(scan)
+                touchedSlots.add(slot)
+            }
+        }
+        touchedSlots.forEach { slot ->
+            visit(scan)
+            val row = matrix.readRow(slot, ExecutionControl.Never) as? MatrixRow.LongRow ?: return@forEach
+            PresolveMatrix.recordRowVisit(control, 1L)
+            val keptRefs = IntArrayList(row.size)
+            val keptCoeffs = LongArrayList(row.size)
+            for (i in 0 until row.size) {
+                visit(scan)
+                val v = Term.intVar(row.refs[i])
+                if (keepOf[v] != v) continue
+                keptRefs.add(row.refs[i])
+                keptCoeffs.add(row.coeffs[i])
+            }
+            val nextRow = MatrixRow.ofLong(
+                refs = keptRefs.toIntArray(),
+                coeffs = keptCoeffs.toLongArray(),
+                hasLower = row.hasLower,
+                lower = row.lower,
+                hasUpper = row.hasUpper,
+                upper = row.upper,
+                excluded = row.excluded,
+            )
+            matrix.replaceRow(slot, nextRow, foldSingleVar = false, control = ExecutionControl.Never)
+        }
+    }
+
+    private fun duplicateClassesOnMatrix(
+        matrix: PresolveMatrix,
+        objectiveIntVars: Set<Int>,
+        isFinite: Boolean,
+        scan: ScanMeter,
+        control: ExecutionControl,
+    ): Map<ColumnSignature, IntArrayList> {
+        val columns = matrix.columns
+        val occ = matrix.occurrences
+        val classes = LinkedHashMap<ColumnSignature, IntArrayList>()
+        for (v in 0 until matrix.numIntVars) {
+            visit(scan)
+            if (v in objectiveIntVars || columns.intDomainOrNull(v) != null) continue
+            if (!isFinite && !splitBoundsFit(columns, v)) continue
+            if (isFinite && !columns.isIntClosed(v)) continue
+            val deg = occ.intDegree(v)
+            if (deg == 0) continue
+            val slots = matrix.liveIntSlots(v, ExecutionControl.Never)
+            if (slots.isEmpty()) continue
+            slots.sort()
+            val coeffs = LongArray(slots.size)
+            var eligible = true
+            for (k in slots.indices) {
+                visit(scan)
+                val row = matrix.rowOrNull(slots[k])
+                if (!isAggregatableRow(row)) {
+                    eligible = false
+                    break
+                }
+                PresolveMatrix.recordRowVisit(control, 1L)
+                val longRow = row as MatrixRow.LongRow
+                val idx = longRow.indexOfRef(Term.ofIntVar(v))
+                if (idx < 0) {
+                    eligible = false
+                    break
+                }
+                coeffs[k] = longRow.coeffs[idx]
+            }
+            if (!eligible) continue
+            val sig = ColumnSignature(slots, coeffs)
+            classes.getOrPut(sig) { IntArrayList() }.add(v)
+        }
+        return classes
+    }
+
+    private fun isAggregatableRow(row: MatrixRow?): Boolean {
+        if (row !is MatrixRow.LongRow) return false
+        return row.isUnconditional && row.isIntOnly &&
+            !row.lowerStrict && !row.upperStrict &&
+            row.lowerDivisor == BIG_ONE && row.upperDivisor == BIG_ONE
+    }
+
+    private fun sourceRepresentative(members: IntArrayList, columns: MatrixColumns, scan: ScanMeter): Int? {
         var best: Int? = null
         var bestCount = 0
         val tried = BooleanArray(OPEN_PATTERNS)
         for (k in 0 until members.size) {
             visit(scan)
             val r = members[k]
-            val pattern = (if (ranges.hasLower(r)) 0 else 1) + (if (ranges.hasUpper(r)) 0 else 2)
+            val pattern = (if (columns.hasIntLower(r)) 0 else 1) + (if (columns.hasIntUpper(r)) 0 else 2)
             if (tried[pattern]) continue
             tried[pattern] = true
             var count = 0
             for (j in 0 until members.size) {
                 visit(scan)
-                if (members[j] != r && absorbs(r, members[j], ranges)) count++
+                if (members[j] != r && absorbs(r, members[j], columns)) count++
             }
             if (count > bestCount) {
                 best = r
@@ -230,85 +320,100 @@ internal object DuplicateColumns {
         return best
     }
 
-    private fun absorbs(rep: Int, y: Int, ranges: ColumnRanges): Boolean =
-        (!ranges.hasLower(rep) || (ranges.hasLower(y) && ranges.min(y) == 0L)) &&
-            (!ranges.hasUpper(rep) || (ranges.hasUpper(y) && ranges.max(y) == 0L))
+    private fun absorbs(rep: Int, y: Int, columns: MatrixColumns): Boolean =
+        (!columns.hasIntLower(rep) || (columns.hasIntLower(y) && columns.intLower(y) == 0L)) &&
+            (!columns.hasIntUpper(rep) || (columns.hasIntUpper(y) && columns.intUpper(y) == 0L))
 
-    // Recovers `y` before `rep` at the upper end of `[max(lo(y), z − hi(r)), min(hi(y), z − lo(r))]`. With both
-    // of those sides open, [absorbs] left `r` open above, so `y` sits at its lower bound, or `0` without one.
-    private fun splitStep(rep: Int, y: Int, ranges: ColumnRanges): RebuildStep = when {
-        ranges.hasLower(rep) -> RebuildStep.QuotientValue(
+    private fun splitStep(rep: Int, y: Int, columns: MatrixColumns): RebuildStep = when {
+        columns.hasIntLower(rep) -> RebuildStep.QuotientValue(
             y,
-            -ranges.min(rep),
+            -columns.intLower(rep),
             intArrayOf(rep),
             longArrayOf(1L),
             1L,
             roundDown = true,
-            clamp = if (ranges.hasUpper(y)) ranges.max(y) else null,
+            clamp = if (columns.hasIntUpper(y)) columns.intUpper(y) else null,
         )
-
-        ranges.hasUpper(y) -> RebuildStep.AffineValue(y, ranges.max(y), IntArray(0), LongArray(0), 1L)
-
+        columns.hasIntUpper(y) -> RebuildStep.AffineValue(y, columns.intUpper(y), IntArray(0), LongArray(0), 1L)
         else -> {
-            val atLower = if (ranges.hasLower(y)) ranges.min(y) else 0L
+            val atLower = if (columns.hasIntLower(y)) columns.intLower(y) else 0L
             RebuildStep.AffineValue(y, atLower, IntArray(0), LongArray(0), 1L)
         }
     }
 
-    // Leaves room for the `Long` evaluator to subtract the bound from an aggregate value.
     private fun fitsSplit(bound: Long): Boolean = bound > -SPLIT_BOUND_LIMIT && bound < SPLIT_BOUND_LIMIT
 
-    private fun splitBoundsFit(bounds: IntBounds, ranges: ColumnRanges, v: Int): Boolean =
-        (!bounds.hasLower(v) || fitsSplit(bounds.lower(v))) &&
-            (!bounds.hasUpper(v) || fitsSplit(bounds.upper(v))) &&
-            (!ranges.isClosed(v) || ranges.min(v) <= ranges.max(v))
+    private fun splitBoundsFit(columns: MatrixColumns, v: Int): Boolean =
+        (!columns.hasIntLower(v) || fitsSplit(columns.intLower(v))) &&
+            (!columns.hasIntUpper(v) || fitsSplit(columns.intUpper(v))) &&
+            (!columns.isIntClosed(v) || columns.intLower(v) <= columns.intUpper(v))
 
-    // Dropping a duplicate's term is sound because it carries the same coefficient as its representative.
-    private fun aggregateColumns(factor: Factor, keepOf: IntArray, scan: ScanMeter): Factor {
-        val linear = factor.equivalentLinear { visit(scan) } ?: return factor
-        val row = linear.integerConstants ?: return factor
-        if (linear.vars.none {
-                visit(scan)
-                keepOf[it] != it
-            }) return factor
-        val keptVars = IntArrayList(linear.vars.size)
-        val keptCoeffs = LongArrayList(linear.vars.size)
-        for (i in linear.vars.indices) {
-            visit(scan)
-            val v = linear.vars[i]
-            if (keepOf[v] != v) continue
-            keptVars.add(v)
-            keptCoeffs.add(row.coeff(i))
+    // --- Standalone entry points delegating to PresolveMatrix ---
+
+    @Suppress("UnusedParameter")
+    fun mergeDuplicateColumns(
+        problem: BakedProblem,
+        objectiveIntVars: Set<Int> = emptySet(),
+        sharedIntOcc: SharedIntOccurrence? = null,
+        incrementalTouchedVars: IntArray? = null,
+        cancellation: ExecutionControl = ExecutionControl.Never,
+    ): PassDelta {
+        if (problem.numIntVars < 2 || cancellation()) return PassDelta()
+        val matrix = PresolveMatrixCodec.loadFinite(problem, control = cancellation, foldSingleVar = false)
+            ?: return PassDelta()
+        val result =
+            mergeOnMatrix(matrix, matrix.newCursor(), objectiveIntVars, isFinite = true, control = cancellation)
+        if (!result.changed) return PassDelta()
+        val dropped = IntArrayList()
+        val added = ArrayList<Factor>()
+        for (slot in 0 until problem.factors.size) {
+            if (!matrix.isLive(slot)) {
+                dropped.add(slot)
+                continue
+            }
+            val origin = matrix.originOrNull(slot)
+            if (origin === problem.factors[slot] || matrix.factorOrNull(slot) === problem.factors[slot]) continue
+            val row = matrix.rowOrNull(slot) ?: continue
+            dropped.add(slot)
+            added.addAll(PresolveMatrixCodec.materializeRow(row))
         }
-        return Linear(keptCoeffs.toLongArray(), keptVars.toIntArray(), linear.op, row.bound)
+        val curDomains = problem.rootIntDomainsInPlace
+        val domains = Array(curDomains.size) { v ->
+            matrix.columns.closedIntDomainOrNull(v) ?: curDomains[v]
+        }
+        return PassDelta(
+            dropped.toIntArray(),
+            added,
+            domains,
+            DuplicateColumnMerges(result.finiteBatches)::reconstruct,
+        )
     }
 
-    // Same finite eligibility test, read off the occurrence index so a barren re-run costs only the
-    // touched variables' occurrences.
-    private fun anyTouchedColumnEligible(
-        touched: IntArray,
-        occ: SharedIntOccurrence,
-        problem: BakedProblem,
+    fun mergeSourceDuplicateColumns(
+        problem: Problem,
         objectiveIntVars: Set<Int>,
-        scan: ScanMeter,
-    ): Boolean {
-        for (v in touched) {
-            visit(scan)
-            if (v in objectiveIntVars || !problem.rootIntDomain(v).isContiguous()) continue
-            val start = occ.offsets[v]
-            val end = occ.offsets[v + 1]
-            var onlyLinear = true
-            for (k in start until end) {
-                visit(scan)
-                val g = problem.factors[occ.flat[k]]
-                if (g.equivalentLinear { visit(scan) }?.integerConstants == null) {
-                    onlyLinear = false
-                    break
-                }
+        cancellation: ExecutionControl = ExecutionControl.Never,
+    ): SourceDelta {
+        if (problem.numIntVars < 2 || cancellation()) return SourceDelta()
+        val matrix = PresolveMatrixCodec.load(problem, control = cancellation, foldSingleVar = false)
+            ?: return SourceDelta()
+        val result =
+            mergeOnMatrix(matrix, matrix.newCursor(), objectiveIntVars, isFinite = false, control = cancellation)
+        if (!result.changed) return SourceDelta()
+        val dropped = IntArrayList()
+        val added = ArrayList<Factor>()
+        for (slot in 0 until problem.factors.size) {
+            if (!matrix.isLive(slot)) {
+                dropped.add(slot)
+                continue
             }
-            if (onlyLinear && end > start) return true
+            val origin = matrix.originOrNull(slot)
+            if (origin === problem.factors[slot] || matrix.factorOrNull(slot) === problem.factors[slot]) continue
+            val row = matrix.rowOrNull(slot) ?: continue
+            dropped.add(slot)
+            added.addAll(PresolveMatrixCodec.materializeRow(row))
         }
-        return false
+        return SourceDelta(dropped.toIntArray(), added, rebuild = matrix.composedRebuilds())
     }
 
     private class ColumnSignature(private val rows: IntArray, private val coefficients: LongArray) {
@@ -317,74 +422,12 @@ internal object DuplicateColumns {
         override fun equals(other: Any?): Boolean = other is ColumnSignature &&
             rows.contentEquals(other.rows) && coefficients.contentEquals(other.coefficients)
     }
-
-    private fun duplicateClasses(
-        problem: Problem,
-        ranges: ColumnRanges,
-        objectiveIntVars: Set<Int>,
-        scan: ScanMeter,
-        sharedIntOcc: SharedIntOccurrence? = null,
-        sourceBounds: IntBounds? = null,
-    ): Map<ColumnSignature, IntArrayList> {
-        val factors = problem.factors
-        val eligible = BooleanArray(problem.numIntVars) { v ->
-            visit(scan)
-            v !in objectiveIntVars && !ranges.hasHoles(v) &&
-                (sourceBounds == null || splitBoundsFit(sourceBounds, ranges, v))
-        }
-        val indexed = if (sharedIntOcc != null) {
-            sharedIntOcc.integerRows { visit(scan) }
-        } else {
-            val normalized = Array(factors.size) { id ->
-                visit(scan)
-                factors[id].equivalentLinear { visit(scan) }?.takeIf { it.integerConstants != null }
-            }
-            val occurrence = SharedIntOccurrence.build(factors, eligible.size) { visit(scan) }
-            occurrence.integerRows(normalized) { visit(scan) }
-        } ?: return emptyMap()
-        for (id in factors.indices) {
-            visit(scan)
-            // Only integer [Linear] columns are aggregatable; a variable in any other factor — including a
-            // continuous (real-bearing) Linear, whose reals the integer rewrite would drop — is ineligible.
-            if (indexed.rows[id] != null) continue
-            for (v in factors[id].intVars) {
-                visit(scan)
-                eligible[v] = false
-            }
-        }
-        // Ascending column order fixes tie-breaking between equivalent representatives.
-        val classes = LinkedHashMap<ColumnSignature, IntArrayList>()
-        for (v in eligible.indices) {
-            visit(scan)
-            if (!eligible[v]) continue
-            val size = indexed.readerCount(v)
-            if (size == 0) continue
-            val rows = IntArray(size)
-            val coefficients = LongArray(size)
-            var count = 0
-            indexed.forEach(v, { visit(scan) }) { id, coefficient ->
-                visit(scan)
-                rows[count] = id
-                coefficients[count++] = coefficient
-            }
-            if (count == 0) continue
-            val signature = if (count == size) ColumnSignature(rows, coefficients) else
-                ColumnSignature(rows.copyOf(count), coefficients.copyOf(count))
-            classes.getOrPut(signature) { IntArrayList() }.add(v)
-        }
-        return classes
-    }
-
-    private fun IntDomain.isContiguous(): Boolean = holeCount == 0L
 }
 
 internal class ColumnMerge(val keep: Int, val drop: Int, val keepDomain: IntDomain, val dropDomain: IntDomain)
 
-/** One batch of the duplicate-column aggregations [Presolve] made, holding the data to split each
- *  aggregate back into its two originals. */
+// One batch of duplicate-column aggregations holding the data to split each aggregate back into its two originals.
 internal class DuplicateColumnMerge(private val merges: List<ColumnMerge>) {
-    // Takes the lower end of `x ∈ [max(min(x), z − max(y)), min(max(x), z − min(y))]`, non-empty when both
-    // originals are contiguous. Merges in a batch have distinct keep and drop, so their order is immaterial.
     fun reconstruct(sample: Sample): Sample {
         if (merges.isEmpty()) return sample
         val ints = sample.ints

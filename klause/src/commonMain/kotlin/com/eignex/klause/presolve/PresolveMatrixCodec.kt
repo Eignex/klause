@@ -16,6 +16,7 @@ import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearConstants
+import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
@@ -48,6 +49,7 @@ import com.eignex.util.numbers.unaryMinus
 // Isolates all linear factor subclass ingestion and materialization in one file.
 internal object PresolveMatrixCodec {
     private const val MAX_REIFIED_CARDINALITY_WEIGHT = 65_536L
+    private const val INGEST_STOPPED = Int.MIN_VALUE
 
     // Ingests Problem into a session-owned PresolveMatrix, folding unconditional 0/1-var rows when
     // foldSingleVar is true. Returns null if control stops before load completes; charged work stays on control.
@@ -67,7 +69,9 @@ internal object PresolveMatrixCodec {
             if (scan.poll()) return null
             val factor = problem.factors[i]
             val isImplied = mask?.get(i) == true
-            ingestFactor(matrix, factor, isImplied, scan, foldSingleVar = foldSingleVar)
+            if (ingestFactor(matrix, factor, isImplied, scan, foldSingleVar = foldSingleVar) == INGEST_STOPPED) {
+                return null
+            }
         }
         matrix
     }
@@ -90,7 +94,9 @@ internal object PresolveMatrixCodec {
             if (scan.poll()) return null
             val factor = problem.factors[i]
             val isImplied = mask?.get(i) == true
-            ingestFactor(matrix, factor, isImplied, scan, foldSingleVar = foldSingleVar)
+            if (ingestFactor(matrix, factor, isImplied, scan, foldSingleVar = foldSingleVar) == INGEST_STOPPED) {
+                return null
+            }
         }
         matrix
     }
@@ -350,7 +356,22 @@ internal object PresolveMatrixCodec {
                 control = scan,
             )
 
-            else -> matrix.addFactor(factor, implied = isImplied, markAsModified = markAsModified, control = scan)
+            else -> {
+                val singleRow = (factor.linearForm as? LinearForm.Conjunction)?.rows?.singleOrNull()
+                if (singleRow != null) {
+                    val mRow = rowFromLinearRowOrNull(singleRow, scan) ?: return INGEST_STOPPED
+                    matrix.addRow(
+                        row = mRow,
+                        implied = isImplied,
+                        origin = factor,
+                        foldSingleVar = foldSingleVar,
+                        markAsModified = markAsModified,
+                        control = scan,
+                    )
+                } else {
+                    matrix.addFactor(factor, implied = isImplied, markAsModified = markAsModified, control = scan)
+                }
+            }
         }
     }
 
@@ -460,6 +481,17 @@ internal object PresolveMatrixCodec {
 
     internal fun rowFromLinearRow(row: LinearRow): MatrixRow {
         val refs = IntArray(row.size) { row.ref(it) }
+        return rowFromConstants(refs, row.constants, row.relation, row.strict, row.activator)
+    }
+
+    private fun rowFromLinearRowOrNull(row: LinearRow, control: ExecutionControl): MatrixRow? {
+        val n = row.size
+        val refs = IntArray(n)
+        for (k in 0 until n) {
+            if ((k and 63) == 0 && control()) return null
+            control.charge(1L)
+            refs[k] = row.ref(k)
+        }
         return rowFromConstants(refs, row.constants, row.relation, row.strict, row.activator)
     }
 

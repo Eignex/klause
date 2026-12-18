@@ -7,18 +7,27 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.StructuralKey
+import com.eignex.klause.presolve.linear.AffineMatrixOptions
+import com.eignex.klause.presolve.linear.AffineSingletons
+import com.eignex.klause.presolve.linear.DependentEqualities
+import com.eignex.klause.presolve.linear.LinearSubSumAggregation
+import com.eignex.klause.presolve.linear.SingletonInequalityProjection
+import com.eignex.klause.presolve.structural.DuplicateColumnMerges
+import com.eignex.klause.presolve.structural.DuplicateColumns
 import com.eignex.klause.presolve.structural.RedundantConstraints
 import com.eignex.klause.presolve.structural.SubsetDomination
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 
-// Bridges PresolveMatrix, MatrixRowSweep and MatrixParallelRows into the current Presolver round hosts
-// (source, finite fresh, and finite incremental) so matrix-backed passes share one persistent session
-// matrix across rounds without reloading or rematerializing unchanged factors. Pure-clausal models
-// stay on a lightweight clause-only duplicate fast path and allocate no PresolveMatrix.
+// Bridges PresolveMatrix and all matrix-backed passes into the Presolver round hosts (source, finite fresh,
+// and finite incremental) so all 10 matrix passes share one persistent session matrix across rounds without
+// reloading or rematerializing unchanged factors. Pure-clausal models stay on a lightweight clause-only
+// duplicate fast path when only clause-safe passes run.
 internal class MatrixSessionBridge(
     private val isFinite: Boolean,
     passes: List<PresolvePass>,
@@ -30,6 +39,15 @@ internal class MatrixSessionBridge(
     private val sweepCursor = MatrixChangeCursor()
     private val parallelRows = MatrixParallelRows()
     private val subsets = SubsetDomination()
+    private val subsetCursor = MatrixChangeCursor()
+    private val globalCursor = MatrixChangeCursor()
+    private val affineCursor = MatrixChangeCursor()
+    private val aggregateCursor = MatrixChangeCursor()
+    private val sparsifyCursor = MatrixChangeCursor()
+    private val dependentCursor = MatrixChangeCursor()
+    private val singletonCursor = MatrixChangeCursor()
+    private val dupColumnsCursor = MatrixChangeCursor()
+    private val dualFixCursor = MatrixChangeCursor()
 
     // Bidirectional mapping between current Problem.factors indices and PresolveMatrix slots.
     private var factorIndexToSlot = IntArrayList(0)
@@ -58,6 +76,16 @@ internal class MatrixSessionBridge(
         matrix = null
         sweepCursor.reset()
         parallelRows.reset()
+        subsets.resetMatrix()
+        subsetCursor.reset()
+        globalCursor.reset()
+        affineCursor.reset()
+        aggregateCursor.reset()
+        sparsifyCursor.reset()
+        dependentCursor.reset()
+        singletonCursor.reset()
+        dupColumnsCursor.reset()
+        dualFixCursor.reset()
         factorIndexToSlot.clear()
         slotToFactorIndex.clear()
         mappingValid = false
@@ -66,20 +94,28 @@ internal class MatrixSessionBridge(
         clauseDedupCleanFactors = null
     }
 
-    private fun ensureLoaded(problem: Problem, control: ExecutionControl): PresolveMatrix? {
-        matrix?.let { if (mappingValid) return it }
+    private fun ensureLoaded(
+        problem: Problem,
+        control: ExecutionControl,
+        objective: LinearObjective? = null,
+    ): PresolveMatrix? {
+        matrix?.let {
+            if (mappingValid) {
+                if (objective != null && it.objective !== objective) it.setObjective(objective)
+                return it
+            }
+        }
         invalidate()
         val loaded = if (isFinite && problem is BakedProblem) {
-            PresolveMatrixCodec.loadFinite(problem, control = control, foldSingleVar = false)
+            PresolveMatrixCodec.loadFinite(problem, objective = objective, control = control, foldSingleVar = false)
         } else {
-            PresolveMatrixCodec.load(problem, control = control, foldSingleVar = false)
+            PresolveMatrixCodec.load(problem, objective = objective, control = control, foldSingleVar = false)
         } ?: return null
         matrix = loaded
         val n = problem.factors.size
         factorIndexToSlot = IntArrayList(n)
         slotToFactorIndex = IntArrayList(loaded.slotCount)
         for (s in 0 until loaded.slotCount) slotToFactorIndex.add(-1)
-        // With foldSingleVar = false, factor i lands at slot i.
         check(loaded.slotCount == n) { "expected 1-to-1 slot load without folding" }
         for (i in 0 until n) {
             factorIndexToSlot.add(i)
@@ -146,6 +182,7 @@ internal class MatrixSessionBridge(
         delta.realUpper?.let { rHi ->
             for (r in rHi.indices) m.tightenRealUpper(r, rHi[r], control)
         }
+        delta.objective?.let { m.setObjective(it) }
     }
 
     // Synchronizes a delta applied by a non-matrix pass in FINITE lane into the live PresolveMatrix.
@@ -161,7 +198,6 @@ internal class MatrixSessionBridge(
             invalidate()
             return
         }
-        // A domain widen (duplicate-column aggregation) invalidates monotone column state.
         delta.domains?.let { domains ->
             for (v in domains.indices) {
                 val d = domains[v]
@@ -213,6 +249,7 @@ internal class MatrixSessionBridge(
         delta.realUpper?.let { rHi ->
             for (r in rHi.indices) m.tightenRealUpper(r, rHi[r], control)
         }
+        delta.objective?.let { m.setObjective(it) }
     }
 
     // Syncs post-propagation finite root state (e.g., from PresolveSession) into matrix columns.
@@ -241,7 +278,17 @@ internal class MatrixSessionBridge(
         }
     }
 
-    // --- Pass runners ---
+    private fun ensureSyncedFinite(
+        problem: BakedProblem,
+        control: ExecutionControl,
+        objective: LinearObjective? = null,
+    ): PresolveMatrix? {
+        ensureLoaded(problem, control, objective) ?: return null
+        syncFiniteRootDomains(problem, control)
+        return matrix ?: ensureLoaded(problem, control, objective)
+    }
+
+    // --- Pass runners: Sweep (STRENGTHEN_COEFFICIENTS + REDUCE_DIOPHANTINE) ---
 
     fun runStrengthenSource(problem: Problem, control: ExecutionControl): SourceDelta {
         if (isPureClausal(problem)) return SourceDelta()
@@ -284,9 +331,7 @@ internal class MatrixSessionBridge(
 
     fun runStrengthenFinite(problem: BakedProblem, control: ExecutionControl): PassDelta {
         if (isPureClausal(problem)) return PassDelta()
-        val m = ensureLoaded(problem, control) ?: return PassDelta()
-        syncFiniteRootDomains(problem, control)
-        val synced = matrix ?: ensureLoaded(problem, control) ?: return PassDelta()
+        val synced = ensureSyncedFinite(problem, control) ?: return PassDelta()
         val options = RowSweepOptions(
             foldFixed = true,
             tightenActivity = true,
@@ -299,9 +344,7 @@ internal class MatrixSessionBridge(
 
     fun runDiophantineFinite(problem: BakedProblem, control: ExecutionControl): PassDelta {
         if (isPureClausal(problem)) return PassDelta()
-        val m = ensureLoaded(problem, control) ?: return PassDelta()
-        syncFiniteRootDomains(problem, control)
-        val synced = matrix ?: ensureLoaded(problem, control) ?: return PassDelta()
+        val synced = ensureSyncedFinite(problem, control) ?: return PassDelta()
         if (hasStrengthen && sweepCursor.hasVisitedSlots && !hasPendingSweepWork(synced)) {
             return PassDelta()
         }
@@ -325,22 +368,22 @@ internal class MatrixSessionBridge(
         return runSweepFinite(problem, synced, options, control)
     }
 
+    // --- Pass runners: REMOVE_REDUNDANT (phases 1-5 directly on PresolveMatrix) ---
+
     fun runSubsumeSource(problem: Problem, control: ExecutionControl): SourceDelta {
         if (isPureClausal(problem)) {
             return runPureClausalSubsume(problem, control).asSourceDelta()
         }
         val m = ensureLoaded(problem, control) ?: return SourceDelta()
-        return runSubsumeOnMatrix(problem, ColumnRanges.of(problem.intBounds), m, control).asSourceDelta()
+        return runSubsumeOnMatrix(problem, m, control).asSourceDelta()
     }
 
     fun runSubsumeFinite(problem: BakedProblem, control: ExecutionControl): PassDelta {
         if (isPureClausal(problem)) {
             return runPureClausalSubsume(problem, control)
         }
-        val m = ensureLoaded(problem, control) ?: return PassDelta()
-        syncFiniteRootDomains(problem, control)
-        val synced = matrix ?: ensureLoaded(problem, control) ?: return PassDelta()
-        return runSubsumeOnMatrix(problem, ColumnRanges.of(problem.rootIntDomainsInPlace), synced, control)
+        val synced = ensureSyncedFinite(problem, control) ?: return PassDelta()
+        return runSubsumeOnMatrix(problem, synced, control)
     }
 
     private fun runPureClausalSubsume(problem: Problem, control: ExecutionControl): PassDelta {
@@ -352,6 +395,222 @@ internal class MatrixSessionBridge(
         }
         return PassDelta(droppedIndices = drops)
     }
+
+    private fun runSubsumeOnMatrix(
+        problem: Problem,
+        m: PresolveMatrix,
+        control: ExecutionControl,
+    ): PassDelta {
+        val snap = snapshotMatrixLogs(m)
+        val p12 = parallelRows.reconcile(m, control)
+        if (p12.infeasible) return PassDelta(infeasible = true)
+        if (p12.interrupted) return PassDelta()
+        val p35Changed = RedundantConstraints.applyPhases3To5OnMatrix(
+            m, subsets, subsetCursor, globalCursor, control,
+        )
+        if (!p12.changed && !p35Changed) return PassDelta()
+        val fDelta = extractFactorDelta(problem, m, snap)
+        if (fDelta.isNoOp(problem.factors)) {
+            rebindNoOpMapping(problem.factors, fDelta)
+            return PassDelta()
+        }
+        commitFactorMapping(fDelta.droppedIndices, fDelta.addedSlots)
+        return PassDelta(droppedIndices = fDelta.droppedIndices, addedFactors = fDelta.addedFactors)
+    }
+
+    // --- Pass runners: ELIMINATE_AFFINE_SINGLETONS ---
+
+    fun hasAffineWork(control: ExecutionControl): Boolean {
+        val m = matrix ?: return true
+        if (!mappingValid || !affineCursor.hasVisitedSlots) return true
+        if (m.changeLog.hasPendingIntCols(affineCursor)) return true
+        if (!m.changeLog.hasPendingSlots(affineCursor)) return false
+        val saved = affineCursor.copy()
+        val touched = m.changeLog.drainSlotIds(affineCursor, m.slotCount) { m.isLive(it) }
+        control.charge(touched.size.toLong())
+        for (slot in touched) {
+            if (!m.isLive(slot)) {
+                affineCursor.restoreFrom(saved)
+                return true
+            }
+            val row = m.rowOrNull(slot) ?: continue
+            if (com.eignex.klause.presolve.linear.isAffineDefinition(row)) {
+                affineCursor.restoreFrom(saved)
+                return true
+            }
+        }
+        m.syncCursor(affineCursor)
+        return false
+    }
+
+    fun runAffineSource(problem: Problem, ctx: PresolveContext, control: ExecutionControl): SourceDelta {
+        val m = ensureLoaded(problem, control, ctx.linearObjective) ?: return SourceDelta()
+        val snap = snapshotMatrixLogs(m)
+        val result = AffineSingletons.eliminateOnMatrix(
+            m,
+            affineCursor,
+            AffineMatrixOptions(
+                objectiveIntVars = ctx.objectiveIntVars,
+                objective = ctx.linearObjective,
+                isFinite = false,
+                capWide = false,
+                pivotOrder = ctx.affinePivotOrder,
+                preserveStructure = ctx.preserveStructure,
+            ),
+            control,
+        )
+        if (result.infeasible) return SourceDelta(infeasible = true)
+        if (!result.changed) return SourceDelta()
+        return extractSourceDelta(problem, m, snap)
+    }
+
+    fun runAffineFinite(problem: BakedProblem, ctx: PresolveContext, control: ExecutionControl): PassDelta {
+        val synced = ensureSyncedFinite(problem, control, ctx.linearObjective) ?: return PassDelta()
+        val snap = snapshotMatrixLogs(synced)
+        val result = AffineSingletons.eliminateOnMatrix(
+            synced,
+            affineCursor,
+            AffineMatrixOptions(
+                objectiveIntVars = ctx.objectiveIntVars,
+                objective = ctx.linearObjective,
+                isFinite = true,
+                capWide = ctx.affineUnderdetermined,
+                pivotOrder = ctx.affinePivotOrder,
+                preserveStructure = ctx.preserveStructure,
+            ),
+            control,
+        )
+        if (result.infeasible) return PassDelta(infeasible = true)
+        if (!result.changed) return PassDelta()
+        return extractFiniteDelta(problem, synced, snap)
+    }
+
+    // --- Pass runners: AGGREGATE_SUB_SUMS & SPARSIFY_LINEAR_ROWS ---
+
+    fun runAggregateSource(problem: Problem, control: ExecutionControl): SourceDelta {
+        val m = ensureLoaded(problem, control) ?: return SourceDelta()
+        val snap = snapshotMatrixLogs(m)
+        val result = LinearSubSumAggregation.aggregateOnMatrix(m, aggregateCursor, control)
+        if (result.infeasible) return SourceDelta(infeasible = true)
+        if (!result.changed) return SourceDelta()
+        return extractSourceDelta(problem, m, snap)
+    }
+
+    fun runAggregateFinite(problem: BakedProblem, control: ExecutionControl): PassDelta {
+        val synced = ensureSyncedFinite(problem, control) ?: return PassDelta()
+        val snap = snapshotMatrixLogs(synced)
+        val result = LinearSubSumAggregation.aggregateOnMatrix(synced, aggregateCursor, control)
+        if (result.infeasible) return PassDelta(infeasible = true)
+        if (!result.changed) return PassDelta()
+        return extractFiniteDelta(problem, synced, snap)
+    }
+
+    fun runSparsifySource(problem: Problem, control: ExecutionControl): SourceDelta {
+        val m = ensureLoaded(problem, control) ?: return SourceDelta()
+        val snap = snapshotMatrixLogs(m)
+        val result = LinearSubSumAggregation.sparsifyOnMatrix(m, sparsifyCursor, control)
+        if (result.infeasible) return SourceDelta(infeasible = true)
+        if (!result.changed) return SourceDelta()
+        return extractSourceDelta(problem, m, snap)
+    }
+
+    fun runSparsifyFinite(problem: BakedProblem, control: ExecutionControl): PassDelta {
+        val synced = ensureSyncedFinite(problem, control) ?: return PassDelta()
+        val snap = snapshotMatrixLogs(synced)
+        val result = LinearSubSumAggregation.sparsifyOnMatrix(synced, sparsifyCursor, control)
+        if (result.infeasible) return PassDelta(infeasible = true)
+        if (!result.changed) return PassDelta()
+        return extractFiniteDelta(problem, synced, snap)
+    }
+
+    // --- Pass runners: DROP_DEPENDENT_EQUALITIES ---
+
+    fun runDependentSource(problem: Problem, control: ExecutionControl): SourceDelta {
+        val m = ensureLoaded(problem, control) ?: return SourceDelta()
+        val snap = snapshotMatrixLogs(m)
+        val result = DependentEqualities.dropImpliedOnMatrix(m, dependentCursor, control)
+        if (result.infeasible) return SourceDelta(infeasible = true)
+        if (!result.changed) return SourceDelta()
+        return extractSourceDelta(problem, m, snap)
+    }
+
+    fun runDependentFinite(problem: BakedProblem, control: ExecutionControl): PassDelta {
+        val synced = ensureSyncedFinite(problem, control) ?: return PassDelta()
+        val snap = snapshotMatrixLogs(synced)
+        val result = DependentEqualities.dropImpliedOnMatrix(synced, dependentCursor, control)
+        if (result.infeasible) return PassDelta(infeasible = true)
+        if (!result.changed) return PassDelta()
+        return extractFiniteDelta(problem, synced, snap)
+    }
+
+    // --- Pass runners: PROJECT_SINGLETON_INEQUALITIES ---
+
+    fun runSingletonSource(problem: Problem, ctx: PresolveContext, control: ExecutionControl): SourceDelta {
+        val m = ensureLoaded(problem, control) ?: return SourceDelta()
+        val snap = snapshotMatrixLogs(m)
+        val result = SingletonInequalityProjection.projectOnMatrix(m, singletonCursor, ctx.objectiveIntVars, control)
+        if (!result.changed) return SourceDelta()
+        return extractSourceDelta(problem, m, snap)
+    }
+
+    fun runSingletonFinite(problem: BakedProblem, ctx: PresolveContext, control: ExecutionControl): PassDelta {
+        val synced = ensureSyncedFinite(problem, control) ?: return PassDelta()
+        val snap = snapshotMatrixLogs(synced)
+        val result = SingletonInequalityProjection.projectOnMatrix(
+            synced, singletonCursor, ctx.objectiveIntVars, control,
+        )
+        if (!result.changed) return PassDelta()
+        return extractFiniteDelta(problem, synced, snap)
+    }
+
+    // --- Pass runners: MERGE_DUPLICATE_COLUMNS ---
+
+    fun runDupColumnsSource(problem: Problem, ctx: PresolveContext, control: ExecutionControl): SourceDelta {
+        val m = ensureLoaded(problem, control) ?: return SourceDelta()
+        val snap = snapshotMatrixLogs(m)
+        val result = DuplicateColumns.mergeOnMatrix(
+            m, dupColumnsCursor, ctx.objectiveIntVars, isFinite = false, control = control,
+        )
+        if (!result.changed) return SourceDelta()
+        return extractSourceDelta(problem, m, snap)
+    }
+
+    fun runDupColumnsFinite(problem: BakedProblem, ctx: PresolveContext, control: ExecutionControl): PassDelta {
+        val synced = ensureSyncedFinite(problem, control) ?: return PassDelta()
+        val snap = snapshotMatrixLogs(synced)
+        val result = DuplicateColumns.mergeOnMatrix(
+            synced, dupColumnsCursor, ctx.objectiveIntVars, isFinite = true, control = control,
+        )
+        if (!result.changed) return PassDelta()
+        val lift = DuplicateColumnMerges(result.finiteBatches)::reconstruct
+        return extractFiniteDelta(problem, synced, snap, extraReconstruct = lift)
+    }
+
+    // --- Pass runners: DUAL_FIX ---
+
+    fun runDualFixSource(problem: Problem, ctx: PresolveContext, control: ExecutionControl): SourceDelta {
+        val m = ensureLoaded(problem, control) ?: return SourceDelta()
+        val snap = snapshotMatrixLogs(m)
+        val result = DominatedVariables.fixOnMatrix(
+            m, dualFixCursor, ctx.objectiveIntCoeffs, ctx.objectiveBoolCoeffs, control,
+        )
+        if (result.infeasible) return SourceDelta(infeasible = true)
+        if (!result.changed) return SourceDelta()
+        return extractSourceDelta(problem, m, snap)
+    }
+
+    fun runDualFixFinite(problem: BakedProblem, ctx: PresolveContext, control: ExecutionControl): PassDelta {
+        val synced = ensureSyncedFinite(problem, control) ?: return PassDelta()
+        val snap = snapshotMatrixLogs(synced)
+        val result = DominatedVariables.fixOnMatrix(
+            synced, dualFixCursor, ctx.objectiveIntCoeffs, ctx.objectiveBoolCoeffs, control,
+        )
+        if (result.infeasible) return PassDelta(infeasible = true)
+        if (!result.changed) return PassDelta()
+        return extractFiniteDelta(problem, synced, snap)
+    }
+
+    // --- Sweep helpers ---
 
     private fun hasPendingSweepWork(m: PresolveMatrix): Boolean =
         m.changeLog.hasPendingSlots(sweepCursor) ||
@@ -385,86 +644,6 @@ internal class MatrixSessionBridge(
         return extractFiniteDelta(problem, m, snap)
     }
 
-    private fun runSubsumeOnMatrix(
-        problem: Problem,
-        ranges: ColumnRanges,
-        m: PresolveMatrix,
-        control: ExecutionControl,
-    ): PassDelta {
-        val snap = snapshotMatrixLogs(m)
-        val result = parallelRows.reconcile(m, control)
-        if (result.infeasible) return PassDelta(infeasible = true)
-        if (result.interrupted) return PassDelta()
-
-        val p12 = if (result.changed) extractFactorDelta(problem, m, snap) else FactorDelta.EMPTY
-        val droppedSet = if (p12.droppedIndices.isEmpty()) {
-            null
-        } else {
-            IntHashSet(p12.droppedIndices.size).apply {
-                for (i in p12.droppedIndices) add(i)
-            }
-        }
-        val factors = problem.factors
-        val survivors = ArrayList<Factor>(factors.size - p12.droppedIndices.size + p12.addedFactors.size)
-        val survivorOrigIdx = IntArrayList(factors.size - p12.droppedIndices.size + p12.addedFactors.size)
-        for (i in factors.indices) {
-            if (droppedSet == null || i !in droppedSet) {
-                survivors.add(factors[i])
-                survivorOrigIdx.add(i)
-            }
-        }
-        for (f in p12.addedFactors) {
-            survivors.add(f)
-            survivorOrigIdx.add(-1)
-        }
-
-        val afterPhases3to5 = RedundantConstraints.applyPhases3To5(problem, ranges, survivors, control, subsets)
-        if (afterPhases3to5.size == survivors.size) {
-            if (p12.isNoOp(factors)) return PassDelta()
-            commitFactorMapping(p12.droppedIndices, p12.addedSlots)
-            return PassDelta(droppedIndices = p12.droppedIndices, addedFactors = p12.addedFactors)
-        }
-
-        // Map drops from phases 3-5 back onto original factor indices and addedFactors, tombstoning them in matrix.
-        val allDropped = IntArrayList(p12.droppedIndices.size + (survivors.size - afterPhases3to5.size))
-        for (i in p12.droppedIndices) allDropped.add(i)
-        val keptAdded = ArrayList<Factor>(p12.addedFactors.size)
-        val keptAddedSlots = IntArrayList(p12.addedSlots.size)
-        var p = 0
-        val origSurvivorsCount = factors.size - p12.droppedIndices.size
-        for (k in survivors.indices) {
-            val f = survivors[k]
-            val kept = p < afterPhases3to5.size && afterPhases3to5[p] === f
-            if (kept) {
-                p++
-                if (k >= origSurvivorsCount) {
-                    val addIdx = k - origSurvivorsCount
-                    keptAdded.add(f)
-                    keptAddedSlots.add(p12.addedSlots[addIdx])
-                }
-            } else if (k < origSurvivorsCount) {
-                val origIdx = survivorOrigIdx[k]
-                allDropped.add(origIdx)
-                val slot = factorIndexToSlot[origIdx]
-                if (slot >= 0) {
-                    m.tombstone(slot, control)
-                    slotToFactorIndex[slot] = -1
-                }
-            } else {
-                val addIdx = k - origSurvivorsCount
-                val slot = p12.addedSlots[addIdx]
-                if (slot >= 0) {
-                    m.tombstone(slot, control)
-                    if (slot < slotToFactorIndex.size) slotToFactorIndex[slot] = -1
-                }
-            }
-        }
-        val droppedArr = allDropped.toIntArray()
-        droppedArr.sort()
-        commitFactorMapping(droppedArr, keptAddedSlots)
-        return PassDelta(droppedIndices = droppedArr, addedFactors = keptAdded)
-    }
-
     // --- Matrix delta extraction ---
 
     private class LogSnapshot(
@@ -473,6 +652,8 @@ internal class MatrixSessionBridge(
         val boolLogBefore: Int,
         val intLogBefore: Int,
         val realLogBefore: Int,
+        val rebuildCountBefore: Int,
+        val objectiveBefore: LinearObjective?,
     )
 
     private fun snapshotMatrixLogs(m: PresolveMatrix): LogSnapshot = LogSnapshot(
@@ -481,6 +662,8 @@ internal class MatrixSessionBridge(
         boolLogBefore = m.changeLog.boolColLogSize,
         intLogBefore = m.changeLog.intColLogSize,
         realLogBefore = m.changeLog.realColLogSize,
+        rebuildCountBefore = m.rebuildCount,
+        objectiveBefore = m.objective,
     )
 
     private class FactorDelta(
@@ -502,10 +685,6 @@ internal class MatrixSessionBridge(
                 if (rem == 1) droppedKeys.remove(key) else droppedKeys[key] = rem - 1
             }
             return droppedKeys.isEmpty()
-        }
-
-        companion object {
-            val EMPTY = FactorDelta(IntArray(0), emptyList(), IntArrayList(0))
         }
     }
 
@@ -645,6 +824,8 @@ internal class MatrixSessionBridge(
             if (anyHi) realHi = candHi
         }
 
+        val rebuild = m.rebuildsSince(snap.rebuildCountBefore)
+        val nextObj = if (m.objective !== snap.objectiveBefore) m.objective else null
         val addedFactors = if (extraHoleFactors == null) {
             fDelta.addedFactors
         } else {
@@ -652,8 +833,9 @@ internal class MatrixSessionBridge(
             fDelta.addedFactors + extraHoleFactors
         }
         if (bounds == null && clips.isEmpty() && realLo == null && realHi == null &&
-            extraHoleFactors == null && fDelta.isNoOp(problem.factors)
+            extraHoleFactors == null && rebuild.isEmpty && nextObj == null && fDelta.isNoOp(problem.factors)
         ) {
+            rebindNoOpMapping(problem.factors, fDelta)
             return SourceDelta()
         }
         commitFactorMapping(fDelta.droppedIndices, fDelta.addedSlots)
@@ -661,13 +843,21 @@ internal class MatrixSessionBridge(
             droppedIndices = fDelta.droppedIndices,
             addedFactors = addedFactors,
             bounds = bounds,
+            rebuild = rebuild,
             clippedValueSets = clips,
             realLower = realLo,
             realUpper = realHi,
-        )
+        ).also {
+            it.objective = nextObj
+        }
     }
 
-    private fun extractFiniteDelta(problem: BakedProblem, m: PresolveMatrix, snap: LogSnapshot): PassDelta {
+    private fun extractFiniteDelta(
+        problem: BakedProblem,
+        m: PresolveMatrix,
+        snap: LogSnapshot,
+        extraReconstruct: ((Sample) -> Sample)? = null,
+    ): PassDelta {
         val fDelta = extractFactorDelta(problem, m, snap)
         val tempCursor = MatrixChangeCursor(
             slotPos = snap.slotLogBefore,
@@ -681,7 +871,9 @@ internal class MatrixSessionBridge(
         for (v in changedInts) {
             val next = m.columns.closedIntDomainOrNull(v) ?: continue
             val prev = curDomains[v]
-            if (next.min > prev.min || next.max < prev.max || next.holeCount > prev.holeCount) {
+            if (next.min != prev.min || next.max != prev.max || next.holeCount != prev.holeCount ||
+                (next.holeCount > 0L && next != prev)
+            ) {
                 (domains ?: curDomains.copyOf().also { domains = it })[v] = next
             }
         }
@@ -702,7 +894,13 @@ internal class MatrixSessionBridge(
             if (anyHi) realHi = candHi
         }
 
-        if (domains == null && realLo == null && realHi == null && fDelta.isNoOp(problem.factors)) {
+        val rebuild = m.rebuildsSince(snap.rebuildCountBefore)
+        val nextObj = if (m.objective !== snap.objectiveBefore) m.objective else null
+        val reconstruct = extraReconstruct ?: rebuild.asSampleLift()
+        if (domains == null && realLo == null && realHi == null &&
+            rebuild.isEmpty && reconstruct == null && nextObj == null && fDelta.isNoOp(problem.factors)
+        ) {
+            rebindNoOpMapping(problem.factors, fDelta)
             return PassDelta()
         }
         commitFactorMapping(fDelta.droppedIndices, fDelta.addedSlots)
@@ -710,7 +908,10 @@ internal class MatrixSessionBridge(
             droppedIndices = fDelta.droppedIndices,
             addedFactors = fDelta.addedFactors,
             domains = domains,
+            reconstruct = reconstruct,
         ).also {
+            it.rebuild = rebuild
+            it.objective = nextObj
             it.realLower = realLo
             it.realUpper = realHi
         }
@@ -746,5 +947,34 @@ internal class MatrixSessionBridge(
             next.add(slot)
         }
         factorIndexToSlot = next
+    }
+
+    // Rebinds factor indices in place when a no-op delta replaced slots with structurally identical factors,
+    // so factorIndexToSlot never retains a tombstoned slot ID while Problem.factors stays untouched.
+    private fun rebindNoOpMapping(originalFactors: Array<Factor>, delta: FactorDelta) {
+        if (!mappingValid || delta.droppedIndices.isEmpty()) return
+        val byKey = HashMap<StructuralKey, IntArrayList>(delta.droppedIndices.size)
+        for (idx in delta.droppedIndices) {
+            val oldSlot = factorIndexToSlot[idx]
+            if (oldSlot >= 0 && oldSlot < slotToFactorIndex.size) slotToFactorIndex[oldSlot] = -1
+            byKey.getOrPut(originalFactors[idx].structuralKey()) { IntArrayList(1) }.add(idx)
+        }
+        for (k in delta.addedFactors.indices) {
+            val list = byKey[delta.addedFactors[k].structuralKey()]
+            if (list == null || list.isEmpty()) {
+                mappingValid = false
+                return
+            }
+            val origIdx = list[list.size - 1]
+            list.truncateTo(list.size - 1)
+            val newSlot = delta.addedSlots[k]
+            if (newSlot < 0) {
+                mappingValid = false
+                return
+            }
+            while (slotToFactorIndex.size <= newSlot) slotToFactorIndex.add(-1)
+            factorIndexToSlot[origIdx] = newSlot
+            slotToFactorIndex[newSlot] = origIdx
+        }
     }
 }

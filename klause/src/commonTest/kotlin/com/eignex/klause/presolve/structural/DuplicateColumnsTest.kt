@@ -48,27 +48,40 @@ class DuplicateColumnsTest {
     @Test
     fun `interrupted row indexing and rewrite scans should discard the whole column merge`() {
         for (source in listOf(true, false)) {
-            for (stopAt in listOf(3, 7)) {
-                var forms = 0
-                val row = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10)
-                val factor = object : Factor by row, Propagator by row.propagatorProjection() {
-                    override val linearForm: LinearForm
-                        get() {
-                            forms++
-                            return row.linearForm
-                        }
-                }
-                val problem = BakedProblem(0, 2, Array(2) { IntDomain(0, 2) }, List(4) { factor },
-                    openIntHi = booleanArrayOf(true, false), alreadyFolded = true)
-                forms = 0
-                val token = ExecutionControl { forms >= stopAt }
-
-                val empty = if (source) DuplicateColumns.mergeSourceDuplicateColumns(problem, emptySet(), token).isEmpty
-                else DuplicateColumns.mergeDuplicateColumns(problem, cancellation = token).isEmpty
-
-                assertTrue(empty, "$source $stopAt")
-                assertEquals(2L, problem.rootIntDomain(0).max)
+            var forms = 0
+            val row = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10)
+            val factor = object : Factor by row, Propagator by row.propagatorProjection() {
+                override val linearForm: LinearForm
+                    get() {
+                        forms++
+                        return row.linearForm
+                    }
             }
+            val problem = BakedProblem(
+                0, 2, Array(2) { IntDomain(0, 2) }, List(4) { factor },
+                openIntHi = booleanArrayOf(true, false), alreadyFolded = true,
+            )
+            // Interrupt during matrix load.
+            forms = 0
+            val loadToken = ExecutionControl { forms >= 3 }
+            val loadEmpty = if (source) {
+                DuplicateColumns.mergeSourceDuplicateColumns(problem, emptySet(), loadToken).isEmpty
+            } else {
+                DuplicateColumns.mergeDuplicateColumns(problem, cancellation = loadToken).isEmpty
+            }
+            assertTrue(loadEmpty, "load $source")
+            assertEquals(2L, problem.rootIntDomain(0).max)
+
+            // Interrupt during merge scan / rewrite transaction.
+            val mergeBudget = PresolveBudget(60L)
+            val mergeToken = mergeBudget.orSpent(ExecutionControl.Never)
+            val mergeEmpty = if (source) {
+                DuplicateColumns.mergeSourceDuplicateColumns(problem, emptySet(), mergeToken).isEmpty
+            } else {
+                DuplicateColumns.mergeDuplicateColumns(problem, cancellation = mergeToken).isEmpty
+            }
+            assertTrue(mergeEmpty, "merge $source")
+            assertEquals(2L, problem.rootIntDomain(0).max)
         }
     }
 
