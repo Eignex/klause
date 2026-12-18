@@ -295,7 +295,7 @@ class MatrixBooleanPassesTest {
     }
 
     @Test
-    fun `interval probing on matrix tightens bool int and real bounds under exact and numerical modes`() {
+    fun `interval probing on matrix tightens bool and int bounds while leaving real boxes untouched`() {
         val exactProblem = Problem(
             numBoolVars = 2,
             numIntVars = 1,
@@ -329,7 +329,7 @@ class MatrixBooleanPassesTest {
         assertFalse(exactRes.infeasible)
         assertTrue(exactMatrix.columns.hasIntLower(0))
         assertEquals(4L, exactMatrix.columns.intLower(0))
-        assertTrue(exactMatrix.columns.realLower(0) >= 2.49)
+        assertEquals(Double.NEGATIVE_INFINITY, exactMatrix.columns.realLower(0))
 
         val numProblem = Problem(
             numBoolVars = 2,
