@@ -229,4 +229,64 @@ class PresolveRoundEngineTest {
 
         assertEquals(listOf(expensive, cheap, cheap, expensive, cheap), runs)
     }
+
+    @Test
+    fun `per-pass budget slices should cap early passes at one quarter and distribute across hungry passes`() {
+        val passes = listOf(
+            PresolvePass.STRENGTHEN_COEFFICIENTS,
+            PresolvePass.REDUCE_DIOPHANTINE,
+            PresolvePass.REMOVE_REDUNDANT,
+            PresolvePass.ELIMINATE_AFFINE_SINGLETONS,
+            PresolvePass.AGGREGATE_SUB_SUMS,
+        )
+        val budget = PresolveBudget(1_000L)
+        val grants = ArrayList<Long>()
+        val host = object : PresolveRoundEngine.RoundHost {
+            override fun runPass(pass: PresolvePass, slice: ExecutionControl?): PassOutcome {
+                val grant = checkNotNull(slice?.admission?.quotaRemaining)
+                grants.add(grant)
+                budget.charge(grant)
+                return PassOutcome.INTERRUPTED
+            }
+
+            override fun complexity(): Long = 100L
+            override fun modelSize(): Long = 100L
+            override fun changedUnits(): Long = 0L
+        }
+
+        PresolveRoundEngine.run(passes, 1, budget.orSpent(ExecutionControl.Never), budget, host)
+
+        assertEquals(listOf(250L, 187L, 187L, 188L, 188L), grants)
+        assertEquals(0L, budget.remaining())
+    }
+
+    @Test
+    fun `per-pass budget slices should respect a tighter outer quota on the same budget`() {
+        val passes = listOf(
+            PresolvePass.STRENGTHEN_COEFFICIENTS,
+            PresolvePass.REDUCE_DIOPHANTINE,
+            PresolvePass.REMOVE_REDUNDANT,
+            PresolvePass.ELIMINATE_AFFINE_SINGLETONS,
+        )
+        val budget = PresolveBudget(1_000L)
+        val outer = budget.sliceWithoutStopObservation(400L) or budget.orSpent(ExecutionControl.Never)
+        val grants = ArrayList<Long>()
+        val host = object : PresolveRoundEngine.RoundHost {
+            override fun runPass(pass: PresolvePass, slice: ExecutionControl?): PassOutcome {
+                val grant = checkNotNull(slice?.admission?.quotaRemaining)
+                grants.add(grant)
+                budget.charge(grant)
+                return PassOutcome.INTERRUPTED
+            }
+
+            override fun complexity(): Long = 100L
+            override fun modelSize(): Long = 100L
+            override fun changedUnits(): Long = 0L
+        }
+
+        PresolveRoundEngine.run(passes, 1, outer, budget, host)
+
+        assertEquals(listOf(100L, 100L, 100L, 100L), grants)
+        assertEquals(600L, budget.remaining())
+    }
 }

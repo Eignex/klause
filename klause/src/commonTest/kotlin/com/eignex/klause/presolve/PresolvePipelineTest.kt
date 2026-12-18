@@ -592,4 +592,67 @@ class PresolvePipelineTest {
         assertEquals(expected.size, actual.size)
         assertTrue(outcomes.last() is SearchOutcome.Exhausted)
     }
+
+    @Test
+    fun `source presolve should reserve root bake construction headroom for the finite lane`() {
+        val n = 200
+        val factors = List(80) { i ->
+            Linear(intArrayOf(1, 1), intArrayOf(i % n, (i + 1) % n), LinearOp.LE, 10)
+        }
+        val problem = Problem(0, n, Array(n) { IntDomain(0, 10) }, factors)
+        val minBakeWork = (n.toLong() + factors.size.toLong()) * ROOT_CONSTRUCTION_WEIGHT
+        // Allowance > 2 * minBakeWork, large enough for SOURCE to spend heavily yet small enough
+        // that uncapped SOURCE (finiteLane = false) drains below minBakeWork.
+        val allowance = minBakeWork * 2 + 1_500L
+        val config = PresolveConfig.parse(
+            "off,+strengthen,+subsume,+affine,+sparsify,+dup-columns,+dual-fix,+aggregate",
+        )
+
+        val openBudget = PresolveBudget(allowance)
+        PresolvePipeline.prepareSource(problem, config, presolveBudget = openBudget, finiteLane = false)
+
+        val finiteBudget = PresolveBudget(allowance)
+        PresolvePipeline.prepareSource(problem, config, presolveBudget = finiteBudget, finiteLane = true)
+
+        assertTrue(finiteBudget.remaining() > openBudget.remaining())
+        // Cooperative polling may cross the floor by a bounded stride, leaving nearly all minBakeWork intact.
+        assertTrue(
+            finiteBudget.remaining() >= minBakeWork - 1_024L,
+            "remaining=${finiteBudget.remaining()} minBakeWork=$minBakeWork",
+        )
+
+        // End-to-end finite pipeline with headroom completes ROOT_BAKE cleanly.
+        val endToEndBudget = PresolveBudget(minBakeWork * 3)
+        PresolvePipeline.run(
+            problem,
+            LinearObjective(intCoefficients = LongArray(n) { if (it == 0) 1L else 0L }),
+            config,
+            false,
+            presolveBudget = endToEndBudget,
+        )
+        val bakeStage = endToEndBudget.preparationStages.single { it.stage == PresolvePreparationStage.ROOT_BAKE }
+        assertEquals(PresolveInvocationOutcome.COMPLETE, bakeStage.outcome)
+        assertTrue(endToEndBudget.rootConstructionEntries > 0L)
+    }
+
+    @Test
+    fun `source presolve should keep half of a tight allowance when below twice minimum bake work`() {
+        val problem = Problem(
+            0,
+            2,
+            arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
+            listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 5)),
+        )
+        // minBakeWork = (2 + 1) * 53 = 159; allowance = 200 < 2 * 159, so source gets 100.
+        val budget = PresolveBudget(200L)
+
+        val prepared = PresolvePipeline.prepareSource(
+            problem, PresolveConfig.parse("off,+strengthen"), presolveBudget = budget, finiteLane = true,
+        )
+
+        assertEquals(5L, prepared.problem.intBounds.upper(0))
+        val firstCall = budget.invocations.first { it.pass == "strengthen" }
+        assertEquals(PresolveInvocationOutcome.CHANGED, firstCall.outcome)
+        assertTrue(budget.spent() in 1L..100L)
+    }
 }

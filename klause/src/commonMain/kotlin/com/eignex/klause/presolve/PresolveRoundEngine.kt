@@ -8,6 +8,9 @@ import com.eignex.klause.util.ExecutionControl
 // in addition to its observed cost/yield threshold.
 private const val RERUN_CHANGE_FRACTION = 0.01
 
+// Caps any single elective pass to at most 1/4 of remaining phase budget while 4+ passes remain due.
+private const val MAX_PASS_SLICE_DIVISOR = 4
+
 internal enum class PassOutcome {
     UNCHANGED,
 
@@ -146,8 +149,10 @@ internal object PresolveRoundEngine {
     }
 
     private fun sliceOf(budget: PresolveBudget, cancellation: ExecutionControl, eligible: Int): ExecutionControl {
-        val left = budget.remaining()
-        val share = if (eligible > 1) left / 2 else left
+        val budgetLeft = budget.remaining()
+        val quotaLeft = cancellation.admission?.takeIf { it.quotaOwner === budget }?.quotaRemaining
+        val left = if (quotaLeft != null) minOf(budgetLeft, quotaLeft) else budgetLeft
+        val share = if (eligible > 1) left / minOf(eligible, MAX_PASS_SLICE_DIVISOR) else left
         return budget.slice(share) or cancellation
     }
 }

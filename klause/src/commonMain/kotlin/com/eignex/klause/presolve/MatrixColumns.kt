@@ -34,6 +34,7 @@ internal class MatrixColumns private constructor(
     private val intDomains: Array<IntDomain?>,
     private val realLower: DoubleArray,
     private val realUpper: DoubleArray,
+    val baseBoolPinCount: Int,
     infeasibleOnLoad: Boolean,
 ) {
     var numBoolVars: Int = numBoolVars
@@ -719,6 +720,7 @@ internal class MatrixColumns private constructor(
                 intDomains = domains,
                 realLower = rLo,
                 realUpper = rHi,
+                baseBoolPinCount = 0,
                 infeasibleOnLoad = infeasible,
             )
         }
@@ -745,11 +747,13 @@ internal class MatrixColumns private constructor(
 
             val boolState = ByteArray(numBools)
             val initialBoolPins = Bits(numBools)
+            var baseBoolPinCount = 0
             val implied = problem.rootDeductions as? PropagationResult.Implied
             if (implied != null) {
                 for (i in implied.boolKeys.indices) {
                     val v = implied.boolKeys[i]
                     if (v in 0 until numBools) {
+                        if (boolState[v] == BOOL_UNPINNED) baseBoolPinCount++
                         boolState[v] = if (implied.boolValues[i]) BOOL_TRUE else BOOL_FALSE
                         initialBoolPins.set(v)
                     }
@@ -797,6 +801,7 @@ internal class MatrixColumns private constructor(
                 intDomains = domains,
                 realLower = rLo,
                 realUpper = rHi,
+                baseBoolPinCount = baseBoolPinCount,
                 infeasibleOnLoad = infeasible,
             )
         }

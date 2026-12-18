@@ -22,7 +22,6 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.klause.solver.result.PresolveInvocationOutcome
 import com.eignex.klause.solver.result.PresolveLane
-import com.eignex.klause.solver.result.PresolveSizeStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -287,19 +286,6 @@ class PresolveInvocationTest {
     }
 
     @Test
-    fun `Boolean pin accounting should exclude duplicate and previously reported columns`() {
-        val pins = PresolveBooleanPins()
-        val first = PresolveInvocation("dual-fix", PresolveLane.SOURCE, PresolveSizeStats(0, 3, 0))
-        val second = PresolveInvocation("dual-fix", PresolveLane.SOURCE, PresolveSizeStats(0, 3, 0))
-
-        pins.record(first, listOf(Clause(intArrayOf(0)), Clause(intArrayOf(0)), Clause(intArrayOf(2)))) { it == 1 }
-        pins.record(second, listOf(Clause(intArrayOf(0)), Clause(intArrayOf(2)), Clause(intArrayOf(4)))) { false }
-
-        assertEquals(1, first.fixedColumns)
-        assertEquals(1, second.fixedColumns)
-    }
-
-    @Test
     fun `existing source unit pins should retain zero fixing credit`() {
         val problem = Problem(2, 0, emptyArray(), listOf(Clause(intArrayOf(0, 2)), Clause(intArrayOf(1))))
         val budget = PresolveBudget(Long.MAX_VALUE)
@@ -310,23 +296,6 @@ class PresolveInvocationTest {
 
         assertEquals(0, budget.invocations.sumOf { it.fixedColumns })
         assertEquals(0L, budget.entrySizeVisits)
-    }
-
-    @Test
-    fun `initial source pins should stay known after their factor revision is replaced`() {
-        val budget = PresolveBudget(Long.MAX_VALUE)
-        val pins = PresolveBooleanPins()
-        val unit = Clause(intArrayOf(0))
-        val token = budget.orSpent(ExecutionControl.Never)
-        budget.entryUnits(arrayOf(unit), token)
-        pins.seed(budget.entryBooleanPins)
-        budget.entryUnits(emptyArray(), token)
-        val invocation = PresolveInvocation("probe", PresolveLane.SOURCE, PresolveSizeStats(0, 1, 0))
-
-        pins.record(invocation, listOf(unit)) { false }
-
-        assertEquals(0, invocation.fixedColumns)
-        assertEquals(1L, budget.entrySizeVisits)
     }
 
     @Test

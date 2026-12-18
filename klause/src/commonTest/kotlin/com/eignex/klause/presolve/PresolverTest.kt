@@ -695,4 +695,34 @@ class PresolverTest {
 
         assertEquals(0L, budget.rootConstructionEntries)
     }
+
+    @Test
+    fun `a wide integer column should not abort productive multi-round reductions under default abort fraction`() {
+        val problem = Problem(
+            0,
+            4,
+            arrayOf(IntDomain(0, 1_000_000_000L), IntDomain(3, 3), IntDomain(0, 2), IntDomain(0, 2)),
+            listOf(
+                Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 10),
+                Product(1, 2, 2),
+                Product(2, 3, 3),
+            ),
+        )
+        val config = PresolveConfig.parse("off,+strengthen,+structural")
+        for (lane in PresolveLane.entries) {
+            val budget = PresolveBudget(Long.MAX_VALUE)
+            val context = PresolveContext(presolveBudget = budget)
+            val reduced = when (lane) {
+                PresolveLane.SOURCE -> Presolver.runSource(problem, config, context).problem
+                PresolveLane.FINITE -> Presolver.run(problem.bake(), config, context).problem
+            }
+
+            assertTrue(budget.rounds >= 2, "$lane rounds=${budget.rounds}")
+            assertTrue(reduced.factors.isEmpty(), "$lane")
+            assertEquals(0L, reduced.intBounds.lower(2), "$lane")
+            assertEquals(0L, reduced.intBounds.upper(2), "$lane")
+            assertEquals(0L, reduced.intBounds.lower(3), "$lane")
+            assertEquals(0L, reduced.intBounds.upper(3), "$lane")
+        }
+    }
 }

@@ -13,6 +13,7 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.difference.withDifferenceSystem
 import com.eignex.klause.propagation.reusesBake
+import com.eignex.klause.propagation.rootConstructionEntries
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.isClausal
@@ -26,6 +27,7 @@ import com.eignex.klause.solver.result.PresolveLane
 import com.eignex.klause.solver.result.PresolvePreparationStage
 import com.eignex.klause.solver.result.PresolveStats
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.saturatedMul
 import kotlin.time.TimeSource
 
 // A spin guard: the loop normally exits as soon as a harvest tightens nothing.
@@ -88,7 +90,23 @@ object PresolvePipeline {
         )
             .withPresolveBudget(presolveBudget)
             .withKeepBinaryComparisons(config.keepsBinaryComparisons(finiteLane))
-        val presolved = Presolver.runSource(problem, config, context, phaseCancellation(cancellation, presolveBudget))
+        val phaseControl = phaseCancellation(cancellation, presolveBudget)
+        val sourceControl = if (finiteLane && presolveBudget != null) {
+            val minBakeWork = saturatedMul(
+                problem.rootConstructionEntries(problem.numFactors.toLong()),
+                ROOT_CONSTRUCTION_WEIGHT,
+            )
+            val remaining = presolveBudget.remaining()
+            val sourceAllowance = when {
+                remaining <= 0L -> 0L
+                remaining > minBakeWork -> maxOf(remaining - minBakeWork, remaining / 2)
+                else -> maxOf(1L, remaining / 2)
+            }
+            presolveBudget.sliceWithoutStopObservation(sourceAllowance) or phaseControl
+        } else {
+            phaseControl
+        }
+        val presolved = Presolver.runSource(problem, config, context, sourceControl)
         return PreparedSource(
             source = problem,
             problem = presolved.problem,
