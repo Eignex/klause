@@ -19,18 +19,12 @@ data class PresolveContext(
     val cancellation: ExecutionControl = ExecutionControl.Never,
     /** Root-bake probing policy for transformed problems. */
     val bakeConfig: BakeConfig = BakeConfig.NONE,
-    /** Incremental integer-variable occurrence index. */
-    val sharedIntOcc: SharedIntOccurrence? = null,
     /** Whether affine elimination should cap wide folds. */
     val affineUnderdetermined: Boolean = false,
     /** Configured affine pivot order. */
     val affinePivotOrder: AffinePivotOrder = AffinePivotOrder.MARKOWITZ,
     /** The presolve phase's shared work allowance. */
     val presolveBudget: PresolveBudget? = null,
-    /** Integer variables changed since affine elimination last ran. */
-    val affineTouchedVars: IntArray? = null,
-    /** Integer variables changed since duplicate-column merging last ran. */
-    val dupColumnsTouchedVars: IntArray? = null,
     /** Whether comparison-clause folding leaves a clause reified when binary-column substitution would turn
      *  one of its comparisons into a literal. */
     val keepBinaryComparisons: Boolean = false,
@@ -69,17 +63,6 @@ data class PresolveContext(
 
     /** This context with [budget] set. */
     fun withPresolveBudget(budget: PresolveBudget?): PresolveContext = copy(presolveBudget = budget)
-
-    /** This context with [sharedIntOcc] set. */
-    fun withSharedIntOcc(sharedIntOcc: SharedIntOccurrence?): PresolveContext = copy(sharedIntOcc = sharedIntOcc)
-
-    /** This context with [affineTouchedVars] set. */
-    fun withAffineTouchedVars(affineTouchedVars: IntArray?): PresolveContext =
-        copy(affineTouchedVars = affineTouchedVars)
-
-    /** This context with [dupColumnsTouchedVars] set. */
-    fun withDupColumnsTouchedVars(dupColumnsTouchedVars: IntArray?): PresolveContext =
-        copy(dupColumnsTouchedVars = dupColumnsTouchedVars)
 
     /** This context with [keepBinaryComparisons] set. */
     fun withKeepBinaryComparisons(keepBinaryComparisons: Boolean): PresolveContext =

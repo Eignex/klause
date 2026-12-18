@@ -41,19 +41,17 @@ completed misses can park a pass. Unmetered calls use the 1% threshold without
 accounting scans, and metered passes charge matrix operations directly without a
 whole-model entry rescan.
 
-Three passes track the premises of a completed miss instead, waking when a relevant
-revision changes while unrelated factor, pin and range changes keep them parked:
-parity elimination watches XOR and integral equality rows, participating Boolean
-pins and odd-coefficient integer ranges; coefficient strengthening watches implied
-integral equalities, complete integer or Boolean rows and participating integer
-inequality endpoints; opt-in row sparsification watches complete integral rows only.
-Tracking reads changed factors and participating columns, charges the phase
-allowance, stops on its cancellation, is bounded by live participating columns and
-dies with its session; interrupted tracking discards its state and publishes no
-revision. A changed revision establishes eligibility, not an obligation to spend, and
-other parked analyses keep their completed misses. These signals are deterministic
-spending heuristics, not predictions or proofs of search savings, and cancellation
-and phase allowances still bound optional work.
+Three passes track the premises of a completed miss through change-log watch
+cursors on the session matrix, waking when a relevant revision changes while
+unrelated slot, pin and range changes keep them parked: parity elimination watches
+XOR and exact integral equality slots, participating Boolean pins and integer
+columns; coefficient strengthening watches live linear, indicator and linear-form
+slots and their participating columns; opt-in row sparsification watches complete
+integral rows only. Tracking reads only logged deltas since each watch cursor and
+dies with its session. A changed revision establishes eligibility, not an obligation
+to spend, and other parked analyses keep their completed misses. These signals are
+deterministic spending heuristics, not predictions or proofs of search savings, and
+cancellation and phase allowances still bound optional work.
 
 Presolve and an LP-relaxation harvest iterate to a joint fixpoint for at most four
 rounds, the harvest rerunning only when it tightened something. Automatic harvest
@@ -187,11 +185,13 @@ references (`Bool` literals, `Int` columns and `Real` columns): exact integral o
 floating coefficients, a two-sided interval `[lower, upper]` with per-side
 strictness (or an excluded point `!=`), and an optional reifying Boolean activator
 (`ALWAYS` when unconditional). Unconditional single-variable linear rows fold
-directly into their Boolean, integer or real column bounds on load and whenever
-fixed-column removal shortens a row to one variable, tombstoning the row so no
-single-variable linear row survives presolve. Under a positive source feasibility
-tolerance, real and tolerance-relaxed row folding stays in float arithmetic under
-the source tolerance and never falls back to exact arithmetic.
+directly into their Boolean, integer or real column bounds during row sweeps and
+before materialization whenever coefficient strengthening or redundancy elimination
+is enabled, tombstoning the row so no unconditional single-variable linear row
+survives standard presolve. Under a positive source feasibility tolerance, real and
+tolerance-relaxed row folding stays in float arithmetic under the source tolerance
+(retaining single-variable real rows to preserve source row tolerance envelopes) and
+never falls back to exact arithmetic.
 
 ### Occurrence index and change notification
 
@@ -214,12 +214,14 @@ in the same round.
 
 ### Pass execution and charging
 
-Each problem-stage pass is written once against the session matrix — covering linear,
-structural, Boolean/clausal, interval probing and symmetry reductions — dispatching on mathematical
-row and column properties — unconditional versus activated, discrete versus
-continuous, exact versus tolerance-relaxed, closed versus open sides and finite
-holes — rather than separate source and finite pass bodies or concrete `Factor`
-subclasses.
+Each problem-stage `PresolvePass` executes through a single matrix hook against
+the session matrix — covering linear, structural, Boolean/clausal, probing and
+symmetry reductions — with no per-pass source/finite overrides. Binary-column
+substitution runs ahead of round one directly on the same session matrix when
+scheduled by `PresolvePipeline`. Passes dispatch on mathematical row and column
+properties — unconditional versus activated, discrete versus continuous, exact
+versus tolerance-relaxed, closed versus open sides and finite holes — rather than
+concrete `Factor` subclasses.
 
 Passes read and mutate rows, column bounds and holes, the active objective and
 `SourceRebuilds` through the matrix API. Completed sound reductions commit in place,
@@ -510,21 +512,18 @@ fresh `BakedProblem`, so deadlines, meters and the pre-bake span gate keep their
 scope across rebuilds and reseeds. A fired token skips root-probe phases and stops
 propagation at its polling boundaries; partial propagation is sound but can forgo
 deductions. Cancellation is cooperative, and probe caps do not bound wall time.
-Incremental finite sessions expose their established domains, captured Boolean pins
-and root conflicts through a trusted root view, without another propagation bake.
-Built-in clause projections resolve their literals by stable factor ID in the
-baked base or the appended source rows. Each session registers the initial
-watches and blockers from those literals and owns watch moves by the same ID.
-An all-clausal base stores ordered factor IDs in contiguous literal ranges and
-reads the initial blockers from the clauses. The first edit to a literal copies
-its postings into the mutable index and records their positions.
-Custom projections supply their own propagation and watcher metadata.
-Comparison-clause folding, binary-column checks and singleton inequality projection
-read live readers and degrees from the [session matrix](#session-matrix)'s shared
-occurrence index, counting all factor readers including arithmetic factors that have
-no finite propagator. Final materialization emits surviving factors once before the
-root bake, unless optional probing requires a fresh bake over the live factors; an
-established conflict needs no probing.
+Source and finite presolve rounds both execute directly in place on one lazily
+loaded `PresolveMatrix`, with zero intermediate `Problem` rebuilds or `BakedProblem`
+re-bakes between passes or rounds. Comparison-clause folding, binary-column checks
+and singleton inequality projection read live readers and degrees from the
+[session matrix](#session-matrix)'s shared occurrence index, counting all factor
+readers including arithmetic factors that have no finite propagator. When optional
+finite probing or implication harvesting encounters modified matrix slots alongside
+non-linear globals or domain holes, the pass builds a local probe-only
+`BakedProblem` only when root construction fits the active phase allowance, without
+rebuilding the outer session. Final materialization emits surviving factors once
+after the round loop finishes, followed by a single post-presolve root bake; an
+established conflict skips propagation and returns an unsatisfiable baked root.
 Completed root-probing refutations remain terminal across empty finite schedules,
 no-op incremental returns and later optional stops. Finite preparation retains that
 verdict before selecting an engine projection; interrupted hypothetical branches

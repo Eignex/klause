@@ -154,10 +154,15 @@ class PresolveBudget(
             nativeRootFactors === problem.factors -> cachedNativeRootEntries
             else -> {
                 charge(problem.numFactors.toLong())
-                if (!mayUseNative) FactorEntries(passBaseUnits(problem.factors), 0L)
-                else measureFactorEntries(problem.factors).also {
-                    cachedNativeRootEntries = it
-                    nativeRootFactors = problem.factors
+                if (!mayUseNative) {
+                    val units = problem.factors.size.toLong() +
+                        problem.factors.sumOf { it.structuralKeyWeight.toLong() }
+                    FactorEntries(units, 0L)
+                } else {
+                    measureFactorEntries(problem.factors).also {
+                        cachedNativeRootEntries = it
+                        nativeRootFactors = problem.factors
+                    }
                 }
             }
         }

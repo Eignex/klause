@@ -9,6 +9,7 @@ import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.impliedLinearRows
+import com.eignex.klause.ir.intdomain.boundRestrictionWork
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RowGcds
 import com.eignex.klause.util.equalityIsIndivisible
@@ -193,15 +194,16 @@ internal object MatrixRowSweep {
             matrix.syncCursor(watch)
 
             fun harvestNewlyDirtied(justVisitedSlot: Int): Boolean {
-                val justVisitedTwoSided = matrix.rowOrNull(justVisitedSlot)?.let { isTwoSided(it) } == true
+                val revisitSameForTwoSided = options.tightenActivity &&
+                    matrix.rowOrNull(justVisitedSlot)?.let { isTwoSided(it) } == true
                 for (slot in matrix.drainChangedSlots(watch, scan)) {
                     enqueue(slot)
                 }
                 for (b in matrix.drainChangedBoolCols(watch, scan)) {
                     if (scan.poll()) return false
-                    val isFixed = matrix.columns.isBoolPinned(b)
+                    val revisitSame = (options.foldFixed && matrix.columns.isBoolPinned(b)) || revisitSameForTwoSided
                     matrix.occurrences.forEachBoolSlot(b, matrix, scan) { slot ->
-                        if (matrix.isRow(slot) && (slot != justVisitedSlot || isFixed || justVisitedTwoSided)) {
+                        if (matrix.isRow(slot) && (slot != justVisitedSlot || revisitSame)) {
                             enqueue(slot)
                         }
                         true
@@ -209,9 +211,9 @@ internal object MatrixRowSweep {
                 }
                 for (v in matrix.drainChangedIntCols(watch, scan)) {
                     if (scan.poll()) return false
-                    val isFixed = matrix.columns.isIntFixed(v)
+                    val revisitSame = (options.foldFixed && matrix.columns.isIntFixed(v)) || revisitSameForTwoSided
                     matrix.occurrences.forEachIntSlot(v, matrix, scan) { slot ->
-                        if (isSweepSlot(matrix, slot) && (slot != justVisitedSlot || isFixed || justVisitedTwoSided)) {
+                        if (isSweepSlot(matrix, slot) && (slot != justVisitedSlot || revisitSame)) {
                             enqueue(slot)
                         }
                         true
@@ -219,9 +221,9 @@ internal object MatrixRowSweep {
                 }
                 for (r in matrix.drainChangedRealCols(watch, scan)) {
                     if (scan.poll()) return false
-                    val isFixed = matrix.columns.isRealFixed(r)
+                    val revisitSame = (options.foldFixed && matrix.columns.isRealFixed(r)) || revisitSameForTwoSided
                     matrix.occurrences.forEachRealSlot(r, matrix, scan) { slot ->
-                        if (matrix.isRow(slot) && (slot != justVisitedSlot || isFixed || justVisitedTwoSided)) {
+                        if (matrix.isRow(slot) && (slot != justVisitedSlot || revisitSame)) {
                             enqueue(slot)
                         }
                         true
@@ -252,7 +254,7 @@ internal object MatrixRowSweep {
                     matrix.syncCursor(cursor)
                     return RowSweepResult(changed = true, infeasible = true, interrupted = false)
                 }
-                if (!completed || scan.poll()) {
+                if (!completed) {
                     cursor.restoreFrom(savedCursor)
                     return RowSweepResult(
                         changed = hasChangedSince(matrix, slotLogStart, boolLogStart, intLogStart, realLogStart),
@@ -1515,6 +1517,7 @@ internal object MatrixRowSweep {
         row: MatrixRow.LongRow,
         scan: PresolveScan,
     ): StrengthenOutcome {
+        if (scan.poll()) return StrengthenOutcome.Interrupted
         scan.charge(row.size.toLong())
         val g = PresolveShared.gcdOf(row.coeffs)
         if (row.excluded) {
@@ -1556,7 +1559,6 @@ internal object MatrixRowSweep {
         } else {
             row
         }
-        if (scan.poll()) return StrengthenOutcome.Interrupted
         return liftBoundedRow(matrix.columns, gcdReduced)
     }
 
@@ -1741,12 +1743,13 @@ internal object MatrixRowSweep {
             if (!fitsHalfLong(row.coeffs[k])) return true
         }
         scan.charge(n.toLong())
+        if (scan.poll()) return false
 
         val gcds = RowGcds.of(n, coefficient = { idx -> row.coeffs[idx] }) { left, right ->
             gcdMagnitude(left, right).toLong()
         }
         for (j in 0 until n) {
-            if ((j and (POLL_STRIDE - 1)) == 0 && scan.poll()) return false
+            if (j > 0 && (j and (POLL_STRIDE - 1)) == 0 && scan.poll()) return false
             val m = gcds.excluding(j) { left, right -> gcdMagnitude(left, right).toLong() }
             if (m <= 1L) continue
             val solution = solveCongruence(row.coeffs[j], b, m)
@@ -1771,11 +1774,22 @@ internal object MatrixRowSweep {
                 continue
             }
             val v = Term.intVar(ref)
-            if (columns.hasIntLower(v)) {
-                val curLo = columns.intLower(v)
-                val nextLo = addExactOrNull(curLo, floorMod(root - floorMod(curLo, mod), mod))
+            val dom = if (carveSmallDomains && columns.isIntClosed(v)) columns.closedIntDomainOrNull(v) else null
+            val live = dom?.spanOrNull(DIOPHANTINE_SIZE_CAP)
+            val curLo = if (columns.hasIntLower(v)) columns.intLower(v) else null
+            val curHi = if (columns.hasIntUpper(v)) columns.intUpper(v) else null
+            val nextLo = curLo?.let { addExactOrNull(it, floorMod(root - floorMod(it, mod), mod)) }
+            val nextHi = curHi?.let { addExactOrNull(it, -floorMod(floorMod(it, mod) - root, mod)) }
+            val loChanged = curLo != null && (nextLo == null || nextLo > curLo)
+            val hiChanged = curHi != null && (nextHi == null || nextHi < curHi)
+            if (dom != null && live == null && (loChanged || hiChanged)) {
+                val work = dom.boundRestrictionWork()
+                if (!scan.fitsPresolveWork(work)) return false
+                scan.charge(work)
+            }
+            if (curLo != null) {
                 if (nextLo == null) {
-                    if (columns.hasIntUpper(v)) {
+                    if (curHi != null) {
                         matrix.markInfeasible()
                         return true
                     }
@@ -1784,11 +1798,9 @@ internal object MatrixRowSweep {
                     if (matrix.infeasible) return true
                 }
             }
-            if (columns.hasIntUpper(v)) {
-                val curHi = columns.intUpper(v)
-                val nextHi = addExactOrNull(curHi, -floorMod(floorMod(curHi, mod) - root, mod))
+            if (curHi != null) {
                 if (nextHi == null) {
-                    if (columns.hasIntLower(v)) {
+                    if (curLo != null) {
                         matrix.markInfeasible()
                         return true
                     }
@@ -1797,19 +1809,19 @@ internal object MatrixRowSweep {
                     if (matrix.infeasible) return true
                 }
             }
-            if (carveSmallDomains && columns.isIntClosed(v)) {
-                val dom = columns.closedIntDomainOrNull(v) ?: continue
-                val live = dom.spanOrNull(DIOPHANTINE_SIZE_CAP) ?: continue
+            if (live != null) {
+                val updatedDom = columns.closedIntDomainOrNull(v) ?: continue
+                val updatedLive = updatedDom.spanOrNull(DIOPHANTINE_SIZE_CAP) ?: continue
                 val remove = LongArrayList()
                 var scanned = 0
-                while (scanned < live.size) {
-                    val end = minOf(scanned + POLL_STRIDE, live.size)
+                while (scanned < updatedLive.size) {
+                    val end = minOf(scanned + POLL_STRIDE, updatedLive.size)
                     for (k in scanned until end) {
-                        val x = live.valueAt(k)
+                        val x = updatedLive.valueAt(k)
                         if (floorMod(x, mod) != root) remove.add(x)
                     }
                     scan.charge((end - scanned).toLong())
-                    if (scan.poll()) return false
+                    if (scan.isCancelled()) return false
                     scanned = end
                 }
                 if (!remove.isEmpty()) {

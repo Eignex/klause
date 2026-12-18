@@ -503,7 +503,10 @@ class RedundantConstraintsTest {
             val before = source.factors.all { factor ->
                 factor.linearRows.all { it.exactComparison(0, true, witness::truth).holdsAt(witness) }
             }
-            val after = reduced.factors.all { factor ->
+            val after = (0 until source.numIntVars).all { v ->
+                (!reduced.intBounds.hasLower(v) || values[v] >= reduced.intBounds.lower(v)) &&
+                    (!reduced.intBounds.hasUpper(v) || values[v] <= reduced.intBounds.upper(v))
+            } && reduced.factors.all { factor ->
                 factor.linearRows.all { it.exactComparison(0, true, witness::truth).holdsAt(witness) }
             }
             assertEquals(before, after, "values=$values")

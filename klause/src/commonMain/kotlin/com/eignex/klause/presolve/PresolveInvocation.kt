@@ -234,6 +234,13 @@ internal fun ExecutionControl.fitsPresolveEntry(work: Long): Boolean {
     return work < available
 }
 
+internal fun ExecutionControl.fitsPresolveWork(work: Long): Boolean {
+    val available = admission?.quotaAvailable ?: presolveBudget()?.remaining() ?: return true
+    if (work <= available) return true
+    presolveBudget()?.activeInvocation?.interrupted = true
+    return false
+}
+
 internal fun ExecutionControl.payPresolveEntry(pass: PresolvePass, units: Long?): Boolean {
     if (units == null) return false
     val work = saturatedMul(pass.baseWorkWeight, units)

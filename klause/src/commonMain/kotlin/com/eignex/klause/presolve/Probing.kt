@@ -15,6 +15,7 @@ import com.eignex.klause.lp.propagateRow
 import com.eignex.klause.lp.rowRefuted
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
+import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.freeBooleanProbeCandidates
 import com.eignex.klause.propagation.sweepBooleanProbes
 import com.eignex.klause.util.ExecutionControl
@@ -80,9 +81,9 @@ internal object Probing {
         )
     }
 
-    // Finite probing on PresolveMatrix: preserves finite propagator probing (non-linear CP globals
-    // and domain holes) while honoring probe construction budget admission, and applies real interval
-    // probing when real columns are present.
+    // Finite probing on PresolveMatrix: reuses the base BakedProblem when the matrix is unmodified,
+    // runs pure matrix interval probing when no non-linear CP globals or domain holes require
+    // propagators, and otherwise builds a budget-admitted local probe-only BakedProblem.
     fun probeFiniteOnMatrix(
         matrix: PresolveMatrix,
         cursor: MatrixChangeCursor,
@@ -101,45 +102,61 @@ internal object Probing {
         }
         if (control()) return ProbeResult(changed = false, infeasible = false, interrupted = true)
 
+        if (matrix.modified && !hasNonLinearCpFactor(matrix) && !hasIntDomainHoles(matrix)) {
+            return probeIntervalOnMatrix(matrix, cursor, maxCandidates, control)
+        }
+
         var changed = false
         val budget = control.presolveBudget()
-        val candidates = problem.freeBooleanProbeCandidates(maxCandidates, control)
-        if (candidates.isNotEmpty() && !control()) {
-            val admitted = budget == null || budget.admitsRootConstruction(problem, control)
-            if (!admitted) {
-                budget.activeInvocation?.interrupted = true
-                return ProbeResult(changed = false, infeasible = false, interrupted = true)
-            }
-            val domains = problem.rootIntDomains()
-            var domainsChanged = false
-            problem.sweepBooleanProbes(candidates, control, { v, tryTrue ->
-                val failed = tryTrue is PropagationResult.Unsat
-                if (failed) {
-                    if (matrix.pinBool(v, false, control)) changed = true
+        if (hasLiveUnfixedBool(matrix) && !control()) {
+            val probeProblem = when (val view = buildLocalProbeProblem(problem, matrix, control)) {
+                is LocalProbeView.Ready -> view.problem
+                LocalProbeView.Refuted -> {
+                    matrix.syncCursor(cursor)
+                    return ProbeResult(changed = true, infeasible = true, interrupted = false)
                 }
-                !failed
-            }) { v, tryTrue, tryFalse ->
-                if (tryFalse is PropagationResult.Unsat) {
-                    if (matrix.pinBool(v, true, control)) changed = true
-                } else {
-                    domainsChanged = harvestCommonBounds(
-                        tryTrue as PropagationResult.Implied,
-                        tryFalse as PropagationResult.Implied,
-                        problem,
-                        domains,
-                    ) || domainsChanged
+                LocalProbeView.Interrupted -> {
+                    return ProbeResult(changed = false, infeasible = false, interrupted = true)
                 }
             }
-            if (matrix.infeasible) {
-                matrix.syncCursor(cursor)
-                return ProbeResult(changed = true, infeasible = true, interrupted = false)
-            }
-            if (domainsChanged) {
-                for (v in domains.indices) {
-                    if (matrix.restrictIntDomain(v, domains[v], control)) changed = true
-                    if (matrix.infeasible) {
-                        matrix.syncCursor(cursor)
-                        return ProbeResult(changed = true, infeasible = true, interrupted = false)
+            val candidates = probeProblem.freeBooleanProbeCandidates(maxCandidates, control)
+            if (candidates.isNotEmpty() && !control()) {
+                val admitted = budget == null || budget.admitsRootConstruction(probeProblem, control)
+                if (!admitted) {
+                    budget.activeInvocation?.interrupted = true
+                    return ProbeResult(changed = false, infeasible = false, interrupted = true)
+                }
+                val domains = probeProblem.rootIntDomains()
+                var domainsChanged = false
+                probeProblem.sweepBooleanProbes(candidates, control, { v, tryTrue ->
+                    val failed = tryTrue is PropagationResult.Unsat
+                    if (failed) {
+                        if (matrix.pinBool(v, false, control)) changed = true
+                    }
+                    !failed
+                }) { v, tryTrue, tryFalse ->
+                    if (tryFalse is PropagationResult.Unsat) {
+                        if (matrix.pinBool(v, true, control)) changed = true
+                    } else {
+                        domainsChanged = harvestCommonBounds(
+                            tryTrue as PropagationResult.Implied,
+                            tryFalse as PropagationResult.Implied,
+                            probeProblem,
+                            domains,
+                        ) || domainsChanged
+                    }
+                }
+                if (matrix.infeasible) {
+                    matrix.syncCursor(cursor)
+                    return ProbeResult(changed = true, infeasible = true, interrupted = false)
+                }
+                if (domainsChanged) {
+                    for (v in domains.indices) {
+                        if (matrix.restrictIntDomain(v, domains[v], control)) changed = true
+                        if (matrix.infeasible) {
+                            matrix.syncCursor(cursor)
+                            return ProbeResult(changed = true, infeasible = true, interrupted = false)
+                        }
                     }
                 }
             }
@@ -244,6 +261,67 @@ internal object Probing {
 
     private fun impliedMax(implied: PropagationResult.Implied, i: Int): Long? =
         implied.intValueOrNull(i) ?: implied.intMaxOrNullCompat(i)
+}
+
+internal sealed interface LocalProbeView {
+    class Ready(val problem: BakedProblem) : LocalProbeView
+    data object Refuted : LocalProbeView
+    data object Interrupted : LocalProbeView
+}
+
+internal fun hasLiveUnfixedBool(matrix: PresolveMatrix): Boolean {
+    for (b in 0 until matrix.numBoolVars) {
+        if (!matrix.columns.isBoolPinned(b) && matrix.occurrences.boolDegree(b) > 0) return true
+    }
+    return false
+}
+
+internal fun hasNonLinearCpFactor(matrix: PresolveMatrix): Boolean {
+    for (slot in 0 until matrix.slotCount) {
+        val f = matrix.factorOrNull(slot) ?: continue
+        if (f !is Clause) return true
+    }
+    return false
+}
+
+internal fun hasIntDomainHoles(matrix: PresolveMatrix): Boolean {
+    for (v in 0 until matrix.numIntVars) {
+        if (matrix.columns.intDomainOrNull(v) != null) return true
+    }
+    return false
+}
+
+internal fun buildLocalProbeProblem(
+    base: BakedProblem,
+    matrix: PresolveMatrix,
+    control: ExecutionControl,
+): LocalProbeView {
+    if (!matrix.modified) return LocalProbeView.Ready(base)
+    val snapshot = PresolveMatrixCodec.materialize(matrix, control) ?: return LocalProbeView.Interrupted
+    val budget = control.presolveBudget()
+    if (budget != null && !budget.admitsRootConstruction(snapshot, control)) {
+        budget.activeInvocation?.interrupted = true
+        return LocalProbeView.Interrupted
+    }
+    val domains = Array(matrix.numIntVars) { v ->
+        matrix.columns.closedIntDomainOrNull(v) ?: base.rootIntDomain(v)
+    }
+    val local = PresolveShared.rebuildProblem(
+        problem = base,
+        factors = snapshot.factors.asList(),
+        intDomains = domains,
+        bakeConfig = BakeConfig.NONE,
+        numBoolVars = matrix.numBoolVars,
+        seedDeductions = matrix.columns.boolFixings(),
+        cancellation = control,
+        realLower = snapshot.realLower,
+        realUpper = snapshot.realUpper,
+    )
+    if (local.baked is PropagationResult.Unsat) {
+        matrix.markInfeasible()
+        return LocalProbeView.Refuted
+    }
+    return LocalProbeView.Ready(local)
 }
 
 // Columns are the model's integers followed by one 0/1 column per Boolean; a half-row is

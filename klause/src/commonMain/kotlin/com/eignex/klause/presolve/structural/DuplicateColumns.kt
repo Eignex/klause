@@ -11,7 +11,6 @@ import com.eignex.klause.presolve.PassDelta
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.RebuildStep
-import com.eignex.klause.presolve.SharedIntOccurrence
 import com.eignex.klause.presolve.SourceDelta
 import com.eignex.klause.presolve.SourceRebuilds
 import com.eignex.klause.propagation.BakedProblem
@@ -50,7 +49,7 @@ internal object DuplicateColumns {
     }
 
     // Unified duplicate-column merging directly on PresolveMatrix, using the shared occurrence index
-    // and dirty cursors with zero pass-private SharedIntOccurrence construction.
+    // and dirty cursors with zero pass-private occurrence construction.
     fun mergeOnMatrix(
         matrix: PresolveMatrix,
         cursor: MatrixChangeCursor,
@@ -350,12 +349,9 @@ internal object DuplicateColumns {
 
     // --- Standalone entry points delegating to PresolveMatrix ---
 
-    @Suppress("UnusedParameter")
     fun mergeDuplicateColumns(
         problem: BakedProblem,
         objectiveIntVars: Set<Int> = emptySet(),
-        sharedIntOcc: SharedIntOccurrence? = null,
-        incrementalTouchedVars: IntArray? = null,
         cancellation: ExecutionControl = ExecutionControl.Never,
     ): PassDelta {
         if (problem.numIntVars < 2 || cancellation()) return PassDelta()

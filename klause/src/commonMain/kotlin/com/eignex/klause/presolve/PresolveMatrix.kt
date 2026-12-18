@@ -2,6 +2,7 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -19,6 +20,7 @@ internal class MatrixUndoJournal(
     val savedLiveRowCount: Int,
     val savedLiveNonLinearCount: Int,
     val savedLiveTermCount: Long,
+    val savedLiveClauseTermCount: Long,
     val savedModified: Boolean,
     val savedMatrixInfeasible: Boolean,
     val savedObjective: LinearObjective?,
@@ -177,6 +179,9 @@ internal class PresolveMatrix internal constructor(
         private set
 
     var liveTermCount: Long = 0L
+        private set
+
+    var liveClauseTermCount: Long = 0L
         private set
 
     var modified: Boolean = false
@@ -452,6 +457,7 @@ internal class PresolveMatrix internal constructor(
         liveSlotCount++
         liveNonLinearCount++
         liveTermCount += indexedVars.toLong()
+        if (factor is Clause) liveClauseTermCount += indexedVars.toLong()
         changeLog.recordSlot(slot)
         activeTransaction?.recordAddedSlot(slot, null, factor)
         if (markAsModified) modified = true
@@ -507,6 +513,8 @@ internal class PresolveMatrix internal constructor(
         val delta = occurrences.updateFactor(slot, oldFactor, newFactor)
         factors[slot] = newFactor
         liveTermCount += delta.toLong()
+        if (oldFactor is Clause) liveClauseTermCount -= oldFactor.boolVars.size.toLong()
+        if (newFactor is Clause) liveClauseTermCount += newFactor.boolVars.size.toLong()
         control.charge(1L + oldFactor.intVars.size + newFactor.intVars.size)
         changeLog.recordSlot(slot)
         modified = true
@@ -534,6 +542,7 @@ internal class PresolveMatrix internal constructor(
             control.charge(1L + weight)
             liveNonLinearCount--
             liveTermCount -= weight.toLong()
+            if (factor is Clause) liveClauseTermCount -= weight.toLong()
         }
         changeLog.recordSlot(slot)
         modified = true
@@ -738,6 +747,26 @@ internal class PresolveMatrix internal constructor(
         }
     }
 
+    // Folds all remaining unconditional 0- and 1-variable linear rows into column bounds,
+    // cascading any newly fixed columns so no unconditional single-variable linear row survives.
+    fun foldAllSingleVarRows(control: ExecutionControl = ExecutionControl.Never): Boolean {
+        if (infeasible) return false
+        var changed = false
+        PresolveScan(control).use { scan ->
+            for (slot in 0 until slotCount) {
+                if (infeasible || scan.poll()) break
+                val row = rowOrNull(slot) ?: continue
+                if (row.size == 0 || (row.isUnconditional && row.size == 1)) {
+                    if (foldSlot(slot, scan)) changed = true
+                }
+            }
+            if (changed && !infeasible && !scan.poll()) {
+                propagateFixedColumns(scan)
+            }
+        }
+        return changed
+    }
+
     fun newCursor(): MatrixChangeCursor = MatrixChangeCursor()
 
     fun syncCursor(cursor: MatrixChangeCursor) {
@@ -797,6 +826,7 @@ internal class PresolveMatrix internal constructor(
             savedLiveRowCount = liveRowCount,
             savedLiveNonLinearCount = liveNonLinearCount,
             savedLiveTermCount = liveTermCount,
+            savedLiveClauseTermCount = liveClauseTermCount,
             savedModified = modified,
             savedMatrixInfeasible = matrixInfeasible,
             savedObjective = objective,
@@ -886,6 +916,7 @@ internal class PresolveMatrix internal constructor(
         liveRowCount = journal.savedLiveRowCount
         liveNonLinearCount = journal.savedLiveNonLinearCount
         liveTermCount = journal.savedLiveTermCount
+        liveClauseTermCount = journal.savedLiveClauseTermCount
         modified = journal.savedModified
         matrixInfeasible = journal.savedMatrixInfeasible
         objective = journal.savedObjective
