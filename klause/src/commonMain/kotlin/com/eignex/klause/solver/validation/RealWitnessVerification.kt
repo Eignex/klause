@@ -1,22 +1,19 @@
 package com.eignex.klause.solver.validation
 
 import com.eignex.klause.factor.arithmetic.Abs
-import com.eignex.klause.factor.arithmetic.AffineAbs
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
+import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Power
-import com.eignex.klause.factor.arithmetic.RealAbs
-import com.eignex.klause.factor.arithmetic.RealArrayMinMax
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
-import com.eignex.klause.factor.arithmetic.RealProduct
 import com.eignex.klause.factor.arithmetic.indicatedLinearForm
 import com.eignex.klause.factor.global.AllDifferent
-import com.eignex.klause.factor.global.Distinct
-import com.eignex.klause.factor.table.RealElement
+import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.authoredSize
 import com.eignex.klause.lp.ExactWitness
 import com.eignex.klause.lp.exactComparison
@@ -44,25 +41,25 @@ internal fun verifyRealCoordinates(
 ): Verification<Sample, Unit> {
     cancellation.charge(1L)
     if (cancellation()) return Verification.Indeterminate("source coordinate check cancelled")
-    if (model.factors.any { it is Distinct || it is AllDifferent } &&
+    if (model.factors.any { it is AllDifferent } &&
         (sample.numIntVars != model.numIntVars || sample.numBoolVars != model.numBoolVars)
     ) return Verification.Rejected("assignment does not cover distinctness coordinates")
     for ((id, factor) in model.factors.withIndex()) {
         cancellation.charge(1)
         if (cancellation()) return Verification.Indeterminate("source coordinate check cancelled")
-        if (factor !is Abs && factor !is AffineAbs && factor !is AllDifferent &&
-            !(factor is Distinct && factor.variables.reals.isEmpty())
+        if (!(factor is Abs && !factor.isReal) &&
+            !(factor is AllDifferent && factor.variables.reals.isEmpty())
         ) continue
         if (sample.numIntVars != model.numIntVars) {
             return Verification.Rejected("assignment does not cover the integer variables")
         }
         val valid = when (factor) {
-            is Abs -> sample.exactIntValue(factor.operand).abs() == sample.exactIntValue(factor.result)
-            is AffineAbs -> factor.isSatisfied(sample::exactIntValue)
-            is AllDifferent -> factor.isSatisfied(sample)
-            is Distinct -> factor.isSatisfied(sample::exactIntValue, sample::boolValue) {
-                error("integer distinct operand has a real coordinate")
-            }
+            is Abs -> factor.isSatisfied(sample::exactIntValue)
+            is AllDifferent -> if (factor.isAffine) {
+                factor.isSatisfied(sample::exactIntValue, sample::boolValue) {
+                    error("integer distinct operand has a real coordinate")
+                }
+            } else factor.isSatisfied(sample)
             else -> false
         }
         if (cancellation()) return Verification.Indeterminate("real witness check cancelled")
@@ -106,6 +103,10 @@ internal class ExactRealPoint(val sample: Sample, val reals: List<BigFraction>) 
     override fun at(column: Int): BigFraction = if (column < reals.size) reals[column] else {
         BigFraction.of(sample.exactIntValue(column - reals.size), BIG_ONE)
     }
+
+    fun termValue(ref: Int): BigFraction = if (Term.isInt(ref)) {
+        BigFraction.of(sample.exactIntValue(Term.intVar(ref)), BIG_ONE)
+    } else reals[Term.realVar(ref)]
 }
 
 // The exact verdict of one relation over real coordinates other than a finite membership: null when the relation
@@ -118,7 +119,7 @@ internal fun checkExactRealRelation(
 ): Verification<Nothing, Nothing>? {
     val sample = point.sample
     val reals = point.reals
-    if (factor is Distinct) {
+    if (factor is AllDifferent) {
         return if (factor.isSatisfied(sample::exactIntValue, sample::boolValue, reals::get)) null
         else Verification.Rejected("real factor $id refutes the assignment")
     }
@@ -129,8 +130,8 @@ internal fun checkExactRealRelation(
         if (cancellation()) return Verification.Indeterminate("source power check cancelled")
         return if (matches) null else Verification.Rejected("real factor $id refutes the assignment")
     }
-    if (factor is ContinuousProduct) {
-        if (reals[factor.a] * reals[factor.b] != reals[factor.result]) {
+    if (factor is Product && !factor.isInteger) {
+        if (point.termValue(factor.aRef) * point.termValue(factor.bRef) != reals[factor.result]) {
             return Verification.Rejected("real factor $id refutes the assignment")
         }
         val choices = factor.finiteChoices ?: return null
@@ -149,18 +150,13 @@ internal fun checkExactRealRelation(
         }
         return if (admitted) null else Verification.Rejected("real factor $id refutes its operand domain")
     }
-    if (factor is RealAbs) {
+    if (factor is Abs && factor.isReal) {
         val operand = reals[factor.operand]
         val magnitude = if (operand < BigFraction.ZERO) operand.negated() else operand
         return if (magnitude == reals[factor.result]) null
         else Verification.Rejected("real factor $id refutes the assignment")
     }
-    if (factor is RealProduct) {
-        val integer = BigFraction.of(sample.exactIntValue(factor.intOperand), BIG_ONE)
-        return if (integer * reals[factor.realOperand] == reals[factor.result]) null
-        else Verification.Rejected("real factor $id refutes the assignment")
-    }
-    if (factor is RealArrayMinMax) {
+    if (factor is ArrayMinMax && factor.isReal) {
         var selected = reals[factor.xs[0]]
         for (operand in factor.xs) {
             cancellation.charge(1)
@@ -171,12 +167,12 @@ internal fun checkExactRealRelation(
         return if (selected == reals[factor.result]) null
         else Verification.Rejected("real factor $id refutes the assignment")
     }
-    if (factor is RealElement) {
+    if (factor is Element && factor.isReal) {
         val index = sample.exactIntValue(factor.idx)
         val position = (if (index.fitsLong()) factor.position(index.toLongExact()) else null)
             ?: return Verification.Rejected("real factor $id has an invalid index")
-        val selected = if (factor.arrIsVars) reals[factor.entries[position]]
-        else checkNotNull(BigFraction.ofDouble(factor.constants[position]))
+        val selected = if (factor.arrIsVars) reals[factor.realEntries[position]]
+        else checkNotNull(BigFraction.ofDouble(factor.realConstants[position]))
         return if (selected == reals[factor.result]) null
         else Verification.Rejected("real factor $id refutes the assignment")
     }

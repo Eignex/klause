@@ -1,8 +1,8 @@
 package com.eignex.klause.lowering
 
-import com.eignex.klause.factor.arithmetic.AbsAffineValue
-import com.eignex.klause.factor.arithmetic.AffineAbs
+import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.WideAffineInt
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.util.collections.IntArrayList
@@ -52,9 +52,9 @@ internal fun ProblemBuilder.newIntProductTerm(
 internal fun ProblemBuilder.newWideIntAbs(operand: WideLinComb, upper: BigInt): IntComb {
     val digits = newIntDigits(BIG_ZERO, upper, WideIntDigits.widthFor(BIG_ONE))
     val result = digits.asWideTerm()
-    factors += AffineAbs(
-        AbsAffineValue(operand.coeffs, operand.constant),
-        AbsAffineValue(result.lin.coeffs, result.lin.constant),
+    factors += Abs(
+        WideAffineInt(operand.coeffs, operand.constant),
+        WideAffineInt(result.lin.coeffs, result.lin.constant),
     )
     return result
 }

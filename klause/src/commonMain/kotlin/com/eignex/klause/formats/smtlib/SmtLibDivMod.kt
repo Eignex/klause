@@ -1,9 +1,8 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.factor.arithmetic.DivMod
-import com.eignex.klause.factor.arithmetic.DivModExpression
 import com.eignex.klause.factor.arithmetic.DivisionConvention
-import com.eignex.klause.factor.arithmetic.WideDivMod
+import com.eignex.klause.factor.arithmetic.WideAffineInt
 import com.eignex.klause.lowering.IntComb
 import com.eignex.klause.lowering.LinComb
 import com.eignex.klause.lowering.toWide
@@ -30,11 +29,11 @@ internal fun Compiler.Builder.retainedEuclideanDivMod(a: IntComb, b: IntComb, qu
         val affine = a is IntComb.Wide || q is IntComb.Wide || r is IntComb.Wide ||
             (range != null && (!range.first.fitsLong() || !range.second.fitsLong()))
         factors += if (affine) {
-            fun expression(value: IntComb): DivModExpression {
+            fun expression(value: IntComb): WideAffineInt {
                 val wide = value.toWide()
-                return DivModExpression(wide.coeffs, wide.constant)
+                return WideAffineInt(wide.coeffs, wide.constant)
             }
-            WideDivMod(expression(a), divisor, expression(q), expression(r))
+            DivMod(expression(a), divisor, expression(q), expression(r))
         } else DivMod(divModColumn(a), divisor, divModColumn(q), divModColumn(r), DivisionConvention.EUCLIDEAN)
         q to r
     }

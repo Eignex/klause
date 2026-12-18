@@ -263,7 +263,7 @@ internal fun FlatZincCompiler.emitFloatAbs(c: FznConstraint) {
         is FloatRef.Var -> yRef.bk
         is FloatRef.Const -> resolveFloatElement(c.args[1], "__float_abs_${floatVars.size}")
     }
-    factors.add(RealAbs(x.varId, y.varId))
+    factors.add(Abs.real(x.varId, y.varId))
 }
 
 internal fun FlatZincCompiler.emitArrayFloatElement(c: FznConstraint) = emitFloatSelection(c)

@@ -1,7 +1,7 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.RealAbs
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.LinearOp
@@ -46,7 +46,7 @@ class BacktrackCompletionTest {
     // `y = abs(x)`, `x >= bound` and `y <= 0.5` over `x` in `[-1, 1]` and `y` in `[0, 2]`.
     private fun magnitude(bound: Double) = tolerantReals(
         arrayOf(
-            RealAbs(0, 1),
+            Abs.real(0, 1),
             Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, bound),
             Linear(intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0), LinearOp.LE, 0.5),
         ),

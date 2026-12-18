@@ -7,7 +7,7 @@ import com.eignex.klause.localsearch.MoveSink
 import kotlin.math.sqrt
 
 internal class ContinuousProductInvariant(
-    private val factor: ContinuousProduct,
+    private val factor: Product,
 ) : Invariant {
     private val a = factor.a
     private val b = factor.b

@@ -1,6 +1,6 @@
 package com.eignex.klause.theory
 
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.Completion
@@ -33,7 +33,7 @@ import kotlin.test.assertTrue
 class ContinuousProductEncoderTest {
     @Test
     fun `retained product completions should retract each finite choice guard`() {
-        val factor = ContinuousProduct(
+        val factor = Product.real(
             0,
             1,
             2,
@@ -53,7 +53,7 @@ class ContinuousProductEncoderTest {
         val replacement = FactorProjectionProviders(
             encoder = EncoderProvider { view, target ->
                 val selected = BuiltInEncoderProvider.select(view, target)
-                if (view !is ContinuousProduct || target != EncodingTarget.LINEAR) {
+                if (view !is Product || !view.isReal || target != EncodingTarget.LINEAR) {
                     selected
                 } else {
                     Encoder(EncoderSupport.EQUIVALENT) { projected, encoding -> selected.install(projected, encoding) }
@@ -78,7 +78,7 @@ class ContinuousProductEncoderTest {
 
     @Test
     fun `finite product guards should enforce the complete operand choice relation`() {
-        val factor = ContinuousProduct(
+        val factor = Product.real(
             0,
             1,
             2,
@@ -106,7 +106,7 @@ class ContinuousProductEncoderTest {
 
     @Test
     fun `zero numerical product violation should still require exact choice completion`() {
-        val factor = ContinuousProduct(
+        val factor = Product.real(
             0,
             1,
             2,
@@ -150,7 +150,7 @@ class ContinuousProductEncoderTest {
 
     @Test
     fun `polynomial choices should preserve source guard equivalence across queries`() {
-        val factor = ContinuousProduct(
+        val factor = Product.real(
             0,
             1,
             2,
@@ -178,7 +178,7 @@ class ContinuousProductEncoderTest {
     @Test
     fun `aliased product coefficients should require an exact representable completion`() {
         for ((value, complete) in listOf(0.125 to true, 0.1 to false)) {
-            val factor = ContinuousProduct(0, 1, 1, 0, doubleArrayOf(value), intArrayOf(Lit.make(0, true)))
+            val factor = Product.real(0, 1, 1, 0, doubleArrayOf(value), intArrayOf(Lit.make(0, true)))
             val source = Problem(
                 1,
                 0,
@@ -198,7 +198,7 @@ class ContinuousProductEncoderTest {
 
     @Test
     fun `cancelled product installation should not retain a partial choice cover`() {
-        val factor = ContinuousProduct(
+        val factor = Product.real(
             0,
             1,
             2,

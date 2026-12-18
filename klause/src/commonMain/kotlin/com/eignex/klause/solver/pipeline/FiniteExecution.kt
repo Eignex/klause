@@ -702,7 +702,9 @@ private fun FiniteSolveRequest.admitsObjectiveCoordinates(preparation: FinitePip
         shape.localSearchObjective != null || executionOptions.explicitArms || preparation.problem.numRealVars != 0
     ) return false
     // Without Element alternatives the primary and full neighborhoods offer the same repairs.
-    if (preparation.problem.factors.none { it is Diffn } || preparation.problem.factors.any { it is Element }) {
+    if (preparation.problem.factors.none { it is Diffn } ||
+        preparation.problem.factors.any { it is Element && !it.isReal }
+    ) {
         return false
     }
     val sourceWeights = shape.linearObjective?.intCoefficientValues ?: return false

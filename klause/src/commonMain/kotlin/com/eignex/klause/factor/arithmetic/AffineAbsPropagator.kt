@@ -22,16 +22,18 @@ import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
 
-internal class AffineAbsPropagator(private val factor: AffineAbs) : Propagator {
+internal class AffineAbsPropagator(private val factor: Abs) : Propagator {
+    private val affineOperand = checkNotNull(factor.affineOperand)
+    private val affineResult = checkNotNull(factor.affineResult)
     private val lowerRows = factor.linearForm.rows
-    private val positive = factor.result.comparedTo(factor.operand, BIG_ONE, LinearOp.EQ)
-    private val negative = factor.result.comparedTo(factor.operand, -BIG_ONE, LinearOp.EQ)
+    private val positive = affineResult.comparedTo(affineOperand, BIG_ONE, LinearOp.EQ)
+    private val negative = affineResult.comparedTo(affineOperand, -BIG_ONE, LinearOp.EQ)
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         for (row in lowerRows) if (!enforce(row, state)) return false
-        val (lo, hi) = range(factor.operand, state)
+        val (lo, hi) = range(affineOperand, state)
         val magnitude = maxOf(lo.abs(), hi.abs())
-        val upper = factor.result.comparedTo(AbsAffineValue(emptyMap(), magnitude), BIG_ONE, LinearOp.LE)
+        val upper = affineResult.comparedTo(WideAffineInt(emptyMap(), magnitude), BIG_ONE, LinearOp.LE)
         if (!enforce(upper, state)) return false
         val positivePossible = possible(positive, state)
         val negativePossible = possible(negative, state)
@@ -43,7 +45,7 @@ internal class AffineAbsPropagator(private val factor: AffineAbs) : Propagator {
         }
     }
 
-    private fun range(value: AbsAffineValue, state: PropagationState): Pair<BigInt, BigInt> {
+    private fun range(value: WideAffineInt, state: PropagationState): Pair<BigInt, BigInt> {
         var lower = value.constant
         var upper = value.constant
         for ((variable, coefficient) in value.coefficients) {
@@ -59,7 +61,7 @@ internal class AffineAbsPropagator(private val factor: AffineAbs) : Propagator {
     private fun possible(row: LinearRow, state: PropagationState): Boolean {
         val constants = row.constants as IntegralConstants
         val variables = IntArray(row.size) { Term.intVar(row.ref(it)) }
-        val value = AbsAffineValue(variables.indices.associate { variables[it] to constants.exactCoeff(it) },
+        val value = WideAffineInt(variables.indices.associate { variables[it] to constants.exactCoeff(it) },
             -constants.exactBound)
         val (lo, hi) = range(value, state)
         return lo <= BIG_ZERO && hi >= BIG_ZERO

@@ -40,7 +40,7 @@ internal fun divModDefinitions(
     for (factor in problem.factors) {
         cancellation.charge(1)
         if (cancellation()) return emptyList()
-        val relation = factor as? DivMod ?: continue
+        val relation = (factor as? DivMod)?.takeIf { !it.isWide } ?: continue
         for (output in listOf(relation.quotient, relation.remainder)) {
             cancellation.charge(1)
             if (cancellation()) return emptyList()

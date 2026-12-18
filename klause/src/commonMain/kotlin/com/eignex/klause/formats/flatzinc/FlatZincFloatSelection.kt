@@ -1,8 +1,8 @@
 package com.eignex.klause.formats.flatzinc
 
-import com.eignex.klause.factor.arithmetic.RealArrayMinMax
+import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.table.RealElement
+import com.eignex.klause.factor.table.Element
 import com.eignex.klause.lowering.lowerRealExtremum
 import com.eignex.util.numbers.BigFraction
 
@@ -16,7 +16,7 @@ internal fun FlatZincCompiler.emitFloatSelection(c: FznConstraint) {
         is FloatRef.Const -> resolveFloatElement(c.args[2], "__float_element_${floatVars.size}")
     }
 
-    factors.add(RealElement(idx, x.varId, arr))
+    factors.add(Element.real(idx, x.varId, arr))
     val domain = intDomains[idx]
     if (x.varId in finiteFloatChoices && domain.min == domain.max &&
         domain.min in 1L..arr.size.toLong()
@@ -61,5 +61,5 @@ private fun FlatZincCompiler.postRealExtremum(operands: List<FloatRef>, result: 
         }
     }
     val resultId = resolveFloatElement(result, "__real_extremum_${floatVars.size}").varId
-    factors.add(RealArrayMinMax(resultId, columns.toIntArray(), max))
+    factors.add(ArrayMinMax.real(resultId, columns.toIntArray(), max))
 }

@@ -57,7 +57,7 @@ internal class LocalSearchProbe(
     val hasCumulativeFactors: Boolean get() = cumulativeFactors.isNotEmpty()
     private var cumulativeFractions: DoubleArray = emptyDoubleArray()
     val hasVariableElements: Boolean by lazy(LazyThreadSafetyMode.NONE) {
-        problem.factors.any { it is Element && it.arrIsVars }
+        problem.factors.any { it is Element && !it.isReal && it.arrIsVars }
     }
 
     private var scoringCancellation: ExecutionControl = ExecutionControl.Never
@@ -379,7 +379,7 @@ internal class LocalSearchProbe(
             if (valueAt(slot) == savedValues[i]) continue
             val variable = slot - problem.numBoolVars
             for (fid in projection.intOccurrences[variable]) {
-                val element = problem.factors[fid] as? Element ?: continue
+                val element = (problem.factors[fid] as? Element)?.takeIf { !it.isReal } ?: continue
                 if (!element.arrIsVars || element.idx != variable || !considered.add(fid)) continue
                 if (considered.size > MAX_PRESERVED_ELEMENT_SELECTIONS) return null
                 val previouslyViolated = if (touched[fid]) wasViolated[fid] else factorDegree[fid] > 0

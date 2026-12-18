@@ -37,7 +37,9 @@ internal fun Factor.propagatorProjection(
 internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPreparation?): Propagator = when (this) {
     is AllDifferentTuples -> AllDifferentTuplesPropagator(this)
 
-    is AllDifferent -> AllDifferentPropagator(
+    is AllDifferent -> if (isAffine) {
+        propagationView()
+    } else AllDifferentPropagator(
         boolVars,
         intVars,
         vars,
@@ -48,11 +50,15 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
         { idx, state -> OptionalPresence.isDefinitelyPresent(presents, idx, state) },
     )
 
-    is Abs -> AbsPropagator(operand, result)
+    is Abs -> when {
+        isReal -> NoPropagator
+        isAffine -> AffineAbsPropagator(this)
+        else -> AbsPropagator(operand, result)
+    }
 
-    is AffineAbs -> AffineAbsPropagator(this)
-
-    is ArrayMinMax -> ArrayMinMaxPropagator(result, xs, max, boolVars, intVars)
+    is ArrayMinMax -> if (isReal) {
+        if (leafEnforced) NoPropagator else error("extremum without leaf enforcement")
+    } else ArrayMinMaxPropagator(result, xs, max, boolVars, intVars)
 
     is Cardinality -> CardinalityPropagator(boolVars, intVars, literals, min, max)
 
@@ -73,7 +79,9 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
         intVars, xs, ys, widths, heights, widthVars, heightVars, nonStrict, n, varSize, preparation?.diffnEnds(this),
     )
 
-    is Element -> ElementPropagator(boolVars, intVars, idx, result, arr, arrIsVars, indexOffset)
+    is Element -> if (isReal) {
+        RealElementPropagator(this)
+    } else ElementPropagator(boolVars, intVars, idx, result, arr, arrIsVars, indexOffset)
 
     is GaussianXor -> affineSeed?.let { AffineXorPropagator(it) } ?: GaussianXorPropagator(constraints, boolVars)
 
@@ -98,8 +106,6 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
     is Inverse -> InversePropagator(boolVars, intVars, f, g, fOffset, gOffset, fIndexOf, gIndexOf)
 
     is LexLess -> LexLessPropagator(boolVars, intVars, xs, ys, strict)
-
-    is Distinct -> propagationView()
 
     is ExactLinear -> propagationView()
 
@@ -135,11 +141,9 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
 
     is ObjectiveBoundFactor -> NoPropagator
 
-    is WideDivMod -> WideDivModPropagator(this)
+    is DivMod -> if (isWide) WideDivModPropagator(this) else DivModPropagator(this)
 
-    is DivMod -> DivModPropagator(this)
-
-    is Product -> ProductPropagator(a, b, result, boolVars, intVars)
+    is Product -> if (isInteger) ProductPropagator(a, b, result, boolVars, intVars) else NoPropagator
 
     is Power -> when (val coordinate = base) {
         is Power.Coordinate.Integer -> PowerPropagator(coordinate.id.index, exponent,
@@ -156,13 +160,7 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
         }
     }
 
-    is RealAbs -> NoPropagator
-    is RealArrayMinMax -> if (leafEnforced) NoPropagator else error("extremum without leaf enforcement")
-
     is RealFiniteDomain -> if (size == 0) EmptyRealDomainPropagator else NoPropagator
-
-    is RealProduct, is ContinuousProduct -> NoPropagator
-    is RealElement -> RealElementPropagator(this)
 
     is RootedTree -> RootedTreePropagator(this)
 

@@ -4,7 +4,7 @@ import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.selector.IndomainMin
-import com.eignex.klause.factor.arithmetic.RealProduct
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.ir.IntDomain
@@ -133,7 +133,7 @@ class QuadraticOptimizationExecutionTest {
             1,
             1,
             arrayOf(IntDomain(1, 1)),
-            arrayOf(clause, RealProduct(0, 0, 0, 1.0, 1.0)),
+            arrayOf(clause, Product.mixed(0, 0, 0)),
             numRealVars = 1,
             realLower = doubleArrayOf(1.0),
             realUpper = doubleArrayOf(1.0),

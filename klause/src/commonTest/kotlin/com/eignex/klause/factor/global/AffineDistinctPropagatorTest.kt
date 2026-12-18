@@ -26,9 +26,9 @@ class AffineDistinctPropagatorTest {
     @Test
     fun `matching should distinguish values beyond both signed word endpoints`() {
         for (offset in listOf("9223372036854775808", "-9223372036854775809")) {
-            val factor = Distinct(
+            val factor = AllDifferent(
                 (0..2).map { i ->
-                    Distinct.Operand(
+                    AllDifferent.Operand(
                         intArrayOf(Term.ofIntVar(i)),
                         listOf(BigFraction.ONE),
                         BigFraction.of(parseBigInt(offset), BIG_ONE),
@@ -45,9 +45,9 @@ class AffineDistinctPropagatorTest {
 
     @Test
     fun `a wide value universe should preserve exact matching collisions`() {
-        val factor = Distinct(
+        val factor = AllDifferent(
             (0..2).map { i ->
-                Distinct.Operand(intArrayOf(Term.ofIntVar(i)), listOf(BigFraction.ONE))
+                AllDifferent.Operand(intArrayOf(Term.ofIntVar(i)), listOf(BigFraction.ONE))
             }
         )
         val domain = intDomainFromSurvivors(longArrayOf(Long.MIN_VALUE, Long.MAX_VALUE))
@@ -59,9 +59,13 @@ class AffineDistinctPropagatorTest {
 
     @Test
     fun `bounds filtering should translate a Hall interval into source bounds`() {
-        val factor = Distinct(
+        val factor = AllDifferent(
             (0..2).map { i ->
-                Distinct.Operand(intArrayOf(Term.ofIntVar(i)), listOf(BigFraction.ONE), BigFraction.ofLong(i.toLong()))
+                AllDifferent.Operand(
+                    intArrayOf(Term.ofIntVar(i)),
+                    listOf(BigFraction.ONE),
+                    BigFraction.ofLong(i.toLong()),
+                )
             }
         )
         val problem = Problem(0, 3, arrayOf(IntDomain(1, 2), IntDomain(0, 1), IntDomain(-1, 1000000)), arrayOf(factor))
@@ -74,9 +78,9 @@ class AffineDistinctPropagatorTest {
 
     @Test
     fun `matching reasons should exclude later bounds and holes`() {
-        val factor = Distinct(
+        val factor = AllDifferent(
             listOf(0L, 1L, -1L, 20L).mapIndexed { i, offset ->
-                Distinct.Operand(intArrayOf(Term.ofIntVar(i)), listOf(BigFraction.ONE), BigFraction.ofLong(offset))
+                AllDifferent.Operand(intArrayOf(Term.ofIntVar(i)), listOf(BigFraction.ONE), BigFraction.ofLong(offset))
             }
         )
         val problem = Problem(0, 4, Array(4) { IntDomain(0, 4) }, arrayOf(factor))
@@ -115,9 +119,9 @@ class AffineDistinctPropagatorTest {
 
     @Test
     fun `historical Hall reasons should ignore later holes in a source operand`() {
-        val factor = Distinct(
+        val factor = AllDifferent(
             listOf(0L, 1L, -1L, 0L).mapIndexed { i, offset ->
-                Distinct.Operand(intArrayOf(Term.ofIntVar(i)), listOf(BigFraction.ONE), BigFraction.ofLong(offset))
+                AllDifferent.Operand(intArrayOf(Term.ofIntVar(i)), listOf(BigFraction.ONE), BigFraction.ofLong(offset))
             }
         )
         val problem = Problem(0, 4, Array(4) { IntDomain(0, 4) }, arrayOf(factor))
@@ -154,9 +158,9 @@ class AffineDistinctPropagatorTest {
 
     @Test
     fun `affine Hall reasons should imply each removed source value`() {
-        val factor = Distinct(
+        val factor = AllDifferent(
             listOf(0L, 1L, -1L).mapIndexed { i, offset ->
-                Distinct.Operand(intArrayOf(Term.ofIntVar(i)), listOf(BigFraction.ONE), BigFraction.ofLong(offset))
+                AllDifferent.Operand(intArrayOf(Term.ofIntVar(i)), listOf(BigFraction.ONE), BigFraction.ofLong(offset))
             }
         )
         val problem = Problem(0, 3, Array(3) { IntDomain(0, 3) }, arrayOf(factor))
@@ -169,8 +173,8 @@ class AffineDistinctPropagatorTest {
 
     @Test
     fun `Hall explanations should lift earlier bounds across other occupied values`() {
-        val factor = Distinct(listOf(0L, 1L, 0L, 0L).mapIndexed { i, offset ->
-            Distinct.Operand(intArrayOf(Term.ofIntVar(i)), listOf(BigFraction.ONE), BigFraction.ofLong(offset))
+        val factor = AllDifferent(listOf(0L, 1L, 0L, 0L).mapIndexed { i, offset ->
+            AllDifferent.Operand(intArrayOf(Term.ofIntVar(i)), listOf(BigFraction.ONE), BigFraction.ofLong(offset))
         })
         val domains = arrayOf(IntDomain(0, 4), IntDomain(0, 4), IntDomain(0, 4), IntDomain(-1, 4))
         val problem = Problem(0, 4, domains, arrayOf(factor))
@@ -194,8 +198,8 @@ class AffineDistinctPropagatorTest {
 
     @Test
     fun `a Hall conflict should be implied by its source bounds and holes`() {
-        val factor = Distinct(listOf(0L, 1L, -1L, 10L).mapIndexed { i, offset ->
-            Distinct.Operand(intArrayOf(Term.ofIntVar(i)), listOf(BigFraction.ONE), BigFraction.ofLong(offset))
+        val factor = AllDifferent(listOf(0L, 1L, -1L, 10L).mapIndexed { i, offset ->
+            AllDifferent.Operand(intArrayOf(Term.ofIntVar(i)), listOf(BigFraction.ONE), BigFraction.ofLong(offset))
         })
         val problem = Problem(0, 4, Array(4) { IntDomain(0, 3) }, arrayOf(factor))
 
@@ -207,11 +211,11 @@ class AffineDistinctPropagatorTest {
 
     @Test
     fun `aliased affine operands should explain exclusions from a fixed source`() {
-        val factor = Distinct(
+        val factor = AllDifferent(
             listOf(
-                Distinct.Operand(intArrayOf(Term.ofIntVar(0)), listOf(BigFraction.ONE)),
-                Distinct.Operand(intArrayOf(Term.ofIntVar(0)), listOf(BigFraction.ONE), BigFraction.ONE),
-                Distinct.Operand(intArrayOf(Term.ofIntVar(1)), listOf(BigFraction.ONE)),
+                AllDifferent.Operand(intArrayOf(Term.ofIntVar(0)), listOf(BigFraction.ONE)),
+                AllDifferent.Operand(intArrayOf(Term.ofIntVar(0)), listOf(BigFraction.ONE), BigFraction.ONE),
+                AllDifferent.Operand(intArrayOf(Term.ofIntVar(1)), listOf(BigFraction.ONE)),
             )
         )
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 3) }, arrayOf(factor))

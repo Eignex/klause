@@ -2,7 +2,7 @@ package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.PropagationResult
@@ -34,7 +34,7 @@ class FlatZincFiniteFloatProductsTest {
                     exactFloats = true,
                 )
 
-            val product = program.problem.factors.filterIsInstance<ContinuousProduct>().single()
+            val product = program.problem.factors.filterIsInstance<Product>().single { it.isReal }
 
             val names = operands.split(", ")
             assertEquals(program.floatVarsByName.getValue(names[0]).varId, product.a)

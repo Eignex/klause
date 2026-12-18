@@ -7,8 +7,8 @@ import com.eignex.klause.backtrack.selector.IndomainMax
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.InputOrder
 import com.eignex.klause.backtrack.selector.ValueSelector
+import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.RealAbs
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
 import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.ir.FloatSemantics
@@ -62,8 +62,8 @@ class RealLeafOptimizationTest {
     private val oppositeMagnitudes = Problem(
         0, 0, emptyArray(),
         arrayOf(
-            RealAbs(0, 2),
-            RealAbs(1, 3),
+            Abs.real(0, 2),
+            Abs.real(1, 3),
             Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 0.0),
         ),
         numRealVars = 4,
@@ -302,8 +302,8 @@ class RealLeafOptimizationTest {
         val source = Problem(
             0, 1, arrayOf(IntDomain(0, 1)),
             arrayOf(
-                RealAbs(0, 2),
-                RealAbs(1, 3),
+                Abs.real(0, 2),
+                Abs.real(1, 3),
                 Linear(intArrayOf(0), doubleArrayOf(-0.5), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 0.0),
             ),
             numRealVars = 4, realLower = oppositeMagnitudes.realLower, realUpper = oppositeMagnitudes.realUpper,
@@ -321,7 +321,7 @@ class RealLeafOptimizationTest {
     }
 
     // `y = abs(x)` with `x` in `[-2, 3]` and `y` in `[0, 5]`.
-    private val magnitude = Problem(0, 0, emptyArray(), arrayOf(RealAbs(0, 1)), numRealVars = 2,
+    private val magnitude = Problem(0, 0, emptyArray(), arrayOf(Abs.real(0, 1)), numRealVars = 2,
         realLower = doubleArrayOf(-2.0, 0.0), realUpper = doubleArrayOf(3.0, 5.0))
 
     // Each direction's objective over `(x, y)` with its exact optimum. The LP certifies the vertex of its envelope in

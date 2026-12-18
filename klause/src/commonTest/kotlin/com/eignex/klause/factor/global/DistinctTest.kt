@@ -26,10 +26,10 @@ import kotlin.test.assertNotEquals
 class DistinctTest {
     @Test
     fun `distinct structural colors should preserve namespaces and affine roles`() {
-        val first = Distinct(listOf(Distinct.Operand(intArrayOf(Term.ofIntVar(0),
+        val first = AllDifferent(listOf(AllDifferent.Operand(intArrayOf(Term.ofIntVar(0),
             Term.ofLit(Lit.make(0, true)), Term.ofRealVar(0)),
             listOf(BigFraction.ofLong(2), BigFraction.ONE, BigFraction.ONE))), activator = 1)
-        val second = Distinct(listOf(Distinct.Operand(intArrayOf(Term.ofIntVar(1),
+        val second = AllDifferent(listOf(AllDifferent.Operand(intArrayOf(Term.ofIntVar(1),
             Term.ofLit(Lit.make(1, true)), Term.ofRealVar(1)),
             listOf(BigFraction.ofLong(2), BigFraction.ONE, BigFraction.ONE))), activator = 0)
 
@@ -42,7 +42,7 @@ class DistinctTest {
 
     @Test
     fun `distinct mapped keys should coalesce affine aliases before hashing`() {
-        val source = Distinct(listOf(Distinct.Operand(intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
+        val source = AllDifferent(listOf(AllDifferent.Operand(intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
             listOf(BigFraction.ONE, BigFraction.MINUS_ONE))))
         val mapping = VarRemap(intArrayOf(), intArrayOf(0, 0))
 
@@ -55,9 +55,9 @@ class DistinctTest {
     fun `finite distinct should compare arbitrary width rational affine values exactly`() {
         val coefficient = BigFraction.of(parseBigInt("100000000000000000000000000000000000000000000000001"), BIG_ONE)
         val third = BigFraction.of(BIG_ONE, bigIntOf(3))
-        val relation = Distinct(listOf(
-            Distinct.Operand(intArrayOf(Term.ofIntVar(0)), listOf(coefficient), third),
-            Distinct.Operand(intArrayOf(Term.ofIntVar(1)), listOf(coefficient), third),
+        val relation = AllDifferent(listOf(
+            AllDifferent.Operand(intArrayOf(Term.ofIntVar(0)), listOf(coefficient), third),
+            AllDifferent.Operand(intArrayOf(Term.ofIntVar(1)), listOf(coefficient), third),
         ))
         val source = Problem(0, 2, arrayOf(IntDomain(0, 1), IntDomain(0, 1)), arrayOf(relation))
 
@@ -68,9 +68,9 @@ class DistinctTest {
 
     @Test
     fun `reified finite distinct should preserve both truth directions`() {
-        val relation = Distinct(listOf(
-            Distinct.Operand(intArrayOf(Term.ofIntVar(0)), listOf(BigFraction.ONE)),
-            Distinct.Operand(intArrayOf(Term.ofIntVar(1)), listOf(BigFraction.ONE)),
+        val relation = AllDifferent(listOf(
+            AllDifferent.Operand(intArrayOf(Term.ofIntVar(0)), listOf(BigFraction.ONE)),
+            AllDifferent.Operand(intArrayOf(Term.ofIntVar(1)), listOf(BigFraction.ONE)),
         ), activator = 0)
         val source = Problem(1, 2, arrayOf(IntDomain(0, 1), IntDomain(0, 1)), arrayOf(relation))
 
@@ -84,9 +84,9 @@ class DistinctTest {
 
     @Test
     fun `complemented Boolean operands should retain their original truth values`() {
-        val relation = Distinct(listOf(
-            Distinct.Operand(intArrayOf(Term.ofLit(Lit.make(0, true))), listOf(BigFraction.ONE)),
-            Distinct.Operand(intArrayOf(Term.ofLit(Lit.make(1, false))), listOf(BigFraction.ONE)),
+        val relation = AllDifferent(listOf(
+            AllDifferent.Operand(intArrayOf(Term.ofLit(Lit.make(0, true))), listOf(BigFraction.ONE)),
+            AllDifferent.Operand(intArrayOf(Term.ofLit(Lit.make(1, false))), listOf(BigFraction.ONE)),
         ))
         val source = Problem(2, 0, emptyArray(), arrayOf(relation))
 
@@ -99,9 +99,9 @@ class DistinctTest {
     fun `distinct operands should capture caller and getter buffers`() {
         val references = intArrayOf(Term.ofIntVar(0))
         val coefficients = mutableListOf(BigFraction.ONE)
-        val operand = Distinct.Operand(references, coefficients)
-        val operands = mutableListOf(operand, Distinct.Operand(intArrayOf(), emptyList(), BigFraction.ONE))
-        val relation = Distinct(operands)
+        val operand = AllDifferent.Operand(references, coefficients)
+        val operands = mutableListOf(operand, AllDifferent.Operand(intArrayOf(), emptyList(), BigFraction.ONE))
+        val relation = AllDifferent(operands)
         val source = Problem(0, 1, arrayOf(IntDomain(0, 2)), arrayOf(relation))
         references[0] = Term.ofIntVar(99)
         coefficients[0] = BigFraction.ZERO
@@ -115,9 +115,9 @@ class DistinctTest {
 
     @Test
     fun `remapping distinct operands onto one coordinate should retain the collision`() {
-        val relation = Distinct(listOf(
-            Distinct.Operand(intArrayOf(Term.ofIntVar(0)), listOf(BigFraction.ONE)),
-            Distinct.Operand(intArrayOf(Term.ofIntVar(1)), listOf(BigFraction.ONE)),
+        val relation = AllDifferent(listOf(
+            AllDifferent.Operand(intArrayOf(Term.ofIntVar(0)), listOf(BigFraction.ONE)),
+            AllDifferent.Operand(intArrayOf(Term.ofIntVar(1)), listOf(BigFraction.ONE)),
         ))
         val image = relation.remap(VarRemap(intArrayOf(), intArrayOf(0, 0)))
         val source = Problem(0, 1, arrayOf(IntDomain(0, 1)), arrayOf(image))
@@ -130,8 +130,8 @@ class DistinctTest {
     @Test
     fun `affine collision score deltas should agree with fresh complete grading`() {
         val coefficient = BigFraction.of(parseBigInt("100000000000000000001"), BIG_ONE)
-        val relation = Distinct((0..2).map {
-            Distinct.Operand(intArrayOf(Term.ofIntVar(it)), listOf(coefficient))
+        val relation = AllDifferent((0..2).map {
+            AllDifferent.Operand(intArrayOf(Term.ofIntVar(it)), listOf(coefficient))
         })
         val source = Problem(0, 3, Array(3) { IntDomain(0, 2) }, arrayOf(relation))
         val state = LocalSearchState(LocalSearchModel.open(source), Random(3))
@@ -151,9 +151,9 @@ class DistinctTest {
     @Test
     fun `original real witness checking should reject an exact affine collision`() {
         val coefficient = parseBigInt("100000000000000000000000000000000000000000000000001")
-        val relation = Distinct(listOf(
-            Distinct.Operand(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.of(coefficient, BIG_ONE))),
-            Distinct.Operand(intArrayOf(), emptyList(), BigFraction.ONE),
+        val relation = AllDifferent(listOf(
+            AllDifferent.Operand(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.of(coefficient, BIG_ONE))),
+            AllDifferent.Operand(intArrayOf(), emptyList(), BigFraction.ONE),
         ))
         val source = Problem(0, 0, emptyArray(), arrayOf(relation), numRealVars = 1,
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
@@ -170,9 +170,9 @@ class DistinctTest {
     @Test
     fun `original integer witness checking should preserve arbitrary width affine collisions`() {
         val coefficient = parseBigInt("100000000000000000000000000000000000000000000000001")
-        val relation = Distinct(listOf(
-            Distinct.Operand(intArrayOf(Term.ofIntVar(0)), listOf(BigFraction.ONE)),
-            Distinct.Operand(intArrayOf(), emptyList(), BigFraction.of(coefficient, BIG_ONE)),
+        val relation = AllDifferent(listOf(
+            AllDifferent.Operand(intArrayOf(Term.ofIntVar(0)), listOf(BigFraction.ONE)),
+            AllDifferent.Operand(intArrayOf(), emptyList(), BigFraction.of(coefficient, BIG_ONE)),
         ))
         val source = Problem(0, 1, arrayOf(IntDomain(0, 1)), arrayOf(relation),
             openIntLo = booleanArrayOf(true), openIntHi = booleanArrayOf(true))
@@ -185,9 +185,9 @@ class DistinctTest {
 
     @Test
     fun `original distinct checking should reject missing Boolean coordinates`() {
-        val relation = Distinct(listOf(
-            Distinct.Operand(intArrayOf(Term.ofLit(Lit.make(0, true))), listOf(BigFraction.ONE)),
-            Distinct.Operand(intArrayOf(), emptyList(), BigFraction.ONE),
+        val relation = AllDifferent(listOf(
+            AllDifferent.Operand(intArrayOf(Term.ofLit(Lit.make(0, true))), listOf(BigFraction.ONE)),
+            AllDifferent.Operand(intArrayOf(), emptyList(), BigFraction.ONE),
         ))
         val source = Problem(1, 0, emptyArray(), arrayOf(relation))
         val point = Sample(booleanArrayOf(), longArrayOf())

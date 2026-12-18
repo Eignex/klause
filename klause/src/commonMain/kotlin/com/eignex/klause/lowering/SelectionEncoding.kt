@@ -1,9 +1,7 @@
 package com.eignex.klause.lowering
 
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
-import com.eignex.klause.factor.arithmetic.RealArrayMinMax
 import com.eignex.klause.factor.table.Element
-import com.eignex.klause.factor.table.RealElement
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.RealConstants
@@ -28,33 +26,20 @@ internal fun <T> minMaxEncoding(
 ): T {
     val bounds = ArrayList<T>(factor.xs.size)
     val equalities = ArrayList<T>(factor.xs.size)
+    val boundOp = if (factor.max) LinearOp.GE else LinearOp.LE
+    val realConstants = if (factor.isReal) {
+        RealConstants(RealConsts(doubleArrayOf()), RealConsts(doubleArrayOf(1.0, -1.0)), 0.0, strict = false)
+    } else null
     for (operand in factor.xs) {
         selectionCheckpoint(cancellation)
         val variables = intArrayOf(factor.result, operand)
-        bounds += row(LinearRow.ofInts(variables, longArrayOf(1, -1),
-            if (factor.max) LinearOp.GE else LinearOp.LE, 0))
-        equalities += row(LinearRow.ofInts(variables, longArrayOf(1, -1), LinearOp.EQ, 0))
-    }
-    return all(bounds + any(equalities))
-}
-
-internal fun <T> realMinMaxEncoding(
-    factor: RealArrayMinMax,
-    cancellation: ExecutionControl,
-    row: (LinearRow) -> T,
-    all: (List<T>) -> T,
-    any: (List<T>) -> T,
-): T {
-    val bounds = ArrayList<T>(factor.xs.size)
-    val equalities = ArrayList<T>(factor.xs.size)
-    for (operand in factor.xs) {
-        selectionCheckpoint(cancellation)
-        val variables = intArrayOf(factor.result, operand)
-        val constants = RealConstants(RealConsts(doubleArrayOf()), RealConsts(doubleArrayOf(1.0, -1.0)),
-            0.0, strict = false)
-        bounds += row(LinearRow.ofColumns(intArrayOf(), variables, constants,
-            if (factor.max) LinearOp.GE else LinearOp.LE))
-        equalities += row(LinearRow.ofColumns(intArrayOf(), variables, constants, LinearOp.EQ))
+        if (realConstants != null) {
+            bounds += row(LinearRow.ofColumns(intArrayOf(), variables, realConstants, boundOp))
+            equalities += row(LinearRow.ofColumns(intArrayOf(), variables, realConstants, LinearOp.EQ))
+        } else {
+            bounds += row(LinearRow.ofInts(variables, longArrayOf(1, -1), boundOp, 0))
+            equalities += row(LinearRow.ofInts(variables, longArrayOf(1, -1), LinearOp.EQ, 0))
+        }
     }
     return all(bounds + any(equalities))
 }
@@ -71,22 +56,34 @@ internal fun <T> elementEncoding(
     val offset = factor.indexOffset.toLong()
     val relations = arrayListOf(
         row(LinearRow.ofInts(index, longArrayOf(1), LinearOp.GE, offset)),
-        row(LinearRow.ofInts(index, longArrayOf(1), LinearOp.LE, offset + factor.arr.size - 1)),
+        row(LinearRow.ofInts(index, longArrayOf(1), LinearOp.LE, offset + factor.size - 1)),
     )
-    if (affineBinary && !factor.arrIsVars && factor.arr.size == 2) {
+    if (!factor.isReal && affineBinary && !factor.arrIsVars && factor.arr.size == 2) {
         // Two consecutive integer indexes make affine interpolation an exact selection relation.
         selectionCheckpoint(cancellation)
         selectionCheckpoint(cancellation)
         return all(relations + row(binaryElementRow(factor)))
     }
-    for (position in factor.arr.indices) {
+    for (position in 0 until factor.size) {
         selectionCheckpoint(cancellation)
         val guard = row(LinearRow.ofInts(index, longArrayOf(1), LinearOp.NE, offset + position))
-        val value = factor.arr[position]
-        val equality = if (factor.arrIsVars) {
-            LinearRow.ofInts(intArrayOf(factor.result, value.toInt()), longArrayOf(1, -1), LinearOp.EQ, 0)
+        val equality = if (factor.isReal) {
+            val variables = if (factor.arrIsVars) intArrayOf(factor.result, factor.realEntries[position])
+            else intArrayOf(factor.result)
+            val coefficients = if (factor.arrIsVars) doubleArrayOf(1.0, -1.0) else doubleArrayOf(1.0)
+            val bound = if (factor.arrIsVars) 0.0 else factor.realConstants[position]
+            LinearRow.ofColumns(
+                intArrayOf(), variables,
+                RealConstants(RealConsts(doubleArrayOf()), RealConsts(coefficients), bound, strict = false),
+                LinearOp.EQ,
+            )
         } else {
-            LinearRow.ofInts(intArrayOf(factor.result), longArrayOf(1), LinearOp.EQ, value)
+            val value = factor.arr[position]
+            if (factor.arrIsVars) {
+                LinearRow.ofInts(intArrayOf(factor.result, value.toInt()), longArrayOf(1, -1), LinearOp.EQ, 0)
+            } else {
+                LinearRow.ofInts(intArrayOf(factor.result), longArrayOf(1), LinearOp.EQ, value)
+            }
         }
         relations += any(listOf(guard, row(equality)))
     }
@@ -99,38 +96,12 @@ private fun binaryElementRow(factor: Element): LinearRow {
     val bound = bigIntOf(factor.arr[0]) - delta * bigIntOf(offset)
     val coefficients = arrayOf(BIG_ONE, -delta)
     val variables = intArrayOf(factor.result, factor.idx)
-    val equality = if (coefficients.all { it.fitsLong() } && bound.fitsLong()) {
-        LinearRow.ofInts(variables, LongArray(2) { coefficients[it].toLongExact() },
-            LinearOp.EQ, bound.toLongExact())
+    return if (coefficients.all { it.fitsLong() } && bound.fitsLong()) {
+        LinearRow.ofInts(
+            variables, LongArray(2) { coefficients[it].toLongExact() },
+            LinearOp.EQ, bound.toLongExact(),
+        )
     } else LinearRow.ofColumns(variables, intArrayOf(), WideConstants(WideConsts(coefficients), bound), LinearOp.EQ)
-    return equality
-}
-
-internal fun <T> realElementEncoding(
-    factor: RealElement,
-    cancellation: ExecutionControl,
-    row: (LinearRow) -> T,
-    all: (List<T>) -> T,
-    any: (List<T>) -> T,
-): T {
-    val offset = factor.indexOffset.toLong()
-    val index = intArrayOf(factor.idx)
-    val relations = arrayListOf(
-        row(LinearRow.ofInts(index, longArrayOf(1), LinearOp.GE, offset)),
-        row(LinearRow.ofInts(index, longArrayOf(1), LinearOp.LE, offset + factor.size - 1)),
-    )
-    for (position in 0 until factor.size) {
-        selectionCheckpoint(cancellation)
-        val guard = row(LinearRow.ofInts(index, longArrayOf(1), LinearOp.NE, offset + position))
-        val variables = if (factor.arrIsVars) intArrayOf(factor.result, factor.entries[position])
-        else intArrayOf(factor.result)
-        val coefficients = if (factor.arrIsVars) doubleArrayOf(1.0, -1.0) else doubleArrayOf(1.0)
-        val bound = if (factor.arrIsVars) 0.0 else factor.constants[position]
-        val equality = LinearRow.ofColumns(intArrayOf(), variables,
-            RealConstants(RealConsts(doubleArrayOf()), RealConsts(coefficients), bound, strict = false), LinearOp.EQ)
-        relations += any(listOf(guard, row(equality)))
-    }
-    return all(relations)
 }
 
 private fun selectionCheckpoint(cancellation: ExecutionControl) {

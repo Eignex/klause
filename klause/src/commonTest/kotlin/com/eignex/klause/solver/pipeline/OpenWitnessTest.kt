@@ -1,7 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.RealAbs
 import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
@@ -45,7 +45,7 @@ class OpenWitnessTest {
             0,
             0,
             emptyArray(),
-            arrayOf(RealAbs(0, 1)),
+            arrayOf(Abs.real(0, 1)),
             numRealVars = 2,
             realLower = doubleArrayOf(-2.0, 0.0),
             realUpper = doubleArrayOf(2.0, 2.0),

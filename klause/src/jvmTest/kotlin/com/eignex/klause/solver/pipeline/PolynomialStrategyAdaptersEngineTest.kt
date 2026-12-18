@@ -3,9 +3,8 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.RealProduct
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.ir.IntDomain
@@ -42,10 +41,10 @@ class PolynomialStrategyAdaptersEngineTest(private val engine: FiniteEngine) {
             numIntVars = 2,
             intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
             factors = arrayOf(
-                ContinuousProduct(0, 0, 2),
+                Product.real(0, 0, 2),
                 AllDifferent(intArrayOf(0, 1), 0, 3),
                 Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), 1),
-                RealProduct(0, 0, 1, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY),
+                Product.mixed(0, 0, 1),
                 Linear(
                     intVars = intArrayOf(),
                     intCoeffs = doubleArrayOf(),

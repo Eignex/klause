@@ -76,7 +76,7 @@ private class TourRelations(private val problem: Problem, private val stop: Exec
             stop.charge(1)
             if (stop()) break
             when (factor) {
-                is Element -> elements.getOrPut(factor.idx, ::ArrayList).add(factor)
+                is Element -> if (!factor.isReal) elements.getOrPut(factor.idx, ::ArrayList).add(factor)
                 is Linear -> {
                     sourceRows += factor
                     for (variable in factor.vars) {
@@ -84,7 +84,7 @@ private class TourRelations(private val problem: Problem, private val stop: Exec
                         linear.getOrPut(variable, ::ArrayList).add(factor)
                     }
                 }
-                is DivMod -> divisions.getOrPut(factor.dividend, ::ArrayList).add(factor)
+                is DivMod -> if (!factor.isWide) divisions.getOrPut(factor.dividend, ::ArrayList).add(factor)
                 is ReifiedLinear -> guards.getOrPut(factor.auxBoolVar, ::ArrayList).add(factor)
                 is Clause -> if (factor.literals.size == 2) clauses.add(factor)
                 is ComparisonClause -> if (factor.vars.size == 2) comparisons.add(factor)

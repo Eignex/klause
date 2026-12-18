@@ -4,10 +4,9 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.selector.IndomainMax
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
-import com.eignex.klause.factor.arithmetic.RealProduct
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.formats.smtlib.SmtLib
@@ -65,7 +64,7 @@ class FactorPolynomialProjectionTest {
             0, 5, arrayOf(IntDomain(0, 0), IntDomain(1, 2), IntDomain(1, 1), IntDomain(1, 1), IntDomain(2, 2)),
             arrayOf(
                 Linear(longArrayOf(1), intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), LinearOp.EQ, 0),
-                ContinuousProduct(0, 0, 1),
+                Product.real(0, 0, 1),
                 Linear(longArrayOf(-1), intArrayOf(1), doubleArrayOf(1.0), intArrayOf(1), LinearOp.GE, 0),
                 count,
             ),
@@ -140,7 +139,7 @@ class FactorPolynomialProjectionTest {
         1, 5, arrayOf(IntDomain(0, 0), IntDomain(1, 3), IntDomain(1, 1), IntDomain(2, 2), IntDomain(2, 2)),
         arrayOf(
             Linear(longArrayOf(1), intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), LinearOp.EQ, 0),
-            ContinuousProduct(0, 0, 1),
+            Product.real(0, 0, 1),
             ReifiedRealLinear(0, intArrayOf(1), doubleArrayOf(-1.0), intArrayOf(1), doubleArrayOf(1.0),
                 LinearOp.GE, 0.0),
             NValue(4, intArrayOf(1, 2, 3)),
@@ -291,7 +290,7 @@ class FactorPolynomialProjectionTest {
 
     @Test
     fun `selected open polynomial execution should retain original identities for every strategy`() {
-        val product = ContinuousProduct(0, 0, 1)
+        val product = Product.real(0, 0, 1)
         val source = Problem(0, 1, arrayOf(IntDomain(0, 0)), arrayOf(product),
             openIntLo = booleanArrayOf(true), openIntHi = booleanArrayOf(true),
             numRealVars = 2, realLower = doubleArrayOf(1.0, 1.0), realUpper = doubleArrayOf(1.0, 1.0))
@@ -318,7 +317,7 @@ class FactorPolynomialProjectionTest {
 
     @Test
     fun `open polynomial factor execution should publish exact original source coordinates`() {
-        val source = Problem(0, 1, arrayOf(IntDomain(0, 0)), arrayOf(ContinuousProduct(0, 0, 1)),
+        val source = Problem(0, 1, arrayOf(IntDomain(0, 0)), arrayOf(Product.real(0, 0, 1)),
             openIntLo = booleanArrayOf(true), openIntHi = booleanArrayOf(true),
             numRealVars = 2, realLower = doubleArrayOf(1.0, 1.0), realUpper = doubleArrayOf(1.0, 1.0))
         val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source),
@@ -336,7 +335,7 @@ class FactorPolynomialProjectionTest {
     @Test
     fun `mixed product projection should keep integer and real coordinates separate`() {
         val source = Problem(0, 2, arrayOf(IntDomain(2, 2), IntDomain(0, 0)),
-            arrayOf(ContinuousProduct(0, 0, 1), RealProduct(0, 0, 2, 1.0, 1.0)),
+            arrayOf(Product.real(0, 0, 1), Product.mixed(0, 0, 2)),
             openIntLo = booleanArrayOf(false, true), openIntHi = booleanArrayOf(false, true),
             numRealVars = 3, realLower = doubleArrayOf(1.0, 1.0, 2.0), realUpper = doubleArrayOf(1.0, 1.0, 2.0))
         val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source),
@@ -407,7 +406,7 @@ class FactorPolynomialProjectionTest {
 
     @Test
     fun `factor backed quadratic checking should reject an invalid mixed point`() {
-        val source = Problem(0, 1, arrayOf(IntDomain(0, 0)), arrayOf(RealProduct(0, 0, 1, 1.0, 1.0)),
+        val source = Problem(0, 1, arrayOf(IntDomain(0, 0)), arrayOf(Product.mixed(0, 0, 1)),
             openIntLo = booleanArrayOf(true), openIntHi = booleanArrayOf(true),
             numRealVars = 2, realLower = doubleArrayOf(1.0, 0.0), realUpper = doubleArrayOf(1.0, 4.0))
         val plan = source.preparePolynomialExecutionPlan()
@@ -526,7 +525,7 @@ class FactorPolynomialProjectionTest {
 
     @Test
     fun `affine real objectives beside retained products should keep original units`() {
-        val source = Problem(0, 0, emptyArray(), arrayOf(ContinuousProduct(0, 0, 1)),
+        val source = Problem(0, 0, emptyArray(), arrayOf(Product.real(0, 0, 1)),
             numRealVars = 2, realLower = doubleArrayOf(2.0, 0.0), realUpper = doubleArrayOf(2.0, 4.0))
         val objective = LinearObjective(constant = 7, realCoefficients = doubleArrayOf(0.0, 1.0))
         val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source),

@@ -1,8 +1,8 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.ObjectiveSense
@@ -38,7 +38,7 @@ class PolynomialSourcePreparationTest {
 
     @Test
     fun `an accepted rebuilt incumbent should survive exhausted publication work`() {
-        val request = source(ContinuousProduct(0, 1, 0)).pipelineRequest()
+        val request = source(Product.real(0, 1, 0)).pipelineRequest()
         val prepared = request.prepareSource(PresolveConfig.parse("off,+dependent-rows"), null,
             ExecutionControl.Never, ExecutionControl.Never, null)
         val rebuilt = assertNotNull(request.afterSourcePreparation(prepared, ExecutionControl.Never))
@@ -60,7 +60,7 @@ class PolynomialSourcePreparationTest {
         assertSame(checked.sample, assertIs<QuadraticOptimizationResult.BestFound>(published).incumbent.sample)
     }
 
-    private fun source(product: ContinuousProduct = ContinuousProduct(0, 0, 1)): Problem =
+    private fun source(product: Product = Product.real(0, 0, 1)): Problem =
         Problem(0, 0, emptyArray(), arrayOf<Factor>(
             Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 1.0),
             Linear(intArrayOf(), doubleArrayOf(), intArrayOf(1, 2), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 2.0),

@@ -1,8 +1,8 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
 import com.eignex.klause.factor.arithmetic.ExactRealEquality
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.codec.factorCodecSamples
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -57,7 +57,7 @@ class PreparedFactorSupportTest(
 
     @Test
     fun `bounded factors should retain enforcing owners beside polynomial arithmetic`() {
-        val plan = source(arrayOf(factor, ContinuousProduct(2, 2, 3))).prepareExecutionPlan()
+        val plan = source(arrayOf(factor, Product.real(2, 2, 3))).prepareExecutionPlan()
 
         assertSatisfaction(plan, factor !is ExactRealEquality)
         assertOwner(plan)
@@ -65,7 +65,7 @@ class PreparedFactorSupportTest(
 
     @Test
     fun `polynomial peers should admit only their installed source operations`() {
-        val plan = source(arrayOf(factor, ContinuousProduct(2, 2, 3))).prepareExecutionPlan()
+        val plan = source(arrayOf(factor, Product.real(2, 2, 3))).prepareExecutionPlan()
             .withObjective(LinearObjective(intCoefficients = longArrayOf(1)))
 
         for (operation in ExecutionOperation.entries) {
@@ -99,7 +99,7 @@ class PreparedFactorSupportTest(
 
     @Test
     fun `open integer polynomial traversal should require an enforcing owner for every source relation`() {
-        val source = source(arrayOf(factor, ContinuousProduct(2, 2, 3)), open = true)
+        val source = source(arrayOf(factor, Product.real(2, 2, 3)), open = true)
         val selected = FactorProjectionProviders.Default.prepare(source)
         val nativeOnly = setOf("exactRealEquality", "xor", "gaussianXor", "reifiedCardinality", "allDifferentTuples",
             "globalCardinality", "nValue", "sort", "valuePrecede", "lexLess", "inverse",

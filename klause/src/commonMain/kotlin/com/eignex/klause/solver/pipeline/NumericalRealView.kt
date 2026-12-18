@@ -1,7 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.RealArrayMinMax
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -56,7 +56,7 @@ internal fun Problem.withNumericalRealSemantics(
                     changed = true
                 }
 
-                factor is RealArrayMinMax -> {
+                factor is ArrayMinMax && factor.isReal -> {
                     if (!scan.visit(factor.xs.size.toLong())) return null
                     if (lowerExtrema) {
                         lowerRealExtremum(factor.result, factor.xs, null, factor.max, rewritten) { numColumns++ }

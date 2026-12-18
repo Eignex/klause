@@ -25,7 +25,7 @@ class PreparedOpenIntegerSupportTest(private val name: String, private val facto
         @JvmStatic
         @Parameterized.Parameters(name = "{0}")
         fun cases(): List<Array<Any>> = factorCodecSamples().filter { (key, factor) ->
-            key == "product" || (key == "power" && factor.variables.reals.isEmpty()) ||
+            ((key == "product" || key == "power") && factor.variables.reals.isEmpty()) ||
                 (factor is DivMod && factor.constantDivisor == null)
         }.map { (key, factor) -> arrayOf(key, factor) }
     }

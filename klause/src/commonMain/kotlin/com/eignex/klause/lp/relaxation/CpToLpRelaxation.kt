@@ -1,7 +1,6 @@
 package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
@@ -14,7 +13,7 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.circuit.Circuit
 import com.eignex.klause.factor.global.GlobalCardinality
-import com.eignex.klause.factor.table.RealElement
+import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -252,7 +251,7 @@ internal class CpToLpRelaxation(
 
     private fun hasLiveDomainCoefficients(factor: Factor): Boolean =
         factor is ReifiedLinear || factor is ReifiedPseudoBoolean || factor is ReifiedCardinality ||
-            factor is ReifiedRealLinear || factor is RealElement || factor.indicatedLinearForm != null
+            factor is ReifiedRealLinear || (factor is Element && factor.isReal) || factor.indicatedLinearForm != null
 
     // Per-hull dense-tableau caps, shared with LpAutoConfig's size guard so it estimates each enabled hull
     // against the same thresholds the builders skip at.
@@ -388,7 +387,7 @@ internal class CpToLpRelaxation(
     // would fold a changing constant into the rhs and break the rhs-only rebind. Exact certificates keep
     // running on the per-node build.
     fun buildGatedResidual(cancellation: ExecutionControl = ExecutionControl.Never): LpRelaxation? {
-        if (!realResidual || problem.numIntVars > 0 || problem.factors.any { it is ContinuousProduct }) return null
+        if (!realResidual || problem.numIntVars > 0 || problem.factors.any { it is Product && it.isReal }) return null
         return Assembler(RootDomains(problem), gated = true, cancellation = cancellation).assemble(emptyList())
     }
 
@@ -647,6 +646,10 @@ internal class CpToLpRelaxation(
 
         // No CP variable backs the column, so persistent rebinding and reduced-cost fixing skip it. Native [l, u]
         // bounds carry open lower and upper sides directly without splitting into a signed pair.
+        override fun realLower(realVar: Int): Double = problem.realLower[realVar]
+
+        override fun realUpper(realVar: Int): Double = problem.realUpper[realVar]
+
         override fun realColumn(realVar: Int): Int {
             var c = if (region == null) realCol[realVar] else sparseRealCol.getOrDefault(realVar, -1)
             if (c == -1) {

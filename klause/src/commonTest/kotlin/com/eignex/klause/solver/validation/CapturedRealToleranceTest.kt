@@ -1,17 +1,16 @@
 package com.eignex.klause.solver.validation
 
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
+import com.eignex.klause.factor.arithmetic.Abs
+import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.factor.arithmetic.Power
-import com.eignex.klause.factor.arithmetic.RealAbs
-import com.eignex.klause.factor.arithmetic.RealArrayMinMax
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
-import com.eignex.klause.factor.arithmetic.RealProduct
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.PseudoBoolean
-import com.eignex.klause.factor.table.RealElement
+import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.IntDomain
@@ -186,18 +185,18 @@ class CapturedRealToleranceTest {
     }
 
     private val residuals = mapOf(
-        "abs" to (source(RealAbs(0, 1), reals = 2) to doubleArrayOf(0.5, 0.58, 0.65)),
-        "max" to (source(RealArrayMinMax(2, intArrayOf(0, 1), max = true), reals = 3) to
+        "abs" to (source(Abs.real(0, 1), reals = 2) to doubleArrayOf(0.5, 0.58, 0.65)),
+        "max" to (source(ArrayMinMax.real(2, intArrayOf(0, 1), max = true), reals = 3) to
             doubleArrayOf(0.5, 0.25, 0.58, 0.65)),
-        "min" to (source(RealArrayMinMax(2, intArrayOf(0, 1), max = false), reals = 3) to
+        "min" to (source(ArrayMinMax.real(2, intArrayOf(0, 1), max = false), reals = 3) to
             doubleArrayOf(0.5, 0.25, 0.33, 0.4)),
-        "variable selection" to (source(RealElement(0, 2, intArrayOf(0, 1)), reals = 3, ints = 1) to
+        "variable selection" to (source(Element.real(0, 2, intArrayOf(0, 1)), reals = 3, ints = 1) to
             doubleArrayOf(0.5, 0.25, 0.58, 0.65)),
-        "constant selection" to (source(RealElement(0, 0, doubleArrayOf(0.5, 0.75)), ints = 1) to
+        "constant selection" to (source(Element.real(0, 0, doubleArrayOf(0.5, 0.75)), ints = 1) to
             doubleArrayOf(0.58, 0.65)),
-        "integer product" to (source(RealProduct(0, 0, 1, 0.0, 1.0), reals = 2, ints = 1) to
+        "integer product" to (source(Product.mixed(0, 0, 1), reals = 2, ints = 1) to
             doubleArrayOf(0.5, 0.58, 0.65)),
-        "real product" to (source(ContinuousProduct(0, 1, 2), reals = 3) to doubleArrayOf(0.5, 0.5, 0.33, 0.4)),
+        "real product" to (source(Product.real(0, 1, 2), reals = 3) to doubleArrayOf(0.5, 0.5, 0.33, 0.4)),
         "power" to (source(Power(Power.Coordinate.Real(SourceRealId(0)), 2, Power.Coordinate.Real(SourceRealId(1))),
             reals = 2) to doubleArrayOf(0.5, 0.33, 0.4)),
     )
@@ -229,7 +228,7 @@ class CapturedRealToleranceTest {
     @Test
     fun `a residual should read the slack relative to its terms`() {
         val relative = SourceTolerance(relative = SemanticRational.of(bigIntOf(1), bigIntOf(10)))
-        val accepts = assertNotNull(capturedRealAcceptance(source(RealAbs(0, 1), tolerance = relative, reals = 2),
+        val accepts = assertNotNull(capturedRealAcceptance(source(Abs.real(0, 1), tolerance = relative, reals = 2),
             ExecutionControl.Never))
 
         assertTrue(accepts(point(0.5, 0.58)))
@@ -237,7 +236,7 @@ class CapturedRealToleranceTest {
 
     @Test
     fun `a product with finite choices should refuse an operand beyond the slack of every member`() {
-        val product = ContinuousProduct(0, 1, 2, 0, doubleArrayOf(0.5, 1.0))
+        val product = Product.real(0, 1, 2, 0, doubleArrayOf(0.5, 1.0))
         val accepts = assertNotNull(capturedRealAcceptance(source(product, reals = 3), ExecutionControl.Never))
 
         assertFalse(accepts(point(0.75, 0.5, 0.375)))
@@ -245,13 +244,13 @@ class CapturedRealToleranceTest {
 
     @Test
     fun `a product with finite choices should accept an operand within the slack of a member`() {
-        val product = ContinuousProduct(0, 1, 2, 0, doubleArrayOf(0.5, 1.0))
+        val product = Product.real(0, 1, 2, 0, doubleArrayOf(0.5, 1.0))
         val accepts = assertNotNull(capturedRealAcceptance(source(product, reals = 3), ExecutionControl.Never))
 
         assertTrue(accepts(point(0.55, 0.5, 0.25)))
     }
 
-    private val guardedProduct = ContinuousProduct(0, 1, 2, 0, doubleArrayOf(0.5, 1.0),
+    private val guardedProduct = Product.real(0, 1, 2, 0, doubleArrayOf(0.5, 1.0),
         intArrayOf(Lit.make(0, true), Lit.make(0, false)))
 
     @Test

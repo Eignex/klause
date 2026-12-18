@@ -156,7 +156,7 @@ Auxiliary bounds use exact affine sums and corner products. When a nested produc
 exceeds a signed word, exact defining rows split its operands into signed digit
 representations. Native products multiply the digits, and the weighted sum stays
 affine for subsequent arithmetic or comparison. Wide absolute values use that
-same digit representation with an `AffineAbs` relation when the operand can take
+same digit representation with an affine `Abs` relation when the operand can take
 both signs. A native operation that requires one column reports an unsupported
 materialization if its operand still needs a wider range.
 
@@ -215,7 +215,7 @@ cooperative cancellation. Exceeding collection limits discards the optional inde
 no source row is removed. Reified and soft constraint attributes are unsupported
 and rejected, including group templates and streamed group/block containers.
 
-Each admitted group retains one exact affine `Distinct` over the original integer
+Each admitted group retains one exact affine `AllDifferent` over the original integer
 coordinates and replaces every indexed source row with its verified pair label,
 including duplicate and reversed rows. Other labels and uncommitted groups retain
 their source rows. The global and its covered-row removals commit together;
@@ -244,7 +244,7 @@ classes combine and end with their element. `symmetryBreaking` and
 `redundant-constraints`, mark the emitted factors in `Problem.impliedFactorMask`;
 any `symmetryBreaking` constraint sets `Problem.hasSymmetryBreaking`, even when it
 only restricts domains. Other classes are inert. A shared definition stays marked
-only while every constraint that reads it is classified, and a recovered `Distinct`
+only while every constraint that reads it is classified, and a recovered affine `AllDifferent`
 only when all its source rows are. Classified constraints stay enforced; the two
 fields feed the same local search weights and presolve symmetry gate as
 [FlatZinc's source annotations](#source-annotation-constraints).
@@ -399,10 +399,10 @@ route under the declared feasibility tolerance, or exactly at zero tolerance. A 
 without an admitted strategy returns undecided.
 
 Supported float operations retain exact relations: strict and reified comparisons,
-`RealAbs`, `RealArrayMinMax`, constant-array `RealElement`, constant scaling,
+real `Abs`, real `ArrayMinMax`, constant-array real `Element`, constant scaling,
 products and division, a product with a nonzero divisor. Finite float choices
 become `RealFiniteDomain` memberships, products with a finite operand keep
-`ContinuousProduct` with the declared values, and
+real `Product` with the declared values, and
 unrestricted products go to [polynomial completion](19-nonlinear-arithmetic.md#polynomial-real-arithmetic). Linear
 consumers install alternatives privately; an LP relaxation alone never establishes
 membership or a product.
@@ -413,11 +413,11 @@ the defining float rows admit slack, so their affine image need not be exact.
 
 `float_min`, `float_max` and the native `array_float_minimum` and `array_float_maximum`
 state one extremum over all their operands. A positive tolerance states it in selector
-form, through `lowering.lowerRealExtremum`, instead of as `RealArrayMinMax`. The result
+form, through `lowering.lowerRealExtremum`, instead of as real `ArrayMinMax`. The result
 bounds every operand. One 0/1 selector column per operand picks the operand the result
 equals through a `LinearIndicator` row, and the selectors sum to one. Search branches on
 the selectors while the float LP enforces the rows, so no extremum is left for a leaf to
-settle. Zero tolerance keeps `RealArrayMinMax` for the exact routes.
+settle. Zero tolerance keeps real `ArrayMinMax` for the exact routes.
 
 The [FlatZinc transcendental builtins](https://docs.minizinc.dev/en/stable/lib-flatzinc-float.html)
 `float_exp`, `float_ln`, `float_log2`, `float_log10`, `float_sin`, `float_cos`,

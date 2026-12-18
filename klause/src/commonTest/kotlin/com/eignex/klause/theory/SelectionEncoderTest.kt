@@ -3,13 +3,10 @@ package com.eignex.klause.theory
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.RealArrayMinMax
-import com.eignex.klause.factor.arithmetic.RealProduct
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.table.Element
-import com.eignex.klause.factor.table.RealElement
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -54,7 +51,7 @@ class SelectionEncoderTest {
             0,
             0,
             emptyArray(),
-            arrayOf<Factor>(ContinuousProduct(0, 0, 1), RealArrayMinMax(2, intArrayOf(0, 1), max = false)),
+            arrayOf<Factor>(Product.real(0, 0, 1), ArrayMinMax.real(2, intArrayOf(0, 1), max = false)),
             numRealVars = 3,
             realLower = doubleArrayOf(1.0, 2.0, 2.0),
             realUpper = doubleArrayOf(2.0, 2.0, 2.0),
@@ -72,7 +69,7 @@ class SelectionEncoderTest {
             0,
             1,
             arrayOf(IntDomain(1, 1)),
-            arrayOf<Factor>(ContinuousProduct(0, 0, 1), RealElement(0, 2, intArrayOf(0, 1))),
+            arrayOf<Factor>(Product.real(0, 0, 1), Element.real(0, 2, intArrayOf(0, 1))),
             numRealVars = 3,
             realLower = doubleArrayOf(1.0, 2.0, 2.0),
             realUpper = doubleArrayOf(2.0, 2.0, 2.0),
@@ -91,7 +88,7 @@ class SelectionEncoderTest {
             0,
             1,
             arrayOf(IntDomain(1, 4)),
-            arrayOf<Factor>(RealElement(0, 0, doubleArrayOf(0.0, 1.0, 2.0, 3.0))),
+            arrayOf<Factor>(Element.real(0, 0, doubleArrayOf(0.0, 1.0, 2.0, 3.0))),
             numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(3.0),
@@ -306,7 +303,7 @@ class SelectionEncoderTest {
             arrayOf<Factor>(
                 Element(0, 3, longArrayOf(1, 2, 1), arrIsVars = true),
                 ArrayMinMax(3, intArrayOf(1, 2, 1), max = true),
-                RealProduct(3, 0, 1, 1.0, 1.0),
+                Product.mixed(3, 0, 1),
             ),
             numRealVars = 2,
             realLower = doubleArrayOf(1.0, 0.0),

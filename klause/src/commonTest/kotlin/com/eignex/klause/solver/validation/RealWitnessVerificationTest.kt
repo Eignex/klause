@@ -1,9 +1,9 @@
 package com.eignex.klause.solver.validation
 
+import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.Power
-import com.eignex.klause.factor.arithmetic.RealArrayMinMax
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -24,7 +24,7 @@ import kotlin.test.assertIs
 class RealWitnessVerificationTest {
     @Test
     fun `exact real point checks should stop on the containing work allowance`() {
-        val source = Problem(0, 0, emptyArray(), arrayOf(RealArrayMinMax(2, intArrayOf(0, 1), true)),
+        val source = Problem(0, 0, emptyArray(), arrayOf(ArrayMinMax.real(2, intArrayOf(0, 1), true)),
             numRealVars = 3, realLower = doubleArrayOf(0.0, 1.0, 0.0), realUpper = doubleArrayOf(2.0, 3.0, 3.0))
         val point = Sample(booleanArrayOf(), longArrayOf(), reals = doubleArrayOf(0.0, 1.0, 1.0),
             exactReals = listOf(BigFraction.ZERO, BigFraction.ONE, BigFraction.ONE))

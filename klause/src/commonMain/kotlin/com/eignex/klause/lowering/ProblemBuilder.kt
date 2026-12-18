@@ -1,6 +1,6 @@
 package com.eignex.klause.lowering
 
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -92,7 +92,7 @@ internal class ProblemBuilder(
         require(listOf(a, b, result).all { it in 0 until numRealVars }) {
             "Continuous product references an unallocated real variable"
         }
-        factors += ContinuousProduct(a, b, result)
+        factors += Product.real(a, b, result)
     }
 
     fun build(impliedFactorMask: BooleanArray? = null, hasSymmetryBreaking: Boolean = false): Problem = Problem(

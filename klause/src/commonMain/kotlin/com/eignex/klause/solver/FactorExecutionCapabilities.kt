@@ -139,39 +139,49 @@ internal fun Factor.builtInExecutionCapabilities(): FactorExecutionCapabilities?
 private fun Factor.generalExecutionCapabilities(): FactorExecutionCapabilities? = when (this) {
     is Table -> if (hi == null) domainRelaxation else finiteDomains
     is RootedTree -> domainRelaxation
-    is Element, is Mdd, is Regular, is GlobalCardinality, is NValue, is SymmetricAllDifferent -> domainRelaxation
-    is AllDifferent -> if (boundsConsistent && presents.isEmpty() && exceptSet.isEmpty()) {
-        boundRelaxation
-    } else {
-        domainRelaxation
+    is Element -> if (isReal) {
+        realArithmetic.copy(propagation = PropagationCapability.BOUNDS_FILTERING, inertReason = null)
+    } else domainRelaxation
+    is Mdd, is Regular, is GlobalCardinality, is NValue, is SymmetricAllDifferent -> domainRelaxation
+    is AllDifferent -> when {
+        isAffine -> if (variables.reals.isEmpty()) finiteFiltering else
+            realArithmetic.copy(relaxation = RelaxationCapability.NONE)
+        boundsConsistent && presents.isEmpty() && exceptSet.isEmpty() -> boundRelaxation
+        else -> domainRelaxation
     }
-    is Abs -> domainRelaxation
-    is WideDivMod -> finiteBounds
-    is DivMod -> finiteDomains
+    is Abs -> when {
+        isReal -> realArithmetic
+        isAffine -> boundRelaxation
+        else -> domainRelaxation
+    }
+    is DivMod -> if (isWide) finiteBounds else finiteDomains
     is Inverse, is ValuePrecede -> finiteDomains
     is Power -> if (base is Power.Coordinate.Integer) finiteDomains else
         realArithmetic.copy(relaxation = if (exponent <= 1) RelaxationCapability.SOUND else RelaxationCapability.NONE)
-    is AffineAbs, is ArrayMinMax, is Product, is Increasing, is ReifiedLinear -> boundRelaxation
-    is Distinct -> if (variables.reals.isEmpty()) finiteFiltering else
-        realArithmetic.copy(relaxation = RelaxationCapability.NONE)
+    is ArrayMinMax -> if (isReal) {
+        if (leafEnforced) realArithmetic.copy(scoring = ScoringCapability.INERT)
+        else realArithmetic.copy(propagation = PropagationCapability.UNSUPPORTED, inertReason = null)
+    } else boundRelaxation
+    is Product -> when (kind) {
+        Product.Kind.INTEGER -> boundRelaxation
+        Product.Kind.MIXED -> realArithmetic
+        Product.Kind.REAL -> if (finiteChoices?.hasGuards == true || finiteChoices?.size == 1) realArithmetic else
+            realArithmetic.copy(relaxation = RelaxationCapability.NONE)
+    }
+    is Increasing, is ReifiedLinear -> boundRelaxation
     is ExactLinear, is ExactLinearInterval -> if (variables.reals.isNotEmpty()) realArithmetic else boundRelaxation
     is LinearIndicator, is LinearIntervalIndicator ->
         if (variables.reals.isNotEmpty()) realArithmetic else filteringRelaxation
     is Linear -> if (constants is RealConstants) realArithmetic else boundRelaxation
     is Circuit, is Cumulative, is Diffn -> filteringRelaxation
     is ComparisonClause, is Xor, is LexLess, is Sort, is AllDifferentTuples -> finiteFiltering
-    is RealElement -> realArithmetic.copy(propagation = PropagationCapability.BOUNDS_FILTERING, inertReason = null)
-    is RealArrayMinMax -> if (leafEnforced) realArithmetic.copy(scoring = ScoringCapability.INERT) else
-        realArithmetic.copy(propagation = PropagationCapability.UNSUPPORTED, inertReason = null)
-    is RealAbs, is RealProduct, is ReifiedRealLinear, is RealLinearInterval -> realArithmetic
+    is ReifiedRealLinear, is RealLinearInterval -> realArithmetic
     is RealFiniteDomain -> if (size == 0) realArithmetic.copy(
         propagation = PropagationCapability.SOUND_FILTERING,
         propagationCheck = AssignmentCheckCapability.EXACT,
         scoring = ScoringCapability.INERT, relaxation = RelaxationCapability.NONE,
         inertReason = "Empty real membership is enforced by finite propagation and exact source certification.",
     ) else realArithmetic.copy(scoring = ScoringCapability.INERT, relaxation = RelaxationCapability.NONE)
-    is ContinuousProduct -> if (finiteChoices?.hasGuards == true || finiteChoices?.size == 1) realArithmetic else
-        realArithmetic.copy(relaxation = RelaxationCapability.NONE)
     is ObjectiveBoundFactor -> objectiveOverlay
     is GaussianXor, is DifferenceSystem -> redundantRows
     is SymmetryHandling -> symmetryRestriction

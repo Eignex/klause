@@ -1,19 +1,18 @@
 package com.eignex.klause.lp.relaxation
 
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
+import com.eignex.klause.factor.arithmetic.Abs
+import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
-import com.eignex.klause.factor.arithmetic.RealAbs
-import com.eignex.klause.factor.arithmetic.RealArrayMinMax
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
 import com.eignex.klause.factor.arithmetic.RealLinearInterval
-import com.eignex.klause.factor.arithmetic.RealProduct
 import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.factor.arithmetic.indicatedLinearForm
-import com.eignex.klause.factor.global.Distinct
-import com.eignex.klause.factor.table.RealElement
+import com.eignex.klause.factor.global.AllDifferent
+import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
@@ -76,7 +75,7 @@ internal fun Problem.provesUnboundedWithinTolerance(
     return factors.all { factor ->
         when {
             factor.variables.reals.all { direction[it].isZero } -> true
-            factor is RealArrayMinMax -> factor.keepsExtremum(
+            factor is ArrayMinMax && factor.isReal -> factor.keepsExtremum(
                 reals, direction, if (scope.isExact(factor.result)) BigFraction.ZERO else slack,
             )
             else -> keepsWithinTolerance(factor, located, direction)
@@ -116,7 +115,8 @@ private fun keepsWithinTolerance(factor: Factor, point: Sample, direction: List<
                 factor.op, constants.bound, constants.strict, point, direction, sided = false,
             )
         }
-        is RealAbs -> {
+        is Abs -> {
+            if (!factor.isReal) return false
             val operand = reals[factor.operand]
             val slope = direction[factor.operand]
             val sign = when {
@@ -144,7 +144,7 @@ private fun keeps(factor: Factor, point: Sample, direction: List<BigFraction>): 
             indicator.form.rows.all { it.keeps(point, direction) }
     }
     return when (factor) {
-        is Distinct -> factor.keeps(point, direction)
+        is AllDifferent -> factor.isAffine && factor.keeps(point, direction)
         is ExactLinear -> factor.keeps(point, direction)
         is ExactLinearInterval -> factor.linearForm.rows.all { it.keeps(point, direction) }
         is RealLinearInterval -> factor.keeps(point, direction, sided = true)
@@ -181,7 +181,7 @@ private fun keeps(factor: Factor, point: Sample, direction: List<BigFraction>): 
             }
         }
 
-        is ContinuousProduct -> {
+        is Product -> if (factor.isInteger) false else {
             val choices = factor.finiteChoices
             if (choices != null) {
                 if (!direction[choices.operand].isZero) return false
@@ -196,26 +196,23 @@ private fun keeps(factor: Factor, point: Sample, direction: List<BigFraction>): 
                 }
                 if (!admitted) return false
             }
-            reals[factor.a] * reals[factor.b] == reals[factor.result] &&
-                (direction[factor.a] * direction[factor.b]).isZero &&
-                direction[factor.result] == direction[factor.a] * reals[factor.b] +
-                reals[factor.a] * direction[factor.b]
+            val a = if (Term.isInt(factor.aRef)) BigFraction.of(point.exactIntValue(factor.a), BIG_ONE)
+            else reals[factor.a]
+            val b = reals[factor.b]
+            val da = if (Term.isInt(factor.aRef)) BigFraction.ZERO else direction[factor.a]
+            val db = direction[factor.b]
+            a * b == reals[factor.result] && (da * db).isZero &&
+                direction[factor.result] == da * b + a * db
         }
 
-        // With the integer operand fixed at k, the product is the row `result − k·operand = 0`.
-        is RealProduct -> {
-            val k = BigFraction.ofLong(point.intValue(factor.intOperand))
-            reals[factor.result] == k * reals[factor.realOperand] &&
-                direction[factor.result] == k * direction[factor.realOperand]
-        }
+        is ArrayMinMax -> factor.isReal && factor.keepsExtremum(reals, direction, BigFraction.ZERO)
 
-        is RealArrayMinMax -> factor.keepsExtremum(reals, direction, BigFraction.ZERO)
-
-        is RealElement -> {
+        is Element -> {
+            if (!factor.isReal) return false
             val position = factor.position(point.intValue(factor.idx)) ?: return false
-            val selected = if (factor.arrIsVars) reals[factor.entries[position]]
-            else BigFraction.ofDouble(factor.constants[position]) ?: return false
-            val slope = if (factor.arrIsVars) direction[factor.entries[position]] else BigFraction.ZERO
+            val selected = if (factor.arrIsVars) reals[factor.realEntries[position]]
+            else BigFraction.ofDouble(factor.realConstants[position]) ?: return false
+            val slope = if (factor.arrIsVars) direction[factor.realEntries[position]] else BigFraction.ZERO
             reals[factor.result] == selected && direction[factor.result] == slope
         }
 
@@ -224,7 +221,7 @@ private fun keeps(factor: Factor, point: Sample, direction: List<BigFraction>): 
 }
 
 // Every operand stays on the envelope side within the slack, and one keeps the same slope as the result.
-private fun RealArrayMinMax.keepsExtremum(
+private fun ArrayMinMax.keepsExtremum(
     reals: List<BigFraction>,
     direction: List<BigFraction>,
     slack: BigFraction,
@@ -341,7 +338,7 @@ private fun LinearRow.keeps(point: Sample, direction: List<BigFraction>, sided: 
     }
 }
 
-private fun Distinct.keeps(point: Sample, direction: List<BigFraction>): Boolean {
+private fun AllDifferent.keeps(point: Sample, direction: List<BigFraction>): Boolean {
     val reals = point.exactReals ?: return false
     val values = operands.map { it.value(point::exactIntValue, point::boolValue, reals::get) }
     val rates = operands.map { it.value({ BIG_ZERO }, { false }, direction::get) - it.constant }

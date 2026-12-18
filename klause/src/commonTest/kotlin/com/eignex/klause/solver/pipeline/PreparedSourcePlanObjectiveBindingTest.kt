@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
-import com.eignex.klause.factor.arithmetic.RealProduct
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.realSource
 import com.eignex.klause.ir.IntDomain
@@ -37,7 +36,7 @@ class PreparedSourcePlanObjectiveBindingTest {
             0,
             1,
             arrayOf(IntDomain(0, 2)),
-            arrayOf(ContinuousProduct(0, 0, 1)),
+            arrayOf(Product.real(0, 0, 1)),
             numRealVars = 2,
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(2.0, 4.0),
@@ -216,7 +215,7 @@ class PreparedSourcePlanObjectiveBindingTest {
             0,
             1,
             arrayOf(IntDomain(1, 2)),
-            arrayOf(RealProduct(0, 0, 1, 1.0, 4.0)),
+            arrayOf(Product.mixed(0, 0, 1)),
             numRealVars = 2,
             realLower = doubleArrayOf(1.0, 4.0),
             realUpper = doubleArrayOf(4.0, 4.0),

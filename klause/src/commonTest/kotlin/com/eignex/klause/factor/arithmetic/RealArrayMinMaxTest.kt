@@ -20,7 +20,7 @@ class RealArrayMinMaxTest {
                 0,
                 0,
                 emptyArray(),
-                arrayOf<Factor>(RealArrayMinMax(2, intArrayOf(0, 1, 0), max)),
+                arrayOf<Factor>(ArrayMinMax.real(2, intArrayOf(0, 1, 0), max)),
                 numRealVars = 3,
                 realLower = doubleArrayOf(1.0, 2.0, result),
                 realUpper = doubleArrayOf(1.0, 2.0, result),
@@ -40,7 +40,7 @@ class RealArrayMinMaxTest {
                 0,
                 0,
                 emptyArray(),
-                arrayOf<Factor>(RealArrayMinMax(0, intArrayOf(0, 1, 0), max)),
+                arrayOf<Factor>(ArrayMinMax.real(0, intArrayOf(0, 1, 0), max)),
                 numRealVars = 2,
                 realLower = doubleArrayOf(selected, 1.5),
                 realUpper = doubleArrayOf(selected, 1.5),
@@ -54,10 +54,10 @@ class RealArrayMinMaxTest {
 
     @Test
     fun `real extremum remapping should preserve ordered repeated operands`() {
-        val source = RealArrayMinMax(0, intArrayOf(1, 0, 1), max = true)
+        val source = ArrayMinMax.real(0, intArrayOf(1, 0, 1), max = true)
         val mapping = VarRemap(intArrayOf(), intArrayOf(), intArrayOf(1, 0))
 
-        val remapped = assertIs<RealArrayMinMax>(source.remap(mapping))
+        val remapped = assertIs<ArrayMinMax>(source.remap(mapping))
 
         assertEquals(1, remapped.result)
         assertContentEquals(intArrayOf(0, 1, 0), remapped.xs)

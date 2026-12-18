@@ -28,6 +28,10 @@ internal interface KeySink {
 
     fun realVar(id: Int)
 
+    fun termVar(ref: Int)
+
+    fun sortedTermVars(a: Int, b: Int)
+
     fun boolVar(id: Int)
 
     fun sortedBoolVars(ids: IntArray)
@@ -73,6 +77,11 @@ internal class MaterializingKeySink(private val kind: FactorKind, expectedWords:
     override fun intVars(ids: IntArray) = b.ints(ids)
     override fun sortedIntVars(ids: IntArray) = b.sortedInts(ids)
     override fun realVar(id: Int) = b.int(id)
+    override fun termVar(ref: Int) = b.int(ref)
+    override fun sortedTermVars(a: Int, b: Int) {
+        this.b.int(minOf(a, b))
+        this.b.int(maxOf(a, b))
+    }
     override fun boolVar(id: Int) = b.int(id)
     override fun sortedBoolVars(ids: IntArray) = b.sortedInts(ids)
     override fun boolLit(lit: Int) = b.int(lit)
@@ -128,6 +137,15 @@ internal class HashingKeySink(private val kind: FactorKind, private val mapping:
     override fun sortedIntVars(ids: IntArray) = sortedImages(ids) { mapping.int(it) }
 
     override fun realVar(id: Int) = word(mapping.real(id).toLong())
+
+    override fun termVar(ref: Int) = word(Term.remap(ref, mapping).toLong())
+
+    override fun sortedTermVars(a: Int, b: Int) {
+        val x = Term.remap(a, mapping)
+        val y = Term.remap(b, mapping)
+        word(minOf(x, y).toLong())
+        word(maxOf(x, y).toLong())
+    }
 
     override fun boolVar(id: Int) = word(mapping.bool(id).toLong())
 

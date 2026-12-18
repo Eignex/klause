@@ -2,7 +2,7 @@ package com.eignex.klause.theory
 
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.global.Distinct
+import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
@@ -37,14 +37,14 @@ class DistinctEncodersTest {
     @Test
     fun `selected exact distinct linear encoding should preserve whole Boolean reification`() {
         for (truth in listOf(false, true)) {
-            val distinct = Distinct((0..1).map {
-                Distinct.Operand(intArrayOf(Term.ofRealVar(it)), listOf(BigFraction.ONE))
+            val distinct = AllDifferent((0..1).map {
+                AllDifferent.Operand(intArrayOf(Term.ofRealVar(it)), listOf(BigFraction.ONE))
             }, activator = 0)
             val source = Problem(1, 0, emptyArray(),
                 arrayOf<Factor>(distinct, Clause(intArrayOf(Lit.make(0, truth)))),
                 numRealVars = 2, realLower = doubleArrayOf(1.0, 1.0), realUpper = doubleArrayOf(1.0, 1.0))
             val providers = FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
-                if (factor === distinct && target == EncodingTarget.LINEAR) DistinctEncoders.linear
+                if (factor === distinct && target == EncodingTarget.LINEAR) AllDifferentEncoder.linear
                 else BuiltInEncoderProvider.select(factor, target)
             })
             val plan = source.prepareExecutionPlan(providers)
@@ -67,14 +67,14 @@ class DistinctEncodersTest {
     @Test
     fun `selected exact distinct rows should preserve integer and real namespaces`() {
         for ((real, expectedSat) in listOf(1.0 to false, 2.0 to true)) {
-            val distinct = Distinct(listOf(
-                Distinct.Operand(intArrayOf(Term.ofIntVar(0)), listOf(BigFraction.ONE)),
-                Distinct.Operand(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE)),
+            val distinct = AllDifferent(listOf(
+                AllDifferent.Operand(intArrayOf(Term.ofIntVar(0)), listOf(BigFraction.ONE)),
+                AllDifferent.Operand(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE)),
             ))
             val source = Problem(0, 1, arrayOf(IntDomain(1, 1)), arrayOf(distinct), numRealVars = 1,
                 realLower = doubleArrayOf(real), realUpper = doubleArrayOf(real))
             val providers = FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
-                if (factor === distinct && target == EncodingTarget.LINEAR) DistinctEncoders.linear
+                if (factor === distinct && target == EncodingTarget.LINEAR) AllDifferentEncoder.linear
                 else BuiltInEncoderProvider.select(factor, target)
             })
             val installed = assertNotNull(providers.prepare(source).linearTheoryModel(EncodingTarget.LINEAR))
@@ -87,13 +87,13 @@ class DistinctEncodersTest {
 
     @Test
     fun `selected polynomial distinct encoding should refute a pinned affine collision`() {
-        val distinct = Distinct((0..1).map {
-            Distinct.Operand(intArrayOf(Term.ofRealVar(it)), listOf(BigFraction.ONE))
+        val distinct = AllDifferent((0..1).map {
+            AllDifferent.Operand(intArrayOf(Term.ofRealVar(it)), listOf(BigFraction.ONE))
         })
         val source = Problem(0, 0, emptyArray(), arrayOf(distinct), numRealVars = 2,
             realLower = doubleArrayOf(1.0, 1.0), realUpper = doubleArrayOf(1.0, 1.0))
         val providers = FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
-            if (factor === distinct && target == EncodingTarget.POLYNOMIAL) DistinctEncoders.polynomial
+            if (factor === distinct && target == EncodingTarget.POLYNOMIAL) AllDifferentEncoder.polynomial
             else BuiltInEncoderProvider.select(factor, target)
         })
         val shared = assertNotNull(source.preparePolynomialExecutionPlan(providers = providers).polynomialModel)
@@ -106,14 +106,14 @@ class DistinctEncodersTest {
 
     @Test
     fun `cancelled distinct installation should publish no partial enforcing relation`() {
-        val distinct = Distinct((0..2).map {
-            Distinct.Operand(intArrayOf(Term.ofRealVar(it)), listOf(BigFraction.ONE))
+        val distinct = AllDifferent((0..2).map {
+            AllDifferent.Operand(intArrayOf(Term.ofRealVar(it)), listOf(BigFraction.ONE))
         })
         val source = Problem(0, 0, emptyArray(), arrayOf(distinct), numRealVars = 3,
             realLower = DoubleArray(3) { Double.NEGATIVE_INFINITY },
             realUpper = DoubleArray(3) { Double.POSITIVE_INFINITY })
         val providers = FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
-            if (factor === distinct && target == EncodingTarget.LINEAR) DistinctEncoders.linear
+            if (factor === distinct && target == EncodingTarget.LINEAR) AllDifferentEncoder.linear
             else BuiltInEncoderProvider.select(factor, target)
         })
         var work = 0L

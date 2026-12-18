@@ -4,7 +4,6 @@ import com.eignex.klause.arithmetic.json.BigFractionSerializer
 import com.eignex.klause.factor.circuit.Circuit
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.AllDifferentTuples
-import com.eignex.klause.factor.global.Distinct
 import com.eignex.klause.factor.global.GlobalCardinality
 import com.eignex.klause.factor.global.Increasing
 import com.eignex.klause.factor.global.Inverse
@@ -19,20 +18,9 @@ import kotlinx.serialization.Serializable
 
 // `presents` are the optional-presence literals of an optional global, aligned with its operands.
 
-@Serializable
-internal class AllDifferentPayload(
-    val vars: IntArray,
-    val presents: IntArray? = null,
-    val except: LongArray? = null,
-    val boundsConsistent: Boolean = false,
-)
-
-@Serializable
-internal class AllDifferentTuplesPayload(val tuples: List<IntArray>)
-
 // Exact affine operand over `Term` codes.
 @Serializable
-internal class DistinctOperandPayload(
+internal class AllDifferentOperandPayload(
     val terms: IntArray,
     val coefficients: List<
         @Serializable(with = BigFractionSerializer::class)
@@ -42,7 +30,18 @@ internal class DistinctOperandPayload(
 )
 
 @Serializable
-internal class DistinctPayload(val operands: List<DistinctOperandPayload>, val activator: Int? = null)
+internal class AllDifferentPayload(
+    val vars: IntArray? = null,
+    val presents: IntArray? = null,
+    val except: LongArray? = null,
+    val boundsConsistent: Boolean = false,
+    val affine: Boolean = false,
+    val operands: List<AllDifferentOperandPayload>? = null,
+    val activator: Int? = null,
+)
+
+@Serializable
+internal class AllDifferentTuplesPayload(val tuples: List<IntArray>)
 
 // Counts are either [countVars] columns or fixed [countLow]..[countHigh] ranges.
 @Serializable
@@ -110,39 +109,39 @@ private fun IntArray.orNullIfEmpty(): IntArray? = takeIf { it.isNotEmpty() }
 
 private fun LongArray.orNullIfEmpty(): LongArray? = takeIf { it.isNotEmpty() }
 
-private fun Distinct.payload(): DistinctPayload = DistinctPayload(
-    operands.map { DistinctOperandPayload(it.references, it.coefficients, it.constant) },
-    activator.takeUnless { it == LinearRow.ALWAYS },
-)
+private fun AllDifferent.payload(): AllDifferentPayload = if (isAffine) {
+    AllDifferentPayload(
+        affine = true,
+        operands = operands.map {
+            AllDifferentOperandPayload(it.references, it.coefficients, it.constant)
+        }.ifEmpty { null },
+        activator = activator.takeUnless { it == LinearRow.ALWAYS },
+    )
+} else {
+    AllDifferentPayload(vars, presents.orNullIfEmpty(), exceptSet.orNullIfEmpty(), boundsConsistent)
+}
 
-private fun DistinctPayload.toDistinct(): Distinct = Distinct(
-    operands.map { operand ->
-        require(operand.terms.size == operand.coefficients.size) { "terms and coefficients must align" }
-        Distinct.Operand(operand.terms, operand.coefficients, operand.constant)
-    },
-    activator ?: LinearRow.ALWAYS,
-)
+private fun AllDifferentPayload.toAllDifferent(): AllDifferent = if (affine) {
+    require(vars == null && presents == null && except == null && !boundsConsistent)
+    AllDifferent(
+        (operands ?: emptyList()).map { operand ->
+            require(operand.terms.size == operand.coefficients.size) { "terms and coefficients must align" }
+            AllDifferent.Operand(operand.terms, operand.coefficients, operand.constant)
+        },
+        activator ?: LinearRow.ALWAYS,
+    )
+} else {
+    require(operands == null && activator == null)
+    AllDifferent(requireNotNull(vars), presents ?: IntArray(0), except ?: LongArray(0), boundsConsistent)
+}
 
 internal fun globalFactorCodecs(): List<FactorCodec<*, *>> = listOf(
-    factorCodec<AllDifferent, AllDifferentPayload>(
-        "allDifferent",
-        {
-            AllDifferentPayload(
-                it.vars, it.presents.orNullIfEmpty(), it.exceptSet.orNullIfEmpty(), it.boundsConsistent,
-            )
-        },
-        {
-            AllDifferent(
-                it.vars, it.presents ?: IntArray(0), it.except ?: LongArray(0), it.boundsConsistent,
-            )
-        },
-    ),
+    factorCodec<AllDifferent, AllDifferentPayload>("allDifferent", { it.payload() }, { it.toAllDifferent() }),
     factorCodec<AllDifferentTuples, AllDifferentTuplesPayload>(
         "allDifferentTuples",
         { AllDifferentTuplesPayload(it.tuples) },
         { AllDifferentTuples(it.tuples) },
     ),
-    factorCodec<Distinct, DistinctPayload>("distinct", { it.payload() }, { it.toDistinct() }),
     factorCodec<GlobalCardinality, GlobalCardinalityPayload>(
         "globalCardinality",
         {

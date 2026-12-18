@@ -1,10 +1,10 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
+import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
-import com.eignex.klause.factor.arithmetic.RealArrayMinMax
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
 import com.eignex.klause.factor.codec.factorCodecSamples
 import com.eignex.klause.factor.codec.sampleWide
@@ -45,10 +45,13 @@ class PreparedFiniteRealSupportTest(
                 .mapIndexed { index, (key, factor) ->
                     val operations = when (key) {
                         "exactLinear", "exactLinearInterval", "realLinearInterval",
-                        "realProduct", "realAbs", "realFiniteDomain", "realElement",
+                        "abs", "realFiniteDomain", "element",
                         -> finite
-                        "continuousProduct" -> if ((factor as ContinuousProduct).finiteChoices != null) finite
-                        else polynomial
+                        "product" -> when ((factor as Product).kind) {
+                            Product.Kind.MIXED -> finite
+                            Product.Kind.REAL -> if (factor.finiteChoices != null) finite else polynomial
+                            Product.Kind.INTEGER -> emptySet()
+                        }
                         "power" -> polynomial
                         else -> emptySet()
                     }
@@ -59,7 +62,7 @@ class PreparedFiniteRealSupportTest(
                     doubleArrayOf(1.0), LinearOp.LE, 1.0), finite),
                 Triple("affine-real-power", Power(Power.Coordinate.Real(SourceRealId(0)), 1,
                     Power.Coordinate.Real(SourceRealId(1))), finite),
-                Triple("leaf-extremum", RealArrayMinMax(0, intArrayOf(1, 2), false).leafEnforcedCopy(), finite),
+                Triple("leaf-extremum", ArrayMinMax.real(0, intArrayOf(1, 2), false).leafEnforcedCopy(), finite),
                 Triple("empty-real-membership", RealFiniteDomain(0, doubleArrayOf()), finite),
                 Triple("wide-strict-row", ExactLinear.of(intArrayOf(Term.ofRealVar(0)),
                     listOf(BigFraction.of(sampleWide, BIG_ONE)), LinearOp.LE, BigFraction.ONE,

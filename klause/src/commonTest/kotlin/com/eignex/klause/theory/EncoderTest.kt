@@ -2,9 +2,8 @@ package com.eignex.klause.theory
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.RealProduct
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.ir.Factor
@@ -506,7 +505,7 @@ class EncoderTest {
 
     @Test
     fun `conditioned linear product encoding should retain each captured integer value`() {
-        val product = RealProduct(0, 0, 1, -2.0, 2.0)
+        val product = Product.mixed(0, 0, 1)
         val source = Problem(
             0,
             1,
@@ -549,8 +548,8 @@ class EncoderTest {
 
     @Test
     fun `polynomial installations should reject auxiliaries borrowed from another factor scope`() {
-        val first = ContinuousProduct(0, 0, 0)
-        val second = ContinuousProduct(1, 1, 1)
+        val first = Product.real(0, 0, 0)
+        val second = Product.real(1, 1, 1)
         val source = Problem(
             0,
             0,

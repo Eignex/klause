@@ -1,7 +1,7 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.factor.arithmetic.RealProduct
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.ObjectiveSense
@@ -202,7 +202,7 @@ class SmtLibAdmissionTest {
         val result = BacktrackSolver.source(source.model).solve()
 
         val witness = assertIs<OpenTheoryResult.Sat>(result).assignment
-        assertTrue(source.model.factors.any { it is RealProduct })
+        assertTrue(source.model.factors.any { it is Product && it.isMixed })
         assertEquals("2", witness.intValue(source.intVarNames.getValue("n")))
         assertTrue(witness.intValue(source.intVarNames.getValue("q")).toLong() >= 0)
         assertTrue(source.model.intBounds.isOpenUpper(source.intVarNames.getValue("q")))
@@ -243,7 +243,7 @@ class SmtLibAdmissionTest {
 
         val witness = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source.model).solve()).assignment
 
-        assertTrue(source.model.factors.any { it is RealProduct })
+        assertTrue(source.model.factors.any { it is Product && it.isMixed })
         assertTrue(source.model.factors.any { it is AllDifferent })
         assertEquals("2", witness.intValue(source.intVarNames.getValue("n")))
         assertEquals("1", witness.intValue(source.intVarNames.getValue("m")))

@@ -32,52 +32,101 @@ enum class DivisionConvention {
 
 /**
  * Correlated integer quotient and remainder: `dividend = divisor * quotient + remainder`.
- * The divisor must be nonzero. Arithmetic is exact, including a quotient beyond a signed word;
- * a finite consumer rejects that quotient when its declared output cannot hold it.
- * Repeated variable roles remain simultaneous equalities after remapping.
+ * The divisor must be nonzero. Wide affine forms keep exact digit-view expressions on the factor
+ * so values wider than `Long` never enter `IntDomain` or the trail.
  */
 class DivMod private constructor(
-    /** Dividend coordinate. */
+    /** Dividend coordinate (`-1` for wide affine forms). */
     val dividend: Int,
     /** Divisor coordinate, absent for a literal divisor. */
     val divisor: Int?,
     /** Exact literal divisor, absent for a variable divisor. */
     val constantDivisor: BigInt?,
-    /** Quotient coordinate. */
+    /** Quotient coordinate (`-1` for wide affine forms). */
     val quotient: Int,
-    /** Remainder coordinate. */
+    /** Remainder coordinate (`-1` for wide affine forms). */
     val remainder: Int,
     /** Source rounding convention. */
     val convention: DivisionConvention,
+    internal val wideDividend: WideAffineInt?,
+    internal val wideQuotient: WideAffineInt?,
+    internal val wideRemainder: WideAffineInt?,
 ) : Factor {
     /** Construct division by an integer source coordinate. */
-    constructor(dividend: Int, divisor: Int, quotient: Int, remainder: Int,
-        convention: DivisionConvention = DivisionConvention.TRUNCATING) :
-        this(dividend, divisor, null, quotient, remainder, convention)
+    constructor(
+        dividend: Int,
+        divisor: Int,
+        quotient: Int,
+        remainder: Int,
+        convention: DivisionConvention = DivisionConvention.TRUNCATING,
+    ) : this(dividend, divisor, null, quotient, remainder, convention, null, null, null)
 
     /** Construct division by an exact integer literal, including arbitrary-width constants. */
-    constructor(dividend: Int, divisor: BigInt, quotient: Int, remainder: Int,
-        convention: DivisionConvention = DivisionConvention.TRUNCATING) :
-        this(dividend, null, divisor, quotient, remainder, convention)
+    constructor(
+        dividend: Int,
+        divisor: BigInt,
+        quotient: Int,
+        remainder: Int,
+        convention: DivisionConvention = DivisionConvention.TRUNCATING,
+    ) : this(dividend, null, divisor, quotient, remainder, convention, null, null, null)
 
-    override val variables: VarList = IntVars(if (divisor == null) intArrayOf(dividend, quotient, remainder)
-    else intArrayOf(dividend, divisor, quotient, remainder))
+    internal constructor(
+        dividend: WideAffineInt,
+        divisor: BigInt,
+        quotient: WideAffineInt,
+        remainder: WideAffineInt,
+        convention: DivisionConvention = DivisionConvention.EUCLIDEAN,
+    ) : this(-1, null, divisor, -1, -1, convention, dividend, quotient, remainder)
 
-    override fun remap(mapping: VarRemap): Factor = DivMod(mapping.int(dividend), divisor?.let(mapping::int),
-        constantDivisor, mapping.int(quotient), mapping.int(remainder), convention)
+    internal val isWide: Boolean get() = wideDividend != null
+
+    override val variables: VarList = IntVars(
+        if (wideDividend != null) {
+            (wideDividend.coefficients.keys + checkNotNull(wideQuotient).coefficients.keys +
+                checkNotNull(wideRemainder).coefficients.keys).distinct().toIntArray()
+        } else if (divisor == null) {
+            intArrayOf(dividend, quotient, remainder)
+        } else {
+            intArrayOf(dividend, divisor, quotient, remainder)
+        },
+    )
+
+    override fun remap(mapping: VarRemap): Factor = if (wideDividend != null) {
+        DivMod(
+            wideDividend.remap(mapping), checkNotNull(constantDivisor),
+            checkNotNull(wideQuotient).remap(mapping), checkNotNull(wideRemainder).remap(mapping), convention,
+        )
+    } else {
+        DivMod(
+            mapping.int(dividend), divisor?.let(mapping::int), constantDivisor,
+            mapping.int(quotient), mapping.int(remainder), convention, null, null, null,
+        )
+    }
 
     override fun structuralKey(): StructuralKey = materializeKey(FactorKind.DIV_MOD, ::buildKey)
 
-    override fun remapStructuralHash(mapping: VarRemap): Int = hashRemappedKey(FactorKind.DIV_MOD, mapping, ::buildKey)
+    override fun remapStructuralHash(mapping: VarRemap): Int = if (wideDividend != null) {
+        remap(mapping).structuralKey().hashCode()
+    } else {
+        hashRemappedKey(FactorKind.DIV_MOD, mapping, ::buildKey)
+    }
 
     private fun buildKey(sink: KeySink) {
+        sink.bool(wideDividend != null)
         sink.enum(convention)
-        sink.intVar(dividend)
-        sink.bool(divisor != null)
-        if (divisor != null) sink.intVar(divisor)
-        else sink.constInts(checkNotNull(constantDivisor).toString().map { it.code }.toIntArray())
-        sink.intVar(quotient)
-        sink.intVar(remainder)
+        if (wideDividend != null) {
+            sink.constInts(checkNotNull(constantDivisor).toString().map { it.code }.toIntArray())
+            wideDividend.buildKey(sink)
+            checkNotNull(wideQuotient).buildKey(sink)
+            checkNotNull(wideRemainder).buildKey(sink)
+        } else {
+            sink.intVar(dividend)
+            sink.bool(divisor != null)
+            if (divisor != null) sink.intVar(divisor)
+            else sink.constInts(checkNotNull(constantDivisor).toString().map { it.code }.toIntArray())
+            sink.intVar(quotient)
+            sink.intVar(remainder)
+        }
     }
 
     internal fun wordOutputs(a: Long, b: Long): Pair<Long, Long>? {

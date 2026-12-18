@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
@@ -39,7 +39,7 @@ class AffineObjectiveOperationProducerTest(private val engine: FiniteEngine, pri
             1,
             1,
             arrayOf(IntDomain(0, 1)),
-            arrayOf(ContinuousProduct(0, 0, 1)),
+            arrayOf(Product.real(0, 0, 1)),
             numRealVars = 2,
             realLower = doubleArrayOf(-1.0, 0.0),
             realUpper = doubleArrayOf(1.0, 1.0),
@@ -79,7 +79,7 @@ class AffineObjectiveOperationProducerTest(private val engine: FiniteEngine, pri
             1,
             1,
             arrayOf(IntDomain(0, 1)),
-            arrayOf(ContinuousProduct(0, 0, 1)),
+            arrayOf(Product.real(0, 0, 1)),
             numRealVars = 2,
             realLower = doubleArrayOf(-1.0, 0.0),
             realUpper = doubleArrayOf(1.0, 1.0),
@@ -119,7 +119,7 @@ class AffineObjectiveOperationProducerTest(private val engine: FiniteEngine, pri
             1,
             1,
             arrayOf(IntDomain(0, 1)),
-            arrayOf(ContinuousProduct(0, 0, 1)),
+            arrayOf(Product.real(0, 0, 1)),
             numRealVars = 2,
             realLower = doubleArrayOf(-1.0, 0.0),
             realUpper = doubleArrayOf(1.0, 1.0),
@@ -160,7 +160,7 @@ class AffineObjectiveOperationProducerTest(private val engine: FiniteEngine, pri
             1,
             1,
             arrayOf(IntDomain(0, 1)),
-            arrayOf(ContinuousProduct(0, 0, 1)),
+            arrayOf(Product.real(0, 0, 1)),
             numRealVars = 2,
             realLower = doubleArrayOf(-1.0, 0.0),
             realUpper = doubleArrayOf(1.0, 1.0),
@@ -201,7 +201,7 @@ class AffineObjectiveOperationProducerTest(private val engine: FiniteEngine, pri
             1,
             1,
             arrayOf(IntDomain(0, 1)),
-            arrayOf(ContinuousProduct(0, 0, 1)),
+            arrayOf(Product.real(0, 0, 1)),
             numRealVars = 2,
             realLower = doubleArrayOf(-1.0, 0.0),
             realUpper = doubleArrayOf(1.0, 1.0),
@@ -230,7 +230,7 @@ class AffineObjectiveOperationProducerTest(private val engine: FiniteEngine, pri
             1,
             1,
             arrayOf(IntDomain(0, 1)),
-            arrayOf(ContinuousProduct(0, 0, 1)),
+            arrayOf(Product.real(0, 0, 1)),
             numRealVars = 2,
             realLower = doubleArrayOf(-1.0, 0.0),
             realUpper = doubleArrayOf(1.0, 1.0),
@@ -260,7 +260,7 @@ class AffineObjectiveOperationProducerTest(private val engine: FiniteEngine, pri
             1,
             1,
             arrayOf(IntDomain(0, 1)),
-            arrayOf(ContinuousProduct(0, 0, 1)),
+            arrayOf(Product.real(0, 0, 1)),
             numRealVars = 2,
             realLower = doubleArrayOf(-1.0, 0.0),
             realUpper = doubleArrayOf(1.0, 1.0),

@@ -4,8 +4,7 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.factor.arithmetic.DivMod
 import com.eignex.klause.factor.arithmetic.DivisionConvention
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.RealProduct
-import com.eignex.klause.factor.arithmetic.WideDivMod
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -150,7 +149,7 @@ class DivModEncoderTest {
             """.trimIndent(),
         )
         val source = parsed.model
-        val factor = source.factors.filterIsInstance<WideDivMod>().single()
+        val factor = source.factors.filterIsInstance<DivMod>().single { it.isWide }
         val queries = OpenExactNeighborhood(source, TheoryParams(), preparedSource = source.prepareExecutionPlan())
 
         val sample = queries.use {
@@ -246,7 +245,7 @@ class DivModEncoderTest {
             0,
             4,
             arrayOf(IntDomain(7, 7), IntDomain(2, 3), IntDomain(2, 3), IntDomain(1, 1)),
-            arrayOf<Factor>(DivMod(0, 1, 2, 3), RealProduct(2, 0, 1, 1.0, 1.0)),
+            arrayOf<Factor>(DivMod(0, 1, 2, 3), Product.mixed(2, 0, 1)),
             numRealVars = 2,
             realLower = doubleArrayOf(1.0, 3.0),
             realUpper = doubleArrayOf(1.0, 3.0),
@@ -267,7 +266,7 @@ class DivModEncoderTest {
             arrayOf(IntDomain(7, 7), IntDomain(2, 3), IntDomain(2, 3), IntDomain(1, 1)),
             arrayOf<Factor>(
                 DivMod(0, 1, 2, 3),
-                RealProduct(2, 0, 1, 1.0, 1.0),
+                Product.mixed(2, 0, 1),
                 Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 3),
             ),
             numRealVars = 2,

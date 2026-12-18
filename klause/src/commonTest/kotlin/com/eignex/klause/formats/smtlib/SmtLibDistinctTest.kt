@@ -2,7 +2,6 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.global.AllDifferent
-import com.eignex.klause.factor.global.Distinct
 import com.eignex.klause.ir.PolynomialDistinct
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.propagation.bake
@@ -50,7 +49,7 @@ class SmtLibDistinctTest {
         }.toSet()
 
         assertEquals(0, source.model.numIntVars)
-        assertEquals(1, source.model.factors.filterIsInstance<Distinct>().size)
+        assertEquals(1, source.model.factors.filterIsInstance<AllDifferent>().count { it.isAffine })
         assertEquals(setOf(false to false, true to true), points)
     }
 
@@ -64,7 +63,7 @@ class SmtLibDistinctTest {
         }.toSet()
 
         assertEquals(setOf(0L to 1L), points)
-        assertEquals(1, source.model.factors.filterIsInstance<Distinct>().size)
+        assertEquals(1, source.model.factors.filterIsInstance<AllDifferent>().count { it.isAffine })
     }
 
     @Test
@@ -108,7 +107,7 @@ class SmtLibDistinctTest {
         val source = SmtLib.parse("(declare-const x Int) (declare-const y Int) " +
             "(assert (distinct (* $coefficient x) (* $coefficient y)))")
 
-        val relation = source.model.factors.filterIsInstance<Distinct>().single()
+        val relation = source.model.factors.filterIsInstance<AllDifferent>().single { it.isAffine }
 
         assertEquals(2, source.model.numIntVars)
         assertEquals(List(2) { listOf(BigFraction.of(parseBigInt(coefficient), BIG_ONE)) },

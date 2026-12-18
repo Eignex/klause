@@ -225,7 +225,7 @@ object LpAutoConfig {
                     rows += 1
                 }
 
-                is AllDifferent -> allDifferent = true
+                is AllDifferent -> if (!f.isAffine) allDifferent = true
 
                 is GlobalCardinality -> {
                     globalCardinality = true
@@ -250,11 +250,11 @@ object LpAutoConfig {
                 is Circuit -> circuit = true
 
                 // A variable-array Element builds the big-M form of the hull.
-                is Element -> constArrayElement = true
+                is Element -> if (!f.isReal) constArrayElement = true
 
-                is ArrayMinMax -> arrayMinMax = true
+                is ArrayMinMax -> if (!f.isReal) arrayMinMax = true
 
-                is Product -> product = true
+                is Product -> if (f.isInteger) product = true
 
                 is Table -> table = true
 
@@ -519,7 +519,7 @@ object LpAutoConfig {
         val groups = LinkedHashMap<Int, MutableList<Element>>()
         for (factor in problem.factors) {
             if (++visits % CONSTRUCTION_BATCH_SIZE == 0) yield(Unit)
-            if (factor is Element) groups.getOrPut(factor.idx) { ArrayList() }.add(factor)
+            if (factor is Element && !factor.isReal) groups.getOrPut(factor.idx) { ArrayList() }.add(factor)
         }
         val estimates = ArrayList<HullEstimate>()
         for ((index, factors) in groups) {

@@ -3,7 +3,6 @@ package com.eignex.klause.formats.smtlib
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.table.Element
-import com.eignex.klause.factor.table.RealElement
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.propagation.bake
@@ -282,7 +281,7 @@ class SmtLibSelectionTest {
                 assertIs<OpenTheoryResult.Sat>(result, result.toString()).assignment
                     .realValue(parsed.realVarNames.getValue("y")),
             )
-            assertEquals(1, parsed.model.factors.filterIsInstance<RealElement>().size)
+            assertEquals(1, parsed.model.factors.count { it is Element && it.isReal })
         }
     }
 

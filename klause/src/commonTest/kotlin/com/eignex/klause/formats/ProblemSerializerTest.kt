@@ -149,9 +149,9 @@ class ProblemSerializerTest {
           {"globalCardinality":{"xs":[],"cover":[],"countVars":[]}},
           {"globalCardinality":{"xs":[],"cover":[],"countLow":[],"countHigh":[]}},
           {"diffn":{"xs":[],"ys":[],"widths":[],"heights":[],"widthVars":[],"heightVars":[]}},
-          {"realElement":{"index":0,"result":0,"values":[]}},
-          {"realElement":{"index":0,"result":1,"vars":[]}},
-          {"continuousProduct":{"a":0,"b":1,"result":0,"choiceOperand":0,"choices":[],"guards":[]}},
+          {"element":{"index":0,"result":0,"real":true,"realValues":[]}},
+          {"element":{"index":0,"result":1,"real":true,"vars":[]}},
+          {"product":{"a":0,"b":1,"result":0,"kind":"REAL","choiceOperand":0,"choices":[],"guards":[]}},
           {"symmetryHandling":{"generators":[{"ints":[],"bools":[]}],"lexOrder":[]}}
         ]}"""
         val source = json.decodeFromString(document)

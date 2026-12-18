@@ -1,7 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.RealProduct
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
@@ -34,7 +34,7 @@ class FiniteExactNeighborhoodTest {
             1,
             arrayOf(IntDomain(3, 3)),
             arrayOf(
-                RealProduct(0, 0, 1, 0.0, 1.0),
+                Product.mixed(0, 0, 1),
                 Linear(
                     intArrayOf(),
                     doubleArrayOf(),
@@ -69,7 +69,7 @@ class FiniteExactNeighborhoodTest {
             1,
             arrayOf(IntDomain(3, 3)),
             arrayOf(
-                RealProduct(0, 0, 1, 0.0, 1.0),
+                Product.mixed(0, 0, 1),
                 Linear(
                     intArrayOf(),
                     doubleArrayOf(),

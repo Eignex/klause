@@ -1,7 +1,7 @@
 package com.eignex.klause.compile
 
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.model.ContinuousRealEquality
 import com.eignex.klause.model.ContinuousRealExpr
 import com.eignex.klause.model.FloatSpec
@@ -35,7 +35,7 @@ class CompilerContinuousProductsTest {
         )
 
         val compiled = definition.compile()
-        val factor = compiled.problem.factors.filterIsInstance<ContinuousProduct>().single()
+        val factor = compiled.problem.factors.filterIsInstance<Product>().single { it.isReal }
 
         assertEquals(0, factor.a)
         assertEquals(factor.a, factor.b)
@@ -54,7 +54,7 @@ class CompilerContinuousProductsTest {
             ),
         )
 
-        val products = definition.compile().problem.factors.filterIsInstance<ContinuousProduct>()
+        val products = definition.compile().problem.factors.filterIsInstance<Product>().filter { it.isReal }
 
         assertEquals(2, products.size)
         assertEquals(products[0].result, products[1].a)
@@ -98,7 +98,7 @@ class CompilerContinuousProductsTest {
         }
         for (factor in compiled.problem.factors) {
             when (factor) {
-                is ContinuousProduct -> values[factor.result] = values[factor.a] * values[factor.b]
+                is Product -> if (factor.isReal) values[factor.result] = values[factor.a] * values[factor.b]
 
                 is Linear -> {
                     val constants = assertNotNull(factor.realConstants)
@@ -112,7 +112,7 @@ class CompilerContinuousProductsTest {
                 }
             }
         }
-        val products = compiled.problem.factors.filterIsInstance<ContinuousProduct>()
+        val products = compiled.problem.factors.filterIsInstance<Product>().filter { it.isReal }
 
         assertEquals(tenth * BigFraction.ofDouble(0.5)!!, values[products.last().result])
         assertEquals(tenth, values[products.last().b])
@@ -127,7 +127,7 @@ class CompilerContinuousProductsTest {
         )
 
         val problem = SchemaDef<SchemaEntry>(mapOf("square" to NamedConstraint(equality))).compile().problem
-        val product = problem.factors.filterIsInstance<ContinuousProduct>().single()
+        val product = problem.factors.filterIsInstance<Product>().single { it.isReal }
         val operand = BigFraction.ofDouble(problem.realLower[product.a])!!
         val rounded = BigFraction.ofDouble(0.1 * 0.1)!!
 

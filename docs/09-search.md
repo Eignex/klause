@@ -905,7 +905,7 @@ deletions with the same Hall explanation. Untrailed root mirrors use compact
 hole history. Value events complete the channel fixpoint. Aliased arrays and
 domains requiring bounds filtering keep both filters.
 
-Unguarded affine integer Distinct projects unit operands onto a shared value graph
+Unguarded affine integer `AllDifferent` projects unit operands onto a shared value graph
 without adding finite coordinates. Exact offsets identify values; a compact
 translated universe uses signed words when its width fits, otherwise value keys
 remain arbitrary precision. Matching and SCC filtering remove source values directly.

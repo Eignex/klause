@@ -1,7 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
 import com.eignex.klause.factor.arithmetic.ExactLinear
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -50,7 +50,7 @@ class PreparedEncodingFailureTest(private val route: String, private val failure
         val prefix: Factor = if (route == "linear") {
             ExactLinear.of(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
                 LinearOp.GE, BigFraction.ZERO)
-        } else ContinuousProduct(0, 0, 1)
+        } else Product.real(0, 0, 1)
         val source = Problem(1, 1, arrayOf(IntDomain(-1, 1)), arrayOf(prefix, row),
             numRealVars = 2, realLower = doubleArrayOf(-1.0, -1.0), realUpper = doubleArrayOf(1.0, 1.0),
             openIntHi = booleanArrayOf(route == "open-integer"))

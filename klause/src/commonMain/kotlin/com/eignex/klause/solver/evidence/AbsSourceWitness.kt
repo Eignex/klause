@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.evidence
 
 import com.eignex.klause.factor.arithmetic.Abs
-import com.eignex.klause.factor.arithmetic.AffineAbs
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.ObjectiveSense
@@ -13,12 +12,11 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.abs
 import kotlin.uuid.Uuid
 
-internal fun Problem.hasCompleteAbsSource(): Boolean = factors.any { it is Abs || it is AffineAbs } &&
+internal fun Problem.hasCompleteAbsSource(): Boolean = factors.any { it is Abs && !it.isReal } &&
     factors.all { factor ->
-        factor is Abs || factor is AffineAbs || when (factor.linearForm) {
+        (factor is Abs && !factor.isReal) || when (factor.linearForm) {
             is LinearForm.Conjunction, is LinearForm.Disjunction -> true
             is LinearForm.Relaxation, null -> false
         }
@@ -57,9 +55,8 @@ internal fun Problem.checkAbsSourceWitness(sample: Sample, cancellation: Executi
     }
     for ((id, factor) in factors.withIndex()) {
         if (cancellation()) return SourceEvidenceCheck.Unavailable("original-source check cancelled")
-        val valid = when (factor) {
-            is Abs -> sample.exactIntValue(factor.operand).abs() == sample.exactIntValue(factor.result)
-            is AffineAbs -> factor.isSatisfied(sample::exactIntValue)
+        val valid = when {
+            factor is Abs && !factor.isReal -> factor.isSatisfied(sample::exactIntValue)
             else -> when (val form = factor.linearForm) {
                 is LinearForm.Conjunction -> form.rows.all(::holds)
                 is LinearForm.Disjunction -> form.rows.any(::holds)

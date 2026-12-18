@@ -775,7 +775,7 @@ comparisons keep exact denominator-cleared thresholds.
 Integer conditionals (`ite` and decision lists) retain native `Element` relations
 over branch values when finite, sharing one choice index across wide digit columns.
 A result with an open bound instead keeps guarded exact equalities to its branches.
-Affine real conditionals retain `RealElement`. Comparisons against a conditional
+Affine real conditionals retain real `Element`. Comparisons against a conditional
 can lower to Boolean tests of its branches when the branch images are small, and
 definitions no surviving constraint needs are dropped after a dependency fixpoint.
 For up to eight Boolean inputs, a scalar defined by consistent, complete cases also
@@ -786,8 +786,9 @@ The exact real component certifies difference fragments through the shared
 
 ### Integer division
 
-Supported constant-divisor `div` and `mod` retain their native division factors,
-and supported absolute values retain `Abs` or `AffineAbs`. Source admission tries
+Supported constant-divisor `div` and `mod` retain `DivMod` (using its wide affine
+form beyond signed-word range), and supported absolute values retain `Abs`. Source
+admission tries
 these factor representations and exact polynomial capture before applying general
 arithmetic reduction to an otherwise unrepresentable term.
 The general reduction introduces open integer quotient and remainder coordinates.
@@ -827,8 +828,8 @@ control for every node, including deeply nested negations and divisions.
 
 ### Polynomial source lowering
 
-Bounded representable products keep their factor form: Int × Int uses `Product`,
-Int × Real `RealProduct` and Real × Real `ContinuousProduct`. Nonlinear lowering
+Bounded representable products keep `Product` in its integer (Int × Int),
+mixed (Int × Real) or real (Real × Real) kind. Nonlinear lowering
 first closes integer bounds from exact unconditional linear premises; compound
 integer operands receive exact defining equalities, and bounded fixed powers above
 one retain `Power`. Scalar multiplication stays linear. Refuted integer premises
@@ -848,8 +849,8 @@ equivalence. `VarRemap` preserves coefficients, relations and polarity, and
 removing a referenced variable declines.
 
 Numeric conditionals keep a selection relation with their guard and ordered
-branches; `distinct` keeps its operands as `AllDifferent` for bare integers or
-affine `Distinct` otherwise. Objectives keep affine metadata when representable,
+branches; `distinct` keeps its operands as `AllDifferent` (bare integer variables
+or exact affine operands). Objectives keep affine metadata when representable,
 exact quadratic metadata otherwise, and their whole expression for function
 objectives.
 

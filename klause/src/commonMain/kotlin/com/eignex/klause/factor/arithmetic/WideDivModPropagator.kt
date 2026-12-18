@@ -6,7 +6,7 @@ import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 
-internal class WideDivModPropagator(private val relation: WideDivMod) : Propagator {
+internal class WideDivModPropagator(private val relation: DivMod) : Propagator {
     private val rows = wideDivModRows(relation).map { row ->
         val constants = checkNotNull(row.integralConstants)
         WideLinearPropagator(row.intVars, row.vars, Array(row.vars.size) { constants.exactCoeff(it) },

@@ -4,11 +4,11 @@ import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 
-internal class RealElementInvariant(private val factor: RealElement) : Invariant {
+internal class RealElementInvariant(private val factor: Element) : Invariant {
     private fun degree(state: LocalSearchState, index: Long, changed: Int = -1, value: Double = 0.0): Int {
         val position = factor.position(index) ?: return 1
         fun real(variable: Int): Double = if (variable == changed) value else state.assignment.realValue(variable)
-        val selected = if (factor.arrIsVars) real(factor.entries[position]) else factor.constants[position]
+        val selected = if (factor.arrIsVars) real(factor.realEntries[position]) else factor.realConstants[position]
         val result = real(factor.result)
         return if (selected.isFinite() && result.isFinite() && selected == result) 0 else 1
     }
@@ -34,14 +34,14 @@ internal class RealElementInvariant(private val factor: RealElement) : Invariant
         if (current < domain.max) sink.addChannelingIntSet(state, factor.idx, domain.higher(current))
         if (current > domain.min) sink.addChannelingIntSet(state, factor.idx, domain.lower(current))
         val position = factor.position(current) ?: return
-        val selected = if (factor.arrIsVars) state.assignment.realValue(factor.entries[position])
-        else factor.constants[position]
+        val selected = if (factor.arrIsVars) state.assignment.realValue(factor.realEntries[position])
+        else factor.realConstants[position]
         val lower = state.problem.realLower
         val upper = state.problem.realUpper
         val output = selected.coerceIn(lower[factor.result], upper[factor.result])
         if (output.isFinite()) sink.addRealSet(factor.result, output)
         if (factor.arrIsVars) {
-            val entry = factor.entries[position]
+            val entry = factor.realEntries[position]
             val input = state.assignment.realValue(factor.result).coerceIn(lower[entry], upper[entry])
             if (input.isFinite()) sink.addRealSet(entry, input)
         }

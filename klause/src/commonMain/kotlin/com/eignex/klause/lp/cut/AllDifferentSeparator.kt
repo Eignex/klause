@@ -17,7 +17,9 @@ internal fun allDifferentGroups(problem: Problem): List<IntArray> {
     val groups = ArrayList<IntArray>()
     for (factor in problem.factors) {
         when (factor) {
-            is AllDifferent -> if (factor.presents.isEmpty() && factor.exceptSet.isEmpty()) groups.add(factor.vars)
+            is AllDifferent -> if (!factor.isAffine && factor.presents.isEmpty() && factor.exceptSet.isEmpty()) {
+                groups.add(factor.vars)
+            }
 
             is SymmetricAllDifferent -> groups.add(factor.xs)
 

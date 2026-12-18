@@ -1,8 +1,8 @@
 package com.eignex.klause.backtrack.lp
 
 import com.eignex.klause.backtrack.UnresolvedRealLeafFixture
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -238,7 +238,7 @@ class LpTreeSearchTest {
             0,
             1,
             arrayOf(IntDomain(0, 1)),
-            arrayOf(ContinuousProduct(0, 1, 2)),
+            arrayOf(Product.real(0, 1, 2)),
             numRealVars = 3,
             realLower = doubleArrayOf(0.0, 0.0, 1.0),
             realUpper = doubleArrayOf(1.0, 1.0, 1.0),

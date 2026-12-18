@@ -20,8 +20,8 @@ import kotlin.test.assertTrue
 class AffineDistinctInvariantTest {
     @Test
     fun `affine collision repairs should offer improving atomic swaps without implicit seeding`() {
-        val factor = Distinct((0..3).map { i ->
-            Distinct.Operand(intArrayOf(Term.ofIntVar(i)), listOf(BigFraction.ONE),
+        val factor = AllDifferent((0..3).map { i ->
+            AllDifferent.Operand(intArrayOf(Term.ofIntVar(i)), listOf(BigFraction.ONE),
                 BigFraction.ofLong(if (i == 1) -1 else 0))
         })
         val source = Problem(0, 4, Array(4) { IntDomain(0, 3) },
@@ -47,8 +47,8 @@ class AffineDistinctInvariantTest {
 
     @Test
     fun `owned affine collision repairs should preserve the seeded distinctness`() {
-        val factor = Distinct((0..3).map { i ->
-            Distinct.Operand(intArrayOf(Term.ofIntVar(i)), listOf(BigFraction.ONE),
+        val factor = AllDifferent((0..3).map { i ->
+            AllDifferent.Operand(intArrayOf(Term.ofIntVar(i)), listOf(BigFraction.ONE),
                 BigFraction.ofLong(if (i == 1) -1 else 0))
         })
         val source = Problem(0, 4, Array(4) { IntDomain(0, 3) },
@@ -75,8 +75,8 @@ class AffineDistinctInvariantTest {
 
     @Test
     fun `owned affine collision repairs should honor frozen coordinates`() {
-        val factor = Distinct((0..1).map { i ->
-            Distinct.Operand(intArrayOf(Term.ofIntVar(i)), listOf(BigFraction.ONE),
+        val factor = AllDifferent((0..1).map { i ->
+            AllDifferent.Operand(intArrayOf(Term.ofIntVar(i)), listOf(BigFraction.ONE),
                 BigFraction.ofLong(-i.toLong()))
         })
         val source = Problem(0, 2, Array(2) { IntDomain(0, 1) },
@@ -98,8 +98,8 @@ class AffineDistinctInvariantTest {
         for (base in listOf(BigFraction.ZERO, wide)) {
             val vars = intArrayOf(0, 0, 1, 2)
             val offsets = longArrayOf(0, 1, 0, -1)
-            val factor = Distinct(vars.indices.map { i ->
-                Distinct.Operand(intArrayOf(Term.ofIntVar(vars[i])), listOf(BigFraction.ONE),
+            val factor = AllDifferent(vars.indices.map { i ->
+                AllDifferent.Operand(intArrayOf(Term.ofIntVar(vars[i])), listOf(BigFraction.ONE),
                     base + BigFraction.ofLong(offsets[i]))
             })
             val source = Problem(0, 3, Array(3) { IntDomain(-2, 2) }, arrayOf(factor))
@@ -128,8 +128,8 @@ class AffineDistinctInvariantTest {
 
     @Test
     fun `compound probes should restore affine collision counts before applying repeated coordinates`() {
-        val factor = Distinct((0..2).map { i ->
-            Distinct.Operand(intArrayOf(Term.ofIntVar(i)), listOf(BigFraction.ONE), BigFraction.ofLong(i.toLong()))
+        val factor = AllDifferent((0..2).map { i ->
+            AllDifferent.Operand(intArrayOf(Term.ofIntVar(i)), listOf(BigFraction.ONE), BigFraction.ofLong(i.toLong()))
         })
         val source = Problem(0, 3, Array(3) { IntDomain(-2, 2) }, arrayOf(factor))
         val state = LocalSearchState(LocalSearchModel.open(source), Random(3))
@@ -151,8 +151,8 @@ class AffineDistinctInvariantTest {
     @Test
     fun `affine collision repairs should propose improving source moves beyond signed word offsets`() {
         val offset = BigFraction.of(parseBigInt("9223372036854775808"), BIG_ONE)
-        val factor = Distinct((0..1).map { i ->
-            Distinct.Operand(intArrayOf(Term.ofIntVar(i)), listOf(BigFraction.ONE), offset)
+        val factor = AllDifferent((0..1).map { i ->
+            AllDifferent.Operand(intArrayOf(Term.ofIntVar(i)), listOf(BigFraction.ONE), offset)
         })
         val source = Problem(0, 2, Array(2) { IntDomain(0, 1) }, arrayOf(factor))
         val state = LocalSearchState(LocalSearchModel.open(source), Random(3))

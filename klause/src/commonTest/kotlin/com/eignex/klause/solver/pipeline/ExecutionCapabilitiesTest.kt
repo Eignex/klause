@@ -1,8 +1,8 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.realSource
@@ -69,7 +69,7 @@ class ExecutionCapabilitiesTest {
         val source = Problem(
             0,
             intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), open, open),
-            factors = arrayOf(ContinuousProduct(0, 0, 0),
+            factors = arrayOf(Product.real(0, 0, 0),
                 Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0)),
             numRealVars = 1,
             realLower = doubleArrayOf(1.0),
@@ -121,7 +121,7 @@ class ExecutionCapabilitiesTest {
             0,
             0,
             emptyArray(),
-            arrayOf(ContinuousProduct(0, 0, 0)),
+            arrayOf(Product.real(0, 0, 0)),
             numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),

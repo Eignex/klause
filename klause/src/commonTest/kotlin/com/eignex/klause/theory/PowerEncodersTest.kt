@@ -5,7 +5,7 @@ import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.compile.compile
 import com.eignex.klause.factor.arithmetic.Power
-import com.eignex.klause.factor.arithmetic.RealProduct
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -187,7 +187,7 @@ class PowerEncodersTest {
                 0,
                 2,
                 arrayOf(IntDomain(-2, 2).excludeValue(0), IntDomain(0, 4)),
-                arrayOf<Factor>(Power(0, 2, 1), RealProduct(1, 0, 1, 1.0, 1.0)),
+                arrayOf<Factor>(Power(0, 2, 1), Product.mixed(1, 0, 1)),
                 numRealVars = 2,
                 realLower = doubleArrayOf(1.0, value),
                 realUpper = doubleArrayOf(1.0, value),

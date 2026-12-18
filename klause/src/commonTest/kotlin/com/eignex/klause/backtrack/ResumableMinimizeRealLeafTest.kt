@@ -2,8 +2,8 @@ package com.eignex.klause.backtrack
 
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.ValueSelector
+import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.RealAbs
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.checkMpsWitness
 import com.eignex.klause.formats.mps.toLinearSourceProblem
@@ -853,7 +853,7 @@ class ResumableMinimizeRealLeafTest {
     fun `a real objective leaf the LP leaves off the relation should stay undecided under a tolerance`() {
         // `r1 = abs(x)`, `r2 = abs(w)` and `x + w = 0`: the leaf LP misses the optimum 0 of `r1 - r2`.
         val source = tolerantReals(
-            arrayOf(RealAbs(0, 2), RealAbs(1, 3),
+            arrayOf(Abs.real(0, 2), Abs.real(1, 3),
                 Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 0.0)),
             doubleArrayOf(-1.0, -1.0, 0.0, 0.0), doubleArrayOf(1.0, 1.0, 1.0, 1.0),
         )

@@ -50,7 +50,7 @@ private class AffineIndexInference(
                 readers.add(fid)
                 if (factor.isIndexRead(v)) {
                     indexUse[v] = true
-                    if (factor is Element) elementUse[v] = true
+                    if (factor is Element && !factor.isReal) elementUse[v] = true
                 } else nonIndexCount[v]++
             }
         }
@@ -110,7 +110,7 @@ private class AffineIndexInference(
 
     private fun Factor.isIndexRead(v: Int): Boolean {
         return when (this) {
-            is Element -> idx == v && result != v && (!arrIsVars || arr.none {
+            is Element -> !isReal && idx == v && result != v && (!arrIsVars || arr.none {
                 if (cancellation.definitionStopped()) return false
                 it == v.toLong()
             })

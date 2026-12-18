@@ -1,7 +1,7 @@
 package com.eignex.klause.ir
 
+import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.RealAbs
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -33,7 +33,7 @@ class ToleranceRowScaleTest {
     @Test
     fun `a factor model should group row exponents by factor`() {
         val large = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(3e10), LinearOp.GE, 1e10)
-        val problem = Problem.of(0, 0, arrayOf<IntDomain>(), arrayOf(RealAbs(0, 1), large), numRealVars = 2,
+        val problem = Problem.of(0, 0, arrayOf<IntDomain>(), arrayOf(Abs.real(0, 1), large), numRealVars = 2,
             realLower = doubleArrayOf(0.0, 0.0), realUpper = doubleArrayOf(1.0, 1.0))
 
         val scale = checkNotNull(problem.toleranceRowScale(ExecutionControl.Never))

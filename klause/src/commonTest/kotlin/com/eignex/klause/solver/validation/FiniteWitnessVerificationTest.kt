@@ -1,7 +1,7 @@
 package com.eignex.klause.solver.validation
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.RealProduct
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -71,7 +71,7 @@ class FiniteWitnessVerificationTest {
             0,
             1,
             arrayOf(IntDomain(2, 2)),
-            arrayOf(RealProduct(0, 0, 1, 0.0, 1.0)),
+            arrayOf(Product.mixed(0, 0, 1)),
             numRealVars = 2,
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(1.0, 2.0),

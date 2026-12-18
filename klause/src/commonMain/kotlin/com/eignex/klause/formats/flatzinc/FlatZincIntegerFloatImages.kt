@@ -1,7 +1,6 @@
 package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.arithmetic.RealProduct
 import com.eignex.klause.formats.flatzinc.FlatZincCompiler.IntegerFloatImage
 import com.eignex.klause.formats.flatzinc.FlatZincCompiler.IntegerFloatProduct
 import com.eignex.klause.ir.LinearOp
@@ -111,15 +110,7 @@ internal fun FlatZincCompiler.emitIntegerFloatProduct(
             Double.POSITIVE_INFINITY,
         )
     }
-    factors.add(
-        RealProduct(
-            image.variable,
-            other.bk.varId,
-            product,
-            other.bk.lo,
-            other.bk.hi,
-        ),
-    )
+    factors.add(Product.mixed(image.variable, other.bk.varId, product))
     if (image.scale != 1.0) {
         // Keep the source scale on a separate row instead of rounding scale * integer.
         postExactFloatLinear(

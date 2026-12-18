@@ -4,7 +4,7 @@ import com.eignex.klause.arithmetic.difference.DifferenceEdge
 import com.eignex.klause.arithmetic.difference.DifferenceFragment
 import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.ExactLinearInterval
-import com.eignex.klause.factor.table.RealElement
+import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
@@ -66,7 +66,7 @@ private class RealDifferenceFragment(
             when (factor) {
                 is ExactLinear -> if (!append(factor)) return null
                 is ExactLinearInterval -> for (row in factor.linearForm.rows) if (!append(row)) return null
-                is RealElement -> if (!append(factor)) return null
+                is Element -> if (factor.isReal && !append(factor)) return null
                 is DifferenceSystem -> if (factor.privateVertices) return null
             }
         }
@@ -129,12 +129,12 @@ private class RealDifferenceFragment(
         return true
     }
 
-    private fun append(element: RealElement): Boolean {
+    private fun append(element: Element): Boolean {
         for (index in 0 until element.size) {
             if (!visit(3)) return false
             val selector = DifferenceIndexGuard(element.idx, element.indexOffset.toLong() + index)
-            val source = if (element.arrIsVars) element.entries[index] else DifferenceFragment.ZERO
-            val bound = if (element.arrIsVars) BigFraction.ZERO else element.constants[index].asFraction()
+            val source = if (element.arrIsVars) element.realEntries[index] else DifferenceFragment.ZERO
+            val bound = if (element.arrIsVars) BigFraction.ZERO else element.realConstants[index].asFraction()
             add(source, element.result, bound, selector = selector)
             add(element.result, source, bound.negated(), selector = selector)
         }

@@ -2,7 +2,7 @@ package com.eignex.klause.lowering
 
 import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.global.Distinct
+import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearSourceExtension
@@ -75,12 +75,12 @@ internal fun LinearSourceExtension.Logical.lower(
                 val operands = node.operands.map { operand ->
                     stop.charge(operand.terms.size.toLong() + 1L)
                     if (stop()) return false
-                    Distinct.Operand(operand.terms.map { columns[it.column] }.toIntArray(),
+                    AllDifferent.Operand(operand.terms.map { columns[it.column] }.toIntArray(),
                         operand.terms.map { BigFraction.of(it.coefficient.numerator, it.coefficient.denominator) },
                         operand.constant)
                 }
                 val boolean = nextBoolean()
-                factors += Distinct(operands, boolean)
+                factors += AllDifferent(operands, boolean)
                 Lit.make(boolean, true)
             }
         }

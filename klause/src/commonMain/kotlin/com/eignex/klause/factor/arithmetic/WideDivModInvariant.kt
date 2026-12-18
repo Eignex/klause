@@ -17,14 +17,18 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 
-internal class WideDivModInvariant(private val relation: WideDivMod) : Invariant {
+internal class WideDivModInvariant(private val relation: DivMod) : Invariant {
+    private val wideDividend = checkNotNull(relation.wideDividend)
+    private val wideQuotient = checkNotNull(relation.wideQuotient)
+    private val wideRemainder = checkNotNull(relation.wideRemainder)
+    private val constantDivisor = checkNotNull(relation.constantDivisor)
     private val identity = wideDivModRows(relation).first()
 
     private fun grade(state: LocalSearchState, value: (Int) -> Long): Int {
-        val expected = integerDivMod(relation.dividend.evaluate(value), relation.divisor, DivisionConvention.EUCLIDEAN)
+        val expected = integerDivMod(wideDividend.evaluate(value), constantDivisor, relation.convention)
             ?: return compressViolation(Long.MAX_VALUE, state.violationSoftCap)
-        val error = (expected.first - relation.quotient.evaluate(value)).abs() +
-            (expected.second - relation.remainder.evaluate(value)).abs()
+        val error = (expected.first - wideQuotient.evaluate(value)).abs() +
+            (expected.second - wideRemainder.evaluate(value)).abs()
         return compressViolation(if (error > bigIntOf(Long.MAX_VALUE)) Long.MAX_VALUE else error.toLongExact(),
             state.violationSoftCap)
     }

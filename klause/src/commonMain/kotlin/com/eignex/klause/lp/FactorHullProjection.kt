@@ -11,12 +11,12 @@ import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.Factor
 
 internal fun Factor.lpHullFamily(): HullFamily? = when (this) {
-    is ArrayMinMax -> HullFamily.ARRAY_MIN_MAX
-    is Element -> HullFamily.ELEMENT
+    is ArrayMinMax -> if (!isReal) HullFamily.ARRAY_MIN_MAX else null
+    is Element -> if (!isReal) HullFamily.ELEMENT else null
     is GlobalCardinality -> HullFamily.GCC_COUNT
     is Mdd -> HullFamily.MDD
     is NValue -> HullFamily.NVALUE
-    is Product -> HullFamily.PRODUCT
+    is Product -> if (isInteger) HullFamily.PRODUCT else null
     is Regular -> HullFamily.REGULAR
     is Table -> HullFamily.TABLE
     else -> null
@@ -24,12 +24,12 @@ internal fun Factor.lpHullFamily(): HullFamily? = when (this) {
 
 internal fun Factor.lpHullEnabled(flags: HullFlags, elementIndexes: Set<Int>? = null): Boolean =
     (lpHullFamily()?.let(flags::enabled) ?: true) &&
-        (this !is Element || elementIndexes == null || idx in elementIndexes)
+        (this !is Element || isReal || elementIndexes == null || idx in elementIndexes)
 
 // `null` wherever the build emits no hull, open-sided columns included, so the gate never sizes a
 // family the relaxation declines.
 internal fun Factor.estimateLpHull(boxes: RootBoxes): LpSizeEstimate? = when (this) {
-    is Element -> estimateLpHull(boxes)
+    is Element -> if (!isReal) estimateLpHull(boxes) else null
     is GlobalCardinality -> estimateLpHull(boxes)
     is Mdd -> estimateLpHull(boxes)
     is NValue -> estimateLpHull(boxes)
@@ -42,7 +42,7 @@ internal suspend fun SequenceScope<Unit>.prepareLpHull(
     factor: Factor,
     boxes: RootBoxes,
 ): LpSizeEstimate? = when (factor) {
-    is Element -> prepareLpHull(factor, boxes)
+    is Element -> if (!factor.isReal) prepareLpHull(factor, boxes) else null
     is GlobalCardinality -> prepareLpHull(factor, boxes)
     is Mdd -> prepareLpHull(factor, boxes)
     is NValue -> prepareLpHull(factor, boxes)

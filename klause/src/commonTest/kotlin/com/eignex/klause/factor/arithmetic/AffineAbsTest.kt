@@ -37,7 +37,7 @@ class AffineAbsTest : RuntimeInitializedTest() {
                 "(assert (= (abs (* 9223372036854775808 x)) 9223372036854775808))",
         )
         val source = input.model
-        assertNotNull(source.factors.filterIsInstance<AffineAbs>().singleOrNull())
+        assertNotNull(source.factors.filterIsInstance<Abs>().singleOrNull { it.isAffine })
         val operand = input.intVarNames.getValue("x")
 
         val values = BacktrackSolver(source.bake()).enumerate().map { it.intValue(operand) }.toSet()
@@ -59,7 +59,7 @@ class AffineAbsTest : RuntimeInitializedTest() {
 
         assertEquals("9223372036854775808", result.assignment.intValue(input.intVarNames.getValue("x")))
         assertTrue(assertNotNull(sample.exactInts).any { !it.fitsLong() })
-        assertTrue(source.factors.filterIsInstance<AffineAbs>().single().isSatisfied(sample::exactIntValue))
+        assertTrue(source.factors.filterIsInstance<Abs>().single { it.isAffine }.isSatisfied(sample::exactIntValue))
         assertEquals(
             SourceEvidenceCheck.Checked,
             assertNotNull(context.semanticsChecker).witness(sample, context.scope, ExecutionControl.Never),
@@ -68,8 +68,8 @@ class AffineAbsTest : RuntimeInitializedTest() {
 
     @Test
     fun `affine absolute value aliases should retain only nonnegative expression values`() {
-        val expression = AbsAffineValue(mapOf(0 to parseBigInt("9223372036854775808")), BIG_ZERO)
-        val source = Problem(0, 1, arrayOf(IntDomain(-2, 2)), arrayOf(AffineAbs(expression, expression)))
+        val expression = WideAffineInt(mapOf(0 to parseBigInt("9223372036854775808")), BIG_ZERO)
+        val source = Problem(0, 1, arrayOf(IntDomain(-2, 2)), arrayOf(Abs(expression, expression)))
 
         val values = BacktrackSolver(source.bake()).enumerate().map { it.intValue(0) }.toSet()
 
@@ -84,9 +84,9 @@ class AffineAbsTest : RuntimeInitializedTest() {
             1,
             arrayOf(IntDomain(0, 2)),
             arrayOf(
-                AffineAbs(
-                    AbsAffineValue(emptyMap(), -magnitude),
-                    AbsAffineValue(mapOf(0 to magnitude), BIG_ZERO),
+                Abs(
+                    WideAffineInt(emptyMap(), -magnitude),
+                    WideAffineInt(mapOf(0 to magnitude), BIG_ZERO),
                 ),
             ),
         )
@@ -98,15 +98,15 @@ class AffineAbsTest : RuntimeInitializedTest() {
 
     @Test
     fun `affine absolute value remapping should coalesce every aliased expression term`() {
-        val relation = AffineAbs(
-            AbsAffineValue(mapOf(0 to BIG_ONE, 1 to -BIG_ONE), bigIntOf(-2)),
-            AbsAffineValue(mapOf(2 to BIG_ONE), BIG_ZERO),
+        val relation = Abs(
+            WideAffineInt(mapOf(0 to BIG_ONE, 1 to -BIG_ONE), bigIntOf(-2)),
+            WideAffineInt(mapOf(2 to BIG_ONE), BIG_ZERO),
         )
         val mapping = VarRemap(intArrayOf(), intArrayOf(0, 0, 1))
 
-        val remapped = relation.remap(mapping) as AffineAbs
+        val remapped = relation.remap(mapping) as Abs
 
-        assertEquals(emptyMap(), remapped.operand.coefficients)
+        assertEquals(emptyMap(), checkNotNull(remapped.affineOperand).coefficients)
         assertEquals(relation.remapStructuralHash(mapping), remapped.structuralKey().hashCode())
         assertTrue(remapped.isSatisfied { bigIntOf(if (it == 1) 2 else 99) })
         assertTrue(remapped.variables.ints.contentEquals(intArrayOf(1)))
@@ -120,9 +120,9 @@ class AffineAbsTest : RuntimeInitializedTest() {
             3,
             Array(3) { IntDomain(-2, 2) },
             arrayOf(
-                AffineAbs(
-                    AbsAffineValue(mapOf(0 to wide, 2 to BIG_ONE), BIG_ONE),
-                    AbsAffineValue(mapOf(1 to wide, 2 to BIG_ONE), BIG_ONE),
+                Abs(
+                    WideAffineInt(mapOf(0 to wide, 2 to BIG_ONE), BIG_ONE),
+                    WideAffineInt(mapOf(1 to wide, 2 to BIG_ONE), BIG_ONE),
                 ),
             ),
         )

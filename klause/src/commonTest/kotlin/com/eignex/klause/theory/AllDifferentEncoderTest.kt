@@ -1,7 +1,7 @@
 package com.eignex.klause.theory
 
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.factor.arithmetic.RealProduct
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.Factor
@@ -66,7 +66,7 @@ class AllDifferentEncoderTest {
                 presents = intArrayOf(Lit.make(0, true), Lit.make(1, false)), exceptSet = longArrayOf(7))
             val source = Problem(2, 2, Array(2) { IntDomain(value, value) }, arrayOf<Factor>(relation,
                 Clause(intArrayOf(Lit.make(0, present))), Clause(intArrayOf(Lit.make(1, false))),
-                RealProduct(0, 0, 0, 0.0, 0.0)), numRealVars = 1,
+                Product.mixed(0, 0, 0)), numRealVars = 1,
                 realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(0.0))
             val shared = assertNotNull(source.preparePolynomialExecutionPlan().polynomialModel)
 

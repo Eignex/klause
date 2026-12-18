@@ -1,6 +1,6 @@
 package com.eignex.klause.lowering
 
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.LinearObjectiveSpec
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceProblem
@@ -161,7 +161,7 @@ internal fun lowerQuadraticSource(
     val factors = products.map { product ->
         stop.charge(1L)
         if (stop()) return null
-        ContinuousProduct(real(product.left), real(product.right), real(product.result))
+        Product.real(real(product.left), real(product.right), real(product.result))
     }
     val objective = objectiveColumn?.let { column ->
         val id = real(column)

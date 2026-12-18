@@ -25,7 +25,7 @@ class ContinuousProductInvariantTest {
                 0,
                 0,
                 emptyArray(),
-                arrayOf(ContinuousProduct(a, b, result)),
+                arrayOf(Product.real(a, b, result)),
                 numRealVars = 3,
                 realLower = DoubleArray(3) { -10.0 },
                 realUpper = DoubleArray(3) { 10.0 },
@@ -50,7 +50,7 @@ class ContinuousProductInvariantTest {
 
     @Test
     fun `finite choice guard flips should agree with complete numerical regrading`() {
-        val factor = ContinuousProduct(
+        val factor = Product.real(
             0,
             0,
             1,
@@ -87,7 +87,7 @@ class ContinuousProductInvariantTest {
     @Test
     fun `nearby declared values should keep distinct source guard truth`() {
         val values = doubleArrayOf(0.125, 0.125 + 1e-12)
-        val factor = ContinuousProduct(
+        val factor = Product.real(
             0,
             0,
             1,
@@ -122,7 +122,7 @@ class ContinuousProductInvariantTest {
             0,
             0,
             emptyArray(),
-            arrayOf(ContinuousProduct(0, 0, 1)),
+            arrayOf(Product.real(0, 0, 1)),
             numRealVars = 2,
             realLower = doubleArrayOf(-3.0, 4.0),
             realUpper = doubleArrayOf(3.0, 4.0),
@@ -145,7 +145,7 @@ class ContinuousProductInvariantTest {
             0,
             0,
             emptyArray(),
-            arrayOf(ContinuousProduct(0, 0, 1)),
+            arrayOf(Product.real(0, 0, 1)),
             numRealVars = 2,
             realLower = doubleArrayOf(1.0, 1.0),
             realUpper = doubleArrayOf(Double.MAX_VALUE, 1.0),

@@ -2348,7 +2348,8 @@ internal class LpEngine(
             !params.lpPlan.realResidual && !problem.intBounds.hasOpenSides
         if (params.lpPlan.cuts && (!structuralCutSupport || schedulingCuts)) {
             for ((index, factor) in problem.factors.withIndex()) {
-                if (factor is AllDifferent || factor is GlobalCardinality || factor is PseudoBoolean) {
+                if ((factor is AllDifferent && !factor.isAffine) || factor is GlobalCardinality ||
+                    factor is PseudoBoolean) {
                     structuralCutSupport = true
                     if (!schedulingCuts) break
                 }

@@ -1,13 +1,12 @@
 package com.eignex.klause.theory
 
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
+import com.eignex.klause.factor.arithmetic.Abs
+import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.RealAbs
-import com.eignex.klause.factor.arithmetic.RealArrayMinMax
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
-import com.eignex.klause.factor.arithmetic.RealProduct
-import com.eignex.klause.factor.table.RealElement
+import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.IntDomain
@@ -43,8 +42,8 @@ class AbsRealCompletionTest {
             1,
             arrayOf(IntDomain(-1, 1)),
             arrayOf(
-                RealProduct(0, 0, 2, -2.0, 2.0),
-                RealAbs(0, 1),
+                Product.mixed(0, 0, 2),
+                Abs.real(0, 1),
             ),
             numRealVars = 3,
             realLower = doubleArrayOf(-2.0, 1.0, -1.0),
@@ -69,7 +68,7 @@ class AbsRealCompletionTest {
             arrayOf(IntDomain(-1, 1)),
             arrayOf(
                 Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.EQ, 0.0),
-                RealAbs(0, 1),
+                Abs.real(0, 1),
             ),
             numRealVars = 2,
             realLower = doubleArrayOf(-2.0, 1.0),
@@ -95,7 +94,7 @@ class AbsRealCompletionTest {
                 arrayOf(IntDomain(integer, integer)),
                 arrayOf(
                     Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.EQ, 0.0),
-                    RealAbs(0, 1),
+                    Abs.real(0, 1),
                     Linear(intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0), LinearOp.EQ, 1.0),
                 ),
                 numRealVars = 2,
@@ -122,7 +121,7 @@ class AbsRealCompletionTest {
             0,
             0,
             emptyArray(),
-            arrayOf(RealAbs(0, 1)),
+            arrayOf(Abs.real(0, 1)),
             numRealVars = 2,
             realLower = doubleArrayOf(-2.0, 1.0),
             realUpper = doubleArrayOf(2.0, 1.0),
@@ -142,7 +141,7 @@ class AbsRealCompletionTest {
             0,
             0,
             emptyArray(),
-            arrayOf(RealAbs(0, 1)),
+            arrayOf(Abs.real(0, 1)),
             numRealVars = 2,
             realLower = doubleArrayOf(-2.0, 1.0),
             realUpper = doubleArrayOf(2.0, 1.0),
@@ -187,23 +186,23 @@ class AbsRealCompletionTest {
 
     // Each relation with its result off the exact value by less than the tolerance.
     private fun slackOnlyRelations(): Map<String, Problem> = mapOf(
-        "abs" to fixed(listOf(RealAbs(0, 1)), doubleArrayOf(0.5, 0.7)),
-        "max" to fixed(listOf(RealArrayMinMax(2, intArrayOf(0, 1), max = true)),
+        "abs" to fixed(listOf(Abs.real(0, 1)), doubleArrayOf(0.5, 0.7)),
+        "max" to fixed(listOf(ArrayMinMax.real(2, intArrayOf(0, 1), max = true)),
             doubleArrayOf(0.5, 0.25, 0.7)),
-        "min" to fixed(listOf(RealArrayMinMax(2, intArrayOf(0, 1), max = false)),
+        "min" to fixed(listOf(ArrayMinMax.real(2, intArrayOf(0, 1), max = false)),
             doubleArrayOf(0.5, 0.25, 0.45)),
         "membership" to fixed(listOf(RealFiniteDomain(0, doubleArrayOf(0.25, 0.75))),
             doubleArrayOf(0.9)),
-        "choice product" to fixed(listOf(ContinuousProduct(0, 1, 2, 0, doubleArrayOf(0.5, 1.0))),
+        "choice product" to fixed(listOf(Product.real(0, 1, 2, 0, doubleArrayOf(0.5, 1.0))),
             doubleArrayOf(0.5, 1.0, 0.6)),
-        "guarded choice product" to fixed(listOf(ContinuousProduct(0, 1, 2, 0, doubleArrayOf(0.5, 1.0),
+        "guarded choice product" to fixed(listOf(Product.real(0, 1, 2, 0, doubleArrayOf(0.5, 1.0),
             intArrayOf(Lit.make(0, true), Lit.make(0, false)))), doubleArrayOf(0.5, 1.0, 0.6),
             bools = 1),
-        "selection" to fixed(listOf(RealElement(0, 0, doubleArrayOf(0.5, 2.0))), doubleArrayOf(0.65),
+        "selection" to fixed(listOf(Element.real(0, 0, doubleArrayOf(0.5, 2.0))), doubleArrayOf(0.65),
             longArrayOf(1)),
-        "variable selection" to fixed(listOf(RealElement(0, 2, intArrayOf(0, 1))),
+        "variable selection" to fixed(listOf(Element.real(0, 2, intArrayOf(0, 1))),
             doubleArrayOf(0.5, 0.25, 0.7), longArrayOf(1)),
-        "integer product" to fixed(listOf(RealProduct(0, 0, 1, 0.0, 1.0)), doubleArrayOf(0.25, 0.7),
+        "integer product" to fixed(listOf(Product.mixed(0, 0, 1)), doubleArrayOf(0.25, 0.7),
             longArrayOf(2)),
         "row" to fixed(listOf(unitSum), doubleArrayOf(0.6, 0.6)),
     )
@@ -222,7 +221,7 @@ class AbsRealCompletionTest {
 
     @Test
     fun `exact minimization should complete an absolute value its leaf relaxation leaves off the graph`() {
-        val source = Problem(0, 1, arrayOf(IntDomain(0, 3)), arrayOf(RealAbs(0, 1), row(0, LinearOp.EQ, 0.5)),
+        val source = Problem(0, 1, arrayOf(IntDomain(0, 3)), arrayOf(Abs.real(0, 1), row(0, LinearOp.EQ, 0.5)),
             numRealVars = 2, realLower = doubleArrayOf(-1.0, 0.0), realUpper = doubleArrayOf(1.0, 3.0))
 
         val result = BacktrackSolver(source.bake()).minimize(LinearObjective(intCoefficients = longArrayOf(1)))

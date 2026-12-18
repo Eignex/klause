@@ -15,7 +15,7 @@ class RealRowInvariantTest {
             0,
             1,
             arrayOf(IntDomain(2, 2)),
-            arrayOf(RealProduct(0, 0, 1, 1.0, Double.MAX_VALUE)),
+            arrayOf(Product.mixed(0, 0, 1)),
             numRealVars = 2,
             realLower = doubleArrayOf(1.0, 1.0),
             realUpper = doubleArrayOf(Double.MAX_VALUE, 1.0),

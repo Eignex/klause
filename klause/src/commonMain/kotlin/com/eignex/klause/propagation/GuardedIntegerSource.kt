@@ -83,7 +83,9 @@ internal class GuardedIntegerSource(
 
     fun source(factorId: Int, trail: Int = state.undo.size, forBoundReason: Boolean = false): IntegerSourceRow? {
         budget.spend()
-        if (forBoundReason && factorId in 0 until state.baseFactorCount && state.problem.factors[factorId] is Element) {
+        if (forBoundReason && factorId in 0 until state.baseFactorCount &&
+            (state.problem.factors[factorId] as? Element)?.isReal == false
+        ) {
             return decline("element-support-reason", factorId)
         }
         validated[factorId]?.let {
@@ -223,6 +225,7 @@ internal class GuardedIntegerSource(
                     guard)
             }
             is Element -> {
+                if (original.isReal) return null
                 if (forBoundReason) return decline("element-support-reason", factorId)
                 if (!original.arrIsVars) return decline("element-constant-array", factorId)
                 val source = state.factorAt(factorId) as? ElementPropagator

@@ -1,13 +1,12 @@
 package com.eignex.klause.lp.relaxation
 
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
+import com.eignex.klause.factor.arithmetic.Abs
+import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.RealAbs
-import com.eignex.klause.factor.arithmetic.RealArrayMinMax
-import com.eignex.klause.factor.arithmetic.RealProduct
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
-import com.eignex.klause.factor.global.Distinct
+import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.IntDomain
@@ -68,13 +67,13 @@ class SourceRecessionTest {
     private val open = row(doubleArrayOf(-1.0, 0.0), LinearOp.LE, 1L)
     private val sum = row(doubleArrayOf(1.0, 1.0), LinearOp.EQ, 2L)
     private val capped = row(doubleArrayOf(1.0, 0.0), LinearOp.LE, 10L)
-    private val product = RealProduct(0, 0, 1, 0.0, Double.POSITIVE_INFINITY)
+    private val product = Product.mixed(0, 0, 1)
     private val atom =
         ReifiedRealLinear(0, intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 5.0)
 
     @Test
     fun `provesUnbounded should accept a product ray only when it keeps the chosen operand and exact product`() {
-        val factor = ContinuousProduct(0, 2, 1, 2, doubleArrayOf(0.5), intArrayOf(Lit.make(0, true)))
+        val factor = Product.real(0, 2, 1, 2, doubleArrayOf(0.5), intArrayOf(Lit.make(0, true)))
         val problem = Problem(
             1,
             0,
@@ -106,7 +105,7 @@ class SourceRecessionTest {
             Case("equality moving both reals", listOf(sum), listOf(0L, 0L), listOf(1L, -1L)),
             Case(
                 "maximum retaining its selected operand",
-                listOf(RealArrayMinMax(0, intArrayOf(0, 1), max = true)),
+                listOf(ArrayMinMax.real(0, intArrayOf(0, 1), max = true)),
                 listOf(0L, 0L),
                 listOf(1L, 0L),
             ),
@@ -127,7 +126,7 @@ class SourceRecessionTest {
             Case("point violates a row", listOf(open), listOf(0L, 0L), listOf(1L, 0L)),
             Case(
                 "minimum crosses its other operand",
-                listOf(RealArrayMinMax(0, intArrayOf(0, 1), max = false)),
+                listOf(ArrayMinMax.real(0, intArrayOf(0, 1), max = false)),
                 listOf(0L, 0L),
                 listOf(1L, 0L),
             ),
@@ -162,8 +161,8 @@ class SourceRecessionTest {
 
     @Test
     fun `distinct rays should preserve every affine separation`() {
-        val distinct = Distinct((0..1).map {
-            Distinct.Operand(intArrayOf(Term.ofRealVar(it)), listOf(BigFraction.ONE))
+        val distinct = AllDifferent((0..1).map {
+            AllDifferent.Operand(intArrayOf(Term.ofRealVar(it)), listOf(BigFraction.ONE))
         })
         val cases = listOf(
             Case("separating values", listOf(distinct), listOf(1L, 0L), listOf(1L, 0L)) to true,
@@ -176,8 +175,8 @@ class SourceRecessionTest {
 
     @Test
     fun `false distinct rays should retain a permanent affine collision`() {
-        val distinct = Distinct((0..1).map {
-            Distinct.Operand(intArrayOf(Term.ofRealVar(it)), listOf(BigFraction.ONE))
+        val distinct = AllDifferent((0..1).map {
+            AllDifferent.Operand(intArrayOf(Term.ofRealVar(it)), listOf(BigFraction.ONE))
         }, activator = 0)
         val cases = listOf(
             Case("persistent collision", listOf(distinct), listOf(0L, 0L), listOf(1L, 1L), aux = false) to true,
@@ -233,7 +232,7 @@ class SourceRecessionTest {
         val cases = mapOf(
             "slack row kept" to provesWithinTenth(listOf(slackRow), origin, diagonal),
             "row residual grows" to provesWithinTenth(listOf(lowerRow), origin, listOf(-1L, 0L)),
-            "absolute value sign flips" to provesWithinTenth(listOf(RealAbs(0, 1)), unit, listOf(-1L, 1L)),
+            "absolute value sign flips" to provesWithinTenth(listOf(Abs.real(0, 1)), unit, listOf(-1L, 1L)),
             "strict row on its boundary" to provesWithinTenth(listOf(strictRow), origin, diagonal),
             "disequality moved" to provesWithinTenth(listOf(disequality), origin, diagonal),
             "toward a declared bound" to provesWithinTenth(emptyList(), origin, listOf(-1L, 0L), lower = -10.0),
@@ -259,7 +258,7 @@ class SourceRecessionTest {
 
     @Test
     fun `a numerical extremum ray should preserve its selected operand within the slack`() {
-        val minimum = RealArrayMinMax(0, intArrayOf(1), max = false)
+        val minimum = ArrayMinMax.real(0, intArrayOf(1), max = false)
         val origin = listOf(BigFraction.ZERO, BigFraction.ofLong(20).reciprocal())
 
         assertEquals(true, provesWithinTenth(listOf(minimum), origin, listOf(-1L, -1L)))
@@ -267,7 +266,7 @@ class SourceRecessionTest {
 
     @Test
     fun `a numerical extremum ray should reject a growing selection residual`() {
-        val minimum = RealArrayMinMax(0, intArrayOf(1), max = false)
+        val minimum = ArrayMinMax.real(0, intArrayOf(1), max = false)
         val origin = listOf(BigFraction.ZERO, BigFraction.ZERO)
 
         assertEquals(false, provesWithinTenth(listOf(minimum), origin, listOf(-1L, 0L)))

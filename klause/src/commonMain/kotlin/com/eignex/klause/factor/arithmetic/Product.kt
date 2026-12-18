@@ -8,8 +8,12 @@ import com.eignex.klause.ir.FactorReduction.Unchanged
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.KeySink
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.MixedVars
+import com.eignex.klause.ir.RealVars
 import com.eignex.klause.ir.SpanIntVars
 import com.eignex.klause.ir.StructuralKey
+import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.hashRemappedKey
@@ -20,24 +24,100 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.unaryMinus
 
-/**
- * `a * b = result` over signed integer domains. Repeated operands and result aliases retain
- * their source roles in finite propagation, local-search scoring and coordinate remapping.
- */
-class Product(
-    /** First factor variable id. */
-    val a: Int,
-    /** Second factor variable id. */
-    val b: Int,
-    /** Result variable id (`result = a * b`). */
-    val result: Int,
+/** Exact `result = a * b` over integer, mixed integer-real, or real source coordinates. */
+class Product private constructor(
+    internal val aRef: Int,
+    internal val bRef: Int,
+    internal val resultRef: Int,
+    internal val finiteChoices: ProductChoices?,
 ) : Factor {
+    /** Numeric namespaces of a [Product] factor. */
+    enum class Kind {
+        /** `int * int = int`. */
+        INTEGER,
 
-    override fun remap(mapping: VarRemap): Factor = Product(mapping.int(a), mapping.int(b), mapping.int(result))
+        /** `int * real = real`: [a] is an integer column, [b] and [result] are real columns. */
+        MIXED,
 
-    // A fixed operand `c` collapses the product to the linear equality `result = c·b`, which the LP and
-    // affine machinery can exploit.
+        /** `real * real = real`: all coordinates live in the source real namespace. */
+        REAL,
+    }
+
+    /** Integer `result = a * b` over signed integer domains. */
+    constructor(a: Int, b: Int, result: Int) : this(Term.ofIntVar(a), Term.ofIntVar(b), Term.ofIntVar(result), null)
+
+    /** Factories for mixed and continuous products. */
+    companion object {
+        /** Mixed `result = intOperand * realOperand`. */
+        fun mixed(intOperand: Int, realOperand: Int, result: Int): Product =
+            Product(Term.ofIntVar(intOperand), Term.ofRealVar(realOperand), Term.ofRealVar(result), null)
+
+        /** Exact continuous `result = a * b` with every coordinate in the source real namespace. */
+        fun real(a: Int, b: Int, result: Int): Product =
+            Product(Term.ofRealVar(a), Term.ofRealVar(b), Term.ofRealVar(result), null)
+
+        internal fun real(
+            a: Int,
+            b: Int,
+            result: Int,
+            operand: Int,
+            values: DoubleArray,
+            guards: IntArray? = null,
+        ): Product = Product(
+            Term.ofRealVar(a), Term.ofRealVar(b), Term.ofRealVar(result),
+            ProductChoices(operand, values, guards),
+        )
+    }
+
+    /** First operand coordinate id (integer for [Kind.INTEGER] and [Kind.MIXED], real for [Kind.REAL]). */
+    val a: Int get() = aRef shr 2
+
+    /** Second operand coordinate id (integer for [Kind.INTEGER], real for [Kind.MIXED] and [Kind.REAL]). */
+    val b: Int get() = bRef shr 2
+
+    /** Result coordinate id (integer for [Kind.INTEGER], real for [Kind.MIXED] and [Kind.REAL]). */
+    val result: Int get() = resultRef shr 2
+
+    /** Numeric namespaces of the operands and result. */
+    val kind: Kind = when {
+        Term.isInt(resultRef) -> Kind.INTEGER
+        Term.isInt(aRef) -> Kind.MIXED
+        else -> Kind.REAL
+    }
+
+    init {
+        if (kind == Kind.REAL) {
+            require(a >= 0 && b >= 0 && result >= 0) { "Continuous product IDs must be nonnegative" }
+            require(finiteChoices == null || finiteChoices.operand == a || finiteChoices.operand == b)
+        } else {
+            require(finiteChoices == null)
+        }
+    }
+
+    /** Whether all coordinates live in the integer namespace. */
+    val isInteger: Boolean get() = kind == Kind.INTEGER
+
+    /** Whether this product multiplies an integer operand by a real operand. */
+    val isMixed: Boolean get() = kind == Kind.MIXED
+
+    /** Whether all coordinates live in the real namespace. */
+    val isReal: Boolean get() = kind == Kind.REAL
+
+    /** Integer operand coordinate id of a [Kind.MIXED] product. */
+    val intOperand: Int get() = a
+
+    /** Real operand coordinate id of a [Kind.MIXED] product. */
+    val realOperand: Int get() = b
+
+    override fun remap(mapping: VarRemap): Factor = Product(
+        Term.remap(aRef, mapping),
+        Term.remap(bRef, mapping),
+        Term.remap(resultRef, mapping),
+        finiteChoices?.remap(mapping),
+    )
+
     override fun structuralReduce(domains: Array<IntDomain>): FactorReduction {
+        if (kind != Kind.INTEGER) return Unchanged
         val aDom = domains[a]
         val bDom = domains[b]
         return when {
@@ -61,15 +141,72 @@ class Product(
         else -> Rewrite(listOf(Linear(longArrayOf(1L, -c), intArrayOf(result, other), LinearOp.EQ, 0L)))
     }
 
-    /** Multiplication is commutative, so the operands [a] and [b] are a multiset; [result] is positional. */
     override fun structuralKey(): StructuralKey = materializeKey(FactorKind.PRODUCT, ::buildKey)
 
     override fun remapStructuralHash(mapping: VarRemap): Int = hashRemappedKey(FactorKind.PRODUCT, mapping, ::buildKey)
 
+    override val structuralKeyWeight: Int
+        get() = when (kind) {
+            Kind.REAL -> 3 + (finiteChoices?.let { 3 + it.size * (if (it.hasGuards) 2 else 1) } ?: 0)
+            else -> super.structuralKeyWeight
+        }
+
     private fun buildKey(sink: KeySink) {
-        sink.intVar(result)
-        sink.sortedIntVars(intArrayOf(a, b))
+        sink.termVar(resultRef)
+        sink.sortedTermVars(aRef, bRef)
+        finiteChoices?.let { choices ->
+            sink.realVar(choices.operand)
+            sink.int(choices.size)
+            sink.bool(choices.hasGuards)
+            for (index in 0 until choices.size) {
+                sink.long(choices.valueAt(index).toRawBits())
+                if (choices.hasGuards) sink.boolLit(choices.literalAt(index))
+            }
+        }
     }
 
-    override val variables: VarList = SpanIntVars(intArrayOf(a, b, result))
+    override val variables: VarList = when (kind) {
+        Kind.INTEGER -> SpanIntVars(intArrayOf(a, b, result))
+        Kind.MIXED -> MixedVars(spanInts = intArrayOf(a), reals = intArrayOf(b, result))
+        Kind.REAL -> finiteChoices?.takeIf { it.hasGuards }?.let { choices ->
+            MixedVars(
+                boolVars = IntArray(choices.size) { Lit.variable(choices.literalAt(it)) }.distinct().toIntArray(),
+                reals = intArrayOf(a, b, result).distinct().toIntArray(),
+            )
+        } ?: RealVars(intArrayOf(a, b, result).distinct().toIntArray())
+    }
+}
+
+internal class ProductChoices(val operand: Int, values: DoubleArray, guards: IntArray? = null) {
+    init {
+        require(values.all { it.isFinite() })
+        require(guards == null || (guards.size == values.size && guards.all { it >= 0 }))
+    }
+
+    private val entries = values.indices.map { (if (values[it] == 0.0) 0.0 else values[it]) to guards?.get(it) }
+        .distinct().sortedWith(compareBy({ it.first }, { it.second }))
+    private val captured = DoubleArray(entries.size) { entries[it].first }
+    private val literals = guards?.let { IntArray(entries.size) { checkNotNull(entries[it].second) } }
+
+    val size: Int get() = captured.size
+    val hasGuards: Boolean get() = literals != null
+
+    fun valueAt(index: Int): Double = captured[index]
+    fun literalAt(index: Int): Int = checkNotNull(literals)[index]
+
+    fun remap(mapping: VarRemap): ProductChoices = ProductChoices(
+        mapping.real(operand),
+        captured,
+        literals?.let { source -> IntArray(source.size) { mapping.lit(source[it]) } },
+    )
+
+    fun nearest(value: Double): Double {
+        if (!value.isFinite() || captured.isEmpty()) return Double.NaN
+        val found = entries.binarySearch { it.first.compareTo(value) }
+        if (found >= 0) return captured[found]
+        val next = -found - 1
+        if (next == 0) return captured.first()
+        if (next == captured.size) return captured.last()
+        return if (value - captured[next - 1] <= captured[next] - value) captured[next - 1] else captured[next]
+    }
 }

@@ -2,9 +2,8 @@ package com.eignex.klause.theory
 
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.compile.compile
-import com.eignex.klause.factor.arithmetic.ContinuousProduct
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.RealProduct
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.formats.mps.Mps
@@ -104,7 +103,7 @@ class EncoderRoutingTest {
             Array(2) { IntDomain(0, 2) },
             arrayOf<Factor>(
                 row,
-                RealProduct(0, 0, 1, 1.0, 1.0),
+                Product.mixed(0, 0, 1),
                 Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 2),
             ),
             numRealVars = 2,
@@ -174,7 +173,7 @@ class EncoderRoutingTest {
             arrayOf(IntDomain(1, 1)),
             arrayOf<Factor>(
                 relation,
-                RealProduct(0, 0, 1, 1.0, 1.0),
+                Product.mixed(0, 0, 1),
             ),
             numRealVars = 2,
             realLower = doubleArrayOf(1.0, 1.0),
@@ -239,7 +238,7 @@ class EncoderRoutingTest {
             0,
             0,
             emptyArray(),
-            arrayOf<Factor>(ContinuousProduct(0, 0, 1)),
+            arrayOf<Factor>(Product.real(0, 0, 1)),
             numRealVars = 2,
             realLower = doubleArrayOf(-1.0, 1.0),
             realUpper = doubleArrayOf(1.0, 1.0),
@@ -287,7 +286,7 @@ class EncoderRoutingTest {
             Array(2) { IntDomain(0, 2) },
             arrayOf<Factor>(
                 Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                RealProduct(0, 0, 1, 1.0, 1.0),
+                Product.mixed(0, 0, 1),
                 Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 2),
             ),
             numRealVars = 2,
@@ -316,7 +315,7 @@ class EncoderRoutingTest {
                 arrayOf(IntDomain(0, 2)),
                 arrayOf<Factor>(
                     row,
-                    RealProduct(0, 0, 1, 1.0, 1.0),
+                    Product.mixed(0, 0, 1),
                 ),
                 numRealVars = 2,
                 realLower = doubleArrayOf(1.0, 0.0),
@@ -348,7 +347,7 @@ class EncoderRoutingTest {
             0,
             0,
             emptyArray(),
-            arrayOf<Factor>(ContinuousProduct(0, 0, 1)),
+            arrayOf<Factor>(Product.real(0, 0, 1)),
             numRealVars = 2,
             realLower = doubleArrayOf(-1.0, 0.0),
             realUpper = doubleArrayOf(1.0, 1.0),
@@ -418,7 +417,7 @@ class EncoderRoutingTest {
         val providers = FactorProjectionProviders(
             encoder = EncoderProvider { factor, target ->
                 val selected = BuiltInEncoderProvider.select(factor, target)
-                if (factor !is ContinuousProduct || target != EncodingTarget.POLYNOMIAL) {
+                if (factor !is Product || !factor.isReal || target != EncodingTarget.POLYNOMIAL) {
                     selected
                 } else {
                     Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->

@@ -1,6 +1,6 @@
 package com.eignex.klause.theory
 
-import com.eignex.klause.factor.arithmetic.RealAbs
+import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.validation.RealOptimizationResult
@@ -16,7 +16,7 @@ class RealLeafOptimizationWorkTest {
     @Test
     fun `independent real choices should reach the optimum within the leaf work allowance`() {
         val source = Problem(
-            0, 0, emptyArray(), Array(3) { RealAbs(it, it + 3) },
+            0, 0, emptyArray(), Array(3) { Abs.real(it, it + 3) },
             numRealVars = 6, realLower = doubleArrayOf(-2.0, -2.0, -2.0, 1.0, 1.0, 1.0),
             realUpper = DoubleArray(6) { 2.0 },
         )
