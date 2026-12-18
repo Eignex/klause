@@ -78,7 +78,7 @@ class FactorExecutionCapabilitiesTest {
             Diffn(intArrayOf(0, 1), intArrayOf(2, 3), longArrayOf(1, 1), longArrayOf(1, 1)),
             LexLess(intArrayOf(0), intArrayOf(1), true),
             Sort(intArrayOf(0, 1), intArrayOf(2, 3)),
-            Product.mixed(0, 0, 1, 0.0, 1.0),
+            Product.mixed(0, 0, 1),
             Product.real(0, 0, 1),
             RealFiniteDomain(0, doubleArrayOf()),
             RealFiniteDomain(0, doubleArrayOf(0.125, 0.375)),

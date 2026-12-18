@@ -303,7 +303,7 @@ class SelectionEncoderTest {
             arrayOf<Factor>(
                 Element(0, 3, longArrayOf(1, 2, 1), arrIsVars = true),
                 ArrayMinMax(3, intArrayOf(1, 2, 1), max = true),
-                Product.mixed(3, 0, 1, 1.0, 1.0),
+                Product.mixed(3, 0, 1),
             ),
             numRealVars = 2,
             realLower = doubleArrayOf(1.0, 0.0),

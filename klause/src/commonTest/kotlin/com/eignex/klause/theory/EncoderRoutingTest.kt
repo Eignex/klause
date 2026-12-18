@@ -103,7 +103,7 @@ class EncoderRoutingTest {
             Array(2) { IntDomain(0, 2) },
             arrayOf<Factor>(
                 row,
-                Product.mixed(0, 0, 1, 1.0, 1.0),
+                Product.mixed(0, 0, 1),
                 Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 2),
             ),
             numRealVars = 2,
@@ -173,7 +173,7 @@ class EncoderRoutingTest {
             arrayOf(IntDomain(1, 1)),
             arrayOf<Factor>(
                 relation,
-                Product.mixed(0, 0, 1, 1.0, 1.0),
+                Product.mixed(0, 0, 1),
             ),
             numRealVars = 2,
             realLower = doubleArrayOf(1.0, 1.0),
@@ -286,7 +286,7 @@ class EncoderRoutingTest {
             Array(2) { IntDomain(0, 2) },
             arrayOf<Factor>(
                 Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                Product.mixed(0, 0, 1, 1.0, 1.0),
+                Product.mixed(0, 0, 1),
                 Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 2),
             ),
             numRealVars = 2,
@@ -315,7 +315,7 @@ class EncoderRoutingTest {
                 arrayOf(IntDomain(0, 2)),
                 arrayOf<Factor>(
                     row,
-                    Product.mixed(0, 0, 1, 1.0, 1.0),
+                    Product.mixed(0, 0, 1),
                 ),
                 numRealVars = 2,
                 realLower = doubleArrayOf(1.0, 0.0),

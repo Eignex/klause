@@ -369,7 +369,7 @@ class LeafRealSolverTest {
             1,
             arrayOf(IntDomain(1, 3)),
             arrayOf(
-                Product.mixed(0, 0, 1, 0.0, 5.0),
+                Product.mixed(0, 0, 1),
                 Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0), intArrayOf(1), LinearOp.EQ, 6L),
             ),
             numRealVars = 2,

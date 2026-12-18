@@ -225,7 +225,7 @@ object LpAutoConfig {
                     rows += 1
                 }
 
-                is AllDifferent -> allDifferent = true
+                is AllDifferent -> if (!f.isAffine) allDifferent = true
 
                 is GlobalCardinality -> {
                     globalCardinality = true

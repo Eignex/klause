@@ -1,7 +1,7 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.arithmetic.DivMod
-import com.eignex.klause.factor.arithmetic.DivModExpression
+import com.eignex.klause.factor.arithmetic.WideAffineInt
 import com.eignex.klause.factor.arithmetic.integerDivMod
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -22,7 +22,7 @@ internal class WideDivModDefinition(
     private val relation: DivMod,
     override val out: Int,
     private val quotient: Boolean,
-    private val expression: DivModExpression,
+    private val expression: WideAffineInt,
     private val weight: BigInt,
     private val radix: BigInt?,
 ) : SweepNode {

@@ -15,7 +15,7 @@ import kotlin.test.assertNull
 class ConditionedLinearEncodingTest {
     @Test
     fun `a late encoder decline should discard the complete finite cover`() {
-        val product = Product.mixed(0, 0, 1, 1.0, 1.0)
+        val product = Product.mixed(0, 0, 1)
         val source = Problem(
             0,
             1,
@@ -58,7 +58,7 @@ class ConditionedLinearEncodingTest {
 
     @Test
     fun `a stop after the final case should prevent publishing the finite cover`() {
-        val product = Product.mixed(0, 0, 1, 1.0, 1.0)
+        val product = Product.mixed(0, 0, 1)
         val source = Problem(
             0,
             1,
@@ -102,7 +102,7 @@ class ConditionedLinearEncodingTest {
             0,
             1,
             arrayOf(IntDomain(0, 1)),
-            arrayOf(Product.mixed(0, 0, 1, 1.0, 1.0)),
+            arrayOf(Product.mixed(0, 0, 1)),
             openIntHi = booleanArrayOf(true),
             numRealVars = 2,
             realLower = doubleArrayOf(1.0, 0.0),
@@ -120,7 +120,7 @@ class ConditionedLinearEncodingTest {
             0,
             1,
             arrayOf(IntDomain(0, 4096)),
-            arrayOf(Product.mixed(0, 0, 1, 1.0, 1.0)),
+            arrayOf(Product.mixed(0, 0, 1)),
             numRealVars = 2,
             realLower = doubleArrayOf(1.0, 0.0),
             realUpper = doubleArrayOf(1.0, 4096.0),

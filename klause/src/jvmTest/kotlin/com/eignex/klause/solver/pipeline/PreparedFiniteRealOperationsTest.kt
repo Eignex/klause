@@ -49,7 +49,7 @@ class PreparedFiniteRealOperationsTest(private val relation: String, private val
             "membership" -> RealFiniteDomain(0, doubleArrayOf(0.0, 1.0))
             "empty-membership" -> RealFiniteDomain(0, doubleArrayOf())
             "element" -> Element.real(0, 0, doubleArrayOf(0.0, 1.0), indexOffset = 0)
-            "product" -> Product.mixed(0, 0, 0, 1.0, 1.0)
+            "product" -> Product.mixed(0, 0, 0)
             "affine-power" -> Power(Power.Coordinate.Real(SourceRealId(0)), 1,
                 Power.Coordinate.Real(SourceRealId(1)))
             "exact-row" -> ExactLinear.of(intArrayOf(Term.ofRealVar(0), Term.ofIntVar(0)),

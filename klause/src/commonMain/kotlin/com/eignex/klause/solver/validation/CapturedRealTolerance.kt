@@ -12,7 +12,7 @@ import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
 import com.eignex.klause.factor.arithmetic.RealLinearInterval
 import com.eignex.klause.factor.arithmetic.indicatedLinearForm
-import com.eignex.klause.factor.global.Distinct
+import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntegralConstants
@@ -266,7 +266,7 @@ internal class RealToleranceScope private constructor(
             val exact = BooleanArray(source.numRealVars) { exactRoots[roots[it]] }
             val readsSlack = checked.any { id ->
                 val factor = source.factors[id]
-                factor !is Distinct && !exact[factor.variables.reals[0]]
+                factor !is AllDifferent && !exact[factor.variables.reals[0]]
             }
             return RealToleranceScope(checked, integerRows.toIntArray(), exact, roots, readsSlack)
         }
@@ -287,7 +287,7 @@ internal enum class ToleranceReading {
 }
 
 internal fun Factor.toleranceReading(): ToleranceReading? = when (this) {
-    is Distinct -> ToleranceReading.EXACT
+    is AllDifferent -> if (isAffine) ToleranceReading.EXACT else null
     is RealFiniteDomain -> ToleranceReading.COORDINATES
     is Abs -> if (isReal) ToleranceReading.COORDINATES else null
     is ArrayMinMax -> if (isReal) ToleranceReading.COORDINATES else null
@@ -337,7 +337,7 @@ private class ToleranceWitness(
 
     fun relation(id: Int, factor: Factor): Verification<Nothing, Nothing>? {
         val holds = when (factor) {
-            is Distinct -> return checkExactRealRelation(id, factor, exactPoint, cancellation)
+            is AllDifferent -> return checkExactRealRelation(id, factor, exactPoint, cancellation)
             is Abs -> if (factor.isReal) {
                 reals[factor.operand].magnitude().let { value -> residual(reals[factor.result], value) }
             } else return rows(id, factor)
@@ -354,15 +354,9 @@ private class ToleranceWitness(
                 if (factor.arrIsVars) residual(reals[factor.result], reals[factor.realEntries[position]])
                 else constant(reals[factor.result], checkNotNull(BigFraction.ofDouble(factor.realConstants[position])))
             } else return rows(id, factor)
-            is Product -> when (factor.kind) {
-                Product.Kind.MIXED -> residual(
-                    reals[factor.result],
-                    BigFraction.of(point.exactIntValue(factor.intOperand), BIG_ONE) * reals[factor.realOperand],
-                )
-                Product.Kind.REAL -> product(factor)
-                    ?: return Verification.Indeterminate("tolerance choice check cancelled")
-                Product.Kind.INTEGER -> return rows(id, factor)
-            }
+            is Product -> if (!factor.isInteger) {
+                product(factor) ?: return Verification.Indeterminate("tolerance choice check cancelled")
+            } else return rows(id, factor)
             is Power -> power(factor) ?: return Verification.Indeterminate("tolerance power check unavailable")
             else -> return rows(id, factor)
         }
@@ -429,7 +423,10 @@ private class ToleranceWitness(
     }
 
     private fun product(factor: Product): Boolean? {
-        val choices = factor.finiteChoices ?: return residual(reals[factor.result], reals[factor.a] * reals[factor.b])
+        val choices = factor.finiteChoices ?: return residual(
+            reals[factor.result],
+            exactPoint.termValue(factor.aRef) * exactPoint.termValue(factor.bRef),
+        )
         val other = reals[if (choices.operand == factor.a) factor.b else factor.a]
         fun selects(value: BigFraction): Boolean =
             (reals[choices.operand] - value).magnitude() <= capturedSourceSlack(policy, value) &&

@@ -130,7 +130,7 @@ class LeafRealCompletionTest {
     @Test
     fun `conditioned completion should install the current integer operand`() {
         val source = Problem(0, 1, arrayOf(IntDomain(0, 1)),
-            arrayOf(Product.mixed(0, 0, 1, 1.0, 1.0)), numRealVars = 2,
+            arrayOf(Product.mixed(0, 0, 1)), numRealVars = 2,
             realLower = doubleArrayOf(1.0, 0.0), realUpper = doubleArrayOf(1.0, 1.0))
         val completion = LeafRealCompletion(source, objective = null)
 

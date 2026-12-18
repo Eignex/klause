@@ -194,7 +194,7 @@ class CapturedRealToleranceTest {
             doubleArrayOf(0.5, 0.25, 0.58, 0.65)),
         "constant selection" to (source(Element.real(0, 0, doubleArrayOf(0.5, 0.75)), ints = 1) to
             doubleArrayOf(0.58, 0.65)),
-        "integer product" to (source(Product.mixed(0, 0, 1, 0.0, 1.0), reals = 2, ints = 1) to
+        "integer product" to (source(Product.mixed(0, 0, 1), reals = 2, ints = 1) to
             doubleArrayOf(0.5, 0.58, 0.65)),
         "real product" to (source(Product.real(0, 1, 2), reals = 3) to doubleArrayOf(0.5, 0.5, 0.33, 0.4)),
         "power" to (source(Power(Power.Coordinate.Real(SourceRealId(0)), 2, Power.Coordinate.Real(SourceRealId(1))),

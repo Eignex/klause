@@ -215,7 +215,7 @@ class PreparedSourcePlanObjectiveBindingTest {
             0,
             1,
             arrayOf(IntDomain(1, 2)),
-            arrayOf(Product.mixed(0, 0, 1, 1.0, 4.0)),
+            arrayOf(Product.mixed(0, 0, 1)),
             numRealVars = 2,
             realLower = doubleArrayOf(1.0, 4.0),
             realUpper = doubleArrayOf(4.0, 4.0),

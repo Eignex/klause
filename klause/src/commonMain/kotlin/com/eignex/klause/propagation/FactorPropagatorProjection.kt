@@ -37,7 +37,9 @@ internal fun Factor.propagatorProjection(
 internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPreparation?): Propagator = when (this) {
     is AllDifferentTuples -> AllDifferentTuplesPropagator(this)
 
-    is AllDifferent -> AllDifferentPropagator(
+    is AllDifferent -> if (isAffine) {
+        propagationView()
+    } else AllDifferentPropagator(
         boolVars,
         intVars,
         vars,
@@ -104,8 +106,6 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
     is Inverse -> InversePropagator(boolVars, intVars, f, g, fOffset, gOffset, fIndexOf, gIndexOf)
 
     is LexLess -> LexLessPropagator(boolVars, intVars, xs, ys, strict)
-
-    is Distinct -> propagationView()
 
     is ExactLinear -> propagationView()
 

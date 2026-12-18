@@ -646,6 +646,10 @@ internal class CpToLpRelaxation(
 
         // No CP variable backs the column, so persistent rebinding and reduced-cost fixing skip it. Native [l, u]
         // bounds carry open lower and upper sides directly without splitting into a signed pair.
+        override fun realLower(realVar: Int): Double = problem.realLower[realVar]
+
+        override fun realUpper(realVar: Int): Double = problem.realUpper[realVar]
+
         override fun realColumn(realVar: Int): Int {
             var c = if (region == null) realCol[realVar] else sparseRealCol.getOrDefault(realVar, -1)
             if (c == -1) {

@@ -68,7 +68,7 @@ class AffineAbsTest : RuntimeInitializedTest() {
 
     @Test
     fun `affine absolute value aliases should retain only nonnegative expression values`() {
-        val expression = AbsAffineValue(mapOf(0 to parseBigInt("9223372036854775808")), BIG_ZERO)
+        val expression = WideAffineInt(mapOf(0 to parseBigInt("9223372036854775808")), BIG_ZERO)
         val source = Problem(0, 1, arrayOf(IntDomain(-2, 2)), arrayOf(Abs(expression, expression)))
 
         val values = BacktrackSolver(source.bake()).enumerate().map { it.intValue(0) }.toSet()
@@ -85,8 +85,8 @@ class AffineAbsTest : RuntimeInitializedTest() {
             arrayOf(IntDomain(0, 2)),
             arrayOf(
                 Abs(
-                    AbsAffineValue(emptyMap(), -magnitude),
-                    AbsAffineValue(mapOf(0 to magnitude), BIG_ZERO),
+                    WideAffineInt(emptyMap(), -magnitude),
+                    WideAffineInt(mapOf(0 to magnitude), BIG_ZERO),
                 ),
             ),
         )
@@ -99,8 +99,8 @@ class AffineAbsTest : RuntimeInitializedTest() {
     @Test
     fun `affine absolute value remapping should coalesce every aliased expression term`() {
         val relation = Abs(
-            AbsAffineValue(mapOf(0 to BIG_ONE, 1 to -BIG_ONE), bigIntOf(-2)),
-            AbsAffineValue(mapOf(2 to BIG_ONE), BIG_ZERO),
+            WideAffineInt(mapOf(0 to BIG_ONE, 1 to -BIG_ONE), bigIntOf(-2)),
+            WideAffineInt(mapOf(2 to BIG_ONE), BIG_ZERO),
         )
         val mapping = VarRemap(intArrayOf(), intArrayOf(0, 0, 1))
 
@@ -121,8 +121,8 @@ class AffineAbsTest : RuntimeInitializedTest() {
             Array(3) { IntDomain(-2, 2) },
             arrayOf(
                 Abs(
-                    AbsAffineValue(mapOf(0 to wide, 2 to BIG_ONE), BIG_ONE),
-                    AbsAffineValue(mapOf(1 to wide, 2 to BIG_ONE), BIG_ONE),
+                    WideAffineInt(mapOf(0 to wide, 2 to BIG_ONE), BIG_ONE),
+                    WideAffineInt(mapOf(1 to wide, 2 to BIG_ONE), BIG_ONE),
                 ),
             ),
         )

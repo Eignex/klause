@@ -182,4 +182,10 @@ object Term {
 
     /** Real variable id of a real reference. */
     fun realVar(ref: Int): Int = ref shr 2
+
+    internal fun remap(ref: Int, mapping: VarRemap): Int = when {
+        isInt(ref) -> ofIntVar(mapping.int(intVar(ref)))
+        isReal(ref) -> ofRealVar(mapping.real(realVar(ref)))
+        else -> ofLit(mapping.lit(lit(ref)))
+    }
 }

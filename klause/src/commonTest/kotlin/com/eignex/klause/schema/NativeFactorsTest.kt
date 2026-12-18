@@ -12,7 +12,6 @@ import com.eignex.klause.factor.codec.factorCodecSamples
 import com.eignex.klause.factor.codec.sampleWide
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.AllDifferentTuples
-import com.eignex.klause.factor.global.Distinct
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.global.ValuePrecede
 import com.eignex.klause.factor.table.Element
@@ -87,7 +86,7 @@ class NativeFactorsTest {
                     AffineOperand(ints = listOf(x to ratio(1, 2)), constant = ratio(1, 3)),
                     AffineOperand(bools = listOf(!b to BigFraction.ONE), reals = listOf(r to ratio(-2, 1))),
                 ),
-            ) to Distinct::class,
+            ) to AllDifferent::class,
             linear(listOf(sampleWide, BIG_ONE), listOf(x, y), LinearOp.EQ, sampleWide) to Linear::class,
             exactLinear(listOf(x to ratio(1, 3)), listOf(r to BigFraction.ONE), LinearOp.LE, ratio(5, 2), true) to
                 ExactLinear::class,
@@ -163,7 +162,7 @@ class NativeFactorsTest {
             AffineOperand(reals = listOf(reals[1] to ratio(-7, 2)), constant = ratio(1, 5)),
         )
 
-        val factor = compiledFactors(distinct(operands)).single() as Distinct
+        val factor = compiledFactors(distinct(operands)).single() as AllDifferent
 
         assertEquals(listOf(listOf(ratio(1, 3)), listOf(ratio(-7, 2))), factor.operands.map { it.coefficients })
         assertEquals(ratio(1, 5), factor.operands[1].constant)

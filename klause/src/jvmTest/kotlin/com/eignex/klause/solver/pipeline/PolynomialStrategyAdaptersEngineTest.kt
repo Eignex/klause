@@ -44,7 +44,7 @@ class PolynomialStrategyAdaptersEngineTest(private val engine: FiniteEngine) {
                 Product.real(0, 0, 2),
                 AllDifferent(intArrayOf(0, 1), 0, 3),
                 Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), 1),
-                Product.mixed(0, 0, 1, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY),
+                Product.mixed(0, 0, 1),
                 Linear(
                     intVars = intArrayOf(),
                     intCoeffs = doubleArrayOf(),

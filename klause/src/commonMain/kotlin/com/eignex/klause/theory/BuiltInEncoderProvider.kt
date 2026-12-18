@@ -10,7 +10,6 @@ import com.eignex.klause.factor.arithmetic.RealFiniteDomain
 import com.eignex.klause.factor.arithmetic.indicatedLinearForm
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
-import com.eignex.klause.factor.global.Distinct
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntegerConstants
@@ -64,11 +63,6 @@ object BuiltInEncoderProvider : EncoderProvider {
         factor is AllDifferent -> when (target) {
             EncodingTarget.LINEAR -> AllDifferentEncoder.linear
             EncodingTarget.POLYNOMIAL -> AllDifferentEncoder.polynomial
-            else -> unsupported
-        }
-        factor is Distinct -> when (target) {
-            EncodingTarget.LINEAR -> DistinctEncoders.linear
-            EncodingTarget.POLYNOMIAL -> DistinctEncoders.polynomial
             else -> unsupported
         }
         factor.indicatedLinearForm != null -> when (target) {

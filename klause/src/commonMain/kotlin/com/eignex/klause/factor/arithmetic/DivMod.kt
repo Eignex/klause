@@ -30,30 +30,10 @@ enum class DivisionConvention {
     EUCLIDEAN,
 }
 
-internal class DivModExpression(coefficients: Map<Int, BigInt>, val constant: BigInt) {
-    val coefficients: Map<Int, BigInt> = coefficients.toMap()
-
-    fun evaluate(value: (Int) -> Long): BigInt = coefficients.entries.fold(constant) { sum, (variable, coefficient) ->
-        sum + coefficient * bigIntOf(value(variable))
-    }
-
-    fun remap(mapping: VarRemap): DivModExpression {
-        val terms = LinkedHashMap<Int, BigInt>()
-        for ((variable, coefficient) in coefficients) {
-            val mapped = mapping.int(variable)
-            terms[mapped] = (terms[mapped] ?: BIG_ZERO) + coefficient
-        }
-        return DivModExpression(terms, constant)
-    }
-}
-
 /**
  * Correlated integer quotient and remainder: `dividend = divisor * quotient + remainder`.
- * The divisor must be nonzero. Arithmetic is exact, including a quotient beyond a signed word;
- * a finite consumer rejects that quotient when its declared output cannot hold it.
- * Wide affine forms keep exact digit-view expressions on the factor so values wider than `Long`
- * never enter `IntDomain` or the trail. Repeated variable roles remain simultaneous equalities
- * after remapping.
+ * The divisor must be nonzero. Wide affine forms keep exact digit-view expressions on the factor
+ * so values wider than `Long` never enter `IntDomain` or the trail.
  */
 class DivMod private constructor(
     /** Dividend coordinate (`-1` for wide affine forms). */
@@ -68,9 +48,9 @@ class DivMod private constructor(
     val remainder: Int,
     /** Source rounding convention. */
     val convention: DivisionConvention,
-    internal val wideDividend: DivModExpression?,
-    internal val wideQuotient: DivModExpression?,
-    internal val wideRemainder: DivModExpression?,
+    internal val wideDividend: WideAffineInt?,
+    internal val wideQuotient: WideAffineInt?,
+    internal val wideRemainder: WideAffineInt?,
 ) : Factor {
     /** Construct division by an integer source coordinate. */
     constructor(
@@ -91,67 +71,39 @@ class DivMod private constructor(
     ) : this(dividend, null, divisor, quotient, remainder, convention, null, null, null)
 
     internal constructor(
-        dividend: DivModExpression,
+        dividend: WideAffineInt,
         divisor: BigInt,
-        quotient: DivModExpression,
-        remainder: DivModExpression,
+        quotient: WideAffineInt,
+        remainder: WideAffineInt,
         convention: DivisionConvention = DivisionConvention.EUCLIDEAN,
     ) : this(-1, null, divisor, -1, -1, convention, dividend, quotient, remainder)
 
     internal val isWide: Boolean get() = wideDividend != null
 
-    override val variables: VarList = if (wideDividend != null) {
-        IntVars(
+    override val variables: VarList = IntVars(
+        if (wideDividend != null) {
             (wideDividend.coefficients.keys + checkNotNull(wideQuotient).coefficients.keys +
-                checkNotNull(wideRemainder).coefficients.keys).distinct().toIntArray(),
-        )
-    } else {
-        IntVars(
-            if (divisor == null) intArrayOf(dividend, quotient, remainder)
-            else intArrayOf(dividend, divisor, quotient, remainder),
-        )
-    }
+                checkNotNull(wideRemainder).coefficients.keys).distinct().toIntArray()
+        } else if (divisor == null) {
+            intArrayOf(dividend, quotient, remainder)
+        } else {
+            intArrayOf(dividend, divisor, quotient, remainder)
+        },
+    )
 
     override fun remap(mapping: VarRemap): Factor = if (wideDividend != null) {
         DivMod(
-            wideDividend.remap(mapping),
-            checkNotNull(constantDivisor),
-            checkNotNull(wideQuotient).remap(mapping),
-            checkNotNull(wideRemainder).remap(mapping),
-            convention,
+            wideDividend.remap(mapping), checkNotNull(constantDivisor),
+            checkNotNull(wideQuotient).remap(mapping), checkNotNull(wideRemainder).remap(mapping), convention,
         )
     } else {
         DivMod(
-            mapping.int(dividend),
-            divisor?.let(mapping::int),
-            constantDivisor,
-            mapping.int(quotient),
-            mapping.int(remainder),
-            convention,
-            null,
-            null,
-            null,
+            mapping.int(dividend), divisor?.let(mapping::int), constantDivisor,
+            mapping.int(quotient), mapping.int(remainder), convention, null, null, null,
         )
     }
 
-    override fun structuralKey(): StructuralKey = if (wideDividend != null) {
-        StructuralKey.of(FactorKind.DIV_MOD) {
-            bool(true)
-            enum(convention)
-            fun words(value: BigInt) = ints(value.toString().map { it.code }.toIntArray())
-            words(checkNotNull(constantDivisor))
-            for (expression in listOf(wideDividend, checkNotNull(wideQuotient), checkNotNull(wideRemainder))) {
-                words(expression.constant)
-                int(expression.coefficients.size)
-                for ((variable, coefficient) in expression.coefficients.entries.sortedBy { it.key }) {
-                    int(variable)
-                    words(coefficient)
-                }
-            }
-        }
-    } else {
-        materializeKey(FactorKind.DIV_MOD, ::buildKey)
-    }
+    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.DIV_MOD, ::buildKey)
 
     override fun remapStructuralHash(mapping: VarRemap): Int = if (wideDividend != null) {
         remap(mapping).structuralKey().hashCode()
@@ -160,14 +112,21 @@ class DivMod private constructor(
     }
 
     private fun buildKey(sink: KeySink) {
-        sink.bool(false)
+        sink.bool(wideDividend != null)
         sink.enum(convention)
-        sink.intVar(dividend)
-        sink.bool(divisor != null)
-        if (divisor != null) sink.intVar(divisor)
-        else sink.constInts(checkNotNull(constantDivisor).toString().map { it.code }.toIntArray())
-        sink.intVar(quotient)
-        sink.intVar(remainder)
+        if (wideDividend != null) {
+            sink.constInts(checkNotNull(constantDivisor).toString().map { it.code }.toIntArray())
+            wideDividend.buildKey(sink)
+            checkNotNull(wideQuotient).buildKey(sink)
+            checkNotNull(wideRemainder).buildKey(sink)
+        } else {
+            sink.intVar(dividend)
+            sink.bool(divisor != null)
+            if (divisor != null) sink.intVar(divisor)
+            else sink.constInts(checkNotNull(constantDivisor).toString().map { it.code }.toIntArray())
+            sink.intVar(quotient)
+            sink.intVar(remainder)
+        }
     }
 
     internal fun wordOutputs(a: Long, b: Long): Pair<Long, Long>? {

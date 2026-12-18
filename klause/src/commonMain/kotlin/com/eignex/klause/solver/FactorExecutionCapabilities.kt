@@ -143,10 +143,11 @@ private fun Factor.generalExecutionCapabilities(): FactorExecutionCapabilities? 
         realArithmetic.copy(propagation = PropagationCapability.BOUNDS_FILTERING, inertReason = null)
     } else domainRelaxation
     is Mdd, is Regular, is GlobalCardinality, is NValue, is SymmetricAllDifferent -> domainRelaxation
-    is AllDifferent -> if (boundsConsistent && presents.isEmpty() && exceptSet.isEmpty()) {
-        boundRelaxation
-    } else {
-        domainRelaxation
+    is AllDifferent -> when {
+        isAffine -> if (variables.reals.isEmpty()) finiteFiltering else
+            realArithmetic.copy(relaxation = RelaxationCapability.NONE)
+        boundsConsistent && presents.isEmpty() && exceptSet.isEmpty() -> boundRelaxation
+        else -> domainRelaxation
     }
     is Abs -> when {
         isReal -> realArithmetic
@@ -168,8 +169,6 @@ private fun Factor.generalExecutionCapabilities(): FactorExecutionCapabilities? 
             realArithmetic.copy(relaxation = RelaxationCapability.NONE)
     }
     is Increasing, is ReifiedLinear -> boundRelaxation
-    is Distinct -> if (variables.reals.isEmpty()) finiteFiltering else
-        realArithmetic.copy(relaxation = RelaxationCapability.NONE)
     is ExactLinear, is ExactLinearInterval -> if (variables.reals.isNotEmpty()) realArithmetic else boundRelaxation
     is LinearIndicator, is LinearIntervalIndicator ->
         if (variables.reals.isNotEmpty()) realArithmetic else filteringRelaxation

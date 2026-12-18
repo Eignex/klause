@@ -59,7 +59,7 @@ the assignment, weights and random state belong to each `LocalSearchState`. Its
 `LocalSearchProbe` owns reversible scoring and restoration through the same
 primitive mutation paths as committed moves.
 
-Unguarded unit-integer `Distinct` maintains multiplicities of exact offset values.
+Unguarded unit-integer affine `AllDifferent` maintains multiplicities of exact offset values.
 A source move updates every operand reading that coordinate, including aliases;
 probes restore the counts and discard zero-count keys. Its excess grade matches
 full exact collision grading. Bounded repair proposals choose unused affine values

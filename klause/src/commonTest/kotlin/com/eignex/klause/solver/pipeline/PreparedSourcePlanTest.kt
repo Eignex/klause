@@ -152,7 +152,7 @@ class PreparedSourcePlanTest {
             0,
             1,
             arrayOf(IntDomain(1, 2)),
-            arrayOf(Product.mixed(0, 0, 1, 1.0, 4.0)),
+            arrayOf(Product.mixed(0, 0, 1)),
             numRealVars = 2,
             realLower = doubleArrayOf(1.0, 4.0),
             realUpper = doubleArrayOf(4.0, 4.0),
@@ -206,7 +206,7 @@ class PreparedSourcePlanTest {
             2,
             arrayOf(IntDomain(0, 2), IntDomain(0, 2).excludeValue(1)),
             arrayOf(
-                Product.mixed(0, 0, 1, 1.0, 1.0),
+                Product.mixed(0, 0, 1),
                 AllDifferent(intArrayOf(0, 1), 0, 3),
             ),
             numRealVars = 2,
@@ -924,7 +924,7 @@ class PreparedSourcePlanTest {
             arrayOf(
                 Product.real(0, 0, 2),
                 AllDifferent(intArrayOf(0, 1), 0, 3),
-                Product.mixed(1, 0, 1, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY),
+                Product.mixed(1, 0, 1),
             ),
             numRealVars = 3,
             realLower = doubleArrayOf(0.0, Double.NEGATIVE_INFINITY, 2.0),

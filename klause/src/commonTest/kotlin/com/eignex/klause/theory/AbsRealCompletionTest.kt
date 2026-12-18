@@ -42,7 +42,7 @@ class AbsRealCompletionTest {
             1,
             arrayOf(IntDomain(-1, 1)),
             arrayOf(
-                Product.mixed(0, 0, 2, -2.0, 2.0),
+                Product.mixed(0, 0, 2),
                 Abs.real(0, 1),
             ),
             numRealVars = 3,
@@ -202,7 +202,7 @@ class AbsRealCompletionTest {
             longArrayOf(1)),
         "variable selection" to fixed(listOf(Element.real(0, 2, intArrayOf(0, 1))),
             doubleArrayOf(0.5, 0.25, 0.7), longArrayOf(1)),
-        "integer product" to fixed(listOf(Product.mixed(0, 0, 1, 0.0, 1.0)), doubleArrayOf(0.25, 0.7),
+        "integer product" to fixed(listOf(Product.mixed(0, 0, 1)), doubleArrayOf(0.25, 0.7),
             longArrayOf(2)),
         "row" to fixed(listOf(unitSum), doubleArrayOf(0.6, 0.6)),
     )

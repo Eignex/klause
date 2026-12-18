@@ -505,7 +505,7 @@ class EncoderTest {
 
     @Test
     fun `conditioned linear product encoding should retain each captured integer value`() {
-        val product = Product.mixed(0, 0, 1, -2.0, 2.0)
+        val product = Product.mixed(0, 0, 1)
         val source = Problem(
             0,
             1,

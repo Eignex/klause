@@ -151,7 +151,7 @@ internal object RedundantConstraints {
     }
 
     private fun isVacuousGlobal(factor: Factor, columns: MatrixColumns): Boolean {
-        if (factor !is AllDifferent || factor.vars.size < 2) return false
+        if (factor !is AllDifferent || factor.isAffine || factor.vars.size < 2) return false
         for (v in factor.vars) {
             if (!columns.isIntClosed(v)) return false
         }

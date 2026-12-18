@@ -4,7 +4,6 @@ import com.eignex.klause.factor.arithmetic.DivMod
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
-import com.eignex.klause.factor.global.Distinct
 import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
@@ -168,8 +167,8 @@ class Xcsp3ConstraintClassesTest {
                     rows.drop(inside).joinToString(""),
             )
 
-            assertEquals(1, problem.factors.count { it is Distinct })
-            assertEquals(expected, problem.impliedWhere { it is Distinct })
+            assertEquals(1, problem.factors.count { it is AllDifferent && it.isAffine })
+            assertEquals(expected, problem.impliedWhere { it is AllDifferent && it.isAffine })
         }
     }
 

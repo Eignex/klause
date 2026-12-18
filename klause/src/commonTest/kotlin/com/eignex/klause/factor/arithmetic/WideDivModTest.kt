@@ -18,10 +18,10 @@ class WideDivModTest {
     @Test
     fun `aliased affine roles should agree with private equivalent rows`() {
         val source = DivMod(
-            DivModExpression(mapOf(0 to BIG_ONE), bigIntOf(7)),
+            WideAffineInt(mapOf(0 to BIG_ONE), bigIntOf(7)),
             bigIntOf(3),
-            DivModExpression(mapOf(1 to BIG_ONE), BIG_ZERO),
-            DivModExpression(mapOf(2 to BIG_ONE), BIG_ZERO),
+            WideAffineInt(mapOf(1 to BIG_ONE), BIG_ZERO),
+            WideAffineInt(mapOf(2 to BIG_ONE), BIG_ZERO),
         )
         val mapped = source.remap(VarRemap(intArrayOf(), intArrayOf(0, 0, 1))) as DivMod
         val domains = arrayOf(IntDomain(-3, 3), IntDomain(0, 2))

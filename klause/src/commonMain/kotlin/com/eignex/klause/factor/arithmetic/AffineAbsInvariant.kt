@@ -34,7 +34,7 @@ internal class AffineAbsInvariant(factor: Abs) : Invariant {
         val at: (Int) -> Long = { variable ->
             if (variable == changed) value else state.assignment.intValue(variable)
         }
-        return (affineOperand.value(at).abs() - affineResult.value(at)).abs()
+        return (affineOperand.evaluate(at).abs() - affineResult.evaluate(at)).abs()
     }
 
     private fun score(state: LocalSearchState, changed: Int = -1, value: Long = 0L): Int {

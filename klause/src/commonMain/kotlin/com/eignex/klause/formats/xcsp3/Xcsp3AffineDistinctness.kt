@@ -1,6 +1,6 @@
 package com.eignex.klause.formats.xcsp3
 
-import com.eignex.klause.factor.global.Distinct
+import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.LinRelation
@@ -134,14 +134,14 @@ internal fun Compiler.Builder.recoverAffineDistinctness(index: Xcsp3AffineDistin
     for (group in index.groups(cancellation)) {
         if (cancellation()) break
         val operands = group.vars.indices.map { i ->
-            Distinct.Operand(
+            AllDifferent.Operand(
                 intArrayOf(Term.ofIntVar(group.vars[i])),
                 listOf(BigFraction.ONE),
                 BigFraction.ofLong(group.offsets[i]),
             )
         }
         if (cancellation()) break
-        factors.add(Distinct(operands))
+        factors.add(AllDifferent(operands))
         classes.inherit(factors.size - 1, group.sourceRows)
         group.sourceRows.forEach { removed.add(it) }
     }

@@ -1,11 +1,9 @@
 package com.eignex.klause.factor.codec
 
 import com.eignex.klause.factor.arithmetic.Abs
-import com.eignex.klause.factor.arithmetic.AbsAffineValue
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.DivMod
-import com.eignex.klause.factor.arithmetic.DivModExpression
 import com.eignex.klause.factor.arithmetic.DivisionConvention
 import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.ExactLinearInterval
@@ -20,6 +18,7 @@ import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
+import com.eignex.klause.factor.arithmetic.WideAffineInt
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.GaussianXor
@@ -28,7 +27,6 @@ import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.factor.circuit.Circuit
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.AllDifferentTuples
-import com.eignex.klause.factor.global.Distinct
 import com.eignex.klause.factor.global.GlobalCardinality
 import com.eignex.klause.factor.global.Increasing
 import com.eignex.klause.factor.global.Inverse
@@ -120,7 +118,7 @@ internal fun factorCodecSamples(): List<Pair<String, Factor>> = listOf(
     "product" to Product(0, 1, 2),
     "power" to Power(0, 2, 1),
     "power" to Power(Power.Coordinate.Real(SourceRealId(0)), 3, Power.Coordinate.Real(SourceRealId(1))),
-    "product" to Product.mixed(0, 0, 1, -5.0, Double.POSITIVE_INFINITY),
+    "product" to Product.mixed(0, 0, 1),
     "product" to Product.real(0, 1, 2),
     "product" to Product.real(
         0, 1, 2, 0, doubleArrayOf(0.5, -1.0), intArrayOf(lit(0), lit(1, false)),
@@ -128,32 +126,32 @@ internal fun factorCodecSamples(): List<Pair<String, Factor>> = listOf(
     "abs" to Abs(0, 1),
     "abs" to Abs.real(0, 1),
     "abs" to Abs(
-        AbsAffineValue(mapOf(0 to wide, 1 to bigIntOf(-2)), bigIntOf(3)),
-        AbsAffineValue(mapOf(2 to BIG_ONE), BIG_ZERO),
+        WideAffineInt(mapOf(0 to wide, 1 to bigIntOf(-2)), bigIntOf(3)),
+        WideAffineInt(mapOf(2 to BIG_ONE), BIG_ZERO),
     ),
     "arrayMinMax" to ArrayMinMax(0, intArrayOf(1, 2, 2), true),
     "arrayMinMax" to ArrayMinMax.real(0, intArrayOf(1, 2), false),
     "divMod" to DivMod(0, 1, 2, 3),
     "divMod" to DivMod(0, wide, 1, 2, DivisionConvention.EUCLIDEAN),
     "divMod" to DivMod(
-        DivModExpression(mapOf(0 to wide), BIG_ONE),
+        WideAffineInt(mapOf(0 to wide), BIG_ONE),
         bigIntOf(7),
-        DivModExpression(mapOf(1 to BIG_ONE), BIG_ZERO),
-        DivModExpression(mapOf(2 to BIG_ONE), BIG_ZERO),
+        WideAffineInt(mapOf(1 to BIG_ONE), BIG_ZERO),
+        WideAffineInt(mapOf(2 to BIG_ONE), BIG_ZERO),
     ),
     "realFiniteDomain" to RealFiniteDomain(0, doubleArrayOf(1.5, -0.0, 0.1)),
     "allDifferent" to AllDifferent(
         intArrayOf(0, 1, 2), intArrayOf(lit(0), lit(1), lit(2)), longArrayOf(0, -4), boundsConsistent = true,
     ),
     "allDifferentTuples" to AllDifferentTuples(listOf(intArrayOf(0, 1), intArrayOf(2, 3))),
-    "distinct" to Distinct(
+    "allDifferent" to AllDifferent(
         listOf(
-            Distinct.Operand(
+            AllDifferent.Operand(
                 intArrayOf(Term.ofIntVar(0), Term.ofLit(lit(1, false))),
                 listOf(BigFraction.ONE, ratio(1, 2)),
                 ratio(-1, 3),
             ),
-            Distinct.Operand(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.of(wide, BIG_ONE))),
+            AllDifferent.Operand(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.of(wide, BIG_ONE))),
         ),
         activator = 2,
     ),

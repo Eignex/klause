@@ -271,20 +271,16 @@ objective normalization.
 
 ### Affine distinctness
 
-`factor.global.Distinct` retains exact affine operands over integer, Boolean and
-real coordinates with arbitrary-width rational coefficients. An optional activator
-is equivalent to the whole relation, so a false activator requires a collision.
-It stays separate from `AllDifferent` because the two carry incompatible contracts:
-`AllDifferent` is a bare-integer finite-domain global with per-position optional
-presence, excepted values, bounds-consistency mode, value-symmetry anonymity,
-disjoint-interval splitting, Lagrangian bounds and Hall/assignment cuts, whereas
-`Distinct` combines multi-namespace rational affine terms with whole-relation
-Boolean equivalence.
+`AllDifferent` also accepts exact affine `Operand` lists over integer, Boolean and
+real coordinates with arbitrary-width rational coefficients, beside bare integer
+variables with optional presence, excepted values and bounds-consistency mode. An
+optional activator on the affine form is equivalent to the whole relation, so a false
+activator requires a collision.
 Unguarded unit integer operands `x + c` use original-coordinate matching/Hall
 filtering with exact integer offsets and historical source bound/hole reasons.
 Other finite operands and reified relations retain pinned checking. Local search grades collisions exactly
 over finite points, while real-coordinate scores are binary64 heuristics.
-Distinctness supplies no numerical relaxation. Linear encoders expand it into exact
+Affine distinctness supplies no numerical relaxation. Linear encoders expand it into exact
 pairwise comparisons, and polynomial encoders defer the expansion to query
 normalization. Finite sources with complete native support stay with their finite
 owner.
@@ -292,8 +288,7 @@ owner.
 ### Products
 
 `Product` retains `result = a * b` in three coordinate kinds: integer (`Int × Int → Int`),
-mixed (`Int × Real → Real`, carrying the real operand's declared bounds for McCormick
-relaxation), and real (`Real × Real → Real`). A real `Product` may also capture a
+mixed (`Int × Real → Real`), and real (`Real × Real → Real`). A real `Product` may also capture a
 declared finite operand domain with Boolean literals equivalent to each operand
 value. The linear encoder installs an exact value cover, guarded product rows and
 guard equivalences; the polynomial encoder enforces the same domain, guards and
@@ -400,7 +395,7 @@ single role as a supported-model flag.
 | `Clause`, `Cardinality`, `PseudoBoolean`, `ReifiedPseudoBoolean` | Yes | Yes | Yes |
 | `ReifiedCardinality`, `Xor`, `GaussianXor` | Yes; Gaussian rows can have inert scoring beside source checks | No | No |
 | `Linear`, `ExactLinear`, `LinearIndicator`, reified linear rows | Integer forms; continuous forms need source completion | Yes | Yes |
-| `AllDifferent`, `Distinct` | Yes for finite coordinates | Yes | Yes |
+| `AllDifferent` | Yes for finite coordinates | Yes | Yes |
 | `Increasing`, `ComparisonClause` | Yes | Yes | Yes |
 | `Product` | Integer form; mixed and real forms need continuous completion | Conditioned integer operand (mixed) or declared finite operand choices (real) | Yes |
 | `Abs`, `Element`, `ArrayMinMax` | Integer forms (and integer index bounds on real `Element`); real forms need completion | Yes | Yes |

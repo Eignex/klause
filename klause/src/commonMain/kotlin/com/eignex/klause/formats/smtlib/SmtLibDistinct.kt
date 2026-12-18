@@ -1,7 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.factor.global.AllDifferent
-import com.eignex.klause.factor.global.Distinct
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.IntComb
@@ -28,7 +27,7 @@ internal fun Compiler.Builder.assertDistinct(args: List<SExpr>) {
     if (variables.size == values.size) {
         factors.add(AllDifferent(variables.toIntArray()))
     } else {
-        factors.add(Distinct(values.map { distinctOperand(it) }))
+        factors.add(AllDifferent(values.map { distinctOperand(it) }))
     }
 }
 
@@ -38,16 +37,16 @@ internal fun Compiler.Builder.distinctFromArgs(args: List<Res>): Int {
     }
     if (args.size < 2) return trueLit()
     val variable = newBool()
-    val factor = Distinct(args.map { distinctOperand(it) }, variable)
+    val factor = AllDifferent(args.map { distinctOperand(it) }, variable)
     factors.add(factor)
     conditionalEqualities.definePredicate(variable, listOf(factor))
     return Lit.make(variable, true)
 }
 
-private fun Compiler.Builder.distinctOperand(value: Res): Distinct.Operand {
+private fun Compiler.Builder.distinctOperand(value: Res): AllDifferent.Operand {
     sourceCancellation.polynomialSourceCheckpoint(1)
     val term = when (value) {
-        is Res.B -> return Distinct.Operand(intArrayOf(Term.ofLit(value.lit)), listOf(BigFraction.ONE))
+        is Res.B -> return AllDifferent.Operand(intArrayOf(Term.ofLit(value.lit)), listOf(BigFraction.ONE))
         is Res.R -> value.comb
         is Res.I -> when (val integer = value.term) {
             is IntComb.Narrow -> integer.lin.toRealComb()
@@ -66,5 +65,5 @@ private fun Compiler.Builder.distinctOperand(value: Res): Distinct.Operand {
         references += Term.ofRealVar(variable)
         coefficients += coefficient
     }
-    return Distinct.Operand(references.toIntArray(), coefficients, term.constant)
+    return AllDifferent.Operand(references.toIntArray(), coefficients, term.constant)
 }

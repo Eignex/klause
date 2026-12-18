@@ -1,8 +1,8 @@
 package com.eignex.klause.lowering
 
 import com.eignex.klause.factor.arithmetic.DivMod
-import com.eignex.klause.factor.arithmetic.DivModExpression
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.WideAffineInt
 import com.eignex.klause.ir.LinearOp
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -18,7 +18,7 @@ internal fun wideDivModRows(factor: DivMod): List<Linear> {
     val quotient = checkNotNull(factor.wideQuotient)
     val remainder = checkNotNull(factor.wideRemainder)
     val divisor = checkNotNull(factor.constantDivisor)
-    fun row(operands: List<Pair<DivModExpression, BigInt>>, op: LinearOp, bound: BigInt): Linear {
+    fun row(operands: List<Pair<WideAffineInt, BigInt>>, op: LinearOp, bound: BigInt): Linear {
         val terms = LinkedHashMap<Int, BigInt>()
         var constant = BIG_ZERO
         for ((expression, scale) in operands) {

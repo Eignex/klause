@@ -133,7 +133,7 @@ class QuadraticOptimizationExecutionTest {
             1,
             1,
             arrayOf(IntDomain(1, 1)),
-            arrayOf(clause, Product.mixed(0, 0, 0, 1.0, 1.0)),
+            arrayOf(clause, Product.mixed(0, 0, 0)),
             numRealVars = 1,
             realLower = doubleArrayOf(1.0),
             realUpper = doubleArrayOf(1.0),

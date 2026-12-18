@@ -245,7 +245,7 @@ class DivModEncoderTest {
             0,
             4,
             arrayOf(IntDomain(7, 7), IntDomain(2, 3), IntDomain(2, 3), IntDomain(1, 1)),
-            arrayOf<Factor>(DivMod(0, 1, 2, 3), Product.mixed(2, 0, 1, 1.0, 1.0)),
+            arrayOf<Factor>(DivMod(0, 1, 2, 3), Product.mixed(2, 0, 1)),
             numRealVars = 2,
             realLower = doubleArrayOf(1.0, 3.0),
             realUpper = doubleArrayOf(1.0, 3.0),
@@ -266,7 +266,7 @@ class DivModEncoderTest {
             arrayOf(IntDomain(7, 7), IntDomain(2, 3), IntDomain(2, 3), IntDomain(1, 1)),
             arrayOf<Factor>(
                 DivMod(0, 1, 2, 3),
-                Product.mixed(2, 0, 1, 1.0, 1.0),
+                Product.mixed(2, 0, 1),
                 Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 3),
             ),
             numRealVars = 2,

@@ -82,7 +82,7 @@ internal class BoardRestartInputs private constructor(
         fun capture(state: LocalSearchState): BoardRestartInputs {
             val boards = state.seeding.electedImplicit.filter { fid ->
                 val factor = state.problem.factors[fid] as? AllDifferent
-                factor != null && factor.presents.isEmpty() && factor.exceptSet.isEmpty() &&
+                factor != null && !factor.isAffine && factor.presents.isEmpty() && factor.exceptSet.isEmpty() &&
                     state.factors[fid] is AllDifferentInvariant
             }
             val owners = IntHashSet()

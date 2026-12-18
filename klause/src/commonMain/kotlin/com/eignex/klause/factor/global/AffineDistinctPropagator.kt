@@ -31,8 +31,8 @@ import com.eignex.util.numbers.toLongExact
 
 internal class AffineDistinctOperands(val vars: IntArray, val offsets: List<BigInt>)
 
-internal fun Distinct.affineIntegerOperands(): AffineDistinctOperands? {
-    if (activator != LinearRow.ALWAYS) return null
+internal fun AllDifferent.affineIntegerOperands(): AffineDistinctOperands? {
+    if (!isAffine || activator != LinearRow.ALWAYS) return null
     val positions = operands
     if (positions.any {
             it.size != 1 || !Term.isInt(it.references.single()) ||
@@ -47,7 +47,7 @@ internal fun Distinct.affineIntegerOperands(): AffineDistinctOperands? {
     )
 }
 
-internal fun Distinct.affinePropagationView(): Propagator? = affineIntegerOperands()?.let {
+internal fun AllDifferent.affinePropagationView(): Propagator? = affineIntegerOperands()?.let {
     AffineDistinctPropagator(it.vars, it.offsets)
 }
 

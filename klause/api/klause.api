@@ -1201,6 +1201,7 @@ public final class com/eignex/klause/factor/ReifiedFactor$DefaultImpls {
 }
 
 public final class com/eignex/klause/factor/arithmetic/Abs : com/eignex/klause/ir/Factor {
+	public static final field Companion Lcom/eignex/klause/factor/arithmetic/Abs$Companion;
 	public fun <init> (II)V
 	public fun canSubstituteAffine (IIII)Z
 	public fun getBoolVars ()[I
@@ -1210,6 +1211,7 @@ public final class com/eignex/klause/factor/arithmetic/Abs : com/eignex/klause/i
 	public final fun getResult ()I
 	public fun getStructuralKeyWeight ()I
 	public fun getVariables ()Lcom/eignex/klause/ir/VarList;
+	public final fun isReal ()Z
 	public fun isValueAnonymous ()Z
 	public fun remap (Lcom/eignex/klause/ir/VarRemap;)Lcom/eignex/klause/ir/Factor;
 	public fun remapStructuralHash (Lcom/eignex/klause/ir/VarRemap;)I
@@ -1219,7 +1221,12 @@ public final class com/eignex/klause/factor/arithmetic/Abs : com/eignex/klause/i
 	public fun substituteAffine (IIII)Lcom/eignex/klause/ir/Factor;
 }
 
+public final class com/eignex/klause/factor/arithmetic/Abs$Companion {
+	public final fun real (II)Lcom/eignex/klause/factor/arithmetic/Abs;
+}
+
 public final class com/eignex/klause/factor/arithmetic/ArrayMinMax : com/eignex/klause/ir/Factor {
+	public static final field Companion Lcom/eignex/klause/factor/arithmetic/ArrayMinMax$Companion;
 	public fun <init> (I[IZ)V
 	public fun canSubstituteAffine (IIII)Z
 	public fun getBoolVars ()[I
@@ -1230,6 +1237,7 @@ public final class com/eignex/klause/factor/arithmetic/ArrayMinMax : com/eignex/
 	public fun getStructuralKeyWeight ()I
 	public fun getVariables ()Lcom/eignex/klause/ir/VarList;
 	public final fun getXs ()[I
+	public final fun isReal ()Z
 	public fun isValueAnonymous ()Z
 	public fun remap (Lcom/eignex/klause/ir/VarRemap;)Lcom/eignex/klause/ir/Factor;
 	public fun remapStructuralHash (Lcom/eignex/klause/ir/VarRemap;)I
@@ -1237,6 +1245,10 @@ public final class com/eignex/klause/factor/arithmetic/ArrayMinMax : com/eignex/
 	public fun structuralKey ()Lcom/eignex/klause/ir/StructuralKey;
 	public fun structuralReduce ([Lcom/eignex/klause/ir/IntDomain;)Lcom/eignex/klause/ir/FactorReduction;
 	public fun substituteAffine (IIII)Lcom/eignex/klause/ir/Factor;
+}
+
+public final class com/eignex/klause/factor/arithmetic/ArrayMinMax$Companion {
+	public final fun real (I[IZ)Lcom/eignex/klause/factor/arithmetic/ArrayMinMax;
 }
 
 public final class com/eignex/klause/factor/arithmetic/ArrayMinMaxState {
@@ -1256,26 +1268,6 @@ public final class com/eignex/klause/factor/arithmetic/ComparisonClause : com/ei
 	public fun getStructuralKeyWeight ()I
 	public fun getVariables ()Lcom/eignex/klause/ir/VarList;
 	public final fun getVars ()[I
-	public fun isValueAnonymous ()Z
-	public fun remap (Lcom/eignex/klause/ir/VarRemap;)Lcom/eignex/klause/ir/Factor;
-	public fun remapStructuralHash (Lcom/eignex/klause/ir/VarRemap;)I
-	public fun remapValues (Lkotlin/jvm/functions/Function1;)Lcom/eignex/klause/ir/Factor;
-	public fun structuralKey ()Lcom/eignex/klause/ir/StructuralKey;
-	public fun structuralReduce ([Lcom/eignex/klause/ir/IntDomain;)Lcom/eignex/klause/ir/FactorReduction;
-	public fun substituteAffine (IIII)Lcom/eignex/klause/ir/Factor;
-}
-
-public final class com/eignex/klause/factor/arithmetic/ContinuousProduct : com/eignex/klause/ir/Factor {
-	public fun <init> (III)V
-	public fun canSubstituteAffine (IIII)Z
-	public final fun getA ()I
-	public final fun getB ()I
-	public fun getBoolVars ()[I
-	public fun getIntVars ()[I
-	public fun getLinearForm ()Lcom/eignex/klause/ir/LinearForm;
-	public final fun getResult ()I
-	public fun getStructuralKeyWeight ()I
-	public fun getVariables ()Lcom/eignex/klause/ir/VarList;
 	public fun isValueAnonymous ()Z
 	public fun remap (Lcom/eignex/klause/ir/VarRemap;)Lcom/eignex/klause/ir/Factor;
 	public fun remapStructuralHash (Lcom/eignex/klause/ir/VarRemap;)I
@@ -1482,16 +1474,23 @@ public final class com/eignex/klause/factor/arithmetic/Power$Coordinate$Real : c
 }
 
 public final class com/eignex/klause/factor/arithmetic/Product : com/eignex/klause/ir/Factor {
+	public static final field Companion Lcom/eignex/klause/factor/arithmetic/Product$Companion;
 	public fun <init> (III)V
 	public fun canSubstituteAffine (IIII)Z
 	public final fun getA ()I
 	public final fun getB ()I
 	public fun getBoolVars ()[I
+	public final fun getIntOperand ()I
 	public fun getIntVars ()[I
+	public final fun getKind ()Lcom/eignex/klause/factor/arithmetic/Product$Kind;
 	public fun getLinearForm ()Lcom/eignex/klause/ir/LinearForm;
+	public final fun getRealOperand ()I
 	public final fun getResult ()I
 	public fun getStructuralKeyWeight ()I
 	public fun getVariables ()Lcom/eignex/klause/ir/VarList;
+	public final fun isInteger ()Z
+	public final fun isMixed ()Z
+	public final fun isReal ()Z
 	public fun isValueAnonymous ()Z
 	public fun remap (Lcom/eignex/klause/ir/VarRemap;)Lcom/eignex/klause/ir/Factor;
 	public fun remapStructuralHash (Lcom/eignex/klause/ir/VarRemap;)I
@@ -1501,43 +1500,18 @@ public final class com/eignex/klause/factor/arithmetic/Product : com/eignex/klau
 	public fun substituteAffine (IIII)Lcom/eignex/klause/ir/Factor;
 }
 
-public final class com/eignex/klause/factor/arithmetic/RealAbs : com/eignex/klause/ir/Factor {
-	public fun <init> (II)V
-	public fun canSubstituteAffine (IIII)Z
-	public fun getBoolVars ()[I
-	public fun getIntVars ()[I
-	public fun getLinearForm ()Lcom/eignex/klause/ir/LinearForm;
-	public final fun getOperand ()I
-	public final fun getResult ()I
-	public fun getStructuralKeyWeight ()I
-	public fun getVariables ()Lcom/eignex/klause/ir/VarList;
-	public fun isValueAnonymous ()Z
-	public fun remap (Lcom/eignex/klause/ir/VarRemap;)Lcom/eignex/klause/ir/Factor;
-	public fun remapStructuralHash (Lcom/eignex/klause/ir/VarRemap;)I
-	public fun remapValues (Lkotlin/jvm/functions/Function1;)Lcom/eignex/klause/ir/Factor;
-	public fun structuralKey ()Lcom/eignex/klause/ir/StructuralKey;
-	public fun structuralReduce ([Lcom/eignex/klause/ir/IntDomain;)Lcom/eignex/klause/ir/FactorReduction;
-	public fun substituteAffine (IIII)Lcom/eignex/klause/ir/Factor;
+public final class com/eignex/klause/factor/arithmetic/Product$Companion {
+	public final fun mixed (III)Lcom/eignex/klause/factor/arithmetic/Product;
+	public final fun real (III)Lcom/eignex/klause/factor/arithmetic/Product;
 }
 
-public final class com/eignex/klause/factor/arithmetic/RealArrayMinMax : com/eignex/klause/ir/Factor {
-	public fun <init> (I[IZ)V
-	public fun canSubstituteAffine (IIII)Z
-	public fun getBoolVars ()[I
-	public fun getIntVars ()[I
-	public fun getLinearForm ()Lcom/eignex/klause/ir/LinearForm;
-	public final fun getMax ()Z
-	public final fun getResult ()I
-	public fun getStructuralKeyWeight ()I
-	public fun getVariables ()Lcom/eignex/klause/ir/VarList;
-	public final fun getXs ()[I
-	public fun isValueAnonymous ()Z
-	public fun remap (Lcom/eignex/klause/ir/VarRemap;)Lcom/eignex/klause/ir/Factor;
-	public fun remapStructuralHash (Lcom/eignex/klause/ir/VarRemap;)I
-	public fun remapValues (Lkotlin/jvm/functions/Function1;)Lcom/eignex/klause/ir/Factor;
-	public fun structuralKey ()Lcom/eignex/klause/ir/StructuralKey;
-	public fun structuralReduce ([Lcom/eignex/klause/ir/IntDomain;)Lcom/eignex/klause/ir/FactorReduction;
-	public fun substituteAffine (IIII)Lcom/eignex/klause/ir/Factor;
+public final class com/eignex/klause/factor/arithmetic/Product$Kind : java/lang/Enum {
+	public static final field INTEGER Lcom/eignex/klause/factor/arithmetic/Product$Kind;
+	public static final field MIXED Lcom/eignex/klause/factor/arithmetic/Product$Kind;
+	public static final field REAL Lcom/eignex/klause/factor/arithmetic/Product$Kind;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/factor/arithmetic/Product$Kind;
+	public static fun values ()[Lcom/eignex/klause/factor/arithmetic/Product$Kind;
 }
 
 public final class com/eignex/klause/factor/arithmetic/RealFiniteDomain : com/eignex/klause/ir/Factor {
@@ -1552,28 +1526,6 @@ public final class com/eignex/klause/factor/arithmetic/RealFiniteDomain : com/ei
 	public final fun getVariable ()I
 	public fun getVariables ()Lcom/eignex/klause/ir/RealVars;
 	public synthetic fun getVariables ()Lcom/eignex/klause/ir/VarList;
-	public fun isValueAnonymous ()Z
-	public fun remap (Lcom/eignex/klause/ir/VarRemap;)Lcom/eignex/klause/ir/Factor;
-	public fun remapStructuralHash (Lcom/eignex/klause/ir/VarRemap;)I
-	public fun remapValues (Lkotlin/jvm/functions/Function1;)Lcom/eignex/klause/ir/Factor;
-	public fun structuralKey ()Lcom/eignex/klause/ir/StructuralKey;
-	public fun structuralReduce ([Lcom/eignex/klause/ir/IntDomain;)Lcom/eignex/klause/ir/FactorReduction;
-	public fun substituteAffine (IIII)Lcom/eignex/klause/ir/Factor;
-}
-
-public final class com/eignex/klause/factor/arithmetic/RealProduct : com/eignex/klause/ir/Factor {
-	public fun <init> (IIIDD)V
-	public fun canSubstituteAffine (IIII)Z
-	public fun getBoolVars ()[I
-	public final fun getIntOperand ()I
-	public fun getIntVars ()[I
-	public fun getLinearForm ()Lcom/eignex/klause/ir/LinearForm;
-	public final fun getRealOperand ()I
-	public final fun getRealOperandHi ()D
-	public final fun getRealOperandLo ()D
-	public final fun getResult ()I
-	public fun getStructuralKeyWeight ()I
-	public fun getVariables ()Lcom/eignex/klause/ir/VarList;
 	public fun isValueAnonymous ()Z
 	public fun remap (Lcom/eignex/klause/ir/VarRemap;)Lcom/eignex/klause/ir/Factor;
 	public fun remapStructuralHash (Lcom/eignex/klause/ir/VarRemap;)I
@@ -1873,27 +1825,42 @@ public final class com/eignex/klause/factor/codec/MissingFactorCodecException : 
 }
 
 public final class com/eignex/klause/factor/global/AllDifferent : com/eignex/klause/factor/OptionalFactor, com/eignex/klause/ir/Factor {
+	public fun <init> (Ljava/util/List;I)V
+	public synthetic fun <init> (Ljava/util/List;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun <init> ([IJI[I[JZ)V
 	public synthetic fun <init> ([IJI[I[JZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun <init> ([I[I[JZ)V
 	public synthetic fun <init> ([I[I[JZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun canSubstituteAffine (IIII)Z
+	public final fun getActivator ()I
 	public fun getBoolVars ()[I
 	public final fun getBoundsConsistent ()Z
 	public final fun getExceptSet ()[J
 	public fun getIntVars ()[I
 	public fun getLinearForm ()Lcom/eignex/klause/ir/LinearForm;
+	public final fun getOperands ()Ljava/util/List;
 	public fun getPresents ()[I
 	public fun getStructuralKeyWeight ()I
 	public fun getVariables ()Lcom/eignex/klause/ir/VarList;
 	public final fun getVars ()[I
+	public final fun isAffine ()Z
 	public fun isValueAnonymous ()Z
-	public fun remap (Lcom/eignex/klause/ir/VarRemap;)Lcom/eignex/klause/ir/Factor;
+	public fun remap (Lcom/eignex/klause/ir/VarRemap;)Lcom/eignex/klause/factor/global/AllDifferent;
+	public synthetic fun remap (Lcom/eignex/klause/ir/VarRemap;)Lcom/eignex/klause/ir/Factor;
 	public fun remapStructuralHash (Lcom/eignex/klause/ir/VarRemap;)I
 	public fun remapValues (Lkotlin/jvm/functions/Function1;)Lcom/eignex/klause/ir/Factor;
 	public fun structuralKey ()Lcom/eignex/klause/ir/StructuralKey;
 	public fun structuralReduce ([Lcom/eignex/klause/ir/IntDomain;)Lcom/eignex/klause/ir/FactorReduction;
 	public fun substituteAffine (IIII)Lcom/eignex/klause/ir/Factor;
+}
+
+public final class com/eignex/klause/factor/global/AllDifferent$Operand {
+	public fun <init> ([ILjava/util/List;Lcom/eignex/util/numbers/BigFraction;)V
+	public synthetic fun <init> ([ILjava/util/List;Lcom/eignex/util/numbers/BigFraction;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getCoefficients ()Ljava/util/List;
+	public final fun getConstant ()Lcom/eignex/util/numbers/BigFraction;
+	public final fun getReferences ()[I
+	public final fun getSize ()I
 }
 
 public final class com/eignex/klause/factor/global/AllDifferentTuples : com/eignex/klause/ir/Factor {
@@ -1914,37 +1881,6 @@ public final class com/eignex/klause/factor/global/AllDifferentTuples : com/eign
 	public fun structuralKey ()Lcom/eignex/klause/ir/StructuralKey;
 	public fun structuralReduce ([Lcom/eignex/klause/ir/IntDomain;)Lcom/eignex/klause/ir/FactorReduction;
 	public fun substituteAffine (IIII)Lcom/eignex/klause/ir/Factor;
-}
-
-public final class com/eignex/klause/factor/global/Distinct : com/eignex/klause/ir/Factor {
-	public fun <init> (Ljava/util/List;I)V
-	public synthetic fun <init> (Ljava/util/List;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun canSubstituteAffine (IIII)Z
-	public final fun getActivator ()I
-	public fun getBoolVars ()[I
-	public fun getIntVars ()[I
-	public fun getLinearForm ()Lcom/eignex/klause/ir/LinearForm;
-	public final fun getOperands ()Ljava/util/List;
-	public fun getStructuralKeyWeight ()I
-	public fun getVariables ()Lcom/eignex/klause/ir/MixedVars;
-	public synthetic fun getVariables ()Lcom/eignex/klause/ir/VarList;
-	public fun isValueAnonymous ()Z
-	public fun remap (Lcom/eignex/klause/ir/VarRemap;)Lcom/eignex/klause/factor/global/Distinct;
-	public synthetic fun remap (Lcom/eignex/klause/ir/VarRemap;)Lcom/eignex/klause/ir/Factor;
-	public fun remapStructuralHash (Lcom/eignex/klause/ir/VarRemap;)I
-	public fun remapValues (Lkotlin/jvm/functions/Function1;)Lcom/eignex/klause/ir/Factor;
-	public fun structuralKey ()Lcom/eignex/klause/ir/StructuralKey;
-	public fun structuralReduce ([Lcom/eignex/klause/ir/IntDomain;)Lcom/eignex/klause/ir/FactorReduction;
-	public fun substituteAffine (IIII)Lcom/eignex/klause/ir/Factor;
-}
-
-public final class com/eignex/klause/factor/global/Distinct$Operand {
-	public fun <init> ([ILjava/util/List;Lcom/eignex/util/numbers/BigFraction;)V
-	public synthetic fun <init> ([ILjava/util/List;Lcom/eignex/util/numbers/BigFraction;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun getCoefficients ()Ljava/util/List;
-	public final fun getConstant ()Lcom/eignex/util/numbers/BigFraction;
-	public final fun getReferences ()[I
-	public final fun getSize ()I
 }
 
 public final class com/eignex/klause/factor/global/GlobalCardinality : com/eignex/klause/factor/OptionalFactor, com/eignex/klause/ir/Factor {
@@ -2259,6 +2195,7 @@ public final class com/eignex/klause/factor/symmetry/SymmetryHandling : com/eign
 }
 
 public final class com/eignex/klause/factor/table/Element : com/eignex/klause/ir/Factor {
+	public static final field Companion Lcom/eignex/klause/factor/table/Element$Companion;
 	public fun <init> (II[JZI)V
 	public synthetic fun <init> (II[JZIILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun canSubstituteAffine (IIII)Z
@@ -2269,9 +2206,13 @@ public final class com/eignex/klause/factor/table/Element : com/eignex/klause/ir
 	public final fun getIndexOffset ()I
 	public fun getIntVars ()[I
 	public fun getLinearForm ()Lcom/eignex/klause/ir/LinearForm;
+	public final fun getRealConstants ()[D
+	public final fun getRealEntries ()[I
 	public final fun getResult ()I
+	public final fun getSize ()I
 	public fun getStructuralKeyWeight ()I
 	public fun getVariables ()Lcom/eignex/klause/ir/VarList;
+	public final fun isReal ()Z
 	public fun isValueAnonymous ()Z
 	public fun remap (Lcom/eignex/klause/ir/VarRemap;)Lcom/eignex/klause/ir/Factor;
 	public fun remapStructuralHash (Lcom/eignex/klause/ir/VarRemap;)I
@@ -2279,6 +2220,13 @@ public final class com/eignex/klause/factor/table/Element : com/eignex/klause/ir
 	public fun structuralKey ()Lcom/eignex/klause/ir/StructuralKey;
 	public fun structuralReduce ([Lcom/eignex/klause/ir/IntDomain;)Lcom/eignex/klause/ir/FactorReduction;
 	public fun substituteAffine (IIII)Lcom/eignex/klause/ir/Factor;
+}
+
+public final class com/eignex/klause/factor/table/Element$Companion {
+	public final fun real (II[DI)Lcom/eignex/klause/factor/table/Element;
+	public final fun real (II[II)Lcom/eignex/klause/factor/table/Element;
+	public static synthetic fun real$default (Lcom/eignex/klause/factor/table/Element$Companion;II[DIILjava/lang/Object;)Lcom/eignex/klause/factor/table/Element;
+	public static synthetic fun real$default (Lcom/eignex/klause/factor/table/Element$Companion;II[IIILjava/lang/Object;)Lcom/eignex/klause/factor/table/Element;
 }
 
 public final class com/eignex/klause/factor/table/Mdd : com/eignex/klause/ir/Factor {
@@ -2297,33 +2245,6 @@ public final class com/eignex/klause/factor/table/Mdd : com/eignex/klause/ir/Fac
 	public final fun getSeq ()[I
 	public fun getStructuralKeyWeight ()I
 	public final fun getTransitions ()[J
-	public fun getVariables ()Lcom/eignex/klause/ir/VarList;
-	public fun isValueAnonymous ()Z
-	public fun remap (Lcom/eignex/klause/ir/VarRemap;)Lcom/eignex/klause/ir/Factor;
-	public fun remapStructuralHash (Lcom/eignex/klause/ir/VarRemap;)I
-	public fun remapValues (Lkotlin/jvm/functions/Function1;)Lcom/eignex/klause/ir/Factor;
-	public fun structuralKey ()Lcom/eignex/klause/ir/StructuralKey;
-	public fun structuralReduce ([Lcom/eignex/klause/ir/IntDomain;)Lcom/eignex/klause/ir/FactorReduction;
-	public fun substituteAffine (IIII)Lcom/eignex/klause/ir/Factor;
-}
-
-public final class com/eignex/klause/factor/table/RealElement : com/eignex/klause/ir/Factor {
-	public fun <init> (II[DI)V
-	public synthetic fun <init> (II[DIILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun <init> (II[II)V
-	public synthetic fun <init> (II[IIILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun canSubstituteAffine (IIII)Z
-	public final fun getArrIsVars ()Z
-	public fun getBoolVars ()[I
-	public final fun getConstants ()[D
-	public final fun getEntries ()[I
-	public final fun getIdx ()I
-	public final fun getIndexOffset ()I
-	public fun getIntVars ()[I
-	public fun getLinearForm ()Lcom/eignex/klause/ir/LinearForm;
-	public final fun getResult ()I
-	public final fun getSize ()I
-	public fun getStructuralKeyWeight ()I
 	public fun getVariables ()Lcom/eignex/klause/ir/VarList;
 	public fun isValueAnonymous ()Z
 	public fun remap (Lcom/eignex/klause/ir/VarRemap;)Lcom/eignex/klause/ir/Factor;
@@ -6774,9 +6695,11 @@ public abstract interface class com/eignex/klause/lp/RelaxationBuilder {
 	public fun liveBool (I)Ljava/lang/Boolean;
 	public abstract fun liveDomain (I)Lcom/eignex/klause/ir/IntDomain;
 	public fun realColumn (I)I
+	public fun realLower (I)D
 	public fun realRow ([I[DLcom/eignex/klause/ir/LinearOp;DZ[I)V
 	public static synthetic fun realRow$default (Lcom/eignex/klause/lp/RelaxationBuilder;[I[DLcom/eignex/klause/ir/LinearOp;DZ[IILjava/lang/Object;)V
 	public fun realRowForIntValue (IJ[I[DLcom/eignex/klause/ir/LinearOp;D)V
+	public fun realUpper (I)D
 	public abstract fun rootDomain (I)Lcom/eignex/klause/ir/IntDomain;
 	public abstract fun row ([I[JLcom/eignex/klause/ir/LinearOp;JLcom/eignex/klause/lp/Contribution;)V
 	public static synthetic fun row$default (Lcom/eignex/klause/lp/RelaxationBuilder;[I[JLcom/eignex/klause/ir/LinearOp;JLcom/eignex/klause/lp/Contribution;ILjava/lang/Object;)V
@@ -6793,9 +6716,11 @@ public final class com/eignex/klause/lp/RelaxationBuilder$DefaultImpls {
 	public static synthetic fun linearRow$default (Lcom/eignex/klause/lp/RelaxationBuilder;Lcom/eignex/klause/ir/LinearOp;[I[JJLcom/eignex/klause/lp/Contribution;ILjava/lang/Object;)V
 	public static fun liveBool (Lcom/eignex/klause/lp/RelaxationBuilder;I)Ljava/lang/Boolean;
 	public static fun realColumn (Lcom/eignex/klause/lp/RelaxationBuilder;I)I
+	public static fun realLower (Lcom/eignex/klause/lp/RelaxationBuilder;I)D
 	public static fun realRow (Lcom/eignex/klause/lp/RelaxationBuilder;[I[DLcom/eignex/klause/ir/LinearOp;DZ[I)V
 	public static synthetic fun realRow$default (Lcom/eignex/klause/lp/RelaxationBuilder;[I[DLcom/eignex/klause/ir/LinearOp;DZ[IILjava/lang/Object;)V
 	public static fun realRowForIntValue (Lcom/eignex/klause/lp/RelaxationBuilder;IJ[I[DLcom/eignex/klause/ir/LinearOp;D)V
+	public static fun realUpper (Lcom/eignex/klause/lp/RelaxationBuilder;I)D
 	public static synthetic fun row$default (Lcom/eignex/klause/lp/RelaxationBuilder;[I[JLcom/eignex/klause/ir/LinearOp;JLcom/eignex/klause/lp/Contribution;ILjava/lang/Object;)V
 	public static fun statesBothBounds (Lcom/eignex/klause/lp/RelaxationBuilder;I)Z
 	public static fun statesBothBounds (Lcom/eignex/klause/lp/RelaxationBuilder;[I)Z

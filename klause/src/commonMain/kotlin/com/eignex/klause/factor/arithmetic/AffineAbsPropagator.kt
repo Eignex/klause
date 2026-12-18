@@ -33,7 +33,7 @@ internal class AffineAbsPropagator(private val factor: Abs) : Propagator {
         for (row in lowerRows) if (!enforce(row, state)) return false
         val (lo, hi) = range(affineOperand, state)
         val magnitude = maxOf(lo.abs(), hi.abs())
-        val upper = affineResult.comparedTo(AbsAffineValue(emptyMap(), magnitude), BIG_ONE, LinearOp.LE)
+        val upper = affineResult.comparedTo(WideAffineInt(emptyMap(), magnitude), BIG_ONE, LinearOp.LE)
         if (!enforce(upper, state)) return false
         val positivePossible = possible(positive, state)
         val negativePossible = possible(negative, state)
@@ -45,7 +45,7 @@ internal class AffineAbsPropagator(private val factor: Abs) : Propagator {
         }
     }
 
-    private fun range(value: AbsAffineValue, state: PropagationState): Pair<BigInt, BigInt> {
+    private fun range(value: WideAffineInt, state: PropagationState): Pair<BigInt, BigInt> {
         var lower = value.constant
         var upper = value.constant
         for ((variable, coefficient) in value.coefficients) {
@@ -61,7 +61,7 @@ internal class AffineAbsPropagator(private val factor: Abs) : Propagator {
     private fun possible(row: LinearRow, state: PropagationState): Boolean {
         val constants = row.constants as IntegralConstants
         val variables = IntArray(row.size) { Term.intVar(row.ref(it)) }
-        val value = AbsAffineValue(variables.indices.associate { variables[it] to constants.exactCoeff(it) },
+        val value = WideAffineInt(variables.indices.associate { variables[it] to constants.exactCoeff(it) },
             -constants.exactBound)
         val (lo, hi) = range(value, state)
         return lo <= BIG_ZERO && hi >= BIG_ZERO

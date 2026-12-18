@@ -66,7 +66,7 @@ class AllDifferentEncoderTest {
                 presents = intArrayOf(Lit.make(0, true), Lit.make(1, false)), exceptSet = longArrayOf(7))
             val source = Problem(2, 2, Array(2) { IntDomain(value, value) }, arrayOf<Factor>(relation,
                 Clause(intArrayOf(Lit.make(0, present))), Clause(intArrayOf(Lit.make(1, false))),
-                Product.mixed(0, 0, 0, 0.0, 0.0)), numRealVars = 1,
+                Product.mixed(0, 0, 0)), numRealVars = 1,
                 realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(0.0))
             val shared = assertNotNull(source.preparePolynomialExecutionPlan().polynomialModel)
 

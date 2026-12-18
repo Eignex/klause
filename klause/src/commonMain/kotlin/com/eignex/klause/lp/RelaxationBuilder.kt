@@ -60,6 +60,12 @@ interface RelaxationBuilder {
      */
     fun realColumn(realVar: Int): Int = -1
 
+    /** Declared lower bound of [realVar], or negative infinity when absent. */
+    fun realLower(realVar: Int): Double = Double.NEGATIVE_INFINITY
+
+    /** Declared upper bound of [realVar], or positive infinity when absent. */
+    fun realUpper(realVar: Int): Double = Double.POSITIVE_INFINITY
+
     /**
      * Emit a real-coefficient row `Σ coeffs(k) · columns(k) ⟨op⟩ rhs` over column handles. Repeated columns
      * are summed. [LinearOp.NE] is ignored. The row forces the model onto the double-precision view.

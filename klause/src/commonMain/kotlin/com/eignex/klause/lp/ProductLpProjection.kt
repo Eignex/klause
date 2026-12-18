@@ -74,15 +74,15 @@ private fun Product.emitMixedLpRelaxation(builder: RelaxationBuilder) {
         builder.realRow(intArrayOf(resCol, opCol), doubleArrayOf(1.0, -lo.toDouble()), LinearOp.EQ, 0.0)
         return
     }
-    if (!realOperandLo.isFinite() || !realOperandHi.isFinite()) return
+    val yL = builder.realLower(realOperand)
+    val yH = builder.realUpper(realOperand)
+    if (!yL.isFinite() || !yH.isFinite()) return
 
     // `w = x·y` with `x = intOperand`, `y = realOperand`, `w = result`.
     val nCol = builder.intColumn(intOperand)
     val cols = intArrayOf(resCol, opCol, nCol)
     val xL = lo.toDouble()
     val xH = hi.toDouble()
-    val yL = realOperandLo
-    val yH = realOperandHi
     // w ≥ xL·y + yL·x − xL·yL  and  w ≥ xH·y + yH·x − xH·yH
     builder.realRow(cols, doubleArrayOf(1.0, -xL, -yL), LinearOp.GE, -xL * yL)
     builder.realRow(cols, doubleArrayOf(1.0, -xH, -yH), LinearOp.GE, -xH * yH)

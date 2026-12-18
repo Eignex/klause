@@ -4,9 +4,9 @@ import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Abs
-import com.eignex.klause.factor.arithmetic.AbsAffineValue
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.factor.arithmetic.WideAffineInt
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.ir.Factor
@@ -69,7 +69,7 @@ class AbsEncodingTest {
             Array(2) { IntDomain(-2, 2) },
             arrayOf<Factor>(
                 Abs(0, 1),
-                Product.mixed(0, 0, 1, 0.0, 0.0),
+                Product.mixed(0, 0, 1),
             ),
             numRealVars = 2,
             realLower = doubleArrayOf(0.0, 0.0),
@@ -333,8 +333,8 @@ class AbsEncodingTest {
             2,
             Array(2) { IntDomain(-2, 2) },
             arrayOf<Factor>(
-                Abs(AbsAffineValue(mapOf(0 to scale), BIG_ZERO), AbsAffineValue(mapOf(1 to scale), BIG_ZERO)),
-                Product.mixed(0, 0, 1, 0.0, 0.0),
+                Abs(WideAffineInt(mapOf(0 to scale), BIG_ZERO), WideAffineInt(mapOf(1 to scale), BIG_ZERO)),
+                Product.mixed(0, 0, 1),
             ),
             numRealVars = 2,
             realLower = doubleArrayOf(0.0, 0.0),

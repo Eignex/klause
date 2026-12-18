@@ -187,7 +187,7 @@ class PowerEncodersTest {
                 0,
                 2,
                 arrayOf(IntDomain(-2, 2).excludeValue(0), IntDomain(0, 4)),
-                arrayOf<Factor>(Power(0, 2, 1), Product.mixed(1, 0, 1, 1.0, 1.0)),
+                arrayOf<Factor>(Power(0, 2, 1), Product.mixed(1, 0, 1)),
                 numRealVars = 2,
                 realLower = doubleArrayOf(1.0, value),
                 realUpper = doubleArrayOf(1.0, value),

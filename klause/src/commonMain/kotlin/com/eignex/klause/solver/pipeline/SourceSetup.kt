@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.factor.global.Distinct
+import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.ObjectiveSense
@@ -208,7 +208,7 @@ private fun Problem.statesOpenRealComparison(): Boolean {
     val margin = semantics.effective.feasibilityTolerance.strictMargin()
     return factors.any { factor ->
         factor.variables.reals.isNotEmpty() && !factor.statesStrictMargin(margin) &&
-            (factor is Distinct || factor.linearForm?.rows?.any { row ->
+            (factor is AllDifferent || factor.linearForm?.rows?.any { row ->
                 row.strict || row.relation == LinearOp.NE || row.activator != LinearRow.ALWAYS
             } == true)
     }

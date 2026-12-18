@@ -1,7 +1,7 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.factor.arithmetic.Abs
-import com.eignex.klause.factor.arithmetic.AbsAffineValue
+import com.eignex.klause.factor.arithmetic.WideAffineInt
 import com.eignex.klause.lowering.IntComb
 import com.eignex.klause.lowering.LinComb
 import com.eignex.klause.lowering.WideLinComb
@@ -72,8 +72,8 @@ internal fun Compiler.Builder.freshWideInt(magnitude: BigInt?): IntComb {
 internal fun Compiler.Builder.wideAbsTerm(x: WideLinComb): IntComb {
     val y = freshWideInt(intCombMagnitude(IntComb.Wide(x)))
     val output = y.toWide()
-    factors.add(Abs(AbsAffineValue(x.coeffs, x.constant),
-        AbsAffineValue(output.coeffs, output.constant)))
+    factors.add(Abs(WideAffineInt(x.coeffs, x.constant),
+        WideAffineInt(output.coeffs, output.constant)))
     return y
 }
 

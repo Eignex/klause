@@ -440,7 +440,7 @@ class SourceStrategyTest {
             2,
             arrayOf(IntDomain(0, 2), IntDomain(0, 2).excludeValue(1)),
             arrayOf(
-                Product.mixed(0, 0, 1, 1.0, 1.0),
+                Product.mixed(0, 0, 1),
                 Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
                 AllDifferent(intArrayOf(0, 1), 0, 3),
             ),
@@ -467,7 +467,7 @@ class SourceStrategyTest {
             0,
             1,
             arrayOf(IntDomain(integer, integer)),
-            arrayOf(Product.mixed(0, 0, 1, 1.0, 1.0)),
+            arrayOf(Product.mixed(0, 0, 1)),
             numRealVars = 2,
             realLower = doubleArrayOf(1.0, 9007199254740992.0),
             realUpper = doubleArrayOf(1.0, 9007199254740994.0),
@@ -487,7 +487,7 @@ class SourceStrategyTest {
             3,
             arrayOf(IntDomain(0, 2).excludeValue(1), IntDomain(0, 2), IntDomain(0, 1)),
             arrayOf(
-                Product.mixed(0, 0, 1, 1.0, 1.0),
+                Product.mixed(0, 0, 1),
                 AllDifferent(intArrayOf(0, 1), 0, 3),
                 Linear(intArrayOf(1), intArrayOf(2), LinearOp.GE, 0),
             ),
@@ -520,8 +520,8 @@ class SourceStrategyTest {
             2,
             arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
             arrayOf(
-                Product.mixed(0, 0, 1, 1.0, 1.0),
-                Product.mixed(0, 0, 2, 1.0, 1.0),
+                Product.mixed(0, 0, 1),
+                Product.mixed(0, 0, 2),
                 Linear(intArrayOf(1), intArrayOf(1), LinearOp.GE, 0),
             ),
             openIntHi = booleanArrayOf(false, true),
@@ -542,7 +542,7 @@ class SourceStrategyTest {
             2,
             arrayOf(IntDomain(0, 2), IntDomain(0, 2).excludeValue(1)),
             arrayOf(
-                Product.mixed(0, 0, 1, 1.0, 1.0),
+                Product.mixed(0, 0, 1),
                 Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
                 AllDifferent(intArrayOf(0, 1), 0, 3),
             ),

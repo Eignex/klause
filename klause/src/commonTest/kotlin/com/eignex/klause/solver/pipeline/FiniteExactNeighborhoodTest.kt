@@ -34,7 +34,7 @@ class FiniteExactNeighborhoodTest {
             1,
             arrayOf(IntDomain(3, 3)),
             arrayOf(
-                Product.mixed(0, 0, 1, 0.0, 1.0),
+                Product.mixed(0, 0, 1),
                 Linear(
                     intArrayOf(),
                     doubleArrayOf(),
@@ -69,7 +69,7 @@ class FiniteExactNeighborhoodTest {
             1,
             arrayOf(IntDomain(3, 3)),
             arrayOf(
-                Product.mixed(0, 0, 1, 0.0, 1.0),
+                Product.mixed(0, 0, 1),
                 Linear(
                     intArrayOf(),
                     doubleArrayOf(),

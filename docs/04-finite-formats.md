@@ -215,7 +215,7 @@ cooperative cancellation. Exceeding collection limits discards the optional inde
 no source row is removed. Reified and soft constraint attributes are unsupported
 and rejected, including group templates and streamed group/block containers.
 
-Each admitted group retains one exact affine `Distinct` over the original integer
+Each admitted group retains one exact affine `AllDifferent` over the original integer
 coordinates and replaces every indexed source row with its verified pair label,
 including duplicate and reversed rows. Other labels and uncommitted groups retain
 their source rows. The global and its covered-row removals commit together;
@@ -244,7 +244,7 @@ classes combine and end with their element. `symmetryBreaking` and
 `redundant-constraints`, mark the emitted factors in `Problem.impliedFactorMask`;
 any `symmetryBreaking` constraint sets `Problem.hasSymmetryBreaking`, even when it
 only restricts domains. Other classes are inert. A shared definition stays marked
-only while every constraint that reads it is classified, and a recovered `Distinct`
+only while every constraint that reads it is classified, and a recovered affine `AllDifferent`
 only when all its source rows are. Classified constraints stay enforced; the two
 fields feed the same local search weights and presolve symmetry gate as
 [FlatZinc's source annotations](#source-annotation-constraints).

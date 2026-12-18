@@ -101,7 +101,7 @@ class OpenWitnessTest {
 
     @Test
     fun `cross domain relations should be checked before discrete projection`() {
-        val source = Problem(0, 1, arrayOf(IntDomain(0, 3)), arrayOf(Product.mixed(0, 0, 1, 0.0, 2.0)),
+        val source = Problem(0, 1, arrayOf(IntDomain(0, 3)), arrayOf(Product.mixed(0, 0, 1)),
             numRealVars = 2, realLower = doubleArrayOf(0.0, 0.0), realUpper = doubleArrayOf(2.0, 6.0))
         val point = Sample(booleanArrayOf(), longArrayOf(2), reals = doubleArrayOf(1.0, 3.0),
             exactReals = listOf(BigFraction.ONE, BigFraction.ofLong(3)))

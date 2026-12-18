@@ -110,15 +110,7 @@ internal fun FlatZincCompiler.emitIntegerFloatProduct(
             Double.POSITIVE_INFINITY,
         )
     }
-    factors.add(
-        Product.mixed(
-            image.variable,
-            other.bk.varId,
-            product,
-            other.bk.lo,
-            other.bk.hi,
-        ),
-    )
+    factors.add(Product.mixed(image.variable, other.bk.varId, product))
     if (image.scale != 1.0) {
         // Keep the source scale on a separate row instead of rounding scale * integer.
         postExactFloatLinear(

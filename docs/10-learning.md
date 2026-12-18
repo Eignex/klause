@@ -21,7 +21,7 @@ bounded workspace for cited bounds and literal assembly in linear explanations.
 Nested reconstruction and wide explanations use temporary storage. Each completed
 reason owns its literal array.
 
-Mandatory unit-integer `Distinct` matching deletions at the root skip Hall reason
+Mandatory unit-integer affine `AllDifferent` matching deletions at the root skip Hall reason
 construction. Below the root, deletions reuse the reason for the value's component.
 A lazy payload retains the Hall source positions so explanation can reconstruct
 bounds and holes at the deduction's trail boundary. Immutable offsets let the

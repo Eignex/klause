@@ -71,7 +71,7 @@ class FiniteWitnessVerificationTest {
             0,
             1,
             arrayOf(IntDomain(2, 2)),
-            arrayOf(Product.mixed(0, 0, 1, 0.0, 1.0)),
+            arrayOf(Product.mixed(0, 0, 1)),
             numRealVars = 2,
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(1.0, 2.0),

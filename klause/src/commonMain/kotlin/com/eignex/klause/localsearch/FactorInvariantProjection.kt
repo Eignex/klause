@@ -40,7 +40,7 @@ internal fun Factor.invariantProjection(
 internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invariant = when (this) {
     is AllDifferentTuples -> AllDifferentTuplesInvariant(tuples)
 
-    is AllDifferent -> allDifferentInvariantProjection()
+    is AllDifferent -> if (isAffine) scoringView() else allDifferentInvariantProjection()
 
     is Abs -> when {
         isReal -> RealAbsInvariant(operand, result)
@@ -90,8 +90,6 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
     is Inverse -> InverseInvariant(f, g, fOffset, gOffset)
 
     is LexLess -> LexLessInvariant(xs, ys, strict)
-
-    is Distinct -> scoringView()
 
     is ExactLinear -> scoringView(domains)
 

@@ -6,7 +6,7 @@ import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
-import com.eignex.klause.factor.global.Distinct
+import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.IntDomain
@@ -67,7 +67,7 @@ class SourceRecessionTest {
     private val open = row(doubleArrayOf(-1.0, 0.0), LinearOp.LE, 1L)
     private val sum = row(doubleArrayOf(1.0, 1.0), LinearOp.EQ, 2L)
     private val capped = row(doubleArrayOf(1.0, 0.0), LinearOp.LE, 10L)
-    private val product = Product.mixed(0, 0, 1, 0.0, Double.POSITIVE_INFINITY)
+    private val product = Product.mixed(0, 0, 1)
     private val atom =
         ReifiedRealLinear(0, intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 5.0)
 
@@ -161,8 +161,8 @@ class SourceRecessionTest {
 
     @Test
     fun `distinct rays should preserve every affine separation`() {
-        val distinct = Distinct((0..1).map {
-            Distinct.Operand(intArrayOf(Term.ofRealVar(it)), listOf(BigFraction.ONE))
+        val distinct = AllDifferent((0..1).map {
+            AllDifferent.Operand(intArrayOf(Term.ofRealVar(it)), listOf(BigFraction.ONE))
         })
         val cases = listOf(
             Case("separating values", listOf(distinct), listOf(1L, 0L), listOf(1L, 0L)) to true,
@@ -175,8 +175,8 @@ class SourceRecessionTest {
 
     @Test
     fun `false distinct rays should retain a permanent affine collision`() {
-        val distinct = Distinct((0..1).map {
-            Distinct.Operand(intArrayOf(Term.ofRealVar(it)), listOf(BigFraction.ONE))
+        val distinct = AllDifferent((0..1).map {
+            AllDifferent.Operand(intArrayOf(Term.ofRealVar(it)), listOf(BigFraction.ONE))
         }, activator = 0)
         val cases = listOf(
             Case("persistent collision", listOf(distinct), listOf(0L, 0L), listOf(1L, 1L), aux = false) to true,

@@ -14,7 +14,7 @@ import com.eignex.klause.propagation.Propagator
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 
-internal fun Distinct.propagationView(): Propagator {
+internal fun AllDifferent.propagationView(): Propagator {
     if (variables.reals.isNotEmpty()) return NoPropagator
     affinePropagationView()?.let { return it }
     val inputBooleans = operands.flatMap { it.references.toList() }.filter(Term::isBool)
@@ -36,11 +36,11 @@ internal fun Distinct.propagationView(): Propagator {
     }
 }
 
-internal fun Distinct.scoringView(): Invariant = affineIntegerOperands()?.let {
+internal fun AllDifferent.scoringView(): Invariant = affineIntegerOperands()?.let {
     AffineDistinctInvariant(it.vars, it.offsets)
 } ?: DistinctInvariant(this)
 
-private class DistinctInvariant(private val factor: Distinct) : Invariant {
+private class DistinctInvariant(private val factor: AllDifferent) : Invariant {
     private fun score(
         state: LocalSearchState,
         changedInteger: Int = -1,

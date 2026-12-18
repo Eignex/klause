@@ -393,7 +393,7 @@ class ProblemPipelineTest {
 
     @Test
     fun `shared polynomial routing should keep the affine objective and source direction`() {
-        for (factor in listOf(Product.real(0, 0, 1), Product.mixed(0, 0, 1, -1.0, 1.0))) {
+        for (factor in listOf(Product.real(0, 0, 1), Product.mixed(0, 0, 1))) {
             for (maximize in listOf(false, true)) {
                 val source = Problem(
                     0,

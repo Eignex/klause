@@ -133,7 +133,7 @@ internal class LagrangianBound(
         var total = 0
         for (f in problem.factors) {
             if (++visits % CONSTRUCTION_BATCH_SIZE == 0) yield(null)
-            if (f !is AllDifferent || f.vars.size !in 2..MAX_VARS) continue
+            if (f !is AllDifferent || f.isAffine || f.vars.size !in 2..MAX_VARS) continue
             // Excepted values may repeat and optional positions need not hold, so treating either as hard is unsound.
             if (f.exceptSet.isNotEmpty() || f.presents.isNotEmpty()) continue
             if (total + f.vars.size > MAX_TOTAL_VARS) continue

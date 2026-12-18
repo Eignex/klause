@@ -335,7 +335,7 @@ class FactorPolynomialProjectionTest {
     @Test
     fun `mixed product projection should keep integer and real coordinates separate`() {
         val source = Problem(0, 2, arrayOf(IntDomain(2, 2), IntDomain(0, 0)),
-            arrayOf(Product.real(0, 0, 1), Product.mixed(0, 0, 2, 1.0, 1.0)),
+            arrayOf(Product.real(0, 0, 1), Product.mixed(0, 0, 2)),
             openIntLo = booleanArrayOf(false, true), openIntHi = booleanArrayOf(false, true),
             numRealVars = 3, realLower = doubleArrayOf(1.0, 1.0, 2.0), realUpper = doubleArrayOf(1.0, 1.0, 2.0))
         val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source),
@@ -406,7 +406,7 @@ class FactorPolynomialProjectionTest {
 
     @Test
     fun `factor backed quadratic checking should reject an invalid mixed point`() {
-        val source = Problem(0, 1, arrayOf(IntDomain(0, 0)), arrayOf(Product.mixed(0, 0, 1, 1.0, 1.0)),
+        val source = Problem(0, 1, arrayOf(IntDomain(0, 0)), arrayOf(Product.mixed(0, 0, 1)),
             openIntLo = booleanArrayOf(true), openIntHi = booleanArrayOf(true),
             numRealVars = 2, realLower = doubleArrayOf(1.0, 0.0), realUpper = doubleArrayOf(1.0, 4.0))
         val plan = source.preparePolynomialExecutionPlan()

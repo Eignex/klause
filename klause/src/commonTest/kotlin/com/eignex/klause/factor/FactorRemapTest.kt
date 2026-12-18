@@ -220,8 +220,6 @@ class FactorRemapTest {
             intOperand = 2,
             realOperand = 4,
             result = 9,
-            realOperandLo = 0.0,
-            realOperandHi = 8.0,
         ),
         "Cardinality" to Cardinality(intArrayOf(pos(4), neg(1), pos(6)), 1, 2),
         "Clause" to Clause(intArrayOf(pos(4), neg(1), pos(6))),

@@ -11,7 +11,7 @@ import com.eignex.klause.factor.arithmetic.RealFiniteDomain
 import com.eignex.klause.factor.arithmetic.RealLinearInterval
 import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.factor.arithmetic.indicatedLinearForm
-import com.eignex.klause.factor.global.Distinct
+import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntegralConstants
@@ -144,7 +144,7 @@ private fun keeps(factor: Factor, point: Sample, direction: List<BigFraction>): 
             indicator.form.rows.all { it.keeps(point, direction) }
     }
     return when (factor) {
-        is Distinct -> factor.keeps(point, direction)
+        is AllDifferent -> factor.isAffine && factor.keeps(point, direction)
         is ExactLinear -> factor.keeps(point, direction)
         is ExactLinearInterval -> factor.linearForm.rows.all { it.keeps(point, direction) }
         is RealLinearInterval -> factor.keeps(point, direction, sided = true)
@@ -181,34 +181,28 @@ private fun keeps(factor: Factor, point: Sample, direction: List<BigFraction>): 
             }
         }
 
-        is Product -> when (factor.kind) {
-            Product.Kind.REAL -> {
-                val choices = factor.finiteChoices
-                if (choices != null) {
-                    if (!direction[choices.operand].isZero) return false
-                    var admitted = false
-                    for (index in 0 until choices.size) {
-                        val matches = reals[choices.operand] == BigFraction.ofDouble(choices.valueAt(index))
-                        admitted = admitted || matches
-                        if (choices.hasGuards) {
-                            val literal = choices.literalAt(index)
-                            if (Lit.evaluate(literal, point.boolValue(Lit.variable(literal))) != matches) return false
-                        }
+        is Product -> if (factor.isInteger) false else {
+            val choices = factor.finiteChoices
+            if (choices != null) {
+                if (!direction[choices.operand].isZero) return false
+                var admitted = false
+                for (index in 0 until choices.size) {
+                    val matches = reals[choices.operand] == BigFraction.ofDouble(choices.valueAt(index))
+                    admitted = admitted || matches
+                    if (choices.hasGuards) {
+                        val literal = choices.literalAt(index)
+                        if (Lit.evaluate(literal, point.boolValue(Lit.variable(literal))) != matches) return false
                     }
-                    if (!admitted) return false
                 }
-                reals[factor.a] * reals[factor.b] == reals[factor.result] &&
-                    (direction[factor.a] * direction[factor.b]).isZero &&
-                    direction[factor.result] == direction[factor.a] * reals[factor.b] +
-                    reals[factor.a] * direction[factor.b]
+                if (!admitted) return false
             }
-            // With the integer operand fixed at k, the product is the row `result − k·operand = 0`.
-            Product.Kind.MIXED -> {
-                val k = BigFraction.ofLong(point.intValue(factor.intOperand))
-                reals[factor.result] == k * reals[factor.realOperand] &&
-                    direction[factor.result] == k * direction[factor.realOperand]
-            }
-            Product.Kind.INTEGER -> false
+            val a = if (Term.isInt(factor.aRef)) BigFraction.of(point.exactIntValue(factor.a), BIG_ONE)
+            else reals[factor.a]
+            val b = reals[factor.b]
+            val da = if (Term.isInt(factor.aRef)) BigFraction.ZERO else direction[factor.a]
+            val db = direction[factor.b]
+            a * b == reals[factor.result] && (da * db).isZero &&
+                direction[factor.result] == da * b + a * db
         }
 
         is ArrayMinMax -> factor.isReal && factor.keepsExtremum(reals, direction, BigFraction.ZERO)
@@ -344,7 +338,7 @@ private fun LinearRow.keeps(point: Sample, direction: List<BigFraction>, sided: 
     }
 }
 
-private fun Distinct.keeps(point: Sample, direction: List<BigFraction>): Boolean {
+private fun AllDifferent.keeps(point: Sample, direction: List<BigFraction>): Boolean {
     val reals = point.exactReals ?: return false
     val values = operands.map { it.value(point::exactIntValue, point::boolValue, reals::get) }
     val rates = operands.map { it.value({ BIG_ZERO }, { false }, direction::get) - it.constant }

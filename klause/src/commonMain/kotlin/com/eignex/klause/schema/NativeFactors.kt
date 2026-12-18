@@ -9,7 +9,6 @@ import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.codec.FactorCodecs
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.AllDifferentTuples
-import com.eignex.klause.factor.global.Distinct
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.global.ValuePrecede
 import com.eignex.klause.factor.table.Element
@@ -141,9 +140,9 @@ fun distinct(operands: List<AffineOperand>): BoolExpr {
             } +
             operand.reals.map { Term.ofRealVar(reals.indexOf(it.first.name)) }
         val coefficients = (operand.ints + operand.bools + operand.reals).map { it.second }
-        Distinct.Operand(refs.toIntArray(), coefficients, operand.constant)
+        AllDifferent.Operand(refs.toIntArray(), coefficients, operand.constant)
     }
-    return FactorConstraint(FactorCodecs.builtin.encodeToJsonElement(Distinct(native)), bools, ints, reals)
+    return FactorConstraint(FactorCodecs.builtin.encodeToJsonElement(AllDifferent(native)), bools, ints, reals)
 }
 
 private fun boolOperand(term: BoolTerm): Pair<String, Boolean> {

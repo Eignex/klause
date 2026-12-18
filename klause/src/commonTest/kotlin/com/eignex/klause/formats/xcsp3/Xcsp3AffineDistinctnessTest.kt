@@ -4,7 +4,7 @@ import com.eignex.klause.brute.BruteForceParams
 import com.eignex.klause.brute.BruteForceSolver
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.global.Distinct
+import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
@@ -31,7 +31,7 @@ class Xcsp3AffineDistinctnessTest {
                     </group></constraints></instance>""",
             )
 
-            assertEquals(2, parsed.problem.factors.count { it is Distinct }, expression)
+            assertEquals(2, parsed.problem.factors.count { it is AllDifferent && it.isAffine }, expression)
             assertTrue(parsed.problem.factors.none { it is Linear }, expression)
             assertEquals(4, parsed.problem.numIntVars, expression)
             assertTrue(parsed.definitionHints.isEmpty(), expression)
@@ -131,7 +131,7 @@ class Xcsp3AffineDistinctnessTest {
                 <intension>ne(x,add(y,1))</intension><intension>ne(x,add(z,2))</intension>
                 <intension>ne(add(y,1),add(z,2))</intension></constraints></instance>""",
         ).problem
-        val global = parsed.factors.filterIsInstance<Distinct>().single()
+        val global = parsed.factors.filterIsInstance<AllDifferent>().single { it.isAffine }
         val problem = Problem(
             numBoolVars = parsed.numBoolVars,
             numIntVars = parsed.numIntVars,
@@ -154,7 +154,7 @@ class Xcsp3AffineDistinctnessTest {
         )
 
         assertEquals(3, parsed.problem.numIntVars)
-        assertEquals(1, parsed.problem.factors.count { it is Distinct })
+        assertEquals(1, parsed.problem.factors.count { it is AllDifferent && it.isAffine })
         assertTrue(parsed.problem.factors.none { it is Element })
     }
 
@@ -166,7 +166,7 @@ class Xcsp3AffineDistinctnessTest {
                 <intension>ne(x[0],add(x[2],2))</intension>
                 <intension>ne(add(x[1],1),add(x[2],2))</intension></constraints></instance>""",
         ).problem
-        val global = parsed.factors.filterIsInstance<Distinct>().single()
+        val global = parsed.factors.filterIsInstance<AllDifferent>().single { it.isAffine }
         val problem = Problem(
             numBoolVars = parsed.numBoolVars,
             numIntVars = parsed.numIntVars,
@@ -210,7 +210,7 @@ class Xcsp3AffineDistinctnessTest {
                     <intension>$last</intension></constraints></instance>""",
             )
 
-            assertTrue(parsed.problem.factors.none { it is Distinct }, last)
+            assertTrue(parsed.problem.factors.none { it is AllDifferent && it.isAffine }, last)
         }
     }
 
@@ -273,7 +273,7 @@ class Xcsp3AffineDistinctnessTest {
                 <intension>ne(sub(y,z),-1)</intension></constraints></instance>""",
         )
 
-        assertEquals(1, parsed.problem.factors.count { it is Distinct })
+        assertEquals(1, parsed.problem.factors.count { it is AllDifferent && it.isAffine })
         assertTrue(PropagationSession(parsed.problem).isUnsatAtRoot)
     }
 
@@ -305,7 +305,7 @@ class Xcsp3AffineDistinctnessTest {
         )
 
         assertEquals(3, parsed.problem.numIntVars)
-        assertEquals(1, parsed.problem.factors.count { it is Distinct })
+        assertEquals(1, parsed.problem.factors.count { it is AllDifferent && it.isAffine })
     }
 
     @Test
@@ -330,7 +330,7 @@ class Xcsp3AffineDistinctnessTest {
 
         assertEquals(3, parsed.problem.numIntVars)
         assertEquals(11, parsed.problem.factors.size)
-        assertTrue(parsed.problem.factors.none { it is Distinct })
+        assertTrue(parsed.problem.factors.none { it is AllDifferent && it.isAffine })
     }
 
     @Test
@@ -363,7 +363,7 @@ class Xcsp3AffineDistinctnessTest {
         val expected = BruteForceSolver(pairwise.bake()).enumerate(BruteForceParams(randomSeed = 0L))
             .map { it.ints.toList() }.toSet()
 
-        assertEquals(1, parsed.factors.count { it is Distinct })
+        assertEquals(1, parsed.factors.count { it is AllDifferent && it.isAffine })
         assertEquals(1, parsed.factors.count { it is Linear })
         assertEquals(expected, actual)
     }
@@ -383,7 +383,7 @@ class Xcsp3AffineDistinctnessTest {
 
         builder.recoverAffineDistinctness(index, ExecutionControl { builder.factors.size > 6 })
 
-        assertEquals(1, builder.factors.count { it is Distinct })
+        assertEquals(1, builder.factors.count { it is AllDifferent && it.isAffine })
         assertEquals(uncommitted, builder.factors.filterIsInstance<Linear>())
     }
 

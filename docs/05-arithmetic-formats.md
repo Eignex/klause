@@ -849,8 +849,8 @@ equivalence. `VarRemap` preserves coefficients, relations and polarity, and
 removing a referenced variable declines.
 
 Numeric conditionals keep a selection relation with their guard and ordered
-branches; `distinct` keeps its operands as `AllDifferent` for bare integers or
-affine `Distinct` otherwise. Objectives keep affine metadata when representable,
+branches; `distinct` keeps its operands as `AllDifferent` (bare integer variables
+or exact affine operands). Objectives keep affine metadata when representable,
 exact quadratic metadata otherwise, and their whole expression for function
 objectives.
 

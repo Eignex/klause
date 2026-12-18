@@ -65,7 +65,7 @@ class ContinuousProductTest {
         val key = Product.real(0, 1, 2).structuralKey()
 
         assertNotEquals(key, Product(0, 1, 2).structuralKey())
-        assertNotEquals(key, Product.mixed(0, 1, 2, 0.0, 1.0).structuralKey())
+        assertNotEquals(key, Product.mixed(0, 1, 2).structuralKey())
     }
 
     @Test

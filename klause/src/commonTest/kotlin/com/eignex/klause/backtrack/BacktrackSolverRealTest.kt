@@ -230,25 +230,25 @@ class BacktrackSolverRealTest : RuntimeInitializedTest() {
 
     @Test
     fun `a fixed integer operand should yield an exact product certified SAT`() {
-        val p = problem(arrayOf(IntDomain(2, 2)), 0.0, 5.0, Product.mixed(0, 0, 1, 0.0, 5.0), resultEquals(6))
+        val p = problem(arrayOf(IntDomain(2, 2)), 0.0, 5.0, Product.mixed(0, 0, 1), resultEquals(6))
         assertIs<SolveResult.Sat>(BacktrackSolver(p.bake()).solve(BacktrackParams()))
     }
 
     @Test
     fun `an exact product with no feasible real completion should be UNSAT`() {
-        val p = problem(arrayOf(IntDomain(2, 2)), 0.0, 5.0, Product.mixed(0, 0, 1, 0.0, 5.0), resultEquals(12))
+        val p = problem(arrayOf(IntDomain(2, 2)), 0.0, 5.0, Product.mixed(0, 0, 1), resultEquals(12))
         assertIs<SolveResult.Unsat>(BacktrackSolver(p.bake()).solve(BacktrackParams()))
     }
 
     @Test
     fun `an integer operand should be enumerated with every leaf product checked`() {
-        val p = problem(arrayOf(IntDomain(1, 3)), 2.0, 2.0, Product.mixed(0, 0, 1, 2.0, 2.0), resultEquals(5))
+        val p = problem(arrayOf(IntDomain(1, 3)), 2.0, 2.0, Product.mixed(0, 0, 1), resultEquals(5))
         assertIs<SolveResult.Unsat>(BacktrackSolver(p.bake()).solve(BacktrackParams()))
     }
 
     @Test
     fun `a feasible bilinear product across a branch should be SAT`() {
-        val p = problem(arrayOf(IntDomain(1, 3)), 0.0, 5.0, Product.mixed(0, 0, 1, 0.0, 5.0), resultEquals(9))
+        val p = problem(arrayOf(IntDomain(1, 3)), 0.0, 5.0, Product.mixed(0, 0, 1), resultEquals(9))
         assertIs<SolveResult.Sat>(BacktrackSolver(p.bake()).solve(BacktrackParams()))
     }
 }
