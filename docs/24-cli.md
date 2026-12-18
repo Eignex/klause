@@ -40,13 +40,10 @@ See the [Java launcher reference](https://docs.oracle.com/en/java/javase/25/docs
 
 ## Commands, formats and dispatch
 
-The root command exposes six subcommands:
+The root command exposes five subcommands:
 
 - `solve [options] <file>` (also the direct shorthand `klause [options] <file>`): solves one model
   with strict unknown-flag rejection and extension-based format detection.
-- `fzn [options] <file>`: MiniZinc/FlatZinc solver protocol entry point. Always selects MiniZinc
-  mode and ignores unknown flags with a stderr note so standard MiniZinc flags Klause does not
-  implement do not abort a run.
 - `minizinc install|uninstall [--dir DIR] [--executable PATH]`: installs or removes `klause.msc`
   and the embedded MiniZinc predicate library in `~/.minizinc` so `minizinc --solver klause` works
   from a standalone binary without wrappers or `MZN_SOLVER_PATH`.
@@ -66,10 +63,9 @@ The root command exposes six subcommands:
 | `lp` | `.lp` | Linear/mixed-integer status, objective and named values |
 | `nl` | `.nl` | AMPL `.nl` status, objective and named values |
 
-`--format <name>` (alias `--mode`) takes priority over the input extension. Under `solve` (and
-direct shorthand), an unrecognized extension exits with status 2 and asks for `--format`; under
-`fzn`, MiniZinc mode is always selected. Passing `-` as the input path reads a text format from
-stdin when `--format` is given (or under `fzn`); binary `.nl` rejects stdin. A trailing `.zst`,
+`--format <name>` (alias `--mode`) takes priority over the input extension. An unrecognized
+extension exits with status 2 and asks for `--format`. Passing `-` as the input path reads a text
+format from stdin when `--format` is given; binary `.nl` rejects stdin. A trailing `.zst`,
 `.xz`, `.gz` or `.bz2` suffix is set aside before the extension is matched, and reading it can
 require the matching decompressor (`zstd`, `xz`, `gzip`, `bzip2`) on `PATH`. MiniZinc source
 models go through the
@@ -157,11 +153,9 @@ proof. A representation decline does not mean that a search budget was exhausted
 
 ## Flags
 
-Solver-control flags are common to `solve` and `fzn`; `--help` lists root subcommands and
-`solve --help` / `fzn --help` list every flag. `solve` (and direct shorthand) rejects unknown
-flags with exit status 2; `fzn` ignores unknown flags with a note on stderr for MiniZinc
-compatibility. Verbose `-v` diagnostics on stderr use the active format's comment prefix (`%` for
-MiniZinc, `;` for SMT-LIB, `c` for others).
+Solver-control flags apply to `solve` (and direct shorthand); `--help` lists root subcommands and
+`solve --help` lists every flag. Unknown flags exit with status 2. Verbose `-v` diagnostics on
+stderr use the active format's comment prefix (`%` for MiniZinc, `;` for SMT-LIB, `c` for others).
 
 The `source-cuts`, `source-point-cuts` and `source-aggregate-cuts` Boolean parameters
 configure [source cut selection](20-linear-programming.md#cuts) in admitted numerical

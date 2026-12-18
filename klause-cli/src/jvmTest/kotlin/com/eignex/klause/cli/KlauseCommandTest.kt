@@ -77,33 +77,13 @@ class KlauseCommandTest {
     }
 
     @Test
-    fun `fzn ignores unknown flags with a stderr diagnostic and solves`() {
-        val fzn = File.createTempFile("permissive", ".fzn").apply {
-            writeText("var 1..2: x :: output_var;\nsolve satisfy;\n")
-            deleteOnExit()
-        }
-        var code = -1
-        var out = ""
-        val err = captureStderr {
-            out = captureStdout {
-                code = runCli(arrayOf("fzn", "--unknown-mzn-flag", "--unknown-opt", "42", fzn.absolutePath))
-            }
-        }
-
-        assertEquals(0, code, err)
-        assertTrue("ignoring unknown flag --unknown-mzn-flag" in err, err)
-        assertTrue("ignoring unknown flag --unknown-opt" in err, err)
-        assertTrue("x = " in out, out)
-    }
-
-    @Test
     fun `later engine flag overrides earlier engine flag for wrapper compatibility`() {
         val opts = parseSolveOptions(arrayOf("-e", "ls", "-e", "cp"))
         assertEquals("cp", opts.engine)
     }
 
     @Test
-    fun `solve rejects unrecognized extensions without format while fzn accepts them`() {
+    fun `solve rejects unrecognized extensions without format and accepts explicit format`() {
         val unknown = File.createTempFile("model", ".unknown").apply {
             writeText("var 1..2: x :: output_var;\nsolve satisfy;\n")
             deleteOnExit()
@@ -113,10 +93,12 @@ class KlauseCommandTest {
         assertEquals(2, solveCode, solveErr)
         assertTrue("unrecognized file extension" in solveErr, solveErr)
 
-        var fznCode = -1
-        val fznOut = captureStdout { fznCode = runCli(arrayOf("fzn", unknown.absolutePath)) }
-        assertEquals(0, fznCode)
-        assertTrue("x = " in fznOut, fznOut)
+        var explicitCode = -1
+        val explicitOut = captureStdout {
+            explicitCode = runCli(arrayOf("--format", "minizinc", unknown.absolutePath))
+        }
+        assertEquals(0, explicitCode)
+        assertTrue("x = " in explicitOut, explicitOut)
     }
 
     @Test

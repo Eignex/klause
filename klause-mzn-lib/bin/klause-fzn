@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# MiniZinc-facing wrapper for Klause (`klause fzn`).
+# MiniZinc-facing wrapper for Klause (`klause --format minizinc`).
 #
 # Usage: klause-fzn [flags] model.fzn
 # KLAUSE_BIN: explicit path to the klause / klause-cli executable.
@@ -42,4 +42,4 @@ if ! BIN="$(resolve_bin)"; then
   exit 2
 fi
 
-exec "$BIN" fzn "$@"
+exec "$BIN" --format minizinc "$@"

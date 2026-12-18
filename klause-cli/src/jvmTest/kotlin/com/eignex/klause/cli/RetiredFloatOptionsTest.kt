@@ -1,13 +1,11 @@
 package com.eignex.klause.cli
 
-import com.eignex.klause.cli.command.parseFznOptions
 import com.eignex.klause.cli.command.parseSolveOptions
 import com.github.ajalt.clikt.core.CliktError
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
-import kotlin.test.assertTrue
 
 @RunWith(Parameterized::class)
 class RetiredFloatOptionsTest(private val arguments: Array<String>) {
@@ -31,8 +29,6 @@ class RetiredFloatOptionsTest(private val arguments: Array<String>) {
             assertFailsWith<CliUsageException> { parseSolveOptions(arguments) }
         } else {
             assertFailsWith<CliktError> { parseSolveOptions(arguments) }
-            val diagnostic = captureStderr { parseFznOptions(arguments) }
-            assertTrue("ignoring unknown flag ${arguments.first()}" in diagnostic, diagnostic)
         }
     }
 }

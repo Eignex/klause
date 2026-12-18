@@ -26,7 +26,7 @@ import com.github.ajalt.clikt.core.PrintHelpMessage
 import com.github.ajalt.clikt.core.PrintMessage
 import com.github.ajalt.clikt.core.UsageError
 
-/** Solves one instance or runs a CLI subcommand (`solve`, `fzn`, `minizinc`, `params`, `formats`, `completions`). */
+/** Solves one instance or runs a CLI subcommand (`solve`, `minizinc`, `params`, `formats`, `completions`). */
 fun main(args: Array<String>) {
     val code = runCli(args)
     if (code != EXIT_OK) exitProcess(code)
@@ -97,13 +97,13 @@ internal fun runCli(args: Array<String>): Int = try {
 private fun run(args: Array<String>) {
     when (val action = parseCliCommand(args)) {
         is CliAction.Output -> println(action.text)
-        is CliAction.Solve -> executeSolve(action.options, action.fznProtocol)
+        is CliAction.Solve -> executeSolve(action.options)
     }
 }
 
-private fun executeSolve(options: CliOptions, fznProtocol: Boolean) {
+private fun executeSolve(options: CliOptions) {
     val path = options.inputPath ?: usageError("no input file given")
-    val mode = pickMode(options, path, fznProtocol)
+    val mode = pickMode(options, path)
     if (options.miniZinc.hasAny && mode != MiniZincMode) {
         usageError("--ozn, --output-objective, and --output-complete-assignment require MiniZinc/FlatZinc mode")
     }
@@ -130,8 +130,7 @@ private fun executeSolve(options: CliOptions, fznProtocol: Boolean) {
     SolveCore.solve(solvable, context, output)
 }
 
-internal fun pickMode(options: CliOptions, path: String, fznProtocol: Boolean = false): CliMode {
-    if (fznProtocol) return MiniZincMode
+internal fun pickMode(options: CliOptions, path: String): CliMode {
     options.formatOverride?.let { fmt ->
         val f = fmt.lowercase()
         return MODES.firstOrNull { f in it.names } ?: usageError("unknown format `$fmt`")

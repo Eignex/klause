@@ -26,10 +26,10 @@ minizinc --solver "$PWD/klause-mzn-lib/share/minizinc/solvers/klause.msc" \
   klause-mzn-lib/test-models/klause-test-queens.mzn -a -n 10
 ```
 
-The wrappers invoke `fzn` and locate the CLI through `KLAUSE_BIN`, the repository's JVM
-distribution or native executable under `KLAUSE_HOME` (defaulting to the repository root), or
-`klause` / `klause-cli` on `PATH`. To register the solver globally, keep or adjust the
-configuration's relative library and executable paths.
+The wrappers force `--format minizinc` and locate the CLI through `KLAUSE_BIN`, the repository's
+JVM distribution or native executable under `KLAUSE_HOME` (defaulting to the repository root), or
+`klause` / `klause-cli` on `PATH`. To register the solver globally without `klause minizinc install`,
+keep or adjust the configuration's relative library and executable paths.
 
 | File | Purpose |
 |---|---|

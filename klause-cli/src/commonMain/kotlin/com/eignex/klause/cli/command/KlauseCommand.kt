@@ -46,7 +46,7 @@ import com.github.ajalt.clikt.parameters.types.choice
 internal const val CLI_NAME = "klause"
 
 internal sealed interface CliAction {
-    data class Solve(val options: CliOptions, val fznProtocol: Boolean) : CliAction
+    data class Solve(val options: CliOptions) : CliAction
     data class Output(val text: String) : CliAction
 }
 
@@ -55,7 +55,6 @@ internal class KlauseRootCommand(private val onAction: (CliAction) -> Unit) : Cl
         versionOption(BuildInfo.VERSION, names = setOf("--version")) { BuildInfo.versionLine() }
         subcommands(
             SolveCommand(onAction),
-            FznCommand(onAction),
             MinizincCommand(onAction),
             ParamsCommand(onAction),
             FormatsCommand(onAction),
@@ -73,7 +72,6 @@ internal class KlauseRootCommand(private val onAction: (CliAction) -> Unit) : Cl
             "  $CLI_NAME model.fzn",
             "  $CLI_NAME -e cp -p 4 -t 30s model.mps",
             "  $CLI_NAME solve --format dimacs - < instance.cnf",
-            "  $CLI_NAME fzn -a -s model.fzn",
             "  $CLI_NAME minizinc install",
             "  $CLI_NAME params lp",
             "  $CLI_NAME formats",
@@ -283,25 +281,7 @@ internal class SolveCommand(private val onAction: (CliAction) -> Unit) : CliktCo
     override fun helpEpilog(context: Context): String = ENVIRONMENT_HELP_EPILOG
 
     override fun run() {
-        onAction(CliAction.Solve(buildCliOptions(file, format, general, engine, source, flatZinc), fznProtocol = false))
-    }
-}
-
-internal class FznCommand(private val onAction: (CliAction) -> Unit) : CliktCommand(name = "fzn") {
-    val general by GeneralOptions()
-    val engine by EngineOptions()
-    val source by SourceSemanticOptions()
-    val flatZinc by FlatZincOptions()
-    val file by argument(name = "FILE", help = "FlatZinc (.fzn) file to solve (or `-` for stdin)")
-
-    override fun help(context: Context): String =
-        "Solve a FlatZinc model under the MiniZinc solver protocol (ignores unknown flags with a stderr note)."
-
-    override fun helpEpilog(context: Context): String = ENVIRONMENT_HELP_EPILOG
-
-    override fun run() {
-        val options = buildCliOptions(file, "minizinc", general, engine, source, flatZinc)
-        onAction(CliAction.Solve(options, fznProtocol = true))
+        onAction(CliAction.Solve(buildCliOptions(file, format, general, engine, source, flatZinc)))
     }
 }
 

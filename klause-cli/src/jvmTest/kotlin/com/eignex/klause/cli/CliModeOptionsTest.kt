@@ -267,7 +267,7 @@ class CliModeOptionsTest {
         for (flag in listOf("--help", "-h")) {
             val rootOut = captureStdout { main(arrayOf(flag)) }
             assertTrue("Usage: klause" in rootOut, rootOut)
-            for (cmd in listOf("solve", "fzn", "params", "formats", "completions")) {
+            for (cmd in listOf("solve", "minizinc", "params", "formats", "completions")) {
                 assertTrue(cmd in rootOut, "root help missing $cmd:\n$rootOut")
             }
 
