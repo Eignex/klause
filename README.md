@@ -22,16 +22,20 @@ Klause is a constraint solver for satisfaction and optimization problems over Bo
 
 Download a prebuilt native CLI binary (`klause-<version>-<os>-<arch>`) or JVM distribution from [GitHub Releases](https://github.com/Eignex/klause/releases). Native executables require no JVM; the JVM distribution requires JDK 25 or newer.
 
-To build the CLI from source:
+To build and install the CLI from source:
 
 ```sh
+# Native executable (Linux x86-64/ARM64, macOS Apple Silicon) -> ~/.local/bin/klause
+# Override the destination with -PinstallDir=/path
+./gradlew :klause-cli:installNative
+klause --help
+
+# Fast debug native build for local iteration
+./gradlew :klause-cli:installNativeDebug
+
 # JVM distribution (requires JDK 25+)
 ./gradlew :klause-cli:installJvmDist
 ./klause-cli/build/install/klause-cli-jvm/bin/klause-cli --help
-
-# Native Linux x86-64 executable
-./gradlew :klause-cli:linkReleaseExecutableLinuxX64
-./klause-cli/build/bin/linuxX64/releaseExecutable/klause-cli.kexe --help
 ```
 
 To register Klause with MiniZinc (using the embedded predicate library):

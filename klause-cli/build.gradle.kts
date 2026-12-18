@@ -128,10 +128,14 @@ val generateEmbeddedMznLib = tasks.register("generateEmbeddedMznLib") {
 kotlin {
     jvm()
     // Windows uses the JVM distribution, since MinGW would need its own filesystem actuals.
-    // The full native matrix is opt-in via -Ptargets.full, as in :klause.
+    // Linux x64 plus the current host native target are always enabled; full matrix is opt-in via -Ptargets.full.
+    val fullTargets = providers.gradleProperty("targets.full").isPresent
+    val hostTarget = org.jetbrains.kotlin.konan.target.HostManager.host
     linuxX64()
-    if (providers.gradleProperty("targets.full").isPresent) {
+    if (fullTargets || hostTarget == org.jetbrains.kotlin.konan.target.KonanTarget.LINUX_ARM64) {
         linuxArm64()
+    }
+    if (fullTargets || hostTarget == org.jetbrains.kotlin.konan.target.KonanTarget.MACOS_ARM64) {
         macosArm64()
     }
 
@@ -154,4 +158,52 @@ kotlin {
 // long runs.
 tasks.withType<CreateStartScripts>().configureEach {
     doFirst { defaultJvmOpts = (defaultJvmOpts ?: emptyList()) + "-XX:TieredStopAtLevel=1" }
+}
+
+// Installs the host native executable as `<installDir>/klause` (default: `~/.local/bin/klause`).
+afterEvaluate {
+    val host = org.jetbrains.kotlin.konan.target.HostManager.host
+    val installDirProvider = providers.gradleProperty("installDir")
+        .orElse(providers.systemProperty("user.home").map { "$it/.local/bin" })
+
+    fun registerNativeInstall(taskName: String, buildType: org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType) {
+        val label = buildType.name.lowercase()
+        val hostTarget = kotlin.targets
+            .withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>()
+            .firstOrNull { it.konanTarget == host }
+        val binary = hostTarget?.binaries
+            ?.filterIsInstance<org.jetbrains.kotlin.gradle.plugin.mpp.Executable>()
+            ?.firstOrNull { it.buildType == buildType }
+
+        tasks.register(taskName) {
+            group = "distribution"
+            description = "Builds and installs the $label native CLI binary to ~/.local/bin/klause (override with -PinstallDir)."
+            if (binary != null) {
+                dependsOn(binary.linkTaskProvider)
+                val sourceFile = binary.outputFile
+                val targetDir = installDirProvider
+                inputs.file(sourceFile)
+                outputs.file(targetDir.map { File(it, "klause") })
+                doLast {
+                    val destDir = File(targetDir.get())
+                    destDir.mkdirs()
+                    val dest = File(destDir, "klause")
+                    sourceFile.copyTo(dest, overwrite = true)
+                    dest.setExecutable(true)
+                    logger.lifecycle("Installed Klause ($label) to ${dest.absolutePath}")
+                }
+            } else {
+                val hostName = host.name
+                doLast {
+                    throw GradleException(
+                        "No native executable target is available for host `$hostName`. " +
+                            "Use `:klause-cli:installJvmDist` on Windows.",
+                    )
+                }
+            }
+        }
+    }
+
+    registerNativeInstall("installNative", org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.RELEASE)
+    registerNativeInstall("installNativeDebug", org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.DEBUG)
 }
