@@ -147,7 +147,7 @@ class MatrixRowSweepTest {
     }
 
     @Test
-    fun `activity tightening narrows an open integer and real column from bounded partners`() {
+    fun `activity tightening narrows an open integer column while leaving real column boxes untouched`() {
         val openHi = Bits(2).apply { set(1) }
         val problem = Problem(
             numBoolVars = 0,
@@ -170,11 +170,55 @@ class MatrixRowSweepTest {
 
         assertTrue(result.changed)
         assertFalse(result.infeasible)
-        // x0 >= 2 and x0 + x1 <= 10 -> x1 <= 8.
         assertTrue(matrix.columns.hasIntUpper(1))
         assertEquals(8L, matrix.columns.intUpper(1))
-        // x0 >= 2 and x0 + 2*r0 <= 8 -> r0 <= 3.0.
-        assertEquals(3.0, matrix.columns.realUpper(0))
+        assertEquals(Double.POSITIVE_INFINITY, matrix.columns.realUpper(0))
+    }
+
+    @Test
+    fun `exact activity sweep leaves non-dyadic real column bounds untouched while keeping refutation`() {
+        val feasible = Problem(
+            numBoolVars = 0,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
+            factors = arrayOf(
+                Linear(
+                    intVars = intArrayOf(), intCoeffs = doubleArrayOf(),
+                    realVars = intArrayOf(0, 1), realCoeffs = doubleArrayOf(3.0, 3.0),
+                    op = LinearOp.LE, bound = 1.0,
+                ),
+            ),
+            numRealVars = 2,
+            realLower = doubleArrayOf(0.0, 0.0),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
+        )
+        val feasibleMatrix = assertNotNull(PresolveMatrixCodec.load(feasible, foldSingleVar = false))
+
+        val feasibleResult = MatrixRowSweep.sweep(feasibleMatrix, feasibleMatrix.newCursor())
+
+        assertFalse(feasibleResult.changed)
+        assertFalse(feasibleResult.infeasible)
+        assertEquals(Double.POSITIVE_INFINITY, feasibleMatrix.columns.realUpper(0))
+        assertEquals(Double.POSITIVE_INFINITY, feasibleMatrix.columns.realUpper(1))
+
+        val infeasible = Problem(
+            numBoolVars = 0,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
+            factors = arrayOf(
+                Linear(
+                    intVars = intArrayOf(), intCoeffs = doubleArrayOf(),
+                    realVars = intArrayOf(0, 1), realCoeffs = doubleArrayOf(3.0, 3.0),
+                    op = LinearOp.LE, bound = -1.0,
+                ),
+            ),
+            numRealVars = 2,
+            realLower = doubleArrayOf(0.0, 0.0),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
+        )
+        val infeasibleMatrix = assertNotNull(PresolveMatrixCodec.load(infeasible, foldSingleVar = false))
+
+        val infeasibleResult = MatrixRowSweep.sweep(infeasibleMatrix, infeasibleMatrix.newCursor())
+
+        assertTrue(infeasibleResult.infeasible)
     }
 
     @Test

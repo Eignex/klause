@@ -2,6 +2,7 @@ package com.eignex.klause.lp
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearStorage
+import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.LinearRowSet
@@ -237,15 +238,19 @@ private class WideRounding(
 )
 
 private fun computeWideRounding(row: LinearRow): WideRounding? {
-    val exactBound = row.wideBound
-    val exactCoeffs = row.wideCoefficients
-    if (!fitsDouble(exactBound) || !exactCoeffs.all { fitsDouble(it) }) return null
-    return WideRounding(
-        DoubleArray(exactCoeffs.size) { floorToDouble(exactCoeffs[it]) },
-        DoubleArray(exactCoeffs.size) { ceilToDouble(exactCoeffs[it]) },
-        floorToDouble(exactBound),
-        ceilToDouble(exactBound),
-    )
+    val constants = row.constants as? IntegralConstants ?: return null
+    val exactBound = constants.exactBound
+    if (!fitsDouble(exactBound)) return null
+    val n = row.size
+    val floorCoeffs = DoubleArray(n)
+    val ceilCoeffs = DoubleArray(n)
+    for (i in 0 until n) {
+        val coeff = constants.exactCoeff(i)
+        if (!fitsDouble(coeff)) return null
+        floorCoeffs[i] = floorToDouble(coeff)
+        ceilCoeffs[i] = ceilToDouble(coeff)
+    }
+    return WideRounding(floorCoeffs, ceilCoeffs, floorToDouble(exactBound), ceilToDouble(exactBound))
 }
 
 private const val DOUBLE_CERTAIN_FINITE_BITS = 1023

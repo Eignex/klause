@@ -15,6 +15,7 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.lp.LinearLpProjection
 import com.eignex.klause.lp.RelaxationBuilder
+import com.eignex.klause.lp.compactRelaxationSupported
 import com.eignex.klause.lp.emitExactLpRelaxation
 import com.eignex.klause.lp.emitLpRelaxation
 import com.eignex.klause.lp.engine.ExactLpBounds
@@ -116,29 +117,18 @@ internal class LpSourceRowTemplate(
     compileBoundRows: Boolean = false,
     private val exactSource: Boolean = row is ExactLinear,
 ) {
-    private val compactExact = exactSource && !row.strict && row.activator == LinearRow.ALWAYS &&
-        row.isIntegerOnly && row.constants.let {
-            it is IntegerConstants && it.bound in -9_007_199_254_740_992L..9_007_199_254_740_992L &&
-                it.maxAbsCoeff <= 9_007_199_254_740_992L
-        }
-    private val integers = if (compactExact ||
-        (!exactSource && row.isLongUnconditional && row.isIntegerOnly)
-    ) {
+    private val compactInteger = !row.strict && row.activator == LinearRow.ALWAYS &&
+        row.isIntegerOnly && row.constants is IntegerConstants && row.compactRelaxationSupported()
+    private val integers = if (compactInteger) {
         when (row) {
             is ExactLinear -> row.intVars
             else -> IntArray(row.size) { Term.intVar(row.ref(it)) }
         }
     } else null
     private val coefficients = integers?.let {
-        LongArray(row.size) {
-            if (compactExact) (row.constants as IntegerConstants).coeff(it) else row.coeff(it)
-        }
+        LongArray(row.size) { (row.constants as IntegerConstants).coeff(it) }
     }
-    private val bound = when {
-        compactExact -> (row.constants as IntegerConstants).bound
-        integers != null -> row.bound
-        else -> 0L
-    }
+    private val bound = if (compactInteger) (row.constants as IntegerConstants).bound else 0L
     private val boundCondition = if (compileBoundRows) compileBoundCondition() else null
     val hasBoundCondition: Boolean get() = boundCondition != null
     val needsBoundCondition: Boolean get() = boundCondition == null && integers?.size == 1 &&

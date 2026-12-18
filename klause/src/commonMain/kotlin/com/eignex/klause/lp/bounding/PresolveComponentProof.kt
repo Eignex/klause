@@ -161,7 +161,8 @@ private fun BakedProblem.hasCompactSourceBlock(token: ExecutionControl): Boolean
 
 private fun Factor.proofRowVariables(token: ExecutionControl): IntArray? = when (this) {
     is Linear -> vars.takeIf {
-        isPlainIntegerRow && integerConstants != null && op != LinearOp.NE && token.reserveProofWork(4L * it.size)
+        isPlainIntegerRow && integerConstants != null && op != LinearOp.NE &&
+            token.reserveProofWork(4L * it.size) && compactRelaxationSupported()
     }
     is ExactLinear -> intVars.takeIf {
         !strict && activator == LinearRow.ALWAYS && relation != LinearOp.NE &&

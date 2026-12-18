@@ -127,6 +127,17 @@ class LinearRowLpProjectionTest {
     }
 
     @Test
+    fun `long linear row exceeding exact double mantissa should route through wide relaxation`() {
+        val overMantissa = 9_007_199_254_740_993L
+        val builder = RecordingBuilder()
+
+        Linear(longArrayOf(overMantissa), intArrayOf(0), LinearOp.LE, overMantissa).emitLpRelaxation(builder)
+
+        assertTrue(builder.integerRows.isEmpty())
+        assertEquals(1, builder.realRows.size)
+    }
+
+    @Test
     fun `wide row should round outward and unsupported factor should emit no row`() {
         val huge = bigIntOf(Long.MAX_VALUE) * bigIntOf(4)
         val wideBuilder = RecordingBuilder()

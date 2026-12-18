@@ -18,6 +18,10 @@ internal fun LinearRow.emitLpRelaxation(builder: RelaxationBuilder, projection: 
     when (constants) {
         is WideConstants -> {
             if (activator != LinearRow.ALWAYS || !isIntegerOnly) return
+            if (relation != LinearOp.NE && builder is ExactRelaxationBuilder) {
+                emitNormalizedExactRow(builder)
+                return
+            }
             if (projection == null) {
                 if (relation == LinearOp.LE || relation == LinearOp.EQ) emitWideLpRelaxation(builder)
             } else {
@@ -26,7 +30,7 @@ internal fun LinearRow.emitLpRelaxation(builder: RelaxationBuilder, projection: 
         }
 
         is IntegerConstants -> when {
-            activator == LinearRow.ALWAYS && !strict -> emitIntegerLpRelaxation(builder)
+            activator == LinearRow.ALWAYS && !strict -> emitIntegerLpRelaxation(builder, projection)
             isIntegerOnly && !strict -> emitReifiedIntegerLpRelaxation(builder)
             else -> emitPinnedLpRelaxation(builder)
         }
@@ -35,8 +39,19 @@ internal fun LinearRow.emitLpRelaxation(builder: RelaxationBuilder, projection: 
     }
 }
 
-private fun LinearRow.emitIntegerLpRelaxation(builder: RelaxationBuilder) {
+private fun LinearRow.emitIntegerLpRelaxation(builder: RelaxationBuilder, projection: LinearLpProjection?) {
     if (isIntegerOnly) {
+        if (!compactRelaxationSupported()) {
+            if (relation == LinearOp.NE) return
+            if (builder is ExactRelaxationBuilder) {
+                emitNormalizedExactRow(builder)
+            } else if (projection == null) {
+                if (relation == LinearOp.LE || relation == LinearOp.EQ) emitWideLpRelaxation(builder)
+            } else {
+                projection.emitWide(this, builder)
+            }
+            return
+        }
         builder.linearRow(relation, intVars, requireNotNull(integerCoeffs), bound)
         return
     }
@@ -44,6 +59,14 @@ private fun LinearRow.emitIntegerLpRelaxation(builder: RelaxationBuilder) {
         if (!permitsLongPseudoBoolean(constants as IntegerConstants)) return
         val weights = if ((constants as IntegerConstants).coefficients is UnitConsts) null else integerCoeffs
         builder.boolRow(IntArray(size) { Term.lit(ref(it)) }, weights, relation, bound)
+        return
+    }
+    if (!compactRelaxationSupported()) {
+        if (relation != LinearOp.NE && builder is ExactRelaxationBuilder &&
+            (0 until size).none { Term.isBool(ref(it)) }
+        ) {
+            emitNormalizedExactRow(builder)
+        }
         return
     }
     try {

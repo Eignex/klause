@@ -73,17 +73,15 @@ internal class RowSweepResult(
 // Fused changed-row sweep directly over PresolveMatrix.
 // Round 1 visits all live linear rows (and indicator / relaxation factor slots); later rounds
 // drain only rows dirtied since the caller's MatrixChangeCursor and iterate newly dirtied rows
-// up to a bounded fixpoint. Every row visit applies fixed-column substitution and bound folding,
-// Bool/Int/Real interval activity bound tightening, GCD reduction with bounded-integer coefficient
-// clamping, and Diophantine modular tightening in one fused visit.
+// Every row visit applies fixed-column substitution and bound folding, interval activity checks with
+// Bool/Int bound tightening, GCD reduction with bounded-integer coefficient clamping, and
+// Diophantine modular tightening in one fused visit.
 internal object MatrixRowSweep {
     private const val DIOPHANTINE_SIZE_CAP = 4096L
     private const val POLL_STRIDE = 64
     private const val HALF_LONG_LIMIT = 1L shl 31
     private const val SAFE_INT_DOUBLE_LIMIT = 4.5e15
     private const val HIGHAM_U = 1.2e-16
-    private const val REAL_MIN_ABS_IMPROVEMENT = 1e-9
-    private const val REAL_MIN_REL_IMPROVEMENT = 1e-6
 
     fun sweep(
         matrix: PresolveMatrix,
@@ -1224,22 +1222,12 @@ internal object MatrixRowSweep {
             }
             return !matrix.infeasible
         }
-        val r = Term.realVar(ref)
-        val raw = ratio.toDouble()
-        if (!raw.isFinite()) return true
-        val roundTrip = BigFraction.ofDouble(raw) ?: return true
-        if (tightenUpperSide) {
-            val safeHi = if (roundTrip < ratio) raw.nextUp() else raw
-            if (safeHi.isFinite() && isMeaningfulRealUpper(matrix.columns.realUpper(r), safeHi)) {
-                matrix.tightenRealUpper(r, safeHi, scan)
-            }
-        } else {
-            val safeLo = if (roundTrip > ratio) raw.nextDown() else raw
-            if (safeLo.isFinite() && isMeaningfulRealLower(matrix.columns.realLower(r), safeLo)) {
-                matrix.tightenRealLower(r, safeLo, scan)
-            }
-        }
-        return !matrix.infeasible
+        // Exact mode leaves real column boxes untouched during multi-variable activity tightening:
+        // rows stay live for the LP engine and exact theories, and writing binary64 endpoints into
+        // column boxes rounds non-dyadic bounds outward (injecting 53-bit denominators) and adds
+        // redundant univariate bound atoms to exact polynomial models without shrinking the linear
+        // relaxation. Single-variable exact real rows still fold via exactBinary64Quotient.
+        return true
     }
 
     // Pure binary64 outward interval activity under positive feasibility tolerance; zero BigInt/BigFraction.
@@ -1510,22 +1498,6 @@ internal object MatrixRowSweep {
         // for the LP engine, and outward-rounded binary64 endpoints inject 53-bit denominators that can
         // trigger scalar representation declines without shrinking the LP relaxation.
         return true
-    }
-
-    private fun isMeaningfulRealUpper(current: Double, candidate: Double): Boolean {
-        if (!candidate.isFinite()) return false
-        if (!current.isFinite()) return true
-        if (candidate >= current) return false
-        val threshold = maxOf(REAL_MIN_ABS_IMPROVEMENT, REAL_MIN_REL_IMPROVEMENT * maxOf(abs(current), abs(candidate)))
-        return current - candidate >= threshold
-    }
-
-    private fun isMeaningfulRealLower(current: Double, candidate: Double): Boolean {
-        if (!candidate.isFinite()) return false
-        if (!current.isFinite()) return true
-        if (candidate <= current) return false
-        val threshold = maxOf(REAL_MIN_ABS_IMPROVEMENT, REAL_MIN_REL_IMPROVEMENT * maxOf(abs(current), abs(candidate)))
-        return candidate - current >= threshold
     }
 
     private fun handleViolatedRow(matrix: PresolveMatrix, row: MatrixRow, scan: PresolveScan): ActivityOutcome {
