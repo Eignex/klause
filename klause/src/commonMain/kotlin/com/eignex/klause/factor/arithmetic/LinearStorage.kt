@@ -939,7 +939,7 @@ internal fun remapLinear(
                 Lit.make(mapping.bool(Lit.variable(lit)), Lit.isPositive(lit))
             }
             val a = storage.accepted
-            val (lo, hi, loStrict, hiStrict, excluded) = when (a) {
+            val bounds = when (a) {
                 is LinearRowSet.Excluded -> FloatBounds(a.point, null, false, false, true)
                 is LinearRowSet.Interval -> FloatBounds(a.lower, a.upper, a.lowerStrict, a.upperStrict, false)
             }
@@ -948,7 +948,8 @@ internal fun remapLinear(
                     RealTerms(boolLits, boolCoeffs).remap(mappedBools),
                     RealTerms(vars, intCoeffs).remap(mapping.ints(vars)),
                     RealTerms(realVars, storage.realCoefficients).remap(mapping.reals(realVars)),
-                    lo, hi, loStrict, hiStrict, excluded, reification, mappedActivator,
+                    bounds.lower, bounds.upper, bounds.lowerStrict, bounds.upperStrict, bounds.excluded,
+                    reification, mappedActivator,
                 ),
             )
         }

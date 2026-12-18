@@ -52,7 +52,10 @@ class Linear private constructor(
     internal val storage: LinearStorage,
     /** Activation mode: unconditional, implied (`lit -> row`), or equivalent (`lit <-> row`). */
     val reification: Reification,
-    /** Activating Boolean literal ([Lit.NONE] for [Reification.NONE]; positive polarity for [Reification.EQUIVALENT]). */
+    /**
+     * Activating Boolean literal ([Lit.NONE] for [Reification.NONE]; positive polarity for
+     * [Reification.EQUIVALENT]).
+     */
     val activatorLit: Int,
 ) : Factor, LinearRow, GuardedLinearRows {
 

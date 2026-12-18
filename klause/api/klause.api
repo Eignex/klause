@@ -1366,7 +1366,8 @@ public final class com/eignex/klause/factor/arithmetic/ExactRealEquality : com/e
 	public fun substituteAffine (IIII)Lcom/eignex/klause/ir/Factor;
 }
 
-public final class com/eignex/klause/factor/arithmetic/Linear : com/eignex/klause/ir/Factor, com/eignex/klause/ir/LinearRow {
+public final class com/eignex/klause/factor/arithmetic/Linear : com/eignex/klause/ir/Factor, com/eignex/klause/ir/GuardedLinearRows, com/eignex/klause/ir/LinearRow {
+	public static final field Companion Lcom/eignex/klause/factor/arithmetic/Linear$Companion;
 	public fun <init> ([I[D[I[DLcom/eignex/klause/ir/LinearOp;DZ)V
 	public synthetic fun <init> ([I[D[I[DLcom/eignex/klause/ir/LinearOp;DZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun <init> ([I[ILcom/eignex/klause/ir/LinearOp;I)V
@@ -1376,33 +1377,74 @@ public final class com/eignex/klause/factor/arithmetic/Linear : com/eignex/klaus
 	public fun canSubstituteAffine (IIII)Z
 	public fun coeff (I)J
 	public fun getActivator ()I
+	public final fun getActivatorBoolVar ()I
+	public final fun getActivatorLit ()I
+	public final fun getBoolLits ()[I
 	public fun getBoolVars ()[I
 	public fun getBound ()J
 	public fun getConstants ()Lcom/eignex/klause/ir/LinearConstants;
+	public fun getGuardedToleranceRows ()Ljava/util/List;
+	public final fun getHasRealStorage ()Z
+	public final fun getHasWideStorage ()Z
 	public fun getIntVars ()[I
 	public final fun getIntegerConstants ()Lcom/eignex/klause/ir/IntegerConstants;
 	public final fun getIntegralConstants ()Lcom/eignex/klause/ir/IntegralConstants;
-	public fun getLinearForm ()Lcom/eignex/klause/ir/LinearForm;
+	public fun getLinearForm ()Lcom/eignex/klause/ir/LinearForm$Conjunction;
+	public synthetic fun getLinearForm ()Lcom/eignex/klause/ir/LinearForm;
 	public final fun getOp ()Lcom/eignex/klause/ir/LinearOp;
+	public final fun getPlainIntegerConstants ()Lcom/eignex/klause/ir/IntegerConstants;
 	public final fun getRealConstants ()Lcom/eignex/klause/ir/RealConstants;
 	public final fun getRealVars ()[I
+	public final fun getReification ()Lcom/eignex/klause/factor/arithmetic/Linear$Reification;
 	public fun getRelation ()Lcom/eignex/klause/ir/LinearOp;
+	public final fun getSingleOp ()Lcom/eignex/klause/ir/LinearOp;
 	public fun getSize ()I
 	public fun getStrict ()Z
 	public fun getStructuralKeyWeight ()I
 	public fun getVariables ()Lcom/eignex/klause/ir/VarList;
 	public final fun getVars ()[I
 	public final fun getWideConstants ()Lcom/eignex/klause/ir/WideConstants;
+	public final fun isEquivalent ()Z
+	public final fun isImplied ()Z
 	public fun isIntegerOnly ()Z
 	public fun isLongUnconditional ()Z
+	public final fun isPlainIntegerRow ()Z
+	public final fun isRange ()Z
+	public final fun isSingleComparison ()Z
+	public final fun isUnconditional ()Z
 	public fun isValueAnonymous ()Z
 	public fun ref (I)I
-	public fun remap (Lcom/eignex/klause/ir/VarRemap;)Lcom/eignex/klause/ir/Factor;
+	public fun remap (Lcom/eignex/klause/ir/VarRemap;)Lcom/eignex/klause/factor/arithmetic/Linear;
+	public synthetic fun remap (Lcom/eignex/klause/ir/VarRemap;)Lcom/eignex/klause/ir/Factor;
 	public fun remapStructuralHash (Lcom/eignex/klause/ir/VarRemap;)I
 	public fun remapValues (Lkotlin/jvm/functions/Function1;)Lcom/eignex/klause/ir/Factor;
 	public fun structuralKey ()Lcom/eignex/klause/ir/StructuralKey;
 	public fun structuralReduce ([Lcom/eignex/klause/ir/IntDomain;)Lcom/eignex/klause/ir/FactorReduction;
 	public fun substituteAffine (IIII)Lcom/eignex/klause/ir/Factor;
+}
+
+public final class com/eignex/klause/factor/arithmetic/Linear$Companion {
+	public final fun implied (I[J[ILcom/eignex/klause/ir/LinearOp;J)Lcom/eignex/klause/factor/arithmetic/Linear;
+	public final fun ofExact ([ILjava/util/List;Lcom/eignex/klause/ir/LinearOp;Lcom/eignex/util/numbers/BigFraction;ZLcom/eignex/klause/factor/arithmetic/Linear$Reification;I)Lcom/eignex/klause/factor/arithmetic/Linear;
+	public static synthetic fun ofExact$default (Lcom/eignex/klause/factor/arithmetic/Linear$Companion;[ILjava/util/List;Lcom/eignex/klause/ir/LinearOp;Lcom/eignex/util/numbers/BigFraction;ZLcom/eignex/klause/factor/arithmetic/Linear$Reification;IILjava/lang/Object;)Lcom/eignex/klause/factor/arithmetic/Linear;
+	public final fun ofExactInterval ([ILjava/util/List;Lcom/eignex/util/numbers/BigFraction;Lcom/eignex/util/numbers/BigFraction;ZZLkotlin/Pair;Lcom/eignex/klause/factor/arithmetic/Linear$Reification;I)Lcom/eignex/klause/factor/arithmetic/Linear;
+	public static synthetic fun ofExactInterval$default (Lcom/eignex/klause/factor/arithmetic/Linear$Companion;[ILjava/util/List;Lcom/eignex/util/numbers/BigFraction;Lcom/eignex/util/numbers/BigFraction;ZZLkotlin/Pair;Lcom/eignex/klause/factor/arithmetic/Linear$Reification;IILjava/lang/Object;)Lcom/eignex/klause/factor/arithmetic/Linear;
+	public final fun ofReal ([I[D[I[DLcom/eignex/klause/ir/LinearOp;DZLcom/eignex/klause/factor/arithmetic/Linear$Reification;I[I[D)Lcom/eignex/klause/factor/arithmetic/Linear;
+	public static synthetic fun ofReal$default (Lcom/eignex/klause/factor/arithmetic/Linear$Companion;[I[D[I[DLcom/eignex/klause/ir/LinearOp;DZLcom/eignex/klause/factor/arithmetic/Linear$Reification;I[I[DILjava/lang/Object;)Lcom/eignex/klause/factor/arithmetic/Linear;
+	public final fun ofRealInterval ([I[D[I[DLjava/lang/Double;Ljava/lang/Double;ZZLcom/eignex/klause/factor/arithmetic/Linear$Reification;I[I[D)Lcom/eignex/klause/factor/arithmetic/Linear;
+	public static synthetic fun ofRealInterval$default (Lcom/eignex/klause/factor/arithmetic/Linear$Companion;[I[D[I[DLjava/lang/Double;Ljava/lang/Double;ZZLcom/eignex/klause/factor/arithmetic/Linear$Reification;I[I[DILjava/lang/Object;)Lcom/eignex/klause/factor/arithmetic/Linear;
+	public final fun reified (I[I[ILcom/eignex/klause/ir/LinearOp;I)Lcom/eignex/klause/factor/arithmetic/Linear;
+	public final fun reified (I[I[Ljava/math/BigInteger;Lcom/eignex/klause/ir/LinearOp;Ljava/math/BigInteger;)Lcom/eignex/klause/factor/arithmetic/Linear;
+	public final fun reified (I[J[ILcom/eignex/klause/ir/LinearOp;J)Lcom/eignex/klause/factor/arithmetic/Linear;
+}
+
+public final class com/eignex/klause/factor/arithmetic/Linear$Reification : java/lang/Enum {
+	public static final field EQUIVALENT Lcom/eignex/klause/factor/arithmetic/Linear$Reification;
+	public static final field IMPLIED Lcom/eignex/klause/factor/arithmetic/Linear$Reification;
+	public static final field NONE Lcom/eignex/klause/factor/arithmetic/Linear$Reification;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/factor/arithmetic/Linear$Reification;
+	public static fun values ()[Lcom/eignex/klause/factor/arithmetic/Linear$Reification;
 }
 
 public final class com/eignex/klause/factor/arithmetic/LinearIndicator : com/eignex/klause/ir/Factor, com/eignex/klause/ir/GuardedLinearRow {
