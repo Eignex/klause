@@ -198,7 +198,7 @@ class BuiltInEncoderProviderTest {
             )
             val providers = FactorProjectionProviders(
                 encoder = EncoderProvider { factor, target ->
-                    if (factor !is Product || target != EncodingTarget.POLYNOMIAL) {
+                    if (factor !is Product || !factor.isInteger || target != EncodingTarget.POLYNOMIAL) {
                         BuiltInEncoderProvider.select(factor, target)
                     } else {
                         Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
