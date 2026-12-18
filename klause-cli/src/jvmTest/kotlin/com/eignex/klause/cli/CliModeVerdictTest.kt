@@ -1,6 +1,22 @@
 package com.eignex.klause.cli
 
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.cli.command.parseSolveOptions
+import com.eignex.klause.cli.config.CliOptions
+import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.driver.SolveCore
+import com.eignex.klause.cli.mode.DimacsOutput
+import com.eignex.klause.cli.mode.LinearSourceOutput
+import com.eignex.klause.cli.mode.MiniZincMode
+import com.eignex.klause.cli.mode.MiniZincOutput
+import com.eignex.klause.cli.mode.OpbOutput
+import com.eignex.klause.cli.mode.SmtLibOutput
+import com.eignex.klause.cli.mode.WcnfOutput
+import com.eignex.klause.cli.mode.XcspOutput
+import com.eignex.klause.cli.output.BufferedBestOutput
+import com.eignex.klause.cli.output.Verdict
+import com.eignex.klause.cli.output.VerdictContext
+import com.eignex.klause.cli.output.sourceQualified
 import com.eignex.klause.formats.flatzinc.flatZincSemantics
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.smtlib.smtLibSemantics
@@ -210,15 +226,16 @@ class CliModeVerdictTest {
     private fun solveFlatZinc(model: String, vararg args: String): String {
         val source = File.createTempFile("float-relation", ".fzn").apply { writeText(model) }
         try {
-            val common = CommonOptions().apply {
-                engine = "cp"
-                parallel = 1
-                randomSeed = 17
-            }
-            parseArgs(arrayOf(*args), commonFlagSpecs(common)) {}
+            val parsed = parseSolveOptions(arrayOf(*args))
+            val options = parsed.copy(
+                engine = parsed.engine ?: "cp",
+                parallel = parsed.parallel ?: 1,
+                randomSeed = parsed.randomSeed ?: 17,
+            )
+            val context = RunContext(options)
             val session = MiniZincMode.newSession()
-            val solvable = session.load(source.absolutePath, common)
-            return captureStdout { SolveCore.solve(solvable, common, session.output(common)) }
+            val solvable = session.load(source.absolutePath, context)
+            return captureStdout { SolveCore.solve(solvable, context, session.output(context)) }
         } finally {
             source.delete()
         }
@@ -265,15 +282,17 @@ class CliModeVerdictTest {
         }
         try {
             for (name in listOf("localsearch", "alns")) {
-                val common = CommonOptions().apply {
-                    engine = name
-                    parallel = 1
-                    randomSeed = 17
-                }
+                val context = RunContext(
+                    CliOptions(
+                        engine = name,
+                        parallel = 1,
+                        randomSeed = 17,
+                    ),
+                )
                 val session = MiniZincMode.newSession()
-                val solvable = session.load(source.absolutePath, common)
+                val solvable = session.load(source.absolutePath, context)
 
-                val out = captureStdout { SolveCore.solve(solvable, common, session.output(common)) }
+                val out = captureStdout { SolveCore.solve(solvable, context, session.output(context)) }
 
                 assertTrue("y = 2.0;" in out.lines() && "=====UNSATISFIABLE=====" !in out, "$name: $out")
             }

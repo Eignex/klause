@@ -1,5 +1,5 @@
 package com.eignex.klause.cli
-
+import com.eignex.klause.cli.mode.MiniZincOutput
 import com.eignex.klause.formats.flatzinc.FlatZincProgram
 import com.eignex.klause.formats.flatzinc.OznApplier
 import com.eignex.klause.formats.flatzinc.parseFlatZinc

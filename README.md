@@ -20,7 +20,32 @@ Klause is a constraint solver for satisfaction and optimization problems over Bo
 
 ## Install
 
-TODO
+Download a prebuilt native CLI binary (`klause-<version>-<os>-<arch>`) or JVM distribution from [GitHub Releases](https://github.com/Eignex/klause/releases). Native executables require no JVM; the JVM distribution requires JDK 25 or newer.
+
+To build and install the CLI from source:
+
+```sh
+# Native executable (Linux x86-64/ARM64, macOS Apple Silicon) -> ~/.local/bin/klause
+# Override the destination with -PinstallDir=/path
+./gradlew :klause-cli:installNative
+klause --help
+
+# Fast debug native build for local iteration
+./gradlew :klause-cli:installNativeDebug
+
+# JVM CLI (requires JDK 25+) -> ~/.local/share/klause + ~/.local/bin/klause
+./gradlew :klause-cli:installJvm
+klause --help
+```
+
+To register Klause with MiniZinc (using the embedded predicate library):
+
+```sh
+klause minizinc install
+minizinc --solver klause model.mzn
+```
+
+To use Klause as a Kotlin Multiplatform library, add `com.eignex:klause:<version>` from Maven Central. See the [user guide](https://eignex.com/docs/klause/) for library setup and shell completions (`klause completions bash|zsh|fish`).
 
 ## Model support
 
@@ -28,7 +53,7 @@ Boolean models can express required rules with SAT and add weighted preferences 
 
 Klause's global constraints include scheduling with variable job durations and resource demands, packing rectangles without overlap, and routing with optional stops. Weighted automata can enforce sequence rules and assign costs to valid sequences. See the [modeling vocabulary](docs/03-input-semantics.md#schema-json).
 
-Klause reads DIMACS, WCNF, OPB/WBO, XCSP3, MPS, SMT-LIB and FlatZinc, with an integration for [MiniZinc](klause-mzn-lib/README.md). You can use the same solving API across formats because Klause converts their models to a [shared representation](docs/03-input-semantics.md).
+Klause reads DIMACS, WCNF, OPB/WBO, XCSP3, MPS, LP, AMPL NL, SMT-LIB and FlatZinc, with an integration for [MiniZinc](klause-mzn-lib/README.md). You can use the same solving API across formats because Klause converts their models to a [shared representation](docs/03-input-semantics.md).
 
 ## When to use Klause
 

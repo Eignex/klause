@@ -1,5 +1,10 @@
 package com.eignex.klause.cli
-
+import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.mode.OpbMode
+import com.eignex.klause.cli.mode.WcnfMode
+import com.eignex.klause.cli.mode.renderPbModel
+import com.eignex.klause.cli.mode.renderWcnfModel
+import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.solver.Sample
 import com.eignex.util.numbers.BigFraction
 import org.junit.runner.RunWith
@@ -24,7 +29,7 @@ class BufferedBestOutputTest(private val format: String) {
 
     @Test
     fun `multiple improvements should flush projected witnesses even without completion`() {
-        val output = mode.newSession().output(CommonOptions())
+        val output = mode.newSession().output(RunContext())
         val samples = listOf(
             Sample(booleanArrayOf(true, false, true), LongArray(0)),
             Sample(booleanArrayOf(false, true, false), LongArray(0)),
@@ -45,7 +50,7 @@ class BufferedBestOutputTest(private val format: String) {
 
     @Test
     fun `exact improvements should flush witnesses and complete without duplicating the optimum`() {
-        val output = mode.newSession().output(CommonOptions())
+        val output = mode.newSession().output(RunContext())
 
         val text = capture { bytes ->
             output.begin(optimize = true, maximize = false)
@@ -60,7 +65,7 @@ class BufferedBestOutputTest(private val format: String) {
 
     @Test
     fun `incomplete optimization should report feasibility without repeating its streamed witness`() {
-        val output = mode.newSession().output(CommonOptions())
+        val output = mode.newSession().output(RunContext())
 
         val text = capture {
             output.begin(optimize = true, maximize = false)
@@ -73,7 +78,7 @@ class BufferedBestOutputTest(private val format: String) {
 
     @Test
     fun `satisfaction should retain its assignment until terminal status`() {
-        val output = mode.newSession().output(CommonOptions())
+        val output = mode.newSession().output(RunContext())
 
         val text = capture { bytes ->
             output.begin(optimize = false, maximize = false)

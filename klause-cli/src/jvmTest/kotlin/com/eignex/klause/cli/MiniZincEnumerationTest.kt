@@ -1,5 +1,8 @@
 package com.eignex.klause.cli
-
+import com.eignex.klause.cli.config.CliOptions
+import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.driver.SolveCore
+import com.eignex.klause.cli.mode.MiniZincMode
 import org.junit.BeforeClass
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
@@ -22,14 +25,16 @@ class MiniZincEnumerationTest(
         fun initializeSolver() {
             val source = File.createTempFile("enumeration-startup", ".fzn").apply { writeText(MODEL) }
             try {
-                val common = CommonOptions().apply {
-                    engine = "fixed"
-                    parallel = 1
-                    allSolutions = true
-                }
+                val context = RunContext(
+                    CliOptions(
+                        engine = "fixed",
+                        parallel = 1,
+                        allSolutions = true,
+                    ),
+                )
                 val session = MiniZincMode.newSession()
-                val solvable = session.load(source.absolutePath, common)
-                captureStdout { SolveCore.solve(solvable, common, session.output(common)) }
+                val solvable = session.load(source.absolutePath, context)
+                captureStdout { SolveCore.solve(solvable, context, session.output(context)) }
             } finally {
                 source.delete()
             }
@@ -50,17 +55,19 @@ class MiniZincEnumerationTest(
             writeText(MODEL)
         }
         try {
-            val common = CommonOptions().apply {
-                engine = this@MiniZincEnumerationTest.engine
-                allSolutions = all
-                solutionCap = cap?.toLong()
-                parallel = 1
-                randomSeed = 17
-            }
+            val context = RunContext(
+                CliOptions(
+                    engine = this@MiniZincEnumerationTest.engine,
+                    allSolutions = all,
+                    solutionCap = cap?.toLong(),
+                    parallel = 1,
+                    randomSeed = 17,
+                ),
+            )
             val session = MiniZincMode.newSession()
-            val solvable = session.load(source.absolutePath, common)
+            val solvable = session.load(source.absolutePath, context)
 
-            val out = captureStdout { SolveCore.solve(solvable, common, session.output(common)) }
+            val out = captureStdout { SolveCore.solve(solvable, context, session.output(context)) }
 
             assertEquals(cap ?: 6, out.lines().count { it == "----------" }, out)
             assertEquals(cap == null, "==========" in out.lines(), out)

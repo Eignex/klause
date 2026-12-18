@@ -1,0 +1,295 @@
+package com.eignex.klause.cli.mode
+
+import com.eignex.klause.cli.cliLogger
+import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.driver.Solvable
+import com.eignex.klause.cli.driver.preparedSourceSolvable
+import com.eignex.klause.cli.openInputText
+import com.eignex.klause.cli.output.ArithmeticOutput
+import com.eignex.klause.cli.output.OutputProtocol
+import com.eignex.klause.cli.output.Verdict
+import com.eignex.klause.cli.output.VerdictContext
+import com.eignex.klause.cli.output.arithmeticObjectiveText
+import com.eignex.klause.cli.output.softVerdictCause
+import com.eignex.klause.cli.readInputText
+import com.eignex.klause.cli.stats.caStatPairs
+import com.eignex.klause.cli.stats.lpStatPairs
+import com.eignex.klause.cli.stats.lsStatPairs
+import com.eignex.klause.cli.stats.openTheoryStatPairs
+import com.eignex.klause.cli.stats.portfolioStatPairs
+import com.eignex.klause.cli.stats.presolveStatPairs
+import com.eignex.klause.cli.stats.printStatPairs
+import com.eignex.klause.cli.stats.searchStatPairs
+import com.eignex.klause.formats.flatzinc.FlatZincProgram
+import com.eignex.klause.formats.flatzinc.OznApplier
+import com.eignex.klause.formats.flatzinc.SolveDirective
+import com.eignex.klause.formats.flatzinc.flatZincSemantics
+import com.eignex.klause.formats.flatzinc.linearObjective
+import com.eignex.klause.formats.flatzinc.parseFlatZinc
+import com.eignex.klause.formats.flatzinc.prepareSourceExecution
+import com.eignex.klause.formats.flatzinc.sourceAttachment
+import com.eignex.klause.formats.flatzinc.writeFlatZincSolution
+import com.eignex.klause.ir.EffectiveSourceSemantics
+import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.evidence.SourceClaim
+import com.eignex.klause.solver.evidence.SourceValue
+import com.eignex.klause.solver.pipeline.ExecutionOperation
+import com.eignex.klause.solver.pipeline.SourceSetupRequest
+import com.eignex.klause.solver.result.LinearOptimizationResult
+import com.eignex.klause.solver.result.LpStats
+import com.eignex.klause.solver.result.QuadraticOptimizationResult
+import com.eignex.klause.solver.result.SolveStats
+import com.eignex.util.io.useSource
+import com.eignex.util.numbers.BigFraction
+import com.eignex.util.process.flushStandardOutput
+import kotlin.time.TimeSource
+
+internal object MiniZincMode : CliMode {
+    override val names = listOf("minizinc", "fzn", "flatzinc")
+    override val extensions = listOf("fzn")
+    override val commentPrefix: String = "%"
+    override fun newSession(): ModeSession = Session()
+
+    private class Session : ModeSession {
+        private var floatSource = false
+        private var sourceSemantics: EffectiveSourceSemantics? = null
+
+        override fun load(path: String, context: RunContext): Solvable {
+            val config = context.config
+            val mzn = context.options.miniZinc
+            // Parsing only reads; the base bake runs as presolve step 0, bounded by the presolve deadline.
+            val overrides = context.sourceOverrides(flatZincSemantics)
+            val program = openInputText(path).useSource { source ->
+                parseFlatZinc(
+                    settings = config.problemSettings(),
+                    source = source,
+                    semanticOverrides = overrides,
+                )
+            }
+            val original = program.sourceProgram
+            sourceSemantics = original.semantics
+            floatSource = original.floatVarsByName.isNotEmpty()
+            cliLogger(context.options.verbose, context.diagnostic, context.commentPrefix).v {
+                "parsed $path: bools=${original.problem.numBoolVars} ints=${original.problem.numIntVars} " +
+                    "factors=${original.problem.numFactors}"
+            }
+            val applier = mzn.oznPath?.let { OznApplier(readInputText(it)) }
+            val render: (Sample) -> String = { sample ->
+                val text =
+                    applier?.render(original, sample) ?: writeFlatZincSolution(original, sample, mzn.outputObjective)
+                if (mzn.completeAssignment) withCompleteAssignment(original, text) {
+                    writeFlatZincSolution(original.copy(outputItems = null), sample, true)
+                } else text
+            }
+
+            val objective = original.linearObjective()
+            val maximize = original.solve is SolveDirective.Maximize
+            val sourceObjective = if (maximize) objective?.negated() else objective
+            val operation = when {
+                objective != null -> ExecutionOperation.OPTIMIZE
+                context.options.allSolutions || (context.options.solutionCap ?: 1L) > 1L -> ExecutionOperation.ENUMERATE
+                else -> ExecutionOperation.SATISFY
+            }
+            val start = TimeSource.Monotonic.markNow()
+            var lpStats = LpStats()
+            val invocation = context.routingPreparationCancellation().use { scope ->
+                val stop = scope.control
+                program.prepareSourceExecution(
+                    SourceSetupRequest(
+                        program.sourceAttachment(),
+                        operation,
+                        context.resolvedEngine(),
+                        objective = sourceObjective,
+                        maximize = maximize,
+                        cancellation = stop,
+                        boundCancellation = context.routingCancellation(),
+                    ),
+                    onLpStats = { lpStats = it },
+                )
+            }
+            val elapsed = start.elapsedNow().inWholeMilliseconds
+            context.logRoute(invocation.route, elapsed)
+            return preparedSourceSolvable(invocation, render, { assignment ->
+                val text = applier?.render(original, assignment)
+                    ?: writeFlatZincSolution(original, assignment, mzn.outputObjective)
+                if (mzn.completeAssignment) withCompleteAssignment(original, text) {
+                    writeFlatZincSolution(original.copy(outputItems = null), assignment, true)
+                } else text
+            }, lpStats, elapsed)
+        }
+
+        private fun withCompleteAssignment(
+            program: FlatZincProgram,
+            rendered: String,
+            renderPoint: () -> String,
+        ): String {
+            val count = program.boolVarsByName.size.toLong() + program.intVarsByName.size
+            val decline = when {
+                program.floatVarsByName.isNotEmpty() || program.setVarsByName.isNotEmpty() ->
+                    "integer and Boolean coordinates required"
+                count > 65_536 -> "coordinate limit"
+                (program.boolVarsByName.keys.asSequence() + program.intVarsByName.keys.asSequence())
+                    .sumOf { it.length.toLong() } > 4 * 1024 * 1024 -> "name limit"
+                else -> null
+            }
+            val point = if (decline == null) renderPoint().removeSuffix("----------\n") else null
+            val encodedSize = point?.lineSequence()?.filter { it.isNotEmpty() }
+                ?.sumOf { it.length.toLong() + "% klause-assignment: ".length + 1 }?.plus(100) ?: 0
+            val reason = decline ?: if (encodedSize > 8 * 1024 * 1024) "text limit" else null
+            val evidence = if (reason != null) "% klause-assignment-unavailable: $reason\n" else buildString {
+                append("% klause-assignment-begin: flatzinc-integer-v1\n")
+                for (line in checkNotNull(point).lineSequence().filter { it.isNotEmpty() }) {
+                    append("% klause-assignment: ").append(line).append('\n')
+                }
+                append("% klause-assignment-end\n")
+            }
+            return rendered.removeSuffix("----------\n") + evidence + "----------\n"
+        }
+
+        override fun output(context: RunContext): OutputProtocol =
+            MiniZincOutput(sourceSemantics, floatSource)
+    }
+}
+
+internal class MiniZincOutput(
+    private val sourceSemantics: EffectiveSourceSemantics? = null,
+    private val floatSource: Boolean = false,
+) : ArithmeticOutput {
+    private var context: VerdictContext = VerdictContext()
+    private val integerScopeChanged = sourceSemantics?.let {
+        it.declared.undeclaredIntegers != it.effective.undeclaredIntegers
+    } == true
+    private val realScopeChanged = sourceSemantics?.let {
+        it.declared.undeclaredReals != it.effective.undeclaredReals
+    } == true
+    private val declarationScopeChanged = integerScopeChanged || realScopeChanged
+
+    override fun begin(optimize: Boolean, maximize: Boolean) {
+        if (integerScopeChanged) {
+            val bounds = checkNotNull(sourceSemantics?.effective?.undeclaredIntegers)
+            println(
+                "% klause-source-semantics: unbounded-int-lo=${bounds.lower ?: "open"} " +
+                    "unbounded-int-hi=${bounds.upper ?: "open"}",
+            )
+        }
+        if (realScopeChanged) {
+            val bounds = checkNotNull(sourceSemantics?.effective?.undeclaredReals)
+            val lower = bounds.lower?.let { BigFraction.of(it.numerator, it.denominator).toString() } ?: "open"
+            val upper = bounds.upper?.let { BigFraction.of(it.numerator, it.denominator).toString() } ?: "open"
+            println(
+                "% klause-source-semantics: unbounded-real-lo=$lower unbounded-real-hi=$upper",
+            )
+        }
+    }
+
+    override fun onVerdictContext(context: VerdictContext) {
+        this.context = context
+    }
+
+    override fun onSolution(rendered: String, objective: Long?, continuousObjective: Double?) {
+        // The rendered text already ends in the `----------` terminator.
+        print(rendered)
+    }
+
+    override fun onExactSolution(rendered: String, objective: BigFraction) {
+        print(rendered)
+    }
+
+    override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
+        print(rendered)
+        flushStandardOutput()
+        return true
+    }
+
+    override fun onQuadraticResult(rendered: String?, result: QuadraticOptimizationResult) {
+        rendered?.let { onSolution(it, null) }
+        if (result is QuadraticOptimizationResult.UnattainedLimit) {
+            unattainedLimit(SourceValue.Algebraic(result.bound.value), result.sense, result.bound.strict)
+        }
+    }
+
+    override fun onLinearResult(result: LinearOptimizationResult) {
+        val claim = result.terminal?.claim as? SourceClaim.Limit ?: return
+        val sense = result.scope.objective?.sense ?: return
+        unattainedLimit(claim.value, sense, strict = true)
+    }
+
+    private fun unattainedLimit(value: SourceValue, sense: ObjectiveSense, strict: Boolean) {
+        if (declarationScopeChanged) return
+        val minimize = sense == ObjectiveSense.MINIMIZE
+        val status = if (minimize) "unattained-infimum" else "unattained-supremum"
+        val direction = if (minimize) "lower" else "upper"
+        println("% optimizationStatus=$status")
+        println("% objectiveBoundDirection=$direction")
+        println("% objectiveBound=${arithmeticObjectiveText(value)}")
+        println("% objectiveBoundStrict=$strict")
+    }
+
+    override fun onComplete(verdict: Verdict) {
+        if (integerScopeChanged) {
+            println("% klause-source-claim: caller integer bounds; no default-source proof")
+        }
+        if (realScopeChanged) {
+            println("% klause-source-claim: caller real bounds; no default-source proof")
+        }
+        when (flatZincSourceVerdict(verdict, declarationScopeChanged)) {
+            Verdict.SATISFIABLE, Verdict.OPTIMAL -> println("==========")
+
+            // Incumbents already streamed; printing `==========` would falsely claim optimality.
+            Verdict.BEST_FOUND -> Unit
+
+            Verdict.UNBOUNDED -> println("=====UNBOUNDED=====")
+
+            Verdict.UNSATISFIABLE -> println("=====UNSATISFIABLE=====")
+
+            // A `%` line is a comment to every FlatZinc consumer, so the cause leaves the protocol untouched.
+            Verdict.UNKNOWN -> {
+                println("=====UNKNOWN=====")
+                val cause = when {
+                    integerScopeChanged -> "caller integer bounds changed source scope"
+                    realScopeChanged -> "caller real bounds changed source scope"
+                    else -> context.softVerdictCause()
+                }
+                println("% $cause")
+            }
+        }
+    }
+
+    override fun onAllowanceStatistics(pairs: List<Pair<String, String>>) {
+        printStatPairs("%%%mzn-stat:", pairs)
+    }
+
+    // stats is EMPTY when the verdict reports no engine counters; time and solution count are always known.
+    override fun onStatistics(stats: SolveStats, solveTimeMs: Long, solutions: Long) {
+        println("%%%mzn-stat: solveTime=${solveTimeMs / 1000.0}")
+        println("%%%mzn-stat: solutions=$solutions")
+        if (floatSource) println("%%%mzn-stat: floatApproximation=false")
+        // Presolve runs before any engine, so its summary is backend-independent.
+        printStatPairs("%%%mzn-stat:", presolveStatPairs(stats))
+        if (stats.run.backend.isNotEmpty()) {
+            // A pure-LS solve has no complete-search counters, so its block stays empty rather than zeros.
+            val complete =
+                stats.search.nodes.sum > 0.0 || stats.search.propagations.sum > 0.0 || stats.run.backend == "backtrack"
+            if (complete) {
+                printStatPairs("%%%mzn-stat:", searchStatPairs(stats))
+                printStatPairs("%%%mzn-stat:", caStatPairs(stats))
+            }
+            printStatPairs("%%%mzn-stat:", openTheoryStatPairs(stats, solveTimeMs))
+            printStatPairs("%%%mzn-stat:", lsStatPairs(stats, solveTimeMs))
+        }
+        printStatPairs("%%%mzn-stat:", lpStatPairs(stats))
+        printStatPairs("%%%mzn-stat:", portfolioStatPairs(stats))
+        println("%%%mzn-stat-end")
+    }
+}
+
+internal fun flatZincSourceVerdict(verdict: Verdict, approximation: Boolean): Verdict = if (!approximation) {
+    verdict
+} else {
+    when (verdict) {
+        Verdict.SATISFIABLE, Verdict.OPTIMAL -> Verdict.BEST_FOUND
+        Verdict.UNSATISFIABLE, Verdict.UNBOUNDED -> Verdict.UNKNOWN
+        else -> verdict
+    }
+}

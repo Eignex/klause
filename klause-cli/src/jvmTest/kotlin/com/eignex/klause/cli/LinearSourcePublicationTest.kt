@@ -1,5 +1,12 @@
 package com.eignex.klause.cli
-
+import com.eignex.klause.cli.config.CliOptions
+import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.driver.SolveCore
+import com.eignex.klause.cli.driver.linearSourceSolvable
+import com.eignex.klause.cli.mode.SmtLibOutput
+import com.eignex.klause.cli.output.ForwardingOutput
+import com.eignex.klause.cli.output.Verdict
+import com.eignex.klause.cli.output.VerdictContext
 import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceRow
@@ -31,16 +38,16 @@ class LinearSourcePublicationTest {
     @Test
     fun `a stopped source preparation should report unknown without requiring a completed binding`() {
         val source = LinearSourceProblem(listOf(LinearSourceVariable("n", true)), emptyList())
-        val common = CommonOptions().apply {
-            engine = "fixed"
-            deadlineAtMs = nowMillis() - 1L
-        }
-        val solvable = linearSourceSolvable(SourceAttachment(source, ProblemSettings()), common, {
+        val context = RunContext(
+            CliOptions(engine = "fixed"),
+            deadlineAtMs = nowMillis() - 1L,
+        )
+        val solvable = linearSourceSolvable(SourceAttachment(source, ProblemSettings()), context, {
             error("a stopped preparation published a point")
         })
         var completed: Verdict? = null
         var retained: SourceExecutionResult? = null
-        val output = object : OutputProtocol by SmtLibOutput() {
+        val output = object : ForwardingOutput(SmtLibOutput()) {
             override fun onLinearSourceResult(result: SourceExecutionResult) {
                 retained = result
             }
@@ -49,7 +56,7 @@ class LinearSourcePublicationTest {
             }
         }
 
-        SolveCore.solve(solvable, common, output)
+        SolveCore.solve(solvable, context, output)
 
         assertIs<SourceExecutionResult.Declined>(retained)
         assertEquals(Verdict.UNKNOWN, completed)
@@ -65,14 +72,14 @@ class LinearSourcePublicationTest {
                 SemanticRational.of(BIG_ONE, bigIntOf(10)), ObjectiveSense.MAXIMIZE),
             SourceSemantics(SourceFormat.MPS, feasibilityTolerance = SourceTolerance()).resolve(),
         )
-        val common = CommonOptions().apply { engine = "fixed" }
-        val solvable = linearSourceSolvable(SourceAttachment(source, ProblemSettings()), common, {
+        val context = RunContext(CliOptions(engine = "fixed"))
+        val solvable = linearSourceSolvable(SourceAttachment(source, ProblemSettings()), context, {
             "n=${it.values.single()}"
         })
         val values = mutableListOf<BigFraction>()
         var retained: SourceExecutionResult? = null
         var completed: Verdict? = null
-        val output = object : OutputProtocol by SmtLibOutput() {
+        val output = object : ForwardingOutput(SmtLibOutput()) {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
                 assertEquals("n=3", rendered)
                 values += assertIs<SourceValue.Rational>(objective).value
@@ -86,7 +93,7 @@ class LinearSourcePublicationTest {
             }
         }
 
-        SolveCore.solve(solvable, common, output)
+        SolveCore.solve(solvable, context, output)
 
         assertEquals(listOf(BigFraction.ofLong(31) * BigFraction.ofLong(10).reciprocal()), values)
         val native = assertIs<OpenTheoryExecution.Optimize>(assertIs<SourceExecutionResult.Linear>(retained).result)
@@ -104,16 +111,18 @@ class LinearSourcePublicationTest {
                 sense = ObjectiveSense.MAXIMIZE),
             SourceSemantics(SourceFormat.MPS, feasibilityTolerance = SourceTolerance()).resolve(),
         )
-        val common = CommonOptions().apply {
-            engine = "fixed"
-            engineParams += "node-limit=0"
-        }
-        val solvable = linearSourceSolvable(SourceAttachment(source, ProblemSettings()), common, {
+        val context = RunContext(
+            CliOptions(
+                engine = "fixed",
+                engineParams = listOf("node-limit=0"),
+            ),
+        )
+        val solvable = linearSourceSolvable(SourceAttachment(source, ProblemSettings()), context, {
             error("a stopped execution published a point")
         })
         var completed: Verdict? = null
         var reason: TerminationReason? = null
-        val output = object : OutputProtocol by SmtLibOutput() {
+        val output = object : ForwardingOutput(SmtLibOutput()) {
             override fun onComplete(verdict: Verdict) {
                 completed = verdict
             }
@@ -122,7 +131,7 @@ class LinearSourcePublicationTest {
             }
         }
 
-        SolveCore.solve(solvable, common, output)
+        SolveCore.solve(solvable, context, output)
 
         assertEquals(Verdict.UNKNOWN, completed)
         assertEquals(TerminationReason.BudgetExhausted, reason)
@@ -134,11 +143,11 @@ class LinearSourcePublicationTest {
             listOf(LinearSourceVariable("n", true, SemanticRational.ONE, SemanticRational.ONE)), emptyList(),
             LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE))),
         )
-        val common = CommonOptions().apply { engine = "fixed" }
-        val solvable = linearSourceSolvable(SourceAttachment(source, ProblemSettings()), common, { "n=1" })
+        val context = RunContext(CliOptions(engine = "fixed"))
+        val solvable = linearSourceSolvable(SourceAttachment(source, ProblemSettings()), context, { "n=1" })
         var attempted = false
         var completed: Verdict? = null
-        val output = object : OutputProtocol by SmtLibOutput() {
+        val output = object : ForwardingOutput(SmtLibOutput()) {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
                 attempted = true
                 return false
@@ -148,7 +157,7 @@ class LinearSourcePublicationTest {
             }
         }
 
-        SolveCore.solve(solvable, common, output)
+        SolveCore.solve(solvable, context, output)
 
         assertTrue(attempted)
         assertEquals(Verdict.UNKNOWN, completed)
@@ -162,15 +171,17 @@ class LinearSourcePublicationTest {
                 absolute = SemanticRational.of(BIG_ONE, bigIntOf(1_000_000)),
             )).resolve(),
         )
-        val common = CommonOptions().apply {
-            engine = "fixed"
-            engineParams += "unknown-source-knob=1"
-        }
-        val solvable = linearSourceSolvable(SourceAttachment(source, ProblemSettings()), common, {
+        val context = RunContext(
+            CliOptions(
+                engine = "fixed",
+                engineParams = listOf("unknown-source-knob=1"),
+            ),
+        )
+        val solvable = linearSourceSolvable(SourceAttachment(source, ProblemSettings()), context, {
             error("an invalid invocation published a point")
         })
 
-        val failure = assertFails { SolveCore.solve(solvable, common, SmtLibOutput()) }
+        val failure = assertFails { SolveCore.solve(solvable, context, SmtLibOutput()) }
 
         assertTrue("unknown-source-knob" in failure.message.orEmpty())
     }
@@ -183,18 +194,18 @@ class LinearSourcePublicationTest {
             LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ofLong(-1)))),
             SourceSemantics(SourceFormat.MPS).resolve(),
         )
-        val common = CommonOptions().apply { engine = "fixed" }
-        val solvable = linearSourceSolvable(SourceAttachment(source, ProblemSettings()), common, {
+        val context = RunContext(CliOptions(engine = "fixed"))
+        val solvable = linearSourceSolvable(SourceAttachment(source, ProblemSettings()), context, {
             "I=${it.values.single()}"
         })
         var retained: SourceExecutionResult? = null
-        val output = object : OutputProtocol by SmtLibOutput() {
+        val output = object : ForwardingOutput(SmtLibOutput()) {
             override fun onLinearSourceResult(result: SourceExecutionResult) {
                 retained = result
             }
         }
 
-        SolveCore.solve(solvable, common, output)
+        SolveCore.solve(solvable, context, output)
 
         val result = assertIs<SourceExecutionResult.Linear>(retained)
         assertEquals(LinearSourceConclusion.UNBOUNDED, result.linearSource?.conclusion)

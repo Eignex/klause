@@ -1,5 +1,6 @@
 package com.eignex.klause.cli
-
+import com.eignex.klause.cli.mode.LinearSourceOutput
+import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.ir.SourceFormat
 import java.io.File
 import java.nio.ByteBuffer

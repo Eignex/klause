@@ -1,11 +1,14 @@
 package com.eignex.klause.cli
-
+import com.eignex.klause.cli.config.CliOptions
+import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.mode.SmtLibMode
 import com.eignex.klause.solver.pipeline.OpenTheoryExecution
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.execute
+import com.eignex.klause.util.Cancellation
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -19,12 +22,12 @@ import kotlin.test.assertTrue
 class RoutingPreparationScopeTest {
     @Test
     fun `closing required admission should stop charging its completed routing ledger`() {
-        val common = CommonOptions().apply { engineParams += "presolve-work-limit=1" }
-        val scope = common.routingPreparationCancellation()
+        val context = RunContext(CliOptions(engineParams = listOf("presolve-work-limit=1")))
+        val scope = context.routingPreparationCancellation()
         val stop = scope.control
-        val budget = assertNotNull(common.presolveBudget)
+        val budget = assertNotNull(context.presolveBudget)
         stop.charge(2L)
-        assertTrue(common.routingCancellation()())
+        assertTrue(context.routingCancellation()())
         assertFalse(stop())
 
         scope.close()
@@ -35,22 +38,22 @@ class RoutingPreparationScopeTest {
 
     @Test
     fun `a completed routing scope should retain the live containing deadline`() {
-        val common = CommonOptions()
-        val scope = common.routingPreparationCancellation()
-        val
-        stop = scope.control
+        var expired = false
+        val context = RunContext(deadline = Cancellation { expired })
+        val scope = context.routingPreparationCancellation()
+        val stop = scope.control
         scope.close()
         assertFalse(stop())
 
-        common.deadlineAtMs = nowMillis() - 1L
+        expired = true
 
         assertTrue(stop())
     }
 
     @Test
     fun `failed admission should release its routing meter`() {
-        val common = CommonOptions().apply { engineParams += "presolve-work-limit=1" }
-        val scope = common.routingPreparationCancellation()
+        val context = RunContext(CliOptions(engineParams = listOf("presolve-work-limit=1")))
+        val scope = context.routingPreparationCancellation()
         val stop = scope.control
         assertNotNull(stop.accounting)
 
@@ -69,17 +72,14 @@ class RoutingPreparationScopeTest {
                     "(assert (<= (+ (* 2 x) (* 3 y)) 1)) (check-sat)",
             )
         }
-        val common = CommonOptions().apply {
-            engine = "cp"
-            engineParams += "presolve-work-limit=1"
-        }
+        val context = RunContext(CliOptions(engine = "cp", engineParams = listOf("presolve-work-limit=1")))
         val loaded = try {
-            SmtLibMode.newSession().load(file.absolutePath, common)
+            SmtLibMode.newSession().load(file.absolutePath, context)
         } finally {
             file.delete()
         }
         val invocation = assertNotNull(loaded.sourceInvocation)
-        val budget = assertNotNull(common.presolveBudget)
+        val budget = assertNotNull(context.presolveBudget)
         val preparationWork = budget.spent()
         assertTrue(preparationWork > 0L)
 
@@ -99,14 +99,15 @@ class RoutingPreparationScopeTest {
                     "(assert (<= (+ (* 2 x) (* 3 y)) 1)) (check-sat)",
             )
         }
-        val common = CommonOptions().apply { engine = "cp" }
+        var expired = false
+        val context = RunContext(CliOptions(engine = "cp"), deadline = Cancellation { expired })
         val loaded = try {
-            SmtLibMode.newSession().load(file.absolutePath, common)
+            SmtLibMode.newSession().load(file.absolutePath, context)
         } finally {
             file.delete()
         }
         val invocation = assertNotNull(loaded.sourceInvocation)
-        common.deadlineAtMs = nowMillis() - 1L
+        expired = true
 
         val execution = assertIs<SourceExecutionResult.Linear>(
             SourceSetup.execute(SourceExecutionRequest(invocation)),

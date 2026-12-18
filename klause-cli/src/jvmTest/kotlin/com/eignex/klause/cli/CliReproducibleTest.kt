@@ -1,5 +1,6 @@
 package com.eignex.klause.cli
-
+import com.eignex.klause.cli.config.CliOptions
+import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.util.ExecutionControl
 import java.io.File
 import kotlin.test.Test
@@ -13,21 +14,14 @@ import kotlin.test.assertTrue
 class CliReproducibleTest {
     @Test
     fun `reproducible mode should disable presolve elapsed ceiling and decouple presolve work from time limit`() {
-        val shortOpts = CommonOptions().apply {
-            reproducible = true
-            timeLimitMs = 1_000L
-        }
-        val longOpts = CommonOptions().apply {
-            reproducible = true
-            timeLimitMs = 60_000L
-        }
+        val shortContext = RunContext(CliOptions(reproducible = true, timeLimitMs = 1_000L))
+        val longContext = RunContext(CliOptions(reproducible = true, timeLimitMs = 60_000L))
 
-        val shortBudget = assertNotNull(shortOpts.sharedPresolveBudget())
-        val longBudget = assertNotNull(longOpts.sharedPresolveBudget())
-        assertTrue(shortOpts.presolveTimeCancellation === ExecutionControl.Never)
+        val shortBudget = assertNotNull(shortContext.presolveBudget)
+        val longBudget = assertNotNull(longContext.presolveBudget)
+        assertTrue(shortContext.presolveTimeCancellation === ExecutionControl.Never)
         assertEquals(shortBudget.allowance, longBudget.allowance)
-        shortOpts.deadlineAtMs = nowMillis() + 5_000L
-        assertNull(shortOpts.invocationCancellation().deadline())
+        assertNull(shortContext.invocationStop.deadline())
     }
 
     @Test
@@ -43,11 +37,8 @@ class CliReproducibleTest {
         assertEquals(2, parallelCode, parallelErr)
         assertTrue("one core" in parallelErr, parallelErr)
 
-        val conflict = CommonOptions().apply {
-            reproducible = true
-            engineParams += "reproducible=false"
-        }
-        assertFailsWith<CliUsageException> { conflict.effectiveEngineParams() }
+        val conflict = CliOptions(reproducible = true, engineParams = listOf("reproducible=false"))
+        assertFailsWith<CliUsageException> { conflict.resolveParams() }
     }
 
     @Test

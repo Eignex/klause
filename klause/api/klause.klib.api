@@ -6173,6 +6173,11 @@ final class <#A: kotlin/Any?> com.eignex.klause.ir/BoundsOverride { // com.eigne
 }
 
 final class <#A: kotlin/Any?> com.eignex.klause.solver.pipeline/ExecutionOption { // com.eignex.klause.solver.pipeline/ExecutionOption|null[0]
+    final val id // com.eignex.klause.solver.pipeline/ExecutionOption.id|{}id[0]
+        final fun <get-id>(): kotlin/String // com.eignex.klause.solver.pipeline/ExecutionOption.id.<get-id>|<get-id>(){}[0]
+    final val valueType // com.eignex.klause.solver.pipeline/ExecutionOption.valueType|{}valueType[0]
+        final fun <get-valueType>(): kotlin/String // com.eignex.klause.solver.pipeline/ExecutionOption.valueType.<get-valueType>|<get-valueType>(){}[0]
+
     final fun invoke(#A): com.eignex.klause.solver.pipeline/ExecutionSetting<#A> // com.eignex.klause.solver.pipeline/ExecutionOption.invoke|invoke(1:0){}[0]
 
     final object Companion { // com.eignex.klause.solver.pipeline/ExecutionOption.Companion|null[0]
@@ -6218,6 +6223,8 @@ final class <#A: kotlin/Any?> com.eignex.klause.solver.pipeline/ExecutionOption 
             final fun <get-dryRunSolver>(): com.eignex.klause.solver.pipeline/ExecutionOption<kotlin/Boolean> // com.eignex.klause.solver.pipeline/ExecutionOption.Companion.dryRunSolver.<get-dryRunSolver>|<get-dryRunSolver>(){}[0]
         final val emaRestart // com.eignex.klause.solver.pipeline/ExecutionOption.Companion.emaRestart|{}emaRestart[0]
             final fun <get-emaRestart>(): com.eignex.klause.solver.pipeline/ExecutionOption<kotlin/Boolean> // com.eignex.klause.solver.pipeline/ExecutionOption.Companion.emaRestart.<get-emaRestart>|<get-emaRestart>(){}[0]
+        final val entries // com.eignex.klause.solver.pipeline/ExecutionOption.Companion.entries|{}entries[0]
+            final fun <get-entries>(): kotlin.collections/List<com.eignex.klause.solver.pipeline/ExecutionOption<*>> // com.eignex.klause.solver.pipeline/ExecutionOption.Companion.entries.<get-entries>|<get-entries>(){}[0]
         final val historicalTableReasons // com.eignex.klause.solver.pipeline/ExecutionOption.Companion.historicalTableReasons|{}historicalTableReasons[0]
             final fun <get-historicalTableReasons>(): com.eignex.klause.solver.pipeline/ExecutionOption<kotlin/Boolean> // com.eignex.klause.solver.pipeline/ExecutionOption.Companion.historicalTableReasons.<get-historicalTableReasons>|<get-historicalTableReasons>(){}[0]
         final val initialTemp // com.eignex.klause.solver.pipeline/ExecutionOption.Companion.initialTemp|{}initialTemp[0]

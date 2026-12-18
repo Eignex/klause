@@ -12765,6 +12765,8 @@ public final class com/eignex/klause/solver/pipeline/ExecutionOperation : java/l
 
 public final class com/eignex/klause/solver/pipeline/ExecutionOption {
 	public static final field Companion Lcom/eignex/klause/solver/pipeline/ExecutionOption$Companion;
+	public final fun getId ()Ljava/lang/String;
+	public final fun getValueType ()Ljava/lang/String;
 	public final fun invoke (Ljava/lang/Object;)Lcom/eignex/klause/solver/pipeline/ExecutionSetting;
 }
 
@@ -12790,6 +12792,7 @@ public final class com/eignex/klause/solver/pipeline/ExecutionOption$Companion {
 	public final fun getDryRunPresolve ()Lcom/eignex/klause/solver/pipeline/ExecutionOption;
 	public final fun getDryRunSolver ()Lcom/eignex/klause/solver/pipeline/ExecutionOption;
 	public final fun getEmaRestart ()Lcom/eignex/klause/solver/pipeline/ExecutionOption;
+	public final fun getEntries ()Ljava/util/List;
 	public final fun getHistoricalTableReasons ()Lcom/eignex/klause/solver/pipeline/ExecutionOption;
 	public final fun getInitialTemp ()Lcom/eignex/klause/solver/pipeline/ExecutionOption;
 	public final fun getInprocessingCadence ()Lcom/eignex/klause/solver/pipeline/ExecutionOption;

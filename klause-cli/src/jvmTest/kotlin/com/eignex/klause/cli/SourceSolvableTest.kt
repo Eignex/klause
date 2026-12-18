@@ -1,5 +1,11 @@
 package com.eignex.klause.cli
-
+import com.eignex.klause.cli.config.CliOptions
+import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.driver.SolveCore
+import com.eignex.klause.cli.driver.sourceSolvable
+import com.eignex.klause.cli.mode.SmtLibOutput
+import com.eignex.klause.cli.output.ForwardingOutput
+import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -30,18 +36,20 @@ class SourceSolvableTest(private val direction: String) {
             arrayOf(Element(0, 1, longArrayOf(2, 3), arrIsVars = false, indexOffset = 0)))
         val maximize = direction == "maximize"
         val objective = LinearObjective(intCoefficients = longArrayOf(0, if (maximize) -1L else 1L))
-        val common = CommonOptions().apply {
-            engine = "fixed"
-            parallel = 1
-            randomSeed = 17L
-            presolve = "none"
-        }
-        val solvable = sourceSolvable(source, objective, maximize, common,
+        val context = RunContext(
+            CliOptions(
+                engine = "fixed",
+                parallel = 1,
+                randomSeed = 17L,
+                presolve = "none",
+            ),
+        )
+        val solvable = sourceSolvable(source, objective, maximize, context,
             { "x=${it.intValue(1)}" }, { error("finite source selected open rendering") },
             definedVars = intArrayOf(1))
         val points = mutableListOf<Pair<String, Long?>>()
         var completed: Verdict? = null
-        val output = object : OutputProtocol by SmtLibOutput() {
+        val output = object : ForwardingOutput(SmtLibOutput()) {
             override fun onSolution(rendered: String, objective: Long?, continuousObjective: Double?) {
                 points += rendered to objective
             }
@@ -50,13 +58,13 @@ class SourceSolvableTest(private val direction: String) {
             }
         }
 
-        SolveCore.solve(solvable, common, output)
+        SolveCore.solve(solvable, context, output)
 
         val optimum = if (maximize) 3L else 2L
         assertEquals("x=$optimum" to optimum, points.last())
         assertEquals(Verdict.OPTIMAL, completed)
         assertSame(assertNotNull(solvable.sourceInvocation), solvable.finiteShape.sourceInvocation)
-        assertSame(source, solvable.sourceInvocation.source?.originalSource)
+        assertSame(source, solvable.sourceInvocation.source.originalSource)
         assertNull(solvable.definitionalSweep)
         assertNull(solvable.lsObjective)
     }

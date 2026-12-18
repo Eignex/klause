@@ -1,5 +1,9 @@
 package com.eignex.klause.cli
-
+import com.eignex.klause.cli.config.CliOptions
+import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.driver.SolveCore
+import com.eignex.klause.cli.driver.SourceRendering
+import com.eignex.klause.cli.mode.MiniZincMode
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import java.io.ByteArrayOutputStream
@@ -35,22 +39,24 @@ class MiniZincModeCompletionTest(private val engine: String, private val exact: 
                 """.trimIndent(),
             )
         }
-        val common = CommonOptions().apply {
-            engine = this@MiniZincModeCompletionTest.engine
-            exact = this@MiniZincModeCompletionTest.exact
-            parallel = 1
-            randomSeed = 17
-        }
+        val context = RunContext(
+            CliOptions(
+                engine = this@MiniZincModeCompletionTest.engine,
+                exact = this@MiniZincModeCompletionTest.exact,
+                parallel = 1,
+                randomSeed = 17,
+            ),
+        )
         val session = MiniZincMode.newSession()
         val bytes = ByteArrayOutputStream()
         val previous = System.out
         val stream = PrintStream(bytes)
 
         try {
-            val solvable = session.load(source.absolutePath, common)
+            val solvable = session.load(source.absolutePath, context)
             assertEquals(SourceRendering.FiniteCp, solvable.rendering)
             System.setOut(stream)
-            SolveCore.solve(solvable, common, session.output(common))
+            SolveCore.solve(solvable, context, session.output(context))
         } finally {
             System.setOut(previous)
             stream.close()

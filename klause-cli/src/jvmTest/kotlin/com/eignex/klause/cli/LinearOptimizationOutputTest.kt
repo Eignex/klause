@@ -1,5 +1,10 @@
 package com.eignex.klause.cli
-
+import com.eignex.klause.cli.mode.SmtLibOutput
+import com.eignex.klause.cli.output.ArithmeticPublication
+import com.eignex.klause.cli.output.ForwardingOutput
+import com.eignex.klause.cli.output.Verdict
+import com.eignex.klause.cli.output.VerdictContext
+import com.eignex.klause.cli.output.reportLinearOptimization
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.evidence.SourceInequality
@@ -56,7 +61,7 @@ class LinearOptimizationOutputTest(
         var completed: Verdict? = null
         var retained: LinearOptimizationResult? = null
         var metadata: VerdictContext? = null
-        val output = object : OutputProtocol by SmtLibOutput() {
+        val output = object : ForwardingOutput(SmtLibOutput()) {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean = true
             override fun onVerdictContext(context: VerdictContext) {
                 metadata = context

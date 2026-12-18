@@ -1,5 +1,8 @@
 package com.eignex.klause.cli
-
+import com.eignex.klause.cli.config.CliOptions
+import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.driver.SolveCore
+import com.eignex.klause.cli.mode.MiniZincMode
 import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.Problem
 import org.junit.runner.RunWith
@@ -87,24 +90,26 @@ class MiniZincModeExactGlobalsTest(
             writeText("var 0..2: x :: output_var; $declarations $realDeclarations $definitions " +
                 "constraint ${global.second}; $realConstraints $pin solve $solve;")
         }
-        val common = CommonOptions().apply {
-            engine = "cp"
-            exact = true
-            parallel = 1
-            randomSeed = 17
-        }
+        val context = RunContext(
+            CliOptions(
+                engine = "cp",
+                exact = true,
+                parallel = 1,
+                randomSeed = 17,
+            ),
+        )
         val session = MiniZincMode.newSession()
         val previous = System.out
         val bytes = ByteArrayOutputStream()
         val stream = PrintStream(bytes)
         try {
-            val solvable = session.load(source.absolutePath, common)
+            val solvable = session.load(source.absolutePath, context)
             val invocation = assertNotNull(solvable.sourceInvocation)
             assertEquals(FloatSemantics.Continuous, invocation.source.semantics.effective.floats)
             val original = invocation.source.originalSource as Problem
             global.third?.let { type -> assertTrue(original.factors.any { it::class.simpleName == type }, type) }
             System.setOut(stream)
-            SolveCore.solve(solvable, common, session.output(common))
+            SolveCore.solve(solvable, context, session.output(context))
         } finally {
             System.setOut(previous)
             stream.close()

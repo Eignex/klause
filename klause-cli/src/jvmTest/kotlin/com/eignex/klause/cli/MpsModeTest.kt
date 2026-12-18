@@ -1,5 +1,9 @@
 package com.eignex.klause.cli
-
+import com.eignex.klause.cli.config.CliOptions
+import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.config.SourceOptions
+import com.eignex.klause.cli.driver.SourceRendering
+import com.eignex.klause.cli.mode.MpsMode
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.toProblem
 import com.eignex.klause.ir.SemanticRational
@@ -479,10 +483,12 @@ class MpsModeTest {
             val flags = if (exact) arrayOf("--exact") else emptyArray()
             val loaded = MpsMode.newSession().load(
                 source.absolutePath,
-                CommonOptions().apply {
-                    this.exact = exact
-                    sourceOptions.smallCoefficient = SemanticRational.ZERO
-                },
+                RunContext(
+                    CliOptions(
+                        exact = exact,
+                        sourceOptions = SourceOptions(smallCoefficient = SemanticRational.ZERO),
+                    ),
+                ),
             )
             val text = captureStdout {
                 assertEquals(0, runCli(arrayOf(
@@ -508,9 +514,9 @@ class MpsModeTest {
             deleteOnExit()
         }
         val warnings = ArrayList<String>()
-        val common = CommonOptions().apply { diagnostic = { warnings += it } }
+        val context = RunContext(diagnostic = { warnings += it })
 
-        captureStdout { MpsMode.newSession().load(source.absolutePath, common) }
+        captureStdout { MpsMode.newSession().load(source.absolutePath, context) }
 
         val warning = warnings.single()
         assertTrue(
@@ -588,7 +594,7 @@ class MpsModeTest {
             deleteOnExit()
         }
         for (exact in listOf(false, true)) {
-            val loaded = MpsMode.newSession().load(source.absolutePath, CommonOptions().apply { this.exact = exact })
+            val loaded = MpsMode.newSession().load(source.absolutePath, RunContext(CliOptions(exact = exact)))
             val flags = if (exact) arrayOf("--exact") else emptyArray()
             val text = captureStdout {
                 assertEquals(0, runCli(arrayOf("-e", "cp", "-p", "1", *flags, source.absolutePath)))
@@ -610,7 +616,7 @@ class MpsModeTest {
         for ((engine, flags) in listOf("ls" to emptyArray(), "alns" to arrayOf("--exact"))) {
             val loaded = MpsMode.newSession().load(
                 source.absolutePath,
-                CommonOptions().apply { exact = flags.isNotEmpty() },
+                RunContext(CliOptions(exact = flags.isNotEmpty())),
             )
             val text = captureStdout {
                 assertEquals(
@@ -665,7 +671,7 @@ class MpsModeTest {
             deleteOnExit()
         }
         assertTrue(Mps.parse(source.readText()).toProblem().sourceExact)
-        val loaded = MpsMode.newSession().load(source.absolutePath, CommonOptions().apply { exact = true })
+        val loaded = MpsMode.newSession().load(source.absolutePath, RunContext(CliOptions(exact = true)))
 
         val text = captureStdout {
             assertEquals(0, runCli(arrayOf("-e", "cp", "-p", "1", "--exact", source.absolutePath)))

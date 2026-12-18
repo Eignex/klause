@@ -6,7 +6,19 @@ wrapper invokes the installed Klause CLI.
 
 ## Setup
 
-Build the distribution from the repository root:
+With an installed `klause` binary (native or JVM distribution), register the solver and its
+embedded predicate library in MiniZinc's user config directory (`~/.minizinc`):
+
+```sh
+klause minizinc install
+minizinc --solver klause model.mzn
+```
+
+Pass `--engine ls`, `--presolve`, `--lp`, `--exact`, or `--reproducible` directly through MiniZinc
+(or via the MiniZinc IDE solver settings). Remove the user registration with
+`klause minizinc uninstall`.
+
+To run directly from a source checkout without installing:
 
 ```sh
 ./gradlew :klause-cli:installJvmDist
@@ -14,8 +26,10 @@ minizinc --solver "$PWD/klause-mzn-lib/share/minizinc/solvers/klause.msc" \
   klause-mzn-lib/test-models/klause-test-queens.mzn -a -n 10
 ```
 
-The wrapper finds the CLI through `KLAUSE_HOME`, defaulting to the repository root. To register
-the solver globally, keep or adjust the configuration's relative library and executable paths.
+The wrappers force `--format minizinc` and locate the CLI through `KLAUSE_BIN`, the repository's
+JVM distribution or native executable under `KLAUSE_HOME` (defaulting to the repository root), or
+`klause` / `klause-cli` on `PATH`. To register the solver globally without `klause minizinc install`,
+keep or adjust the configuration's relative library and executable paths.
 
 | File | Purpose |
 |---|---|

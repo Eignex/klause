@@ -1,5 +1,5 @@
 package com.eignex.klause.cli
-
+import com.eignex.klause.cli.driver.describeEvent
 import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.search.SearchComponentStop
 import com.eignex.klause.solver.search.SearchStopCause

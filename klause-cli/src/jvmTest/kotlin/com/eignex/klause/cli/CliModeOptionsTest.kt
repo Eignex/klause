@@ -1,9 +1,18 @@
 package com.eignex.klause.cli
 
+import com.eignex.klause.cli.command.CliAction
+import com.eignex.klause.cli.command.parseCliCommand
+import com.eignex.klause.cli.command.parseSolveOptions
+import com.eignex.klause.cli.config.CliOptions
+import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.config.defaultEngine
+import com.eignex.klause.cli.config.defaultLp
+import com.eignex.klause.cli.mode.MiniZincMode
 import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.ineffectiveNumerics
+import com.github.ajalt.clikt.core.CliktError
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -62,14 +71,13 @@ class CliModeOptionsTest {
     }
 
     @Test
-    fun `explicit default LP pricing should retain its flag provenance`() {
-        val common = CommonOptions()
-        assertEquals(false, common.lpPricingExplicit)
+    fun `explicit default LP pricing should retain its param provenance`() {
+        val defaults = parseSolveOptions(emptyArray()).resolveParams()
+        assertEquals(null, defaults.lpPricing)
 
-        parseArgs(arrayOf("--lp-pricing", "min-bound-support"), commonFlagSpecs(common)) {}
+        val resolved = parseSolveOptions(arrayOf("--param", "lp-pricing=min-bound-support")).resolveParams()
 
-        assertEquals(LpZeroObjectivePricing.MIN_BOUND_SUPPORT, common.lpPricing)
-        assertEquals(true, common.lpPricingExplicit)
+        assertEquals(LpZeroObjectivePricing.MIN_BOUND_SUPPORT, resolved.lpPricing)
     }
 
     @Test
@@ -95,14 +103,13 @@ class CliModeOptionsTest {
             deleteOnExit()
         }
         for ((lower, upper) in listOf(-2_000_000L to 3_000_000L, Long.MIN_VALUE to Long.MAX_VALUE)) {
-            val common = CommonOptions().apply { config = KlauseConfig.DEFAULT }
-            val session = MiniZincMode.newSession()
-            parseArgs(
+            val options = parseSolveOptions(
                 arrayOf("--unbounded-int-lo", lower.toString(), "--unbounded-int-hi", upper.toString()),
-                commonFlagSpecs(common) + session.flags(),
-            ) {}
+            )
+            val session = MiniZincMode.newSession()
+            val context = RunContext(options, KlauseConfig.DEFAULT)
 
-            val problem = checkNotNull(session.load(source.absolutePath, common).problem)
+            val problem = checkNotNull(session.load(source.absolutePath, context).problem)
 
             assertEquals(lower, problem.intBounds.lower(0))
             assertEquals(upper, problem.intBounds.upper(0))
@@ -111,10 +118,9 @@ class CliModeOptionsTest {
 
     @Test
     fun `numeric flags should reject a non-numeric value with a usage error`() {
-        val specs = commonFlagSpecs(CommonOptions())
         for (flag in listOf("-t", "-r", "-n")) {
-            val e = assertFailsWith<CliUsageException> { parseArgs(arrayOf(flag, "abc"), specs) {} }
-            assertTrue("$flag expects an integer" in e.message.orEmpty(), "$flag: ${e.message}")
+            val e = assertFailsWith<CliktError> { parseSolveOptions(arrayOf(flag, "abc")) }
+            assertTrue(flag in e.message.orEmpty(), "$flag: ${e.message}")
         }
     }
 
@@ -180,32 +186,28 @@ class CliModeOptionsTest {
 
     @Test
     fun `parser should accept attached short values bundled shorts long=value and the -- terminator`() {
-        val opts = CommonOptions()
-        val positionals = mutableListOf<String>()
-        parseArgs(
+        val action = parseCliCommand(
             arrayOf("-as", "-t5000", "--random-seed=7", "-p", "2", "--", "-notaflag"),
-            commonFlagSpecs(opts),
-        ) { positionals.add(it) }
+        ) as CliAction.Solve
+        val opts = action.options
 
         assertTrue(opts.allSolutions)
         assertTrue(opts.statistics)
         assertEquals(5000L, opts.timeLimitMs)
         assertEquals(7L, opts.randomSeed)
         assertEquals(2, opts.parallel)
-        assertEquals(listOf("-notaflag"), positionals)
+        assertEquals("-notaflag", opts.inputPath)
     }
 
     @Test
-    fun `--lp-pricing should default to minimum bound support and accept largest pivot`() {
-        val defaults = CommonOptions()
-        assertEquals(LpZeroObjectivePricing.MIN_BOUND_SUPPORT, defaults.lpPricing)
+    fun `lp-pricing param should default to unset and accept largest pivot`() {
+        assertEquals(null, CliOptions().resolveParams().lpPricing)
 
-        val overridden = CommonOptions()
-        parseArgs(arrayOf("--lp-pricing", "largest-pivot"), commonFlagSpecs(overridden)) { }
+        val overridden = parseSolveOptions(arrayOf("--param", "lp-pricing=largest-pivot")).resolveParams()
 
         assertEquals(LpZeroObjectivePricing.LARGEST_PIVOT, overridden.lpPricing)
         val error = assertFailsWith<CliUsageException> {
-            parseArgs(arrayOf("--lp-pricing", "unknown"), commonFlagSpecs(CommonOptions())) { }
+            parseSolveOptions(arrayOf("--param", "lp-pricing=unknown")).resolveParams()
         }
         assertTrue("expects min-bound-support | largest-pivot" in error.message.orEmpty(), error.message.orEmpty())
     }
@@ -217,7 +219,7 @@ class CliModeOptionsTest {
         System.setProperty("klause.engine", "fixed")
         try {
             assertTrue(defaultEngine() == FiniteEngine.FIXED, defaultEngine().id)
-            val out = captureStdout { main(arrayOf("--help")) }
+            val out = captureStdout { main(arrayOf("solve", "--help")) }
             assertTrue("default: fixed" in out, out)
         } finally {
             System.clearProperty("klause.engine")
@@ -231,15 +233,15 @@ class CliModeOptionsTest {
         System.setProperty("klause.lp", "conservative")
         try {
             assertEquals("conservative", defaultLp())
-            val out = captureStdout { main(arrayOf("--help")) }
-            assertTrue("default: conservative" in out, out)
+            val out = captureStdout { main(arrayOf("solve", "--help")) }
+            assertTrue("default: conservative" in out.replace(Regex("\\s+"), " "), out)
         } finally {
             System.clearProperty("klause.lp")
         }
     }
 
     @Test
-    fun `core config env overrides should install for non-MiniZinc front-ends too`() {
+    fun `core config env overrides should load per invocation without mutating global config`() {
         val saved = KlauseConfig.current
         val xml = File.createTempFile("cli", ".xml").apply {
             writeText(
@@ -249,27 +251,33 @@ class CliModeOptionsTest {
         }
         System.setProperty("klause.bitset.threshold", "777")
         try {
-            captureStdout { main(arrayOf("-t", "5000", xml.absolutePath)) }
-            assertEquals(777, KlauseConfig.current.bitsetThreshold)
+            assertEquals(777, loadCliConfig().bitsetThreshold)
+            val out = captureStdout { main(arrayOf("-t", "5000", xml.absolutePath)) }
+            assertTrue("s SATISFIABLE" in out, out)
+            assertEquals(saved, KlauseConfig.current)
         } finally {
             System.clearProperty("klause.bitset.threshold")
-            KlauseConfig.current = saved
         }
     }
 
     @Test
     fun `--help should print usage with standard flags and known formats without an input file`() {
         for (flag in listOf("--help", "-h")) {
-            val out = captureStdout { main(arrayOf(flag)) }
-            assertTrue("usage: klause-cli" in out, out)
-            for (token in listOf("-a", "-i", "-n", "-f", "-s", "-v", "-t", "-r", "-p", "--engine")) {
-                assertTrue(token in out, "help missing $token:\n$out")
+            val rootOut = captureStdout { main(arrayOf(flag)) }
+            assertTrue("Usage: klause" in rootOut, rootOut)
+            for (cmd in listOf("solve", "minizinc", "params", "formats", "completions")) {
+                assertTrue(cmd in rootOut, "root help missing $cmd:\n$rootOut")
             }
-            assertTrue("minizinc" in out, out)
-            assertTrue("xcsp3" in out, out)
-            assertTrue("(default: mixed)" in out, out)
-            assertTrue("(default: default)" in out, out)
-            assertTrue("(default: 1)" in out, out)
+
+            val solveOut = captureStdout { main(arrayOf("solve", flag)) }
+            for (token in listOf("-a", "-n", "-f", "-s", "-v", "-t", "-r", "-p", "--engine")) {
+                assertTrue(token in solveOut, "solve help missing $token:\n$solveOut")
+            }
+            assertTrue("minizinc" in solveOut, solveOut)
+            assertTrue("xcsp3" in solveOut, solveOut)
+            assertTrue("default: mixed" in solveOut, solveOut)
+            assertTrue("default: default" in solveOut, solveOut)
+            assertTrue("default: 1" in solveOut, solveOut)
         }
     }
 
@@ -350,8 +358,8 @@ class CliModeOptionsTest {
                 arrayOf(
                     "-e",
                     "cp",
-                    "--lp-pricing",
-                    "largest-pivot",
+                    "--param",
+                    "lp-pricing=largest-pivot",
                     "--param",
                     "dry-run-solver=on",
                     fzn.absolutePath,

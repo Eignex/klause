@@ -1,5 +1,11 @@
 package com.eignex.klause.cli
-
+import com.eignex.klause.cli.config.CliOptions
+import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.driver.SolveCore
+import com.eignex.klause.cli.mode.SmtLibMode
+import com.eignex.klause.cli.output.ForwardingOutput
+import com.eignex.klause.cli.output.Verdict
+import com.eignex.klause.cli.output.VerdictContext
 import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.util.numbers.BigFraction
 import org.junit.runner.RunWith
@@ -28,18 +34,20 @@ class SmtLibModeTest(private val route: String, private val engine: String) {
         val source = File.createTempFile("smt-source-objective", ".smt2").apply {
             writeText("(declare-const x Real) (assert (= (* 3 x) 1)) (minimize $objective) (check-sat)")
         }
-        val common = CommonOptions().apply {
-            this.engine = this@SmtLibModeTest.engine
-            parallel = 1
-            randomSeed = 17
-            if (route == "ordinary") presolve = "off"
-            engineParams += "max-flips=12"
-        }
+        val context = RunContext(
+            CliOptions(
+                engine = this@SmtLibModeTest.engine,
+                parallel = 1,
+                randomSeed = 17,
+                presolve = if (route == "ordinary") "off" else null,
+                engineParams = listOf("max-flips=12"),
+            ),
+        )
         val session = SmtLibMode.newSession()
         val values = mutableListOf<BigFraction>()
         var terminal = false
         var completed: Verdict? = null
-        val output = object : OutputProtocol by session.output(common) {
+        val output = object : ForwardingOutput(session.output(context)) {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
                 assertFalse(terminal)
                 values += if (route == "ordinary") {
@@ -58,7 +66,7 @@ class SmtLibModeTest(private val route: String, private val engine: String) {
         }
 
         try {
-            SolveCore.solve(session.load(source.absolutePath, common), common, output)
+            SolveCore.solve(session.load(source.absolutePath, context), context, output)
         } finally {
             source.delete()
         }

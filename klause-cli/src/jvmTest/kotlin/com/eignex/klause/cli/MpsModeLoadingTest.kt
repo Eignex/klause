@@ -1,5 +1,12 @@
 package com.eignex.klause.cli
 
+import com.eignex.klause.cli.command.parseSolveOptions
+import com.eignex.klause.cli.config.CliOptions
+import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.driver.SourceRendering
+import com.eignex.klause.cli.mode.MpsMode
+import com.eignex.klause.cli.output.ArithmeticPublication
+import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.checkMpsWitness
 import com.eignex.klause.formats.mps.toLinearSourceProblem
@@ -33,10 +40,10 @@ class MpsModeLoadingTest {
             writeText("ROWS\n N COST\n E R\nCOLUMNS\n X COST 1 R 1\nRHS\n RHS R 0.1\nENDATA\n")
             deleteOnExit()
         }
-        val common = CommonOptions().apply {
-            semanticOverrides = SemanticOverrides(feasibilityTolerance = SourceTolerance())
-        }
-        val loaded = MpsMode.newSession().load(input.absolutePath, common)
+        val context = RunContext(
+            CliOptions(semanticOverrides = SemanticOverrides(feasibilityTolerance = SourceTolerance())),
+        )
+        val loaded = MpsMode.newSession().load(input.absolutePath, context)
         val invocation = assertIs<SourceRendering.LinearSource>(loaded.rendering).invocation
         val source = assertIs<LinearSourceProblem>(invocation.source.originalSource)
         val tenth = BigFraction.ofLong(10).reciprocal()
@@ -51,12 +58,11 @@ class MpsModeLoadingTest {
             writeText("ROWS\n N COST\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST 1\n M1 'MARKER' 'INTEND'\nENDATA")
             deleteOnExit()
         }
-        val common = CommonOptions()
-        parseArgs(arrayOf("--exact", "--unbounded-int-lo", "2", "--unbounded-int-hi", "3"),
-            commonFlagSpecs(common)) {}
+        val context =
+            RunContext(parseSolveOptions(arrayOf("--exact", "--unbounded-int-lo", "2", "--unbounded-int-hi", "3")))
         val session = MpsMode.newSession()
-        val loaded = session.load(input.absolutePath, common)
-        val output = session.output(common)
+        val loaded = session.load(input.absolutePath, context)
+        val output = session.output(context)
 
         val pipeline = assertIs<SourceRendering.LinearSource>(loaded.rendering)
         val source = assertIs<LinearSourceProblem>(pipeline.invocation.source.originalSource)
@@ -83,13 +89,12 @@ class MpsModeLoadingTest {
                 " M1 'MARKER' 'INTEND'\nRHS\n RHS R 1\nENDATA")
             deleteOnExit()
         }
-        val common = CommonOptions()
-        parseArgs(arrayOf("--exact", "--unbounded-int-lo", "2", "--unbounded-int-hi", "open"),
-            commonFlagSpecs(common)) {}
+        val context =
+            RunContext(parseSolveOptions(arrayOf("--exact", "--unbounded-int-lo", "2", "--unbounded-int-hi", "open")))
         val session = MpsMode.newSession()
-        val loaded = session.load(input.absolutePath, common)
+        val loaded = session.load(input.absolutePath, context)
 
-        val text = captureStdout { session.output(common).onComplete(Verdict.UNSATISFIABLE) }
+        val text = captureStdout { session.output(context).onComplete(Verdict.UNSATISFIABLE) }
 
         val invocation = assertIs<SourceRendering.LinearSource>(loaded.rendering).invocation
         assertEquals(SourceExecutionKind.REFUTED, SourceSetup.executionKind(invocation))
@@ -103,13 +108,13 @@ class MpsModeLoadingTest {
             writeText("ROWS\n N COST\nCOLUMNS\n X COST 1\nENDATA")
             deleteOnExit()
         }
-        val common = CommonOptions()
-        parseArgs(arrayOf("--exact", "--unbounded-real-lo", "1/3", "--unbounded-real-hi", "1/3"),
-            commonFlagSpecs(common)) {}
+        val context = RunContext(
+            parseSolveOptions(arrayOf("--exact", "--unbounded-real-lo", "1/3", "--unbounded-real-hi", "1/3")),
+        )
         val session = MpsMode.newSession()
-        val loaded = session.load(input.absolutePath, common)
+        val loaded = session.load(input.absolutePath, context)
         val value = BigFraction.ofLong(3).reciprocal()
-        val output = session.output(common)
+        val output = session.output(context)
 
         val pipeline = assertIs<SourceRendering.LinearSource>(loaded.rendering)
         val source = assertIs<LinearSourceProblem>(pipeline.invocation.source.originalSource)
@@ -141,8 +146,10 @@ class MpsModeLoadingTest {
         )
 
         for ((policy, accepted) in policies) {
-            val common = CommonOptions().apply { semanticOverrides = SemanticOverrides(feasibilityTolerance = policy) }
-            val loaded = MpsMode.newSession().load(source.absolutePath, common)
+            val context = RunContext(
+                CliOptions(semanticOverrides = SemanticOverrides(feasibilityTolerance = policy)),
+            )
+            val loaded = MpsMode.newSession().load(source.absolutePath, context)
             val invocation = assertIs<SourceRendering.LinearSource>(loaded.rendering).invocation
             val original = assertIs<LinearSourceProblem>(invocation.source.originalSource)
             val point = BigFraction.ofLong(199) * BigFraction.ofLong(2).reciprocal()
@@ -162,9 +169,7 @@ class MpsModeLoadingTest {
 
         for ((args, accepted) in listOf(emptyArray<String>() to false,
             arrayOf("--source-relative-tolerance", "1e-7") to true)) {
-            val common = CommonOptions()
-            parseArgs(args, commonFlagSpecs(common)) {}
-            val loaded = MpsMode.newSession().load(source.absolutePath, common)
+            val loaded = MpsMode.newSession().load(source.absolutePath, RunContext(parseSolveOptions(args)))
             val invocation = assertIs<SourceRendering.LinearSource>(loaded.rendering).invocation
             val original = assertIs<LinearSourceProblem>(invocation.source.originalSource)
 
@@ -181,19 +186,21 @@ class MpsModeLoadingTest {
             )
             deleteOnExit()
         }
-        val common = CommonOptions().apply {
-            semanticOverrides = SemanticOverrides(
-                // Equilibration scales the row of 0.1 by 2^3, so 8/10 admits a source residual of 1/10.
-                feasibilityTolerance = SourceTolerance(absolute = SemanticRational.of(bigIntOf(8), bigIntOf(10))),
-            )
-        }
+        val context = RunContext(
+            CliOptions(
+                semanticOverrides = SemanticOverrides(
+                    // Equilibration scales the row of 0.1 by 2^3, so 8/10 admits a source residual of 1/10.
+                    feasibilityTolerance = SourceTolerance(absolute = SemanticRational.of(bigIntOf(8), bigIntOf(10))),
+                ),
+            ),
+        )
         val session = MpsMode.newSession()
-        val loaded = session.load(source.absolutePath, common)
+        val loaded = session.load(source.absolutePath, context)
         val pipeline = assertIs<SourceRendering.LinearSource>(loaded.rendering)
         val original = assertIs<LinearSourceProblem>(pipeline.invocation.source.originalSource)
         val value = BigFraction.ofLong(5) * BigFraction.ofLong(2).reciprocal()
         val point = assertNotNull(original.checkMpsWitness(listOf(value)))
-        val output = session.output(common)
+        val output = session.output(context)
 
         val text = captureStdout {
             ArithmeticPublication(output).publish(
@@ -215,17 +222,18 @@ class MpsModeLoadingTest {
             deleteOnExit()
         }
         val policy = SourceTolerance(absolute = SemanticRational.ONE)
-        val common = CommonOptions().apply {
-            exact = true
-            semanticOverrides = SemanticOverrides(feasibilityTolerance = policy)
-        }
+        val options = CliOptions(
+            exact = true,
+            semanticOverrides = SemanticOverrides(feasibilityTolerance = policy),
+        )
+        val context = RunContext(options)
 
-        val loaded = MpsMode.newSession().load(source.absolutePath, common)
+        val loaded = MpsMode.newSession().load(source.absolutePath, context)
         val invocation = assertIs<SourceRendering.LinearSource>(loaded.rendering).invocation
         val original = assertIs<LinearSourceProblem>(invocation.source.originalSource)
 
         assertEquals(SourceTolerance(), original.semantics.effective.feasibilityTolerance)
-        assertEquals(policy, common.semanticOverrides.feasibilityTolerance)
+        assertEquals(policy, options.semanticOverrides.feasibilityTolerance)
     }
 
     @Test
@@ -234,12 +242,14 @@ class MpsModeLoadingTest {
             writeText("ROWS\n N COST\nCOLUMNS\n X COST 1\nENDATA\n")
             deleteOnExit()
         }
-        val common = CommonOptions().apply {
-            exact = true
-            semanticOverrides = SemanticOverrides(floats = FloatSemantics.Continuous)
-        }
+        val context = RunContext(
+            CliOptions(
+                exact = true,
+                semanticOverrides = SemanticOverrides(floats = FloatSemantics.Continuous),
+            ),
+        )
 
-        assertFailsWith<IllegalArgumentException> { MpsMode.newSession().load(source.absolutePath, common) }
+        assertFailsWith<IllegalArgumentException> { MpsMode.newSession().load(source.absolutePath, context) }
     }
 
     @Test
@@ -248,13 +258,14 @@ class MpsModeLoadingTest {
             writeText("ROWS\n N COST\n E R\nCOLUMNS\n X COST 1 R 1\nRHS\n RHS R 1\nENDATA\n")
             deleteOnExit()
         }
-        val common = CommonOptions().apply {
-            semanticOverrides = SemanticOverrides(
-                feasibilityTolerance = SourceTolerance(absolute = SemanticRational.ONE),
-            )
-        }
-        val loaded = MpsMode.newSession().load(source.absolutePath, common)
-        common.semanticOverrides = SemanticOverrides(feasibilityTolerance = SourceTolerance())
+        val context = RunContext(
+            CliOptions(
+                semanticOverrides = SemanticOverrides(
+                    feasibilityTolerance = SourceTolerance(absolute = SemanticRational.ONE),
+                ),
+            ),
+        )
+        val loaded = MpsMode.newSession().load(source.absolutePath, context)
 
         val invocation = assertIs<SourceRendering.LinearSource>(loaded.rendering).invocation
         val original = assertIs<LinearSourceProblem>(invocation.source.originalSource)
@@ -274,13 +285,15 @@ class MpsModeLoadingTest {
         val policies = listOf(SourceTolerance(absolute = SemanticRational.ONE) to true, SourceTolerance() to false)
         val value = BigFraction.ofLong(5L) * BigFraction.ofLong(2L).reciprocal()
         for ((policy, accepted) in policies) {
-            val common = CommonOptions().apply { semanticOverrides = SemanticOverrides(feasibilityTolerance = policy) }
+            val context = RunContext(
+                CliOptions(semanticOverrides = SemanticOverrides(feasibilityTolerance = policy)),
+            )
             val session = MpsMode.newSession()
-            val loaded = session.load(source.absolutePath, common)
+            val loaded = session.load(source.absolutePath, context)
             val pipeline = assertIs<SourceRendering.LinearSource>(loaded.rendering)
             val original = assertIs<LinearSourceProblem>(pipeline.invocation.source.originalSource)
             val point = original.checkMpsWitness(listOf(BigFraction.ofLong(3), value))
-            val output = session.output(common)
+            val output = session.output(context)
 
             val text = captureStdout {
                 point?.let {
@@ -315,7 +328,7 @@ class MpsModeLoadingTest {
             deleteOnExit()
         }
         for (exact in listOf(false, true)) {
-            val loaded = MpsMode.newSession().load(source.absolutePath, CommonOptions().apply { this.exact = exact })
+            val loaded = MpsMode.newSession().load(source.absolutePath, RunContext(CliOptions(exact = exact)))
 
             val invocation = assertIs<SourceRendering.LinearSource>(loaded.rendering).invocation
             val original = assertIs<LinearSourceProblem>(invocation.source.originalSource)
@@ -334,7 +347,7 @@ class MpsModeLoadingTest {
             deleteOnExit()
         }
         for (exact in listOf(false, true)) {
-            val loaded = MpsMode.newSession().load(source.absolutePath, CommonOptions().apply { this.exact = exact })
+            val loaded = MpsMode.newSession().load(source.absolutePath, RunContext(CliOptions(exact = exact)))
 
             val invocation = assertIs<SourceRendering.LinearSource>(loaded.rendering).invocation
             val original = assertNotNull(assertIs<LinearSourceProblem>(invocation.source.originalSource).objective)
@@ -358,7 +371,7 @@ class MpsModeLoadingTest {
                 deleteOnExit()
             }
 
-            val loaded = MpsMode.newSession().load(source.absolutePath, CommonOptions().apply { this.exact = exact })
+            val loaded = MpsMode.newSession().load(source.absolutePath, RunContext(CliOptions(exact = exact)))
             val pipeline = assertIs<SourceRendering.LinearSource>(loaded.rendering)
             val original = assertIs<LinearSourceProblem>(pipeline.invocation.source.originalSource)
             val backing = pipeline.invocation.finiteShape().problem
@@ -391,7 +404,7 @@ class MpsModeLoadingTest {
         }
 
         for (exact in listOf(false, true)) {
-            val solvable = MpsMode.newSession().load(source.absolutePath, CommonOptions().apply { this.exact = exact })
+            val solvable = MpsMode.newSession().load(source.absolutePath, RunContext(CliOptions(exact = exact)))
 
             val invocation = assertIs<SourceRendering.LinearSource>(solvable.rendering).invocation
             assertEquals(SourceExecutionKind.FINITE, SourceSetup.executionKind(invocation))
@@ -425,7 +438,7 @@ class MpsModeLoadingTest {
                 deleteOnExit()
             }
 
-            val solvable = MpsMode.newSession().load(mps.absolutePath, CommonOptions())
+            val solvable = MpsMode.newSession().load(mps.absolutePath, RunContext())
 
             val invocation = assertIs<SourceRendering.LinearSource>(solvable.rendering).invocation
             val original = assertIs<LinearSourceProblem>(invocation.source.originalSource)
@@ -443,7 +456,7 @@ class MpsModeLoadingTest {
             )
             deleteOnExit()
         }
-        val solvable = MpsMode.newSession().load(mps.absolutePath, CommonOptions())
+        val solvable = MpsMode.newSession().load(mps.absolutePath, RunContext())
         val invocation = assertIs<SourceRendering.LinearSource>(solvable.rendering).invocation
         val source = assertIs<LinearSourceProblem>(invocation.source.originalSource)
 
@@ -463,7 +476,7 @@ class MpsModeLoadingTest {
             deleteOnExit()
         }
 
-        val solvable = MpsMode.newSession().load(mps.absolutePath, CommonOptions().apply { exact = true })
+        val solvable = MpsMode.newSession().load(mps.absolutePath, RunContext(CliOptions(exact = true)))
 
         val invocation = assertIs<SourceRendering.LinearSource>(solvable.rendering).invocation
         assertEquals(SourceExecutionKind.LINEAR, SourceSetup.executionKind(invocation))
@@ -481,12 +494,12 @@ class MpsModeLoadingTest {
             deleteOnExit()
         }
         val session = MpsMode.newSession()
-        val solvable = session.load(mps.absolutePath, CommonOptions())
+        val solvable = session.load(mps.absolutePath, RunContext())
         val pipeline = assertIs<SourceRendering.LinearSource>(solvable.rendering)
         val source = assertIs<LinearSourceProblem>(pipeline.invocation.source.originalSource)
         val point = assertNotNull(source.checkMpsWitness(listOf(BigFraction.ZERO, BigFraction.ONE)))
         val rendered = pipeline.render(point)
-        val output = session.output(CommonOptions())
+        val output = session.output(RunContext())
 
         val text = captureStdout {
             ArithmeticPublication(output).publish(rendered, SourceValue.Rational(checkNotNull(point.objective)))
@@ -510,11 +523,11 @@ class MpsModeLoadingTest {
             deleteOnExit()
         }
         val session = MpsMode.newSession()
-        val solvable = session.load(mps.absolutePath, CommonOptions())
+        val solvable = session.load(mps.absolutePath, RunContext())
         val pipeline = assertIs<SourceRendering.LinearSource>(solvable.rendering)
         val source = assertIs<LinearSourceProblem>(pipeline.invocation.source.originalSource)
         val point = source.checkMpsWitness(listOf(BigFraction.ONE, BigFraction.ZERO))
-        val output = session.output(CommonOptions())
+        val output = session.output(RunContext())
 
         val text = captureStdout {
             point?.let {
@@ -544,14 +557,14 @@ class MpsModeLoadingTest {
         }
         val session = MpsMode.newSession()
         val original = assertIs<SourceRendering.LinearSource>(
-            session.load(files[0].absolutePath, CommonOptions()).rendering,
+            session.load(files[0].absolutePath, RunContext()).rendering,
         )
-        val output = session.output(CommonOptions())
+        val output = session.output(RunContext())
         val source = assertIs<LinearSourceProblem>(original.invocation.source.originalSource)
         val point = assertNotNull(source.checkMpsWitness(listOf(BigFraction.ZERO, BigFraction.ONE)))
         val rendered = original.render(point)
         val next = assertIs<SourceRendering.LinearSource>(
-            session.load(files[1].absolutePath, CommonOptions()).rendering,
+            session.load(files[1].absolutePath, RunContext()).rendering,
         )
         val later = assertIs<LinearSourceProblem>(next.invocation.source.originalSource)
         next.render(assertNotNull(later.checkMpsWitness(point.values)))

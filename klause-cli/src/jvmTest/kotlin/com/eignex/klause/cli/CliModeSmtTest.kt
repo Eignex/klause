@@ -1,5 +1,5 @@
 package com.eignex.klause.cli
-
+import com.eignex.klause.cli.mode.renderModel
 import com.eignex.klause.solver.Sample
 import com.eignex.util.numbers.BigFraction
 import org.junit.BeforeClass
