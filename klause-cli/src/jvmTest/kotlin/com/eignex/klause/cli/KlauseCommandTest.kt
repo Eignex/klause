@@ -36,17 +36,19 @@ class KlauseCommandTest {
         assertTrue("KLAUSE_ENGINE" in full, full)
         assertTrue("Backtrack / CP-SAT" in full, full)
         assertTrue("vsids" in full, full)
+        assertTrue("(default: min-bound-support)" in full, full)
 
         val filtered = captureStdout { code = runCli(arrayOf("params", "luby")) }
         assertEquals(0, code)
         assertTrue("luby" in filtered, filtered)
+        assertTrue("(default: per-arm)" in filtered, filtered)
         assertTrue("Luby restart sequence base unit" in filtered, filtered)
         assertFalse("KLAUSE_ENGINE" in filtered, filtered)
 
         val presolveOnly = captureStdout { code = runCli(arrayOf("params", "--category", "presolve")) }
         assertEquals(0, code)
         assertTrue("presolve-max-rounds" in presolveOnly, presolveOnly)
-        assertTrue("markowitz" in presolveOnly, presolveOnly)
+        assertTrue("(default: markowitz)" in presolveOnly, presolveOnly)
         assertFalse("luby" in presolveOnly, presolveOnly)
 
         val badErr = captureStderr { code = runCli(arrayOf("params", "--category", "bogus")) }
@@ -198,6 +200,26 @@ class KlauseCommandTest {
         assertEquals(2, oznCode, oznErr)
         assertTrue("cannot read" in oznErr, oznErr)
         assertFalse("Exception" in oznErr, oznErr)
+    }
+
+    @Test
+    fun `solve help prints defaults for normal options`() {
+        var code = -1
+        val out = captureStdout { code = runCli(arrayOf("solve", "--help")) }
+
+        assertEquals(0, code)
+        for (expected in listOf(
+            "default: auto-detect",
+            "default: auto",
+            "default: 1; unlimited with -a",
+            "default: none",
+            "default: 0",
+            "default: 1",
+            "default: off",
+            "default: format-defined",
+        )) {
+            assertTrue(expected in out, "missing `$expected` in:\n$out")
+        }
     }
 
     @Test

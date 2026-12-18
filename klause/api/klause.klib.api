@@ -6175,6 +6175,8 @@ final class <#A: kotlin/Any?> com.eignex.klause.ir/BoundsOverride { // com.eigne
 final class <#A: kotlin/Any?> com.eignex.klause.solver.pipeline/ExecutionOption { // com.eignex.klause.solver.pipeline/ExecutionOption|null[0]
     final val category // com.eignex.klause.solver.pipeline/ExecutionOption.category|{}category[0]
         final fun <get-category>(): kotlin/String // com.eignex.klause.solver.pipeline/ExecutionOption.category.<get-category>|<get-category>(){}[0]
+    final val defaultValue // com.eignex.klause.solver.pipeline/ExecutionOption.defaultValue|{}defaultValue[0]
+        final fun <get-defaultValue>(): kotlin/String // com.eignex.klause.solver.pipeline/ExecutionOption.defaultValue.<get-defaultValue>|<get-defaultValue>(){}[0]
     final val description // com.eignex.klause.solver.pipeline/ExecutionOption.description|{}description[0]
         final fun <get-description>(): kotlin/String // com.eignex.klause.solver.pipeline/ExecutionOption.description.<get-description>|<get-description>(){}[0]
     final val id // com.eignex.klause.solver.pipeline/ExecutionOption.id|{}id[0]

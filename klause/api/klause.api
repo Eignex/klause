@@ -12766,6 +12766,7 @@ public final class com/eignex/klause/solver/pipeline/ExecutionOperation : java/l
 public final class com/eignex/klause/solver/pipeline/ExecutionOption {
 	public static final field Companion Lcom/eignex/klause/solver/pipeline/ExecutionOption$Companion;
 	public final fun getCategory ()Ljava/lang/String;
+	public final fun getDefaultValue ()Ljava/lang/String;
 	public final fun getDescription ()Ljava/lang/String;
 	public final fun getId ()Ljava/lang/String;
 	public final fun getValueType ()Ljava/lang/String;

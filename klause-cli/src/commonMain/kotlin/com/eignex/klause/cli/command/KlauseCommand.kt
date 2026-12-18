@@ -86,51 +86,55 @@ internal class GeneralOptions : OptionGroup(name = "General options") {
     val allSolutions by option(
         "-a",
         "--all-solutions",
-        help = "Report all solutions (satisfy) or improving incumbents (optimize)",
+        help = "Report all solutions (satisfy) or improving incumbents (optimize) (default: off)",
     ).flag(default = false)
 
-    val freeSearch by option("-f", "--free-search", help = "Ignore model search annotations (same as -e cp)")
-        .flag(default = false)
+    val freeSearch by option(
+        "-f",
+        "--free-search",
+        help = "Ignore model search annotations; same as -e cp (default: off)",
+    ).flag(default = false)
 
     val solutionCap by option(
         "-n",
         "--num-solutions",
         metavar = "COUNT",
-        help = "Stop after reporting COUNT solutions (satisfy)",
+        help = "Stop after reporting COUNT solutions in satisfy mode (default: 1; unlimited with -a)",
     ).convert("COUNT") { raw -> raw.toLongOrNull() ?: usageError("-n expects an integer, got `$raw`") }
 
     val timeLimitMs by option(
         "-t",
         "--time-limit",
         metavar = "DURATION",
-        help = "Wall-clock time limit in ms or duration (e.g. 5000, 30s, 2m)",
+        help = "Wall-clock time limit in ms or duration, e.g. 5000, 30s, 2m (default: none)",
     ).convert("DURATION") { raw -> parseDurationMillis(raw, "-t") }
 
-    val randomSeed by option("-r", "--random-seed", metavar = "SEED", help = "Random seed")
+    val randomSeed by option("-r", "--random-seed", metavar = "SEED", help = "Random seed (default: 0)")
         .convert("SEED") { raw -> raw.toLongOrNull() ?: usageError("-r expects an integer, got `$raw`") }
 
     val parallel by option("-p", "--parallel", metavar = "CORES", help = "Solve with CORES parallel lanes (default: 1)")
         .convert("CORES") { raw -> raw.toIntOrNull() ?: usageError("-p expects an integer, got `$raw`") }
 
-    val statistics by option("-s", "--statistics", help = "Print solving statistics")
+    val statistics by option("-s", "--statistics", help = "Print solving statistics (default: off)")
         .flag(default = false)
 
-    val verbose by option("-v", "--verbose", help = "Log progress to stderr")
+    val verbose by option("-v", "--verbose", help = "Log progress to stderr (default: off)")
         .flag(default = false)
 
     val debug by option(
         "--debug",
-        help = "Print statistics with lightweight runtime instrumentation (env: KLAUSE_DEBUG)",
+        help = "Print statistics with lightweight runtime instrumentation (default: off; env: KLAUSE_DEBUG)",
     ).flag(default = false)
 
     val exact by option(
         "--exact",
-        help = "Certify LP deductions exactly; zero source tolerance where applicable",
+        help = "Certify LP deductions exactly; zero source tolerance where applicable (default: off)",
     ).flag(default = false)
 
     val reproducible by option(
         "--reproducible",
-        help = "Schedule presolve, portfolio slices, coverage and companions from charged work (single-core)",
+        help = "Schedule presolve, portfolio slices, coverage and companions from charged work " +
+            "(single-core; default: off)",
     ).flag(default = false)
 }
 
@@ -145,7 +149,7 @@ internal class EngineOptions : OptionGroup(name = "Engine and solver options") {
     val engineParams by option(
         "--param",
         metavar = "KEY=VALUE",
-        help = "Repeatable solver parameter; run `$CLI_NAME params` to list keys",
+        help = "Repeatable solver parameter; run `$CLI_NAME params` to list keys (default: none)",
     ).multiple()
 
     val presolve by option(
@@ -166,69 +170,73 @@ internal class EngineOptions : OptionGroup(name = "Engine and solver options") {
 internal class SourceSemanticOptions : OptionGroup(name = "Source semantics") {
     val linearToleranceEnvelope by option(
         "--source-tolerance-envelope",
-        help = "Enable exact LP cuts over an absolute MPS tolerance envelope",
+        help = "Enable exact LP cuts over an absolute MPS tolerance envelope (default: off)",
     ).flag("--no-source-tolerance-envelope", default = false)
 
     val unboundedIntLo by option(
         "--unbounded-int-lo",
         metavar = "INT|open",
-        help = "Default lower bound for undeclared integers",
+        help = "Default lower bound for undeclared integers (default: format-defined)",
     )
     val unboundedIntHi by option(
         "--unbounded-int-hi",
         metavar = "INT|open",
-        help = "Default upper bound for undeclared integers",
+        help = "Default upper bound for undeclared integers (default: format-defined)",
     )
     val unboundedRealLo by option(
         "--unbounded-real-lo",
         metavar = "NUM|open",
-        help = "Default lower bound for undeclared reals",
+        help = "Default lower bound for undeclared reals (default: format-defined)",
     )
     val unboundedRealHi by option(
         "--unbounded-real-hi",
         metavar = "NUM|open",
-        help = "Default upper bound for undeclared reals",
+        help = "Default upper bound for undeclared reals (default: format-defined)",
     )
 
     val absoluteTolerance by option(
         "--source-absolute-tolerance",
         metavar = "NUM",
-        help = "Absolute source feasibility slack",
+        help = "Absolute source feasibility slack (default: format-defined)",
     )
     val relativeTolerance by option(
         "--source-relative-tolerance",
         metavar = "NUM",
-        help = "Relative source feasibility slack",
+        help = "Relative source feasibility slack (default: format-defined)",
     )
     val absoluteOptimalityTolerance by option(
         "--source-absolute-optimality-tolerance",
         metavar = "NUM",
-        help = "Absolute source optimality gap",
+        help = "Absolute source optimality gap (default: format-defined)",
     )
     val relativeOptimalityTolerance by option(
         "--source-relative-optimality-tolerance",
         metavar = "NUM",
-        help = "Relative source optimality gap",
+        help = "Relative source optimality gap (default: format-defined)",
     )
     val infiniteBound by option(
         "--source-infinite-bound",
         metavar = "NUM",
-        help = "Least bound magnitude read as infinite",
+        help = "Least bound magnitude read as infinite (default: format-defined)",
     )
     val smallCoefficient by option(
         "--source-small-coefficient",
         metavar = "NUM",
-        help = "Greatest constraint coefficient read as zero",
+        help = "Greatest constraint coefficient read as zero (default: format-defined)",
     )
     val largeCoefficient by option(
         "--source-large-coefficient",
         metavar = "NUM|none",
-        help = "Least constraint coefficient rejected, or none",
+        help = "Least constraint coefficient rejected, or none (default: format-defined)",
     )
 }
 
 internal class FlatZincOptions : OptionGroup(name = "MiniZinc / FlatZinc options") {
-    val oznPath by option("--ozn", metavar = "FILE", help = "MiniZinc output model (.ozn) for solution reconstruction")
+    val oznPath by option(
+        "--ozn",
+        metavar = "FILE",
+        help = "MiniZinc output model (.ozn) for solution reconstruction (default: none)",
+    )
     val outputObjective by option(
         "--output-objective",
         help = "Append _objective = <value>; to each FlatZinc solution",
@@ -245,7 +253,7 @@ internal class SolveCommand(private val onAction: (CliAction) -> Unit) : CliktCo
     val format by option(
         "--format",
         metavar = "NAME",
-        help = "Input format: " + MODES.joinToString(" | ") { it.names.first() },
+        help = "Input format: ${MODES.joinToString(" | ") { it.names.first() }} (default: auto-detect)",
     )
     val output by option(
         "-o",
@@ -276,12 +284,13 @@ internal class ParamsCommand(private val onAction: (CliAction) -> Unit) : CliktC
         "-c",
         "--category",
         metavar = "GROUP",
-        help = "Filter by group: ${PARAM_CATEGORIES.joinToString(" | ") { it.first }} | env",
+        help = "Filter by group: ${PARAM_CATEGORIES.joinToString(" | ") { it.first }} | env (default: all)",
     )
     val filter by argument(name = "FILTER", help = "Optional case-insensitive substring filter").optional()
 
     override fun help(context: Context): String =
-        "List available `--param key=value` solver parameters with accepted values, descriptions, and environment knobs."
+        "List available `--param key=value` solver parameters with accepted values, defaults, descriptions, " +
+            "and environment knobs."
 
     override fun run() {
         val needle = filter?.lowercase()
@@ -296,29 +305,32 @@ internal class ParamsCommand(private val onAction: (CliAction) -> Unit) : CliktC
             ParamDoc(
                 OPEN_BOUND_PROOF_KEY,
                 "true|false",
+                "true",
                 "general",
                 "Include open-model bound-proof routing when proving optimality.",
             ),
             ParamDoc(
                 PRESOLVE_WORK_LIMIT_KEY,
                 "auto|unlimited|<integer>",
+                "auto",
                 "presolve",
                 "Shared presolve work allowance.",
             ),
             ParamDoc(
                 LP_PRICING_KEY,
                 "min-bound-support|largest-pivot",
+                "min-bound-support",
                 "lp",
                 "Zero-objective LP entering variable pricing policy.",
             ),
         )
         val solverDocs = ExecutionOption.entries.map { opt ->
-            ParamDoc(opt.id, opt.valueType, opt.category, opt.description)
+            ParamDoc(opt.id, opt.valueType, opt.defaultValue, opt.category, opt.description)
         }
         val allParams = (cliExtra + solverDocs)
             .filter { doc ->
                 (selectedCategory == null || doc.category == selectedCategory) &&
-                    matches(doc.id, doc.valueType, doc.category, doc.description)
+                    matches(doc.id, doc.valueType, doc.defaultValue, doc.category, doc.description)
             }
             .sortedBy { it.id }
 
@@ -351,7 +363,7 @@ internal class ParamsCommand(private val onAction: (CliAction) -> Unit) : CliktC
                 if (entries.isEmpty()) continue
                 appendLine("$heading (`--category $catId`):")
                 for (entry in entries) {
-                    appendLine("  ${entry.id.padEnd(36)} ${entry.valueType}")
+                    appendLine("  ${entry.id.padEnd(36)} ${entry.valueType}  (default: ${entry.defaultValue})")
                     appendLine("    ${entry.description}")
                 }
                 appendLine()
@@ -374,6 +386,7 @@ internal class ParamsCommand(private val onAction: (CliAction) -> Unit) : CliktC
 private data class ParamDoc(
     val id: String,
     val valueType: String,
+    val defaultValue: String,
     val category: String,
     val description: String,
 )

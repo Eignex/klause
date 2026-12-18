@@ -14,6 +14,8 @@ class ExecutionOption<T> private constructor(
     val category: String,
     /** Concise description of what this parameter controls. */
     val description: String,
+    /** Human-readable default value shown in CLI parameter listings. */
+    val defaultValue: String,
 ) {
     /** Human-readable description of accepted parameter values. */
     val valueType: String get() = kind.description
@@ -132,6 +134,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_GENERAL,
             "Stop after preparation and print a presolve summary without solving.",
+            "false",
         )
 
         /** Ordering of pivots during source affine elimination. */
@@ -140,6 +143,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.AFFINE_PIVOT_ORDER,
             CAT_PRESOLVE,
             "Pivot ordering during source affine elimination.",
+            "markowitz",
         )
 
         /** Keep structured readers and binary partitions during affine and structural rewriting. */
@@ -148,6 +152,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_PRESOLVE,
             "Keep structured factors and binary partitions during affine and structural rewrites.",
+            "false",
         )
 
         /** Factor/entry visit cap per rewrite impact observation; zero disables it. */
@@ -156,6 +161,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.INT,
             CAT_PRESOLVE,
             "Visit cap per productive rewrite impact observation; 0 disables it.",
+            "0",
         )
 
         /** Minimum relative gain that keeps a presolve round active. */
@@ -164,6 +170,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.DOUBLE,
             CAT_PRESOLVE,
             "Minimum relative reduction required to continue another presolve round.",
+            "0.001",
         )
 
         /** Maximum presolve rounds. */
@@ -172,6 +179,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.INT,
             CAT_PRESOLVE,
             "Maximum number of presolve rounds.",
+            "16 (by --presolve)",
         )
 
         /** Per-variable presolve probe allowance. */
@@ -180,6 +188,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.INT,
             CAT_PRESOLVE,
             "Maximum presolve probes per variable.",
+            "256 (by --presolve)",
         )
 
         /** Total presolve probe allowance. */
@@ -188,6 +197,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.INT,
             CAT_PRESOLVE,
             "Total presolve probe budget across all variables.",
+            "20000 (by --presolve)",
         )
 
         /** Shared decision and heuristic instruction allowance; null means unlimited. */
@@ -196,6 +206,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.ALLOWANCE,
             CAT_GENERAL,
             "Shared decision and heuristic instruction allowance.",
+            "unlimited",
         )
 
         /** Native open arithmetic work, independent of the shared node allowance. */
@@ -204,6 +215,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.ALLOWANCE,
             CAT_ARITHMETIC,
             "Open linear arithmetic work limit, separate from node-limit.",
+            "unlimited",
         )
 
         /** Cumulative source LP work, including preparation, numerical advances and certificates. */
@@ -212,6 +224,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.ALLOWANCE,
             CAT_LP,
             "Cumulative source LP work limit (preparation, advances, and certificates).",
+            "unlimited",
         )
 
         /** Cumulative source preparation, proof replay and modeled retained coverage allocation in bytes. */
@@ -220,6 +233,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.ALLOWANCE,
             CAT_LP,
             "Cumulative modeled byte limit for source LP preparation and replay.",
+            "unlimited",
         )
 
         /** Source LP operation ceiling for controlled comparisons. */
@@ -228,6 +242,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.INT,
             CAT_LP,
             "Maximum source LP operations per solve.",
+            "unlimited",
         )
 
         /** Checked source cuts in numerical and open integer feasibility traversal. */
@@ -236,6 +251,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_LP,
             "Enable checked source cuts in numerical companions and open integer feasibility.",
+            "true",
         )
 
         /** Point-based selection of checked numerical source rows. */
@@ -244,6 +260,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_LP,
             "Enable point-based selection of checked numerical source rows.",
+            "false",
         )
 
         /** Advisory integer branching from installed checked numerical cut supports. */
@@ -252,6 +269,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_LP,
             "Branch on integer variables supported by installed checked numerical cuts.",
+            "false",
         )
 
         /** Enable, disable or withhold learned numerical-search deductions. */
@@ -260,6 +278,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.STRING,
             CAT_LP,
             "Control learned deductions in numerical source search.",
+            "automatic",
         )
 
         /** Choose automatic, source-order or withheld numerical reliability branching. */
@@ -268,6 +287,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.STRING,
             CAT_LP,
             "Select automatic, source-order, or withheld numerical reliability branching.",
+            "automatic",
         )
 
         /** Bounded numerical source-bound aggregation control. */
@@ -276,6 +296,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_LP,
             "Enable bounded numerical source-bound aggregation cuts.",
+            "false",
         )
 
         internal val sourceRootAcceptedBound: ExecutionOption<Boolean> = ExecutionOption(
@@ -283,6 +304,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_LP,
             "Retain root accepted source LP bound for numerical optimality checks.",
+            "true",
         )
 
         internal val sourceFractionalMir: ExecutionOption<Boolean> = ExecutionOption(
@@ -290,6 +312,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_LP,
             "Enable fractional mixed-integer rounding cuts in source LP separation.",
+            "auto",
         )
 
         /** Bounded advisory incumbent completion under the exact companion's existing allowance. */
@@ -298,6 +321,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_LP,
             "Enable bounded advisory incumbent completion in source companions.",
+            "false",
         )
 
         /** Opt-in advisory integer center steps within the existing joint repair allowance. */
@@ -306,6 +330,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_LP,
             "Enable advisory integer center steps during joint source repair.",
+            "false",
         )
 
         /** Invocation-local checked numerical refutation reuse control. */
@@ -314,6 +339,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_LP,
             "Reuse checked numerical refutations within the current solve.",
+            "false",
         )
 
         /** Invocation-local checked numerical unit-prefix deduction control. */
@@ -322,6 +348,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_LP,
             "Enable checked numerical unit-prefix refutation propagation.",
+            "false",
         )
 
         /** Native polynomial or function arithmetic work; null means unlimited. */
@@ -330,6 +357,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.ALLOWANCE,
             CAT_ARITHMETIC,
             "Polynomial and transcendental real arithmetic work allowance.",
+            "auto",
         )
 
         /** Dense polynomial coefficient capacity; null means unlimited. */
@@ -338,6 +366,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.ALLOWANCE,
             CAT_ARITHMETIC,
             "Dense polynomial coefficient representation cap.",
+            "65536",
         )
 
         /** Polynomial matrix capacity; null means unlimited. */
@@ -346,6 +375,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.ALLOWANCE,
             CAT_ARITHMETIC,
             "Polynomial matrix cell capacity cap.",
+            "auto",
         )
 
         /** Nonlinear integer candidate attempts; null means unlimited. */
@@ -354,6 +384,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.ALLOWANCE,
             CAT_ARITHMETIC,
             "Nonlinear integer candidate completion attempt cap.",
+            "1024",
         )
 
         /** Nonlinear integer heuristic moves; null means unlimited. */
@@ -362,6 +393,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.ALLOWANCE,
             CAT_ARITHMETIC,
             "Nonlinear integer neighborhood heuristic move cap.",
+            "256",
         )
 
         /** Native heuristic proposal cap. */
@@ -370,6 +402,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.LONG,
             CAT_LOCAL_SEARCH,
             "Maximum local-search flip/move proposals per worker.",
+            "unlimited",
         )
 
         /** Native heuristic and finite traversal instruction cap. */
@@ -378,6 +411,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.LONG,
             CAT_LOCAL_SEARCH,
             "Maximum local-search evaluation instructions per worker.",
+            "unlimited",
         )
 
         /** ALNS destroy and repair iteration cap. */
@@ -386,6 +420,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.INT,
             CAT_LOCAL_SEARCH,
             "Maximum ALNS destroy-and-repair iterations.",
+            "50",
         )
 
         /** Shared open traversal restart cadence. */
@@ -394,6 +429,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.LONG,
             CAT_ARITHMETIC,
             "Restart cadence in shared decisions for open arithmetic traversal.",
+            "auto",
         )
 
         /** Open traversal branch policy. */
@@ -402,6 +438,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.OPEN_BRANCHING,
             CAT_ARITHMETIC,
             "Boolean branching policy for open arithmetic traversal.",
+            "auto",
         )
 
         /** Incremental source assertions and explained interval propagation in open linear traversal. */
@@ -410,6 +447,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_ARITHMETIC,
             "Use incremental assertions and explained interval propagation in open linear search.",
+            "true",
         )
 
         /** Optional open Boolean hint producer allowance. */
@@ -418,6 +456,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.LONG,
             CAT_ARITHMETIC,
             "Local-search flip budget for open-theory Boolean hint generation.",
+            "off",
         )
 
         /** Splits required before the open Boolean hint producer runs. */
@@ -426,6 +465,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.LONG,
             CAT_ARITHMETIC,
             "Minimum splits before triggering open-theory Boolean hint generation.",
+            "128",
         )
 
         /** The `max-decisions` execution setting. */
@@ -434,6 +474,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.LONG,
             CAT_BACKTRACK,
             "Maximum branching decisions per backtrack worker.",
+            "unlimited",
         )
 
         /** Strictly positive Luby restart unit. */
@@ -442,6 +483,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.POSITIVE_LONG,
             CAT_BACKTRACK,
             "Luby restart sequence base unit in conflicts (must be > 0).",
+            "per-arm",
         )
 
         /** The `adaptive-restart` execution setting. */
@@ -450,6 +492,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_BACKTRACK,
             "Enable Glucose-style LBD adaptive restarts.",
+            "per-arm",
         )
 
         /** The `ema-restart` execution setting. */
@@ -458,6 +501,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_BACKTRACK,
             "Enable exponential moving average (EMA) restart schedule.",
+            "per-arm",
         )
 
         /** The `mode-switching-restart` execution setting. */
@@ -466,6 +510,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_BACKTRACK,
             "Alternate focused and stable search restart modes.",
+            "per-arm",
         )
 
         /** The `phase-saving` execution setting. */
@@ -474,6 +519,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_BACKTRACK,
             "Reuse each variable's previous assigned polarity/value on branch.",
+            "per-arm",
         )
 
         /** The `target-phasing` execution setting. */
@@ -482,6 +528,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_BACKTRACK,
             "Guide polarity toward the deepest trail assignment reached so far.",
+            "per-arm",
         )
 
         /** The `solution-phasing` execution setting. */
@@ -490,6 +537,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_BACKTRACK,
             "Bias branching values toward the best incumbent solution.",
+            "per-arm",
         )
 
         /** The `rephase-interval` execution setting. */
@@ -498,6 +546,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.LONG,
             CAT_BACKTRACK,
             "Conflict interval between periodic polarity rephasing passes.",
+            "1000",
         )
 
         /** The `max-learned` execution setting. */
@@ -506,6 +555,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.INT,
             CAT_BACKTRACK,
             "Maximum retained learned clauses before clause-database reduction.",
+            "per-arm",
         )
 
         /** The `learned-memory-bytes` execution setting. */
@@ -514,6 +564,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.LONG,
             CAT_BACKTRACK,
             "Soft modeled-byte limit for the learned clause store.",
+            "unlimited",
         )
 
         /** The `learned-memory-work` execution setting. */
@@ -522,6 +573,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.LONG,
             CAT_BACKTRACK,
             "Visit allowance per learned-store memory reclamation attempt.",
+            "65536",
         )
 
         /** The `learned-memory-scratch-bytes` execution setting. */
@@ -530,6 +582,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.LONG,
             CAT_BACKTRACK,
             "Scratch byte budget per learned-store memory reclamation attempt.",
+            "1048576",
         )
 
         /** The `lbd-glue` execution setting. */
@@ -538,6 +591,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.INT,
             CAT_BACKTRACK,
             "Maximum LBD for learned clauses protected permanently as glue.",
+            "2",
         )
 
         /** The `tiered-db` execution setting. */
@@ -546,6 +600,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_BACKTRACK,
             "Use three-tier (core/mid/local) learned-clause management.",
+            "per-arm",
         )
 
         /** The `mid-lbd` execution setting. */
@@ -554,6 +609,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.INT,
             CAT_BACKTRACK,
             "Maximum LBD for mid-tier learned clauses.",
+            "6",
         )
 
         /** The `vivification` execution setting. */
@@ -562,6 +618,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_BACKTRACK,
             "Enable learned-clause vivification during inprocessing.",
+            "per-arm",
         )
 
         /** The `vivify-batch` execution setting. */
@@ -570,6 +627,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.INT,
             CAT_BACKTRACK,
             "Maximum clauses checked per vivification slice.",
+            "256",
         )
 
         /** The `subsumption` execution setting. */
@@ -578,6 +636,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_BACKTRACK,
             "Enable learned-clause subsumption and self-subsuming resolution.",
+            "per-arm",
         )
 
         /** The `subsume-batch` execution setting. */
@@ -586,6 +645,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.INT,
             CAT_BACKTRACK,
             "Maximum clauses checked per subsumption slice.",
+            "1024",
         )
 
         /** The `inprocessing-cadence` execution setting. */
@@ -594,6 +654,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.INT,
             CAT_BACKTRACK,
             "Restart cadence between inprocessing simplification slices.",
+            "1",
         )
 
         /** Enable stable-ID permanent-root clause simplification. */
@@ -602,6 +663,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_BACKTRACK,
             "Enable permanent-root clause simplification at level 0.",
+            "per-arm",
         )
 
         /** Maximum clauses examined per root simplification slice. */
@@ -610,6 +672,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.INT,
             CAT_BACKTRACK,
             "Maximum clauses examined per root simplification slice.",
+            "256",
         )
 
         /** Private Boolean work; -1 selects bounded automatic parity admission and zero disables it. */
@@ -618,6 +681,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.LONG,
             CAT_BACKTRACK,
             "Private Boolean rebuild work (-1 automatic, 0 disabled).",
+            "0",
         )
 
         /** Private modeled-byte grant, separate from canonical learned-memory scratch. */
@@ -626,6 +690,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.LONG,
             CAT_BACKTRACK,
             "Private modeled-byte budget for Boolean rebuilds.",
+            "shared",
         )
 
         /** Failed-literal probes per scheduled restart; zero disables probing. */
@@ -634,6 +699,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.INT,
             CAT_BACKTRACK,
             "Failed-literal probes per scheduled restart; 0 disables probing.",
+            "0",
         )
 
         /** Capture conditional binaries from consistent probes without changing failed-literal probing. */
@@ -642,6 +708,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_BACKTRACK,
             "Record conditional binary implications from consistent root probes.",
+            "true",
         )
 
         /** Skip global Native probes without a root fact or known binary propagation opportunity. */
@@ -650,6 +717,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_BACKTRACK,
             "Skip native root probes without known binary propagation opportunities.",
+            "false",
         )
 
         /** Prefer learned Boolean General neighborhoods without root facts or known binaries. */
@@ -658,6 +726,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_BACKTRACK,
             "Prefer learned Boolean neighborhoods during root probing.",
+            "false",
         )
 
         /** Maximum propagation work per root probe. */
@@ -666,6 +735,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.POSITIVE_LONG,
             CAT_BACKTRACK,
             "Maximum propagation work charged to a single root probe.",
+            "8192",
         )
 
         /** Containing work ceiling for one scheduled simplification slice. */
@@ -674,6 +744,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.LONG,
             CAT_BACKTRACK,
             "Total work cap for one scheduled inprocessing slice.",
+            "unlimited",
         )
 
         /** Cheap root scan work ceiling. */
@@ -682,6 +753,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.LONG,
             CAT_BACKTRACK,
             "Work cap for root-level scan during inprocessing.",
+            "unlimited",
         )
 
         /** Non-inprocessing work between optional probing slices; zero follows the shared root trigger. */
@@ -690,6 +762,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.LONG,
             CAT_BACKTRACK,
             "Non-inprocessing work between probing slices (0 follows shared root trigger).",
+            "0",
         )
 
         /** Failed-literal probe work ceiling. */
@@ -698,6 +771,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.LONG,
             CAT_BACKTRACK,
             "Work cap for failed-literal probing inside inprocessing.",
+            "unlimited",
         )
 
         /** Subsumption preparation and matching work ceiling. */
@@ -706,6 +780,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.LONG,
             CAT_BACKTRACK,
             "Work cap for subsumption inside inprocessing.",
+            "unlimited",
         )
 
         /** Vivification work ceiling. */
@@ -714,6 +789,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.LONG,
             CAT_BACKTRACK,
             "Work cap for vivification inside inprocessing.",
+            "unlimited",
         )
 
         /** Non-inprocessing work between safe-root opportunities; zero disables the trigger. */
@@ -722,6 +798,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.LONG,
             CAT_BACKTRACK,
             "Non-inprocessing work between safe-root opportunities (0 disables).",
+            "0",
         )
 
         /** Learned-clause growth between safe-root opportunities; zero disables the trigger. */
@@ -730,6 +807,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.INT,
             CAT_BACKTRACK,
             "Learned-clause count growth triggering inprocessing (0 disables).",
+            "0",
         )
 
         /** Non-inprocessing work required after a simplification attempt. */
@@ -738,6 +816,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.LONG,
             CAT_BACKTRACK,
             "Minimum non-inprocessing work required after an inprocessing attempt.",
+            "0",
         )
 
         /** Non-inprocessing work after the first complete root before optional slices. */
@@ -746,6 +825,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.LONG,
             CAT_BACKTRACK,
             "Non-inprocessing warmup work before optional inprocessing runs (0 disables).",
+            "0",
         )
 
         /** The `lp-auto-off-reprobe` execution setting. */
@@ -754,6 +834,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_LP,
             "Re-probe LP relaxation periodically after auto-shutoff.",
+            "true",
         )
 
         /** The `lp-component-split` execution setting. */
@@ -762,6 +843,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_LP,
             "Decompose the LP relaxation into disconnected variable components.",
+            "true",
         )
 
         /** The `lp-component-reuse` execution setting. */
@@ -770,6 +852,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_LP,
             "Reuse cached basis solutions for unchanged LP components.",
+            "true",
         )
 
         /** The `lp-adaptive-work` execution setting. */
@@ -778,6 +861,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_LP,
             "Scale LP relaxation work adaptively from recent bound-tightening yield.",
+            "true",
         )
 
         /** The `lp-branching` execution setting. */
@@ -786,6 +870,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_LP,
             "Use LP fractional values to guide integer branching.",
+            "true",
         )
 
         /** The `lp-directional-gains` execution setting. */
@@ -794,6 +879,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_LP,
             "Score fractional LP branching candidates by directional objective gains.",
+            "false",
         )
 
         /** The `lp-directional-advice` execution setting. */
@@ -802,6 +888,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_LP,
             "Use LP directional probes to choose branch polarity.",
+            "true",
         )
 
         /** The `lp-variable-shaving` execution setting. */
@@ -810,6 +897,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_LP,
             "Tighten integer bounds via LP reduced-cost / strong shaving probes.",
+            "by --lp",
         )
 
         /** The `lp-root-cuts` execution setting. */
@@ -818,6 +906,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_LP,
             "Generate cutting planes at the root LP relaxation.",
+            "true",
         )
 
         /** The `pb-learning` execution setting. */
@@ -826,6 +915,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_BACKTRACK,
             "Enable pseudo-Boolean cutting-planes conflict learning.",
+            "auto",
         )
 
         /** The `integer-row-learning` execution setting. */
@@ -834,6 +924,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_BACKTRACK,
             "Enable integer linear-row conflict learning.",
+            "false",
         )
 
         /** Admit optional derived integer rows independently of integer decision naming and derivation. */
@@ -842,6 +933,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_BACKTRACK,
             "Attach derived integer rows (false keeps first-UIP clauses only).",
+            "true",
         )
 
         /** Allow retained integer rows to supply arithmetic reasons and conflict seeds. */
@@ -850,6 +942,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_BACKTRACK,
             "Allow retained integer rows to participate as sources for later cuts.",
+            "true",
         )
 
         /** Per-conflict work allowance for integer row learning. */
@@ -858,6 +951,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.LONG,
             CAT_BACKTRACK,
             "Per-conflict word-priced work cap for cutting-planes conflict analysis.",
+            "262144",
         )
 
         /** Per-conflict cumulative modeled allocation allowance for integer row learning. */
@@ -866,6 +960,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.LONG,
             CAT_BACKTRACK,
             "Per-conflict modeled allocation byte cap for cutting-planes learning.",
+            "8388608",
         )
 
         /** Collect bounded propagation and explanation value diagnostics. */
@@ -874,6 +969,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_BACKTRACK,
             "Collect per-factor-family propagation and explanation diagnostics.",
+            "false",
         )
 
         /** Retry bounded historical Table explanations. */
@@ -882,6 +978,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_BACKTRACK,
             "Enable bounded historical Table explanation retries.",
+            "false",
         )
 
         /** Prefer lower measured propagation-family work with bounded queue bypasses. */
@@ -890,6 +987,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_BACKTRACK,
             "Order propagation worklist by measured propagator family cost.",
+            "false",
         )
 
         /** Check known redundancy failures before reconstructing sibling historical reasons. */
@@ -898,6 +996,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_BACKTRACK,
             "Preflight redundancy checks before reconstructing historical sibling reasons.",
+            "false",
         )
 
         /** The `pb-objective-cutoff` execution setting. */
@@ -906,6 +1005,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_BACKTRACK,
             "Enforce incumbent objective cutoffs as native pseudo-Boolean constraints.",
+            "false",
         )
 
         /** The `objective-guided-values` execution setting. */
@@ -914,6 +1014,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_BACKTRACK,
             "Bias value selection toward improving the objective.",
+            "per-arm",
         )
 
         /** The `var-selector` execution setting. */
@@ -922,6 +1023,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.VARIABLE_SELECTOR,
             CAT_BACKTRACK,
             "Branching variable selection heuristic.",
+            "per-arm",
         )
 
         /** The `val-selector` execution setting. */
@@ -930,6 +1032,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.VALUE_SELECTOR,
             CAT_BACKTRACK,
             "Branching value selection heuristic.",
+            "per-arm",
         )
 
         /** The `seed` execution setting. */
@@ -938,6 +1041,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.LONG,
             CAT_GENERAL,
             "Random seed override for solver workers (see also -r).",
+            "0",
         )
 
         /** The `dry-run-solver` execution setting. */
@@ -946,6 +1050,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_GENERAL,
             "Print the resolved solver / arm configuration to stderr without solving.",
+            "false",
         )
 
         /** The `noise` execution setting. */
@@ -954,6 +1059,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.DOUBLE,
             CAT_LOCAL_SEARCH,
             "Random-walk noise probability for WalkSAT / CBLS local search.",
+            "0.05 (cbls) / 0.5 (walksat)",
         )
 
         /** The `cb` execution setting. */
@@ -962,6 +1068,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.DOUBLE,
             CAT_LOCAL_SEARCH,
             "Break-score exponent for ProbSAT acceptance.",
+            "2.06",
         )
 
         /** The `skew-alpha` execution setting. */
@@ -970,6 +1077,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.DOUBLE,
             CAT_LOCAL_SEARCH,
             "Skew parameter for weighted random move selection.",
+            "0.0",
         )
 
         /** The `initial-temp` execution setting. */
@@ -978,6 +1086,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.DOUBLE,
             CAT_LOCAL_SEARCH,
             "Initial temperature for simulated annealing acceptance.",
+            "1.0",
         )
 
         /** The `cooling-rate` execution setting. */
@@ -986,6 +1095,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.DOUBLE,
             CAT_LOCAL_SEARCH,
             "Geometric temperature decay multiplier for simulated annealing.",
+            "0.999",
         )
 
         /** The `min-temp` execution setting. */
@@ -994,6 +1104,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.DOUBLE,
             CAT_LOCAL_SEARCH,
             "Minimum temperature floor for simulated annealing.",
+            "0.001",
         )
 
         /** The `smooth-prob` execution setting. */
@@ -1002,6 +1113,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.DOUBLE,
             CAT_LOCAL_SEARCH,
             "Probability of smoothing constraint weights on local minima.",
+            "0.4",
         )
 
         /** The `smooth-factor` execution setting. */
@@ -1010,6 +1122,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.DOUBLE,
             CAT_LOCAL_SEARCH,
             "Multiplicative factor applied during constraint weight smoothing.",
+            "0.8",
         )
 
         /** The `tabu-tenure` execution setting. */
@@ -1018,6 +1131,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.INT,
             CAT_LOCAL_SEARCH,
             "Number of moves a recently changed variable stays tabu.",
+            "10",
         )
 
         /** The `sources` execution setting. */
@@ -1026,6 +1140,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.SOURCES,
             CAT_LOCAL_SEARCH,
             "Local-search neighborhood move sources (e.g. violated,argmin; -name removes).",
+            "per-arm",
         )
 
         /** The `scoring` execution setting. */
@@ -1034,6 +1149,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.SCALAR_AXIS,
             CAT_LOCAL_SEARCH,
             "Local-search move scoring axis (e.g. cbls.break).",
+            "per-arm",
         )
 
         /** The `acceptance` execution setting. */
@@ -1042,6 +1158,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.SCALAR_AXIS,
             CAT_LOCAL_SEARCH,
             "Local-search move acceptance axis (e.g. walksat, sa, probsat).",
+            "per-arm",
         )
 
         /** The `restart` execution setting. */
@@ -1050,6 +1167,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.SCALAR_AXIS,
             CAT_LOCAL_SEARCH,
             "Local-search restart / perturbation axis.",
+            "per-arm",
         )
 
         /** The `strategy` execution setting. */
@@ -1058,6 +1176,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.STRING,
             CAT_LOCAL_SEARCH,
             "Local-search base recipe preset (e.g. cbls, feasibilityjump, probsat, sa).",
+            "auto",
         )
 
         /** The `arm` execution setting. */
@@ -1066,6 +1185,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.STRING,
             CAT_PORTFOLIO,
             "Pin one curated local-search arm by catalog label (e.g. cbls/fixed).",
+            "auto",
         )
 
         /** Explicit local-search objective policies, cycled across the selected worker slots. */
@@ -1074,6 +1194,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.STRING,
             CAT_LOCAL_SEARCH,
             "Comma-separated local-search objective guidance policies cycled across workers.",
+            "per-arm",
         )
 
         /** The `lambda` execution setting. */
@@ -1082,6 +1203,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.DOUBLE,
             CAT_LOCAL_SEARCH,
             "Penalty weight balancing constraint violation against objective cost.",
+            "1.0",
         )
 
         /** The `arms` execution setting. */
@@ -1090,6 +1212,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.INT,
             CAT_PORTFOLIO,
             "Total portfolio arm pool size (overrides auto-tuning from -p).",
+            "max(6, 2 * cores)",
         )
 
         /** The `ls` execution setting. */
@@ -1098,6 +1221,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.INT,
             CAT_PORTFOLIO,
             "Number of local-search arms in a mixed portfolio.",
+            "auto",
         )
 
         /** The `bt` execution setting. */
@@ -1106,6 +1230,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.INT,
             CAT_PORTFOLIO,
             "Number of backtrack arms in a mixed portfolio.",
+            "auto",
         )
 
         /** The `clause-share-lbd` execution setting. */
@@ -1114,6 +1239,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.INT,
             CAT_PORTFOLIO,
             "Maximum LBD of learned clauses exported to the shared portfolio pool.",
+            "6",
         )
 
         /** The `clause-share-len` execution setting. */
@@ -1122,6 +1248,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.INT,
             CAT_PORTFOLIO,
             "Maximum length of learned clauses exported to the shared portfolio pool.",
+            "12",
         )
 
         /** The `slice-work` execution setting. */
@@ -1130,6 +1257,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.LONG,
             CAT_PORTFOLIO,
             "Initial single-core portfolio slice work budget.",
+            "5000",
         )
 
         /** The `slice-max-work` execution setting. */
@@ -1138,6 +1266,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.LONG,
             CAT_PORTFOLIO,
             "Maximum single-core portfolio slice work budget.",
+            "150000",
         )
 
         /** The `slice-growth` execution setting. */
@@ -1146,6 +1275,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.DOUBLE,
             CAT_PORTFOLIO,
             "Geometric growth multiplier applied to portfolio slice work.",
+            "1.5",
         )
 
         /** Opt-in single-lane portfolio diagnostic work allowance. */
@@ -1154,6 +1284,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.LONG,
             CAT_PORTFOLIO,
             "Single-lane portfolio diagnostic work allowance.",
+            "none",
         )
 
         /** Drive every scheduling and admission decision from charged work instead of elapsed time. */
@@ -1162,6 +1293,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_GENERAL,
             "Schedule presolve, portfolio slices, and companions from work instead of time.",
+            "false",
         )
 
         /** Apply automatic bounded root defaults in eligible curated satisfaction pools. Defaults to true. */
@@ -1169,7 +1301,8 @@ class ExecutionOption<T> private constructor(
             "root-maintenance",
             ValueKind.BOOLEAN,
             CAT_PORTFOLIO,
-            "Enable automatic bounded root defaults in curated satisfaction pools (default true).",
+            "Enable automatic bounded root defaults in curated satisfaction pools.",
+            "true",
         )
 
         /** Optional modeled byte limit per shared learned-clause pool. */
@@ -1178,6 +1311,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.LONG,
             CAT_PORTFOLIO,
             "Optional modeled byte cap per shared learned-clause pool.",
+            "unlimited",
         )
 
         /** Allow the curated bounded core worker before the first incumbent. Default false. */
@@ -1186,6 +1320,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_PORTFOLIO,
             "Run bounded core-guided optimization worker before the first incumbent.",
+            "false",
         )
 
         /** Active companion lifetime in milliseconds, contained by the ordinary solve deadline. */
@@ -1194,6 +1329,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.LONG,
             CAT_PORTFOLIO,
             "Active lifetime in ms for portfolio companion workers.",
+            "4000",
         )
 
         internal val companionRepair: ExecutionOption<String> = ExecutionOption(
@@ -1201,6 +1337,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.STRING,
             CAT_PORTFOLIO,
             "Configure companion repair policy.",
+            "fixed",
         )
 
         /** Stream physical phase and lifecycle progress independently of deterministic work diagnostics. */
@@ -1209,6 +1346,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_PORTFOLIO,
             "Emit portfolio phase and lifecycle progress diagnostics.",
+            "false",
         )
 
         /** Select bounded private objective-core refinement. Default [CoreRefinementMode.AUTO]. */
@@ -1216,7 +1354,8 @@ class ExecutionOption<T> private constructor(
             "core-refinement",
             ValueKind.CORE_REFINEMENT,
             CAT_PORTFOLIO,
-            "Bounded refinement mode for objective-core queries (default auto).",
+            "Bounded refinement mode for objective-core queries.",
+            "auto",
         )
 
         /** The `phase-retention` execution setting. */
@@ -1225,6 +1364,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.DOUBLE,
             CAT_PORTFOLIO,
             "Fraction of saved phases retained when reseeding portfolio workers.",
+            "0.25",
         )
 
         /** Select ordinary rewards or opt-in accepted-source and gain-rate rewards. */
@@ -1233,6 +1373,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.STRING,
             CAT_PORTFOLIO,
             "Portfolio arm reward policy for adaptive slice scheduling.",
+            "ordinary",
         )
 
         /** Opt-in retained proof coverage share in [0.5, 1] for curated single-core finite optimization. */
@@ -1241,6 +1382,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.DOUBLE,
             CAT_PORTFOLIO,
             "Proof-coverage share in [0.5, 1] for single-core optimization portfolios.",
+            "auto",
         )
 
         /** Select retained non-restarting workers or all complete sessions for proof coverage. */
@@ -1249,6 +1391,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.STRING,
             CAT_PORTFOLIO,
             "Worker set counted toward portfolio proof coverage.",
+            "retained",
         )
 
         /** Override disjoint task admission; omission permits eligible native first-fail satisfaction queries. */
@@ -1257,6 +1400,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_PORTFOLIO,
             "Enable or disable disjoint Boolean proof tasks in single-core portfolios.",
+            "auto",
         )
 
         /** Select ordinary LP probes or defer them until the other initial probes finish or find an incumbent. */
@@ -1265,6 +1409,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.STRING,
             CAT_PORTFOLIO,
             "Control when LP probes start during initial portfolio probing.",
+            "ordinary",
         )
 
         /** Select initial probe ordering, budgets or measured heuristic admission. */
@@ -1273,6 +1418,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.STRING,
             CAT_PORTFOLIO,
             "Configure initial portfolio probe ordering and budgets.",
+            "ordinary",
         )
 
         internal val portfolioPublications: ExecutionOption<String> = ExecutionOption(
@@ -1280,6 +1426,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.STRING,
             CAT_PORTFOLIO,
             "Configure portfolio incumbent publication policy.",
+            "immediate",
         )
 
         /** The `reseed-stale-threshold` execution setting. */
@@ -1288,6 +1435,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.INT,
             CAT_PORTFOLIO,
             "Stale slices before reseeding a portfolio worker.",
+            "3",
         )
 
         /** The `ls-residuals` execution setting. */
@@ -1296,6 +1444,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_LOCAL_SEARCH,
             "Include constraint residual diagnostics in local-search statistics.",
+            "false",
         )
 
         /** The `ls-phase-times` execution setting. */
@@ -1304,6 +1453,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_LOCAL_SEARCH,
             "Include per-phase timing breakdowns in local-search statistics.",
+            "false",
         )
 
         /** The `bt-arm` execution setting. */
@@ -1312,6 +1462,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.LABELS,
             CAT_PORTFOLIO,
             "Pin named backtrack arms by catalog label (comma-separated).",
+            "auto",
         )
 
         /** All registered execution options in declaration order. */
