@@ -65,7 +65,7 @@ internal class MatrixOccurrenceIndex(
         }
     }
 
-    internal fun unindexRow(slot: Int, row: MatrixRow) {
+    internal fun unindexRow(row: MatrixRow) {
         val refs = row.refs
         for (k in refs.indices) {
             val ref = refs[k]
