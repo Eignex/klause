@@ -742,4 +742,103 @@ class LpBoundingTest : RuntimeInitializedTest() {
             "root bound ${s.lp.rootBound}, optimum ${res.objective}",
         )
     }
+
+    @Test
+    fun `numerical relaxation bound prune should round up for an integer-valued objective`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 3,
+            intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 5), IntDomain(1, 5)),
+            factors = arrayOf<Factor>(Linear(intArrayOf(1, 1, -3), intArrayOf(0, 1, 2), LinearOp.GE, 0)),
+        )
+        val objective = LinearObjective(intCoefficients = longArrayOf(1L, 1L, 0L))
+        val sink = SolveStatsSink(backend = "numerical-integral-prune")
+        val context = LpSolveContext(numericalDeductions = true)
+        LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink, context).use { engine ->
+            val relaxer = assertNotNull(engine.lpRelaxer)
+            val session = PropagationSession(problem)
+
+            assertTrue(engine.sparseSafePrune(relaxer, session, 3.0, sink, ExecutionControl.Never, -1, true).prune)
+            assertFalse(engine.sparseSafePrune(relaxer, session, 4.0, sink, ExecutionControl.Never, -1, true).prune)
+            assertTrue(engine.sparseCertifiedPrune(relaxer, session, 3.0, sink, ExecutionControl.Never).prune)
+            assertEquals(3.0, engine.rootLpRelaxationBound(relaxer, emptyList()))
+        }
+    }
+
+    @Test
+    fun `numerical relaxation bound prune should round up a fractional bound on an integer objective`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 3,
+            intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 5), IntDomain(1, 5)),
+            factors = arrayOf<Factor>(Linear(intArrayOf(2, 2, -5), intArrayOf(0, 1, 2), LinearOp.GE, 0)),
+        )
+        val objective = LinearObjective(intCoefficients = longArrayOf(1L, 1L, 0L))
+        val sink = SolveStatsSink(backend = "numerical-fractional-integral-prune")
+        val context = LpSolveContext(numericalDeductions = true)
+        LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink, context).use { engine ->
+            val relaxer = assertNotNull(engine.lpRelaxer)
+            val session = PropagationSession(problem)
+
+            assertTrue(engine.sparseSafePrune(relaxer, session, 3.0, sink, ExecutionControl.Never, -1, true).prune)
+            assertFalse(engine.sparseSafePrune(relaxer, session, 4.0, sink, ExecutionControl.Never, -1, true).prune)
+            assertEquals(3.0, engine.rootLpRelaxationBound(relaxer, emptyList()))
+        }
+    }
+
+    @Test
+    fun `numerical relaxation bound prune should round up an equality-defined integral objective`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 3,
+            intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 5), IntDomain(1, 5)),
+            factors = arrayOf<Factor>(
+                Linear(intArrayOf(1, 1, -3), intArrayOf(0, 1, 2), LinearOp.GE, 0),
+                Linear(
+                    intArrayOf(0, 1), doubleArrayOf(-1.0, -1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 0.0,
+                ),
+            ),
+            numRealVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(10.0),
+        )
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
+        val sink = SolveStatsSink(backend = "numerical-equality-integral-prune")
+        val context = LpSolveContext(numericalDeductions = true)
+        LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink, context).use { engine ->
+            val relaxer = assertNotNull(engine.lpRelaxer)
+            val session = PropagationSession(problem)
+
+            assertTrue(engine.sparseSafePrune(relaxer, session, 3.0, sink, ExecutionControl.Never, -1, true).prune)
+            assertFalse(engine.sparseSafePrune(relaxer, session, 4.0, sink, ExecutionControl.Never, -1, true).prune)
+        }
+    }
+
+    @Test
+    fun `numerical relaxation bound prune should not round a non-integral objective`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 3,
+            intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 5), IntDomain(1, 5)),
+            factors = arrayOf<Factor>(
+                Linear(intArrayOf(1, 1, -3), intArrayOf(0, 1, 2), LinearOp.GE, 0),
+                Linear(
+                    intArrayOf(0, 1), doubleArrayOf(-0.5, -0.5), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 0.0,
+                ),
+            ),
+            numRealVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(10.0),
+        )
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
+        val sink = SolveStatsSink(backend = "numerical-nonintegral-prune")
+        val context = LpSolveContext(numericalDeductions = true)
+        LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink, context).use { engine ->
+            val relaxer = assertNotNull(engine.lpRelaxer)
+            val session = PropagationSession(problem)
+
+            assertFalse(engine.sparseSafePrune(relaxer, session, 2.0, sink, ExecutionControl.Never, -1, true).prune)
+            assertTrue(engine.sparseSafePrune(relaxer, session, 1.4, sink, ExecutionControl.Never, -1, true).prune)
+        }
+    }
 }

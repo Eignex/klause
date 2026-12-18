@@ -233,9 +233,10 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
             return "D${session.decisionLevel}_A${operands}_B${ordinary}_G$optimal-${gap.column}" +
                 "_X${pricing}_Q${batch}_P${scope()}"
         }
-        val prune = exact(full) >= cutoff
+        val boundForCutoff = certificate.roundedLowerBound
+        val prune = exact(boundForCutoff) >= cutoff
         if (!prune) {
-            val shortfall = (cutoff.toDouble() - full) / maxOf(1.0, abs(cutoff.toDouble()))
+            val shortfall = (cutoff.toDouble() - boundForCutoff) / maxOf(1.0, abs(cutoff.toDouble()))
             if (shortfall < (closestOpen?.shortfall ?: Double.POSITIVE_INFINITY)) {
                 closestOpen = OpenReceipt(shortfall, family, receipt())
             }
@@ -246,7 +247,7 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
             recorded++
             event("FLOAT_RECEIPT", receipt())
         }
-        recordPruneBound(full)
+        recordPruneBound(boundForCutoff)
         sink.lp.observePrune()
         event("CHECKED_USE", "BOUND_PRUNE")
         LpClaim.BOUND.consumed(sink.lp.certificationObserver(LpRoute.NODE))

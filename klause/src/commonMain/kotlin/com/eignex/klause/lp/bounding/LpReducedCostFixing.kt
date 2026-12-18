@@ -41,6 +41,7 @@ import com.eignex.util.numbers.Int128
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.subExact
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.nextUp
 
 @Suppress("LongParameterList")
@@ -227,11 +228,15 @@ internal fun LpEngine.applySparseReducedCostFixing(
 ): Boolean {
     if (cancellation.pollStop() ) return false
     if ( !cert.belongsTo(relaxation.model, sink.lp.certificationObserver(LpRoute.NODE))) return false
-    val sourceRange = sourceObjectiveRange(relaxation)
+    val sourceRange = if (numericalDeductions && !(learn && objectiveVar >= 0 && objectiveAscending)) {
+        null
+    } else {
+        sourceObjectiveRange(relaxation)
+    }
     val incumbentMax = if (!bound.isFinite()) {
         objectiveCeiling ?: return false
     } else if (sourceRange != null || permitsIntegralObjectiveCutoff(cert)) {
-        val ceiling = enclosingCutoff(bound)?.ceilLong() ?: return false
+        val ceiling = enclosingIntegralCutoff(bound) ?: return false
         if (ceiling == Long.MIN_VALUE) return false
         BigFraction.ofLong(ceiling - 1L)
     } else {
@@ -456,7 +461,7 @@ internal fun reducedCostFixingReasons(
 
 internal fun LpEngine.permitsIntegralObjectiveCutoff(cert: LpDeductionCertificate): Boolean {
     val rows = cert.integralObjectiveRows() ?: return false
-    return rows.isNotEmpty() || problem.numRealVars > 0
+    return numericalDeductions || rows.isNotEmpty() || problem.numRealVars > 0
 }
 
 internal fun LpEngine.sourceObjectiveRange(relaxation: LpRelaxation): LongRange? {
@@ -518,6 +523,14 @@ internal fun enclosingCutoff(bound: Double): BigFraction? {
     if (!bound.isFinite()) return null
     // Wide Long incumbents can share a Double bin; its upper neighbor encloses every such source value.
     return BigFraction.ofDouble(if (abs(bound) >= EXACT_INTEGER_DOUBLE_LIMIT) bound.nextUp() else bound)
+}
+
+internal fun enclosingIntegralCutoff(bound: Double): Long? {
+    if (!bound.isFinite()) return null
+    val enclosed = if (abs(bound) >= EXACT_INTEGER_DOUBLE_LIMIT) bound.nextUp() else bound
+    val ceiling = ceil(enclosed)
+    if (!ceiling.isFinite() || ceiling < Long.MIN_VALUE.toDouble() || ceiling >= Long.MAX_VALUE.toDouble()) return null
+    return ceiling.toLong()
 }
 
 internal fun LpEngine.sourceObjectiveCutoff(

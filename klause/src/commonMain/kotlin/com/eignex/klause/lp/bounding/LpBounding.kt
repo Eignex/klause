@@ -25,6 +25,7 @@ import com.eignex.klause.lp.engine.LpSolvePhase
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.MixedCertificateMeter
 import com.eignex.klause.lp.engine.TableauCutSolver
+import com.eignex.klause.lp.engine.UNIT_ROUNDOFF
 import com.eignex.klause.lp.engine.acceptNullable
 import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.engine.ceilLong
@@ -34,6 +35,7 @@ import com.eignex.klause.lp.engine.checkedLpConflict
 import com.eignex.klause.lp.engine.checkedLpWitness
 import com.eignex.klause.lp.engine.exactBits
 import com.eignex.klause.lp.engine.hasIntegralObjective
+import com.eignex.klause.lp.engine.lowerBoundAsDouble
 import com.eignex.klause.lp.engine.lpConditioning
 import com.eignex.klause.lp.engine.newComponentTableauCutSolver
 import com.eignex.klause.lp.engine.newPersistentLpSolver
@@ -60,7 +62,9 @@ import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.mulExact
+import kotlin.math.abs
 import kotlin.math.nextUp
+import kotlin.math.round
 
 internal fun LpEngine.linearLowerBound(obj: LinearObjective, session: PropagationSession): Long = try {
     val sp = session.problem
@@ -678,62 +682,90 @@ internal fun LpEngine.sparseSafePrune(
     }
     observeCutUse(boundRel, cert, "BINDING_CERTIFICATE")
     if (cancellation.pollStop()) return LpNodeOutcome(false, null)
-    val rationalCutoff = if (canPrune &&
-        (cert?.let { permitsIntegralObjectiveCutoff(it) } == true || !boundRel.model.hasIntegralObjective())
-    ) {
-        BigFraction.ofDouble(bound.nextUp())
+    val full: BigFraction
+    val sourceRange: LongRange?
+    if (numericalDeductions) {
+        if (numerical == null) {
+            val trial = numericalCutTrial
+            if (canPrune && trial != null) {
+                val threshold = numericalCutoff(bound, nodeView?.integralObjectiveRows?.value != null)
+                if (threshold != null && trial.prune(this, session, boundRel, boundRes, null, threshold, bound,
+                        cancellation)
+                ) return LpNodeOutcome(true, null)
+            }
+            return LpNodeOutcome(false, optimalBasis)
+        }
+        if (canPrune) {
+            numericalPruneBound(numerical, boundRel.objectiveConstant, bound)?.let { pruneBound ->
+                recordPruneBound(pruneBound)
+                observeCutUse(boundRel, numerical, "BOUND_PRUNE")
+                sink.lp.observePrune()
+                LpClaim.BOUND.consumed(sink.lp.certificationObserver(LpRoute.NODE))
+                return LpNodeOutcome(true, null)
+            }
+            numericalCutTrial?.let { trial ->
+                val threshold = numericalCutoff(bound, numerical.isIntegralObjective())
+                val ordinary = checkNotNull(BigFraction.ofDouble(numerical.lowerBound)) +
+                    BigFraction.ofLong(boundRel.objectiveConstant)
+                if (threshold != null && trial.prune(this, session, boundRel, boundRes,
+                        ordinary, threshold, bound, cancellation)
+                ) return LpNodeOutcome(true, null)
+            }
+        }
+        sourceRange = if (canPropagate) sourceObjectiveRange(boundRel) else null
+        full = checkNotNull(BigFraction.ofDouble(numerical.roundedLowerBound)) +
+            BigFraction.ofLong(boundRel.objectiveConstant)
     } else {
-        null
-    }
-    if (rationalCutoff != null && cert != null) {
-        val lower = cert.exactObjectiveBound()
-        val words = (maxOf(Long.SIZE_BITS, exactBits(listOf(lower, rationalCutoff))) + 63L) / 64L
-        noteNodeOverhead(4L * words * words)
-        val full = lower + BigFraction.ofLong(boundRel.objectiveConstant)
-        val integralCutoff = if (permitsIntegralObjectiveCutoff(cert)) enclosingCutoff(bound)?.ceilLong() else null
-        if ((integralCutoff != null && full.ceilLong()?.let { it >= integralCutoff } == true) ||
-            full >= rationalCutoff
+        val rationalCutoff = if (canPrune &&
+            (cert?.let { permitsIntegralObjectiveCutoff(it) } == true || !boundRel.model.hasIntegralObjective())
         ) {
+            BigFraction.ofDouble(bound.nextUp())
+        } else {
+            null
+        }
+        if (rationalCutoff != null && cert != null) {
+            val lower = cert.exactObjectiveBound()
+            val words = (maxOf(Long.SIZE_BITS, exactBits(listOf(lower, rationalCutoff))) + 63L) / 64L
+            noteNodeOverhead(4L * words * words)
+            val certFull = lower + BigFraction.ofLong(boundRel.objectiveConstant)
+            val integralCutoff = if (permitsIntegralObjectiveCutoff(cert)) enclosingCutoff(bound)?.ceilLong() else null
+            if ((integralCutoff != null && certFull.ceilLong()?.let { it >= integralCutoff } == true) ||
+                certFull >= rationalCutoff
+            ) {
+                recordPruneBound(certFull.floorDouble())
+                sink.lp.observePrune()
+                observeCutUse(boundRel, cert, "BOUND_PRUNE")
+                LpClaim.BOUND.consumed(sink.lp.certificationObserver(LpRoute.NODE))
+                return LpNodeOutcome(true, null)
+            }
+        }
+        // Neither the float safe bound nor the integer-multiplier bound dominates, so take the tighter.
+        val lower = certifiedTightObjectiveLowerBound(
+            boundRel.model.alsoCharged(this),
+            boundRes.duals,
+            cert,
+            sink.lp.certificationObserver(LpRoute.NODE),
+            solveContext.certificationPolicy,
+        )
+        if (lower == null) {
+            val prune = rowMeter != null &&
+                applyMixedRowBounds(boundRel, session, sink, learn, cancellation, rowMeter, relaxer) {
+                    optimalBasis =
+                        null
+                }
+            return LpNodeOutcome(prune, if (prune) null else optimalBasis)
+        }
+        full = checkNotNull(BigFraction.ofDouble(lower)) + BigFraction.ofLong(boundRel.objectiveConstant)
+        sourceRange = sourceObjectiveRange(boundRel)
+        val cutoff = if (canPrune) sourceObjectiveCutoff(boundRel, bound, sourceRange) else null
+        if (cutoff != null && full >= cutoff) {
             recordPruneBound(full.floorDouble())
+            observeAcceptedCutBoundUse(boundRel, cert, boundRes.duals, cutoff, "BOUND_PRUNE")
             sink.lp.observePrune()
-            observeCutUse(boundRel, cert, "BOUND_PRUNE")
             LpClaim.BOUND.consumed(sink.lp.certificationObserver(LpRoute.NODE))
             return LpNodeOutcome(true, null)
         }
     }
-    // Neither the float safe bound nor the integer-multiplier bound dominates, so take the tighter.
-    val lower = if (numericalDeductions) numerical?.lowerBound else certifiedTightObjectiveLowerBound(
-        boundRel.model.alsoCharged(this),
-        boundRes.duals,
-        cert,
-        sink.lp.certificationObserver(LpRoute.NODE),
-        solveContext.certificationPolicy,
-    )
-    if (lower == null) {
-        val trial = numericalCutTrial
-        if (canPrune && trial != null) {
-            val threshold = sourceObjectiveCutoff(boundRel, bound)
-            if (threshold != null && trial.prune(this, session, boundRel, boundRes, null, threshold, bound,
-                    cancellation)
-            ) return LpNodeOutcome(true, null)
-        }
-        val prune = rowMeter != null &&
-            applyMixedRowBounds(boundRel, session, sink, learn, cancellation, rowMeter, relaxer) { optimalBasis = null }
-        return LpNodeOutcome(prune, if (prune) null else optimalBasis)
-    }
-    val full = checkNotNull(BigFraction.ofDouble(lower)) + BigFraction.ofLong(boundRel.objectiveConstant)
-    val sourceRange = sourceObjectiveRange(boundRel)
-    val cutoff = if (canPrune) sourceObjectiveCutoff(boundRel, bound, sourceRange) else null
-    if (cutoff != null && full >= cutoff) {
-        recordPruneBound(full.floorDouble())
-        observeAcceptedCutBoundUse(boundRel, cert, boundRes.duals, cutoff, "BOUND_PRUNE")
-        sink.lp.observePrune()
-        LpClaim.BOUND.consumed(sink.lp.certificationObserver(LpRoute.NODE))
-        return LpNodeOutcome(true, null)
-    }
-    if (cutoff != null && numericalCutTrial?.prune(this, session, boundRel, boundRes,
-            full, cutoff, bound, cancellation) == true
-    ) return LpNodeOutcome(true, null)
     // With learning, propagate the exact certified bound, the only one the reduced-cost reason proves;
     // otherwise tighten reason-less to the ceiling of the combined bound.
     if (canPropagate && sourceRange != null) {
@@ -872,6 +904,17 @@ internal fun LpEngine.sparseCertifiedPrune(
     }
     if (result == null) return LpNodeOutcome(false, null)
     if (cancellation.pollStop()) return LpNodeOutcome(false, null)
+    if (numericalDeductions) {
+        val cert = FloatDeductionCertificate.of(
+            relaxation.model, result.duals, sink.lp.certificationObserver(LpRoute.NODE),
+        ) ?: return LpNodeOutcome(false, null)
+        val pruneBound = numericalPruneBound(cert, relaxation.objectiveConstant, bound)
+            ?: return LpNodeOutcome(false, null)
+        recordPruneBound(pruneBound)
+        sink.lp.observePrune()
+        LpClaim.BOUND.consumed(sink.lp.certificationObserver(LpRoute.NODE))
+        return LpNodeOutcome(true, null)
+    }
     val lb = objectiveLowerBound(
         relaxation.model, result.duals, sink.lp.certificationObserver(LpRoute.NODE), charged = true,
     )
@@ -962,11 +1005,45 @@ internal fun LpEngine.objectiveLowerBound(
     observer: LpCertificationObserver?,
     charged: Boolean = false,
 ): Double? = if (numericalDeductions) {
-    FloatDeductionCertificate.of(model, duals)?.lowerBound
+    FloatDeductionCertificate.of(model, duals, observer)?.roundedLowerBound
 } else {
     certifiedTightObjectiveLowerBound(
         if (charged) model.alsoCharged(this) else model, duals, observer, solveContext.certificationPolicy,
     )
+}
+
+private fun numericalPruneBound(
+    cert: FloatDeductionCertificate,
+    objectiveConstant: Long,
+    bound: Double,
+): Double? {
+    if (!bound.isFinite()) return null
+    if (cert.isIntegralObjective()) {
+        val integralBound = cert.objectiveBoundCeil(objectiveConstant)
+        val integralCutoff = enclosingIntegralCutoff(bound)
+        if (integralBound != null && integralCutoff != null) {
+            return if (integralBound >= integralCutoff) lowerBoundAsDouble(integralBound) else null
+        }
+    }
+    val full = numericalSourceLowerBound(cert.lowerBound, objectiveConstant)
+    return if (full >= bound.nextUp()) full else null
+}
+
+private fun numericalCutoff(bound: Double, integral: Boolean): BigFraction? {
+    if (!bound.isFinite()) return null
+    return if (integral) enclosingCutoff(bound) else BigFraction.ofDouble(bound.nextUp())
+}
+
+internal fun numericalSourceLowerBound(lower: Double, objectiveConstant: Long): Double {
+    if (objectiveConstant == 0L) return lower
+    val constant = lowerBoundAsDouble(objectiveConstant)
+    val sum = lower + constant
+    if (!sum.isFinite()) return sum
+    if (lower == round(lower) && abs(lower) < EXACT_INTEGER_DOUBLE_LIMIT &&
+        abs(objectiveConstant.toDouble()) < EXACT_INTEGER_DOUBLE_LIMIT &&
+        abs(sum) < EXACT_INTEGER_DOUBLE_LIMIT
+    ) return sum
+    return sum - 2 * UNIT_ROUNDOFF * (abs(lower) + abs(constant))
 }
 
 // An empty numerical ray refutes the node without a combination a learned clause can cite.
