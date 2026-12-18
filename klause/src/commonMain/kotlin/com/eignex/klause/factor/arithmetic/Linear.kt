@@ -263,11 +263,9 @@ class Linear private constructor(
         emitLinearKey(it, boolLits, vars, realVars, storage, reification, activatorLit)
     }
 
-    // Plain 64-bit integer rows (unconditional, implied or equivalent) hash without allocating a remapped factor.
+    // 64-bit integer-only rows (single or ranged, unconditional, implied or equivalent) hash without allocating.
     override fun remapStructuralHash(mapping: VarRemap): Int =
-        if (storage is LinearStorage.Int64 && boolLits.isEmpty() && realVars.isEmpty() &&
-            !storage.isRange && !storage.hasDistinctDivisors
-        ) {
+        if (storage is LinearStorage.Int64 && boolLits.isEmpty() && realVars.isEmpty()) {
             hashRemappedKey(FactorKind.LINEAR, mapping) {
                 emitLinearKey(it, boolLits, vars, realVars, storage, reification, activatorLit)
             }
@@ -299,7 +297,7 @@ class Linear private constructor(
          * approximation. One-sided `>=` rows canonicalize to `<=`; integral strict bounds without
          * real columns normalize to closed integral thresholds.
          */
-        fun ofExact(
+        fun exact(
             refs: IntArray,
             coefficients: List<BigFraction>,
             op: LinearOp,
@@ -313,7 +311,7 @@ class Linear private constructor(
          * Exact rational interval `lower ≤/< Σ coeffs·terms ≤/< upper` with optional per-side
          * source-tolerance divisors and optional [Reification.IMPLIED] activation.
          */
-        fun ofExactInterval(
+        fun exactInterval(
             refs: IntArray,
             coefficients: List<BigFraction>,
             lower: BigFraction?,
@@ -334,7 +332,7 @@ class Linear private constructor(
          * Binary64 comparison over optional Boolean, integer and real terms, with optional
          * [Reification.IMPLIED] or [Reification.EQUIVALENT] activation.
          */
-        fun ofReal(
+        fun real(
             intVars: IntArray,
             intCoeffs: DoubleArray,
             realVars: IntArray,
@@ -357,7 +355,7 @@ class Linear private constructor(
          * Binary64 ranged interval `lower ≤/< Σ coeffs·terms ≤/< upper`, with optional
          * [Reification.IMPLIED] activation.
          */
-        fun ofRealInterval(
+        fun realInterval(
             intVars: IntArray,
             intCoeffs: DoubleArray,
             realVars: IntArray,

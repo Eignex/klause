@@ -257,11 +257,11 @@ class LinearTest {
         assertEquals(Linear.Reification.EQUIVALENT, eqGe.reification)
         assertFalse(eqGe.isPlainIntegerRow)
 
-        val realGeZero = Linear.ofReal(
+        val realGeZero = Linear.real(
             intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
             LinearOp.GE, 0.0, reification = Linear.Reification.EQUIVALENT, activatorLit = posAct,
         )
-        val realLeZero = Linear.ofReal(
+        val realLeZero = Linear.real(
             intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(-1.0),
             LinearOp.LE, 0.0, reification = Linear.Reification.EQUIVALENT, activatorLit = posAct,
         )
@@ -283,7 +283,7 @@ class LinearTest {
     @Test
     fun `implied linear row should hide unconditional linearForm and expose guardedForm and toleranceRows`() {
         val guard = Lit.make(0, false)
-        val row = Linear.ofExactInterval(
+        val row = Linear.exactInterval(
             intArrayOf(Term.ofIntVar(0)),
             listOf(BigFraction.ONE),
             BigFraction.ofLong(1),
@@ -326,7 +326,7 @@ class LinearTest {
 
     @Test
     fun `exact linear rows should support boolean terms and clear rational denominators`() {
-        val row = Linear.ofExact(
+        val row = Linear.exact(
             intArrayOf(Term.ofLit(Lit.make(0, false)), Term.ofIntVar(0)),
             listOf(BigFraction.of(bigIntOf(1), bigIntOf(2)), BigFraction.ONE),
             LinearOp.LE,
@@ -346,7 +346,7 @@ class LinearTest {
         val codecs = FactorCodecs.builtin
         val samples = listOf(
             Linear.reified(Lit.make(0, true), longArrayOf(3L, -2L), intArrayOf(0, 1), LinearOp.LE, 7L),
-            Linear.ofExactInterval(
+            Linear.exactInterval(
                 intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
                 listOf(BigFraction.ONE, BigFraction.of(bigIntOf(1), bigIntOf(2))),
                 BigFraction.of(bigIntOf(1), bigIntOf(3)),
@@ -354,11 +354,11 @@ class LinearTest {
                 reification = Linear.Reification.IMPLIED,
                 activatorLit = Lit.make(0, false),
             ),
-            Linear.ofRealInterval(
+            Linear.realInterval(
                 intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.5, -0.5),
                 lower = -2.0, upper = 3.5,
             ),
-            Linear.ofReal(
+            Linear.real(
                 intArrayOf(0), doubleArrayOf(1.0), intArrayOf(), doubleArrayOf(),
                 LinearOp.LE, 2.5, strict = true, reification = Linear.Reification.EQUIVALENT,
                 activatorLit = Lit.make(0, true),

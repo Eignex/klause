@@ -927,17 +927,13 @@ internal fun remapLinear(
     mapping: VarRemap,
 ): Linear {
     val mappedActivator = if (activatorLit == Lit.NONE) Lit.NONE else {
-        val mappedVar = mapping.bool(Lit.variable(activatorLit))
-        require(mappedVar >= 0) { "removed linear row activator" }
-        Lit.make(mappedVar, Lit.isPositive(activatorLit))
+        require(mapping.bool(Lit.variable(activatorLit)) >= 0) { "removed linear row activator" }
+        mapping.lit(activatorLit)
     }
     return when (storage) {
         is LinearStorage.Float64 -> {
             val (boolCoeffs, intCoeffs) = splitRealConsts(storage.discreteCoefficients, boolLits.size)
-            val mappedBools = IntArray(boolLits.size) { k ->
-                val lit = boolLits[k]
-                Lit.make(mapping.bool(Lit.variable(lit)), Lit.isPositive(lit))
-            }
+            val mappedBools = mapping.lits(boolLits)
             val a = storage.accepted
             val bounds = when (a) {
                 is LinearRowSet.Excluded -> FloatBounds(a.point, null, false, false, true)
@@ -1022,10 +1018,7 @@ private fun remapExactStorage(
     val mappedRefs = IntArray(total) { k ->
         val boolCount = boolLits.size
         when {
-            k < boolCount -> {
-                val lit = boolLits[k]
-                Term.ofLit(Lit.make(mapping.bool(Lit.variable(lit)), Lit.isPositive(lit)))
-            }
+            k < boolCount -> Term.ofLit(mapping.lit(boolLits[k]))
             k < boolCount + vars.size -> Term.ofIntVar(mapping.int(vars[k - boolCount]))
             else -> Term.ofRealVar(mapping.real(realVars[k - boolCount - vars.size]))
         }

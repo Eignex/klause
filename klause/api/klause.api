@@ -1424,15 +1424,15 @@ public final class com/eignex/klause/factor/arithmetic/Linear : com/eignex/klaus
 }
 
 public final class com/eignex/klause/factor/arithmetic/Linear$Companion {
+	public final fun exact ([ILjava/util/List;Lcom/eignex/klause/ir/LinearOp;Lcom/eignex/util/numbers/BigFraction;ZLcom/eignex/klause/factor/arithmetic/Linear$Reification;I)Lcom/eignex/klause/factor/arithmetic/Linear;
+	public static synthetic fun exact$default (Lcom/eignex/klause/factor/arithmetic/Linear$Companion;[ILjava/util/List;Lcom/eignex/klause/ir/LinearOp;Lcom/eignex/util/numbers/BigFraction;ZLcom/eignex/klause/factor/arithmetic/Linear$Reification;IILjava/lang/Object;)Lcom/eignex/klause/factor/arithmetic/Linear;
+	public final fun exactInterval ([ILjava/util/List;Lcom/eignex/util/numbers/BigFraction;Lcom/eignex/util/numbers/BigFraction;ZZLkotlin/Pair;Lcom/eignex/klause/factor/arithmetic/Linear$Reification;I)Lcom/eignex/klause/factor/arithmetic/Linear;
+	public static synthetic fun exactInterval$default (Lcom/eignex/klause/factor/arithmetic/Linear$Companion;[ILjava/util/List;Lcom/eignex/util/numbers/BigFraction;Lcom/eignex/util/numbers/BigFraction;ZZLkotlin/Pair;Lcom/eignex/klause/factor/arithmetic/Linear$Reification;IILjava/lang/Object;)Lcom/eignex/klause/factor/arithmetic/Linear;
 	public final fun implied (I[J[ILcom/eignex/klause/ir/LinearOp;J)Lcom/eignex/klause/factor/arithmetic/Linear;
-	public final fun ofExact ([ILjava/util/List;Lcom/eignex/klause/ir/LinearOp;Lcom/eignex/util/numbers/BigFraction;ZLcom/eignex/klause/factor/arithmetic/Linear$Reification;I)Lcom/eignex/klause/factor/arithmetic/Linear;
-	public static synthetic fun ofExact$default (Lcom/eignex/klause/factor/arithmetic/Linear$Companion;[ILjava/util/List;Lcom/eignex/klause/ir/LinearOp;Lcom/eignex/util/numbers/BigFraction;ZLcom/eignex/klause/factor/arithmetic/Linear$Reification;IILjava/lang/Object;)Lcom/eignex/klause/factor/arithmetic/Linear;
-	public final fun ofExactInterval ([ILjava/util/List;Lcom/eignex/util/numbers/BigFraction;Lcom/eignex/util/numbers/BigFraction;ZZLkotlin/Pair;Lcom/eignex/klause/factor/arithmetic/Linear$Reification;I)Lcom/eignex/klause/factor/arithmetic/Linear;
-	public static synthetic fun ofExactInterval$default (Lcom/eignex/klause/factor/arithmetic/Linear$Companion;[ILjava/util/List;Lcom/eignex/util/numbers/BigFraction;Lcom/eignex/util/numbers/BigFraction;ZZLkotlin/Pair;Lcom/eignex/klause/factor/arithmetic/Linear$Reification;IILjava/lang/Object;)Lcom/eignex/klause/factor/arithmetic/Linear;
-	public final fun ofReal ([I[D[I[DLcom/eignex/klause/ir/LinearOp;DZLcom/eignex/klause/factor/arithmetic/Linear$Reification;I[I[D)Lcom/eignex/klause/factor/arithmetic/Linear;
-	public static synthetic fun ofReal$default (Lcom/eignex/klause/factor/arithmetic/Linear$Companion;[I[D[I[DLcom/eignex/klause/ir/LinearOp;DZLcom/eignex/klause/factor/arithmetic/Linear$Reification;I[I[DILjava/lang/Object;)Lcom/eignex/klause/factor/arithmetic/Linear;
-	public final fun ofRealInterval ([I[D[I[DLjava/lang/Double;Ljava/lang/Double;ZZLcom/eignex/klause/factor/arithmetic/Linear$Reification;I[I[D)Lcom/eignex/klause/factor/arithmetic/Linear;
-	public static synthetic fun ofRealInterval$default (Lcom/eignex/klause/factor/arithmetic/Linear$Companion;[I[D[I[DLjava/lang/Double;Ljava/lang/Double;ZZLcom/eignex/klause/factor/arithmetic/Linear$Reification;I[I[DILjava/lang/Object;)Lcom/eignex/klause/factor/arithmetic/Linear;
+	public final fun real ([I[D[I[DLcom/eignex/klause/ir/LinearOp;DZLcom/eignex/klause/factor/arithmetic/Linear$Reification;I[I[D)Lcom/eignex/klause/factor/arithmetic/Linear;
+	public static synthetic fun real$default (Lcom/eignex/klause/factor/arithmetic/Linear$Companion;[I[D[I[DLcom/eignex/klause/ir/LinearOp;DZLcom/eignex/klause/factor/arithmetic/Linear$Reification;I[I[DILjava/lang/Object;)Lcom/eignex/klause/factor/arithmetic/Linear;
+	public final fun realInterval ([I[D[I[DLjava/lang/Double;Ljava/lang/Double;ZZLcom/eignex/klause/factor/arithmetic/Linear$Reification;I[I[D)Lcom/eignex/klause/factor/arithmetic/Linear;
+	public static synthetic fun realInterval$default (Lcom/eignex/klause/factor/arithmetic/Linear$Companion;[I[D[I[DLjava/lang/Double;Ljava/lang/Double;ZZLcom/eignex/klause/factor/arithmetic/Linear$Reification;I[I[DILjava/lang/Object;)Lcom/eignex/klause/factor/arithmetic/Linear;
 	public final fun reified (I[I[ILcom/eignex/klause/ir/LinearOp;I)Lcom/eignex/klause/factor/arithmetic/Linear;
 	public final fun reified (I[I[Ljava/math/BigInteger;Lcom/eignex/klause/ir/LinearOp;Ljava/math/BigInteger;)Lcom/eignex/klause/factor/arithmetic/Linear;
 	public final fun reified (I[J[ILcom/eignex/klause/ir/LinearOp;J)Lcom/eignex/klause/factor/arithmetic/Linear;
