@@ -64,7 +64,8 @@ and an absolute work cap. Definitions store sorted signed-word partner terms
 and retain their traversal order for anchor selection and bounded matching.
 
 Row sparsification subtracts retained unconditional integer equalities from complete
-single-row factors, accepting only fewer nonzero terms. Positive target scaling
+single-row factors, accepting only strictly fewer nonzero terms and permitting no
+fill-in on multi-variable residuals. Positive target scaling
 preserves the comparison; no domain, objective or variable elimination is involved.
 Sparsification holds normalized candidates as sorted signed-word rows and
 indexes the active equality's coefficients during its metered estimate.

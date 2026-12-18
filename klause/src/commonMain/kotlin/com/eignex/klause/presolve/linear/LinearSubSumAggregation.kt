@@ -209,7 +209,7 @@ internal object LinearSubSumAggregation {
                         continue
                     }
                     val targetRow = matrix.rowOrNull(targetSlot) ?: continue
-                    if (!isSparsifiableTarget(targetRow)) continue
+                    if (!isSparsifiableTarget(targetRow) || eqRow.size > targetRow.size + 1) continue
                     PresolveMatrix.recordRowVisit(control, 1L)
                     val targetLong = targetRow as MatrixRow.LongRow
                     val targetMag = rowMagnitudeIfSafe(targetLong, work) ?: continue
@@ -521,35 +521,41 @@ internal object LinearSubSumAggregation {
         val outCoeffs = LongArrayList(target.size + equality.size)
         var i = 0
         var j = 0
+        var fillIn = 0
         while (i < target.size || j < equality.size) {
             if (!work.visit()) return null
             val ref: Int
             val coeff: Long
+            val isFillIn: Boolean
             when {
                 j >= equality.size || (i < target.size && target.refs[i] < equality.refs[j]) -> {
                     ref = target.refs[i]
                     coeff = mulExact(scale, target.coeffs[i])
+                    isFillIn = false
                     i++
                 }
                 i >= target.size || equality.refs[j] < target.refs[i] -> {
                     ref = equality.refs[j]
                     coeff = subExact(0L, mulExact(multiplier, equality.coeffs[j]))
+                    isFillIn = true
                     j++
                 }
                 else -> {
                     ref = target.refs[i]
                     coeff = subExact(mulExact(scale, target.coeffs[i]), mulExact(multiplier, equality.coeffs[j]))
+                    isFillIn = false
                     i++
                     j++
                 }
             }
             if (coeff != 0L) {
+                if (isFillIn) fillIn++
                 if (coeff !in -growthLimit..growthLimit) return null
                 outRefs.add(ref)
                 outCoeffs.add(coeff)
             }
         }
-        if (outRefs.size >= target.size) {
+        if (outRefs.size >= target.size || (fillIn > 0 && outRefs.size > 1)) {
             null
         } else {
             val eqBound = equality.lower
