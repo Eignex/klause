@@ -318,6 +318,20 @@ open class Problem internal constructor(
         semantics = semantics,
     )
 
+    internal fun withRealBounds(newRealLower: DoubleArray, newRealUpper: DoubleArray): Problem = Problem(
+        numBoolVars = numBoolVars,
+        numIntVars = numIntVars,
+        declaredIntDomains = declaredIntDomains,
+        factors = factors,
+        impliedFactorMask = impliedFactorMask,
+        hasSymmetryBreaking = hasSymmetryBreaking,
+        numRealVars = numRealVars,
+        realLower = newRealLower,
+        realUpper = newRealUpper,
+        settings = settings,
+        semantics = semantics,
+    )
+
     internal fun withAdditionalOpenReals(count: Int): Problem {
         if (count == 0) return this
         val total = numRealVars + count

@@ -9,32 +9,32 @@ The passes listed under [Pipeline](07-presolve.md#pipeline) declare the
 [preservation guarantees](07-presolve.md#guarantees-and-source-mappings) they keep;
 the families below describe their premises. In both lanes a pass polls
 after entry charging and meters factor, column, term, signature and rewrite visits
-against the pass token, within fixed size and visit limits. Bound fusion,
-duplicate-column and subsumption scans accumulate charges and poll at bounded
-checkpoints; native allowance-backed scans reserve credit before advancing and settle
-used credit at publication and exit; standalone scans poll at entry and before
-publishing. Interruption keeps completed sound reductions and discards unfinished
-analysis: duplicate-column aggregation, bound fusion and source duplicate/domination
-indexing discard unfinished transactions, and structural reduction keeps only fully
-collected factor rewrites and their bound tightenings, with factor hooks and
-structural-key construction atomic.
+against the pass token, within fixed size and visit limits. Duplicate-column and
+subsumption scans accumulate charges and poll at bounded checkpoints; native
+allowance-backed scans reserve credit before advancing and settle used credit at
+publication and exit; standalone scans poll at entry and before publishing.
+Interruption keeps completed sound reductions and discards unfinished analysis:
+duplicate-column aggregation and parallel-row / duplicate indexing discard unfinished
+transactions, and structural reduction keeps only fully collected factor rewrites and
+their bound tightenings, with factor hooks and structural-key construction atomic.
 
 ### Linear reductions
 
-Coefficient strengthening divides an integral row by its coefficient gcd and rounds
-the bound inward. Finite preparation checks indivisible equalities before seeding
-the presolve session. The check uses the full coefficient gcd magnitude, including
-`2^63`, and accepts a zero coefficient vector only when the bound is zero. The
-round pass owns row rewrites. Bounded integer inequalities can also clamp
-coefficient magnitudes against the complementary cover
-threshold. Magnitudes, shifts, widths and activities use checked arithmetic; an
-overflow declines the lift and retains any completed gcd reduction. Activity and
-clamp eligibility are scanned without term-sized scratch; output arrays are allocated
-only when a nonfixed coefficient exceeds the threshold. Diophantine tightening
-restricts each coordinate of `sum(a_i * x_i) = b` to its implied residue class,
-narrowing closed bounds even on wide domains. Wide finite domains intersect their
-existing value set with the accumulated bounds, charging for the storage they
-copy. Small finite domains can remove interior off-class values as well.
+The fused changed-row sweep on the session matrix applies per-row reductions in one
+visit per touched row, reading only dirtied rows and columns after round one:
+fixed-column substitution, unconditional single-variable bound folding and indicator
+specialization; interval activity refutation, vacuous-side dropping and bound tightening
+across Boolean, integer and real columns (pure outward binary64 arithmetic under positive
+feasibility tolerance, exact arithmetic otherwise); coefficient strengthening; and
+Diophantine modular tightening. Coefficient strengthening divides an integral row by its
+coefficient gcd and rounds the bound inward, refuting indivisible equalities and dropping
+indivisible disequalities via the shared coefficient-gcd divisibility check (including
+`2^63`, accepting a zero coefficient vector only when the bound is zero). Bounded integer
+and Boolean inequalities also clamp coefficient magnitudes against the complementary
+cover threshold using checked arithmetic, declining overflow while retaining any
+completed gcd reduction. Diophantine tightening restricts each coordinate of
+`sum(a_i * x_i) = b` to its implied residue class, narrowing closed bounds even on wide
+domains and carving interior off-class values on small finite domains (`span <= 4096`).
 The equality stays to enforce the remaining relation.
 
 Dependent-equality removal uses fraction-free elimination over unconditional exact
@@ -76,12 +76,8 @@ feasibility tolerance relaxes integer relations: a relaxed equality cannot subst
 for an exact definition, and widening a replacement row does not preserve the independent
 source bands. Typed integer relations remain eligible even in a model with real coordinates.
 
-Bound fusion combines matching sides into an equality or refutes crossing bounds.
-Its compact and wide normalization paths use the shared coefficient-gcd
-divisibility check to skip indivisible input equalities.
-These reductions preserve the solution set. Affine singleton elimination and
-singleton inequality projection require reconstruction; projection stays off for
-solution-set-sensitive queries.
+Affine singleton elimination and singleton inequality projection require reconstruction;
+projection stays off for solution-set-sensitive queries.
 An integer alias remaps factors that mention the eliminated column with one stored
 source-target pair. Source bound rows carry the eliminated column's effective
 declared endpoints. Other coordinates keep their identities. The working occurrence
@@ -109,13 +105,21 @@ the final `Clause` type's unchanged hook before visiting its columns, retaining 
 factor-level charge and cancellation poll. Other factor types retain their hooks.
 Small ground tables allocate survivor storage on the first rejected tuple,
 copying the retained prefix once; unchanged tables keep their tuple payload.
-Redundancy and subsumption use indexes maintained across rounds. Duplicate removal and index
-retraction identify stable factor occurrences, so repeated references to one immutable
-factor retain one representative. Source subsumption charges a clause's entry per factor.
-Its scan meters variable visits. The scan-local index stores occurrence links and
-fingerprints, verifies matching shallow keys against the source factors, and
-charges the full structural key on shallow collisions. A duplicate-free scan
-borrows the original factor array in source order.
+Redundancy and subsumption run ahead of affine elimination and maintain incremental
+canonical parallel-row and two-tier non-linear duplicate indexes across rounds via the
+session matrix's change cursor, processing only added, modified and tombstoned slots
+after round one. Pure clauses stay out of linear buckets and use a fast two-tier
+shallow-to-structural duplicate scan. Unconditional discrete integral rows normalize by
+their coefficient gcd with a positive leading coefficient and use the shared
+coefficient-gcd divisibility check; real and tolerance-relaxed rows normalize by max-abs
+with a positive leading coefficient. Matching rows intersect their `[lower, upper]`
+bounds in place on the surviving slot and tombstone duplicates, fusing meeting sides into
+an equality and refuting empty intersections. Under positive feasibility tolerance, real
+parallel-row merging stays purely in binary64 arithmetic, never refutes opposite bounds
+that overlap within their feasibility slack band, and drops dominated rows without
+rescaling survivors or distorting their unscaled tolerance envelopes. Non-linear factors
+with implied linear relaxations offer bounds into matching buckets without tombstoning
+the enclosing factor, while disjunctions supply no offers.
 Clique-implied subsumption admits
 only unconditional positive Boolean knapsacks and derives activity bounds from
 retained clauses/cardinalities, so a dropped row cannot justify its own removal.

@@ -6,6 +6,8 @@ import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntDomains
+import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.propagation.PropagationResult
 import com.eignex.util.collections.Bits
 import kotlin.math.abs
 
@@ -284,6 +286,56 @@ internal class MatrixColumns private constructor(
         return IntExcludeResult.EXCLUDED
     }
 
+    fun excludeIntValues(v: Int, values: LongArray, journal: MatrixUndoJournal? = null): IntExcludeResult {
+        if (values.isEmpty()) return IntExcludeResult.ALREADY_EXCLUDED
+        if (openIntLower[v] || openIntUpper[v]) return IntExcludeResult.RETAIN_OPEN_INTERIOR
+        val domain = intDomains[v] ?: IntDomain(intLower[v], intUpper[v], storageSettings)
+        val narrowed = domain.excludeValues(values)
+        if (narrowed == null) {
+            journal?.recordInt(
+                v, intLower[v], intUpper[v], openIntLower[v], openIntUpper[v],
+                intDomains[v], intColumnsModified, infeasible,
+            )
+            intDomains[v] = null
+            infeasible = true
+            intColumnsModified = true
+            return IntExcludeResult.INFEASIBLE
+        }
+        if (narrowed === domain || (narrowed.min == domain.min && narrowed.max == domain.max &&
+                narrowed.holeCount == domain.holeCount)
+        ) {
+            return IntExcludeResult.ALREADY_EXCLUDED
+        }
+        journal?.recordInt(
+            v, intLower[v], intUpper[v], openIntLower[v], openIntUpper[v],
+            intDomains[v], intColumnsModified, infeasible,
+        )
+        intLower[v] = narrowed.min
+        intUpper[v] = narrowed.max
+        intDomains[v] = if (narrowed.holeCount > 0L) narrowed else null
+        intColumnsModified = true
+        return IntExcludeResult.EXCLUDED
+    }
+
+    internal fun syncFiniteIntDomain(v: Int, domain: IntDomain, journal: MatrixUndoJournal? = null): Boolean {
+        val current = intDomains[v]
+        if (!openIntLower[v] && !openIntUpper[v] && intLower[v] == domain.min && intUpper[v] == domain.max) {
+            val curHoles = current?.holeCount ?: 0L
+            if (curHoles == domain.holeCount && (curHoles == 0L || current == domain)) return false
+        }
+        journal?.recordInt(
+            v, intLower[v], intUpper[v], openIntLower[v], openIntUpper[v],
+            intDomains[v], intColumnsModified, infeasible,
+        )
+        openIntLower.clear(v)
+        openIntUpper.clear(v)
+        intLower[v] = domain.min
+        intUpper[v] = domain.max
+        intDomains[v] = if (domain.holeCount > 0L) domain else null
+        intColumnsModified = true
+        return true
+    }
+
     fun realLower(r: Int): Double = realLower[r]
 
     fun realUpper(r: Int): Double = realUpper[r]
@@ -550,6 +602,84 @@ internal class MatrixColumns private constructor(
                 storageSettings = problem.settings.storage,
                 boolState = ByteArray(numBools),
                 initialBoolPins = Bits(numBools),
+                intLower = intLo,
+                intUpper = intHi,
+                openIntLower = openLo,
+                openIntUpper = openHi,
+                intDomains = domains,
+                realLower = rLo,
+                realUpper = rHi,
+                infeasibleOnLoad = infeasible,
+            )
+        }
+
+        fun fromBakedProblem(problem: BakedProblem): MatrixColumns {
+            val numBools = problem.numBoolVars
+            val numInts = problem.numIntVars
+            val numReals = problem.numRealVars
+            val semantics = problem.semantics
+            val relaxes = semantics.relaxesRows(numReals)
+            val absTol = if (relaxes) semantics.effective.feasibilityTolerance?.absolute?.toDouble() ?: 0.0 else 0.0
+            val relTol = if (relaxes) semantics.effective.feasibilityTolerance?.relative?.toDouble() ?: 0.0 else 0.0
+
+            val rootDomains = problem.rootIntDomainsInPlace
+            val intLo = LongArray(numInts) { rootDomains[it].min }
+            val intHi = LongArray(numInts) { rootDomains[it].max }
+            val openLo = Bits(numInts)
+            val openHi = Bits(numInts)
+            val domains = Array<IntDomain?>(numInts) { v ->
+                val d = rootDomains[v]
+                if (d.holeCount > 0L) d else null
+            }
+            var infeasible = false
+
+            val boolState = ByteArray(numBools)
+            val initialBoolPins = Bits(numBools)
+            val implied = problem.rootDeductions as? PropagationResult.Implied
+            if (implied != null) {
+                for (i in implied.boolKeys.indices) {
+                    val v = implied.boolKeys[i]
+                    if (v in 0 until numBools) {
+                        boolState[v] = if (implied.boolValues[i]) BOOL_TRUE else BOOL_FALSE
+                        initialBoolPins.set(v)
+                    }
+                }
+            }
+
+            val rLo = DoubleArray(numReals) { normalizeZero(problem.realLower[it]) }
+            val rHi = DoubleArray(numReals) { normalizeZero(problem.realUpper[it]) }
+            for (r in 0 until numReals) {
+                val lo = rLo[r]
+                val hi = rHi[r]
+                if (lo.isNaN() || hi.isNaN() || lo == Double.POSITIVE_INFINITY || hi == Double.NEGATIVE_INFINITY) {
+                    infeasible = true
+                } else if (lo > hi) {
+                    if (relaxes) {
+                        val sLo = if (lo.isFinite()) maxOf(absTol, relTol * abs(lo)) else 0.0
+                        val sHi = if (hi.isFinite()) maxOf(absTol, relTol * abs(hi)) else 0.0
+                        val feasLo = lo - sLo
+                        val feasHi = hi + sHi
+                        if (feasLo <= feasHi) {
+                            val mid = normalizeZero((0.5 * feasLo + 0.5 * feasHi).coerceIn(feasLo, feasHi))
+                            rLo[r] = mid
+                            rHi[r] = mid
+                        } else {
+                            infeasible = true
+                        }
+                    } else {
+                        infeasible = true
+                    }
+                }
+            }
+
+            return MatrixColumns(
+                numBoolVars = numBools,
+                numIntVars = numInts,
+                numRealVars = numReals,
+                semantics = semantics,
+                storageSettings = problem.settings.storage,
+                boolState = boolState,
+                initialBoolPins = initialBoolPins,
                 intLower = intLo,
                 intUpper = intHi,
                 openIntLower = openLo,

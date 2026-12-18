@@ -4,7 +4,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.linear.AffineSingletons
 import com.eignex.klause.presolve.linear.LinearSubSumAggregation
 import com.eignex.klause.presolve.structural.RedundantConstraints
-import com.eignex.klause.presolve.structural.RedundantConstraints.SubsumeIncremental
 import com.eignex.klause.presolve.structural.StructuralReduction
 import com.eignex.klause.propagation.BakedProblem
 
@@ -88,19 +87,20 @@ enum class PresolvePass(
     },
 
     /**
-     * Collapses linear rows on one coefficient vector whose bounds meet into an equality, or refutes when
-     * they cross. Runs before [ELIMINATE_AFFINE_SINGLETONS] so its equalities are pivots the same round.
+     * Drops duplicate factors, fuses and tightens canonical parallel linear rows in place, and removes
+     * dominated inequalities and vacuous globals. Runs before [ELIMINATE_AFFINE_SINGLETONS] so fused
+     * equalities become affine pivots in the same round.
      */
-    FUSE_LINEAR_BOUNDS(
-        "fuse-bounds",
-        Stage.PROBLEM,
-        Capability.SOURCE,
-        PresolveTiming.FAST,
-        true,
-        autoEligible = true,
-    ) {
+    REMOVE_REDUNDANT("subsume", Stage.PROBLEM, Capability.SOURCE, PresolveTiming.FAST, true, autoEligible = true) {
         override fun applySource(problem: Problem, ctx: PresolveContext) =
-            Presolve.fuseSourceLinearBounds(problem, ctx.cancellation)
+            RedundantConstraints.removeRedundantSourceConstraints(problem, ctx.cancellation)
+
+        override fun applyFinite(problem: BakedProblem, ctx: PresolveContext) =
+            RedundantConstraints.removeRedundantConstraints(
+                problem,
+                ColumnRanges.of(problem.rootIntDomainsInPlace),
+                ctx.cancellation,
+            )
     },
 
     /**
@@ -170,24 +170,6 @@ enum class PresolvePass(
     ) {
         override fun applySource(problem: Problem, ctx: PresolveContext) =
             Presolve.sparsifySourceLinearRows(problem, ctx.cancellation)
-    },
-
-    /** Drops duplicate factors and dominated linear inequalities, after the GCD-normalising passes. */
-    REMOVE_REDUNDANT("subsume", Stage.PROBLEM, Capability.SOURCE, PresolveTiming.FAST, true, autoEligible = true) {
-        override fun applySource(problem: Problem, ctx: PresolveContext) =
-            RedundantConstraints.removeRedundantSourceConstraints(
-                problem, ctx.cancellation, ctx.subsumeIncremental as? RedundantConstraints.SubsumeMemo,
-            )
-
-        // The finite lane charges the same phases over root-propagated domains, which are narrower than
-        // the source states, and carries the round engine's persistent phase-1/2 indices.
-        override fun applyFinite(problem: BakedProblem, ctx: PresolveContext) =
-            RedundantConstraints.removeRedundantConstraints(
-                problem,
-                ColumnRanges.of(problem.rootIntDomainsInPlace),
-                ctx.subsumeIncremental as? SubsumeIncremental,
-                ctx.cancellation,
-            )
     },
 
     /**
@@ -626,7 +608,6 @@ enum class PresolvePass(
         ELIMINATE_BOOL_VARS, ELIMINATE_BLOCKED_CLAUSES, IMPLICATION_GRAPH,
         PROBE_FAILED_LITERALS, -> problem.numBoolVars > 0
         ELIMINATE_AFFINE_SINGLETONS, REDUCE_DIOPHANTINE, PROJECT_SINGLETON_INEQUALITIES,
-        FUSE_LINEAR_BOUNDS,
         PROBE_INT_BOUNDS, PROBE_INT_HOLES, SUBSTITUTE_BINARY_COLUMNS, -> problem.numIntVars > 0
         MERGE_DUPLICATE_COLUMNS -> problem.numIntVars >= 2
         else -> true

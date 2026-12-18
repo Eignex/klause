@@ -142,22 +142,27 @@ class OpenTheoryRequestTest {
 
     @Test
     fun `preparation should report LP work used to close an open side`() {
-        val openUpper = Bits(1).also { it.set(0) }
-        // The `>= 2` row keeps dual fixing from closing the side before any LP runs.
+        val open = Bits(2).also {
+            it.set(0)
+            it.set(1)
+        }
+        // Fully open diamond keeps single-row FBBT and dual fixing from closing any side before LP runs.
         val request = OpenTheoryRequest(
             model = Problem(
                 numBoolVars = 0,
-                intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), null, openUpper),
+                intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(0, 0), open, open),
                 factors = arrayOf<Factor>(
-                    Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 7),
-                    Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2),
+                    Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 7),
+                    Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 3),
+                    Linear(intArrayOf(-1, 1), intArrayOf(0, 1), LinearOp.LE, 5),
+                    Linear(intArrayOf(-1, -1), intArrayOf(0, 1), LinearOp.LE, 5),
                 ),
             ),
         ).withPresolve(PresolveConfig.parse("default,-probe-open"))
 
         val preparation = OpenTheoryPipeline.prepare(request)
 
-        assertEquals(1, preparation.closedSides)
+        assertEquals(4, preparation.closedSides)
         val stats = assertNotNull(preparation.stats)
         assertTrue(
             stats.lpStats.standalonePasses.sum + stats.lpStats.componentPasses.sum > 0.0,

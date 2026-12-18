@@ -97,8 +97,8 @@ runtime guarantee.
 
 | Family | Passes |
 |---|---|
-| Linear | Coefficient strengthening, Diophantine tightening, bound fusion, affine elimination, sub-sum aggregation, row sparsification, dependent equalities, singleton projection |
-| Structural | Redundancy and subsumption, structural reduction, comparison-clause folding, duplicate-column merging, dual fixing |
+| Linear | Coefficient strengthening, Diophantine tightening, affine elimination, sub-sum aggregation, row sparsification, dependent equalities, singleton projection |
+| Structural | Redundancy and canonical parallel-row merging, structural reduction, comparison-clause folding, duplicate-column merging, dual fixing |
 | Boolean | Original-clause subsumption, implication graph, bounded variable elimination, blocked clause elimination, at-most-one clique merging, XOR unit derivation |
 | Symmetry | Symmetry breaking and objective symmetry |
 | Probing | Failed literals, integer bounds and holes, open ranges |
@@ -204,9 +204,12 @@ to monotonic session change logs read through per-pass cursors (`changedRows` an
 `changedCols` across Boolean, integer and real coordinates). A pass scans live
 entries on its first visit and drains only entries modified since its cursor on
 later visits. One changed-row sweep applies per-row rules in a single visit per
-changed row: fixed-column removal, single-variable bound folding, interval activity
-bound tightening across Boolean, integer and real columns, GCD and coefficient
-strengthening, and Diophantine tightening.
+changed row (gated by the active pass toggles): fixed-column removal, single-variable
+bound folding and indicator specialization, interval activity bound tightening across
+Boolean, integer and real columns, GCD and bounded-integer coefficient strengthening,
+and Diophantine modular tightening. Canonical parallel-row hashing runs ahead of affine
+elimination so matching opposite bounds that fuse into equalities become affine pivots
+in the same round.
 
 ### Pass execution and charging
 

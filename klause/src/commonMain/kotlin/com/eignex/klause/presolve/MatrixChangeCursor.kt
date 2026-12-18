@@ -22,6 +22,15 @@ internal class MatrixChangeCursor internal constructor(
         intColPos = -1
         realColPos = -1
     }
+
+    fun copy(): MatrixChangeCursor = MatrixChangeCursor(slotPos, boolColPos, intColPos, realColPos)
+
+    fun restoreFrom(saved: MatrixChangeCursor) {
+        slotPos = saved.slotPos
+        boolColPos = saved.boolColPos
+        intColPos = saved.intColPos
+        realColPos = saved.realColPos
+    }
 }
 
 // Append-only change logs for slots and columns, read incrementally via per-pass MatrixChangeCursors.
@@ -108,6 +117,35 @@ internal class MatrixChangeLog(
         for (i in start until head) {
             val slot = slotLog[i]
             if (slot < slotCount && slotStamp[slot] != stamp && include(slot)) {
+                slotStamp[slot] = stamp
+                out.add(slot)
+            }
+        }
+        cursor.slotPos = head
+        return out.toIntArray()
+    }
+
+    fun drainSlotIds(
+        cursor: MatrixChangeCursor,
+        slotCount: Int,
+        includeOnFirstVisit: (Int) -> Boolean,
+    ): IntArray {
+        val head = slotLog.size
+        if (cursor.slotPos < 0) {
+            val out = IntArrayList(slotCount)
+            for (slot in 0 until slotCount) {
+                if (includeOnFirstVisit(slot)) out.add(slot)
+            }
+            cursor.slotPos = head
+            return out.toIntArray()
+        }
+        val start = cursor.slotPos
+        if (start >= head) return EMPTY_INT_ARRAY
+        val stamp = nextSlotStamp(slotCount)
+        val out = IntArrayList(head - start)
+        for (i in start until head) {
+            val slot = slotLog[i]
+            if (slot < slotCount && slotStamp[slot] != stamp) {
                 slotStamp[slot] = stamp
                 out.add(slot)
             }

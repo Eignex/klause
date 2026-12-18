@@ -24,6 +24,7 @@ import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.WideConstants
 import com.eignex.klause.model.PbOp
+import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.ExactSearchRow
 import com.eignex.klause.util.ExecutionControl
@@ -48,12 +49,13 @@ import com.eignex.util.numbers.unaryMinus
 internal object PresolveMatrixCodec {
     private const val MAX_REIFIED_CARDINALITY_WEIGHT = 65_536L
 
-    // Ingests Problem into a session-owned PresolveMatrix, folding unconditional 0/1-var rows on load.
-    // Returns null if control stops before load completes; charged work stays on control.
+    // Ingests Problem into a session-owned PresolveMatrix, folding unconditional 0/1-var rows when
+    // foldSingleVar is true. Returns null if control stops before load completes; charged work stays on control.
     fun load(
         problem: Problem,
         objective: LinearObjective? = null,
         control: ExecutionControl = ExecutionControl.Never,
+        foldSingleVar: Boolean = true,
     ): PresolveMatrix? = PresolveScan(control).use { scan ->
         val colCount = problem.numBoolVars.toLong() + problem.numIntVars + problem.numRealVars
         scan.charge(colCount)
@@ -65,7 +67,30 @@ internal object PresolveMatrixCodec {
             if (scan.poll()) return null
             val factor = problem.factors[i]
             val isImplied = mask?.get(i) == true
-            ingestFactor(matrix, factor, isImplied, scan)
+            ingestFactor(matrix, factor, isImplied, scan, foldSingleVar = foldSingleVar)
+        }
+        matrix
+    }
+
+    // Ingests BakedProblem using its root-propagated domains and Boolean pins.
+    // Returns null if control stops before load completes; charged work stays on control.
+    fun loadFinite(
+        problem: BakedProblem,
+        objective: LinearObjective? = null,
+        control: ExecutionControl = ExecutionControl.Never,
+        foldSingleVar: Boolean = true,
+    ): PresolveMatrix? = PresolveScan(control).use { scan ->
+        val colCount = problem.numBoolVars.toLong() + problem.numIntVars + problem.numRealVars
+        scan.charge(colCount)
+        if (scan.poll()) return null
+        val columns = MatrixColumns.fromBakedProblem(problem)
+        val matrix = PresolveMatrix(problem, columns, objective)
+        val mask = problem.impliedFactorMask
+        for (i in problem.factors.indices) {
+            if (scan.poll()) return null
+            val factor = problem.factors[i]
+            val isImplied = mask?.get(i) == true
+            ingestFactor(matrix, factor, isImplied, scan, foldSingleVar = foldSingleVar)
         }
         matrix
     }
@@ -154,28 +179,34 @@ internal object PresolveMatrixCodec {
         }
     }
 
-    private fun ingestFactor(
+    internal fun ingestFactor(
         matrix: PresolveMatrix,
         factor: Factor,
         isImplied: Boolean,
-        scan: PresolveScan,
-    ) {
+        scan: ExecutionControl,
+        foldSingleVar: Boolean = true,
+        markAsModified: Boolean = false,
+    ): Int {
         val columns = matrix.columns
-        when (factor) {
+        return when (factor) {
             is Clause -> {
                 if (factor.literals.size == 1) {
                     val lit = factor.literals[0]
-                    columns.seedInitialBoolPin(Lit.variable(lit), Lit.isPositive(lit))
+                    if (markAsModified) {
+                        matrix.pinBool(Lit.variable(lit), Lit.isPositive(lit), scan)
+                    } else {
+                        columns.seedInitialBoolPin(Lit.variable(lit), Lit.isPositive(lit))
+                    }
                 }
-                matrix.addFactor(factor, implied = isImplied, markAsModified = false, control = scan)
+                matrix.addFactor(factor, implied = isImplied, markAsModified = markAsModified, control = scan)
             }
 
             is Linear -> matrix.addRow(
                 row = rowFromLinear(factor),
                 implied = isImplied,
                 origin = factor,
-                foldSingleVar = true,
-                markAsModified = false,
+                foldSingleVar = foldSingleVar,
+                markAsModified = markAsModified,
                 control = scan,
             )
 
@@ -183,8 +214,8 @@ internal object PresolveMatrixCodec {
                 row = rowFromExactLinear(factor),
                 implied = isImplied,
                 origin = factor,
-                foldSingleVar = true,
-                markAsModified = false,
+                foldSingleVar = foldSingleVar,
+                markAsModified = markAsModified,
                 control = scan,
             )
 
@@ -192,8 +223,8 @@ internal object PresolveMatrixCodec {
                 row = rowFromExactLinearInterval(factor),
                 implied = isImplied,
                 origin = factor,
-                foldSingleVar = true,
-                markAsModified = false,
+                foldSingleVar = foldSingleVar,
+                markAsModified = markAsModified,
                 control = scan,
             )
 
@@ -201,8 +232,8 @@ internal object PresolveMatrixCodec {
                 row = rowFromRealLinearInterval(factor),
                 implied = isImplied,
                 origin = factor,
-                foldSingleVar = true,
-                markAsModified = false,
+                foldSingleVar = foldSingleVar,
+                markAsModified = markAsModified,
                 control = scan,
             )
 
@@ -210,8 +241,8 @@ internal object PresolveMatrixCodec {
                 row = rowFromReifiedLinear(factor),
                 implied = isImplied,
                 origin = factor,
-                foldSingleVar = true,
-                markAsModified = false,
+                foldSingleVar = foldSingleVar,
+                markAsModified = markAsModified,
                 control = scan,
             )
 
@@ -219,8 +250,8 @@ internal object PresolveMatrixCodec {
                 row = rowFromReifiedRealLinear(factor),
                 implied = isImplied,
                 origin = factor,
-                foldSingleVar = true,
-                markAsModified = false,
+                foldSingleVar = foldSingleVar,
+                markAsModified = markAsModified,
                 control = scan,
             )
 
@@ -228,8 +259,8 @@ internal object PresolveMatrixCodec {
                 row = rowFromPseudoBoolean(factor),
                 implied = isImplied,
                 origin = factor,
-                foldSingleVar = true,
-                markAsModified = false,
+                foldSingleVar = foldSingleVar,
+                markAsModified = markAsModified,
                 control = scan,
             )
 
@@ -237,8 +268,8 @@ internal object PresolveMatrixCodec {
                 row = rowFromReifiedPseudoBoolean(factor),
                 implied = isImplied,
                 origin = factor,
-                foldSingleVar = true,
-                markAsModified = false,
+                foldSingleVar = foldSingleVar,
+                markAsModified = markAsModified,
                 control = scan,
             )
 
@@ -246,8 +277,8 @@ internal object PresolveMatrixCodec {
                 row = rowFromCardinality(factor),
                 implied = isImplied,
                 origin = factor,
-                foldSingleVar = true,
-                markAsModified = false,
+                foldSingleVar = foldSingleVar,
+                markAsModified = markAsModified,
                 control = scan,
             )
 
@@ -255,15 +286,16 @@ internal object PresolveMatrixCodec {
                 row = rowFromReifiedCardinality(factor),
                 implied = isImplied,
                 origin = factor,
-                foldSingleVar = true,
-                markAsModified = false,
+                foldSingleVar = foldSingleVar,
+                markAsModified = markAsModified,
                 control = scan,
             )
 
             is LinearIndicator -> {
                 val trigger = if (factor.whenOne) 1L else 0L
                 when {
-                    columns.isIntFixed(factor.indicator) && columns.intFixedValue(factor.indicator) == trigger -> {
+                    foldSingleVar && columns.isIntFixed(factor.indicator) &&
+                        columns.intFixedValue(factor.indicator) == trigger -> {
                         matrix.addRow(
                             row = rowFromExactLinear(factor.row),
                             implied = isImplied,
@@ -273,18 +305,22 @@ internal object PresolveMatrixCodec {
                             control = scan,
                         )
                     }
-                    columns.isIntValueExcluded(factor.indicator, trigger) -> {
+                    foldSingleVar && columns.isIntValueExcluded(factor.indicator, trigger) -> {
                         scan.charge(1L)
                         matrix.markModified()
+                        -1
                     }
-                    else -> matrix.addFactor(factor, implied = isImplied, markAsModified = false, control = scan)
+                    else -> matrix.addFactor(
+                        factor, implied = isImplied, markAsModified = markAsModified, control = scan,
+                    )
                 }
             }
 
             is LinearIntervalIndicator -> {
                 val trigger = if (factor.whenOne) 1L else 0L
                 when {
-                    columns.isIntFixed(factor.indicator) && columns.intFixedValue(factor.indicator) == trigger -> {
+                    foldSingleVar && columns.isIntFixed(factor.indicator) &&
+                        columns.intFixedValue(factor.indicator) == trigger -> {
                         matrix.addRow(
                             row = rowFromExactLinearInterval(factor.row),
                             implied = isImplied,
@@ -294,11 +330,14 @@ internal object PresolveMatrixCodec {
                             control = scan,
                         )
                     }
-                    columns.isIntValueExcluded(factor.indicator, trigger) -> {
+                    foldSingleVar && columns.isIntValueExcluded(factor.indicator, trigger) -> {
                         scan.charge(1L)
                         matrix.markModified()
+                        -1
                     }
-                    else -> matrix.addFactor(factor, implied = isImplied, markAsModified = false, control = scan)
+                    else -> matrix.addFactor(
+                        factor, implied = isImplied, markAsModified = markAsModified, control = scan,
+                    )
                 }
             }
 
@@ -306,12 +345,12 @@ internal object PresolveMatrixCodec {
                 row = rowFromLinearRow(factor),
                 implied = isImplied,
                 origin = factor,
-                foldSingleVar = true,
-                markAsModified = false,
+                foldSingleVar = foldSingleVar,
+                markAsModified = markAsModified,
                 control = scan,
             )
 
-            else -> matrix.addFactor(factor, implied = isImplied, markAsModified = false, control = scan)
+            else -> matrix.addFactor(factor, implied = isImplied, markAsModified = markAsModified, control = scan)
         }
     }
 
