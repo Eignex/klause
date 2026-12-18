@@ -1641,18 +1641,9 @@ private class MatrixIntervalProbe(
                 if (target.infeasible) return true
             }
         }
-        if (!cols.relaxesRows) {
-            for (r in 0 until numReals) {
-                if (realLo[r] > cols.realLower(r)) {
-                    if (target.tightenRealLower(r, realLo[r], control)) changed = true
-                    if (target.infeasible) return true
-                }
-                if (realHi[r] < cols.realUpper(r)) {
-                    if (target.tightenRealUpper(r, realHi[r], control)) changed = true
-                    if (target.infeasible) return true
-                }
-            }
-        }
+        // Real intervals stay private to the probe workspace for refutation and Boolean/integer
+        // tightening: outward-rounded binary64 endpoints inject 53-bit denominators into exact
+        // models and disrupt LP scaling on epigraph real columns without shrinking the relaxation.
         return changed
     }
 }

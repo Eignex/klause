@@ -23,9 +23,11 @@ their bound tightenings, with factor hooks and structural-key construction atomi
 The fused changed-row sweep on the session matrix applies per-row reductions in one
 visit per touched row, reading only dirtied rows and columns after round one:
 fixed-column substitution, unconditional single-variable bound folding and indicator
-specialization; interval activity refutation, vacuous-side dropping and bound tightening
-across Boolean, integer and real columns (pure outward binary64 arithmetic under positive
-feasibility tolerance, exact arithmetic otherwise); coefficient strengthening; and
+specialization; interval activity refutation and vacuous-side dropping across Boolean,
+integer and real rows, with activity bound tightening on Boolean and integer columns
+(pure outward binary64 arithmetic under positive feasibility tolerance, exact arithmetic
+otherwise, leaving real column boxes untouched during multi-variable activity sweeps);
+coefficient strengthening; and
 Diophantine modular tightening. Coefficient strengthening divides an integral row by its
 coefficient gcd and rounds the bound inward, refuting indivisible equalities and dropping
 indivisible disequalities via the shared coefficient-gcd divisibility check (including
