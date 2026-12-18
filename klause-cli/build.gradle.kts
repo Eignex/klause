@@ -1,3 +1,5 @@
+import java.nio.file.Files
+
 plugins {
     id("com.eignex.cli")
 }
@@ -188,6 +190,8 @@ afterEvaluate {
                     val destDir = File(targetDir.get())
                     destDir.mkdirs()
                     val dest = File(destDir, "klause")
+                    // Delete first so a previous symlink from `installJvm` is replaced rather than followed.
+                    Files.deleteIfExists(dest.toPath())
                     sourceFile.copyTo(dest, overwrite = true)
                     dest.setExecutable(true)
                     logger.lifecycle("Installed Klause ($label) to ${dest.absolutePath}")
@@ -206,4 +210,55 @@ afterEvaluate {
 
     registerNativeInstall("installNative", org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.RELEASE)
     registerNativeInstall("installNativeDebug", org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.DEBUG)
+
+    val jvmDistTask = tasks.named<Sync>("installJvmDist")
+    val javaToolchainHome = javaToolchains.launcherFor {
+        languageVersion.set(JavaLanguageVersion.of(25))
+    }.map { it.metadata.installationPath.asFile.absolutePath }
+    tasks.register("installJvm") {
+        group = "distribution"
+        description = "Builds and installs the JVM CLI to ~/.local/share/klause and ~/.local/bin/klause (override with -PinstallDir)."
+        dependsOn(jvmDistTask)
+        val distDir = jvmDistTask.map { it.destinationDir }
+        val targetBinDir = installDirProvider
+        val defaultJavaHome = javaToolchainHome
+        inputs.dir(distDir)
+        doLast {
+            val binDir = File(targetBinDir.get()).absoluteFile
+            binDir.mkdirs()
+            val shareDir = if (binDir.name == "bin" && binDir.parentFile != null) {
+                File(binDir.parentFile, "share/klause")
+            } else {
+                File(binDir, "klause-jvm")
+            }
+            shareDir.deleteRecursively()
+            distDir.get().copyRecursively(shareDir, overwrite = true)
+            val jdkHome = defaultJavaHome.get()
+            val isWindows = System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
+            if (isWindows) {
+                val launcher = File(shareDir, "bin/klause-cli.bat")
+                val shim = File(binDir, "klause.bat")
+                shim.writeText(
+                    "@echo off\r\n" +
+                        "if defined KLAUSE_JAVA_HOME (set \"JAVA_HOME=%KLAUSE_JAVA_HOME%\") else (set \"JAVA_HOME=$jdkHome\")\r\n" +
+                        "if not defined KLAUSE_BIN set \"KLAUSE_BIN=%~f0\"\r\n" +
+                        "\"${launcher.absolutePath}\" %*\r\n",
+                )
+                logger.lifecycle("Installed Klause (JVM) to ${shim.absolutePath}")
+            } else {
+                val launcher = File(shareDir, "bin/klause-cli")
+                launcher.setExecutable(true)
+                val shim = File(binDir, "klause")
+                Files.deleteIfExists(shim.toPath())
+                shim.writeText(
+                    "#!/usr/bin/env sh\n" +
+                        "export JAVA_HOME=\"\${KLAUSE_JAVA_HOME:-$jdkHome}\"\n" +
+                        "export KLAUSE_BIN=\"\${KLAUSE_BIN:-${shim.absolutePath}}\"\n" +
+                        "exec \"${launcher.absolutePath}\" \"\$@\"\n",
+                )
+                shim.setExecutable(true)
+                logger.lifecycle("Installed Klause (JVM) to ${shim.absolutePath}")
+            }
+        }
+    }
 }

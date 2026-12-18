@@ -33,9 +33,9 @@ klause --help
 # Fast debug native build for local iteration
 ./gradlew :klause-cli:installNativeDebug
 
-# JVM distribution (requires JDK 25+)
-./gradlew :klause-cli:installJvmDist
-./klause-cli/build/install/klause-cli-jvm/bin/klause-cli --help
+# JVM CLI (requires JDK 25+) -> ~/.local/share/klause + ~/.local/bin/klause
+./gradlew :klause-cli:installJvm
+klause --help
 ```
 
 To register Klause with MiniZinc (using the embedded predicate library):
