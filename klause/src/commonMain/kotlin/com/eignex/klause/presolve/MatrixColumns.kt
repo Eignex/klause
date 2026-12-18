@@ -62,6 +62,9 @@ internal class MatrixColumns private constructor(
     var intColumnsModified: Boolean = false
         private set
 
+    var intColumnsWidened: Boolean = false
+        private set
+
     var realColumnsModified: Boolean = false
         private set
 
@@ -159,7 +162,7 @@ internal class MatrixColumns private constructor(
         if (!openIntLower[v] && newLower <= intLower[v]) return false
         journal?.recordInt(
             v, intLower[v], intUpper[v], openIntLower[v], openIntUpper[v],
-            intDomains[v], intColumnsModified, infeasible,
+            intDomains[v], intColumnsModified, intColumnsWidened, infeasible,
         )
         if (!openIntUpper[v] && newLower > intUpper[v]) {
             openIntLower.clear(v)
@@ -203,7 +206,7 @@ internal class MatrixColumns private constructor(
         if (!openIntUpper[v] && newUpper >= intUpper[v]) return false
         journal?.recordInt(
             v, intLower[v], intUpper[v], openIntLower[v], openIntUpper[v],
-            intDomains[v], intColumnsModified, infeasible,
+            intDomains[v], intColumnsModified, intColumnsWidened, infeasible,
         )
         if (!openIntLower[v] && newUpper < intLower[v]) {
             openIntUpper.clear(v)
@@ -250,7 +253,7 @@ internal class MatrixColumns private constructor(
             if (!openIntUpper[v] && intLower[v] == intUpper[v]) {
                 journal?.recordInt(
                     v, intLower[v], intUpper[v], openIntLower[v], openIntUpper[v],
-                    intDomains[v], intColumnsModified, infeasible,
+                    intDomains[v], intColumnsModified, intColumnsWidened, infeasible,
                 )
                 infeasible = true
                 intColumnsModified = true
@@ -270,7 +273,7 @@ internal class MatrixColumns private constructor(
         if (value !in domain) return IntExcludeResult.ALREADY_EXCLUDED
         journal?.recordInt(
             v, intLower[v], intUpper[v], openIntLower[v], openIntUpper[v],
-            intDomains[v], intColumnsModified, infeasible,
+            intDomains[v], intColumnsModified, intColumnsWidened, infeasible,
         )
         if (domain.isFixed) {
             intDomains[v] = null
@@ -294,7 +297,7 @@ internal class MatrixColumns private constructor(
         if (narrowed == null) {
             journal?.recordInt(
                 v, intLower[v], intUpper[v], openIntLower[v], openIntUpper[v],
-                intDomains[v], intColumnsModified, infeasible,
+                intDomains[v], intColumnsModified, intColumnsWidened, infeasible,
             )
             intDomains[v] = null
             infeasible = true
@@ -308,7 +311,7 @@ internal class MatrixColumns private constructor(
         }
         journal?.recordInt(
             v, intLower[v], intUpper[v], openIntLower[v], openIntUpper[v],
-            intDomains[v], intColumnsModified, infeasible,
+            intDomains[v], intColumnsModified, intColumnsWidened, infeasible,
         )
         intLower[v] = narrowed.min
         intUpper[v] = narrowed.max
@@ -325,7 +328,7 @@ internal class MatrixColumns private constructor(
         }
         journal?.recordInt(
             v, intLower[v], intUpper[v], openIntLower[v], openIntUpper[v],
-            intDomains[v], intColumnsModified, infeasible,
+            intDomains[v], intColumnsModified, intColumnsWidened, infeasible,
         )
         openIntLower.clear(v)
         openIntUpper.clear(v)
@@ -333,6 +336,26 @@ internal class MatrixColumns private constructor(
         intUpper[v] = domain.max
         intDomains[v] = if (domain.holeCount > 0L) domain else null
         intColumnsModified = true
+        return true
+    }
+
+    fun widenIntDomain(v: Int, newLower: Long, newUpper: Long, journal: MatrixUndoJournal? = null): Boolean {
+        if (!openIntLower[v] && !openIntUpper[v] &&
+            intLower[v] == newLower && intUpper[v] == newUpper && intDomains[v] == null
+        ) {
+            return false
+        }
+        journal?.recordInt(
+            v, intLower[v], intUpper[v], openIntLower[v], openIntUpper[v],
+            intDomains[v], intColumnsModified, intColumnsWidened, infeasible,
+        )
+        openIntLower.clear(v)
+        openIntUpper.clear(v)
+        intLower[v] = newLower
+        intUpper[v] = newUpper
+        intDomains[v] = null
+        intColumnsModified = true
+        intColumnsWidened = true
         return true
     }
 
@@ -459,6 +482,7 @@ internal class MatrixColumns private constructor(
         wasOpenHi: Boolean,
         domain: IntDomain?,
         modified: Boolean,
+        widened: Boolean,
         wasInfeasible: Boolean,
     ) {
         intLower[v] = lo
@@ -467,6 +491,7 @@ internal class MatrixColumns private constructor(
         if (wasOpenHi) openIntUpper.set(v) else openIntUpper.clear(v)
         intDomains[v] = domain
         intColumnsModified = modified
+        intColumnsWidened = widened
         infeasible = wasInfeasible
     }
 
@@ -493,7 +518,7 @@ internal class MatrixColumns private constructor(
         val openHi = if (openIntUpper.cardinality() > 0) openIntUpper.copy() else null
         val bounds = IntBounds.fromModelBounds(intLower.copyOf(), intUpper.copyOf(), openLo, openHi)
         val hasAnyHoles = intDomains.any { it != null }
-        if (!hasAnyHoles) {
+        if (!hasAnyHoles && !intColumnsWidened) {
             if (!infeasible) {
                 source.rebounded(bounds)?.let { return it }
             }

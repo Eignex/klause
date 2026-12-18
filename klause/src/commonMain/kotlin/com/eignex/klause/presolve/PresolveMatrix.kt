@@ -47,6 +47,7 @@ internal class MatrixUndoJournal(
             val openHi: Boolean,
             val domain: IntDomain?,
             val modified: Boolean,
+            val widened: Boolean,
             val infeasible: Boolean,
         ) : Entry
 
@@ -74,6 +75,12 @@ internal class MatrixUndoJournal(
             val oldOrigin: Factor?,
         ) : Entry
 
+        class ReplacedFactor(
+            val slot: Int,
+            val oldFactor: Factor,
+            val newFactor: Factor,
+        ) : Entry
+
         data object InfeasibleLatch : Entry
     }
 
@@ -98,9 +105,10 @@ internal class MatrixUndoJournal(
         openHi: Boolean,
         domain: IntDomain?,
         modified: Boolean,
+        widened: Boolean,
         infeasible: Boolean,
     ) {
-        entries.add(Entry.IntCol(v, lo, hi, openLo, openHi, domain, modified, infeasible))
+        entries.add(Entry.IntCol(v, lo, hi, openLo, openHi, domain, modified, widened, infeasible))
     }
 
     fun recordReal(r: Int, lo: Double, hi: Double, modified: Boolean, infeasible: Boolean) {
@@ -117,6 +125,10 @@ internal class MatrixUndoJournal(
 
     fun recordReplacedRow(slot: Int, oldRow: MatrixRow, newRow: MatrixRow, oldOrigin: Factor?) {
         entries.add(Entry.ReplacedRow(slot, oldRow, newRow, oldOrigin))
+    }
+
+    fun recordReplacedFactor(slot: Int, oldFactor: Factor, newFactor: Factor) {
+        entries.add(Entry.ReplacedFactor(slot, oldFactor, newFactor))
     }
 
     fun recordMatrixInfeasible() {
@@ -198,8 +210,17 @@ internal class PresolveMatrix internal constructor(
         modified = true
     }
 
+    val rebuildCount: Int get() = rebuildStack.size
+
     fun composedRebuilds(): SourceRebuilds =
         if (rebuildStack.isEmpty()) SourceRebuilds.NONE else SourceRebuilds.compose(rebuildStack)
+
+    fun rebuildsSince(startIndex: Int): SourceRebuilds =
+        if (startIndex >= rebuildStack.size) {
+            SourceRebuilds.NONE
+        } else {
+            SourceRebuilds.compose(rebuildStack.subList(startIndex, rebuildStack.size))
+        }
 
     fun isLive(slot: Int): Boolean = slot in 0 until slotCount && !tombstones[slot]
 
@@ -309,6 +330,31 @@ internal class PresolveMatrix internal constructor(
         control.charge(1L)
         if (!columns.syncFiniteIntDomain(v, domain, activeTransaction)) return false
         changeLog.recordIntCol(v)
+        return true
+    }
+
+    fun restrictIntDomain(
+        v: Int,
+        domain: IntDomain,
+        control: ExecutionControl = ExecutionControl.Never,
+    ): Boolean {
+        control.charge(1L)
+        if (!columns.syncFiniteIntDomain(v, domain, activeTransaction)) return false
+        changeLog.recordIntCol(v)
+        modified = true
+        return true
+    }
+
+    fun widenIntColumn(
+        v: Int,
+        newLower: Long,
+        newUpper: Long,
+        control: ExecutionControl = ExecutionControl.Never,
+    ): Boolean {
+        control.charge(1L)
+        if (!columns.widenIntDomain(v, newLower, newUpper, activeTransaction)) return false
+        changeLog.recordIntCol(v)
+        modified = true
         return true
     }
 
@@ -426,6 +472,24 @@ internal class PresolveMatrix internal constructor(
         rows[slot] = toStore
         origins[slot] = null
         liveTermCount += (toStore.size - oldRow.size).toLong()
+        changeLog.recordSlot(slot)
+        modified = true
+        return true
+    }
+
+    // Replaces a live non-linear Factor in place, updating the shared occurrence index and change log.
+    fun replaceFactor(
+        slot: Int,
+        newFactor: Factor,
+        control: ExecutionControl = ExecutionControl.Never,
+    ): Boolean {
+        val oldFactor = factorOrNull(slot) ?: return false
+        if (oldFactor === newFactor) return true
+        activeTransaction?.recordReplacedFactor(slot, oldFactor, newFactor)
+        val delta = occurrences.updateFactor(slot, oldFactor, newFactor)
+        factors[slot] = newFactor
+        liveTermCount += delta.toLong()
+        control.charge(1L + oldFactor.intVars.size + newFactor.intVars.size)
         changeLog.recordSlot(slot)
         modified = true
         return true
@@ -742,7 +806,7 @@ internal class PresolveMatrix internal constructor(
                 )
                 is MatrixUndoJournal.Entry.IntCol -> columns.restoreInt(
                     entry.v, entry.lo, entry.hi, entry.openLo, entry.openHi,
-                    entry.domain, entry.modified, entry.infeasible,
+                    entry.domain, entry.modified, entry.widened, entry.infeasible,
                 )
                 is MatrixUndoJournal.Entry.RealCol -> columns.restoreReal(
                     entry.r, entry.lo, entry.hi, entry.modified, entry.infeasible,
@@ -769,6 +833,10 @@ internal class PresolveMatrix internal constructor(
                     occurrences.updateRow(entry.slot, entry.newRow, entry.oldRow)
                     rows[entry.slot] = entry.oldRow
                     origins[entry.slot] = entry.oldOrigin
+                }
+                is MatrixUndoJournal.Entry.ReplacedFactor -> {
+                    occurrences.updateFactor(entry.slot, entry.newFactor, entry.oldFactor)
+                    factors[entry.slot] = entry.oldFactor
                 }
                 MatrixUndoJournal.Entry.InfeasibleLatch -> Unit
             }

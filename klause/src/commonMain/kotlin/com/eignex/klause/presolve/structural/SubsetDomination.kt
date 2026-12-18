@@ -10,7 +10,10 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.presolve.ColumnRanges
+import com.eignex.klause.presolve.MatrixChangeCursor
+import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PresolveInvocation
+import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveShared
 import com.eignex.klause.presolve.observe
 import com.eignex.klause.presolve.presolveBudget
@@ -21,8 +24,11 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
 import com.eignex.klause.util.SparseLongRow
 import com.eignex.klause.util.linearRowActivity
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntLongMap
+import com.eignex.util.collections.MutableIntObjectMap
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact
@@ -55,6 +61,256 @@ internal class SubsetDomination(private val visitCap: Int = SUBSET_VISIT_CAP) {
     private val normalized = HashMap<Factor, Normalized>()
     private var calls = 0L
 
+    // Incremental per-slot normalization cache for PresolveMatrix sessions.
+    private val slotNormals = MutableIntObjectMap<List<Normal>>()
+    private val pendingNormalize = IntArrayList()
+    private var allMatrixComplete = false
+
+    fun resetMatrix() {
+        slotNormals.clear()
+        pendingNormalize.clear()
+        previous = emptySet()
+        anchorVersions.clear()
+        version = 0L
+        progress.clear()
+        rememberedPairs = 0
+        allMatrixComplete = false
+    }
+
+    // Matrix-native subset domination: reads live MatrixRows and non-linear Factors directly via
+    // MatrixChangeCursor, preserves incremental completed-pair skipping, and tombstones dominated slots in place.
+    fun removeDominatedOnMatrix(
+        matrix: PresolveMatrix,
+        cursor: MatrixChangeCursor,
+        cancellation: ExecutionControl,
+    ): Boolean {
+        val budget = cancellation.presolveBudget()
+        val lane = budget?.activeInvocation?.lane ?: PresolveLane.SOURCE
+        var droppedAny = false
+        return budget.observe("subsume-subset", lane, {
+            PresolveSizeStats(
+                matrix.liveSlotCount, matrix.numBoolVars, matrix.numIntVars, reals = matrix.numRealVars,
+            )
+        }, null) { invocation ->
+            val scan = Scan(cancellation, visitCap)
+            invocation?.outcome = PresolveInvocationOutcome.ELIGIBILITY_SKIP
+            if (matrix.numIntVars == 0 || matrix.infeasible) {
+                matrix.syncCursor(cursor)
+                return@observe false
+            }
+            val hasSlotChanges = !cursor.hasVisitedSlots || matrix.changeLog.hasPendingSlots(cursor)
+            val hasIntChanges = !cursor.hasVisitedIntCols || matrix.changeLog.hasPendingIntCols(cursor)
+            if (!hasSlotChanges && !hasIntChanges && pendingNormalize.isEmpty() && allMatrixComplete) {
+                return@observe false
+            }
+            try {
+                if (scan.check()) {
+                    droppedAny = analyzeOnMatrix(matrix, cursor, scan, invocation, cancellation)
+                }
+            } finally {
+                scan.flush()
+            }
+            if (scan.stopped) invocation?.outcome = PresolveInvocationOutcome.INTERRUPTED
+            droppedAny
+        }
+    }
+
+    private fun analyzeOnMatrix(
+        matrix: PresolveMatrix,
+        cursor: MatrixChangeCursor,
+        scan: Scan,
+        invocation: PresolveInvocation?,
+        cancellation: ExecutionControl,
+    ): Boolean {
+        // Drain newly changed slot IDs into the pending normalization queue.
+        if (!cursor.hasVisitedSlots || matrix.changeLog.hasPendingSlots(cursor)) {
+            val touched = matrix.changeLog.drainSlotIds(cursor, matrix.slotCount) { matrix.isLive(it) }
+            for (slot in touched) pendingNormalize.add(slot)
+        }
+        // Normalize pending slots incrementally (resuming if capped).
+        var processed = 0
+        while (processed < pendingNormalize.size) {
+            if (!scan.track()) {
+                compactPending(processed)
+                return false
+            }
+            val slot = pendingNormalize[processed]
+            slotNormals.remove(slot)
+            if (matrix.isLive(slot)) {
+                val norms = normalizeMatrixSlot(matrix, slot, scan, cancellation)
+                if (norms == null) {
+                    compactPending(processed)
+                    return false
+                }
+                if (norms.isNotEmpty()) slotNormals.put(slot, norms)
+            }
+            processed++
+        }
+        pendingNormalize.clear()
+        // Advance int-col cursor now that we are about to read current column ranges.
+        matrix.changeLog.drainIntCols(cursor)
+
+        val rows = ArrayList<Row>()
+        var minimum = Int.MAX_VALUE
+        slotNormals.forEach { slot, list ->
+            if (!matrix.isLive(slot)) return@forEach
+            for (normal in list) {
+                rows.add(Row(slot, normal))
+                if (normal.signature.size < minimum) minimum = normal.signature.size
+            }
+        }
+        if (rows.isEmpty()) {
+            allMatrixComplete = true
+            matrix.syncCursor(cursor)
+            return false
+        }
+        val candidates = rows.filter { it.droppable && it.width > minimum }
+        if (candidates.isEmpty()) {
+            allMatrixComplete = true
+            matrix.syncCursor(cursor)
+            return false
+        }
+
+        val ranges = matrix.columns.asColumnRanges()
+        val byAnchor = HashMap<Int, MutableList<Row>>()
+        val current = rows.mapTo(HashSet()) { it.signature }
+        val changed = (current - previous) + (previous - current)
+        version++
+        for (signature in changed) {
+            if (!scan.track()) return false
+            anchorVersions.getOrPut(signature.columnAt(0)) { HashMap() }[signature.size] = version
+        }
+        previous = current
+        for (row in rows.sortedBy { it.width }) {
+            if (!scan.track()) return false
+            byAnchor.getOrPut(row.anchor) { ArrayList() }.add(row)
+        }
+        val active = HashSet<Activity>()
+        val activities = ArrayList<Pair<Row, Activity>>(candidates.size)
+        for (candidate in candidates) {
+            if (!scan.track(candidate.width)) return false
+            val signature = candidate.signature
+            val activity = Activity(signature, List(signature.size) { index ->
+                val v = signature.columnAt(index)
+                if (!ranges.isClosed(v)) null else if (signature.coefficientAt(index) >= 0L) {
+                    ranges.max(v)
+                } else {
+                    ranges.min(v)
+                }
+            })
+            active.add(activity)
+            activities.add(candidate to activity)
+        }
+        val iterator = progress.iterator()
+        while (iterator.hasNext()) {
+            if (!scan.track()) return false
+            val entry = iterator.next()
+            if (entry.key !in active) {
+                rememberedPairs -= entry.value.tested.size
+                iterator.remove()
+            }
+        }
+
+        val dropped = IntHashSet()
+        for ((candidate, activity) in activities) {
+            if (!scan.track(candidate.width)) break
+            var stamp = 0L
+            for (index in 0 until candidate.width) {
+                val v = candidate.signature.columnAt(index)
+                for ((width, changedAt) in anchorVersions[v].orEmpty()) {
+                    if (!scan.track()) break
+                    if (width < candidate.width) stamp = maxOf(stamp, changedAt)
+                }
+            }
+            if (scan.stopped) break
+            val state = progress.getOrPut(activity) { Progress() }
+            if (state.version != stamp) {
+                state.version = stamp
+                state.variable = 0
+                state.row = 0
+                state.complete = false
+            }
+            if (state.complete) continue
+            compare(candidate, ranges, byAnchor, state, dropped, scan, invocation)
+            if (scan.stopped) break
+        }
+        allMatrixComplete = !scan.stopped
+        if (dropped.isEmpty()) {
+            if (!scan.stopped) matrix.syncCursor(cursor)
+            return false
+        }
+        dropped.forEach { slot ->
+            slotNormals.remove(slot)
+            matrix.tombstone(slot, ExecutionControl.Never)
+        }
+        if (!scan.stopped) matrix.syncCursor(cursor)
+        invocation?.outcome = PresolveInvocationOutcome.CHANGED
+        return true
+    }
+
+    private fun compactPending(processed: Int) {
+        if (processed <= 0) return
+        val remaining = pendingNormalize.size - processed
+        for (i in 0 until remaining) {
+            pendingNormalize[i] = pendingNormalize[i + processed]
+        }
+        pendingNormalize.truncateTo(remaining)
+    }
+
+    private fun normalizeMatrixSlot(
+        matrix: PresolveMatrix,
+        slot: Int,
+        scan: Scan,
+        cancellation: ExecutionControl,
+    ): List<Normal>? {
+        val mRow = matrix.rowOrNull(slot)
+        if (mRow != null) {
+            PresolveMatrix.recordRowVisit(cancellation, 1L)
+            if (mRow !is MatrixRow.LongRow || !mRow.isUnconditional || !mRow.isIntOnly ||
+                mRow.excluded || mRow.lowerStrict || mRow.upperStrict ||
+                mRow.lowerDivisor != BIG_ONE || mRow.upperDivisor != BIG_ONE ||
+                mRow.size == 0 || mRow.size > SUBSET_WIDTH_CAP
+            ) {
+                return emptyList()
+            }
+            val singleSide = mRow.hasLower xor mRow.hasUpper
+            val out = ArrayList<Normal>(if (singleSide) 1 else 2)
+            if (mRow.hasUpper) {
+                if (!scan.visit(1 + 4 * mRow.size)) return null
+                normalizedLongRowSide(mRow, isUpper = true, droppable = singleSide)?.let(out::add)
+            }
+            if (mRow.hasLower) {
+                if (!scan.visit(1 + 4 * mRow.size)) return null
+                normalizedLongRowSide(mRow, isUpper = false, droppable = singleSide)?.let(out::add)
+            }
+            return out
+        }
+        val factor = matrix.factorOrNull(slot) ?: return emptyList()
+        if (factor is Clause) return emptyList()
+        val droppable = factor.linearForm is LinearForm.Conjunction && factor.linearRows.size == 1
+        val out = ArrayList<Normal>()
+        for (row in factor.impliedLinearRows) {
+            if (row.size > SUBSET_WIDTH_CAP) continue
+            if (!scan.visit(1 + 4 * row.size)) return null
+            normalized(row, droppable)?.let(out::add)
+        }
+        return out
+    }
+
+    private fun normalizedLongRowSide(row: MatrixRow.LongRow, isUpper: Boolean, droppable: Boolean): Normal? {
+        val bound = if (isUpper) row.upper else row.lower
+        if (bound == Long.MIN_VALUE) return null
+        for (k in 0 until row.size) {
+            if (row.coeffs[k] == Long.MIN_VALUE) return null
+        }
+        val gcd = maxOf(1L, PresolveShared.gcdOf(row.coeffs))
+        val sign = if (isUpper) 1L else -1L
+        val cols = IntArray(row.size) { Term.intVar(row.refs[it]) }
+        val coeffs = LongArray(row.size) { sign * (row.coeffs[it] / gcd) }
+        return Normal(SparseLongRow.takeSorted(cols, coeffs, upper = (sign * bound).floorDiv(gcd)), droppable)
+    }
+
+    // Standalone list-based entry point retained for direct unit tests.
     fun removeDominated(
         problem: Problem,
         ranges: ColumnRanges,
@@ -200,8 +456,6 @@ internal class SubsetDomination(private val visitCap: Int = SUBSET_VISIT_CAP) {
         state.complete = true
     }
 
-    // Every current occurrence is walked each call, but only factors no earlier call finished normalizing spend capped
-    // visits, so bounded calls over one model reach their comparisons after finitely many calls.
     private fun rows(factors: List<Factor>, scan: Scan): List<Row>? {
         val call = ++calls
         val rows = ArrayList<Row>()
@@ -300,7 +554,6 @@ internal class SubsetDomination(private val visitCap: Int = SUBSET_VISIT_CAP) {
         private var capped = false
         val stopped get() = capped || meter.stopped
 
-        // Normalization and comparison visits, capped per call.
         fun visit(entries: Int = 1): Boolean {
             if (stopped) return false
             if (entries > visitCap - visits) {
@@ -311,8 +564,6 @@ internal class SubsetDomination(private val visitCap: Int = SUBSET_VISIT_CAP) {
             return meter.visit(SUBSET_WORK_WEIGHT * entries)
         }
 
-        // Upkeep linear in the current rows and candidates, charged outside the cap so that it cannot starve the
-        // comparisons once every row is normalized.
         fun track(entries: Int = 1): Boolean = !stopped && meter.visit(SUBSET_WORK_WEIGHT * entries)
 
         fun check(): Boolean = !stopped && meter.check()

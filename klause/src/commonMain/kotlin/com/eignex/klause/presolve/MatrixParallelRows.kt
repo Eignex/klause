@@ -152,12 +152,32 @@ internal class MatrixParallelRows {
                 }
 
                 // Reconcile every dirty floating max-abs bucket.
+                val promotedExactReal = HashSet<IntegralKey>()
+                val promotedIntegral = HashSet<IntegralKey>()
                 for (key in touchedDouble) {
                     if (scan.poll()) return@runTransaction false
                     val bucket = doubleBuckets[key] ?: continue
-                    if (!reconcileDoubleBucket(matrix, key, bucket, scan)) return@runTransaction false
+                    if (!reconcileDoubleBucket(matrix, key, bucket, promotedExactReal, promotedIntegral, scan)) {
+                        return@runTransaction false
+                    }
                     if (matrix.infeasible) return@runTransaction true
                     if (bucket.isEmpty()) doubleBuckets.remove(key)
+                }
+
+                for (key in promotedExactReal) {
+                    if (scan.poll()) return@runTransaction false
+                    val bucket = exactRealBuckets[key] ?: continue
+                    if (!reconcileExactRealBucket(matrix, key, bucket, scan)) return@runTransaction false
+                    if (matrix.infeasible) return@runTransaction true
+                    if (bucket.isEmpty()) exactRealBuckets.remove(key)
+                }
+
+                for (key in promotedIntegral) {
+                    if (scan.poll()) return@runTransaction false
+                    val bucket = integralBuckets[key] ?: continue
+                    if (!reconcileIntegralBucket(matrix, key, bucket, scan)) return@runTransaction false
+                    if (matrix.infeasible) return@runTransaction true
+                    if (bucket.isEmpty()) integralBuckets.remove(key)
                 }
 
                 !scan.poll()
@@ -1477,6 +1497,8 @@ internal class MatrixParallelRows {
         matrix: PresolveMatrix,
         key: DoubleKey,
         bucket: DoubleBucket,
+        promotedExactReal: MutableSet<IntegralKey>,
+        promotedIntegral: MutableSet<IntegralKey>,
         scan: PresolveScan,
     ): Boolean {
         val entries = bucket.entries
@@ -1487,7 +1509,7 @@ internal class MatrixParallelRows {
         return if (matrix.columns.relaxesRows) {
             reconcileDoubleBucketNumerical(matrix, key, bucket, scan)
         } else {
-            reconcileDoubleBucketExact(matrix, key, bucket, scan)
+            reconcileDoubleBucketExact(matrix, key, bucket, promotedExactReal, promotedIntegral, scan)
         }
     }
 
@@ -1770,6 +1792,8 @@ internal class MatrixParallelRows {
         matrix: PresolveMatrix,
         key: DoubleKey,
         bucket: DoubleBucket,
+        promotedExactReal: MutableSet<IntegralKey>,
+        promotedIntegral: MutableSet<IntegralKey>,
         scan: PresolveScan,
     ): Boolean {
         val entries = bucket.entries
@@ -1914,11 +1938,36 @@ internal class MatrixParallelRows {
             entries.remove(keep)
             indexedSlots.remove(keep.slot)
             if (live) {
-                if (mergedRow is MatrixRow.DoubleRow) {
-                    val updated = canonicalizeDoubleRow(mergedRow, keep.slot, droppable = true, matrix.columns, scan)
-                    if (updated != null) {
-                        entries.add(updated.second)
-                        indexedSlots.put(keep.slot, SlotRecord.DoubleRowRec(key, updated.second))
+                when {
+                    mergedRow is MatrixRow.DoubleRow -> {
+                        val updated =
+                            canonicalizeDoubleRow(mergedRow, keep.slot, droppable = true, matrix.columns, scan)
+                        if (updated != null) {
+                            entries.add(updated.second)
+                            indexedSlots.put(keep.slot, SlotRecord.DoubleRowRec(key, updated.second))
+                        }
+                    }
+                    mergedRow.hasReals -> {
+                        val updated = canonicalizeExactRealRow(mergedRow, keep.slot, droppable = true, scan)
+                        if (updated != null) {
+                            val (eKey, eEntry) = updated
+                            val eBucket = exactRealBuckets.getOrPut(eKey) { ExactRealBucket() }
+                            eBucket.entries.add(eEntry)
+                            indexedSlots.put(keep.slot, SlotRecord.ExactRealRow(eKey, eEntry))
+                            if (eBucket.entries.size >= 2) promotedExactReal.add(eKey)
+                        }
+                    }
+                    else -> {
+                        val updated =
+                            canonicalizeDiscreteIntegralRow(matrix, mergedRow, keep.slot, droppable = true, scan)
+                        if (matrix.infeasible) return true
+                        if (updated != null) {
+                            val (iKey, iEntry) = updated
+                            val iBucket = integralBuckets.getOrPut(iKey) { IntegralBucket() }
+                            iBucket.entries.add(iEntry)
+                            indexedSlots.put(keep.slot, SlotRecord.IntegralRow(iKey, iEntry))
+                            if (iBucket.entries.size >= 2 || iEntry.excluded) promotedIntegral.add(iKey)
+                        }
                     }
                 }
             }

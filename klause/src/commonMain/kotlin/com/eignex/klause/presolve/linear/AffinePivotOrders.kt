@@ -1,9 +1,9 @@
 package com.eignex.klause.presolve.linear
 
-import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.ir.Term
 import com.eignex.klause.presolve.AffinePivotOrder
-import com.eignex.klause.presolve.equivalentLinear
-import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.presolve.MatrixRow
+import com.eignex.klause.presolve.PresolveScan
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 
@@ -11,41 +11,41 @@ internal object AffinePivotOrders {
 
     fun new(
         policy: AffinePivotOrder,
-        ws: AffineSingletons.FactorOcc,
+        state: MatrixAffineState,
         eliminated: BooleanArray,
         objectiveIntVars: IntHashSet,
         capWide: Boolean,
-        pivotable: ((Linear, Int) -> Boolean)?,
-        cancellation: ExecutionControl,
+        pivotable: ((MatrixRow.LongRow, Int) -> Boolean)?,
+        scan: PresolveScan,
     ): AffineSingletons.PivotOrder = when (policy) {
         AffinePivotOrder.STABLE_ID ->
-            StableIdOrder(ws, eliminated, objectiveIntVars, capWide, pivotable, cancellation)
+            StableIdOrder(state, eliminated, objectiveIntVars, capWide, pivotable, scan)
 
         AffinePivotOrder.MARKOWITZ ->
-            MarkowitzOrder(ws, eliminated, objectiveIntVars, capWide, pivotable, cancellation)
+            MarkowitzOrder(state, eliminated, objectiveIntVars, capWide, pivotable, scan)
 
         AffinePivotOrder.REWRITE_COST ->
-            MarkowitzOrder(ws, eliminated, objectiveIntVars, capWide, pivotable, cancellation, minimizeRewrite = true)
+            MarkowitzOrder(state, eliminated, objectiveIntVars, capWide, pivotable, scan, minimizeRewrite = true)
     }
 
     private class StableIdOrder(
-        private val ws: AffineSingletons.FactorOcc,
+        private val state: MatrixAffineState,
         private val eliminated: BooleanArray,
         private val objectiveIntVars: IntHashSet,
         private val capWide: Boolean,
-        private val pivotable: ((Linear, Int) -> Boolean)?,
-        private val cancellation: ExecutionControl,
+        private val pivotable: ((MatrixRow.LongRow, Int) -> Boolean)?,
+        private val scan: PresolveScan,
     ) : AffineSingletons.PivotOrder {
         private var scanFrom = 0
 
         override fun next(): AffineSingletons.AffineCandidate? = AffineSingletons.findAffineCandidate(
-            ws,
+            state,
             scanFrom,
             eliminated,
             objectiveIntVars,
             capWide,
             pivotable,
-            cancellation,
+            scan,
         )
 
         override fun onFolded(minRewrittenId: Int) {
@@ -57,17 +57,17 @@ internal object AffinePivotOrders {
         }
     }
 
-    // Cheapest fill-in first, by the Markowitz count `(degree(x) − 1)·partners` (H. M. Markowitz, "The
+    // Cheapest fill-in first, by the Markowitz count (degree(x) - 1) * partners (H. M. Markowitz, "The
     // Elimination Form of the Inverse and Its Application to Linear Programming", Management Science
     // 1957, https://doi.org/10.1287/mnsc.3.3.255). Heap keys go stale as folds change degrees, so a popped
     // candidate whose current cost exceeds its key is re-queued.
     private class MarkowitzOrder(
-        private val ws: AffineSingletons.FactorOcc,
+        private val state: MatrixAffineState,
         private val eliminated: BooleanArray,
         private val objectiveIntVars: IntHashSet,
         private val capWide: Boolean,
-        private val pivotable: ((Linear, Int) -> Boolean)?,
-        private val cancellation: ExecutionControl,
+        private val pivotable: ((MatrixRow.LongRow, Int) -> Boolean)?,
+        private val scan: PresolveScan,
         private val minimizeRewrite: Boolean = false,
     ) : AffineSingletons.PivotOrder {
         private val heap = PivotHeap()
@@ -76,33 +76,33 @@ internal object AffinePivotOrders {
 
         override fun next(): AffineSingletons.AffineCandidate? {
             if (!seeded) {
-                seed()
+                if (!seed()) return null
                 seeded = true
             }
-            queuePromotions()
-            var polled = 0
+            if (!queuePromotions()) return null
             var rejected = 0
             while (!heap.isEmpty()) {
-                if ((polled++ and CANCEL_POLL_MASK) == 0 && cancellation()) return null
-                cancellation.charge(AFFINE_WORK_WEIGHT)
+                if (scan.poll()) return null
+                scan.charge(AFFINE_WORK_WEIGHT)
                 if (rejected >= AFFINE_SCAN_ABORT) return null
                 val key = heap.peekCost()
                 val id = heap.popId()
-                val cand = AffineSingletons.candidateInFactor(
-                    ws,
+                val cand = AffineSingletons.candidateInSlot(
+                    state,
                     id,
                     eliminated,
                     objectiveIntVars,
                     capWide,
                     pivotable,
-                    cancellation,
+                    scan,
                     minimizeRewrite,
                 )
+                if (scan.stopped) return null
                 if (cand == null) {
                     rejected++
                     continue
                 }
-                val cost = markowitzCost(ws, cand)
+                val cost = markowitzCost(state, cand)
                 if (cost > key) {
                     heap.push(cost, id)
                     continue
@@ -116,58 +116,64 @@ internal object AffinePivotOrders {
         override fun onFolded(minRewrittenId: Int) = Unit
 
         override fun onRejected(definitionId: Int) {
-            heap.push(estimatedCost(definitionId), definitionId)
+            val est = estimatedCost(definitionId) ?: return
+            heap.push(est, definitionId)
         }
 
-        private fun seed() {
+        private fun seed(): Boolean {
             var count = 0
-            var id = ws.nextEqId(0)
-            while (id < ws.size) {
+            var id = state.nextEqId(0)
+            while (id < state.size) {
+                scan.charge(1L)
+                if (scan.poll()) return false
                 count++
-                id = ws.nextEqId(id + 1)
+                id = state.nextEqId(id + 1)
             }
             heap.reserve(count)
-            id = ws.nextEqId(0)
-            while (id < ws.size) {
-                heap.push(estimatedCost(id), id)
-                id = ws.nextEqId(id + 1)
+            id = state.nextEqId(0)
+            while (id < state.size) {
+                if (scan.poll()) return false
+                val est = estimatedCost(id) ?: return false
+                heap.push(est, id)
+                id = state.nextEqId(id + 1)
             }
-            promotionsQueued = ws.promotedCount()
+            promotionsQueued = state.promotedCount()
+            return true
         }
 
-        private fun queuePromotions() {
-            val n = ws.promotedCount()
+        private fun queuePromotions(): Boolean {
+            val n = state.promotedCount()
             while (promotionsQueued < n) {
-                val id = ws.promotedAt(promotionsQueued++)
-                heap.push(estimatedCost(id), id)
+                if (scan.poll()) return false
+                val id = state.promotedAt(promotionsQueued++)
+                val est = estimatedCost(id) ?: return false
+                heap.push(est, id)
             }
+            return true
         }
 
-        private fun estimatedCost(id: Int): Long {
-            val f = ws.factorAt(id)?.equivalentLinear() ?: return 0L
-            val vars = f.intVars
-            if (vars.size < 2) return 0L
-            val row = f.integerConstants
+        private fun estimatedCost(id: Int): Long? {
+            val row = state.readDefinition(id, scan) ?: return 0L
             var minDegree = Int.MAX_VALUE
-            if (row != null) {
-                for (xi in f.vars.indices) {
-                    val x = f.vars[xi]
-                    if (eliminated[x] || x in objectiveIntVars) continue
-                    if (pivotable != null && !pivotable(f, xi)) continue
-                    val degree = ws.degreeOf(x)
-                    if (degree < minDegree) minDegree = degree
-                    val cx = row.coeff(xi)
-                    if (cx != 1L && cx != -1L) continue
-                    return (degree - 1).toLong() * (f.vars.size - 1)
-                }
+            for (xi in 0 until row.size) {
+                scan.charge(1L)
+                if (scan.poll()) return null
+                val x = Term.intVar(row.refs[xi])
+                if (eliminated[x] || x in objectiveIntVars) continue
+                if (pivotable != null && !pivotable(row, xi)) continue
+                val degree = state.degreeOf(x)
+                if (degree < minDegree) minDegree = degree
+                val cx = row.coeffs[xi]
+                if (cx != 1L && cx != -1L) continue
+                return (degree - 1).coerceAtLeast(0).toLong() * (row.size - 1)
             }
             if (minDegree == Int.MAX_VALUE) return 0L
-            return (minDegree - 1).toLong() * (vars.size - 1)
+            return (minDegree - 1).coerceAtLeast(0).toLong() * (row.size - 1)
         }
     }
 
-    private fun markowitzCost(ws: AffineSingletons.FactorOcc, cand: AffineSingletons.AffineCandidate): Long =
-        (ws.degreeOf(cand.x) - 1).toLong() * cand.termVars.size
+    private fun markowitzCost(state: MatrixAffineState, cand: AffineSingletons.AffineCandidate): Long =
+        (state.degreeOf(cand.x) - 1).coerceAtLeast(0).toLong() * cand.termVars.size
 
     private class PivotHeap {
         private var entries = LongArrayList(0)
@@ -228,6 +234,5 @@ internal object AffinePivotOrders {
         }
     }
 
-    private const val CANCEL_POLL_MASK = 0x3FF
     private const val AFFINE_SCAN_ABORT = 200_000
 }

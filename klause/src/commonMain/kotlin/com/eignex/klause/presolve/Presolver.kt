@@ -3,7 +3,6 @@ package com.eignex.klause.presolve
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.PresolveShared.problemComplexity
 import com.eignex.klause.presolve.PresolveShared.withPassDelta
@@ -186,7 +185,10 @@ object Presolver {
                 return ctx.presolveBudget.observeRoundPass(
                     pass, PresolveLane.SOURCE, token,
                     { current.presolveSize() },
-                    { pass.namespaceEligible(current) && pass.sourceEligible(current) },
+                    {
+                        pass.namespaceEligible(current) && pass.sourceEligible(current) &&
+                            (pass != PresolvePass.ELIMINATE_AFFINE_SINGLETONS || matrixBridge.hasAffineWork(token))
+                    },
                 ) { invocation ->
                     val units = entrySize.units(current, token)
                     booleanPins.seed(entrySize.booleanPins)
@@ -238,6 +240,13 @@ object Presolver {
                 PresolvePass.STRENGTHEN_COEFFICIENTS -> matrixBridge.runStrengthenSource(current, token)
                 PresolvePass.REDUCE_DIOPHANTINE -> matrixBridge.runDiophantineSource(current, token)
                 PresolvePass.REMOVE_REDUNDANT -> matrixBridge.runSubsumeSource(current, token)
+                PresolvePass.ELIMINATE_AFFINE_SINGLETONS -> matrixBridge.runAffineSource(current, ctx, token)
+                PresolvePass.AGGREGATE_SUB_SUMS -> matrixBridge.runAggregateSource(current, token)
+                PresolvePass.SPARSIFY_LINEAR_ROWS -> matrixBridge.runSparsifySource(current, token)
+                PresolvePass.DROP_DEPENDENT_EQUALITIES -> matrixBridge.runDependentSource(current, token)
+                PresolvePass.PROJECT_SINGLETON_INEQUALITIES -> matrixBridge.runSingletonSource(current, ctx, token)
+                PresolvePass.MERGE_DUPLICATE_COLUMNS -> matrixBridge.runDupColumnsSource(current, ctx, token)
+                PresolvePass.DUAL_FIX -> matrixBridge.runDualFixSource(current, ctx, token)
                 else -> {
                     val context = ctx.withCancellation(token)
                     pass.applyIndexedSource(current, context) {
@@ -392,7 +401,10 @@ object Presolver {
                 return ctx.presolveBudget.observeRoundPass(
                     pass, PresolveLane.FINITE, token,
                     { current.presolveSize() },
-                    { pass.namespaceEligible(current) },
+                    {
+                        pass.namespaceEligible(current) &&
+                            (pass != PresolvePass.ELIMINATE_AFFINE_SINGLETONS || matrixBridge.hasAffineWork(token))
+                    },
                 ) { invocation ->
                     val units = entrySize.units(current, token)
                     if (units == null) return@observeRoundPass PassOutcome.UNFUNDED
@@ -404,6 +416,14 @@ object Presolver {
                         PresolvePass.STRENGTHEN_COEFFICIENTS -> matrixBridge.runStrengthenFinite(current, token)
                         PresolvePass.REDUCE_DIOPHANTINE -> matrixBridge.runDiophantineFinite(current, token)
                         PresolvePass.REMOVE_REDUNDANT -> matrixBridge.runSubsumeFinite(current, token)
+                        PresolvePass.ELIMINATE_AFFINE_SINGLETONS -> matrixBridge.runAffineFinite(current, ctx, token)
+                        PresolvePass.AGGREGATE_SUB_SUMS -> matrixBridge.runAggregateFinite(current, token)
+                        PresolvePass.SPARSIFY_LINEAR_ROWS -> matrixBridge.runSparsifyFinite(current, token)
+                        PresolvePass.DROP_DEPENDENT_EQUALITIES -> matrixBridge.runDependentFinite(current, token)
+                        PresolvePass.PROJECT_SINGLETON_INEQUALITIES ->
+                            matrixBridge.runSingletonFinite(current, ctx, token)
+                        PresolvePass.MERGE_DUPLICATE_COLUMNS -> matrixBridge.runDupColumnsFinite(current, ctx, token)
+                        PresolvePass.DUAL_FIX -> matrixBridge.runDualFixFinite(current, ctx, token)
                         else -> pass.applyFinite(current, ctx.withCancellation(token))
                     }
                     if (delta.infeasible) return@observeRoundPass PassOutcome.INFEASIBLE
@@ -514,13 +534,6 @@ object Presolver {
                 }
             }
 
-            // Affine's change-mark at its last firing; a re-run rescans only the variables touched since.
-            var affineMark: PresolveSession.ChangeMark? = null
-
-            // Dup-columns' change-mark at its last firing; a re-run's fast-bail tests only the variables
-            // touched since instead of re-signing every column.
-            var dupMark: PresolveSession.ChangeMark? = null
-
             val reconstructs = ArrayList<(Sample) -> Sample>()
             val rebuilds = ArrayList<SourceRebuilds>()
             var liftDescribedByRebuild = true
@@ -536,7 +549,10 @@ object Presolver {
                             reals = problem.numRealVars,
                         )
                     },
-                    { pass.namespaceEligible(problem, session.liveFactorCount) && incrementalEligible(pass, token) },
+                    {
+                        pass.namespaceEligible(problem, session.liveFactorCount) &&
+                            (pass != PresolvePass.ELIMINATE_AFFINE_SINGLETONS || matrixBridge.hasAffineWork(token))
+                    },
                 ) { invocation ->
                     // Before the context: [passOccurrence] is keyed against the factor list [passInput] fixes.
                     val input = session.passInput()
@@ -546,7 +562,6 @@ object Presolver {
                     if (ctx.presolveBudget.repeatsSource(pass, invocation)) return@observeRoundPass PassOutcome.SKIPPED
                     if (!token.payPresolveEntry(pass, units)) return@observeRoundPass PassOutcome.UNFUNDED
                     if (token()) return@observeRoundPass PassOutcome.UNCHANGED
-                    val base = passContext(pass)
                     if (matrixSyncMark != null && session.markStale(matrixSyncMark!!)) {
                         matrixBridge.invalidate()
                         matrixSyncMark = null
@@ -555,7 +570,15 @@ object Presolver {
                         PresolvePass.STRENGTHEN_COEFFICIENTS -> matrixBridge.runStrengthenFinite(input, token)
                         PresolvePass.REDUCE_DIOPHANTINE -> matrixBridge.runDiophantineFinite(input, token)
                         PresolvePass.REMOVE_REDUNDANT -> matrixBridge.runSubsumeFinite(input, token)
-                        else -> pass.applyIncremental(input, base.withCancellation(token), session.occurrences)
+                        PresolvePass.ELIMINATE_AFFINE_SINGLETONS -> matrixBridge.runAffineFinite(input, ctx, token)
+                        PresolvePass.AGGREGATE_SUB_SUMS -> matrixBridge.runAggregateFinite(input, token)
+                        PresolvePass.SPARSIFY_LINEAR_ROWS -> matrixBridge.runSparsifyFinite(input, token)
+                        PresolvePass.DROP_DEPENDENT_EQUALITIES -> matrixBridge.runDependentFinite(input, token)
+                        PresolvePass.PROJECT_SINGLETON_INEQUALITIES ->
+                            matrixBridge.runSingletonFinite(input, ctx, token)
+                        PresolvePass.MERGE_DUPLICATE_COLUMNS -> matrixBridge.runDupColumnsFinite(input, ctx, token)
+                        PresolvePass.DUAL_FIX -> matrixBridge.runDualFixFinite(input, ctx, token)
+                        else -> pass.applyIncremental(input, ctx.withCancellation(token), session.occurrences)
                     }
                     if (delta.infeasible) return@observeRoundPass PassOutcome.INFEASIBLE
                     if (delta.isEmpty) {
@@ -583,47 +606,6 @@ object Presolver {
                     PassOutcome.CHANGED
                 }
             }
-
-            fun incrementalEligible(pass: PresolvePass, token: ExecutionControl): Boolean = when (pass) {
-                PresolvePass.ELIMINATE_AFFINE_SINGLETONS -> session.anyTouchedFactor(affineMark, token) {
-                    it.equivalentLinear()?.let { row ->
-                        row.integerConstants != null && row.op == LinearOp.EQ && row.vars.size >= 2
-                    } == true
-                }
-                PresolvePass.MERGE_DUPLICATE_COLUMNS -> session.anyTouchedFactor(dupMark, token) {
-                    it.equivalentLinear()?.integerConstants != null
-                }
-                else -> true
-            }
-
-            // Hand the session's incrementally-maintained occurrence index only to the passes that read it
-            // (affine / dup-columns), so a firing pass that changes the factor set does not force the
-            // O(occurrences) dense-view rebuild for the non-consuming passes between it and the next
-            // consumer. The view matches the pass input's factor order exactly, so decisions are unchanged.
-            fun passContext(pass: PresolvePass): PresolveContext {
-                var passCtx = ctx
-                if (pass == PresolvePass.ELIMINATE_AFFINE_SINGLETONS) {
-                    passCtx = passCtx.withSharedIntOcc(session.passOccurrence())
-                        .withAffineTouchedVars(touchedSince(affineMark))
-                }
-                if (pass == PresolvePass.MERGE_DUPLICATE_COLUMNS) {
-                    passCtx = passCtx.withSharedIntOcc(session.passOccurrence())
-                        .withDupColumnsTouchedVars(touchedSince(dupMark))
-                }
-                return passCtx
-            }
-
-            // Advance each incremental pass's mark past its own delta so the next firing sees only what
-            // other passes changed since (a pass's own output is folded into its persistent index/scan).
-            override fun afterPass(pass: PresolvePass) {
-                if (pass == PresolvePass.ELIMINATE_AFFINE_SINGLETONS) affineMark = session.changeMark()
-                if (pass == PresolvePass.MERGE_DUPLICATE_COLUMNS) dupMark = session.changeMark()
-            }
-
-            // The variables changed since [mark], or `null` when there is no replayable mark (first firing
-            // or a reseed invalidated it) so the pass falls back to a full scan.
-            fun touchedSince(mark: PresolveSession.ChangeMark?): IntArray? =
-                if (mark == null || session.markStale(mark)) null else session.touchedIntVarsSince(mark)
 
             override fun complexity(): Long = session.complexity()
 
@@ -663,10 +645,19 @@ object Presolver {
         }
     }
 
-    private fun isMatrixPass(pass: PresolvePass): Boolean =
-        pass == PresolvePass.STRENGTHEN_COEFFICIENTS ||
-            pass == PresolvePass.REDUCE_DIOPHANTINE ||
-            pass == PresolvePass.REMOVE_REDUNDANT
+    private fun isMatrixPass(pass: PresolvePass): Boolean = when (pass) {
+        PresolvePass.STRENGTHEN_COEFFICIENTS,
+        PresolvePass.REDUCE_DIOPHANTINE,
+        PresolvePass.REMOVE_REDUNDANT,
+        PresolvePass.ELIMINATE_AFFINE_SINGLETONS,
+        PresolvePass.AGGREGATE_SUB_SUMS,
+        PresolvePass.SPARSIFY_LINEAR_ROWS,
+        PresolvePass.DROP_DEPENDENT_EQUALITIES,
+        PresolvePass.PROJECT_SINGLETON_INEQUALITIES,
+        PresolvePass.MERGE_DUPLICATE_COLUMNS,
+        PresolvePass.DUAL_FIX, -> true
+        else -> false
+    }
 
     private fun composeReconstructs(reconstructs: List<(Sample) -> Sample>): (Sample) -> Sample =
         PresolveRoundEngine.compose(reconstructs)

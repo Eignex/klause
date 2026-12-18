@@ -1,40 +1,57 @@
 package com.eignex.klause.presolve.linear
 
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.IntegerConstants
-import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.Term
+import com.eignex.klause.presolve.MatrixChangeCursor
+import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PassDelta
-import com.eignex.klause.presolve.equivalentLinear
+import com.eignex.klause.presolve.PresolveMatrix
+import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SparseLongRow
+import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntLongMap
-import com.eignex.util.collections.MutableIntObjectMap
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.subExact
 import kotlin.math.abs
 
-// The contracting counterpart of [AffineSingletons]: given a definition `y = B + Σ_j A_j·x_j`, a row containing
-// the whole sub-sum at a common multiplier `k` has `k·Σ_j A_j·x_j` replaced by `k·y`, shrinking its arity. The
-// definition is retained, so the rewrite is solution-set preserving and needs no reconstruction.
+internal class SubSumMatrixResult(
+    val changed: Boolean,
+    val infeasible: Boolean,
+    val interrupted: Boolean,
+)
+
+// The contracting counterpart of [AffineSingletons]: given a definition y = B + sum(A_j * x_j), a row containing
+// the whole sub-sum at a common multiplier k has k * sum(A_j * x_j) replaced by k * y, shrinking its arity.
+// The definition is retained, so the rewrite is solution-set preserving and needs no reconstruction.
 internal object LinearSubSumAggregation {
 
-    // A density optimisation only, so skipping it on giant models is sound.
+    // A density optimization only, so skipping it on giant models is sound.
     private const val MAX_FACTORS = 200_000
     private const val MAX_SCAN_WORK = 1_000_000L
     private const val SCAN_WORK_PER_TERM = 8L
     private const val CANCEL_POLL_MASK = 63L
 
+    private const val MAX_SPARSE_WIDTH = 4096
+    private const val MAX_RATIOS = 8
+    private const val MAX_SCALE = 4L
+    private const val SPARSE_WORK_PER_TERM = 128L
+    private const val OVERFLOW_GUARD = 1_000_000_000_000_000L
+
     private class Work(private val cancellation: ExecutionControl) {
         var visits = 0L
             private set
         private var limit = Long.MAX_VALUE
-        private var stopped = false
+        var stopped = false
+            private set
 
         fun visit(): Boolean {
             if (stopped) return false
@@ -54,146 +71,422 @@ internal object LinearSubSumAggregation {
         fun canScan(estimate: Long): Boolean = estimate <= limit - visits
     }
 
-    private class Incidence {
-        val rows = IntArrayList()
-        var termVisits = 0L
-
-        fun add(index: Int, width: Int) {
-            rows.add(index)
-            termVisits += 1L + 2L * width
-        }
-    }
-
-    // `y = b + Σ form(x_j)·x_j`; [defIndex] keeps the equality from being rewritten against itself.
+    // y = b + sum(form(x_j) * x_j); defSlot keeps the equality from being rewritten against itself.
     private class Definition(
-        val defIndex: Int,
+        val defSlot: Int,
         val y: Int,
         val b: Long,
         val form: SparseLongRow,
-        // Anchor ties and failed multiplier checks consume work in partner order.
         val partnerOrder: IntArray,
     )
 
-    private const val MAX_SPARSE_WIDTH = 4096
-    private const val MAX_RATIOS = 8
-    private const val MAX_SCALE = 4L
-    private const val SPARSE_WORK_PER_TERM = 128L
-
-    private class SparseRow(val linear: Linear, val terms: SparseLongRow, val magnitude: Long) {
-        val bound: Long get() = terms.upper ?: terms.lower ?: linear.bound
-    }
-
     fun sparsificationEligible(factorCount: Int): Boolean = factorCount <= MAX_FACTORS
 
-    fun sparsifyRows(problem: Problem, cancellation: ExecutionControl = ExecutionControl.Never): PassDelta {
-        if (problem.semantics.relaxesRows(0)) return PassDelta()
-        if (!sparsificationEligible(problem.factors.size) || cancellation()) return PassDelta()
-        val work = Work(cancellation)
-        val rows = arrayOfNulls<SparseRow>(problem.factors.size)
-        val equalities = IntArrayList()
-        for (i in rows.indices) {
-            if (!work.visit()) return PassDelta()
-            val linear = problem.factors[i].equivalentLinear() ?: continue
-            val constants = linear.integerConstants ?: continue
-            if (linear.vars.size > MAX_SPARSE_WIDTH || constants.bound !in -OVERFLOW_GUARD..OVERFLOW_GUARD) continue
-            val columns = IntArrayList()
-            val coefficients = LongArrayList()
-            var magnitude = 0L
-            var safe = true
-            for (j in linear.vars.indices) {
-                if (!work.visit()) return PassDelta()
-                val coefficient = constants.coeff(j)
-                if (coefficient !in -OVERFLOW_GUARD..OVERFLOW_GUARD) safe = false
-                if (coefficient != 0L) {
-                    columns.add(linear.vars[j])
-                    coefficients.add(coefficient)
-                }
-                if (safe) magnitude = maxOf(magnitude, abs(coefficient))
-            }
-            if (!safe || columns.size == 0) continue
-            val terms = SparseLongRow.takeSorted(
-                columns.toIntArray(),
-                coefficients.toLongArray(),
-                lower = constants.bound.takeIf { linear.op == LinearOp.EQ || linear.op == LinearOp.GE },
-                upper = constants.bound.takeIf { linear.op == LinearOp.EQ || linear.op == LinearOp.LE },
-            )
-            rows[i] = SparseRow(linear, terms, magnitude)
-            if (linear.op == LinearOp.EQ) equalities.add(i)
-        }
-        if (equalities.isEmpty()) return PassDelta()
+    // --- Matrix-native sub-sum aggregation ---
 
-        val incidence = MutableIntObjectMap<Incidence>()
-        var indexedTerms = 0L
-        for (i in rows.indices) {
-            if (!work.visit()) return PassDelta()
-            val row = rows[i] ?: continue
-            for (term in 0 until row.terms.size) {
-                if (!work.visit()) return PassDelta()
-                val variable = row.terms.columnAt(term)
-                incidence.getOrPut(variable) { Incidence() }.add(i, row.terms.size)
-                indexedTerms++
+    fun aggregateOnMatrix(
+        matrix: PresolveMatrix,
+        cursor: MatrixChangeCursor,
+        control: ExecutionControl = ExecutionControl.Never,
+    ): SubSumMatrixResult {
+        if (matrix.infeasible) return SubSumMatrixResult(changed = false, infeasible = true, interrupted = false)
+        // Independent tolerance bands do not admit exact substitution through an equality.
+        if (matrix.columns.semantics.relaxesRows(0) || matrix.numIntVars < 3 || matrix.liveSlotCount > MAX_FACTORS) {
+            matrix.syncCursor(cursor)
+            return SubSumMatrixResult(changed = false, infeasible = false, interrupted = false)
+        }
+        if (cursor.hasVisitedSlots && !matrix.changeLog.hasPendingSlots(cursor)) {
+            return SubSumMatrixResult(changed = false, infeasible = false, interrupted = false)
+        }
+        if (control()) return SubSumMatrixResult(changed = false, infeasible = false, interrupted = true)
+
+        val work = Work(control)
+        val definitions = collectMatrixDefinitions(matrix, work)
+        if (work.stopped) return SubSumMatrixResult(changed = false, infeasible = false, interrupted = true)
+        if (definitions.isEmpty()) {
+            matrix.syncCursor(cursor)
+            return SubSumMatrixResult(changed = false, infeasible = false, interrupted = false)
+        }
+
+        val occ = matrix.occurrences
+        work.boundScan(maxOf(1L, matrix.liveTermCount))
+
+        var changed = false
+        val rewritten = IntHashSet()
+        val retainedDefinitions = IntHashSet()
+        for (def in definitions) {
+            if (!work.visit()) break
+            if (def.defSlot in rewritten) continue
+            val anchorVar = rarestPartnerVar(def, occ, work) ?: continue
+            val anchorDegree = occ.intDegree(anchorVar)
+            if (anchorDegree <= 1) continue
+            val estimate = anchorDegree.toLong() * (3L + 2L * (def.form.size + 1L) + def.form.size)
+            if (!work.canScan(estimate)) continue
+            val candidates = matrix.liveIntSlots(anchorVar, ExecutionControl.Never)
+            for (targetSlot in candidates) {
+                if (!work.visit()) break
+                if (targetSlot == def.defSlot || targetSlot in rewritten || targetSlot in retainedDefinitions) continue
+                val row = matrix.rowOrNull(targetSlot) ?: continue
+                if (!isExactIntMatrixRow(row)) continue
+                PresolveMatrix.recordRowVisit(control, 1L)
+                val longRow = row as MatrixRow.LongRow
+                val k = matchMatrixMultiplier(longRow, def, work) ?: continue
+                val replacement = rewriteMatrixRow(longRow, def, k, work) ?: continue
+                matrix.replaceRow(targetSlot, replacement, foldSingleVar = false, control = ExecutionControl.Never)
+                rewritten.add(targetSlot)
+                retainedDefinitions.add(def.defSlot)
+                changed = true
+            }
+            if (work.stopped) break
+        }
+        val interrupted = work.stopped
+        if (!interrupted) matrix.syncCursor(cursor)
+        return SubSumMatrixResult(changed = changed, infeasible = matrix.infeasible, interrupted = interrupted)
+    }
+
+    // --- Matrix-native row sparsification ---
+
+    fun sparsifyOnMatrix(
+        matrix: PresolveMatrix,
+        cursor: MatrixChangeCursor,
+        control: ExecutionControl = ExecutionControl.Never,
+    ): SubSumMatrixResult {
+        if (matrix.infeasible) return SubSumMatrixResult(changed = false, infeasible = true, interrupted = false)
+        if (matrix.columns.semantics.relaxesRows(0) || !sparsificationEligible(matrix.liveSlotCount)) {
+            matrix.syncCursor(cursor)
+            return SubSumMatrixResult(changed = false, infeasible = false, interrupted = false)
+        }
+        if (cursor.hasVisitedSlots && !matrix.changeLog.hasPendingSlots(cursor)) {
+            return SubSumMatrixResult(changed = false, infeasible = false, interrupted = false)
+        }
+        if (control()) return SubSumMatrixResult(changed = false, infeasible = false, interrupted = true)
+
+        val work = Work(control)
+        val equalities = IntArrayList()
+        val equalityMagnitudes = LongArrayList()
+        for (slot in 0 until matrix.slotCount) {
+            if (!matrix.isLive(slot)) continue
+            if (!work.visit()) return SubSumMatrixResult(changed = false, infeasible = false, interrupted = true)
+            val row = matrix.rowOrNull(slot) ?: continue
+            if (!isSparsifiableEquality(row)) continue
+            val longRow = row as MatrixRow.LongRow
+            PresolveMatrix.recordRowVisit(control, 1L)
+            val mag = rowMagnitudeIfSafe(longRow, work) ?: continue
+            if (work.stopped) return SubSumMatrixResult(changed = false, infeasible = false, interrupted = true)
+            equalities.add(slot)
+            equalityMagnitudes.add(mag)
+        }
+        if (equalities.isEmpty()) {
+            matrix.syncCursor(cursor)
+            return SubSumMatrixResult(changed = false, infeasible = false, interrupted = false)
+        }
+
+        val occ = matrix.occurrences
+        work.boundScan(maxOf(1L, matrix.liveTermCount), SPARSE_WORK_PER_TERM)
+
+        var changed = false
+        val rewritten = IntHashSet()
+        val retained = IntHashSet()
+        for (e in 0 until equalities.size) {
+            if (!work.visit() || matrix.infeasible) break
+            val premiseSlot = equalities[e]
+            if (premiseSlot in rewritten) continue
+            val eqRow = matrix.rowOrNull(premiseSlot) as? MatrixRow.LongRow ?: continue
+            val eqMag = equalityMagnitudes[e]
+            val pivots = MutableIntLongMap(eqRow.size)
+            val estimate = sparseMatrixScanEstimate(eqRow, occ, pivots, work) ?: break
+            if (!work.canScan(estimate)) continue
+            val seen = IntHashSet()
+            for (term in 0 until eqRow.size) {
+                if (!work.visit() || matrix.infeasible) break
+                val variable = Term.intVar(eqRow.refs[term])
+                val candidates = matrix.liveIntSlots(variable, ExecutionControl.Never)
+                for (targetSlot in candidates) {
+                    if (!work.visit() || matrix.infeasible) break
+                    if (targetSlot == premiseSlot || targetSlot in rewritten ||
+                        targetSlot in retained || !seen.add(targetSlot)
+                    ) {
+                        continue
+                    }
+                    val targetRow = matrix.rowOrNull(targetSlot) ?: continue
+                    if (!isSparsifiableTarget(targetRow)) continue
+                    PresolveMatrix.recordRowVisit(control, 1L)
+                    val targetLong = targetRow as MatrixRow.LongRow
+                    val targetMag = rowMagnitudeIfSafe(targetLong, work) ?: continue
+                    val replacement = sparsifyMatrixRow(targetLong, targetMag, eqRow, eqMag, pivots, work) ?: continue
+                    val foldEmpty = replacement.size == 0
+                    matrix.replaceRow(
+                        targetSlot, replacement, foldSingleVar = foldEmpty, control = ExecutionControl.Never,
+                    )
+                    rewritten.add(targetSlot)
+                    retained.add(premiseSlot)
+                    changed = true
+                }
             }
         }
-        work.boundScan(indexedTerms, SPARSE_WORK_PER_TERM)
+        val interrupted = work.stopped
+        if (!interrupted) matrix.syncCursor(cursor)
+        return SubSumMatrixResult(
+            changed = changed || matrix.infeasible,
+            infeasible = matrix.infeasible,
+            interrupted = interrupted,
+        )
+    }
+
+    // --- Standalone entry points delegating to PresolveMatrix ---
+
+    fun aggregateSubSums(problem: Problem, cancellation: ExecutionControl = ExecutionControl.Never): PassDelta {
+        if (problem.semantics.relaxesRows(0) || problem.numIntVars < 3 ||
+            problem.factors.size > MAX_FACTORS || cancellation()
+        ) {
+            return PassDelta()
+        }
+        val matrix = PresolveMatrixCodec.load(problem, control = ExecutionControl.Never, foldSingleVar = false)
+            ?: return PassDelta()
+        val result = aggregateOnMatrix(matrix, matrix.newCursor(), cancellation)
+        if (result.infeasible) return PassDelta(infeasible = true)
+        if (!result.changed) return PassDelta()
+        return extractMatrixFactorDelta(problem, matrix)
+    }
+
+    fun sparsifyRows(problem: Problem, cancellation: ExecutionControl = ExecutionControl.Never): PassDelta {
+        if (problem.semantics.relaxesRows(0) || !sparsificationEligible(problem.factors.size) || cancellation()) {
+            return PassDelta()
+        }
+        val matrix = PresolveMatrixCodec.load(problem, control = ExecutionControl.Never, foldSingleVar = false)
+            ?: return PassDelta()
+        val result = sparsifyOnMatrix(matrix, matrix.newCursor(), cancellation)
+        if (result.infeasible) return PassDelta(infeasible = true)
+        if (!result.changed) return PassDelta()
+        return extractMatrixFactorDelta(problem, matrix)
+    }
+
+    private fun extractMatrixFactorDelta(problem: Problem, matrix: PresolveMatrix): PassDelta {
         val dropped = IntArrayList()
         val added = ArrayList<Factor>()
-        val rewritten = HashSet<Int>()
-        val retained = HashSet<Int>()
-        for (e in 0 until equalities.size) {
-            if (!work.visit()) break
-            val premise = equalities[e]
-            if (premise in rewritten) continue
-            val equality = checkNotNull(rows[premise])
-            val pivots = MutableIntLongMap(equality.terms.size)
-            val estimate = sparseScanEstimate(equality.terms, incidence, pivots, work) ?: break
-            if (!work.canScan(estimate)) continue
-            val seen = HashSet<Int>()
-            for (term in 0 until equality.terms.size) {
-                if (!work.visit()) break
-                val variable = equality.terms.columnAt(term)
-                val candidates = checkNotNull(incidence[variable]).rows
-                for (r in 0 until candidates.size) {
-                    if (!work.visit()) break
-                    val target = candidates[r]
-                    if (target == premise || target in rewritten || target in retained || !seen.add(target)) continue
-                    val row = checkNotNull(rows[target])
-                    val replacement = sparsify(row, equality, pivots, work) ?: continue
-                    dropped.add(target)
-                    added.add(replacement)
-                    rewritten.add(target)
-                    // A premise used by any completed replacement must survive unchanged.
-                    retained.add(premise)
-                }
+        val origCount = problem.factors.size
+        for (slot in 0 until origCount) {
+            if (!matrix.isLive(slot)) {
+                dropped.add(slot)
+                continue
             }
+            val origin = matrix.originOrNull(slot)
+            if (origin === problem.factors[slot]) continue
+            if (matrix.factorOrNull(slot) === problem.factors[slot]) continue
+            val row = matrix.rowOrNull(slot) ?: continue
+            dropped.add(slot)
+            added.addAll(PresolveMatrixCodec.materializeRow(row))
         }
+        if (dropped.isEmpty() && added.isEmpty()) return PassDelta()
         return PassDelta(droppedIndices = dropped.toIntArray(), addedFactors = added)
     }
 
-    private fun sparseScanEstimate(
-        terms: SparseLongRow,
-        incidence: MutableIntObjectMap<Incidence>,
+    // --- Helpers ---
+
+    private fun isExactIntMatrixRow(row: MatrixRow?): Boolean {
+        if (row !is MatrixRow.LongRow) return false
+        return row.isUnconditional && row.isIntOnly && row.size > 0 &&
+            !row.lowerStrict && !row.upperStrict &&
+            row.lowerDivisor == BIG_ONE && row.upperDivisor == BIG_ONE
+    }
+
+    private fun isSparsifiableTarget(row: MatrixRow?): Boolean {
+        if (!isExactIntMatrixRow(row)) return false
+        val longRow = row as MatrixRow.LongRow
+        if (longRow.size > MAX_SPARSE_WIDTH) return false
+        if ((longRow.hasLower || longRow.excluded) && longRow.lower !in -OVERFLOW_GUARD..OVERFLOW_GUARD) return false
+        if (longRow.hasUpper && longRow.upper !in -OVERFLOW_GUARD..OVERFLOW_GUARD) return false
+        return true
+    }
+
+    private fun isSparsifiableEquality(row: MatrixRow?): Boolean {
+        if (!isSparsifiableTarget(row)) return false
+        val longRow = row as MatrixRow.LongRow
+        return !longRow.excluded && longRow.hasLower && longRow.hasUpper && longRow.lower == longRow.upper
+    }
+
+    private fun rowMagnitudeIfSafe(row: MatrixRow.LongRow, work: Work): Long? {
+        var magnitude = 0L
+        for (k in 0 until row.size) {
+            if (!work.visit()) return null
+            val c = row.coeffs[k]
+            if (c !in -OVERFLOW_GUARD..OVERFLOW_GUARD) return null
+            magnitude = maxOf(magnitude, abs(c))
+        }
+        return magnitude
+    }
+
+    private fun collectMatrixDefinitions(matrix: PresolveMatrix, work: Work): List<Definition> {
+        val out = ArrayList<Definition>()
+        for (slot in 0 until matrix.slotCount) {
+            if (!matrix.isLive(slot)) continue
+            if (!work.visit()) return emptyList()
+            val row = matrix.rowOrNull(slot) ?: continue
+            if (!isExactIntMatrixRow(row)) continue
+            val longRow = row as MatrixRow.LongRow
+            if (longRow.excluded || !longRow.hasLower || !longRow.hasUpper ||
+                longRow.lower != longRow.upper || longRow.size < 3
+            ) {
+                continue
+            }
+            val p = unitPivotIndex(longRow, work) ?: continue
+            val sign = longRow.coeffs[p]
+            val definition = try {
+                val columns = IntArrayList(longRow.size - 1)
+                val coefficients = LongArrayList(longRow.size - 1)
+                for (j in 0 until longRow.size) {
+                    if (!work.visit()) return emptyList()
+                    if (j == p) continue
+                    val coeff = longRow.coeffs[j]
+                    if (coeff == 0L) continue
+                    columns.add(Term.intVar(longRow.refs[j]))
+                    coefficients.add(mulExact(-sign, coeff))
+                }
+                if (columns.size < 2) continue
+                // MatrixRow refs are already sorted in ascending intVar order.
+                Definition(
+                    defSlot = slot,
+                    y = Term.intVar(longRow.refs[p]),
+                    b = mulExact(sign, longRow.lower),
+                    form = SparseLongRow.takeSorted(columns.toIntArray(), coefficients.toLongArray()),
+                    partnerOrder = IntArray(columns.size) { it },
+                )
+            } catch (_: CheckedLongOverflowException) {
+                continue
+            }
+            out.add(definition)
+        }
+        return out
+    }
+
+    private fun unitPivotIndex(row: MatrixRow.LongRow, work: Work): Int? {
+        var best = -1
+        for (j in 0 until row.size) {
+            if (!work.visit()) return null
+            if (row.coeffs[j] != 1L && row.coeffs[j] != -1L) continue
+            if (best < 0 || Term.intVar(row.refs[j]) < Term.intVar(row.refs[best])) best = j
+        }
+        return if (best < 0) null else best
+    }
+
+    private fun rarestPartnerVar(
+        def: Definition,
+        occ: com.eignex.klause.presolve.MatrixOccurrenceIndex,
+        work: Work,
+    ): Int? {
+        var bestVar = -1
+        var bestDeg = Int.MAX_VALUE
+        for (position in def.partnerOrder) {
+            if (!work.visit()) return null
+            val v = def.form.columnAt(position)
+            val deg = occ.intDegree(v)
+            if (deg == 0) return null
+            if (deg < bestDeg) {
+                bestDeg = deg
+                bestVar = v
+            }
+        }
+        return if (bestVar < 0) null else bestVar
+    }
+
+    private fun matchMatrixMultiplier(row: MatrixRow.LongRow, def: Definition, work: Work): Long? {
+        if (row.size < def.form.size) return null
+        var k = 0L
+        var ri = 0
+        for (position in def.partnerOrder) {
+            if (!work.visit()) return null
+            val x = def.form.columnAt(position)
+            val a = def.form.coefficientAt(position)
+            while (ri < row.size && Term.intVar(row.refs[ri]) < x) {
+                if (!work.visit()) return null
+                ri++
+            }
+            if (ri == row.size || Term.intVar(row.refs[ri]) != x) return null
+            val c = row.coeffs[ri]
+            if (a == 0L || (c == Long.MIN_VALUE && a == -1L) || c % a != 0L) return null
+            val ratio = c / a
+            if (ratio == 0L) return null
+            if (k == 0L) {
+                k = ratio
+            } else if (k != ratio) {
+                return null
+            }
+        }
+        return if (k == 0L) null else k
+    }
+
+    private fun rewriteMatrixRow(row: MatrixRow.LongRow, def: Definition, k: Long, work: Work): MatrixRow? = try {
+        val shift = mulExact(k, def.b)
+        if (shift !in -OVERFLOW_GUARD..OVERFLOW_GUARD ||
+            ((row.hasLower || row.excluded) && row.lower !in -OVERFLOW_GUARD..OVERFLOW_GUARD) ||
+            (row.hasUpper && row.upper !in -OVERFLOW_GUARD..OVERFLOW_GUARD)
+        ) {
+            null
+        } else {
+            val refs = IntArrayList(row.size)
+            val coeffs = LongArrayList(row.size)
+            var partner = 0
+            for (j in 0 until row.size) {
+                if (!work.visit()) return null
+                val variable = Term.intVar(row.refs[j])
+                if (partner < def.form.size && def.form.columnAt(partner) == variable) {
+                    partner++
+                    continue
+                }
+                if (variable == def.y) addExact(row.coeffs[j], k)
+                refs.add(row.refs[j])
+                coeffs.add(row.coeffs[j])
+            }
+            refs.add(Term.ofIntVar(def.y))
+            coeffs.add(k)
+            val nextLo = if (row.hasLower || row.excluded) addExact(row.lower, shift) else 0L
+            val nextHi = if (row.hasUpper) addExact(row.upper, shift) else 0L
+            MatrixRow.ofLong(
+                refs = refs.toIntArray(),
+                coeffs = coeffs.toLongArray(),
+                hasLower = row.hasLower,
+                lower = nextLo,
+                hasUpper = row.hasUpper,
+                upper = nextHi,
+                excluded = row.excluded,
+            )
+        }
+    } catch (_: CheckedLongOverflowException) {
+        null
+    }
+
+    private fun sparseMatrixScanEstimate(
+        eqRow: MatrixRow.LongRow,
+        occ: com.eignex.klause.presolve.MatrixOccurrenceIndex,
         pivots: MutableIntLongMap,
         work: Work,
     ): Long? {
         var estimate = 0L
-        for (term in 0 until terms.size) {
+        for (term in 0 until eqRow.size) {
             if (!work.visit()) return null
-            val variable = terms.columnAt(term)
-            pivots.put(variable, terms.coefficientAt(term))
-            val bucket = checkNotNull(incidence[variable])
-            estimate += (MAX_RATIOS + 2L) * (bucket.termVisits + bucket.rows.size.toLong() * terms.size)
+            val variable = Term.intVar(eqRow.refs[term])
+            pivots.put(variable, eqRow.coeffs[term])
+            val deg = occ.intDegree(variable).toLong()
+            estimate += (MAX_RATIOS + 2L) * deg * (1L + 2L * eqRow.size)
         }
         return estimate
     }
 
-    private fun sparsify(row: SparseRow, equality: SparseRow, pivots: MutableIntLongMap, work: Work): Linear? {
+    private fun sparsifyMatrixRow(
+        target: MatrixRow.LongRow,
+        targetMag: Long,
+        equality: MatrixRow.LongRow,
+        equalityMag: Long,
+        pivots: MutableIntLongMap,
+        work: Work,
+    ): MatrixRow? {
         val ratios = LinkedHashSet<Pair<Long, Long>>()
-        for (term in 0 until row.terms.size) {
+        for (term in 0 until target.size) {
             if (!work.visit()) return null
-            val variable = row.terms.columnAt(term)
+            val variable = Term.intVar(target.refs[term])
             val pivot = pivots.getOrDefault(variable, 0L)
             if (pivot == 0L) continue
-            val coefficient = row.terms.coefficientAt(term)
+            val coefficient = target.coeffs[term]
             var a = abs(coefficient)
             var b = abs(pivot)
             while (b != 0L) {
@@ -209,242 +502,85 @@ internal object LinearSubSumAggregation {
         }
         for ((scale, multiplier) in ratios) {
             if (!work.visit()) return null
-            subtractEquality(row, equality, scale, multiplier, work)?.let { return it }
+            subtractMatrixEquality(target, targetMag, equality, equalityMag, scale, multiplier, work)?.let { return it }
         }
         return null
     }
 
-    // Positive scaling preserves every comparison, including disequality. No column is eliminated.
-    private fun subtractEquality(
-        row: SparseRow,
-        equality: SparseRow,
+    private fun subtractMatrixEquality(
+        target: MatrixRow.LongRow,
+        targetMag: Long,
+        equality: MatrixRow.LongRow,
+        equalityMag: Long,
         scale: Long,
         multiplier: Long,
         work: Work,
-    ): Linear? {
-        return try {
-            val terms = LinkedHashMap<Int, Long>()
-            for (term in 0 until row.terms.size) {
-                if (!work.visit()) return null
-                val variable = row.terms.columnAt(term)
-                val coefficient = row.terms.coefficientAt(term)
-                terms[variable] = mulExact(scale, coefficient)
+    ): MatrixRow? = try {
+        val growthLimit = minOf(OVERFLOW_GUARD, MAX_SCALE * maxOf(targetMag, equalityMag))
+        val outRefs = IntArrayList(target.size + equality.size)
+        val outCoeffs = LongArrayList(target.size + equality.size)
+        var i = 0
+        var j = 0
+        while (i < target.size || j < equality.size) {
+            if (!work.visit()) return null
+            val ref: Int
+            val coeff: Long
+            when {
+                j >= equality.size || (i < target.size && target.refs[i] < equality.refs[j]) -> {
+                    ref = target.refs[i]
+                    coeff = mulExact(scale, target.coeffs[i])
+                    i++
+                }
+                i >= target.size || equality.refs[j] < target.refs[i] -> {
+                    ref = equality.refs[j]
+                    coeff = subExact(0L, mulExact(multiplier, equality.coeffs[j]))
+                    j++
+                }
+                else -> {
+                    ref = target.refs[i]
+                    coeff = subExact(mulExact(scale, target.coeffs[i]), mulExact(multiplier, equality.coeffs[j]))
+                    i++
+                    j++
+                }
             }
-            for (term in 0 until equality.terms.size) {
-                if (!work.visit()) return null
-                val variable = equality.terms.columnAt(term)
-                val coefficient = equality.terms.coefficientAt(term)
-                val difference = subExact(terms[variable] ?: 0L, mulExact(multiplier, coefficient))
-                if (difference == 0L) terms.remove(variable) else terms[variable] = difference
+            if (coeff != 0L) {
+                if (coeff !in -growthLimit..growthLimit) return null
+                outRefs.add(ref)
+                outCoeffs.add(coeff)
             }
-            if (terms.size >= row.terms.size) {
+        }
+        if (outRefs.size >= target.size) {
+            null
+        } else {
+            val eqBound = equality.lower
+            val nextLo = if (target.hasLower || target.excluded) {
+                subExact(mulExact(scale, target.lower), mulExact(multiplier, eqBound))
+            } else {
+                0L
+            }
+            val nextHi = if (target.hasUpper) {
+                subExact(mulExact(scale, target.upper), mulExact(multiplier, eqBound))
+            } else {
+                0L
+            }
+            if (((target.hasLower || target.excluded) && nextLo !in -OVERFLOW_GUARD..OVERFLOW_GUARD) ||
+                (target.hasUpper && nextHi !in -OVERFLOW_GUARD..OVERFLOW_GUARD) ||
+                !work.visit()
+            ) {
                 null
             } else {
-                val growthLimit = minOf(OVERFLOW_GUARD, MAX_SCALE * maxOf(row.magnitude, equality.magnitude))
-                for (coefficient in terms.values) {
-                    if (!work.visit()) return null
-                    if (coefficient !in -growthLimit..growthLimit) return null
-                }
-                val bound = subExact(
-                    mulExact(scale, row.bound),
-                    mulExact(multiplier, equality.bound),
+                MatrixRow.ofLong(
+                    refs = if (outRefs.isEmpty()) emptyIntArray() else outRefs.toIntArray(),
+                    coeffs = if (outCoeffs.isEmpty()) emptyLongArray() else outCoeffs.toLongArray(),
+                    hasLower = target.hasLower,
+                    lower = nextLo,
+                    hasUpper = target.hasUpper,
+                    upper = nextHi,
+                    excluded = target.excluded,
                 )
-                if (bound !in -OVERFLOW_GUARD..OVERFLOW_GUARD || !work.visit()) {
-                    null
-                } else {
-                    // Linear retains one zero term to represent a constant comparison.
-                    if (terms.isEmpty()) terms[row.linear.vars[0]] = 0L
-                    Linear(terms.values.toLongArray(), terms.keys.toIntArray(), row.linear.op, bound)
-                }
-            }
-        } catch (_: CheckedLongOverflowException) {
-            null
-        }
-    }
-
-    fun aggregateSubSums(problem: Problem, cancellation: ExecutionControl = ExecutionControl.Never): PassDelta {
-        // Independent tolerance bands do not admit exact substitution through an equality.
-        if (problem.semantics.relaxesRows(0)) return PassDelta()
-        val factors = problem.factors
-        if (factors.size > MAX_FACTORS || cancellation()) return PassDelta()
-        val work = Work(cancellation)
-
-        val rows = arrayOfNulls<Linear>(factors.size)
-        for (i in factors.indices) {
-            if (!work.visit()) return PassDelta()
-            rows[i] = factors[i].equivalentLinear()
-        }
-        val definitions = collectDefinitions(rows, work)
-        if (definitions.isEmpty()) return PassDelta()
-
-        // A definition is matched only against rows mentioning its rarest partner.
-        val rowsByVar = MutableIntObjectMap<Incidence>()
-        var indexedTerms = 0L
-        for (i in factors.indices) {
-            if (!work.visit()) return PassDelta()
-            val f = rows[i]
-            if (f != null && f.integerConstants != null) {
-                for (v in f.vars) {
-                    if (!work.visit()) return PassDelta()
-                    rowsByVar.getOrPut(v) { Incidence() }.add(i, f.vars.size)
-                    indexedTerms++
-                }
             }
         }
-        work.boundScan(indexedTerms)
-
-        val dropped = IntArrayList()
-        val added = ArrayList<Factor>()
-        val rewritten = HashSet<Int>() // one substitution per row per pass; the round engine re-runs it
-        val retainedDefinitions = HashSet<Int>()
-        for (def in definitions) {
-            if (!work.visit()) break
-            if (def.defIndex in rewritten) continue
-            val anchor = rarestPartner(def, rowsByVar, work) ?: continue
-            // Matching reads a candidate and its partners; a successful rewrite reads the row again.
-            val estimate = anchor.termVisits + anchor.rows.size.toLong() * def.form.size
-            if (!work.canScan(estimate)) continue
-            for (r in 0 until anchor.rows.size) {
-                if (!work.visit()) break
-                val i = anchor.rows[r]
-                if (i == def.defIndex || i in rewritten || i in retainedDefinitions) continue
-                val row = rows[i] ?: continue
-                val constants = row.integerConstants ?: continue
-                val k = matchMultiplier(row, constants, def, work) ?: continue
-                val replacement = rewrite(row, constants, def, k, work) ?: continue
-                added.add(replacement)
-                dropped.add(i)
-                rewritten.add(i)
-                // Every substitution keeps its defining equality as an unchanged premise.
-                retainedDefinitions.add(def.defIndex)
-            }
-        }
-        if (dropped.isEmpty()) return PassDelta()
-        return PassDelta(droppedIndices = dropped.toIntArray(), addedFactors = added)
-    }
-
-    // An equality `Σ c_j·v_j = b` with a unit `c_p` and at least two other terms gives
-    // `v_p = c_p·b + Σ_{j≠p} (−c_p·c_j)·v_j`.
-    private fun collectDefinitions(factors: Array<Linear?>, work: Work): List<Definition> {
-        val out = ArrayList<Definition>()
-        for (i in factors.indices) {
-            if (!work.visit()) return emptyList()
-            val f = factors[i] ?: continue
-            if (f.op != LinearOp.EQ || f.vars.size < 3) continue
-            val c = f.integerConstants ?: continue
-            val p = unitPivotIndex(f.vars, c, work) ?: continue
-            val sign = c.coeff(p) // ±1
-            val definition = try {
-                val columns = IntArrayList()
-                val coefficients = LongArrayList()
-                val positions = HashMap<Int, Int>(f.vars.size)
-                // A zero coefficient names no partner and cannot determine a multiplier.
-                for (j in f.vars.indices) {
-                    if (!work.visit()) return emptyList()
-                    if (j == p) continue
-                    val coefficient = c.coeff(j)
-                    if (coefficient == 0L) continue
-                    val variable = f.vars[j]
-                    positions[variable] = columns.size
-                    columns.add(variable)
-                    coefficients.add(mulExact(-sign, coefficient))
-                }
-                if (columns.size < 2) continue
-                Definition(
-                    i,
-                    f.vars[p],
-                    mulExact(sign, c.bound),
-                    SparseLongRow.takeSorted(columns.toIntArray(), coefficients.toLongArray()),
-                    positions.values.toIntArray(),
-                )
-            } catch (_: CheckedLongOverflowException) {
-                continue
-            }
-            out.add(definition)
-        }
-        return out
-    }
-
-    // A unit pivot keeps every folded coefficient integral; the lowest id makes the choice deterministic.
-    private fun unitPivotIndex(vars: IntArray, constants: IntegerConstants, work: Work): Int? {
-        var best = -1
-        for (j in vars.indices) {
-            if (!work.visit()) return null
-            if (constants.coeff(j) != 1L && constants.coeff(j) != -1L) continue
-            if (best < 0 || vars[j] < vars[best]) best = j
-        }
-        return if (best < 0) null else best
-    }
-
-    private fun rarestPartner(def: Definition, rowsByVar: MutableIntObjectMap<Incidence>, work: Work): Incidence? {
-        var best: Incidence? = null
-        for (position in def.partnerOrder) {
-            if (!work.visit()) return null
-            val v = def.form.columnAt(position)
-            val rows = rowsByVar[v] ?: return null
-            if (best == null || rows.rows.size < best.rows.size) best = rows
-        }
-        return best
-    }
-
-    // The one nonzero `k` with every partner present at `k·A_j`, or null when the form is partial or uneven.
-    private fun matchMultiplier(row: Linear, constants: IntegerConstants, def: Definition, work: Work): Long? {
-        val coeffByVar = MutableIntLongMap(row.vars.size)
-        for (j in row.vars.indices) {
-            if (!work.visit()) return null
-            coeffByVar.put(row.vars[j], constants.coeff(j))
-        }
-        var k = 0L
-        for (position in def.partnerOrder) {
-            if (!work.visit()) return null
-            val x = def.form.columnAt(position)
-            val a = def.form.coefficientAt(position)
-            if (!coeffByVar.containsKey(x)) return null
-            val c = coeffByVar.getOrDefault(x, 0L)
-            if (a == 0L) return null
-            if (c == Long.MIN_VALUE && a == -1L) return null
-            if (c % a != 0L) return null
-            val ratio = c / a
-            if (ratio == 0L) return null
-            if (k == 0L) {
-                k = ratio
-            } else if (k != ratio) {
-                return null
-            }
-        }
-        return if (k == 0L) null else k
-    }
-
-    // A `k·B` shift past this magnitude declines the fold as overflow-risky.
-    private const val OVERFLOW_GUARD = 1_000_000_000_000_000L
-
-    // Drops every partner term, adds `k` to `y`'s coefficient and shifts the bound by `k·B`.
-    private fun rewrite(row: Linear, constants: IntegerConstants, def: Definition, k: Long, work: Work): Linear? {
-        return try {
-            val shift = mulExact(k, def.b)
-            if (shift !in -OVERFLOW_GUARD..OVERFLOW_GUARD || constants.bound !in -OVERFLOW_GUARD..OVERFLOW_GUARD) {
-                null
-            } else {
-                val vars = IntArrayList(row.vars.size)
-                val coeffs = LongArrayList(row.vars.size)
-                var partner = 0
-                for (j in row.vars.indices) {
-                    if (!work.visit()) return null
-                    val variable = row.vars[j]
-                    if (partner < def.form.size && def.form.columnAt(partner) == variable) {
-                        partner++
-                        continue
-                    }
-                    if (variable == def.y) addExact(constants.coeff(j), k)
-                    vars.add(variable)
-                    coeffs.add(constants.coeff(j))
-                }
-                vars.add(def.y)
-                coeffs.add(k)
-                Linear(coeffs.toLongArray(), vars.toIntArray(), row.op, addExact(constants.bound, shift))
-            }
-        } catch (_: CheckedLongOverflowException) {
-            null
-        }
+    } catch (_: CheckedLongOverflowException) {
+        null
     }
 }

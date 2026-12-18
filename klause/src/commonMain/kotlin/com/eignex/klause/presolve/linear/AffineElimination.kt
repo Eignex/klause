@@ -1,28 +1,27 @@
 package com.eignex.klause.presolve.linear
 
-import com.eignex.klause.factor.arithmetic.ComparisonClause
-import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.IntegerConstants
-import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.Term
 import com.eignex.klause.presolve.AffinePivotOrder
-import com.eignex.klause.presolve.ColumnRanges
+import com.eignex.klause.presolve.MatrixChangeCursor
+import com.eignex.klause.presolve.MatrixColumns
+import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PassDelta
-import com.eignex.klause.presolve.Presolve
-import com.eignex.klause.presolve.PresolveShared
+import com.eignex.klause.presolve.PresolveMatrix
+import com.eignex.klause.presolve.PresolveMatrixCodec
+import com.eignex.klause.presolve.PresolveScan
 import com.eignex.klause.presolve.RebuildStep
 import com.eignex.klause.presolve.SharedIntOccurrence
 import com.eignex.klause.presolve.SourceDelta
 import com.eignex.klause.presolve.SourceRebuilds
 import com.eignex.klause.presolve.asSampleLift
-import com.eignex.klause.presolve.equivalentLinear
-import com.eignex.klause.presolve.protectedStructureColumns
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
@@ -30,22 +29,171 @@ import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.subExact
 
+internal class AffineMatrixOptions(
+    val objectiveIntVars: Set<Int> = emptySet(),
+    val objective: LinearObjective? = null,
+    val isFinite: Boolean = false,
+    val capWide: Boolean = false,
+    val pivotOrder: AffinePivotOrder = AffinePivotOrder.MARKOWITZ,
+    val preserveStructure: Boolean = false,
+    val maxFactors: Int = AFFINE_DEFAULT_MAX_FACTORS,
+)
+
+internal class AffineMatrixResult(
+    val changed: Boolean,
+    val infeasible: Boolean,
+    val interrupted: Boolean,
+)
+
+private const val AFFINE_DEFAULT_MAX_FACTORS = 1_000_000
+
 internal object AffineSingletons {
 
-    /**
-     * Eliminates an integer `x` defined by an equality `c_x·x + Σ_j c_j·y_j = b`. The definition is dropped,
-     * `x = b/c_x + Σ_j (−c_j/c_x)·y_j` folds into every other [Linear] mentioning `x`, bound rows on the `y_j`
-     * keep `x` in its domain, and `x` is rebuilt by [asRebuilds].
-     *
-     * A unit pivot keeps every folded coefficient integral. A non-unit pivot is admitted only for a contained
-     * `x` whose coefficient divides every other coefficient and the bound; the rest go to the residue-class pass.
-     * An alias `x = y` renames `x` in every factor via `Factor.remap`. The rewrite-cost policy also keeps
-     * [ReifiedLinear] channels and unit views through [ComparisonClause]. A single-partner `x = a·y + b` also
-     * projects out of globals accepting `Factor.substituteAffine`; a multi-partner relation folds only into
-     * linear rows.
-     *
-     * Variables in [objectiveIntVars] stay protected unless [objective] admits an exact substitution.
-     */
+    // Unified affine singleton elimination directly on PresolveMatrix, reading the shared occurrence index
+    // and dirty cursors without constructing pass-private occurrence indexes.
+    fun eliminateOnMatrix(
+        matrix: PresolveMatrix,
+        cursor: MatrixChangeCursor,
+        options: AffineMatrixOptions,
+        control: ExecutionControl = ExecutionControl.Never,
+    ): AffineMatrixResult {
+        if (matrix.infeasible) return AffineMatrixResult(changed = false, infeasible = true, interrupted = false)
+        val columns = matrix.columns
+        // Positive feasibility tolerance relaxing integer rows invalidates exact equality substitution.
+        if (matrix.numIntVars == 0 || columns.semantics.relaxesRows(0)) {
+            matrix.syncCursor(cursor)
+            return AffineMatrixResult(changed = false, infeasible = false, interrupted = false)
+        }
+        if (matrix.liveSlotCount > options.maxFactors) {
+            matrix.syncCursor(cursor)
+            return AffineMatrixResult(changed = false, infeasible = false, interrupted = false)
+        }
+        if (cursor.hasVisitedSlots &&
+            !matrix.changeLog.hasPendingSlots(cursor) &&
+            !matrix.changeLog.hasPendingIntCols(cursor)
+        ) {
+            matrix.syncCursor(cursor)
+            return AffineMatrixResult(changed = false, infeasible = false, interrupted = false)
+        }
+
+        PresolveScan(control).use { scan ->
+            if (scan.poll()) return AffineMatrixResult(changed = false, infeasible = false, interrupted = true)
+            val activeObjective = options.objective ?: matrix.objective
+            val objectiveRewrite = activeObjective?.takeUnless { columns.semantics.relaxesFeasibility }
+                ?.let { AffineObjective(it, scan) }
+            if (objectiveRewrite?.interrupted == true || scan.stopped) {
+                return AffineMatrixResult(changed = false, infeasible = false, interrupted = true)
+            }
+            val objVars = IntHashSet().apply {
+                if (objectiveRewrite == null) {
+                    for (v in options.objectiveIntVars) add(v)
+                    if (activeObjective != null) {
+                        for (v in activeObjective.intCoefficientValues.indices) {
+                            if (activeObjective.intCoefficientValues[v] != 0L) add(v)
+                        }
+                    }
+                }
+            }
+            if (options.preserveStructure) {
+                val protected = protectedStructureColumnsOnMatrix(matrix, scan)
+                    ?: return AffineMatrixResult(changed = false, infeasible = false, interrupted = true)
+                protected.forEach { objVars.add(it) }
+            }
+
+            val state = MatrixAffineState.build(matrix, options.pivotOrder == AffinePivotOrder.REWRITE_COST, scan)
+                ?: return AffineMatrixResult(changed = false, infeasible = false, interrupted = true)
+
+            val eliminated = BooleanArray(matrix.numIntVars)
+            val hasAnyHoles = if (options.isFinite) {
+                (0 until matrix.numIntVars).any { columns.intDomainOrNull(it) != null }
+            } else {
+                false
+            }
+            val domainPivotable: ((Int, Int) -> Boolean)? = when {
+                !options.isFinite -> { x: Int, _: Int ->
+                    columns.isIntClosed(x) && columns.intLower(x) <= columns.intUpper(x) &&
+                        !(columns.intLower(x) == 0L && columns.intUpper(x) == 1L) &&
+                        columns.intDomainOrNull(x) == null
+                }
+                hasAnyHoles -> { x: Int, partners: Int ->
+                    partners == 1 || columns.intDomainOrNull(x) == null
+                }
+                else -> null
+            }
+            val pivotable: ((MatrixRow.LongRow, Int) -> Boolean)? =
+                if (objectiveRewrite == null && domainPivotable == null) {
+                    null
+                } else {
+                    { row, pivot ->
+                        (objectiveRewrite?.permits(row, pivot) ?: true) &&
+                            (domainPivotable?.invoke(Term.intVar(row.refs[pivot]), row.size - 1) ?: true)
+                    }
+                }
+
+            val subs = ArrayList<AffineSub>()
+            val order = AffinePivotOrders.new(
+                options.pivotOrder, state, eliminated, objVars, options.capWide, pivotable, scan,
+            )
+            var fillIn = 0L
+            while (!scan.poll() && !matrix.infeasible) {
+                val cand = order.next() ?: break
+                if (domainBoundsOverflow(columns, cand)) {
+                    objVars.add(cand.x)
+                    order.onRejected(cand.defIdx)
+                    continue
+                }
+                val replacement = objectiveRewrite?.let { checkNotNull(it.substitute(cand)) }
+                val holed = options.isFinite && columns.intDomainOrNull(cand.x) != null
+                val partnerDomain = if (holed) holedPivotPartner(columns, cand, scan) else null
+                if (scan.stopped) break
+                if (holed && partnerDomain == null) {
+                    objVars.add(cand.x)
+                    order.onRejected(cand.defIdx)
+                    continue
+                }
+                val foldCost = state.degreeOf(cand.x).toLong() * cand.termVars.size
+                scan.charge(AFFINE_WORK_WEIGHT * (1L + foldCost))
+                fillIn += foldCost
+                val minTouched = if (cand.isAlias) state.alias(cand, scan) else state.fold(cand, scan)
+                order.onFolded(minTouched)
+                replacement?.invoke()
+                if (partnerDomain != null && !matrix.infeasible) {
+                    matrix.restrictIntDomain(cand.termVars[0], partnerDomain, scan)
+                }
+                eliminated[cand.x] = true
+                subs.add(AffineSub(cand.x, cand.constTerm, cand.termVars, cand.termCoeffs))
+                if (fillIn > AFFINE_FILL_IN_BUDGET) break
+            }
+
+            // Residue-class doubletons: finite mode only, because partner domain holes cannot be represented
+            // in range-only declarations.
+            objectiveRewrite?.protectRemaining(objVars)
+            while (options.isFinite && !matrix.infeasible && !scan.poll()) {
+                val r = findResidueCandidate(state, eliminated, objVars, scan) ?: break
+                state.dropDefinition(r.defIdx, scan)
+                matrix.restrictIntDomain(r.y, r.restrictedY, scan)
+                eliminated[r.x] = true
+                subs.add(AffineSub(r.x, r.constTerm, intArrayOf(r.y), longArrayOf(r.coeffY), divisor = r.divisor))
+            }
+
+            if (subs.isNotEmpty()) {
+                matrix.pushRebuild(subs.asRebuilds())
+                objectiveRewrite?.result()?.let { matrix.setObjective(it) }
+            }
+            val interrupted = scan.stopped
+            if (!interrupted) {
+                matrix.syncCursor(cursor)
+            }
+            return AffineMatrixResult(
+                changed = subs.isNotEmpty() || matrix.infeasible,
+                infeasible = matrix.infeasible,
+                interrupted = interrupted,
+            )
+        }
+    }
+
+    // Standalone finite entry point delegating to the PresolveMatrix implementation.
+    @Suppress("UnusedParameter")
     fun eliminateAffineSingletons(
         problem: BakedProblem,
         objectiveIntVars: Set<Int> = emptySet(),
@@ -53,242 +201,202 @@ internal object AffineSingletons {
         sharedIntOcc: SharedIntOccurrence? = null,
         capWide: Boolean = false,
         incrementalTouchedVars: IntArray? = null,
-        maxFactors: Int = AFFINE_MAX_FACTORS,
+        maxFactors: Int = AFFINE_DEFAULT_MAX_FACTORS,
         pivotOrder: AffinePivotOrder = AffinePivotOrder.MARKOWITZ,
         objective: LinearObjective? = null,
         preserveStructure: Boolean = false,
     ): PassDelta {
-        val domains = problem.rootIntDomains()
-        val out = run(
-            problem,
-            ColumnRanges.of(domains),
-            domains,
-            objectiveIntVars,
-            cancellation,
-            sharedIntOcc,
-            capWide,
-            incrementalTouchedVars,
-            maxFactors,
-            pivotOrder,
-            objective,
-            preserveStructure,
+        if (problem.numIntVars == 0 || problem.factors.size > maxFactors) return PassDelta()
+        if (problem.semantics.relaxesRows(0)) return PassDelta()
+        val matrix = PresolveMatrixCodec.loadFinite(
+            problem, objective = objective, control = cancellation, foldSingleVar = false,
         ) ?: return PassDelta()
-        val rebuild = out.subs.asRebuilds()
-        return PresolveShared.identityDelta(
-            problem.factors,
-            out.factors,
-            domains,
-            rebuild.asSampleLift(),
-        ).also {
-            it.rebuild = rebuild
-            it.objective = out.objective
-        }
+        val result = eliminateOnMatrix(
+            matrix,
+            matrix.newCursor(),
+            AffineMatrixOptions(
+                objectiveIntVars = objectiveIntVars,
+                objective = objective,
+                isFinite = true,
+                capWide = capWide,
+                pivotOrder = pivotOrder,
+                preserveStructure = preserveStructure,
+                maxFactors = maxFactors,
+            ),
+            cancellation,
+        )
+        if (result.infeasible) return PassDelta(infeasible = true)
+        if (!result.changed) return PassDelta()
+        return extractStandaloneFiniteDelta(problem, matrix, objective)
     }
 
-    // [eliminateAffineSingletons] over a canonical source model. A bound row is emitted only for a side the model
-    // bounds, since an open side gives `x` no bound to carry to its terms. Residue-class doubletons are skipped:
-    // the partner values keeping `x` an in-domain integer form a set with holes, which a range cannot state.
+    // Standalone source entry point delegating to the PresolveMatrix implementation.
     fun eliminateSourceAffineSingletons(
         problem: Problem,
         objectiveIntVars: Set<Int> = emptySet(),
         cancellation: ExecutionControl = ExecutionControl.Never,
-        maxFactors: Int = AFFINE_MAX_FACTORS,
+        maxFactors: Int = AFFINE_DEFAULT_MAX_FACTORS,
         pivotOrder: AffinePivotOrder = AffinePivotOrder.MARKOWITZ,
         objective: LinearObjective? = null,
         preserveStructure: Boolean = false,
     ): SourceDelta {
-        val out = run(
-            problem,
-            ColumnRanges.of(problem.declaredIntDomains),
-            domains = null,
-            objectiveIntVars = objectiveIntVars,
-            cancellation = cancellation,
-            sharedIntOcc = null,
-            capWide = false,
-            incrementalTouchedVars = null,
-            maxFactors = maxFactors,
-            pivotOrder = pivotOrder,
-            objective = objective,
-            preserveStructure = preserveStructure,
+        if (problem.numIntVars == 0 || problem.factors.size > maxFactors) return SourceDelta()
+        if (problem.semantics.relaxesRows(0)) return SourceDelta()
+        val matrix = PresolveMatrixCodec.load(
+            problem, objective = objective, control = cancellation, foldSingleVar = false,
         ) ?: return SourceDelta()
-        return PresolveShared.sourceIdentityDelta(problem.factors, out.factors, out.subs.asRebuilds())
-            .also { it.objective = out.objective }
+        val result = eliminateOnMatrix(
+            matrix,
+            matrix.newCursor(),
+            AffineMatrixOptions(
+                objectiveIntVars = objectiveIntVars,
+                objective = objective,
+                isFinite = false,
+                capWide = false,
+                pivotOrder = pivotOrder,
+                preserveStructure = preserveStructure,
+                maxFactors = maxFactors,
+            ),
+            cancellation,
+        )
+        if (result.infeasible) return SourceDelta(infeasible = true)
+        if (!result.changed) return SourceDelta()
+        return extractStandaloneSourceDelta(problem, matrix, objective)
     }
 
-    private class Eliminated(val factors: List<Factor>, val subs: List<AffineSub>, val objective: LinearObjective?)
+    private fun extractStandaloneFiniteDelta(
+        problem: BakedProblem,
+        matrix: PresolveMatrix,
+        initialObjective: LinearObjective?,
+    ): PassDelta {
+        val origCount = problem.factors.size
+        val dropped = IntArrayList()
+        val added = ArrayList<Factor>()
+        for (slot in 0 until origCount) {
+            if (!matrix.isLive(slot)) {
+                dropped.add(slot)
+                continue
+            }
+            val factor = matrix.factorOrNull(slot)
+            if (factor != null) {
+                if (factor !== problem.factors[slot]) {
+                    dropped.add(slot)
+                    added.add(factor)
+                }
+                continue
+            }
+            val origin = matrix.originOrNull(slot)
+            if (origin === problem.factors[slot]) continue
+            val row = checkNotNull(matrix.rowOrNull(slot))
+            dropped.add(slot)
+            added.addAll(PresolveMatrixCodec.materializeRow(row))
+        }
+        for (slot in origCount until matrix.slotCount) {
+            if (!matrix.isLive(slot)) continue
+            matrix.factorOrNull(slot)?.let {
+                added.add(it)
+                continue
+            }
+            matrix.rowOrNull(slot)?.let { added.addAll(PresolveMatrixCodec.materializeRow(it)) }
+        }
+        val curDomains = problem.rootIntDomainsInPlace
+        var domains: Array<IntDomain>? = null
+        for (v in curDomains.indices) {
+            val next = matrix.columns.closedIntDomainOrNull(v) ?: continue
+            val prev = curDomains[v]
+            if (next.min != prev.min || next.max != prev.max || next.holeCount != prev.holeCount ||
+                (next.holeCount > 0L && next != prev)
+            ) {
+                (domains ?: curDomains.copyOf().also { domains = it })[v] = next
+            }
+        }
+        val rebuild = matrix.composedRebuilds()
+        return PassDelta(
+            droppedIndices = dropped.toIntArray(),
+            addedFactors = added,
+            domains = domains,
+            reconstruct = rebuild.asSampleLift(),
+        ).also {
+            it.rebuild = rebuild
+            if (matrix.objective !== initialObjective) it.objective = matrix.objective
+        }
+    }
 
-    @Suppress("LongParameterList") // one body serves both lanes; the parameters are the lane's differences
-    private fun run(
+    private fun extractStandaloneSourceDelta(
         problem: Problem,
-        ranges: ColumnRanges,
-        domains: Array<IntDomain>?,
-        objectiveIntVars: Set<Int>,
-        cancellation: ExecutionControl,
-        sharedIntOcc: SharedIntOccurrence?,
-        capWide: Boolean,
-        incrementalTouchedVars: IntArray?,
-        maxFactors: Int,
-        pivotOrder: AffinePivotOrder,
-        objective: LinearObjective?,
-        preserveStructure: Boolean,
-    ): Eliminated? {
-        if (problem.numIntVars == 0) return null
-        // The entry scan alone can dominate optional preparation on very large models.
-        if (problem.factors.size > maxFactors) return null
-        val objectiveRewrite = objective?.takeUnless { problem.semantics.relaxesFeasibility }
-            ?.let { AffineObjective(it, cancellation) }
-        if (objectiveRewrite?.interrupted == true) return null
-        val objVars = IntHashSet().apply {
-            if (objectiveRewrite == null) for (v in objectiveIntVars) add(v)
-            if (objectiveRewrite == null && objective != null) {
-                for (v in objective.intCoefficientValues.indices) {
-                    if (objective.intCoefficientValues[v] != 0L) add(v)
+        matrix: PresolveMatrix,
+        initialObjective: LinearObjective?,
+    ): SourceDelta {
+        val origCount = problem.factors.size
+        val dropped = IntArrayList()
+        val added = ArrayList<Factor>()
+        for (slot in 0 until origCount) {
+            if (!matrix.isLive(slot)) {
+                dropped.add(slot)
+                continue
+            }
+            val factor = matrix.factorOrNull(slot)
+            if (factor != null) {
+                if (factor !== problem.factors[slot]) {
+                    dropped.add(slot)
+                    added.add(factor)
+                }
+                continue
+            }
+            val origin = matrix.originOrNull(slot)
+            if (origin === problem.factors[slot]) continue
+            val row = checkNotNull(matrix.rowOrNull(slot))
+            dropped.add(slot)
+            added.addAll(PresolveMatrixCodec.materializeRow(row))
+        }
+        for (slot in origCount until matrix.slotCount) {
+            if (!matrix.isLive(slot)) continue
+            matrix.factorOrNull(slot)?.let {
+                added.add(it)
+                continue
+            }
+            matrix.rowOrNull(slot)?.let { added.addAll(PresolveMatrixCodec.materializeRow(it)) }
+        }
+        val curBounds = problem.intBounds
+        var tightening: IntBounds.Tightening? = null
+        for (v in 0 until matrix.numIntVars) {
+            if (matrix.columns.hasIntLower(v)) {
+                val lo = matrix.columns.intLower(v)
+                if (!curBounds.hasLower(v) || lo > curBounds.lower(v)) {
+                    (tightening ?: curBounds.tightening().also { tightening = it }).atLeast(v, lo)
+                }
+            }
+            if (matrix.columns.hasIntUpper(v)) {
+                val hi = matrix.columns.intUpper(v)
+                if (!curBounds.hasUpper(v) || hi < curBounds.upper(v)) {
+                    (tightening ?: curBounds.tightening().also { tightening = it }).atMost(v, hi)
                 }
             }
         }
-        if (preserveStructure) {
-            val protected = protectedStructureColumns(problem, cancellation) ?: return null
-            for (variable in protected) objVars.add(variable)
+        val rebuild = matrix.composedRebuilds()
+        return SourceDelta(
+            droppedIndices = dropped.toIntArray(),
+            addedFactors = added,
+            bounds = tightening?.build(),
+            rebuild = rebuild,
+        ).also {
+            if (matrix.objective !== initialObjective) it.objective = matrix.objective
         }
-        val eliminated = BooleanArray(problem.numIntVars)
-        // Once `x` is gone only its range survives, as the bound rows on its terms, so a pivot with interior
-        // holes could be rebuilt onto a value the model excludes. A source declaration has nowhere to carry
-        // them, so that lane refuses such a pivot outright; the finite lane takes one only with a single
-        // partner, which the loop below restricts to the values keeping `x` off its holes. Where every
-        // column is closed and contiguous and binary substitution has already run, there is nothing to
-        // refuse, so the finite lane pays no predicate.
-        val domainPivotable: ((Int, Int) -> Boolean)? = when {
-            domains == null -> { x: Int, _: Int ->
-                ranges.isClosed(x) && ranges.min(x) <= ranges.max(x) && !ranges.isBinary(x) &&
-                    (problem.intDomainOrNull(x)?.holeCount ?: 0L) == 0L
-            }
-
-            domains.any { it.holeCount > 0L } -> { x: Int, partners: Int ->
-                partners == 1 || domains[x].holeCount == 0L
-            }
-
-            else -> null
-        }
-        val pivotable: ((Linear, Int) -> Boolean)? = if (objectiveRewrite == null && domainPivotable == null) {
-            null
-        } else {
-            { definition, pivot ->
-                (objectiveRewrite?.permits(definition, pivot) ?: true) &&
-                    (domainPivotable?.invoke(definition.vars[pivot], definition.vars.size - 1) ?: true)
-            }
-        }
-        val subs = ArrayList<AffineSub>()
-        // Before any fold the working set equals the input, so the first scan reads the session's shared
-        // occurrence index and a barren firing returns without copying it into [AffineWorkingSet]. On a re-run
-        // only a touched variable can head a new candidate, so only its factors are tested.
-        if (sharedIntOcc != null) {
-            val seed = AffineSeedOccurrences(problem.factors, sharedIntOcc, pivotOrder == AffinePivotOrder.REWRITE_COST)
-            val hasCandidate = if (incrementalTouchedVars != null) {
-                anyTouchedVarHeadsCandidate(
-                    seed,
-                    incrementalTouchedVars,
-                    eliminated,
-                    objVars,
-                    capWide,
-                    domains,
-                    pivotable,
-                    cancellation,
-                )
-            } else {
-                findAffineCandidate(seed, 0, eliminated, objVars, capWide, pivotable, cancellation) != null ||
-                    (domains != null && findResidueCandidate(seed, eliminated, objVars, domains, cancellation) != null)
-            }
-            if (!hasCandidate) return null
-        }
-        val ws = AffineWorkingSet(
-            problem.factors, eliminated.size, sharedIntOcc,
-            pivotOrder == AffinePivotOrder.REWRITE_COST)
-        // Elimination cost depends on the order as much as on the set: folding cheap pivots first shrinks later
-        // folds, hence the [AffinePivotOrder] policy. The gates below can only refuse a fold, never defer one.
-        // Stopping early is sound; the remaining affine-defined variables stay.
-        val order = AffinePivotOrders.new(pivotOrder, ws, eliminated, objVars, capWide, pivotable, cancellation)
-        // Σ pivot-degree · substituted-terms: a dense chain of wide folds is superlinear.
-        var fillIn = 0L
-        while (!cancellation()) {
-            val cand = order.next() ?: break
-            if (domainBoundsOverflow(ranges, cand)) {
-                objVars.add(cand.x)
-                order.onRejected(cand.defIdx)
-                continue
-            }
-            val replacement = objectiveRewrite?.let { checkNotNull(it.substitute(cand)) }
-            val holed = domains != null && domains[cand.x].holeCount > 0L
-            val partnerDomain = if (holed) holedPivotPartner(checkNotNull(domains), cand) else null
-            if (holed && partnerDomain == null) {
-                // The holes have nowhere to go, so `x` stays; holding it keeps the gate from offering it again.
-                objVars.add(cand.x)
-                order.onRejected(cand.defIdx)
-                continue
-            }
-            if (!ws.preparePivot(cand, cancellation)) break
-            val foldCost = ws.degreeOf(cand.x).toLong() * cand.termVars.size
-            cancellation.charge(AFFINE_WORK_WEIGHT * (1L + foldCost))
-            fillIn += foldCost
-            order.onFolded(if (cand.isAlias) ws.alias(problem.numBoolVars, ranges, cand) else ws.fold(ranges, cand))
-            replacement?.invoke()
-            if (partnerDomain != null) checkNotNull(domains)[cand.termVars[0]] = partnerDomain
-            eliminated[cand.x] = true
-            subs.add(AffineSub(cand.x, cand.constTerm, cand.termVars, cand.termCoeffs))
-            if (fillIn > AFFINE_FILL_IN_BUDGET) break
-        }
-        // Residue-class doubletons: a 2-term `a·x + b·y = c` with no unit pivot, where `x` is
-        // contained, determines `x = (c − b·y)/a` only for the `y` values keeping it an in-domain
-        // integer. Restrict `y` to those values (a domain modification, not a folded factor) and
-        // reconstruct `x` with the divisor. Runs after the unit-pivot loop, so a residue partner `y`
-        // is always a surviving variable.
-        objectiveRewrite?.protectRemaining(objVars)
-        while (domains != null && !cancellation()) {
-            val r = findResidueCandidate(ws, eliminated, objVars, domains, cancellation) ?: break
-            if (!ws.prepareDrop(r.defIdx, cancellation)) break
-            ws.drop(r.defIdx)
-            domains[r.y] = r.restrictedY
-            eliminated[r.x] = true
-            subs.add(AffineSub(r.x, r.constTerm, intArrayOf(r.y), longArrayOf(r.coeffY), divisor = r.divisor))
-        }
-        if (subs.isEmpty()) return null
-        return Eliminated(ws.liveFactors(), subs, objectiveRewrite?.result())
     }
 
-    // Every candidate is vetted by [candidateInFactor]; stopping early is sound since an unfolded variable stays.
     internal interface PivotOrder {
-
         fun next(): AffineCandidate?
-
-        // The fold just made rewrote factors from stable id [minRewrittenId] upward.
         fun onFolded(minRewrittenId: Int)
-
-        // Reconsiders an equality after its selected pivot becomes protected.
         fun onRejected(definitionId: Int)
     }
 
-    // A single-partner global's affine view is an index shift, representable only when scale and offset fit Int.
     private val INT_RANGE = Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()
-
-    // Building the restricted partner domain is O(span), and a residue class on a wide domain floods it with holes.
     private const val RESIDUE_DOMAIN_SPAN_CAP = 1024
-
-    // In an underdetermined model (see [PresolveContext.affineUnderdetermined]), defer a fold whose fill-in
-    // (pivot degree × substituted terms) exceeds this — it is the runaway dense kind that inflates a few
-    // wide rows without simplifying. The variable stays (sound, solved directly).
     private const val WIDE_FILL_IN = 64
-
-    // Each fold into a row rebuilds the whole row, so a row absorbing folds from successive pivots costs
-    // O(folds²) and densifies the model. A pivot that would rewrite a row past this cap stays unfolded.
     internal const val FOLD_ABSORB_CAP = 16
-
-    // [FOLD_ABSORB_CAP] bounds one row's growth; this bounds aggregate fill-in across the pass.
     private const val AFFINE_FILL_IN_BUDGET = 300_000L
+    private const val AFFINE_SCAN_ABORT = 200_000
 
-    // The O(factors) candidate scan dominates presolve on multi-million-factor models; skipping is sound.
-    private const val AFFINE_MAX_FACTORS = 1_000_000
-
-    // A non-unit doubleton `a·x + b·y = c` with `x` contained, rebuilt as `(constTerm + coeffY·y) / divisor`
-    // over [restrictedY].
     private class ResidueCandidate(
         val defIdx: Int,
         val x: Int,
@@ -300,59 +408,51 @@ internal object AffineSingletons {
     )
 
     private fun findResidueCandidate(
-        ws: FactorOcc,
+        state: MatrixAffineState,
         eliminated: BooleanArray,
         objectiveIntVars: IntHashSet,
-        domains: Array<IntDomain>,
-        cancellation: ExecutionControl = ExecutionControl.Never,
+        scan: PresolveScan,
     ): ResidueCandidate? {
-        var polled = 0
-        var di = ws.nextEqId(0)
-        while (di < ws.size) {
-            if ((polled++ and CANCEL_POLL_MASK) == 0 && cancellation()) return null
-            cancellation.charge(AFFINE_WORK_WEIGHT)
-            residueCandidateInFactor(
-                ws,
-                di,
-                eliminated,
-                objectiveIntVars,
-                domains,
-            )?.let { return it }
-            di = ws.nextEqId(di + 1)
+        var di = state.nextEqId(0)
+        while (di < state.size) {
+            if (scan.poll()) return null
+            scan.charge(AFFINE_WORK_WEIGHT)
+            residueCandidateInSlot(state, di, eliminated, objectiveIntVars, scan)?.let { return it }
+            if (scan.stopped) return null
+            di = state.nextEqId(di + 1)
         }
         return null
     }
 
-    private fun residueCandidateInFactor(
-        ws: FactorOcc,
+    private fun residueCandidateInSlot(
+        state: MatrixAffineState,
         di: Int,
         eliminated: BooleanArray,
         objectiveIntVars: IntHashSet,
-        domains: Array<IntDomain>,
+        scan: PresolveScan,
     ): ResidueCandidate? {
-        val f = ws.factorAt(di)?.equivalentLinear() ?: return null
-        if (f.op != LinearOp.EQ || f.vars.size != 2) return null
-        val row = f.integerConstants ?: return null
-        if (row.bound == Long.MIN_VALUE || row.coeff(0) == Long.MIN_VALUE || row.coeff(1) == Long.MIN_VALUE) return null
-        val fBound = row.bound
+        val row = state.readDefinition(di, scan) ?: return null
+        if (row.size != 2) return null
+        val fBound = row.lower
+        if (fBound == Long.MIN_VALUE || row.coeffs[0] == Long.MIN_VALUE || row.coeffs[1] == Long.MIN_VALUE) return null
+        val columns = state.matrix.columns
         for (xi in 0..1) {
-            val x = f.vars[xi]
-            val y = f.vars[1 - xi]
-            val a = row.coeff(xi)
-            val b = row.coeff(1 - xi)
-            // `x` must be contained, since a non-unit fold can't stay integral. `y`'s domain is restricted
-            // below, so it too must stay clear of the objective.
+            val x = Term.intVar(row.refs[xi])
+            val y = Term.intVar(row.refs[1 - xi])
+            val a = row.coeffs[xi]
+            val b = row.coeffs[1 - xi]
             if (a == 0L || a == 1L || a == -1L || eliminated[x] || eliminated[y] || x == y) continue
             if (x in objectiveIntVars || y in objectiveIntVars) continue
-            if (!ws.isContained(di, x)) continue
-            val domY = domains[y]
+            if (!state.isContained(x)) continue
+            val domY = columns.closedIntDomainOrNull(y) ?: continue
+            val domX = columns.closedIntDomainOrNull(x) ?: continue
             val span = domY.max - domY.min
             if (span < 0L || span > RESIDUE_DOMAIN_SPAN_CAP) continue
-            val restricted = restrictPartnerDomain(domY, domains[x], a, b, fBound) ?: continue
+            val restricted = restrictPartnerDomain(domY, domX, a, b, fBound, scan) ?: continue
             return ResidueCandidate(
-                di,
-                x,
-                y,
+                defIdx = di,
+                x = x,
+                y = y,
                 constTerm = fBound,
                 coeffY = -b,
                 divisor = a,
@@ -362,23 +462,28 @@ internal object AffineSingletons {
         return null
     }
 
-    // Restricts the single partner of a holed pivot to the values keeping `x` off its holes, so the rebuild
-    // never lands on an excluded value.
-    private fun holedPivotPartner(domains: Array<IntDomain>, c: AffineCandidate): IntDomain? {
+    private fun holedPivotPartner(columns: MatrixColumns, c: AffineCandidate, scan: PresolveScan): IntDomain? {
         if (c.termVars.size != 1) return null
-        val domY = domains[c.termVars[0]]
+        val domY = columns.closedIntDomainOrNull(c.termVars[0]) ?: return null
+        val domX = columns.closedIntDomainOrNull(c.x) ?: return null
         val span = domY.max - domY.min
         if (span < 0L || span > RESIDUE_DOMAIN_SPAN_CAP) return null
-        return restrictPartnerDomain(domY, domains[c.x], 1L, -c.termCoeffs[0], c.constTerm)
+        return restrictPartnerDomain(domY, domX, 1L, -c.termCoeffs[0], c.constTerm, scan)
     }
 
-    // The `y` for which `x = (c − b·y)/a` is an integer in [domX]; null when empty or on overflow.
-    private fun restrictPartnerDomain(domY: IntDomain, domX: IntDomain, a: Long, b: Long, c: Long): IntDomain? {
+    private fun restrictPartnerDomain(
+        domY: IntDomain,
+        domX: IntDomain,
+        a: Long,
+        b: Long,
+        c: Long,
+        scan: PresolveScan,
+    ): IntDomain? {
         val valid = LongArrayList()
         for (y in domY.min..domY.max) {
+            scan.charge(1L)
+            if (scan.poll()) return null
             if (y !in domY) continue
-            // A wide numerator can still have a representable quotient, so an unrepresentable
-            // intermediate declines the entire projection rather than excluding this partner value.
             val num = try {
                 subExact(c, mulExact(b, y))
             } catch (_: CheckedLongOverflowException) {
@@ -392,12 +497,14 @@ internal object AffineSingletons {
         var d = domY.withMinAtLeast(valid[0]).withMaxAtMost(valid.last())
         val keep = LongHashSet()
         valid.forEach { keep.add(it) }
-        for (y in valid[0]..valid.last()) if (y !in keep && y in d) d = d.excludeValue(y)
+        for (y in valid[0]..valid.last()) {
+            scan.charge(1L)
+            if (scan.poll()) return null
+            if (y !in keep && y in d) d = d.excludeValue(y)
+        }
         return d
     }
 
-    // The EQ at [defIdx] defines `x = constTerm + Σ termCoeffs·termVars`. An alias substitutes into any factor
-    // via `Factor.remap`.
     internal class AffineCandidate(
         val defIdx: Int,
         val x: Int,
@@ -408,274 +515,136 @@ internal object AffineSingletons {
     )
 
     internal fun findAffineCandidate(
-        ws: FactorOcc,
+        state: MatrixAffineState,
         start: Int,
         eliminated: BooleanArray,
         objectiveIntVars: IntHashSet,
         capWide: Boolean,
-        pivotable: ((Linear, Int) -> Boolean)? = null,
-        cancellation: ExecutionControl = ExecutionControl.Never,
+        pivotable: ((MatrixRow.LongRow, Int) -> Boolean)?,
+        scan: PresolveScan,
     ): AffineCandidate? {
-        // Stable-id order picks candidates in the sequence a full rebuild would. Giving up after
-        // [AFFINE_SCAN_ABORT] non-candidates is sound: an unfound pivot stays.
-        val limit = minOf(ws.size.toLong(), start.toLong() + AFFINE_SCAN_ABORT).toInt()
-        var polled = 0
-        var di = ws.nextEqId(start)
+        val limit = minOf(state.size.toLong(), start.toLong() + AFFINE_SCAN_ABORT).toInt()
+        var di = state.nextEqId(start)
         while (di < limit) {
-            // One scan over a large wide-row factor set can run for seconds. Count iterations, since [di] is sparse.
-            if ((polled++ and CANCEL_POLL_MASK) == 0 && cancellation()) return null
-            cancellation.charge(AFFINE_WORK_WEIGHT)
-            candidateInFactor(
-                ws,
-                di,
-                eliminated,
-                objectiveIntVars,
-                capWide,
-                pivotable,
-                cancellation,
-            )?.let { return it }
-            di = ws.nextEqId(di + 1)
+            if (scan.poll()) return null
+            scan.charge(AFFINE_WORK_WEIGHT)
+            candidateInSlot(state, di, eliminated, objectiveIntVars, capWide, pivotable, scan)?.let { return it }
+            if (scan.stopped) return null
+            di = state.nextEqId(di + 1)
         }
         return null
     }
 
-    internal const val CANCEL_POLL_MASK = 0x3FF
-
-    // Far above the gap between successive pivots in productive models, so only a fruitless walk over a giant
-    // factor set is cut short.
-    private const val AFFINE_SCAN_ABORT = 200_000
-
-    // Per-factor body of [findAffineCandidate], also used by the touched-variable re-scan.
-    internal fun candidateInFactor(
-        ws: FactorOcc,
+    internal fun candidateInSlot(
+        state: MatrixAffineState,
         di: Int,
         eliminated: BooleanArray,
         objectiveIntVars: IntHashSet,
         capWide: Boolean,
-        // Whether the definition admits this pivot; null admits every column.
-        pivotable: ((Linear, Int) -> Boolean)?,
-        cancellation: ExecutionControl = ExecutionControl.Never,
+        pivotable: ((MatrixRow.LongRow, Int) -> Boolean)?,
+        scan: PresolveScan,
         minimizeRewrite: Boolean = false,
     ): AffineCandidate? {
-        val f = ws.factorAt(di)?.equivalentLinear() ?: return null
-        if (f.op != LinearOp.EQ || f.vars.size < 2) return null
-        val row = f.integerConstants ?: return null
+        val row = state.readDefinition(di, scan) ?: return null
         val fallback = if (minimizeRewrite) {
-            cancellation.charge(AFFINE_WORK_WEIGHT)
-            candidateInFactor(ws, di, eliminated, objectiveIntVars, capWide, pivotable, cancellation) ?: return null
-        } else null
-        cancellation.charge(AFFINE_WORK_WEIGHT * f.vars.size)
-        if (row.bound == Long.MIN_VALUE) return null
+            scan.charge(AFFINE_WORK_WEIGHT)
+            candidateInSlot(state, di, eliminated, objectiveIntVars, capWide, pivotable, scan) ?: return null
+        } else {
+            null
+        }
+        scan.charge(AFFINE_WORK_WEIGHT * row.size)
         var preferred = 0
         if (minimizeRewrite) {
             var smallestWeight = Long.MAX_VALUE
-            for (index in f.vars.indices) {
-                cancellation.charge(AFFINE_WORK_WEIGHT)
-                if (cancellation()) return null
-                val variable = f.vars[index]
+            for (index in 0 until row.size) {
+                scan.charge(AFFINE_WORK_WEIGHT)
+                if (scan.poll()) return null
+                val variable = Term.intVar(row.refs[index])
                 if (eliminated[variable] || variable in objectiveIntVars ||
-                    (row.coeff(index) != 1L && row.coeff(index) != -1L)
-                ) continue
-                if (pivotable != null && !pivotable(f, index)) continue
-                val weight = ws.rewriteWeight(di, variable, cancellation)
-                if (cancellation()) return null
+                    (row.coeffs[index] != 1L && row.coeffs[index] != -1L)
+                ) {
+                    continue
+                }
+                if (pivotable != null && !pivotable(row, index)) continue
+                val weight = state.rewriteWeight(di, variable, scan)
+                if (scan.stopped) return null
                 if (weight < smallestWeight) {
                     smallestWeight = weight
                     preferred = index
                 }
                 if (weight == 0L) break
             }
-            if (f.vars[preferred] == fallback?.x) return fallback
+            if (Term.intVar(row.refs[preferred]) == fallback?.x) return fallback
         }
-        for (position in f.vars.indices) {
+        for (position in 0 until row.size) {
             if (position > 0 && fallback != null) return fallback
             val xi = when {
                 position == 0 -> preferred
                 position <= preferred -> position - 1
                 else -> position
             }
-            // A single wide row can carry thousands of pivot candidates each running an O(occurrences)
-            // overflow check, so poll the deadline between them (and inside the check below).
-            if ((position and CANCEL_POLL_MASK) == 0 && cancellation()) return null
-            val x = f.vars[xi]
-            val cx = row.coeff(xi)
+            if (scan.poll()) return null
+            val x = Term.intVar(row.refs[xi])
+            val cx = row.coeffs[xi]
             if (eliminated[x] || x in objectiveIntVars || cx == Long.MIN_VALUE) continue
-            // A column with an open side states no bound to carry over to the terms it folds into, so
-            // eliminating it would drop the row a later bound proof reads and leave the column itself
-            // unconstrained — trading a lane the model could have routed to for one reduction. A column
-            // with holes needs a single partner to take them: the bound rows carry only its range.
-            if (pivotable != null && !pivotable(f, xi)) continue
-            // `x = (bound − Σ c_j·y_j) / c_x` stays integral for every partner assignment only when `c_x` divides
-            // each `c_j` and the bound. A non-unit pivot must also be contained in this equality alone; one that
-            // fails is left to the residue-class pass.
+            if (pivotable != null && !pivotable(row, xi)) continue
             val isUnit = cx == 1L || cx == -1L
-            if (!isUnit && !dividesAllPartnersAndBound(f.vars, row, xi)) continue
-            if (!isUnit && !ws.isContained(di, x)) continue
-            // x = B + Σ A_j·y_j, with B = bound / c_x and A_j = −c_j / c_x for the other terms y_j;
-            // for a unit pivot the divisions are exact by definition.
-            val termVars = IntArray(f.vars.size - 1)
-            val termCoeffs = LongArray(f.vars.size - 1)
+            if (!isUnit && !dividesAllPartnersAndBound(row, xi)) continue
+            if (!isUnit && !state.isContained(x)) continue
+            val termVars = IntArray(row.size - 1)
+            val termCoeffs = LongArray(row.size - 1)
             var w = 0
             var invalidPartner = false
-            for (j in f.vars.indices) {
+            for (j in 0 until row.size) {
                 if (j == xi) continue
-                if (eliminated[f.vars[j]] || row.coeff(j) == Long.MIN_VALUE) {
+                val y = Term.intVar(row.refs[j])
+                val cy = row.coeffs[j]
+                if (eliminated[y] || cy == Long.MIN_VALUE) {
                     invalidPartner = true
                     break
                 }
-                termVars[w] = f.vars[j]
-                termCoeffs[w] = -row.coeff(j) / cx
+                termVars[w] = y
+                termCoeffs[w] = -cy / cx
                 w++
             }
             if (invalidPartner) continue
-            val constTerm = row.bound / cx
-            // The alias case (n = 2, A = 1, B = 0, i.e. x = y) substitutes into ANY factor via
-            // remap; otherwise x must occur only in foldable Linear factors. A contained non-unit
-            // pivot has no other occurrences, so `otherOccurrencesAllLinear` holds vacuously.
+            val constTerm = row.lower / cx
             val isAlias = termVars.size == 1 && termCoeffs[0] == 1L && constTerm == 0L
-            if (isAlias && ws.aliasOverflowsLong(di, x, termVars[0])) continue
-            // Aliases never inflate. Other folds skip rows at [FOLD_ABSORB_CAP] and, in underdetermined models,
-            // fill-in past [WIDE_FILL_IN].
+            if (isAlias && state.aliasOverflowsLong(di, x, termVars[0], scan)) continue
             if (!isAlias) {
-                if (ws.anyOtherLinearAtAbsorbCap(di, x)) continue
-                if (capWide && (ws.degreeOf(x) - 1).toLong() * termVars.size > WIDE_FILL_IN) continue
-                // Leave x un-eliminated if folding it would overflow 64-bit arithmetic in some row it
-                // rewrites — sound (x stays, solved directly) and avoids a wrong wrapped coefficient.
-                if (ws.foldOverflowsLong(di, x, termVars, termCoeffs, constTerm, cancellation)) continue
+                if (state.anyOtherLinearAtAbsorbCap(di, x)) continue
+                if (capWide && (state.degreeOf(x) - 1).toLong() * termVars.size > WIDE_FILL_IN) continue
+                if (state.foldOverflowsLong(di, x, termVars, termCoeffs, constTerm, scan)) continue
             }
-            // A global absorbs a single-partner `x = a·y + b` via Factor.substituteAffine as an index shift in Int
-            // space, so a scale or offset beyond Int range takes the Linear-fold path instead.
             val singlePartnerSubstitutable = !isAlias && termVars.size == 1 &&
                 termCoeffs[0] in INT_RANGE && constTerm in INT_RANGE &&
-                ws.otherOccurrencesAffineSubstitutable(di, x, termCoeffs[0].toInt(), constTerm.toInt(),
-                    termVars[0], cancellation)
-            if (isAlias || ws.otherOccurrencesAllLinear(di, x) || singlePartnerSubstitutable) {
+                state.otherOccurrencesAffineSubstitutable(
+                    di, x, termCoeffs[0].toInt(), constTerm.toInt(), termVars[0], scan,
+                )
+            if (isAlias || state.otherOccurrencesAllLinear(di, x, scan) || singlePartnerSubstitutable) {
                 return AffineCandidate(di, x, constTerm, termVars, termCoeffs, isAlias)
             }
         }
         return null
     }
 
-    // New candidates are confined to touched variables, so `false` means the full scan would find nothing too.
-    // `true` falls back to the full loop, whose stable-id order this test cannot reproduce.
-    private fun anyTouchedVarHeadsCandidate(
-        seed: AffineSeedOccurrences,
-        touchedVars: IntArray,
-        eliminated: BooleanArray,
-        objectiveIntVars: IntHashSet,
-        capWide: Boolean,
-        // Null where the lane states ranges rather than domains, which is where no residue doubleton is
-        // eliminated at all — so there is no residue candidate to look for either.
-        domains: Array<IntDomain>?,
-        pivotable: ((Linear, Int) -> Boolean)?,
-        cancellation: ExecutionControl = ExecutionControl.Never,
-    ): Boolean {
-        val checked = IntHashSet()
-        var polled = 0
-        for (x in touchedVars) {
-            val degree = seed.degreeOf(x)
-            for (k in 0 until degree) {
-                val di = seed.occurrenceAt(x, k)
-                if (!checked.add(di)) continue
-                // O(touched · occurrences) on wide rows; bailing skips this firing, which is sound.
-                if ((polled++ and CANCEL_POLL_MASK) == 0 && cancellation()) return false
-                cancellation.charge(AFFINE_WORK_WEIGHT)
-                if (candidateInFactor(
-                        seed,
-                        di,
-                        eliminated,
-                        objectiveIntVars,
-                        capWide,
-                        pivotable,
-                        cancellation,
-                    ) != null
-                ) {
-                    return true
-                }
-                if (domains != null &&
-                    residueCandidateInFactor(seed, di, eliminated, objectiveIntVars, domains) != null
-                ) {
-                    return true
-                }
-            }
-        }
-        return false
-    }
-
-    private fun dividesAllPartnersAndBound(vars: IntArray, row: IntegerConstants, xi: Int): Boolean {
-        val cx = row.coeff(xi)
+    private fun dividesAllPartnersAndBound(row: MatrixRow.LongRow, xi: Int): Boolean {
+        val cx = row.coeffs[xi]
         if (cx == 0L) return false
-        if (row.bound % cx != 0L) return false
-        for (j in vars.indices) if (j != xi && row.coeff(j) % cx != 0L) return false
+        if (row.lower % cx != 0L) return false
+        for (j in 0 until row.size) if (j != xi && row.coeffs[j] % cx != 0L) return false
         return true
     }
 
-    // Read-only occurrence queries of the candidate scans, answered by both the mutable [AffineWorkingSet] and
-    // the pristine-input [AffineSeedOccurrences] so a scan needs no working set.
-    internal interface FactorOcc {
-        val size: Int
-        fun factorAt(id: Int): Factor?
-        fun degreeOf(x: Int): Int
-        fun occurrenceAt(x: Int, k: Int): Int
-
-        fun rewriteWeight(defIdx: Int, x: Int, cancellation: ExecutionControl): Long {
-            var weight = 0L
-            for (k in 0 until degreeOf(x)) {
-                cancellation.charge(AFFINE_WORK_WEIGHT)
-                if (cancellation()) return Long.MAX_VALUE
-                val id = occurrenceAt(x, k)
-                if (id != defIdx) weight += factorAt(id)?.structuralKeyWeight?.coerceAtLeast(1)?.toLong() ?: 0L
-            }
-            return weight
-        }
-        fun isContained(defIdx: Int, x: Int): Boolean
-        fun otherOccurrencesAllLinear(defIdx: Int, x: Int): Boolean
-        fun otherOccurrencesAffineSubstitutable(
-            defIdx: Int,
-            x: Int,
-            scale: Int,
-            offset: Int,
-            replacement: Int,
-            cancellation: ExecutionControl,
-        ): Boolean
-
-        // Always false on the pristine seed.
-        fun anyOtherLinearAtAbsorbCap(defIdx: Int, x: Int): Boolean
-
-        // Ids a rewrite promoted into the pivot-candidate set. The list is append-only, so a reader remembering
-        // this count reads later promotions from its tail via [promotedAt].
-        fun promotedCount(): Int
-
-        fun promotedAt(k: Int): Int
-
-        fun foldOverflowsLong(
-            defIdx: Int,
-            x: Int,
-            termVars: IntArray,
-            termCoeffs: LongArray,
-            constTerm: Long,
-            cancellation: ExecutionControl = ExecutionControl.Never,
-        ): Boolean
-
-        fun aliasOverflowsLong(defIdx: Int, x: Int, replacement: Int): Boolean
-
-        // The smallest id `>= from` that could head a pivot (a live [Linear] equality of arity `>= 2`), or [size].
-        // A fold that promotes a row into that class is tracked; a dropped or degraded id may still be returned
-        // and is rejected by the candidate gate.
-        fun nextEqId(from: Int): Int
-    }
-
-    private fun domainBoundsOverflow(ranges: ColumnRanges, c: AffineCandidate): Boolean = try {
-        if (ranges.hasUpper(c.x)) subExact(ranges.max(c.x), c.constTerm)
-        if (ranges.hasLower(c.x)) subExact(ranges.min(c.x), c.constTerm)
+    private fun domainBoundsOverflow(columns: MatrixColumns, c: AffineCandidate): Boolean = try {
+        if (columns.hasIntUpper(c.x)) subExact(columns.intUpper(c.x), c.constTerm)
+        if (columns.hasIntLower(c.x)) subExact(columns.intLower(c.x), c.constTerm)
         false
     } catch (_: CheckedLongOverflowException) {
         true
     }
 }
 
-/** An elimination `x = (constTerm + Σ termCoeffs·termVars) / divisor` recorded during [Presolve]. A residue-class
- *  [divisor] is exact on every value the partner's restricted domain admits. */
 internal class AffineSub(
     val x: Int,
     val constTerm: Long,
@@ -684,7 +653,7 @@ internal class AffineSub(
     val divisor: Long = 1,
 )
 
-// Latest first: an eliminated `x` may read a partner eliminated later, never one eliminated earlier.
+// Latest first: an eliminated x may read a partner eliminated later, never one eliminated earlier.
 internal fun List<AffineSub>.asRebuilds(): SourceRebuilds = SourceRebuilds(
     asReversed().map { RebuildStep.AffineValue(it.x, it.constTerm, it.termVars, it.termCoeffs, it.divisor) },
 )

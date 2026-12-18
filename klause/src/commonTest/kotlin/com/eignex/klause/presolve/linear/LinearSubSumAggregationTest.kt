@@ -337,12 +337,19 @@ class LinearSubSumAggregationTest {
 
             val delta = LinearSubSumAggregation.sparsifyRows(problem)
 
-            val replacement = delta.addedFactors.single() as Linear
-            assertTrue(checkNotNull(replacement.integerConstants).coeffs.all { it == 0L })
-            assertEquals(
-                feasible(problem.factors, LongArray(3) { -2 }, LongArray(3) { 2 }),
-                feasible(arrayOf(equality, replacement), LongArray(3) { -2 }, LongArray(3) { 2 }),
-            )
+            // 4x + 6y + 10z = 14, so target reduces to 0 <op> -2: refutes for LE/EQ, drops as tautology for GE/NE.
+            if (op == LinearOp.LE || op == LinearOp.EQ) {
+                assertTrue(delta.infeasible, "$op should refute")
+                assertTrue(feasible(problem.factors, LongArray(3) { -2 }, LongArray(3) { 2 }).isEmpty())
+            } else {
+                assertFalse(delta.infeasible, "$op should not refute")
+                assertEquals(listOf(1), delta.droppedIndices.toList())
+                assertTrue(delta.addedFactors.isEmpty())
+                assertEquals(
+                    feasible(problem.factors, LongArray(3) { -2 }, LongArray(3) { 2 }),
+                    feasible(arrayOf(equality), LongArray(3) { -2 }, LongArray(3) { 2 }),
+                )
+            }
         }
     }
 
@@ -383,7 +390,7 @@ class LinearSubSumAggregationTest {
         val delta = LinearSubSumAggregation.sparsifyRows(problem, budget.orSpent(ExecutionControl.Never))
 
         assertTrue(delta.isEmpty)
-        assertEquals(4L * factors.size, budget.spent())
+        assertEquals(factors.size.toLong(), budget.spent())
     }
 
     @Test
