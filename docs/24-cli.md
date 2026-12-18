@@ -56,7 +56,9 @@ The root command exposes five subcommands:
 - `minizinc install|uninstall [--dir DIR] [--executable PATH]`: installs or removes `klause.msc`
   and the embedded MiniZinc predicate library in `~/.minizinc` so `minizinc --solver klause` works
   from a standalone binary without wrappers or `MZN_SOLVER_PATH`.
-- `params [filter]`: lists available `--param key=value` solver parameters and environment knobs.
+- `params [filter] [--category GROUP]`: lists available `--param key=value` solver parameters
+  grouped by subsystem (`general`, `presolve`, `portfolio`, `backtrack`, `lp`, `local-search`,
+  `arithmetic`, `env`), showing accepted value forms and descriptions.
 - `formats`: lists supported input formats, extensions, aliases and compression suffixes.
 - `completions bash|zsh|fish`: emits a shell completion script.
 

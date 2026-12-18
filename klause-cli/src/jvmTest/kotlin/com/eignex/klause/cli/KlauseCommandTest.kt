@@ -28,17 +28,30 @@ class KlauseCommandTest {
     }
 
     @Test
-    fun `params subcommand lists solver parameters and filters by substring`() {
+    fun `params subcommand lists grouped parameters with descriptions and filters by category or substring`() {
         var code = -1
         val full = captureStdout { code = runCli(arrayOf("params")) }
         assertEquals(0, code)
         assertTrue("node-limit" in full, full)
         assertTrue("KLAUSE_ENGINE" in full, full)
+        assertTrue("Backtrack / CP-SAT" in full, full)
+        assertTrue("vsids" in full, full)
 
         val filtered = captureStdout { code = runCli(arrayOf("params", "luby")) }
         assertEquals(0, code)
         assertTrue("luby" in filtered, filtered)
+        assertTrue("Luby restart sequence base unit" in filtered, filtered)
         assertFalse("KLAUSE_ENGINE" in filtered, filtered)
+
+        val presolveOnly = captureStdout { code = runCli(arrayOf("params", "--category", "presolve")) }
+        assertEquals(0, code)
+        assertTrue("presolve-max-rounds" in presolveOnly, presolveOnly)
+        assertTrue("markowitz" in presolveOnly, presolveOnly)
+        assertFalse("luby" in presolveOnly, presolveOnly)
+
+        val badErr = captureStderr { code = runCli(arrayOf("params", "--category", "bogus")) }
+        assertEquals(2, code, badErr)
+        assertTrue("--category" in badErr, badErr)
     }
 
     @Test

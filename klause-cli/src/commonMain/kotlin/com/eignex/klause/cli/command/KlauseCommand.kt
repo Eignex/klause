@@ -28,7 +28,6 @@ import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.presolve.PresolveEmphasis
 import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.solver.pipeline.ExecutionOption
-import com.eignex.klause.solver.pipeline.NODE_LIMIT_KEY
 import com.github.ajalt.clikt.completion.CompletionGenerator
 import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.Context
@@ -273,60 +272,121 @@ internal class SolveCommand(private val onAction: (CliAction) -> Unit) : CliktCo
 }
 
 internal class ParamsCommand(private val onAction: (CliAction) -> Unit) : CliktCommand(name = "params") {
+    val category by option(
+        "-c",
+        "--category",
+        metavar = "GROUP",
+        help = "Filter by group: ${PARAM_CATEGORIES.joinToString(" | ") { it.first }} | env",
+    )
     val filter by argument(name = "FILTER", help = "Optional case-insensitive substring filter").optional()
 
     override fun help(context: Context): String =
-        "List available `--param key=value` solver parameters and environment knobs."
+        "List available `--param key=value` solver parameters with accepted values, descriptions, and environment knobs."
 
     override fun run() {
         val needle = filter?.lowercase()
+        val selectedCategory = category?.lowercase()?.also { raw ->
+            val valid = PARAM_CATEGORIES.map { it.first } + "env"
+            if (raw !in valid) usageError("--category expects ${valid.joinToString(" | ")}, got `$category`")
+        }
         fun matches(vararg fields: String): Boolean =
             needle == null || fields.any { needle in it.lowercase() }
 
-        val cliOwned = listOf(
-            OPEN_BOUND_PROOF_KEY to "true|false (CLI routing bound-proof toggle)",
-            PRESOLVE_WORK_LIMIT_KEY to "auto|unlimited|<integer> (CLI shared presolve work budget)",
-            NODE_LIMIT_KEY to "auto|unlimited|<integer> (CLI shared node allowance)",
-            LP_PRICING_KEY to "min-bound-support|largest-pivot (zero-objective LP entering pricing)",
-        ).filter { (k, v) -> matches(k, v) }
-
-        val solverParams = ExecutionOption.entries
-            .filter { it.id != NODE_LIMIT_KEY && matches(it.id, it.valueType) }
+        val cliExtra = listOf(
+            ParamDoc(
+                OPEN_BOUND_PROOF_KEY,
+                "true|false",
+                "general",
+                "Include open-model bound-proof routing when proving optimality.",
+            ),
+            ParamDoc(
+                PRESOLVE_WORK_LIMIT_KEY,
+                "auto|unlimited|<integer>",
+                "presolve",
+                "Shared presolve work allowance.",
+            ),
+            ParamDoc(
+                LP_PRICING_KEY,
+                "min-bound-support|largest-pivot",
+                "lp",
+                "Zero-objective LP entering variable pricing policy.",
+            ),
+        )
+        val solverDocs = ExecutionOption.entries.map { opt ->
+            ParamDoc(opt.id, opt.valueType, opt.category, opt.description)
+        }
+        val allParams = (cliExtra + solverDocs)
+            .filter { doc ->
+                (selectedCategory == null || doc.category == selectedCategory) &&
+                    matches(doc.id, doc.valueType, doc.category, doc.description)
+            }
             .sortedBy { it.id }
 
-        val envKnobs = buildList {
-            add("KLAUSE_ENGINE" to "default engine (${CliKnobs.engine})")
-            add("KLAUSE_LP" to "default LP ceiling (${CliKnobs.lp})")
-            add("KLAUSE_PORTFOLIO_ARMS" to "default portfolio arm count (${CliKnobs.portfolioArms})")
-            add("KLAUSE_DEBUG" to "enable runtime debug statistics (${CliKnobs.debug})")
-            add("KLAUSE_PRESOLVE_BUDGET_MS" to "explicit presolve time ceiling in ms (${CliKnobs.presolveBudgetMs})")
-            add("KLAUSE_PRESOLVE_BUDGET_FRACTION" to "presolve share of -t (${CliKnobs.presolveBudgetFraction})")
-            for (key in KlauseConfigSchema.keys) {
-                val env = key.propertyKey.uppercase().replace('.', '_')
-                add(env to "core config property (${key.propertyKey})")
-            }
-        }.filter { (k, v) -> matches(k, v) }
+        val envKnobs = if (selectedCategory == null || selectedCategory == "env") {
+            buildList {
+                add("KLAUSE_ENGINE" to "Default engine (${CliKnobs.engine})")
+                add("KLAUSE_LP" to "Default LP ceiling (${CliKnobs.lp})")
+                add("KLAUSE_PORTFOLIO_ARMS" to "Default portfolio arm count (${CliKnobs.portfolioArms})")
+                add("KLAUSE_DEBUG" to "Enable runtime debug statistics (${CliKnobs.debug})")
+                add(
+                    "KLAUSE_PRESOLVE_BUDGET_MS" to
+                        "Explicit presolve time ceiling in ms (${CliKnobs.presolveBudgetMs})",
+                )
+                add(
+                    "KLAUSE_PRESOLVE_BUDGET_FRACTION" to
+                        "Presolve share of -t (${CliKnobs.presolveBudgetFraction})",
+                )
+                for (key in KlauseConfigSchema.keys) {
+                    val env = key.propertyKey.uppercase().replace('.', '_')
+                    add(env to "Core config property (${key.propertyKey})")
+                }
+            }.filter { (k, v) -> matches(k, v, "env") }
+        } else {
+            emptyList()
+        }
 
         val text = buildString {
-            if (cliOwned.isNotEmpty()) {
-                appendLine("CLI allowance and routing parameters (--param key=value):")
-                for ((k, v) in cliOwned) appendLine("  ${k.padEnd(36)} $v")
-                appendLine()
-            }
-            if (solverParams.isNotEmpty()) {
-                appendLine("Solver parameters (--param key=value):")
-                for (opt in solverParams) appendLine("  ${opt.id.padEnd(36)} ${opt.valueType}")
+            for ((catId, heading) in PARAM_CATEGORIES) {
+                val entries = allParams.filter { it.category == catId }
+                if (entries.isEmpty()) continue
+                appendLine("$heading (`--category $catId`):")
+                for (entry in entries) {
+                    appendLine("  ${entry.id.padEnd(36)} ${entry.valueType}")
+                    appendLine("    ${entry.description}")
+                }
                 appendLine()
             }
             if (envKnobs.isNotEmpty()) {
-                appendLine("Environment variables (also accepted as JVM system properties):")
+                appendLine("Environment variables (also accepted as JVM system properties; `--category env`):")
                 for ((k, v) in envKnobs) appendLine("  ${k.padEnd(36)} $v")
             }
         }.trimEnd()
 
-        onAction(CliAction.Output(text.ifEmpty { "No parameters matching `$filter`." }))
+        val emptyHint = when {
+            filter != null && category != null -> "No parameters matching `$filter` in category `$category`."
+            filter != null -> "No parameters matching `$filter`."
+            else -> "No parameters in category `$category`."
+        }
+        onAction(CliAction.Output(text.ifEmpty { emptyHint }))
     }
 }
+
+private data class ParamDoc(
+    val id: String,
+    val valueType: String,
+    val category: String,
+    val description: String,
+)
+
+private val PARAM_CATEGORIES = listOf(
+    "general" to "General & allowances",
+    "presolve" to "Presolve",
+    "portfolio" to "Portfolio & parallelism",
+    "backtrack" to "Backtrack / CP-SAT",
+    "lp" to "LP relaxation & source LP",
+    "local-search" to "Local search & ALNS",
+    "arithmetic" to "Open & nonlinear arithmetic",
+)
 
 internal class FormatsCommand(private val onAction: (CliAction) -> Unit) : CliktCommand(name = "formats") {
     override fun help(context: Context): String =

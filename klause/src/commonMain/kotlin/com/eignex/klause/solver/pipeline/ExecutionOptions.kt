@@ -10,6 +10,10 @@ class ExecutionOption<T> private constructor(
     /** Parameter key accepted by `--param <key>=<value>`. */
     val id: String,
     private val kind: ValueKind,
+    /** Logical group for CLI help and discovery (e.g. `general`, `presolve`, `backtrack`, `lp`). */
+    val category: String,
+    /** Concise description of what this parameter controls. */
+    val description: String,
 ) {
     /** Human-readable description of accepted parameter values. */
     val valueType: String get() = kind.description
@@ -93,507 +97,1222 @@ class ExecutionOption<T> private constructor(
     }
 
     private enum class ValueKind(val description: String) {
-        CORE_REFINEMENT("none|deletion|reasons"),
+        CORE_REFINEMENT(CoreRefinementMode.entries.joinToString("|") { it.name.lowercase() }),
         LONG("integer"),
         POSITIVE_LONG("positive integer"),
         INT("integer"),
         DOUBLE("number"),
         BOOLEAN("true|false"),
         STRING("string"),
-        VARIABLE_SELECTOR("selector"),
-        VALUE_SELECTOR("selector"),
-        SOURCES("sources"),
-        SCALAR_AXIS("axis"),
+        VARIABLE_SELECTOR(VarSelectorKind.ids()),
+        VALUE_SELECTOR(ValSelectorKind.ids()),
+        SOURCES("source,... (prefix - to remove)"),
+        SCALAR_AXIS("axis,..."),
         LABELS("label,..."),
         ALLOWANCE("auto|unlimited|<integer>"),
-        OPEN_BRANCHING("strategy"),
-        AFFINE_PIVOT_ORDER("pivot order"),
+        OPEN_BRANCHING(OpenBranching.entries.joinToString("|") { it.id }),
+        AFFINE_PIVOT_ORDER(AffinePivotOrder.entries.joinToString("|") { it.name.lowercase() }),
     }
 
     internal val allowance: Boolean get() = kind == ValueKind.ALLOWANCE
 
     /** Tuning and resource settings, separate from source declarations. */
     companion object {
+        private const val CAT_GENERAL = "general"
+        private const val CAT_PRESOLVE = "presolve"
+        private const val CAT_PORTFOLIO = "portfolio"
+        private const val CAT_BACKTRACK = "backtrack"
+        private const val CAT_LP = "lp"
+        private const val CAT_LOCAL_SEARCH = "local-search"
+        private const val CAT_ARITHMETIC = "arithmetic"
+
         /** Stop after supported source or finite preparation without constructing search workers. */
-        val dryRunPresolve: ExecutionOption<Boolean> = ExecutionOption("dry-run-presolve", ValueKind.BOOLEAN)
+        val dryRunPresolve: ExecutionOption<Boolean> = ExecutionOption(
+            "dry-run-presolve",
+            ValueKind.BOOLEAN,
+            CAT_GENERAL,
+            "Stop after preparation and print a presolve summary without solving.",
+        )
 
         /** Ordering of pivots during source affine elimination. */
-        val affinePivotOrder: ExecutionOption<AffinePivotOrder> =
-            ExecutionOption("affine-pivot-order", ValueKind.AFFINE_PIVOT_ORDER)
+        val affinePivotOrder: ExecutionOption<AffinePivotOrder> = ExecutionOption(
+            "affine-pivot-order",
+            ValueKind.AFFINE_PIVOT_ORDER,
+            CAT_PRESOLVE,
+            "Pivot ordering during source affine elimination.",
+        )
 
         /** Keep structured readers and binary partitions during affine and structural rewriting. */
-        val presolvePreserveStructure: ExecutionOption<Boolean> =
-            ExecutionOption("presolve-preserve-structure", ValueKind.BOOLEAN)
+        val presolvePreserveStructure: ExecutionOption<Boolean> = ExecutionOption(
+            "presolve-preserve-structure",
+            ValueKind.BOOLEAN,
+            CAT_PRESOLVE,
+            "Keep structured factors and binary partitions during affine and structural rewrites.",
+        )
 
         /** Factor/entry visit cap per rewrite impact observation; zero disables it. */
-        val presolveStructuralImpact: ExecutionOption<Int> =
-            ExecutionOption("presolve-structural-impact", ValueKind.INT)
+        val presolveStructuralImpact: ExecutionOption<Int> = ExecutionOption(
+            "presolve-structural-impact",
+            ValueKind.INT,
+            CAT_PRESOLVE,
+            "Visit cap per productive rewrite impact observation; 0 disables it.",
+        )
 
         /** Minimum relative gain that keeps a presolve round active. */
         val presolveAbortFraction: ExecutionOption<Double> = ExecutionOption(
             "presolve-abort-fraction",
             ValueKind.DOUBLE,
+            CAT_PRESOLVE,
+            "Minimum relative reduction required to continue another presolve round.",
         )
 
         /** Maximum presolve rounds. */
-        val presolveMaxRounds: ExecutionOption<Int> = ExecutionOption("presolve-max-rounds", ValueKind.INT)
+        val presolveMaxRounds: ExecutionOption<Int> = ExecutionOption(
+            "presolve-max-rounds",
+            ValueKind.INT,
+            CAT_PRESOLVE,
+            "Maximum number of presolve rounds.",
+        )
 
         /** Per-variable presolve probe allowance. */
-        val presolveProbePerVar: ExecutionOption<Int> = ExecutionOption("presolve-probe-per-var", ValueKind.INT)
+        val presolveProbePerVar: ExecutionOption<Int> = ExecutionOption(
+            "presolve-probe-per-var",
+            ValueKind.INT,
+            CAT_PRESOLVE,
+            "Maximum presolve probes per variable.",
+        )
 
         /** Total presolve probe allowance. */
-        val presolveProbeTotal: ExecutionOption<Int> = ExecutionOption("presolve-probe-total", ValueKind.INT)
+        val presolveProbeTotal: ExecutionOption<Int> = ExecutionOption(
+            "presolve-probe-total",
+            ValueKind.INT,
+            CAT_PRESOLVE,
+            "Total presolve probe budget across all variables.",
+        )
 
         /** Shared decision and heuristic instruction allowance; null means unlimited. */
-        val nodeLimit: ExecutionOption<Long?> = ExecutionOption("node-limit", ValueKind.ALLOWANCE)
+        val nodeLimit: ExecutionOption<Long?> = ExecutionOption(
+            "node-limit",
+            ValueKind.ALLOWANCE,
+            CAT_GENERAL,
+            "Shared decision and heuristic instruction allowance.",
+        )
 
         /** Native open arithmetic work, independent of the shared node allowance. */
-        val openWorkLimit: ExecutionOption<Long?> = ExecutionOption("open-work-limit", ValueKind.ALLOWANCE)
+        val openWorkLimit: ExecutionOption<Long?> = ExecutionOption(
+            "open-work-limit",
+            ValueKind.ALLOWANCE,
+            CAT_ARITHMETIC,
+            "Open linear arithmetic work limit, separate from node-limit.",
+        )
 
         /** Cumulative source LP work, including preparation, numerical advances and certificates. */
-        val sourceLpWorkLimit: ExecutionOption<Long?> = ExecutionOption("source-lp-work-limit", ValueKind.ALLOWANCE)
+        val sourceLpWorkLimit: ExecutionOption<Long?> = ExecutionOption(
+            "source-lp-work-limit",
+            ValueKind.ALLOWANCE,
+            CAT_LP,
+            "Cumulative source LP work limit (preparation, advances, and certificates).",
+        )
 
         /** Cumulative source preparation, proof replay and modeled retained coverage allocation in bytes. */
-        val sourceLpAllocationLimit: ExecutionOption<Long?> =
-            ExecutionOption("source-lp-allocation-limit", ValueKind.ALLOWANCE)
+        val sourceLpAllocationLimit: ExecutionOption<Long?> = ExecutionOption(
+            "source-lp-allocation-limit",
+            ValueKind.ALLOWANCE,
+            CAT_LP,
+            "Cumulative modeled byte limit for source LP preparation and replay.",
+        )
 
         /** Source LP operation ceiling for controlled comparisons. */
-        val sourceLpOperations: ExecutionOption<Int> = ExecutionOption("source-lp-operations", ValueKind.INT)
+        val sourceLpOperations: ExecutionOption<Int> = ExecutionOption(
+            "source-lp-operations",
+            ValueKind.INT,
+            CAT_LP,
+            "Maximum source LP operations per solve.",
+        )
 
         /** Checked source cuts in numerical and open integer feasibility traversal. */
-        val sourceCuts: ExecutionOption<Boolean> = ExecutionOption("source-cuts", ValueKind.BOOLEAN)
+        val sourceCuts: ExecutionOption<Boolean> = ExecutionOption(
+            "source-cuts",
+            ValueKind.BOOLEAN,
+            CAT_LP,
+            "Enable checked source cuts in numerical companions and open integer feasibility.",
+        )
 
         /** Point-based selection of checked numerical source rows. */
-        val sourcePointCuts: ExecutionOption<Boolean> = ExecutionOption("source-point-cuts", ValueKind.BOOLEAN)
+        val sourcePointCuts: ExecutionOption<Boolean> = ExecutionOption(
+            "source-point-cuts",
+            ValueKind.BOOLEAN,
+            CAT_LP,
+            "Enable point-based selection of checked numerical source rows.",
+        )
 
         /** Advisory integer branching from installed checked numerical cut supports. */
-        val sourceCutBranching: ExecutionOption<Boolean> = ExecutionOption("source-cut-branching", ValueKind.BOOLEAN)
+        val sourceCutBranching: ExecutionOption<Boolean> = ExecutionOption(
+            "source-cut-branching",
+            ValueKind.BOOLEAN,
+            CAT_LP,
+            "Branch on integer variables supported by installed checked numerical cuts.",
+        )
 
         /** Enable, disable or withhold learned numerical-search deductions. */
-        internal val sourceProofLearning: ExecutionOption<String> =
-            ExecutionOption("source-proof-learning", ValueKind.STRING)
+        internal val sourceProofLearning: ExecutionOption<String> = ExecutionOption(
+            "source-proof-learning",
+            ValueKind.STRING,
+            CAT_LP,
+            "Control learned deductions in numerical source search.",
+        )
 
         /** Choose automatic, source-order or withheld numerical reliability branching. */
-        internal val sourceReliabilityBranching: ExecutionOption<String> =
-            ExecutionOption("source-reliability-branching", ValueKind.STRING)
+        internal val sourceReliabilityBranching: ExecutionOption<String> = ExecutionOption(
+            "source-reliability-branching",
+            ValueKind.STRING,
+            CAT_LP,
+            "Select automatic, source-order, or withheld numerical reliability branching.",
+        )
 
         /** Bounded numerical source-bound aggregation control. */
-        val sourceAggregateCuts: ExecutionOption<Boolean> = ExecutionOption("source-aggregate-cuts", ValueKind.BOOLEAN)
+        val sourceAggregateCuts: ExecutionOption<Boolean> = ExecutionOption(
+            "source-aggregate-cuts",
+            ValueKind.BOOLEAN,
+            CAT_LP,
+            "Enable bounded numerical source-bound aggregation cuts.",
+        )
 
-        internal val sourceRootAcceptedBound: ExecutionOption<Boolean> =
-            ExecutionOption("source-root-accepted-bound", ValueKind.BOOLEAN)
+        internal val sourceRootAcceptedBound: ExecutionOption<Boolean> = ExecutionOption(
+            "source-root-accepted-bound",
+            ValueKind.BOOLEAN,
+            CAT_LP,
+            "Retain root accepted source LP bound for numerical optimality checks.",
+        )
 
-        internal val sourceFractionalMir: ExecutionOption<Boolean> =
-            ExecutionOption("source-fractional-mir", ValueKind.BOOLEAN)
+        internal val sourceFractionalMir: ExecutionOption<Boolean> = ExecutionOption(
+            "source-fractional-mir",
+            ValueKind.BOOLEAN,
+            CAT_LP,
+            "Enable fractional mixed-integer rounding cuts in source LP separation.",
+        )
 
         /** Bounded advisory incumbent completion under the exact companion's existing allowance. */
-        val sourceIncumbentCompletion: ExecutionOption<Boolean> =
-            ExecutionOption("source-incumbent-completion", ValueKind.BOOLEAN)
+        val sourceIncumbentCompletion: ExecutionOption<Boolean> = ExecutionOption(
+            "source-incumbent-completion",
+            ValueKind.BOOLEAN,
+            CAT_LP,
+            "Enable bounded advisory incumbent completion in source companions.",
+        )
 
         /** Opt-in advisory integer center steps within the existing joint repair allowance. */
-        val sourceRefutationCenterStep: ExecutionOption<Boolean> =
-            ExecutionOption("source-refutation-center-step", ValueKind.BOOLEAN)
+        val sourceRefutationCenterStep: ExecutionOption<Boolean> = ExecutionOption(
+            "source-refutation-center-step",
+            ValueKind.BOOLEAN,
+            CAT_LP,
+            "Enable advisory integer center steps during joint source repair.",
+        )
 
         /** Invocation-local checked numerical refutation reuse control. */
-        val sourceRefutationReuse: ExecutionOption<Boolean> =
-            ExecutionOption("source-refutation-reuse", ValueKind.BOOLEAN)
+        val sourceRefutationReuse: ExecutionOption<Boolean> = ExecutionOption(
+            "source-refutation-reuse",
+            ValueKind.BOOLEAN,
+            CAT_LP,
+            "Reuse checked numerical refutations within the current solve.",
+        )
 
         /** Invocation-local checked numerical unit-prefix deduction control. */
-        val sourceRefutationPropagation: ExecutionOption<Boolean> =
-            ExecutionOption("source-refutation-propagation", ValueKind.BOOLEAN)
+        val sourceRefutationPropagation: ExecutionOption<Boolean> = ExecutionOption(
+            "source-refutation-propagation",
+            ValueKind.BOOLEAN,
+            CAT_LP,
+            "Enable checked numerical unit-prefix refutation propagation.",
+        )
 
         /** Native polynomial or function arithmetic work; null means unlimited. */
-        val nraWorkLimit: ExecutionOption<Long?> = ExecutionOption("nra-work-limit", ValueKind.ALLOWANCE)
+        val nraWorkLimit: ExecutionOption<Long?> = ExecutionOption(
+            "nra-work-limit",
+            ValueKind.ALLOWANCE,
+            CAT_ARITHMETIC,
+            "Polynomial and transcendental real arithmetic work allowance.",
+        )
 
         /** Dense polynomial coefficient capacity; null means unlimited. */
-        val nraDenseCoefficients: ExecutionOption<Long?> =
-            ExecutionOption("nra-dense-coefficients", ValueKind.ALLOWANCE)
+        val nraDenseCoefficients: ExecutionOption<Long?> = ExecutionOption(
+            "nra-dense-coefficients",
+            ValueKind.ALLOWANCE,
+            CAT_ARITHMETIC,
+            "Dense polynomial coefficient representation cap.",
+        )
 
         /** Polynomial matrix capacity; null means unlimited. */
-        val nraMatrixCells: ExecutionOption<Long?> = ExecutionOption("nra-matrix-cells", ValueKind.ALLOWANCE)
+        val nraMatrixCells: ExecutionOption<Long?> = ExecutionOption(
+            "nra-matrix-cells",
+            ValueKind.ALLOWANCE,
+            CAT_ARITHMETIC,
+            "Polynomial matrix cell capacity cap.",
+        )
 
         /** Nonlinear integer candidate attempts; null means unlimited. */
-        val niaCandidates: ExecutionOption<Long?> = ExecutionOption("nia-candidates", ValueKind.ALLOWANCE)
+        val niaCandidates: ExecutionOption<Long?> = ExecutionOption(
+            "nia-candidates",
+            ValueKind.ALLOWANCE,
+            CAT_ARITHMETIC,
+            "Nonlinear integer candidate completion attempt cap.",
+        )
 
         /** Nonlinear integer heuristic moves; null means unlimited. */
-        val niaMoves: ExecutionOption<Long?> = ExecutionOption("nia-moves", ValueKind.ALLOWANCE)
+        val niaMoves: ExecutionOption<Long?> = ExecutionOption(
+            "nia-moves",
+            ValueKind.ALLOWANCE,
+            CAT_ARITHMETIC,
+            "Nonlinear integer neighborhood heuristic move cap.",
+        )
 
         /** Native heuristic proposal cap. */
-        val maxFlips: ExecutionOption<Long> = ExecutionOption("max-flips", ValueKind.LONG)
+        val maxFlips: ExecutionOption<Long> = ExecutionOption(
+            "max-flips",
+            ValueKind.LONG,
+            CAT_LOCAL_SEARCH,
+            "Maximum local-search flip/move proposals per worker.",
+        )
 
         /** Native heuristic and finite traversal instruction cap. */
-        val maxInstructions: ExecutionOption<Long> = ExecutionOption("max-instructions", ValueKind.LONG)
+        val maxInstructions: ExecutionOption<Long> = ExecutionOption(
+            "max-instructions",
+            ValueKind.LONG,
+            CAT_LOCAL_SEARCH,
+            "Maximum local-search evaluation instructions per worker.",
+        )
 
         /** ALNS destroy and repair iteration cap. */
-        val alnsIterations: ExecutionOption<Int> = ExecutionOption("alns-iterations", ValueKind.INT)
+        val alnsIterations: ExecutionOption<Int> = ExecutionOption(
+            "alns-iterations",
+            ValueKind.INT,
+            CAT_LOCAL_SEARCH,
+            "Maximum ALNS destroy-and-repair iterations.",
+        )
 
         /** Shared open traversal restart cadence. */
-        val sharedRestart: ExecutionOption<Long> = ExecutionOption("shared-restart", ValueKind.LONG)
+        val sharedRestart: ExecutionOption<Long> = ExecutionOption(
+            "shared-restart",
+            ValueKind.LONG,
+            CAT_ARITHMETIC,
+            "Restart cadence in shared decisions for open arithmetic traversal.",
+        )
 
         /** Open traversal branch policy. */
-        val openBranching: ExecutionOption<OpenBranching> = ExecutionOption("open-branching", ValueKind.OPEN_BRANCHING)
+        val openBranching: ExecutionOption<OpenBranching> = ExecutionOption(
+            "open-branching",
+            ValueKind.OPEN_BRANCHING,
+            CAT_ARITHMETIC,
+            "Boolean branching policy for open arithmetic traversal.",
+        )
 
         /** Incremental source assertions and explained interval propagation in open linear traversal. */
-        val openLinearIncremental: ExecutionOption<Boolean> =
-            ExecutionOption("open-linear-incremental", ValueKind.BOOLEAN)
+        val openLinearIncremental: ExecutionOption<Boolean> = ExecutionOption(
+            "open-linear-incremental",
+            ValueKind.BOOLEAN,
+            CAT_ARITHMETIC,
+            "Use incremental assertions and explained interval propagation in open linear search.",
+        )
 
         /** Optional open Boolean hint producer allowance. */
-        val openHintFlips: ExecutionOption<Long> = ExecutionOption("open-hint-flips", ValueKind.LONG)
+        val openHintFlips: ExecutionOption<Long> = ExecutionOption(
+            "open-hint-flips",
+            ValueKind.LONG,
+            CAT_ARITHMETIC,
+            "Local-search flip budget for open-theory Boolean hint generation.",
+        )
 
         /** Splits required before the open Boolean hint producer runs. */
-        val openHintMinSplits: ExecutionOption<Long> = ExecutionOption("open-hint-min-splits", ValueKind.LONG)
+        val openHintMinSplits: ExecutionOption<Long> = ExecutionOption(
+            "open-hint-min-splits",
+            ValueKind.LONG,
+            CAT_ARITHMETIC,
+            "Minimum splits before triggering open-theory Boolean hint generation.",
+        )
 
         /** The `max-decisions` execution setting. */
-        val maxDecisions: ExecutionOption<Long> = ExecutionOption("max-decisions", ValueKind.LONG)
+        val maxDecisions: ExecutionOption<Long> = ExecutionOption(
+            "max-decisions",
+            ValueKind.LONG,
+            CAT_BACKTRACK,
+            "Maximum branching decisions per backtrack worker.",
+        )
 
         /** Strictly positive Luby restart unit. */
-        val luby: ExecutionOption<Long> = ExecutionOption("luby", ValueKind.POSITIVE_LONG)
+        val luby: ExecutionOption<Long> = ExecutionOption(
+            "luby",
+            ValueKind.POSITIVE_LONG,
+            CAT_BACKTRACK,
+            "Luby restart sequence base unit in conflicts (must be > 0).",
+        )
 
         /** The `adaptive-restart` execution setting. */
-        val adaptiveRestart: ExecutionOption<Boolean> = ExecutionOption("adaptive-restart", ValueKind.BOOLEAN)
+        val adaptiveRestart: ExecutionOption<Boolean> = ExecutionOption(
+            "adaptive-restart",
+            ValueKind.BOOLEAN,
+            CAT_BACKTRACK,
+            "Enable Glucose-style LBD adaptive restarts.",
+        )
 
         /** The `ema-restart` execution setting. */
-        val emaRestart: ExecutionOption<Boolean> = ExecutionOption("ema-restart", ValueKind.BOOLEAN)
+        val emaRestart: ExecutionOption<Boolean> = ExecutionOption(
+            "ema-restart",
+            ValueKind.BOOLEAN,
+            CAT_BACKTRACK,
+            "Enable exponential moving average (EMA) restart schedule.",
+        )
 
         /** The `mode-switching-restart` execution setting. */
-        val modeSwitchingRestart: ExecutionOption<Boolean> =
-            ExecutionOption("mode-switching-restart", ValueKind.BOOLEAN)
+        val modeSwitchingRestart: ExecutionOption<Boolean> = ExecutionOption(
+            "mode-switching-restart",
+            ValueKind.BOOLEAN,
+            CAT_BACKTRACK,
+            "Alternate focused and stable search restart modes.",
+        )
 
         /** The `phase-saving` execution setting. */
-        val phaseSaving: ExecutionOption<Boolean> = ExecutionOption("phase-saving", ValueKind.BOOLEAN)
+        val phaseSaving: ExecutionOption<Boolean> = ExecutionOption(
+            "phase-saving",
+            ValueKind.BOOLEAN,
+            CAT_BACKTRACK,
+            "Reuse each variable's previous assigned polarity/value on branch.",
+        )
 
         /** The `target-phasing` execution setting. */
-        val targetPhasing: ExecutionOption<Boolean> = ExecutionOption("target-phasing", ValueKind.BOOLEAN)
+        val targetPhasing: ExecutionOption<Boolean> = ExecutionOption(
+            "target-phasing",
+            ValueKind.BOOLEAN,
+            CAT_BACKTRACK,
+            "Guide polarity toward the deepest trail assignment reached so far.",
+        )
 
         /** The `solution-phasing` execution setting. */
-        val solutionPhasing: ExecutionOption<Boolean> = ExecutionOption("solution-phasing", ValueKind.BOOLEAN)
+        val solutionPhasing: ExecutionOption<Boolean> = ExecutionOption(
+            "solution-phasing",
+            ValueKind.BOOLEAN,
+            CAT_BACKTRACK,
+            "Bias branching values toward the best incumbent solution.",
+        )
 
         /** The `rephase-interval` execution setting. */
-        val rephaseInterval: ExecutionOption<Long> = ExecutionOption("rephase-interval", ValueKind.LONG)
+        val rephaseInterval: ExecutionOption<Long> = ExecutionOption(
+            "rephase-interval",
+            ValueKind.LONG,
+            CAT_BACKTRACK,
+            "Conflict interval between periodic polarity rephasing passes.",
+        )
 
         /** The `max-learned` execution setting. */
-        val maxLearned: ExecutionOption<Int> = ExecutionOption("max-learned", ValueKind.INT)
+        val maxLearned: ExecutionOption<Int> = ExecutionOption(
+            "max-learned",
+            ValueKind.INT,
+            CAT_BACKTRACK,
+            "Maximum retained learned clauses before clause-database reduction.",
+        )
 
         /** The `learned-memory-bytes` execution setting. */
-        val learnedMemoryBytes: ExecutionOption<Long> = ExecutionOption("learned-memory-bytes", ValueKind.LONG)
+        val learnedMemoryBytes: ExecutionOption<Long> = ExecutionOption(
+            "learned-memory-bytes",
+            ValueKind.LONG,
+            CAT_BACKTRACK,
+            "Soft modeled-byte limit for the learned clause store.",
+        )
 
         /** The `learned-memory-work` execution setting. */
-        val learnedMemoryWork: ExecutionOption<Long> = ExecutionOption("learned-memory-work", ValueKind.LONG)
+        val learnedMemoryWork: ExecutionOption<Long> = ExecutionOption(
+            "learned-memory-work",
+            ValueKind.LONG,
+            CAT_BACKTRACK,
+            "Visit allowance per learned-store memory reclamation attempt.",
+        )
 
         /** The `learned-memory-scratch-bytes` execution setting. */
-        val learnedMemoryScratchBytes: ExecutionOption<Long> =
-            ExecutionOption("learned-memory-scratch-bytes", ValueKind.LONG)
+        val learnedMemoryScratchBytes: ExecutionOption<Long> = ExecutionOption(
+            "learned-memory-scratch-bytes",
+            ValueKind.LONG,
+            CAT_BACKTRACK,
+            "Scratch byte budget per learned-store memory reclamation attempt.",
+        )
 
         /** The `lbd-glue` execution setting. */
-        val lbdGlue: ExecutionOption<Int> = ExecutionOption("lbd-glue", ValueKind.INT)
+        val lbdGlue: ExecutionOption<Int> = ExecutionOption(
+            "lbd-glue",
+            ValueKind.INT,
+            CAT_BACKTRACK,
+            "Maximum LBD for learned clauses protected permanently as glue.",
+        )
 
         /** The `tiered-db` execution setting. */
-        val tieredDb: ExecutionOption<Boolean> = ExecutionOption("tiered-db", ValueKind.BOOLEAN)
+        val tieredDb: ExecutionOption<Boolean> = ExecutionOption(
+            "tiered-db",
+            ValueKind.BOOLEAN,
+            CAT_BACKTRACK,
+            "Use three-tier (core/mid/local) learned-clause management.",
+        )
 
         /** The `mid-lbd` execution setting. */
-        val midLbd: ExecutionOption<Int> = ExecutionOption("mid-lbd", ValueKind.INT)
+        val midLbd: ExecutionOption<Int> = ExecutionOption(
+            "mid-lbd",
+            ValueKind.INT,
+            CAT_BACKTRACK,
+            "Maximum LBD for mid-tier learned clauses.",
+        )
 
         /** The `vivification` execution setting. */
-        val vivification: ExecutionOption<Boolean> = ExecutionOption("vivification", ValueKind.BOOLEAN)
+        val vivification: ExecutionOption<Boolean> = ExecutionOption(
+            "vivification",
+            ValueKind.BOOLEAN,
+            CAT_BACKTRACK,
+            "Enable learned-clause vivification during inprocessing.",
+        )
 
         /** The `vivify-batch` execution setting. */
-        val vivifyBatch: ExecutionOption<Int> = ExecutionOption("vivify-batch", ValueKind.INT)
+        val vivifyBatch: ExecutionOption<Int> = ExecutionOption(
+            "vivify-batch",
+            ValueKind.INT,
+            CAT_BACKTRACK,
+            "Maximum clauses checked per vivification slice.",
+        )
 
         /** The `subsumption` execution setting. */
-        val subsumption: ExecutionOption<Boolean> = ExecutionOption("subsumption", ValueKind.BOOLEAN)
+        val subsumption: ExecutionOption<Boolean> = ExecutionOption(
+            "subsumption",
+            ValueKind.BOOLEAN,
+            CAT_BACKTRACK,
+            "Enable learned-clause subsumption and self-subsuming resolution.",
+        )
 
         /** The `subsume-batch` execution setting. */
-        val subsumeBatch: ExecutionOption<Int> = ExecutionOption("subsume-batch", ValueKind.INT)
+        val subsumeBatch: ExecutionOption<Int> = ExecutionOption(
+            "subsume-batch",
+            ValueKind.INT,
+            CAT_BACKTRACK,
+            "Maximum clauses checked per subsumption slice.",
+        )
 
         /** The `inprocessing-cadence` execution setting. */
-        val inprocessingCadence: ExecutionOption<Int> = ExecutionOption("inprocessing-cadence", ValueKind.INT)
+        val inprocessingCadence: ExecutionOption<Int> = ExecutionOption(
+            "inprocessing-cadence",
+            ValueKind.INT,
+            CAT_BACKTRACK,
+            "Restart cadence between inprocessing simplification slices.",
+        )
 
         /** Enable stable-ID permanent-root clause simplification. */
-        val rootSimplification: ExecutionOption<Boolean> = ExecutionOption("root-simplification", ValueKind.BOOLEAN)
+        val rootSimplification: ExecutionOption<Boolean> = ExecutionOption(
+            "root-simplification",
+            ValueKind.BOOLEAN,
+            CAT_BACKTRACK,
+            "Enable permanent-root clause simplification at level 0.",
+        )
 
         /** Maximum clauses examined per root simplification slice. */
-        val rootSimplifyBatch: ExecutionOption<Int> = ExecutionOption("root-simplify-batch", ValueKind.INT)
+        val rootSimplifyBatch: ExecutionOption<Int> = ExecutionOption(
+            "root-simplify-batch",
+            ValueKind.INT,
+            CAT_BACKTRACK,
+            "Maximum clauses examined per root simplification slice.",
+        )
 
         /** Private Boolean work; -1 selects bounded automatic parity admission and zero disables it. */
-        val privateRebuildWork: ExecutionOption<Long> = ExecutionOption("private-rebuild-work", ValueKind.LONG)
+        val privateRebuildWork: ExecutionOption<Long> = ExecutionOption(
+            "private-rebuild-work",
+            ValueKind.LONG,
+            CAT_BACKTRACK,
+            "Private Boolean rebuild work (-1 automatic, 0 disabled).",
+        )
 
         /** Private modeled-byte grant, separate from canonical learned-memory scratch. */
-        val privateRebuildBytes: ExecutionOption<Long> = ExecutionOption("private-rebuild-bytes", ValueKind.LONG)
+        val privateRebuildBytes: ExecutionOption<Long> = ExecutionOption(
+            "private-rebuild-bytes",
+            ValueKind.LONG,
+            CAT_BACKTRACK,
+            "Private modeled-byte budget for Boolean rebuilds.",
+        )
 
         /** Failed-literal probes per scheduled restart; zero disables probing. */
-        val rootProbeBatch: ExecutionOption<Int> = ExecutionOption("root-probe-batch", ValueKind.INT)
+        val rootProbeBatch: ExecutionOption<Int> = ExecutionOption(
+            "root-probe-batch",
+            ValueKind.INT,
+            CAT_BACKTRACK,
+            "Failed-literal probes per scheduled restart; 0 disables probing.",
+        )
 
         /** Capture conditional binaries from consistent probes without changing failed-literal probing. */
         val rootProbeImplications: ExecutionOption<Boolean> = ExecutionOption(
-            "root-probe-implications", ValueKind.BOOLEAN,
+            "root-probe-implications",
+            ValueKind.BOOLEAN,
+            CAT_BACKTRACK,
+            "Record conditional binary implications from consistent root probes.",
         )
 
         /** Skip global Native probes without a root fact or known binary propagation opportunity. */
         val rootProbeBinaryGate: ExecutionOption<Boolean> = ExecutionOption(
-            "root-probe-binary-gate", ValueKind.BOOLEAN,
+            "root-probe-binary-gate",
+            ValueKind.BOOLEAN,
+            CAT_BACKTRACK,
+            "Skip native root probes without known binary propagation opportunities.",
         )
 
         /** Prefer learned Boolean General neighborhoods without root facts or known binaries. */
         val rootProbeGeneralGate: ExecutionOption<Boolean> = ExecutionOption(
-            "root-probe-general-gate", ValueKind.BOOLEAN,
+            "root-probe-general-gate",
+            ValueKind.BOOLEAN,
+            CAT_BACKTRACK,
+            "Prefer learned Boolean neighborhoods during root probing.",
         )
 
         /** Maximum propagation work per root probe. */
-        val rootProbeWork: ExecutionOption<Long> = ExecutionOption("root-probe-work", ValueKind.POSITIVE_LONG)
+        val rootProbeWork: ExecutionOption<Long> = ExecutionOption(
+            "root-probe-work",
+            ValueKind.POSITIVE_LONG,
+            CAT_BACKTRACK,
+            "Maximum propagation work charged to a single root probe.",
+        )
 
         /** Containing work ceiling for one scheduled simplification slice. */
-        val inprocessingWork: ExecutionOption<Long> = ExecutionOption("inprocessing-work", ValueKind.LONG)
+        val inprocessingWork: ExecutionOption<Long> = ExecutionOption(
+            "inprocessing-work",
+            ValueKind.LONG,
+            CAT_BACKTRACK,
+            "Total work cap for one scheduled inprocessing slice.",
+        )
 
         /** Cheap root scan work ceiling. */
-        val inprocessingRootWork: ExecutionOption<Long> = ExecutionOption("inprocessing-root-work", ValueKind.LONG)
+        val inprocessingRootWork: ExecutionOption<Long> = ExecutionOption(
+            "inprocessing-root-work",
+            ValueKind.LONG,
+            CAT_BACKTRACK,
+            "Work cap for root-level scan during inprocessing.",
+        )
 
         /** Non-inprocessing work between optional probing slices; zero follows the shared root trigger. */
         val inprocessingProbeInterval: ExecutionOption<Long> = ExecutionOption(
-            "inprocessing-probe-interval", ValueKind.LONG,
+            "inprocessing-probe-interval",
+            ValueKind.LONG,
+            CAT_BACKTRACK,
+            "Non-inprocessing work between probing slices (0 follows shared root trigger).",
         )
 
         /** Failed-literal probe work ceiling. */
-        val inprocessingProbeWork: ExecutionOption<Long> = ExecutionOption("inprocessing-probe-work", ValueKind.LONG)
+        val inprocessingProbeWork: ExecutionOption<Long> = ExecutionOption(
+            "inprocessing-probe-work",
+            ValueKind.LONG,
+            CAT_BACKTRACK,
+            "Work cap for failed-literal probing inside inprocessing.",
+        )
 
         /** Subsumption preparation and matching work ceiling. */
         val inprocessingSubsumeWork: ExecutionOption<Long> = ExecutionOption(
-            "inprocessing-subsume-work", ValueKind.LONG,
+            "inprocessing-subsume-work",
+            ValueKind.LONG,
+            CAT_BACKTRACK,
+            "Work cap for subsumption inside inprocessing.",
         )
 
         /** Vivification work ceiling. */
-        val inprocessingVivifyWork: ExecutionOption<Long> = ExecutionOption("inprocessing-vivify-work", ValueKind.LONG)
+        val inprocessingVivifyWork: ExecutionOption<Long> = ExecutionOption(
+            "inprocessing-vivify-work",
+            ValueKind.LONG,
+            CAT_BACKTRACK,
+            "Work cap for vivification inside inprocessing.",
+        )
 
         /** Non-inprocessing work between safe-root opportunities; zero disables the trigger. */
-        val inprocessingInterval: ExecutionOption<Long> = ExecutionOption("inprocessing-interval", ValueKind.LONG)
+        val inprocessingInterval: ExecutionOption<Long> = ExecutionOption(
+            "inprocessing-interval",
+            ValueKind.LONG,
+            CAT_BACKTRACK,
+            "Non-inprocessing work between safe-root opportunities (0 disables).",
+        )
 
         /** Learned-clause growth between safe-root opportunities; zero disables the trigger. */
-        val inprocessingGrowth: ExecutionOption<Int> = ExecutionOption("inprocessing-growth", ValueKind.INT)
+        val inprocessingGrowth: ExecutionOption<Int> = ExecutionOption(
+            "inprocessing-growth",
+            ValueKind.INT,
+            CAT_BACKTRACK,
+            "Learned-clause count growth triggering inprocessing (0 disables).",
+        )
 
         /** Non-inprocessing work required after a simplification attempt. */
-        val inprocessingCooldown: ExecutionOption<Long> = ExecutionOption("inprocessing-cooldown", ValueKind.LONG)
+        val inprocessingCooldown: ExecutionOption<Long> = ExecutionOption(
+            "inprocessing-cooldown",
+            ValueKind.LONG,
+            CAT_BACKTRACK,
+            "Minimum non-inprocessing work required after an inprocessing attempt.",
+        )
 
         /** Non-inprocessing work after the first complete root before optional slices. */
-        val inprocessingWarmupWork: ExecutionOption<Long> = ExecutionOption("inprocessing-warmup-work", ValueKind.LONG)
+        val inprocessingWarmupWork: ExecutionOption<Long> = ExecutionOption(
+            "inprocessing-warmup-work",
+            ValueKind.LONG,
+            CAT_BACKTRACK,
+            "Non-inprocessing warmup work before optional inprocessing runs (0 disables).",
+        )
 
         /** The `lp-auto-off-reprobe` execution setting. */
-        val lpAutoOffReprobe: ExecutionOption<Boolean> = ExecutionOption("lp-auto-off-reprobe", ValueKind.BOOLEAN)
+        val lpAutoOffReprobe: ExecutionOption<Boolean> = ExecutionOption(
+            "lp-auto-off-reprobe",
+            ValueKind.BOOLEAN,
+            CAT_LP,
+            "Re-probe LP relaxation periodically after auto-shutoff.",
+        )
 
         /** The `lp-component-split` execution setting. */
-        val lpComponentSplit: ExecutionOption<Boolean> = ExecutionOption("lp-component-split", ValueKind.BOOLEAN)
+        val lpComponentSplit: ExecutionOption<Boolean> = ExecutionOption(
+            "lp-component-split",
+            ValueKind.BOOLEAN,
+            CAT_LP,
+            "Decompose the LP relaxation into disconnected variable components.",
+        )
 
         /** The `lp-component-reuse` execution setting. */
-        val lpComponentReuse: ExecutionOption<Boolean> = ExecutionOption("lp-component-reuse", ValueKind.BOOLEAN)
+        val lpComponentReuse: ExecutionOption<Boolean> = ExecutionOption(
+            "lp-component-reuse",
+            ValueKind.BOOLEAN,
+            CAT_LP,
+            "Reuse cached basis solutions for unchanged LP components.",
+        )
 
         /** The `lp-adaptive-work` execution setting. */
-        val lpAdaptiveWork: ExecutionOption<Boolean> = ExecutionOption("lp-adaptive-work", ValueKind.BOOLEAN)
+        val lpAdaptiveWork: ExecutionOption<Boolean> = ExecutionOption(
+            "lp-adaptive-work",
+            ValueKind.BOOLEAN,
+            CAT_LP,
+            "Scale LP relaxation work adaptively from recent bound-tightening yield.",
+        )
 
         /** The `lp-branching` execution setting. */
-        val lpBranching: ExecutionOption<Boolean> = ExecutionOption("lp-branching", ValueKind.BOOLEAN)
+        val lpBranching: ExecutionOption<Boolean> = ExecutionOption(
+            "lp-branching",
+            ValueKind.BOOLEAN,
+            CAT_LP,
+            "Use LP fractional values to guide integer branching.",
+        )
 
         /** The `lp-directional-gains` execution setting. */
-        val lpDirectionalGains: ExecutionOption<Boolean> = ExecutionOption("lp-directional-gains", ValueKind.BOOLEAN)
+        val lpDirectionalGains: ExecutionOption<Boolean> = ExecutionOption(
+            "lp-directional-gains",
+            ValueKind.BOOLEAN,
+            CAT_LP,
+            "Score fractional LP branching candidates by directional objective gains.",
+        )
 
         /** The `lp-directional-advice` execution setting. */
-        val lpDirectionalAdvice: ExecutionOption<Boolean> = ExecutionOption("lp-directional-advice", ValueKind.BOOLEAN)
+        val lpDirectionalAdvice: ExecutionOption<Boolean> = ExecutionOption(
+            "lp-directional-advice",
+            ValueKind.BOOLEAN,
+            CAT_LP,
+            "Use LP directional probes to choose branch polarity.",
+        )
 
         /** The `lp-variable-shaving` execution setting. */
-        val lpVariableShaving: ExecutionOption<Boolean> = ExecutionOption("lp-variable-shaving", ValueKind.BOOLEAN)
+        val lpVariableShaving: ExecutionOption<Boolean> = ExecutionOption(
+            "lp-variable-shaving",
+            ValueKind.BOOLEAN,
+            CAT_LP,
+            "Tighten integer bounds via LP reduced-cost / strong shaving probes.",
+        )
 
         /** The `lp-root-cuts` execution setting. */
-        val lpRootCuts: ExecutionOption<Boolean> = ExecutionOption("lp-root-cuts", ValueKind.BOOLEAN)
+        val lpRootCuts: ExecutionOption<Boolean> = ExecutionOption(
+            "lp-root-cuts",
+            ValueKind.BOOLEAN,
+            CAT_LP,
+            "Generate cutting planes at the root LP relaxation.",
+        )
 
         /** The `pb-learning` execution setting. */
-        val pbLearning: ExecutionOption<Boolean> = ExecutionOption("pb-learning", ValueKind.BOOLEAN)
+        val pbLearning: ExecutionOption<Boolean> = ExecutionOption(
+            "pb-learning",
+            ValueKind.BOOLEAN,
+            CAT_BACKTRACK,
+            "Enable pseudo-Boolean cutting-planes conflict learning.",
+        )
 
         /** The `integer-row-learning` execution setting. */
-        val integerRowLearning: ExecutionOption<Boolean> = ExecutionOption("integer-row-learning", ValueKind.BOOLEAN)
+        val integerRowLearning: ExecutionOption<Boolean> = ExecutionOption(
+            "integer-row-learning",
+            ValueKind.BOOLEAN,
+            CAT_BACKTRACK,
+            "Enable integer linear-row conflict learning.",
+        )
 
         /** Admit optional derived integer rows independently of integer decision naming and derivation. */
-        val integerRowAdmission: ExecutionOption<Boolean> = ExecutionOption("integer-row-admission", ValueKind.BOOLEAN)
+        val integerRowAdmission: ExecutionOption<Boolean> = ExecutionOption(
+            "integer-row-admission",
+            ValueKind.BOOLEAN,
+            CAT_BACKTRACK,
+            "Attach derived integer rows (false keeps first-UIP clauses only).",
+        )
 
         /** Allow retained integer rows to supply arithmetic reasons and conflict seeds. */
-        val integerRowReuse: ExecutionOption<Boolean> = ExecutionOption("integer-row-reuse", ValueKind.BOOLEAN)
+        val integerRowReuse: ExecutionOption<Boolean> = ExecutionOption(
+            "integer-row-reuse",
+            ValueKind.BOOLEAN,
+            CAT_BACKTRACK,
+            "Allow retained integer rows to participate as sources for later cuts.",
+        )
 
         /** Per-conflict work allowance for integer row learning. */
-        val arithmeticLearningWork: ExecutionOption<Long> = ExecutionOption("arithmetic-learning-work", ValueKind.LONG)
+        val arithmeticLearningWork: ExecutionOption<Long> = ExecutionOption(
+            "arithmetic-learning-work",
+            ValueKind.LONG,
+            CAT_BACKTRACK,
+            "Per-conflict word-priced work cap for cutting-planes conflict analysis.",
+        )
 
         /** Per-conflict cumulative modeled allocation allowance for integer row learning. */
-        val arithmeticLearningAllocationBytes: ExecutionOption<Long> =
-            ExecutionOption("arithmetic-learning-allocation-bytes", ValueKind.LONG)
+        val arithmeticLearningAllocationBytes: ExecutionOption<Long> = ExecutionOption(
+            "arithmetic-learning-allocation-bytes",
+            ValueKind.LONG,
+            CAT_BACKTRACK,
+            "Per-conflict modeled allocation byte cap for cutting-planes learning.",
+        )
 
         /** Collect bounded propagation and explanation value diagnostics. */
-        val propagationAttribution: ExecutionOption<Boolean> =
-            ExecutionOption("propagation-attribution", ValueKind.BOOLEAN)
+        val propagationAttribution: ExecutionOption<Boolean> = ExecutionOption(
+            "propagation-attribution",
+            ValueKind.BOOLEAN,
+            CAT_BACKTRACK,
+            "Collect per-factor-family propagation and explanation diagnostics.",
+        )
 
         /** Retry bounded historical Table explanations. */
-        val historicalTableReasons: ExecutionOption<Boolean> =
-            ExecutionOption("historical-table-reasons", ValueKind.BOOLEAN)
+        val historicalTableReasons: ExecutionOption<Boolean> = ExecutionOption(
+            "historical-table-reasons",
+            ValueKind.BOOLEAN,
+            CAT_BACKTRACK,
+            "Enable bounded historical Table explanation retries.",
+        )
 
         /** Prefer lower measured propagation-family work with bounded queue bypasses. */
-        val costAwarePropagation: ExecutionOption<Boolean> =
-            ExecutionOption("cost-aware-propagation", ValueKind.BOOLEAN)
+        val costAwarePropagation: ExecutionOption<Boolean> = ExecutionOption(
+            "cost-aware-propagation",
+            ValueKind.BOOLEAN,
+            CAT_BACKTRACK,
+            "Order propagation worklist by measured propagator family cost.",
+        )
 
         /** Check known redundancy failures before reconstructing sibling historical reasons. */
-        val reasonPreflight: ExecutionOption<Boolean> = ExecutionOption("reason-preflight", ValueKind.BOOLEAN)
+        val reasonPreflight: ExecutionOption<Boolean> = ExecutionOption(
+            "reason-preflight",
+            ValueKind.BOOLEAN,
+            CAT_BACKTRACK,
+            "Preflight redundancy checks before reconstructing historical sibling reasons.",
+        )
 
         /** The `pb-objective-cutoff` execution setting. */
-        val pbObjectiveCutoff: ExecutionOption<Boolean> = ExecutionOption("pb-objective-cutoff", ValueKind.BOOLEAN)
+        val pbObjectiveCutoff: ExecutionOption<Boolean> = ExecutionOption(
+            "pb-objective-cutoff",
+            ValueKind.BOOLEAN,
+            CAT_BACKTRACK,
+            "Enforce incumbent objective cutoffs as native pseudo-Boolean constraints.",
+        )
 
         /** The `objective-guided-values` execution setting. */
-        val objectiveGuidedValues: ExecutionOption<Boolean> =
-            ExecutionOption("objective-guided-values", ValueKind.BOOLEAN)
+        val objectiveGuidedValues: ExecutionOption<Boolean> = ExecutionOption(
+            "objective-guided-values",
+            ValueKind.BOOLEAN,
+            CAT_BACKTRACK,
+            "Bias value selection toward improving the objective.",
+        )
 
         /** The `var-selector` execution setting. */
-        val variableSelector: ExecutionOption<VarSelectorKind> =
-            ExecutionOption("var-selector", ValueKind.VARIABLE_SELECTOR)
+        val variableSelector: ExecutionOption<VarSelectorKind> = ExecutionOption(
+            "var-selector",
+            ValueKind.VARIABLE_SELECTOR,
+            CAT_BACKTRACK,
+            "Branching variable selection heuristic.",
+        )
 
         /** The `val-selector` execution setting. */
-        val valueSelector: ExecutionOption<ValSelectorKind> = ExecutionOption("val-selector", ValueKind.VALUE_SELECTOR)
+        val valueSelector: ExecutionOption<ValSelectorKind> = ExecutionOption(
+            "val-selector",
+            ValueKind.VALUE_SELECTOR,
+            CAT_BACKTRACK,
+            "Branching value selection heuristic.",
+        )
 
         /** The `seed` execution setting. */
-        val seed: ExecutionOption<Long> = ExecutionOption("seed", ValueKind.LONG)
+        val seed: ExecutionOption<Long> = ExecutionOption(
+            "seed",
+            ValueKind.LONG,
+            CAT_GENERAL,
+            "Random seed override for solver workers (see also -r).",
+        )
 
         /** The `dry-run-solver` execution setting. */
-        val dryRunSolver: ExecutionOption<Boolean> = ExecutionOption("dry-run-solver", ValueKind.BOOLEAN)
+        val dryRunSolver: ExecutionOption<Boolean> = ExecutionOption(
+            "dry-run-solver",
+            ValueKind.BOOLEAN,
+            CAT_GENERAL,
+            "Print the resolved solver / arm configuration to stderr without solving.",
+        )
 
         /** The `noise` execution setting. */
-        val noise: ExecutionOption<Double> = ExecutionOption("noise", ValueKind.DOUBLE)
+        val noise: ExecutionOption<Double> = ExecutionOption(
+            "noise",
+            ValueKind.DOUBLE,
+            CAT_LOCAL_SEARCH,
+            "Random-walk noise probability for WalkSAT / CBLS local search.",
+        )
 
         /** The `cb` execution setting. */
-        val cb: ExecutionOption<Double> = ExecutionOption("cb", ValueKind.DOUBLE)
+        val cb: ExecutionOption<Double> = ExecutionOption(
+            "cb",
+            ValueKind.DOUBLE,
+            CAT_LOCAL_SEARCH,
+            "Break-score exponent for ProbSAT acceptance.",
+        )
 
         /** The `skew-alpha` execution setting. */
-        val skewAlpha: ExecutionOption<Double> = ExecutionOption("skew-alpha", ValueKind.DOUBLE)
+        val skewAlpha: ExecutionOption<Double> = ExecutionOption(
+            "skew-alpha",
+            ValueKind.DOUBLE,
+            CAT_LOCAL_SEARCH,
+            "Skew parameter for weighted random move selection.",
+        )
 
         /** The `initial-temp` execution setting. */
-        val initialTemp: ExecutionOption<Double> = ExecutionOption("initial-temp", ValueKind.DOUBLE)
+        val initialTemp: ExecutionOption<Double> = ExecutionOption(
+            "initial-temp",
+            ValueKind.DOUBLE,
+            CAT_LOCAL_SEARCH,
+            "Initial temperature for simulated annealing acceptance.",
+        )
 
         /** The `cooling-rate` execution setting. */
-        val coolingRate: ExecutionOption<Double> = ExecutionOption("cooling-rate", ValueKind.DOUBLE)
+        val coolingRate: ExecutionOption<Double> = ExecutionOption(
+            "cooling-rate",
+            ValueKind.DOUBLE,
+            CAT_LOCAL_SEARCH,
+            "Geometric temperature decay multiplier for simulated annealing.",
+        )
 
         /** The `min-temp` execution setting. */
-        val minTemp: ExecutionOption<Double> = ExecutionOption("min-temp", ValueKind.DOUBLE)
+        val minTemp: ExecutionOption<Double> = ExecutionOption(
+            "min-temp",
+            ValueKind.DOUBLE,
+            CAT_LOCAL_SEARCH,
+            "Minimum temperature floor for simulated annealing.",
+        )
 
         /** The `smooth-prob` execution setting. */
-        val smoothProb: ExecutionOption<Double> = ExecutionOption("smooth-prob", ValueKind.DOUBLE)
+        val smoothProb: ExecutionOption<Double> = ExecutionOption(
+            "smooth-prob",
+            ValueKind.DOUBLE,
+            CAT_LOCAL_SEARCH,
+            "Probability of smoothing constraint weights on local minima.",
+        )
 
         /** The `smooth-factor` execution setting. */
-        val smoothFactor: ExecutionOption<Double> = ExecutionOption("smooth-factor", ValueKind.DOUBLE)
+        val smoothFactor: ExecutionOption<Double> = ExecutionOption(
+            "smooth-factor",
+            ValueKind.DOUBLE,
+            CAT_LOCAL_SEARCH,
+            "Multiplicative factor applied during constraint weight smoothing.",
+        )
 
         /** The `tabu-tenure` execution setting. */
-        val tabuTenure: ExecutionOption<Int> = ExecutionOption("tabu-tenure", ValueKind.INT)
+        val tabuTenure: ExecutionOption<Int> = ExecutionOption(
+            "tabu-tenure",
+            ValueKind.INT,
+            CAT_LOCAL_SEARCH,
+            "Number of moves a recently changed variable stays tabu.",
+        )
 
         /** The `sources` execution setting. */
-        val sources: ExecutionOption<List<AxisToken>> = ExecutionOption("sources", ValueKind.SOURCES)
+        val sources: ExecutionOption<List<AxisToken>> = ExecutionOption(
+            "sources",
+            ValueKind.SOURCES,
+            CAT_LOCAL_SEARCH,
+            "Local-search neighborhood move sources (e.g. violated,argmin; -name removes).",
+        )
 
         /** The `scoring` execution setting. */
-        val scoring: ExecutionOption<List<AxisToken>> = ExecutionOption("scoring", ValueKind.SCALAR_AXIS)
+        val scoring: ExecutionOption<List<AxisToken>> = ExecutionOption(
+            "scoring",
+            ValueKind.SCALAR_AXIS,
+            CAT_LOCAL_SEARCH,
+            "Local-search move scoring axis (e.g. cbls.break).",
+        )
 
         /** The `acceptance` execution setting. */
-        val acceptance: ExecutionOption<List<AxisToken>> = ExecutionOption("acceptance", ValueKind.SCALAR_AXIS)
+        val acceptance: ExecutionOption<List<AxisToken>> = ExecutionOption(
+            "acceptance",
+            ValueKind.SCALAR_AXIS,
+            CAT_LOCAL_SEARCH,
+            "Local-search move acceptance axis (e.g. walksat, sa, probsat).",
+        )
 
         /** The `restart` execution setting. */
-        val restart: ExecutionOption<List<AxisToken>> = ExecutionOption("restart", ValueKind.SCALAR_AXIS)
+        val restart: ExecutionOption<List<AxisToken>> = ExecutionOption(
+            "restart",
+            ValueKind.SCALAR_AXIS,
+            CAT_LOCAL_SEARCH,
+            "Local-search restart / perturbation axis.",
+        )
 
         /** The `strategy` execution setting. */
-        val strategy: ExecutionOption<String> = ExecutionOption("strategy", ValueKind.STRING)
+        val strategy: ExecutionOption<String> = ExecutionOption(
+            "strategy",
+            ValueKind.STRING,
+            CAT_LOCAL_SEARCH,
+            "Local-search base recipe preset (e.g. cbls, feasibilityjump, probsat, sa).",
+        )
 
         /** The `arm` execution setting. */
-        val localSearchArm: ExecutionOption<String> = ExecutionOption("arm", ValueKind.STRING)
+        val localSearchArm: ExecutionOption<String> = ExecutionOption(
+            "arm",
+            ValueKind.STRING,
+            CAT_PORTFOLIO,
+            "Pin one curated local-search arm by catalog label (e.g. cbls/fixed).",
+        )
 
         /** Explicit local-search objective policies, cycled across the selected worker slots. */
-        val objectiveGuidance: ExecutionOption<String> = ExecutionOption("objective-guidance", ValueKind.STRING)
+        val objectiveGuidance: ExecutionOption<String> = ExecutionOption(
+            "objective-guidance",
+            ValueKind.STRING,
+            CAT_LOCAL_SEARCH,
+            "Comma-separated local-search objective guidance policies cycled across workers.",
+        )
 
         /** The `lambda` execution setting. */
-        val lambda: ExecutionOption<Double> = ExecutionOption("lambda", ValueKind.DOUBLE)
+        val lambda: ExecutionOption<Double> = ExecutionOption(
+            "lambda",
+            ValueKind.DOUBLE,
+            CAT_LOCAL_SEARCH,
+            "Penalty weight balancing constraint violation against objective cost.",
+        )
 
         /** The `arms` execution setting. */
-        val arms: ExecutionOption<Int> = ExecutionOption("arms", ValueKind.INT)
+        val arms: ExecutionOption<Int> = ExecutionOption(
+            "arms",
+            ValueKind.INT,
+            CAT_PORTFOLIO,
+            "Total portfolio arm pool size (overrides auto-tuning from -p).",
+        )
 
         /** The `ls` execution setting. */
-        val localSearchArms: ExecutionOption<Int> = ExecutionOption("ls", ValueKind.INT)
+        val localSearchArms: ExecutionOption<Int> = ExecutionOption(
+            "ls",
+            ValueKind.INT,
+            CAT_PORTFOLIO,
+            "Number of local-search arms in a mixed portfolio.",
+        )
 
         /** The `bt` execution setting. */
-        val backtrackArms: ExecutionOption<Int> = ExecutionOption("bt", ValueKind.INT)
+        val backtrackArms: ExecutionOption<Int> = ExecutionOption(
+            "bt",
+            ValueKind.INT,
+            CAT_PORTFOLIO,
+            "Number of backtrack arms in a mixed portfolio.",
+        )
 
         /** The `clause-share-lbd` execution setting. */
-        val clauseShareLbd: ExecutionOption<Int> = ExecutionOption("clause-share-lbd", ValueKind.INT)
+        val clauseShareLbd: ExecutionOption<Int> = ExecutionOption(
+            "clause-share-lbd",
+            ValueKind.INT,
+            CAT_PORTFOLIO,
+            "Maximum LBD of learned clauses exported to the shared portfolio pool.",
+        )
 
         /** The `clause-share-len` execution setting. */
-        val clauseShareLen: ExecutionOption<Int> = ExecutionOption("clause-share-len", ValueKind.INT)
+        val clauseShareLen: ExecutionOption<Int> = ExecutionOption(
+            "clause-share-len",
+            ValueKind.INT,
+            CAT_PORTFOLIO,
+            "Maximum length of learned clauses exported to the shared portfolio pool.",
+        )
 
         /** The `slice-work` execution setting. */
-        val sliceWork: ExecutionOption<Long> = ExecutionOption("slice-work", ValueKind.LONG)
+        val sliceWork: ExecutionOption<Long> = ExecutionOption(
+            "slice-work",
+            ValueKind.LONG,
+            CAT_PORTFOLIO,
+            "Initial single-core portfolio slice work budget.",
+        )
 
         /** The `slice-max-work` execution setting. */
-        val sliceMaxWork: ExecutionOption<Long> = ExecutionOption("slice-max-work", ValueKind.LONG)
+        val sliceMaxWork: ExecutionOption<Long> = ExecutionOption(
+            "slice-max-work",
+            ValueKind.LONG,
+            CAT_PORTFOLIO,
+            "Maximum single-core portfolio slice work budget.",
+        )
 
         /** The `slice-growth` execution setting. */
-        val sliceGrowth: ExecutionOption<Double> = ExecutionOption("slice-growth", ValueKind.DOUBLE)
+        val sliceGrowth: ExecutionOption<Double> = ExecutionOption(
+            "slice-growth",
+            ValueKind.DOUBLE,
+            CAT_PORTFOLIO,
+            "Geometric growth multiplier applied to portfolio slice work.",
+        )
 
         /** Opt-in single-lane portfolio diagnostic work allowance. */
-        val portfolioWork: ExecutionOption<Long> = ExecutionOption("portfolio-work", ValueKind.LONG)
+        val portfolioWork: ExecutionOption<Long> = ExecutionOption(
+            "portfolio-work",
+            ValueKind.LONG,
+            CAT_PORTFOLIO,
+            "Single-lane portfolio diagnostic work allowance.",
+        )
 
         /** Drive every scheduling and admission decision from charged work instead of elapsed time. */
-        val reproducible: ExecutionOption<Boolean> = ExecutionOption("reproducible", ValueKind.BOOLEAN)
+        val reproducible: ExecutionOption<Boolean> = ExecutionOption(
+            "reproducible",
+            ValueKind.BOOLEAN,
+            CAT_GENERAL,
+            "Schedule presolve, portfolio slices, and companions from work instead of time.",
+        )
 
         /** Apply automatic bounded root defaults in eligible curated satisfaction pools. Defaults to true. */
-        val rootMaintenance: ExecutionOption<Boolean> = ExecutionOption("root-maintenance", ValueKind.BOOLEAN)
+        val rootMaintenance: ExecutionOption<Boolean> = ExecutionOption(
+            "root-maintenance",
+            ValueKind.BOOLEAN,
+            CAT_PORTFOLIO,
+            "Enable automatic bounded root defaults in curated satisfaction pools (default true).",
+        )
 
         /** Optional modeled byte limit per shared learned-clause pool. */
-        val sharingMemoryBytes: ExecutionOption<Long> = ExecutionOption("sharing-memory-bytes", ValueKind.LONG)
+        val sharingMemoryBytes: ExecutionOption<Long> = ExecutionOption(
+            "sharing-memory-bytes",
+            ValueKind.LONG,
+            CAT_PORTFOLIO,
+            "Optional modeled byte cap per shared learned-clause pool.",
+        )
 
         /** Allow the curated bounded core worker before the first incumbent. Default false. */
-        val coreEarly: ExecutionOption<Boolean> = ExecutionOption("core-early", ValueKind.BOOLEAN)
+        val coreEarly: ExecutionOption<Boolean> = ExecutionOption(
+            "core-early",
+            ValueKind.BOOLEAN,
+            CAT_PORTFOLIO,
+            "Run bounded core-guided optimization worker before the first incumbent.",
+        )
 
         /** Active companion lifetime in milliseconds, contained by the ordinary solve deadline. */
-        val companionActiveMillis: ExecutionOption<Long> = ExecutionOption("companion-active-ms", ValueKind.LONG)
+        val companionActiveMillis: ExecutionOption<Long> = ExecutionOption(
+            "companion-active-ms",
+            ValueKind.LONG,
+            CAT_PORTFOLIO,
+            "Active lifetime in ms for portfolio companion workers.",
+        )
 
-        internal val companionRepair: ExecutionOption<String> = ExecutionOption("companion-repair", ValueKind.STRING)
+        internal val companionRepair: ExecutionOption<String> = ExecutionOption(
+            "companion-repair",
+            ValueKind.STRING,
+            CAT_PORTFOLIO,
+            "Configure companion repair policy.",
+        )
 
         /** Stream physical phase and lifecycle progress independently of deterministic work diagnostics. */
-        val portfolioProgress: ExecutionOption<Boolean> = ExecutionOption("portfolio-progress", ValueKind.BOOLEAN)
+        val portfolioProgress: ExecutionOption<Boolean> = ExecutionOption(
+            "portfolio-progress",
+            ValueKind.BOOLEAN,
+            CAT_PORTFOLIO,
+            "Emit portfolio phase and lifecycle progress diagnostics.",
+        )
 
         /** Select bounded private objective-core refinement. Default [CoreRefinementMode.AUTO]. */
-        val coreRefinement: ExecutionOption<CoreRefinementMode> =
-            ExecutionOption("core-refinement", ValueKind.CORE_REFINEMENT)
+        val coreRefinement: ExecutionOption<CoreRefinementMode> = ExecutionOption(
+            "core-refinement",
+            ValueKind.CORE_REFINEMENT,
+            CAT_PORTFOLIO,
+            "Bounded refinement mode for objective-core queries (default auto).",
+        )
 
         /** The `phase-retention` execution setting. */
-        val phaseRetention: ExecutionOption<Double> = ExecutionOption("phase-retention", ValueKind.DOUBLE)
+        val phaseRetention: ExecutionOption<Double> = ExecutionOption(
+            "phase-retention",
+            ValueKind.DOUBLE,
+            CAT_PORTFOLIO,
+            "Fraction of saved phases retained when reseeding portfolio workers.",
+        )
 
         /** Select ordinary rewards or opt-in accepted-source and gain-rate rewards. */
-        val portfolioReward: ExecutionOption<String> = ExecutionOption("portfolio-reward", ValueKind.STRING)
+        val portfolioReward: ExecutionOption<String> = ExecutionOption(
+            "portfolio-reward",
+            ValueKind.STRING,
+            CAT_PORTFOLIO,
+            "Portfolio arm reward policy for adaptive slice scheduling.",
+        )
 
         /** Opt-in retained proof coverage share in [0.5, 1] for curated single-core finite optimization. */
-        val portfolioProofShare: ExecutionOption<Double> = ExecutionOption("portfolio-proof-share", ValueKind.DOUBLE)
+        val portfolioProofShare: ExecutionOption<Double> = ExecutionOption(
+            "portfolio-proof-share",
+            ValueKind.DOUBLE,
+            CAT_PORTFOLIO,
+            "Proof-coverage share in [0.5, 1] for single-core optimization portfolios.",
+        )
 
         /** Select retained non-restarting workers or all complete sessions for proof coverage. */
-        val portfolioProofWorkers: ExecutionOption<String> =
-            ExecutionOption("portfolio-proof-workers", ValueKind.STRING)
+        val portfolioProofWorkers: ExecutionOption<String> = ExecutionOption(
+            "portfolio-proof-workers",
+            ValueKind.STRING,
+            CAT_PORTFOLIO,
+            "Worker set counted toward portfolio proof coverage.",
+        )
 
         /** Override disjoint task admission; omission permits eligible native first-fail satisfaction queries. */
-        val booleanProofTasks: ExecutionOption<Boolean> = ExecutionOption("boolean-proof-tasks", ValueKind.BOOLEAN)
+        val booleanProofTasks: ExecutionOption<Boolean> = ExecutionOption(
+            "boolean-proof-tasks",
+            ValueKind.BOOLEAN,
+            CAT_PORTFOLIO,
+            "Enable or disable disjoint Boolean proof tasks in single-core portfolios.",
+        )
 
         /** Select ordinary LP probes or defer them until the other initial probes finish or find an incumbent. */
-        val portfolioLpStart: ExecutionOption<String> = ExecutionOption("portfolio-lp-start", ValueKind.STRING)
+        val portfolioLpStart: ExecutionOption<String> = ExecutionOption(
+            "portfolio-lp-start",
+            ValueKind.STRING,
+            CAT_PORTFOLIO,
+            "Control when LP probes start during initial portfolio probing.",
+        )
 
         /** Select initial probe ordering, budgets or measured heuristic admission. */
-        val portfolioProbes: ExecutionOption<String> = ExecutionOption("portfolio-probes", ValueKind.STRING)
+        val portfolioProbes: ExecutionOption<String> = ExecutionOption(
+            "portfolio-probes",
+            ValueKind.STRING,
+            CAT_PORTFOLIO,
+            "Configure initial portfolio probe ordering and budgets.",
+        )
 
-        internal val portfolioPublications: ExecutionOption<String> =
-            ExecutionOption("portfolio-publications", ValueKind.STRING)
+        internal val portfolioPublications: ExecutionOption<String> = ExecutionOption(
+            "portfolio-publications",
+            ValueKind.STRING,
+            CAT_PORTFOLIO,
+            "Configure portfolio incumbent publication policy.",
+        )
 
         /** The `reseed-stale-threshold` execution setting. */
-        val reseedStaleThreshold: ExecutionOption<Int> = ExecutionOption("reseed-stale-threshold", ValueKind.INT)
+        val reseedStaleThreshold: ExecutionOption<Int> = ExecutionOption(
+            "reseed-stale-threshold",
+            ValueKind.INT,
+            CAT_PORTFOLIO,
+            "Stale slices before reseeding a portfolio worker.",
+        )
 
         /** The `ls-residuals` execution setting. */
-        val lsResiduals: ExecutionOption<Boolean> = ExecutionOption("ls-residuals", ValueKind.BOOLEAN)
+        val lsResiduals: ExecutionOption<Boolean> = ExecutionOption(
+            "ls-residuals",
+            ValueKind.BOOLEAN,
+            CAT_LOCAL_SEARCH,
+            "Include constraint residual diagnostics in local-search statistics.",
+        )
 
         /** The `ls-phase-times` execution setting. */
-        val lsPhaseTimes: ExecutionOption<Boolean> = ExecutionOption("ls-phase-times", ValueKind.BOOLEAN)
+        val lsPhaseTimes: ExecutionOption<Boolean> = ExecutionOption(
+            "ls-phase-times",
+            ValueKind.BOOLEAN,
+            CAT_LOCAL_SEARCH,
+            "Include per-phase timing breakdowns in local-search statistics.",
+        )
 
         /** The `bt-arm` execution setting. */
-        val backtrackArmsByLabel: ExecutionOption<List<String>> = ExecutionOption("bt-arm", ValueKind.LABELS)
+        val backtrackArmsByLabel: ExecutionOption<List<String>> = ExecutionOption(
+            "bt-arm",
+            ValueKind.LABELS,
+            CAT_PORTFOLIO,
+            "Pin named backtrack arms by catalog label (comma-separated).",
+        )
 
         /** All registered execution options in declaration order. */
         val entries: List<ExecutionOption<*>> get() = byId.values.toList()
