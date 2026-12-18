@@ -19,23 +19,28 @@ the optimizing tier for long runs.
 
 ### JVM startup cache
 
-On HotSpot JDK 25, train an ahead-of-time cache with `--help` to reuse startup classes across
-short JVM invocations. These POSIX shell commands use the installed launcher on `PATH`.
+Loading and linking classes takes a large share of a short JVM solve. The JVM distribution ships
+an ahead-of-time cache, `lib/klause-cli.aot`, along with the `release` file of the JDK that
+recorded it. `recordAotCache` builds the cache from a training run of
+[AotTraining](../klause-cli/src/jvmMain/kotlin/com/eignex/klause/cli/AotTraining.kt). That run solves
+smoke-corpus inputs for every frontend in one JVM, with the launcher's JVM options. It runs on
+`JAVA_HOME` when that holds JDK 25 or newer, and otherwise on the Gradle toolchain. The training
+classpath is a staged copy of `lib/` in launcher order.
 
-```sh
-aot_options="-XX:-AOTClassLinking"
-KLAUSE_CLI_OPTS="$aot_options -XX:AOTCacheOutput=klause.aot" klause-cli --help > /dev/null
-KLAUSE_CLI_OPTS="$aot_options -XX:AOTCache=klause.aot -Xlog:aot*=off:stdout -Xlog:aot*=warning:stderr" \
-  klause-cli input.cnf
-```
+HotSpot maps a cache only under the JDK build that recorded it, and only over jars with the
+recorded sizes and modification times. A JVM that rejects a cache also drops its default class data
+archive. So the staged and installed `lib/` files share one fixed modification time, and the
+[launcher snippets](../klause-cli/launcher) pass `-XX:AOTCache` only when both of these hold:
 
-HotSpot builds the cache when the help command exits. Keep the cache outside the installation and
-use the same installed distribution, JDK build, platform and JVM runtime settings for training
-and reuse. Rebuild the cache when any of those change.
+- The running JDK's `release` file is identical to the recorded one.
+- Every jar still carries that modification time.
 
-The reuse command sends AOT diagnostics to stderr. HotSpot can fall back to a normal run if the
-cache is missing or incompatible. For troubleshooting, add `-XX:AOTMode=on` to fail if the JVM
-cannot load the cache.
+A relocated copy that keeps file times maps the cache. An unpacked archive or a plain copy starts
+with the default archive. The POSIX launcher finds the JDK through `JAVA_HOME` or by resolving `java`
+on `PATH`. The Windows launcher only uses `JAVA_HOME`. A rejected cache would log to stdout, where
+solver output goes, so the launcher turns the `aot` and `cds` log tags off. For troubleshooting, add
+`-Xlog:aot*=info:stderr -XX:AOTMode=on` to `KLAUSE_CLI_OPTS`; the JVM then fails when it cannot load
+the cache.
 See the [Java launcher reference](https://docs.oracle.com/en/java/javase/25/docs/specs/man/java.html#ahead-of-time-cache).
 
 ## Formats and dispatch

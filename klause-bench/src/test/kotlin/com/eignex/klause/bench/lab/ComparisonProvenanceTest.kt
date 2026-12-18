@@ -124,25 +124,29 @@ class ComparisonProvenanceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["solver", "library", "launcher"])
+    @ValueSource(strings = ["solver", "aot-cache", "aot-release", "library", "launcher"])
     fun `runtime identity retains launchers and dependency bytes across solver revisions`(kind: String) {
         val before = BuildProvenance(
             mapOf(
                 "bin/klause-cli" to "launcher",
                 "lib/klause-jvm-SNAPSHOT.jar" to "solver",
+                "lib/klause-cli.aot" to "cache",
+                "lib/klause-cli.aot.release" to "release",
                 "lib/dependency.jar" to "library",
             ),
             mapOf("bin/java" to "java"), emptyMap(), "Linux", "amd64"
         )
         val key = when (kind) {
             "solver" -> "lib/klause-jvm-SNAPSHOT.jar"
+            "aot-cache" -> "lib/klause-cli.aot"
+            "aot-release" -> "lib/klause-cli.aot.release"
             "library" -> "lib/dependency.jar"
             else -> "bin/klause-cli"
         }
         val after = before.copy(distribution = before.distribution + (key to "other"))
 
         assertEquals(
-            kind == "solver",
+            kind == "solver" || kind == "aot-cache",
             ComparisonProvenance.runtimeFingerprint(before) == ComparisonProvenance.runtimeFingerprint(after),
         )
     }

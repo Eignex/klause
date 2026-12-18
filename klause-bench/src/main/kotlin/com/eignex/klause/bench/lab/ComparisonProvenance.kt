@@ -25,7 +25,7 @@ internal object ComparisonProvenance {
     }
 
     fun runtimeFingerprint(build: BuildProvenance): String = build.copy(
-        distribution = build.distribution.filterKeys { !solverLibrary(it.substringAfterLast('/')) },
+        distribution = build.distribution.filterKeys { !solverArtifact(it.substringAfterLast('/')) },
         harness = emptyMap(),
         runtimeOptions = (build.runtimeOptions - "KLAUSE_CLI_OPTS" - "KLAUSE_CLI_PREFLIGHT_OPTS")
             .mapValues { (key, value) ->
@@ -60,6 +60,8 @@ internal object ComparisonProvenance {
             Identities(classes.sortedBy { it.first }.toMap(), libraries)
         }
     }
+
+    private fun solverArtifact(name: String): Boolean = solverLibrary(name) || name == "klause-cli.aot"
 
     private fun solverLibrary(name: String): Boolean =
         (name.startsWith("klause-jvm-") || name.startsWith("klause-cli-jvm-")) && name.endsWith(".jar")

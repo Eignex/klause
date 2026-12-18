@@ -268,7 +268,8 @@ internal object PairedAudit {
 
     // Their hashes identify the revision rather than the runtime.
     internal fun solverJar(path: String): Boolean = path.substringAfterLast('/').let {
-        (it.startsWith("klause-jvm-") || it.startsWith("klause-cli-jvm-")) && it.endsWith(".jar")
+        it == "klause-cli.aot" ||
+            ((it.startsWith("klause-jvm-") || it.startsWith("klause-cli-jvm-")) && it.endsWith(".jar"))
     }
 
     private fun cpu(values: Map<String, String?>?): Double? {
