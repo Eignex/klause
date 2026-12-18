@@ -194,6 +194,7 @@ class Linear private constructor(
     /** `Σ coeffs(i) * vars(i) ⟨op⟩ bound`. Duplicate variables are coalesced by summing coefficients. */
     constructor(coeffs: IntArray, vars: IntArray, op: LinearOp, bound: Int) : this(
         coalesceLinearTerms(vars, coeffs).let {
+            require(it.vars.isNotEmpty()) { "linear sum must have at least one term" }
             buildIntegralLongRow(it.vars, it.coeffs, op, bound.toLong(), Reification.NONE, Lit.NONE)
         },
     )
@@ -201,6 +202,7 @@ class Linear private constructor(
     /** `Long` form of the coalescing constructor, for constants beyond 32-bit range. */
     constructor(coeffs: LongArray, vars: IntArray, op: LinearOp, bound: Long) : this(
         coalesceLinearTerms(vars, coeffs).let {
+            require(it.vars.isNotEmpty()) { "linear sum must have at least one term" }
             buildIntegralLongRow(it.vars, it.coeffs, op, bound, Reification.NONE, Lit.NONE)
         },
     )
@@ -211,6 +213,7 @@ class Linear private constructor(
      */
     constructor(vars: IntArray, wideCoeffs: Array<BigInt>, op: LinearOp, wideBound: BigInt) : this(
         coalesceWideTerms(vars, wideCoeffs).let {
+            require(it.vars.isNotEmpty()) { "linear sum must have at least one term" }
             buildIntegralWideRow(it.vars, it.coeffs, op, wideBound, Reification.NONE, Lit.NONE)
         },
     )
@@ -251,7 +254,9 @@ class Linear private constructor(
         buildFloatSingleComparison(
             emptyIntArray(), emptyDoubleArray(), intVars, intCoeffs, realVars, realCoeffs,
             op, bound, strict, Reification.NONE, Lit.NONE,
-        ),
+        ).also {
+            require(it.intVars.isNotEmpty() || it.realVars.isNotEmpty()) { "linear sum must have at least one term" }
+        },
     )
 
     override fun structuralKey(): StructuralKey = materializeKey(FactorKind.LINEAR) {
