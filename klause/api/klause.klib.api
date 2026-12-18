@@ -17803,6 +17803,8 @@ final class com.eignex.klause.solver.result/PresolveInvocationStats { // com.eig
         final fun <get-pass>(): kotlin/String // com.eignex.klause.solver.result/PresolveInvocationStats.pass.<get-pass>|<get-pass>(){}[0]
     final val rebuildWork // com.eignex.klause.solver.result/PresolveInvocationStats.rebuildWork|{}rebuildWork[0]
         final fun <get-rebuildWork>(): kotlin/Long // com.eignex.klause.solver.result/PresolveInvocationStats.rebuildWork.<get-rebuildWork>|<get-rebuildWork>(){}[0]
+    final val rowVisits // com.eignex.klause.solver.result/PresolveInvocationStats.rowVisits|{}rowVisits[0]
+        final fun <get-rowVisits>(): kotlin/Long // com.eignex.klause.solver.result/PresolveInvocationStats.rowVisits.<get-rowVisits>|<get-rowVisits>(){}[0]
     final val structuralImpact // com.eignex.klause.solver.result/PresolveInvocationStats.structuralImpact|{}structuralImpact[0]
         final fun <get-structuralImpact>(): kotlin.collections/Map<kotlin/String, kotlin/Long> // com.eignex.klause.solver.result/PresolveInvocationStats.structuralImpact.<get-structuralImpact>|<get-structuralImpact>(){}[0]
     final val work // com.eignex.klause.solver.result/PresolveInvocationStats.work|{}work[0]

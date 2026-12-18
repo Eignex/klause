@@ -83,6 +83,7 @@ internal class PresolveInvocation(
     var fixedColumns = 0
     var outputOccurrences: Long? = null
     var structuralImpact: Map<String, Long> = emptyMap()
+    var rowVisits = 0L
 }
 
 internal fun Problem.presolveSize() = PresolveSizeStats(factors.size, numBoolVars, numIntVars, reals = numRealVars)
@@ -139,6 +140,7 @@ internal fun <T> PresolveBudget?.observe(
             fixedColumns = invocation.fixedColumns,
             nativeWork = invocation.nativeWork,
             structuralImpact = invocation.structuralImpact,
+            rowVisits = invocation.rowVisits,
         ))
     }
 }

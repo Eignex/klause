@@ -15753,7 +15753,7 @@ public final class com/eignex/klause/solver/result/PresolveInvocationOutcome : j
 }
 
 public final class com/eignex/klause/solver/result/PresolveInvocationStats {
-	public synthetic fun <init> (Ljava/lang/String;Lcom/eignex/klause/solver/result/PresolveLane;Lcom/eignex/klause/solver/result/PresolveInvocationOutcome;JJJLcom/eignex/klause/solver/result/PresolveSizeStats;Lcom/eignex/klause/solver/result/PresolveSizeStats;IIJLjava/util/Map;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/lang/String;Lcom/eignex/klause/solver/result/PresolveLane;Lcom/eignex/klause/solver/result/PresolveInvocationOutcome;JJJLcom/eignex/klause/solver/result/PresolveSizeStats;Lcom/eignex/klause/solver/result/PresolveSizeStats;IIJLjava/util/Map;JILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getElapsed-UwyO8pc ()J
 	public final fun getFixedColumns ()I
 	public final fun getInput ()Lcom/eignex/klause/solver/result/PresolveSizeStats;
@@ -15764,6 +15764,7 @@ public final class com/eignex/klause/solver/result/PresolveInvocationStats {
 	public final fun getOutput ()Lcom/eignex/klause/solver/result/PresolveSizeStats;
 	public final fun getPass ()Ljava/lang/String;
 	public final fun getRebuildWork ()J
+	public final fun getRowVisits ()J
 	public final fun getStructuralImpact ()Ljava/util/Map;
 	public final fun getWork ()J
 }
