@@ -13,6 +13,7 @@ class ExecutionOption<T> private constructor(
 ) {
     /** Human-readable description of accepted parameter values. */
     val valueType: String get() = kind.description
+
     /** Bind this option to a value without command-line syntax. */
     @Suppress("UNCHECKED_CAST")
     operator fun invoke(value: T): ExecutionSetting<T> {
