@@ -542,6 +542,9 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
         /** Opt-in single-lane portfolio diagnostic work allowance. */
         val portfolioWork: ExecutionOption<Long> = ExecutionOption("portfolio-work", ValueKind.LONG)
 
+        /** Drive every scheduling and admission decision from charged work instead of elapsed time. */
+        val reproducible: ExecutionOption<Boolean> = ExecutionOption("reproducible", ValueKind.BOOLEAN)
+
         /** Apply automatic bounded root defaults in eligible curated satisfaction pools. Defaults to true. */
         val rootMaintenance: ExecutionOption<Boolean> = ExecutionOption("root-maintenance", ValueKind.BOOLEAN)
 
@@ -637,7 +640,7 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
                 minTemp, smoothProb, smoothFactor, tabuTenure, sources,
                 scoring, acceptance, restart, strategy, localSearchArm, objectiveGuidance,
                 lambda, arms, localSearchArms, backtrackArms, clauseShareLbd,
-                clauseShareLen, sliceWork, sliceMaxWork, sliceGrowth, portfolioWork, coreEarly,
+                clauseShareLen, sliceWork, sliceMaxWork, sliceGrowth, portfolioWork, reproducible, coreEarly,
                 rootMaintenance, sharingMemoryBytes,
                 coreRefinement, companionActiveMillis, companionRepair,
                 portfolioProgress,

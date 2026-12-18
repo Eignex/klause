@@ -45,13 +45,42 @@ internal object PairedRows {
             else -> RowState.COMPLETE
         }
         val parts = key.split(KEY_SEPARATOR)
+        val (treatmentEffect, differingComponents) = treatment(done, declaration.components)
         return AuditedRow(
             source = parts[0], seed = parts[1].nullable(), innerRepeat = parts[2].nullable(),
             outerRepeat = parts[3].nullable(), host = done.map { it.host }.distinct().singleOrNull(),
             receipt = done.map { it.receipt }.distinct().singleOrNull(), arms = row.map { it.arm },
             indices = row.map { it.index }, state = state, reasons = invalid + absent, censoredArms = censored,
-            cases = row,
+            treatmentEffect = treatmentEffect, differingComponents = differingComponents,
+            outcomeDiffers = outcomeDiffers(done), cases = row,
         )
+    }
+
+    private fun treatment(
+        done: List<AuditedCase>,
+        components: Set<String>,
+    ): Pair<TreatmentEffect, List<String>> {
+        if (done.size < 2 || done.any { it.record == null }) return TreatmentEffect.UNOBSERVED to emptyList()
+        val signatures = done.map { requireNotNull(it.record).componentSignatures }
+        if (components.isNotEmpty()) {
+            val selected = components.sorted()
+            val differing = selected.filter { key -> signatures.map { it[key] }.distinct().size > 1 }
+            if (differing.isNotEmpty()) return TreatmentEffect.TREATED to differing
+            val allPresent = selected.all { key -> signatures.all { key in it } }
+            return (if (allPresent) TreatmentEffect.IDENTICAL else TreatmentEffect.UNOBSERVED) to emptyList()
+        }
+        if (signatures.any { it.isEmpty() }) return TreatmentEffect.UNOBSERVED to emptyList()
+        val keys = signatures.flatMap { it.keys }.distinct().sorted()
+        val differing = keys.filter { key -> signatures.map { it[key] }.distinct().size > 1 }
+        return (if (differing.isEmpty()) TreatmentEffect.IDENTICAL else TreatmentEffect.TREATED) to differing
+    }
+
+    private fun outcomeDiffers(done: List<AuditedCase>): Boolean {
+        if (done.size < 2 || done.any { it.record == null }) return false
+        return done.map {
+            val r = requireNotNull(it.record)
+            listOf(r.feasible, r.proven, r.exactObjective, r.objective?.toBits(), r.optimalityBound)
+        }.distinct().size > 1
     }
 
     // Ran to an end the worker committed, successful or not.

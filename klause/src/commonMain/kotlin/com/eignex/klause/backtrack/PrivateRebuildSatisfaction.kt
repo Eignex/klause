@@ -221,12 +221,16 @@ internal class PrivateRebuildSatisfaction(
         debt -= repaid
         val allowance = if (sliceNodes < 0L) -1L else sliceNodes - repaid
         if (allowance == 0L) return null
-        val deadline = TimeSource.Monotonic.markNow() + sliceMillis.milliseconds
-        val token = lifetime or global or ExecutionControl.until(deadline) or ExecutionControl {
+        val deadline = if (sliceMillis ==
+            Long.MAX_VALUE) null else TimeSource.Monotonic.markNow() + sliceMillis.milliseconds
+        val deadlineStop = deadline?.let { ExecutionControl.until(it) } ?: ExecutionControl.Never
+        val token = lifetime or global or deadlineStop or ExecutionControl {
             allowance >= 0L && work - start >= allowance
         }
         fun nodes(): Long = if (allowance < 0L) -1L else (allowance - (work - start)).coerceAtLeast(0L)
-        fun millis(): Long = (deadline - TimeSource.Monotonic.markNow()).inWholeMilliseconds.coerceAtLeast(0L)
+        fun millis(): Long = deadline?.let {
+            (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds.coerceAtLeast(0L)
+        } ?: Long.MAX_VALUE
         try {
             if (consumer == null && root == null) {
                 val result = try {

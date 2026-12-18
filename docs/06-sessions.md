@@ -205,10 +205,13 @@ own invocation token, and scopes keep their earliest deadline without retaining 
 old slice deadline.
 
 The opt-in [portfolio diagnostic schedule](15-portfolio-scheduling.md#reproducible-diagnostics)
-marks internal cancellation adapters as work scheduled. Composition, invocation and
-lifetime wrappers preserve that policy. Finite root LP preparation, primal search
-and candidate verification retain work limits and emergency cancellation while
-omitting their optional clock backstops. This marker grants no result authority.
+and single-core reproducible mode (`--reproducible` / `reproducible=true`) mark internal
+cancellation adapters as work scheduled and hide the wall deadline from worker policy while keeping
+it as an emergency stop. Composition, invocation and lifetime wrappers preserve that policy.
+Finite root LP preparation, primal search, exact LP refinement/continuation, core-guided search,
+companions and candidate verification retain work limits and emergency cancellation while omitting
+their optional clock backstops, and automatic presolve work uses its default calibration rather
+than scaling from `-t`. This marker grants no result authority.
 
 Source setup charges objective inspection, bound closure, integral real-column
 recognition and linear preparation to the containing invocation. An arithmetic

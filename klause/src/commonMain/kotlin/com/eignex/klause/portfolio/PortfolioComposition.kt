@@ -140,6 +140,8 @@ data class PortfolioScenario(
     val numericalLp: Boolean = false,
     /** Gap within which the backtrack arms and the run end minimization; see [BacktrackParams.optimalityGap]. */
     val optimalityGap: OptimalityGap? = null,
+    /** Drive every scheduling and admission decision from charged work instead of elapsed time. */
+    val reproducible: Boolean = false,
 ) {
     init {
         require(sharingMemoryBytes == null || sharingMemoryBytes >= 0L) { "sharing memory bytes must be nonnegative" }
@@ -151,6 +153,7 @@ data class PortfolioScenario(
         require(diagnosticWorkLimit == null || (cores == 1 && diagnosticWorkLimit > 0L)) {
             "portfolio-work requires one core and a positive work limit"
         }
+        require(!reproducible || cores == 1) { "reproducible mode requires one core" }
         require(arms >= 1) { "arms must be ≥ 1" }
         require(clauseShareMaxLbd >= 0 && clauseShareMaxLen >= 0) { "clause-share filter bounds must be ≥ 0" }
         require(reseedStaleThreshold >= 0) { "reseedStaleThreshold must be >= 0" }

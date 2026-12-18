@@ -238,7 +238,12 @@ data class PresolveStats(
     val effort: PresolveEffortStats? = null,
     /** An independent LP block refuted the model before integer probing. */
     val componentProofRefuted: Boolean = false,
-)
+    /** Canonical SHA-256 digest of the prepared model, objective and root deductions, when captured. */
+    val modelSignature: String? = null,
+) {
+    /** Deterministic SHA-256 signatures for the presolved model, pass outcomes, charges and observed passes/stages. */
+    fun componentSignatures(): Map<String, String> = presolveComponentSignatures(this)
+}
 
 /** Request-local preparation observation; probe caps apply per bake tier, not to this aggregate. */
 data class PresolveEffortStats(

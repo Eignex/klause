@@ -23,6 +23,7 @@ import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
+import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.TimeSource
 
@@ -46,6 +47,7 @@ internal data class PortfolioInvocationControls(
     val improvementProofShare: Double = 0.5,
     val includeRestartingProof: Boolean = false,
     val booleanProofTasks: Boolean? = false,
+    val reproducible: Boolean = false,
 )
 
 internal class PortfolioInvocationPolicy(
@@ -129,6 +131,7 @@ internal class PortfolioInvocation(
                 }
             } ?: controls.onProgress,
         ).also {
+            it.reproducible = controls.reproducible || controls.cancellation.workScheduled()
             it.workerExitReporting = controls.onProgress != null
             it.invocationStarted = started
             it.nodeBudget = controls.nodeBudget

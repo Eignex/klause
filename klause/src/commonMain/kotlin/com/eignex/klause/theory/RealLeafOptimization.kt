@@ -320,7 +320,9 @@ internal class RealLeafOptimization(
 
     private fun captureCell(model: Problem, point: List<BigFraction>): CapturedCell? {
         val started = TimeSource.Monotonic.markNow()
-        val grant = limits.maxTimeNs?.let { (it - exactTimeNs).coerceAtLeast(0L).nanoseconds }
+        val grant = if (cancellation.workScheduled) null else {
+            limits.maxTimeNs?.let { (it - exactTimeNs).coerceAtLeast(0L).nanoseconds }
+        }
         fun admit(work: Long, allocation: Long) {
             val decline = when {
                 cancellation() -> ContinuationDecline.CANCELLED
@@ -358,7 +360,9 @@ internal class RealLeafOptimization(
     ): CellOptimum? {
         if (remainingWork == 0L || funding.remainingAllocation == 0L || remainingPivots == 0) return null
         val started = TimeSource.Monotonic.markNow()
-        val activeNs = limits.maxTimeNs?.let { (it - exactTimeNs).coerceAtLeast(0L) }
+        val activeNs = if (cancellation.workScheduled) null else {
+            limits.maxTimeNs?.let { (it - exactTimeNs).coerceAtLeast(0L) }
+        }
         val token = activeNs?.let { cancellation or ExecutionControl.until(started + it.nanoseconds) } ?: cancellation
         val certified = try {
             // Numerical and proof metrics also settle failed work, so the backend must not debit the caller directly.

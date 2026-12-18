@@ -40,7 +40,11 @@ class CliPresolveStatsTest {
         )))
 
         assertEquals(once.keys, many.keys)
-        assertEquals(many.toList(), reversed)
+        assertEquals(many.keys.toList(), reversed.map { it.first })
+        assertEquals(
+            many.filterKeys { !it.contains("Signature") }.toList(),
+            reversed.filterNot { it.first.contains("Signature") },
+        )
         assertEquals("100", many["presolveInvocation_SOURCE_bve_ELIGIBILITY_SKIP_Calls"])
         assertEquals("0", many["presolveInvocation_SOURCE_bve_ELIGIBILITY_SKIP_RowVisits"])
         assertEquals("0", many["presolveInvocation_SOURCE_bve_ELIGIBILITY_SKIP_InputOccurrenceCalls"])
@@ -49,5 +53,8 @@ class CliPresolveStatsTest {
             many.getValue("presolveInvocationWork").toLong())
         assertEquals(100 * once.getValue("presolveInvocation_SOURCE_strengthen_CHANGED_RowVisits").toLong(),
             many.getValue("presolveInvocation_SOURCE_strengthen_CHANGED_RowVisits").toLong())
+        assertEquals(64, many.getValue("presolveOutcomesSignature").length)
+        assertEquals(64, many.getValue("presolveChargesSignature").length)
+        assertEquals(64, many.getValue("presolvePassSignature_bve").length)
     }
 }

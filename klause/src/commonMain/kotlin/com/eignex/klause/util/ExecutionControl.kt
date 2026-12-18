@@ -92,6 +92,12 @@ open class ExecutionControl(
 
         /** Execution stopped after [duration]. */
         fun after(duration: Duration): ExecutionControl = until(TimeSource.Monotonic.markNow() + duration)
+
+        /**
+         * Execution driven by charged work, keeping [emergencyStop] as an emergency stop while hiding
+         * its deadline from worker policy.
+         */
+        fun workScheduled(emergencyStop: ExecutionControl = Never): ExecutionControl = emergencyStop.asWorkScheduled()
     }
 }
 

@@ -215,6 +215,10 @@ this is separate from heap measurements and diagnostic payload-category sums.
   and their real completions are accepted within it; zero tolerance certifies both
   exactly. Formats without a declared tolerance are exact either way.
   Unsupported exact lowering declines explicitly.
+- `--reproducible` (also `--param reproducible=true`): single-core work-scheduled execution in
+  which presolve ceilings, portfolio coverage floors, segment slices, incumbent checks,
+  core-guided limits and companion admission read charged work instead of elapsed time; `-t`
+  remains an emergency stop and does not scale automatic presolve or LP allowances.
 - `--param <key>=<value>`: repeatable engine parameters. Unknown keys exit with
   status 2. The families are CP and LS strategy settings, portfolio slice policy
   (`slice-work`, `slice-max-work`, `slice-growth`), opt-in portfolio phase controls (`portfolio-progress`,
@@ -387,6 +391,9 @@ group; other fields sum. Diagnostic work is included in `Work`.
 
 `presolveInvocationWork + presolveStageWork + presolveUnattributedWork` equals
 `presolveWork`. Native totals remain separate and must not be added to that sum.
+`presolvedModelSignature`, `presolveOutcomesSignature`, `presolveChargesSignature`,
+`presolvePassSignature_<pass>` and `presolveStageSignature_<stage>` emit deterministic SHA-256
+digests of the prepared model, outcomes and charges, excluding wall durations.
 `dry-run-presolve` prints the same keys on stderr alongside its model summary.
 
 Observed retained ILS board restarts report `lsBoardRestartChanges` and

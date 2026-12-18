@@ -52,9 +52,14 @@ internal class SliceBudget(
     // False when debt from earlier slices consumes the whole allowance, so the caller pauses without searching.
     fun begin(sliceMillis: Long, sliceNodes: Long): Boolean {
         repaidWork = 0L
-        val end = TimeSource.Monotonic.markNow() + sliceMillis.milliseconds
-        deadline = end
-        timeExpired = Cancellation.until(end)
+        if (sliceMillis == Long.MAX_VALUE) {
+            deadline = null
+            timeExpired = Cancellation.Never
+        } else {
+            val end = TimeSource.Monotonic.markNow() + sliceMillis.milliseconds
+            deadline = end
+            timeExpired = Cancellation.until(end)
+        }
         workBounded = sliceNodes >= 0L
         nodeStart = nodeCount()
         nodeAllowance = sliceNodes.coerceAtLeast(0L)

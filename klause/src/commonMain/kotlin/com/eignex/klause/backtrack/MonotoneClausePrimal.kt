@@ -108,8 +108,12 @@ internal class MonotoneClausePrimal private constructor(
                     walkTrial = true
                 }
                 val nodes = if (sliceNodes < 0L) -1L else (sliceNodes - (work - startWork)).coerceAtLeast(0L)
-                val millis = (sliceMillis - start.elapsedNow().inWholeMilliseconds).coerceAtLeast(0L)
-                val cancellation = params.cancellation or phaseToken or ExecutionControl.after(millis.milliseconds)
+                val cancellation = if (lifetime.workScheduled() || sliceMillis == Long.MAX_VALUE) {
+                    params.cancellation or phaseToken
+                } else {
+                    val millis = (sliceMillis - start.elapsedNow().inWholeMilliseconds).coerceAtLeast(0L)
+                    params.cancellation or phaseToken or ExecutionControl.after(millis.milliseconds)
+                }
                 val outcome = walker.advance(cancellation, nodes) ?: return null
                 walkTrial = false
                 walkIndex++
@@ -155,7 +159,11 @@ internal class MonotoneClausePrimal private constructor(
                 trial = next
             }
             val nodes = if (sliceNodes < 0L) -1L else (sliceNodes - (work - startWork)).coerceAtLeast(0L)
-            val millis = (sliceMillis - start.elapsedNow().inWholeMilliseconds).coerceAtLeast(0L)
+            val millis = if (lifetime.workScheduled() || sliceMillis == Long.MAX_VALUE) {
+                Long.MAX_VALUE
+            } else {
+                (sliceMillis - start.elapsedNow().inWholeMilliseconds).coerceAtLeast(0L)
+            }
             val search = checkNotNull(repair)
             val terminal = search.runSlice(phaseToken, millis, nodes) { trialSample = it.sample }
             if (terminal == null && trialSample == null) return null

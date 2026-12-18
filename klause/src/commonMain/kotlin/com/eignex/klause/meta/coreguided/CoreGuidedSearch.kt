@@ -199,7 +199,9 @@ internal class CoreGuidedSearch(
             saturatedAdd(preparationVisits / PROPAGATION_WORK_PER_NODE, carried))
     }
     private val allowanceExhausted: Boolean get() = maximumWork?.let { work >= it } == true ||
-        activeMillisLimit?.let { activeTime + (activeSlice?.elapsedNow() ?: Duration.ZERO) >= it.milliseconds } == true
+        (!lifetime.workScheduled() &&
+            activeMillisLimit?.let { activeTime + (activeSlice?.elapsedNow() ?: Duration.ZERO) >= it.milliseconds } ==
+            true)
     override val initialWork: Long = work
     override val canReseed: Boolean get() = false
     override val preparationPending: Boolean
@@ -225,16 +227,17 @@ internal class CoreGuidedSearch(
             return finish(MinimizeResult.Infeasible(stats = stats))
         }
         if (allowanceExhausted) return finish(stopped(TerminationReason.BudgetExhausted))
-        val remainingMillis = activeMillisLimit?.let {
+        val workOnly = token.workScheduled() || sliceMillis == Long.MAX_VALUE
+        val remainingMillis = if (workOnly) Long.MAX_VALUE else activeMillisLimit?.let {
             val remaining = (it.milliseconds - activeTime).inWholeMilliseconds
             if (remaining <= 0L) return finish(stopped(TerminationReason.BudgetExhausted))
             remaining
         } ?: sliceMillis
-        val sliceDuration = minOf(sliceMillis, remainingMillis).milliseconds
-        val deadline = TimeSource.Monotonic.markNow() + sliceDuration
+        val sliceDuration = if (workOnly) Duration.INFINITE else minOf(sliceMillis, remainingMillis).milliseconds
+        val deadline = if (workOnly) null else TimeSource.Monotonic.markNow() + sliceDuration
         val segment = object : ExecutionControl() {
             override val workScheduled: Boolean get() = token.workScheduled()
-            override fun isCancelled(): Boolean = !workScheduled &&
+            override fun isCancelled(): Boolean = !workOnly && deadline != null &&
                 (deadline.hasPassedNow() || (activeSlice?.elapsedNow() ?: Duration.ZERO) >= sliceDuration)
             override fun deadline() = deadline
         }
@@ -280,7 +283,7 @@ internal class CoreGuidedSearch(
         allowance: Long,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
     ): MinimizeResult? {
-        val deadline = requireNotNull(segment.deadline())
+        val deadline = segment.deadline()
         while (!preparation()) {
             terminal?.let { return it }
             if (!costsPrepared) {
@@ -329,7 +332,8 @@ internal class CoreGuidedSearch(
                 return if (allowanceExhausted) finish(stopped(TerminationReason.BudgetExhausted)) else null
             }
             val remaining = if (allowance < 0L) -1L else (allowance - (work - start)).coerceAtLeast(0L)
-            val millis = (deadline - TimeSource.Monotonic.markNow()).inWholeMilliseconds.coerceAtLeast(0L)
+            val millis = deadline?.let { (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds.coerceAtLeast(0L) }
+                ?: Long.MAX_VALUE
             val traversalToken = token or ExecutionControl { allowanceExhausted }
             val result = try {
                 handle.runSlice(traversalToken.withLifetime(lifetime), millis, remaining)
@@ -461,7 +465,7 @@ internal class CoreGuidedSearch(
 
     private fun fundContinuation() {
         val budget = continuation ?: return
-        if (continuationCaller()) return
+        if (continuationCaller() || continuationCaller.workScheduled() || lifetime.workScheduled()) return
         val incumbent = params.objectiveBoundSupplier?.invoke() ?: return
         val remaining = continuationCaller.deadline()?.let { -it.elapsedNow() }?.takeIf { it.isFinite() }
             ?.inWholeMilliseconds?.coerceAtLeast(0L)

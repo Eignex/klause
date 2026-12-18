@@ -81,9 +81,11 @@ internal class PreparingSatisfaction(
         }
         check(!closed) { "query is closed" }
         if (sliceNodes == 0L) return null
-        val deadline = TimeSource.Monotonic.markNow() + sliceMillis.milliseconds
+        val deadline = if (sliceMillis ==
+            Long.MAX_VALUE) null else TimeSource.Monotonic.markNow() + sliceMillis.milliseconds
         val start = work
-        token = lifetime or global or containingSlice or ExecutionControl.until(deadline) or ExecutionControl {
+        val deadlineStop = deadline?.let { ExecutionControl.until(it) } ?: ExecutionControl.Never
+        token = lifetime or global or containingSlice or deadlineStop or ExecutionControl {
             sliceNodes >= 0L && work - start >= sliceNodes
         }
         while (!token()) {
@@ -108,7 +110,9 @@ internal class PreparingSatisfaction(
             preparation = null
             seeding = null
             val remaining = if (sliceNodes < 0L) -1L else (sliceNodes - (work - start)).coerceAtLeast(0L)
-            val millis = (deadline - TimeSource.Monotonic.markNow()).inWholeMilliseconds.coerceAtLeast(0L)
+            val millis = deadline?.let {
+                (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds.coerceAtLeast(0L)
+            } ?: Long.MAX_VALUE
             token = lifetime or global
             return handle.runSlice(global, millis, remaining)
         }

@@ -119,7 +119,7 @@ internal class FiniteCompanionArms private constructor(
                     cancellation, eligibility.requirements.construction,
                     controls.incumbentCompletionCheck, adaptiveRepair = adaptive, onComparison = comparison,
                     onObservation = observation, frontierProofLearning = controls.frontierProofLearning,
-                    frontierBranching = controls.frontierBranching)
+                    frontierBranching = controls.frontierBranching, reproducible = scenario.reproducible)
             } else null
             val companions = preparation?.companions
             eligibility?.let { reportAdmission(it, companions, onEvent) }
@@ -144,7 +144,7 @@ internal class FiniteCompanionArms private constructor(
             if (declines.isNotEmpty()) return null
             val maximumSliceInstructions = (scenario.maxSliceWork * LS_INSTRUCTIONS_PER_WORK).toLong().coerceAtLeast(1L)
             return NumericalRepairArm(problem, requireNotNull(objective), params, cancellation, requirements,
-                validation, maximumSliceInstructions, controls)
+                validation, maximumSliceInstructions, controls, scenario.reproducible)
         }
 
         private fun reportAdmission(
@@ -174,6 +174,7 @@ private class NumericalRepairArm(
     private val validation: NumericalRepairValidation,
     private val maximumSliceInstructions: Long,
     private val controls: FiniteCompanionControls,
+    private val reproducible: Boolean = false,
 ) {
     val incumbents = PortfolioIncumbents.exact(objective)
 
@@ -195,10 +196,13 @@ private class NumericalRepairArm(
             val label = FiniteCompanionArms.JOINT_REPAIR
             val worker = exactNeighborhoodWorker(label, arm, objective, limits.cancellation, limits.timeout,
                 { repair.exhausted }, open = { repair.neighborhood(controls.adaptiveRepair) })
-            val active = requireNotNull(cost.activeMillis).milliseconds
+            val activeMillis = requireNotNull(cost.activeMillis)
+            val active = activeMillis.milliseconds
+            val activeWork = companionWorkAllowance(activeMillis)
             PortfolioWorker.ofMinimize(label, arm, countsInstructions = true, resumable = {
                 val search = requireNotNull(worker.newResumableSearch(incumbents::bound))
-                BoundedCompanionSearch(search, "finiteNumericalJointRepair", activeLimit = active)
+                BoundedCompanionSearch(search, "finiteNumericalJointRepair", activeLimit = active,
+                    activeWorkLimit = if (reproducible) activeWork else null)
             }) { _, _, _, _ -> error("numerical joint repair runs only by slice") }
                 .bindEvidence(identity, provesResults = false)
         }

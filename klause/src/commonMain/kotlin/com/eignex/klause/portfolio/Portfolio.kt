@@ -37,6 +37,7 @@ import com.eignex.klause.solver.withSourceSemantics
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.withStopFlag
+import com.eignex.klause.util.workScheduled
 import com.eignex.kumulant.bandit.UnivariateBandit
 import com.eignex.util.concurrent.Mutex
 import com.eignex.util.concurrent.parallelRun
@@ -146,6 +147,7 @@ class Portfolio(
     private val onProgress: ((PortfolioEvent) -> Unit)? = null,
 ) : PortfolioExecutor {
     internal var runTimeSource: TimeSource.WithComparableMarks = TimeSource.Monotonic
+    internal var reproducible: Boolean = false
     internal var workerExitReporting: Boolean = onProgress != null
     internal var invocationStarted: TimeMark? = null
     internal var nodeBudget: NodeBudget? = null
@@ -440,7 +442,8 @@ class Portfolio(
                 ), stats)
             } else {
                 SolveResult.Unknown(when {
-                    run.token.deadline()?.hasPassedNow() == true -> TerminationReason.Timeout
+                    cancellation.deadline()?.hasPassedNow() == true ||
+                        run.token.deadline()?.hasPassedNow() == true -> TerminationReason.Timeout
                     run.workLimitReached -> TerminationReason.BudgetExhausted
                     else -> TerminationReason.Cancelled
                 }, stats)
@@ -581,7 +584,7 @@ class Portfolio(
             if (waiting == null || incumbents.improves(value, waiting.objective)) {
                 pending[claim.arm] = Candidate(r, value)
             }
-            if (diagnostics != null || claim.checkDue()) check(claim)
+            if (run.workScheduled || claim.checkDue()) check(claim)
         }
 
         run.execute { claim ->
@@ -881,7 +884,8 @@ class Portfolio(
         // ExecutionControl or retirement stopped a still-open search: keep the incumbent (BestFound) or report Unknown.
         val reason = when {
             run.allRetired -> PortfolioReduction.unsettledReason(stopReasons)
-            run.token.deadline()?.hasPassedNow() == true -> TerminationReason.Timeout
+            cancellation.deadline()?.hasPassedNow() == true ||
+                run.token.deadline()?.hasPassedNow() == true -> TerminationReason.Timeout
             run.workLimitReached -> TerminationReason.BudgetExhausted
             else -> TerminationReason.Cancelled
         }
@@ -1024,11 +1028,13 @@ class Portfolio(
         private val lock = Mutex(concurrent = lanes > 1)
         private val stopped = AtomicBoolean(false)
 
-        private val external = if (diagnostics == null) cancellation else object : ExecutionControl() {
+        val workScheduled: Boolean = diagnostics != null || reproducible || cancellation.workScheduled()
+        private val external = if (!workScheduled) cancellation else object : ExecutionControl() {
             override val workScheduled: Boolean = true
             override fun isCancelled(): Boolean = cancellation()
             override val accounting get() = cancellation.accounting
             override val admission get() = admissionFrom(cancellation)
+            override val stopPolling get() = cancellation.stopPolling
         }
         val token: ExecutionControl = external.alsoStoppedBy(stopped)
         private val earnable = workers.map { it.signals }
@@ -1105,6 +1111,7 @@ class Portfolio(
         private var heuristicSampleCompletion: Long? = null
 
         init {
+            require(!workScheduled || lanes == 1) { "reproducible scheduling requires one lane" }
             require(heuristicTargets == null || heuristicTargets.none { it in initialHeuristics })
         }
 
@@ -1180,7 +1187,7 @@ class Portfolio(
         }
 
         private fun elapsedNanos(arm: Int): Double =
-            if (diagnostics != null) armWork[arm] else
+            if (workScheduled) armWork[arm] else
                 armNanos[arm].toDouble() + (activeSince[arm]?.elapsedNow()?.inWholeNanoseconds ?: 0L)
 
         val allRetired: Boolean get() = remaining == 0
@@ -1418,7 +1425,7 @@ class Portfolio(
             }
         }
 
-        private fun fundedCore(): Int? = if (lanes != 1 || diagnostics != null) null else workers.indices.firstOrNull {
+        private fun fundedCore(): Int? = if (lanes != 1 || workScheduled) null else workers.indices.firstOrNull {
             !retired[it] && workers[it].auxiliaryProof &&
                 (liveStats[it]?.coreGuided?.continuationGrants ?: 0L) > 0L
         }
@@ -1546,7 +1553,7 @@ class Portfolio(
             val activeFamilyCount = active.map {
                 if (workers[it].family.observable) ArmFamily.LocalSearch else ArmFamily.Backtrack
             }.distinct().size
-            val lag = if (diagnostics != null) baseSliceWork else baseSliceMillis.milliseconds.inWholeNanoseconds
+            val lag = if (workScheduled) baseSliceWork else baseSliceMillis.milliseconds.inWholeNanoseconds
             val covered = (elapsed.values.sum() - lag).coerceAtLeast(0.0)
             val owed = covered / activeFamilyCount / complete.size
             return free.minBy { elapsed.getValue(it) }.takeIf { elapsed.getValue(it) < owed }
@@ -1590,7 +1597,7 @@ class Portfolio(
                 if (busy[arm] || retired[arm]) continue
                 val share = minShares[arm]
                 val short = when {
-                    diagnostics != null -> share * chargedWork - armWork[arm]
+                    workScheduled -> share * chargedWork - armWork[arm]
                     armNodeCharges != null -> share * totalNodeCharges - armNodeCharges[arm]
                     else -> share * totalNanos - armNanos[arm]
                 }
@@ -1632,7 +1639,7 @@ class Portfolio(
             if ((!proofStarted && claim.improved) || proofWork) siblingWork.fill(0L)
             if (proofWork) proofStarted = true
             val searchCharge = if (work > 0L || claim.includesWorkRepayment) work else claim.sliceWork
-            val checking = if (diagnostics != null) claim.verificationWork else 0L
+            val checking = if (workScheduled) claim.verificationWork else 0L
             val charge = searchCharge + minOf(checking, Long.MAX_VALUE - searchCharge)
             armWork[arm] += charge
             chargedWork += minOf(charge, Long.MAX_VALUE - chargedWork)
@@ -1664,7 +1671,7 @@ class Portfolio(
                 if (origin in workers.indices) ledgerFor(origin).credit(origin, kind.signal, amount)
             }
             if (!failed) recordDecisionContinuation(claim, work)
-            val paidWork = if (diagnostics == null) work else charge
+            val paidWork = if (!workScheduled) work else charge
             val credit = account.pendingCreditOf(arm)
             val earned = account.settle(arm, paidWork)
             val settled = PortfolioProgress(arm,
@@ -1694,7 +1701,7 @@ class Portfolio(
                 }
                 if (!claim.preparing) {
                     trialSearchTime[arm] += claim.trialTime
-                    val trialWork = if (diagnostics == null) work else charge
+                    val trialWork = if (!workScheduled) work else charge
                     if (trialWork > 0L) trialSearchWork[arm] += minOf(trialWork, trialWorkLimit - trialSearchWork[arm])
                 }
             }
@@ -1743,9 +1750,9 @@ class Portfolio(
             val trialExit = when {
                 !unproductiveTrial -> null
                 trialSearchWork[arm] >= trialWorkLimit -> "trial-search-work"
-                diagnostics != null && trialPreparationWork[arm] >= trialWorkLimit -> "trial-preparation-work"
-                diagnostics == null && trialSearchTime[arm] >= trialTimeLimit -> "trial-search-time"
-                diagnostics == null && trialPreparationTime[arm] >= preparationTimeLimit -> "trial-preparation-time"
+                workScheduled && trialPreparationWork[arm] >= trialWorkLimit -> "trial-preparation-work"
+                !workScheduled && trialSearchTime[arm] >= trialTimeLimit -> "trial-search-time"
+                !workScheduled && trialPreparationTime[arm] >= preparationTimeLimit -> "trial-preparation-time"
                 else -> null
             }
             if (trialExit != null) retire(arm, trialExit)
@@ -1899,7 +1906,7 @@ class Portfolio(
     // The time slice, or probeSliceMillis for a counted arm's probe, capped at remainingShare of the time the run has
     // left so the probes and a few grown slices cannot spend a short budget before the policy gets to choose.
     private fun segmentToken(worker: PortfolioWorker, cancellation: ExecutionControl, claim: Claim): ExecutionControl {
-        if (diagnostics != null) return cancellation
+        if (diagnostics != null || reproducible || cancellation.workScheduled()) return cancellation
         if (claim.whole) return cancellation
         val slice = if (claim.probing && worker.acceptsInstructionBudget) probeSliceMillis else claim.sliceMillis
         return until(slice) or cancellation.shorten(remainingShare(claim))

@@ -24,6 +24,7 @@ import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.solver.validation.FinitePointCheck
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.Duration
 import kotlin.time.TimeSource
@@ -132,7 +133,8 @@ internal class TourSeedWork(containing: ExecutionControl, nodeBudget: NodeBudget
         containing.charge(units)
         nodeBudget?.spendMoves(units)
     }
-    val stop = (containing.shorten(0.1) or ExecutionControl {
+    private val containingStop = if (containing.workScheduled()) containing else containing.shorten(0.1)
+    val stop = (containingStop or ExecutionControl {
         val remaining = (allowance - completed).coerceAtLeast(0L) - (decisions?.invoke() ?: 0L)
         propagationUnits(propagation?.invoke() ?: 0L) >= remaining || nodeBudget?.exhausted() == true
     }).withAccounting(ExecutionControl(accounting = meter))

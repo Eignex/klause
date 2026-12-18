@@ -679,6 +679,7 @@ internal fun buildPortfolioScenario(
     val maxSliceWork = p[ExecutionOption.sliceMaxWork]
     val sliceGrowth = p[ExecutionOption.sliceGrowth]
     val diagnosticWorkLimit = p[ExecutionOption.portfolioWork]
+    val reproducible = p[ExecutionOption.reproducible] ?: false
     val rootMaintenance = p[ExecutionOption.rootMaintenance] ?: true
     val sharingMemoryBytes = p[ExecutionOption.sharingMemoryBytes]
     if (sharingMemoryBytes != null &&
@@ -691,6 +692,9 @@ internal fun buildPortfolioScenario(
     if (diagnosticWorkLimit != null && (diagnosticWorkLimit <= 0L || cores != 1)) {
         pipelineConfigError("portfolio-work requires one core and a positive work limit")
     }
+    if (reproducible && cores != 1) {
+        pipelineConfigError("reproducible mode requires one core")
+    }
     val phaseRetention = p[ExecutionOption.phaseRetention]
     val rewardPolicy = when (val reward = p[ExecutionOption.portfolioReward]?.lowercase()) {
         null, "ordinary" -> null
@@ -699,6 +703,9 @@ internal fun buildPortfolioScenario(
         "source-rate-family" -> SourceRateReward(priceFamilies = true)
         else -> pipelineConfigError(
             "portfolio-reward expects ordinary|source|source-rate|source-rate-family, got `$reward`")
+    }
+    if (reproducible && rewardPolicy is SourceRateReward) {
+        pipelineConfigError("reproducible mode does not support wall-time rate rewards")
     }
     val reseedStaleThreshold = p[ExecutionOption.reseedStaleThreshold]
     val reportLsResiduals = p[ExecutionOption.lsResiduals] ?: false
@@ -713,7 +720,7 @@ internal fun buildPortfolioScenario(
     if (sliceGrowth != null && (!sliceGrowth.isFinite() || sliceGrowth < 1.0)) {
         pipelineConfigError("slice-growth must be finite and >= 1")
     }
-    p.finish("portfolio", "arms, ls, bt, seed, lambda, clause-share-lbd, clause-share-len, slice-work, slice-max-work, slice-growth, portfolio-work, root-maintenance, sharing-memory-bytes, portfolio-progress, portfolio-reward, core-early, companion-active-ms, core-refinement, phase-retention, reseed-stale-threshold, ls-residuals, ls-phase-times")
+    p.finish("portfolio", "arms, ls, bt, seed, lambda, clause-share-lbd, clause-share-len, slice-work, slice-max-work, slice-growth, portfolio-work, reproducible, root-maintenance, sharing-memory-bytes, portfolio-progress, portfolio-reward, core-early, companion-active-ms, core-refinement, phase-retention, reseed-stale-threshold, ls-residuals, ls-phase-times")
     if (armsParam != null && (ls != null || bt != null)) {
         pipelineConfigError("portfolio: set either `arms=N` or `ls=/bt=`, not both")
     }
@@ -762,6 +769,7 @@ internal fun buildPortfolioScenario(
         rewardPolicy = rewardPolicy,
         explicitArms = armsParam != null || ls != null || bt != null,
         rootMaintenance = rootMaintenance,
+        reproducible = reproducible,
     )
     clauseShareLbd?.let { scenario = scenario.copy(clauseShareMaxLbd = it) }
     clauseShareLen?.let { scenario = scenario.copy(clauseShareMaxLen = it) }
