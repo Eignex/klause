@@ -43,12 +43,10 @@ import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
 
-/**
- * Single boundary adapter between immutable [Problem] factors and session-owned [PresolveMatrix].
- *
- * Isolates all linear factor subclass ingestion and materialization in one file.
- */
+// Single boundary adapter between immutable Problem factors and session-owned PresolveMatrix.
+// Isolates all linear factor subclass ingestion and materialization in one file.
 internal object PresolveMatrixCodec {
+    private const val MAX_REIFIED_CARDINALITY_WEIGHT = 65_536L
 
     // Ingests Problem into a session-owned PresolveMatrix, folding unconditional 0/1-var rows on load.
     // Returns null if control stops before load completes; charged work stays on control.
@@ -696,24 +694,21 @@ internal object PresolveMatrixCodec {
             }
         }
         if (activator != LinearRow.ALWAYS) {
-            if (hasLower && hasUpper && lower == upper) {
-                return listOf(ReifiedPseudoBoolean(activator, weights, lits, PbOp.EQ, lower))
-            }
-            if (hasLower && !hasUpper) {
-                return listOf(ReifiedPseudoBoolean(activator, weights, lits, PbOp.GE, lower))
-            }
-            if (hasUpper && !hasLower) {
-                return listOf(ReifiedPseudoBoolean(activator, weights, lits, PbOp.LE, upper))
-            }
-            // Reified two-sided unit cardinality with out-of-range bounds or general weights: clamp for Cardinality.
-            if (allUnit && lower <= upper) {
-                val minClamped = lower.coerceIn(0L, n.toLong()).toInt()
-                val maxClamped = upper.coerceIn(0L, n.toLong()).toInt()
-                if (minClamped <= maxClamped) {
-                    return listOf(ReifiedCardinality(activator, lits, minClamped, maxClamped))
+            val activatorInBody = lits.any { Lit.variable(it) == activator }
+            if (!activatorInBody) {
+                if (hasLower && hasUpper && lower == upper) {
+                    return listOf(ReifiedPseudoBoolean(activator, weights, lits, PbOp.EQ, lower))
+                }
+                if (hasLower && !hasUpper) {
+                    return listOf(ReifiedPseudoBoolean(activator, weights, lits, PbOp.GE, lower))
+                }
+                if (hasUpper && !hasLower) {
+                    return listOf(ReifiedPseudoBoolean(activator, weights, lits, PbOp.LE, upper))
                 }
             }
-            error("cannot materialize reified two-sided non-unit Boolean interval")
+            val lo = if (hasLower) lower else 0L
+            val hi = if (hasUpper) upper else Long.MAX_VALUE
+            return emitReifiedBoolInterval(activator, lits, weights, lo, hi)
         }
         if (hasLower && hasUpper && lower == upper) {
             return listOf(PseudoBoolean(weights, lits, PbOp.EQ, lower))
@@ -722,6 +717,56 @@ internal object PresolveMatrixCodec {
             if (hasLower) add(PseudoBoolean(weights, lits, PbOp.GE, lower))
             if (hasUpper) add(PseudoBoolean(weights, lits, PbOp.LE, upper))
         }
+    }
+
+    private fun emitReifiedBoolInterval(
+        activator: Int,
+        lits: IntArray,
+        weights: LongArray,
+        lower: Long,
+        upper: Long,
+    ): List<Factor> {
+        var totalWeight = 0L
+        var overflow = false
+        for (w in weights) {
+            val next = addExactOrNull(totalWeight, w)
+            if (next == null) {
+                overflow = true
+                break
+            }
+            totalWeight = next
+        }
+        if (lower > upper || upper < 0L || (!overflow && lower > totalWeight)) {
+            return listOf(Clause(intArrayOf(Lit.make(activator, false))))
+        }
+        if (!overflow && lower <= 0L && upper >= totalWeight) {
+            return listOf(Clause(intArrayOf(Lit.make(activator, true))))
+        }
+        val minClamped = lower.coerceAtLeast(0L)
+        val maxClamped = if (overflow) upper else upper.coerceAtMost(totalWeight)
+        val activatorInBody = lits.any { Lit.variable(it) == activator }
+        if (!overflow && totalWeight <= MAX_REIFIED_CARDINALITY_WEIGHT) {
+            val expanded = IntArray(totalWeight.toInt())
+            var pos = 0
+            for (k in lits.indices) {
+                val count = weights[k].toInt()
+                expanded.fill(lits[k], pos, pos + count)
+                pos += count
+            }
+            return listOf(ReifiedCardinality(activator, expanded, minClamped.toInt(), maxClamped.toInt()))
+        }
+        if (!activatorInBody) {
+            if (minClamped == maxClamped) {
+                return listOf(ReifiedPseudoBoolean(activator, weights, lits, PbOp.EQ, minClamped))
+            }
+            if (minClamped == 0L) {
+                return listOf(ReifiedPseudoBoolean(activator, weights, lits, PbOp.LE, maxClamped))
+            }
+            if (!overflow && maxClamped == totalWeight) {
+                return listOf(ReifiedPseudoBoolean(activator, weights, lits, PbOp.GE, minClamped))
+            }
+        }
+        error("cannot materialize reified two-sided Boolean interval with weight sum $totalWeight")
     }
 
     private fun emitBoolWideFactors(
@@ -997,6 +1042,9 @@ internal object PresolveMatrixCodec {
     }
 
     private fun materializeMixedRow(row: MatrixRow): List<Factor> {
+        require(row.activator == LinearRow.ALWAYS) {
+            "cannot materialize activated mixed linear row into unconditional ExactSearchRow"
+        }
         val coeffs: List<BigFraction> = when (row) {
             is MatrixRow.LongRow -> List(row.size) { BigFraction.ofLong(row.coeffs[it]) }
             is MatrixRow.WideRow -> List(row.size) { BigFraction.of(row.coeffs[it], BIG_ONE) }

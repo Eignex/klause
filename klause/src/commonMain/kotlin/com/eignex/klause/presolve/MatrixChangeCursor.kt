@@ -2,12 +2,9 @@ package com.eignex.klause.presolve
 
 import com.eignex.util.collections.IntArrayList
 
-/**
- * Per-pass read positions into a [PresolveMatrix]'s append-only change logs.
- *
- * A negative position (`-1`) indicates the pass has not visited that stream yet, so the first drain
- * scans all live entries; later drains yield only deduplicated live entries modified since the cursor.
- */
+// Per-pass read positions into a PresolveMatrix's append-only change logs.
+// A negative position (-1) indicates the pass has not visited that stream yet, so the first drain
+// scans all live entries; later drains yield only deduplicated live entries modified since the cursor.
 internal class MatrixChangeCursor internal constructor(
     internal var slotPos: Int = -1,
     internal var boolColPos: Int = -1,

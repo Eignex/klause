@@ -124,12 +124,10 @@ internal class MatrixUndoJournal(
     }
 }
 
-/**
- * Session-owned mutable presolve matrix holding column state across Bool, Int and Real namespaces,
- * a stable monotonic slot table of canonical [MatrixRow]s and non-linear [Factor]s, a single shared
- * occurrence index, append-only change logs with per-pass cursors, the active [LinearObjective],
- * and the [SourceRebuilds] stack.
- */
+// Session-owned mutable presolve matrix holding column state across Bool, Int and Real namespaces,
+// a stable monotonic slot table of canonical MatrixRows and non-linear Factors, a single shared
+// occurrence index, append-only change logs with per-pass cursors, the active LinearObjective,
+// and the SourceRebuilds stack.
 internal class PresolveMatrix internal constructor(
     val source: Problem,
     val columns: MatrixColumns,
@@ -313,7 +311,7 @@ internal class PresolveMatrix internal constructor(
         control.charge(1L + row.size)
         var toStore = row
         var rowOrigin = origin
-        if (foldSingleVar && row.isUnconditional && row.size <= 1) {
+        if (foldSingleVar && (row.size == 0 || (row.isUnconditional && row.size == 1))) {
             when (val folded = row.foldUnconditional(columns, activeTransaction)) {
                 is RowFoldResult.Tombstone -> {
                     recordFoldColumnChange(folded.changedBool, folded.changedInt, folded.changedReal)
@@ -379,7 +377,7 @@ internal class PresolveMatrix internal constructor(
         val oldRow = rowOrNull(slot) ?: return false
         control.charge(1L + newRow.size)
         var toStore = newRow
-        if (foldSingleVar && newRow.isUnconditional && newRow.size <= 1) {
+        if (foldSingleVar && (newRow.size == 0 || (newRow.isUnconditional && newRow.size == 1))) {
             when (val folded = newRow.foldUnconditional(columns, activeTransaction)) {
                 is RowFoldResult.Tombstone -> {
                     recordFoldColumnChange(folded.changedBool, folded.changedInt, folded.changedReal)

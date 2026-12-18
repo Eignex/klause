@@ -48,11 +48,9 @@ internal sealed interface RowFoldResult {
     ) : RowFoldResult
 }
 
-/**
- * Canonical linear relation over sorted tagged [Term] references: Boolean literals canonicalized
- * to positive polarity, followed by integer columns, followed by real columns. Duplicate terms
- * are coalesced and zero coefficients are dropped.
- */
+// Canonical linear relation over sorted tagged Term references: Boolean literals canonicalized
+// to positive polarity, followed by integer columns, followed by real columns. Duplicate terms
+// are coalesced and zero coefficients are dropped.
 internal sealed class MatrixRow(
     val refs: IntArray,
     val lowerStrict: Boolean,
@@ -226,10 +224,16 @@ internal sealed class MatrixRow(
             (lower == upper && !lowerStrict && !upperStrict)
     }
 
-    // Folds an unconditional 0- or 1-variable row directly into column bounds where sound.
+    // Folds a 0-variable row (unconditional or reified) or a 1-variable unconditional row into column bounds.
     fun foldUnconditional(columns: MatrixColumns, journal: MatrixUndoJournal? = null): RowFoldResult {
+        if (size == 0) {
+            return if (activator == LinearRow.ALWAYS) {
+                foldZeroVar(this, columns, journal)
+            } else {
+                foldZeroVarActivated(this, activator, columns, journal)
+            }
+        }
         if (activator != LinearRow.ALWAYS || size > 1) return RowFoldResult.Retain(this)
-        if (size == 0) return foldZeroVar(this, columns, journal)
         val ref = refs[0]
         return when {
             Term.isBool(ref) -> foldSingleBool(this, Lit.variable(Term.lit(ref)), columns, journal)
@@ -958,6 +962,52 @@ private fun foldZeroVar(
         columns.markInfeasible()
     }
     return RowFoldResult.Tombstone()
+}
+
+private fun foldZeroVarActivated(
+    row: MatrixRow,
+    activator: Int,
+    columns: MatrixColumns,
+    journal: MatrixUndoJournal?,
+): RowFoldResult {
+    val holdsExact = satisfiesZeroExact(row)
+    if (!columns.relaxesRows) {
+        val changed = columns.pinBool(activator, holdsExact, journal)
+        return RowFoldResult.Tombstone(changedBool = if (changed) activator else -1)
+    }
+    // Reified rows with false activator hold their exact complement; true activator holds within source slack.
+    if (holdsExact) {
+        val changed = columns.pinBool(activator, true, journal)
+        return RowFoldResult.Tombstone(changedBool = if (changed) activator else -1)
+    }
+    if (!satisfiesZero(row, columns)) {
+        val changed = columns.pinBool(activator, false, journal)
+        return RowFoldResult.Tombstone(changedBool = if (changed) activator else -1)
+    }
+    return RowFoldResult.Retain(row)
+}
+
+private fun satisfiesZeroExact(row: MatrixRow): Boolean = when (row) {
+    is MatrixRow.LongRow -> when {
+        row.excluded -> row.lower != 0L
+        row.hasLower && (0L < row.lower || (row.lowerStrict && row.lower == 0L)) -> false
+        row.hasUpper && (0L > row.upper || (row.upperStrict && row.upper == 0L)) -> false
+        else -> true
+    }
+
+    is MatrixRow.WideRow -> when {
+        row.excluded -> row.lower == null || !row.lower.isZero()
+        row.lower != null && (BIG_ZERO < row.lower || (row.lowerStrict && row.lower.isZero())) -> false
+        row.upper != null && (BIG_ZERO > row.upper || (row.upperStrict && row.upper.isZero())) -> false
+        else -> true
+    }
+
+    is MatrixRow.DoubleRow -> when {
+        row.excluded -> row.lower != 0.0
+        row.hasLower && (0.0 < row.lower || (row.lowerStrict && row.lower == 0.0)) -> false
+        row.hasUpper && (0.0 > row.upper || (row.upperStrict && row.upper == 0.0)) -> false
+        else -> true
+    }
 }
 
 private fun satisfiesZero(row: MatrixRow, columns: MatrixColumns): Boolean = when (row) {

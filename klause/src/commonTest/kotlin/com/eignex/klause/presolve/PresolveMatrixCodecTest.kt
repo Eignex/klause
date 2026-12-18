@@ -39,6 +39,7 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -326,5 +327,68 @@ class PresolveMatrixCodecTest {
         assertEquals(10L, restoredRow.upper)
         assertEquals(emptyList(), matrix.drainChangedRows(cursor).toList())
         assertEquals(emptyList(), matrix.drainChangedIntCols(cursor).toList())
+    }
+
+    @Test
+    fun `coalesced ReifiedCardinality materializes after fixed literal edit and mixed activator rejects`() {
+        val b0 = Lit.make(0, true)
+        val b1 = Lit.make(1, true)
+        val b2 = Lit.make(2, true)
+        val rc = ReifiedCardinality(3, intArrayOf(b0, b0, b1, b2), min = 1, max = 2)
+        val problem = Problem.of(
+            numBoolVars = 4,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
+            factors = arrayOf(rc),
+        )
+
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
+        matrix.pinBool(2, false)
+        assertTrue(matrix.propagateFixedColumns())
+
+        val materialized = assertNotNull(PresolveMatrixCodec.materialize(matrix))
+        val rebuilt = materialized.factors.filterIsInstance<ReifiedCardinality>().single()
+        assertEquals(3, rebuilt.auxBoolVar)
+        assertEquals(1, rebuilt.min)
+        assertEquals(2, rebuilt.max)
+        assertEquals(listOf(b0, b0, b1), rebuilt.literals.toList())
+
+        // Vacuous and contradictory reified two-sided Boolean intervals emit unit clauses on the activator.
+        val vacuousRow = MatrixRow.ofLong(
+            intArrayOf(Term.ofLit(b0), Term.ofLit(b1)),
+            longArrayOf(2L, 1L),
+            hasLower = true,
+            lower = 0L,
+            hasUpper = true,
+            upper = 3L,
+            activator = 3,
+        )
+        val vacuousFactor = assertIs<Clause>(PresolveMatrixCodec.materializeRow(vacuousRow).single())
+        assertEquals(listOf(Lit.make(3, true)), vacuousFactor.literals.toList())
+
+        val impossibleRow = MatrixRow.ofLong(
+            intArrayOf(Term.ofLit(b0), Term.ofLit(b1)),
+            longArrayOf(2L, 1L),
+            hasLower = true,
+            lower = 4L,
+            hasUpper = true,
+            upper = 5L,
+            activator = 3,
+        )
+        val impossibleFactor = assertIs<Clause>(PresolveMatrixCodec.materializeRow(impossibleRow).single())
+        assertEquals(listOf(Lit.make(3, false)), impossibleFactor.literals.toList())
+
+        // Activated mixed Bool+Int row must not silently drop its activator into ExactSearchRow.
+        val mixedActivated = MatrixRow.ofLong(
+            intArrayOf(Term.ofLit(b0), Term.ofIntVar(0)),
+            longArrayOf(1L, 1L),
+            hasLower = false,
+            lower = 0L,
+            hasUpper = true,
+            upper = 2L,
+            activator = 3,
+        )
+        assertFailsWith<IllegalArgumentException> {
+            PresolveMatrixCodec.materializeRow(mixedActivated)
+        }
     }
 }
