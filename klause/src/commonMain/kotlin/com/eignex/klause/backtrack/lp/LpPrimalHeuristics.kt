@@ -9,6 +9,7 @@ import com.eignex.klause.lp.bounding.LpRootPointDisposition
 import com.eignex.klause.lp.bounding.LpRootPointStage
 import com.eignex.klause.lp.bounding.LpRounding
 import com.eignex.klause.lp.bounding.RootComponentRounding
+import com.eignex.klause.lp.bounding.RootRoundingStage
 import com.eignex.klause.lp.bounding.RootRoundingWarmStart
 import com.eignex.klause.lp.bounding.checkContinuedRootBound
 import com.eignex.klause.lp.engine.Basis
@@ -53,8 +54,10 @@ internal fun LpEngine.lpRoundingProbe(
     rootRoundingInterrupted = false
     val pending = rootRoundingWarmStart?.takeIf { it.objective === objective }
     rootRoundingWarmStart = pending
-    if (pending?.roundingComplete == true && problem.numRealVars == 0) {
-        if (!cancellation() && rootPrimalTargets?.coordinates !== pending.primal) retainRootPrimalTargets(cancellation)
+    if (pending?.roundingComplete == true) {
+        if (problem.numRealVars == 0 && !cancellation() && rootPrimalTargets?.coordinates !== pending.primal) {
+            retainRootPrimalTargets(cancellation)
+        }
         rootRoundingInterrupted = cancellation()
         if (!rootRoundingInterrupted) rootRoundingWarmStart = null
         sink.lp.observePrimalPhase("PRIMAL_ROUNDING",
@@ -73,6 +76,7 @@ internal fun LpEngine.lpRoundingProbe(
     try {
         if (cancellation()) {
             rootRoundingInterrupted = true
+            outcome = "CANCELLED"
             return null
         }
         val knownColumns = retained?.knownColumns
@@ -121,11 +125,11 @@ internal fun LpEngine.lpRoundingProbe(
         val seed = initial?.takeIf {
             it.numIntVars == problem.numIntVars && it.numBoolVars == problem.numBoolVars
         }
+        val discrete = problem.numRealVars == 0
         val guidance = rootRoundingWarmStart?.takeIf {
-            problem.numRealVars == 0 && it.objective === objective &&
-                it.relaxation === relaxation && it.primal === primal
+            it.objective === objective && it.relaxation === relaxation && it.primal === primal
         }
-        if (automaticSparseTrial && retained?.primal == null && resumed == null && guidance != null &&
+        if (discrete && automaticSparseTrial && retained?.primal == null && resumed == null && guidance != null &&
             guidance.knownColumns == null && !guidance.auxiliaryPoint &&
             guidance.sourceProblem === problem && ownsRootPrimalModel(relaxation.model) &&
             !cancellation()
@@ -153,84 +157,84 @@ internal fun LpEngine.lpRoundingProbe(
         if (resumed != null) {
             sink.lp.observePrimalPhase("PRIMAL_CP_GUIDANCE", "REUSED", started.elapsedNow().inWholeNanoseconds)
         }
-        val discrete = problem.numRealVars == 0
         val directed = retainedRootEnabled
         val seen = HashSet<String>()
-        fun completeDirection(rounding: LpRounding) {
-            if (!discrete || guidance == null) return
-            if (!directed) {
-                guidance.roundingComplete = true
+        fun completeStage(stage: RootRoundingStage) {
+            if (guidance == null) return
+            if (discrete) {
+                if (!directed) {
+                    guidance.roundingComplete = true
+                    return
+                }
+                when (stage) {
+                    RootRoundingStage.NEAREST, RootRoundingStage.SEED -> guidance.stage = RootRoundingStage.UP
+                    RootRoundingStage.UP -> guidance.stage = RootRoundingStage.DOWN
+                    RootRoundingStage.DOWN -> guidance.roundingComplete = true
+                }
                 return
             }
-            when (rounding) {
-                LpRounding.NEAREST -> guidance.rounding = LpRounding.UP
-                LpRounding.UP -> guidance.rounding = LpRounding.DOWN
-                LpRounding.DOWN -> guidance.roundingComplete = true
+            when (stage) {
+                RootRoundingStage.NEAREST -> guidance.stage = RootRoundingStage.SEED
+                RootRoundingStage.SEED -> {
+                    guidance.seedSample = null
+                    guidance.stage = RootRoundingStage.UP
+                }
+                RootRoundingStage.UP -> guidance.stage = RootRoundingStage.DOWN
+                RootRoundingStage.DOWN -> guidance.roundingComplete = true
             }
         }
-        fun propose(rounding: LpRounding, seed: Sample? = null): Sample? {
+        fun propose(stage: RootRoundingStage, rounding: LpRounding, seed: Sample? = null): Sample? {
             if (cancellation()) {
                 rootRoundingInterrupted = true
                 return null
             }
-            val attempt = if (seed == null && (discrete || rounding == LpRounding.NEAREST)) session else {
-                PropagationSession(problem, cancellation)
+            if (session.isUnsatAtRoot) return null
+            keepPinning = false
+            if (session.fixpointCancelled) {
+                rootRoundingInterrupted = true
+                outcome = "CANCELLED"
+                return null
             }
-            try {
-                if (attempt.isUnsatAtRoot) return null
-                if (attempt === session) keepPinning = false
-                if (attempt.fixpointCancelled) {
-                    rootRoundingInterrupted = true
-                    outcome = "CANCELLED"
-                    return null
-                }
-                val sample = attempt.withProbeInvocation(cancellation) {
-                    pinToward(attempt, relaxation, rounding) { col ->
-                        if (col !in relaxation.colVarId.indices) {
-                            null
-                        } else if (seed == null) {
-                            primal.getOrNull(col)?.takeIf {
-                                it.isFinite() && (knownColumns == null || knownColumns.getOrNull(col) == true)
-                            }
-                        } else {
-                            val variable = relaxation.colVarId[col]
-                            if (relaxation.colIsBool[col]) {
-                                if (seed.boolValue(variable)) 1.0 else 0.0
-                            } else seed.intValue(variable).toDouble()
+            val sample = session.withProbeInvocation(cancellation) {
+                pinToward(session, relaxation, rounding) { col ->
+                    if (col !in relaxation.colVarId.indices) {
+                        null
+                    } else if (seed == null) {
+                        primal.getOrNull(col)?.takeIf {
+                            it.isFinite() && (knownColumns == null || knownColumns.getOrNull(col) == true)
                         }
+                    } else {
+                        val variable = relaxation.colVarId[col]
+                        if (relaxation.colIsBool[col]) {
+                            if (seed.boolValue(variable)) 1.0 else 0.0
+                        } else seed.intValue(variable).toDouble()
                     }
                 }
-                if (sample == null && !attempt.fixpointCancelled && !attempt.probeCancelled && !cancellation()) {
-                    completeDirection(rounding)
-                }
-                if (attempt.fixpointCancelled || attempt.probeCancelled || cancellation()) {
-                    rootRoundingInterrupted = true
-                    keepPinning = attempt === session && !attempt.fixpointCancelled &&
-                        (sample != null || attempt.probeCancelled)
-                    outcome = "CANCELLED"
-                    return null
-                }
-                if (sample == null) return null
-                outcome = "PROPOSED"
-                if (!seen.add(pumpKey(sample.ints, sample.bools))) {
-                    completeDirection(rounding)
-                    return null
-                }
-                val accepted = accept(sample)
-                if (discrete && accepted == null) {
-                    if (cancellation()) {
-                        rootRoundingInterrupted = true
-                        keepPinning = attempt === session
-                        outcome = "CANCELLED"
-                    } else completeDirection(rounding)
-                }
-                return accepted
-            } finally {
-                if (attempt !== session) {
-                    primalPropagationWork += attempt.work
-                    attempt.releaseRetainedState()
-                }
             }
+            if (sample == null && !session.fixpointCancelled && !session.probeCancelled && !cancellation()) {
+                completeStage(stage)
+            }
+            if (session.fixpointCancelled || session.probeCancelled || cancellation()) {
+                rootRoundingInterrupted = true
+                keepPinning = !session.fixpointCancelled && (sample != null || session.probeCancelled)
+                outcome = "CANCELLED"
+                return null
+            }
+            if (sample == null) return null
+            outcome = "PROPOSED"
+            if (!seen.add(pumpKey(sample.ints, sample.bools))) {
+                completeStage(stage)
+                return null
+            }
+            val accepted = accept(sample)
+            if (accepted == null) {
+                if (cancellation()) {
+                    rootRoundingInterrupted = true
+                    keepPinning = true
+                    outcome = "CANCELLED"
+                } else completeStage(stage)
+            }
+            return accepted
         }
         outcome = "PINNING_DECLINED"
         fun proposeComponents(components: RootComponentRounding): Sample? {
@@ -262,32 +266,48 @@ internal fun LpEngine.lpRoundingProbe(
             return accepted
         }
         fun roundings(): Sample? {
-            if (discrete) {
-                if (directed) guidance?.componentRounding?.let { return proposeComponents(it) }
-                var rounding = LpRounding.NEAREST
-                if (directed && guidance != null) rounding = guidance.rounding
-                while (true) {
-                    propose(rounding)?.let { return it }
-                    primalPropagationWork += session.work - previousWork
-                    previousWork = session.work
-                    if (rootRoundingInterrupted || !directed || rounding == LpRounding.DOWN) return null
-                    session.popToLevel(0)
-                    if (rounding == LpRounding.NEAREST && guidance != null && seed == null && outcome != "PROPOSED") {
-                        prepareComponentRounding(session, guidance, cancellation)?.let { return proposeComponents(it) }
+            if (discrete && directed) guidance?.componentRounding?.let { return proposeComponents(it) }
+            var stage = when {
+                guidance == null -> RootRoundingStage.NEAREST
+                !discrete || directed -> guidance.stage
+                else -> RootRoundingStage.NEAREST
+            }
+            while (true) {
+                val activeSeed = if (stage == RootRoundingStage.SEED) {
+                    val target = guidance?.seedSample ?: seed
+                    if (target == null) {
+                        completeStage(stage)
+                        stage = RootRoundingStage.UP
+                        guidance?.stage = stage
+                        continue
                     }
-                    rounding = if (rounding == LpRounding.NEAREST) LpRounding.UP else LpRounding.DOWN
-                    guidance?.rounding = rounding
+                    guidance?.seedSample = target
+                    target
+                } else null
+                val rounding = when (stage) {
+                    RootRoundingStage.NEAREST, RootRoundingStage.SEED -> LpRounding.NEAREST
+                    RootRoundingStage.UP -> LpRounding.UP
+                    RootRoundingStage.DOWN -> LpRounding.DOWN
                 }
-            }
-            propose(LpRounding.NEAREST)?.let { return it }
-            if (problem.numRealVars > 0) {
-                if (seed != null) {
-                    propose(LpRounding.NEAREST, seed)?.let { return it }
+                propose(stage, rounding, activeSeed)?.let { return it }
+                primalPropagationWork += session.work - previousWork
+                previousWork = session.work
+                if (rootRoundingInterrupted) return null
+                if (stage == RootRoundingStage.DOWN || (discrete && !directed)) return null
+                session.popToLevel(0)
+                if (discrete && stage == RootRoundingStage.NEAREST && guidance != null && seed == null &&
+                    outcome != "PROPOSED"
+                ) {
+                    prepareComponentRounding(session, guidance, cancellation)?.let { return proposeComponents(it) }
                 }
-                propose(LpRounding.UP)?.let { return it }
-                propose(LpRounding.DOWN)?.let { return it }
+                stage = when (stage) {
+                    RootRoundingStage.NEAREST -> if (discrete) RootRoundingStage.UP else RootRoundingStage.SEED
+                    RootRoundingStage.SEED -> RootRoundingStage.UP
+                    RootRoundingStage.UP -> RootRoundingStage.DOWN
+                    RootRoundingStage.DOWN -> return null
+                }
+                guidance?.stage = stage
             }
-            return null
         }
         return roundings()
     } finally {
@@ -299,7 +319,10 @@ internal fun LpEngine.lpRoundingProbe(
         ) {
             sink.lp.observePrimalPhase("PRIMAL_CP_GUIDANCE", "RETAINED", started.elapsedNow().inWholeNanoseconds)
         } else {
-            if (guidance != null && guidance.pinning === session) guidance.pinning = null
+            if (guidance != null && guidance.pinning === session) {
+                guidance.pinning = null
+                guidance.seedSample = null
+            }
             session.releaseRetainedState()
         }
         if (!rootRoundingInterrupted) {

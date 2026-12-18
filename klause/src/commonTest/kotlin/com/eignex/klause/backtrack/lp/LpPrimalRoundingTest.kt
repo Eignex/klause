@@ -27,6 +27,7 @@ import com.eignex.klause.lp.engine.TableauCutSolver
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
@@ -793,6 +794,110 @@ class LpPrimalRoundingTest {
                     assertNull(proposal)
                 }
             }
+        }
+    }
+
+    @Test
+    fun `interrupted mixed integer acceptance retries completed pins without repeating propagation`() {
+        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) },
+            listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1)),
+            numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
+        val relaxation = CpToLpRelaxation(problem, objective).build(PropagationSession(problem))
+        val primal = DoubleArray(relaxation.model.n)
+        primal[relaxation.intColOf[0]] = 0.4
+        primal[relaxation.intColOf[1]] = 0.6
+        val guidance = RootRoundingWarmStart(objective, relaxation, primal = primal)
+        val factory = RecordingLpEngineFactory()
+        LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true, probe = true)),
+            SolveStatsSink("mixed-pending-admission"), LpSolveContext(factory)).use { engine ->
+            engine.rootRoundingWarmStart = guidance
+            var expired = false
+            assertNull(engine.lpRoundingProbe(objective, ExecutionControl { expired }) {
+                expired = true
+                null
+            })
+            val prefix = assertNotNull(guidance.pinning)
+            assertEquals(IntDomain(0, 0), prefix.intDomain(0))
+            assertEquals(IntDomain(1, 1), prefix.intDomain(1))
+            val paid = engine.primalPropagationWork
+
+            val sample = engine.lpRoundingProbe(objective, ExecutionControl.Never)
+
+            assertEquals(listOf(0L, 1L), assertNotNull(sample).ints.toList())
+            assertEquals(paid, engine.primalPropagationWork)
+            assertTrue(factory.calls.isEmpty())
+        }
+    }
+
+    @Test
+    fun `interrupted mixed integer pinning resumes under a fresh slice without restarting`() {
+        val n = 4
+        val problem = Problem(0, n, Array(n) { IntDomain(0, 100L + it) }, arrayOf<Factor>(
+            Cumulative(IntArray(n) { it }, LongArray(n) { 1L }, LongArray(n) { 1L }, n.toLong()),
+        ), numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
+        val objective = LinearObjective(intCoefficients = LongArray(n) { 1L })
+        val relaxation = CpToLpRelaxation(problem, objective).build(PropagationSession(problem))
+        val guidance = RootRoundingWarmStart(objective, relaxation, primal = DoubleArray(relaxation.model.n))
+        var expired = false
+        val slice = ExecutionControl {
+            if ((guidance.pinning?.decisionLevel ?: 0) > 0) expired = true
+            expired
+        }
+        LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true, probe = true)),
+            SolveStatsSink("mixed-resumed-pins")).use { engine ->
+            engine.rootRoundingWarmStart = guidance
+            assertNull(engine.lpRoundingProbe(objective, slice))
+            val prefix = assertNotNull(guidance.pinning)
+            assertTrue(prefix.probeCancelled)
+            assertEquals(IntDomain(0, 0), prefix.intDomain(0))
+            val paid = engine.primalPropagationWork
+            assertTrue(paid > 0L)
+
+            val sample = engine.lpRoundingProbe(objective, ExecutionControl.Never)
+
+            assertTrue(expired)
+            assertEquals(List(n) { 0L }, assertNotNull(sample).ints.toList())
+            assertEquals(prefix.work, engine.primalPropagationWork)
+            assertTrue(engine.primalPropagationWork > paid)
+            assertNull(engine.rootRoundingWarmStart)
+        }
+    }
+
+    @Test
+    fun `mixed integer rounding advances across nearest seed up and down without repeating completed stages`() {
+        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) },
+            listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 0)),
+            numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 1))
+        val relaxation = CpToLpRelaxation(problem, objective).build(PropagationSession(problem))
+        val primal = DoubleArray(relaxation.model.n)
+        primal[relaxation.intColOf[0]] = 0.4
+        primal[relaxation.intColOf[1]] = 0.6
+        val seed = Sample(BooleanArray(0), longArrayOf(1L, 0L))
+        val guidance = RootRoundingWarmStart(objective, relaxation, primal = primal)
+        val offered = ArrayList<List<Long>>()
+        LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true, probe = true)),
+            SolveStatsSink("mixed-stage-advance")).use { engine ->
+            engine.rootRoundingWarmStart = guidance
+            var paid = 0L
+            val oneStage = ExecutionControl { engine.primalPropagationWork > paid }
+            repeat(4) {
+                paid = engine.primalPropagationWork
+                assertNull(engine.lpRoundingProbe(objective, oneStage, initial = seed) { candidate ->
+                    offered += candidate.ints.toList()
+                    null
+                })
+            }
+
+            assertEquals(
+                listOf(listOf(0L, 1L), listOf(1L, 0L), listOf(1L, 1L), listOf(0L, 0L)),
+                offered,
+            )
+            val completedWork = engine.primalPropagationWork
+            assertNull(engine.lpRoundingProbe(objective, ExecutionControl.Never, initial = seed))
+            assertEquals(completedWork, engine.primalPropagationWork)
+            assertNull(engine.rootRoundingWarmStart)
         }
     }
 }
