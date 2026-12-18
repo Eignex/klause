@@ -17,12 +17,8 @@ import com.eignex.klause.solver.result.RunStats
 import com.eignex.klause.solver.result.SearchStats
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
-import com.eignex.klause.theory.qfnia.NonlinearIntegerCellStats
 import com.eignex.klause.theory.qfnia.NonlinearIntegerCursor
 import com.eignex.klause.theory.qfnia.NonlinearIntegerParams
-import com.eignex.klause.theory.qfnia.NonlinearIntegerResidueCounts
-import com.eignex.klause.theory.qfnia.NonlinearIntegerRootCounts
-import com.eignex.klause.theory.qfnia.NonlinearIntegerRootStore
 import com.eignex.klause.theory.qfnia.NonlinearIntegerStrategy
 import com.eignex.klause.theory.qfnia.integerSeeds
 import com.eignex.klause.theory.qfnia.solveNonlinearIntegers
@@ -64,21 +60,9 @@ data class NonlinearIntegerTheoryParams(
     val maximumMoves: Long = 256,
     /** Containing decision/move allowance, shared across every strategy. */
     val nodeBudget: NodeBudget? = null,
-    /** Enable bounded checked univariate cell production in polynomial completions. */
-    val cellRefinement: Boolean = false,
-    /** Filter fixed integer tuples using checked mandatory cells of the original source. */
-    val reuseSourceCells: Boolean = false,
-    /** Alternate ordinary traversal with nearest cell-complement tuples, retaining visited fallback. */
-    val steerSourceCells: Boolean = false,
-    /** Admit complete integer root sets of mandatory unary polynomial equalities on original integers. */
-    val admitIntegerRoots: Boolean = false,
-    /** Enable bounded integer residue refutations and Boolean consumption of impossible equality atoms. */
-    val residueRefutation: Boolean = false,
 ) {
     init {
         require(maximumCandidates >= 0 && maximumMoves >= 0)
-        require(!reuseSourceCells || cellRefinement) { "integer cell reuse requires cell refinement" }
-        require(!steerSourceCells || reuseSourceCells) { "integer cell steering requires cell reuse" }
     }
 }
 
@@ -148,20 +132,6 @@ internal class NonlinearIntegerInvocation(
         private set
     private var searchStats = SolveStats.EMPTY
     val nativeStats: QfNraStats get() = native
-    private var completedCells = NonlinearIntegerCellStats()
-    private var retainedCells = NonlinearIntegerCellStats()
-    private var completedChecks = 0L
-    private var retainedChecks = 0L
-    internal val cellStats: NonlinearIntegerCellStats get() = completedCells + retainedCells
-    internal val completionChecks: Long get() = completedChecks + retainedChecks
-    private val roots = NonlinearIntegerRootStore(source)
-    private var completedRoots = NonlinearIntegerRootCounts()
-    private var retainedRoots = NonlinearIntegerRootCounts()
-    internal val rootCounts: NonlinearIntegerRootCounts get() = completedRoots + retainedRoots
-    private var completedResidues = NonlinearIntegerResidueCounts()
-    private var retainedResidues = NonlinearIntegerResidueCounts()
-    internal val residueCounts: NonlinearIntegerResidueCounts
-        get() = completedResidues + retainedResidues
     private val external = polynomial.timeout.withAccounting(polynomial.cancellation) or polynomial.cancellation
     private val stop = external or ExecutionControl {
         polynomial.maximumWork?.let { native.workSpent >= it } == true || resource != null ||
@@ -257,9 +227,6 @@ internal class NonlinearIntegerInvocation(
                 native.dyadicPreExtractionDeclines,
             ),
             resource,
-            integerCells = cellReuseStats(params, listOf(this)),
-            integerRoots = integerRootStats(params, listOf(this)),
-            integerResidues = integerResidueStats(params, listOf(this)),
         )
     }
 
@@ -310,7 +277,6 @@ internal class NonlinearIntegerInvocation(
                 arithmetic = QfNraParams(
                     stop, polynomial.maximumWork,
                     PolynomialLimits(polynomial.maximumDenseCoefficients, polynomial.maximumMatrixCells),
-                    cellRefinement = params.cellRefinement,
                 ),
                 maximumCandidates = minOf(
                     params.maximumCandidates,
@@ -319,13 +285,8 @@ internal class NonlinearIntegerInvocation(
                 ),
                 strategy = NonlinearIntegerStrategy.SEARCH,
                 seed = slot.seed,
-                reuseSourceCells = params.reuseSourceCells,
-                steerSourceCells = params.steerSourceCells,
-                admitIntegerRoots = params.admitIntegerRoots,
-                residueRefutation = params.residueRefutation,
             ),
             pins,
-            roots,
         )
         private val slice: SliceBudget = SliceBudget({
             saturatedAdd(cursor.stats.candidates, cursor.stats.polynomial.workSpent)
@@ -344,10 +305,6 @@ internal class NonlinearIntegerInvocation(
             val cap = minOf(offered, nodeBudget?.allowance?.decisionsLeft() ?: Long.MAX_VALUE)
             val checked = cursor.runSlice(segment, cap)
             native = cursor.stats.polynomial
-            retainedCells = cursor.stats.cells
-            retainedRoots = cursor.stats.roots
-            retainedResidues = cursor.stats.residues
-            retainedChecks = cursor.stats.checks
             searchStats = searchStats.copy(search = SearchStats(nodes = SumResult(cursor.stats.candidates.toDouble())))
             var charged = cursor.stats.candidates - before
             while (charged > 0) {
@@ -432,7 +389,6 @@ internal class NonlinearIntegerInvocation(
                 arithmetic = QfNraParams(
                     stop or cancellation, remaining,
                     PolynomialLimits(polynomial.maximumDenseCoefficients, polynomial.maximumMatrixCells),
-                    cellRefinement = params.cellRefinement,
                 ),
                 maximumCandidates = cap,
                 strategy = if (heuristic && source.integerCoordinates.count {
@@ -444,19 +400,10 @@ internal class NonlinearIntegerInvocation(
                     NonlinearIntegerStrategy.SEARCH
                 },
                 seed = polynomial.strategy.backtrack.randomSeed ?: 1L,
-                reuseSourceCells = params.reuseSourceCells,
-                steerSourceCells = params.steerSourceCells,
-                admitIntegerRoots = params.admitIntegerRoots,
-                residueRefutation = params.residueRefutation,
             ),
             condition,
-            roots,
         )
         val observed = execution.stats.polynomial
-        completedCells += execution.stats.cells
-        completedRoots += execution.stats.roots
-        completedResidues += execution.stats.residues
-        completedChecks += execution.stats.checks
         native = QfNraStats(
             saturatedAdd(native.projectedPolynomials, observed.projectedPolynomials),
             saturatedAdd(native.liftedCells, observed.liftedCells),

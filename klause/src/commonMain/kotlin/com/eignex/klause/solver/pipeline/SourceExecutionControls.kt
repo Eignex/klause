@@ -192,11 +192,6 @@ internal fun bindSourceExecutionControls(
             reader.defaulted(ExecutionOption.niaCandidates, defaults.maximumCandidates) ?: Long.MAX_VALUE,
             reader.defaulted(ExecutionOption.niaMoves, defaults.maximumMoves) ?: Long.MAX_VALUE,
             budget,
-            reader.defaulted(ExecutionOption.niaCellRefinement, defaults.cellRefinement),
-            reader.defaulted(ExecutionOption.niaCellReuse, defaults.reuseSourceCells),
-            reader.defaulted(ExecutionOption.niaCellSteering, defaults.steerSourceCells),
-            reader.defaulted(ExecutionOption.niaIntegerRoots, defaults.admitIntegerRoots),
-            reader.defaulted(ExecutionOption.niaResidues, defaults.residueRefutation),
         )
     } else {
         null

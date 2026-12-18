@@ -211,21 +211,6 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
         /** Nonlinear integer heuristic moves; null means unlimited. */
         val niaMoves: ExecutionOption<Long?> = ExecutionOption("nia-moves", ValueKind.ALLOWANCE)
 
-        /** Bounded checked univariate producer for nonlinear integer completions. */
-        val niaCellRefinement: ExecutionOption<Boolean> = ExecutionOption("nia-cell-refinement", ValueKind.BOOLEAN)
-
-        /** Reuse source-scoped cells to filter unvisited fixed integer tuples. */
-        val niaCellReuse: ExecutionOption<Boolean> = ExecutionOption("nia-cell-reuse", ValueKind.BOOLEAN)
-
-        /** Alternate integer proposals with exact checked source-cell complements. */
-        val niaCellSteering: ExecutionOption<Boolean> = ExecutionOption("nia-cell-steering", ValueKind.BOOLEAN)
-
-        /** Admit complete integer root sets of mandatory unary polynomial equalities. */
-        val niaIntegerRoots: ExecutionOption<Boolean> = ExecutionOption("nia-integer-roots", ValueKind.BOOLEAN)
-
-        /** Refute integer equality subsystems and exclude impossible atoms by bounded residue checks. */
-        val niaResidues: ExecutionOption<Boolean> = ExecutionOption("nia-residues", ValueKind.BOOLEAN)
-
         /** Native heuristic proposal cap. */
         val maxFlips: ExecutionOption<Long> = ExecutionOption("max-flips", ValueKind.LONG)
 
@@ -615,7 +600,6 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
                 sourceRefutationReuse,
                 sourceRefutationPropagation,
                 nraWorkLimit, nraDenseCoefficients, nraMatrixCells, niaCandidates, niaMoves,
-                niaCellRefinement, niaCellReuse, niaCellSteering, niaIntegerRoots, niaResidues,
                 maxFlips, maxInstructions, alnsIterations, sharedRestart, openBranching,
                 openHintFlips, openHintMinSplits, openLinearIncremental,
                 maxDecisions, luby, adaptiveRestart, emaRestart, modeSwitchingRestart,

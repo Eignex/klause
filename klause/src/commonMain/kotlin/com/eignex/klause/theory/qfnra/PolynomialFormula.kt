@@ -41,13 +41,10 @@ internal class PolynomialFormula private constructor(
     fun booleanRegions(
         arithmetic: PolynomialArithmetic,
         progress: PolynomialQueryProgress? = null,
-        onPartialCheck: ((Any, List<PolynomialAtom>) -> Unit)? = null,
-        coupled: PolynomialCoupledSections? = null,
-        onCoupledConflict: ((List<PolynomialAtom>) -> Unit)? = null,
         arithmeticPruning: Boolean = true,
         onConflict: ((List<PolynomialAtom>) -> Unit)? = null,
     ): Iterator<PolynomialBooleanRegion?> = PolynomialBooleanRegions(nodes, root, atoms, arithmetic, progress,
-        onConflict, onPartialCheck, coupled, onCoupledConflict, arithmeticPruning).prepare()
+        onConflict, arithmeticPruning).prepare()
 
     fun withAtoms(replacements: List<PolynomialAtom>, arithmetic: PolynomialArithmetic): PolynomialFormula {
         require(replacements.size == atoms.size)

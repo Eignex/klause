@@ -101,8 +101,6 @@ internal class WitnessProbe(
     private val algebraic: AlgebraicArithmetic,
     private val work: QfNraWork? = null,
 ) {
-    var failureCapture: PolynomialFailureCapture? = null
-    var captureSnapshot: Long = 0
     private var proposals = 0
     private var queries = 0
     private var retentionGuides: Pair<List<PolynomialAtom>, List<Int>>? = null
@@ -401,11 +399,9 @@ internal class WitnessProbe(
         val context = retentionGuides
         val result = checkSample(
             formula, point, boolCount, arithmetic, algebraic,
-            if (context == null && rank == null && failureCapture == null) null else { captured, signs ->
+            if (context == null && rank == null) null else { captured, signs ->
                 if (context != null) retainRejectedPoint(captured, signs, context)
                 rank?.invoke(signs)
-                failureCapture?.rejected(formula, null, point, null, captureSnapshot,
-                    work?.spentWork ?: 0, arithmetic, signs)
             },
             reusePowers = true,
         )
@@ -419,16 +415,8 @@ internal class WitnessProbe(
         val context = retentionGuides
         return checkLineSample(
             formula, point, boolCount, arithmetic, algebraic,
-            if (context == null && failureCapture == null) null else { captured, signs ->
-                if (context != null) retainRejectedPoint(captured, signs, context)
-                failureCapture?.let { capture ->
-                    val coordinates = (0 until captured.coordinateCount).associateWith {
-                        arithmetic.step()
-                        captured.coordinate(it)
-                    }
-                    capture.rejected(formula, null, coordinates, null, captureSnapshot,
-                        work?.spentWork ?: 0, arithmetic, signs)
-                }
+            if (context == null) null else { captured, signs ->
+                retainRejectedPoint(captured, signs, context)
             },
         )
     }

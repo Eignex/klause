@@ -220,22 +220,6 @@ class SourceExecutionControlsTest {
     }
 
     @Test
-    fun `pure real sources should reject integer residue authority`() {
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SmtLib.parse("(declare-const x Real) (declare-const y Real) " +
-                "(assert (= (+ (* x x) (* y y)) 3))").source,
-            ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-        ))
-
-        val failure = assertFailsWith<PipelineConfigException> {
-            SourceSetup.execute(SourceExecutionRequest(invocation,
-                ExecutionOptions.parse(listOf("nia-residues=true"))))
-        }
-
-        assertTrue("nia-residues" in assertNotNull(failure.message))
-    }
-
-    @Test
     fun `retired numerical resolution settings should be rejected during source setup`() {
         val source = SourceAttachment(
             LinearSourceProblem(listOf(LinearSourceVariable("x", true)), emptyList()), ProblemSettings(),
@@ -570,41 +554,6 @@ class SourceExecutionControlsTest {
         assertEquals(7L, params.maximumCandidates)
         assertEquals(11L, params.maximumMoves)
         assertEquals(128L, params.polynomial.maximumWork)
-    }
-
-    @Test
-    fun `nonlinear cell controls should retain independent producer and consumer switches`() {
-        for ((reuse, steering) in listOf(false to false, true to false, true to true)) {
-            val options = ExecutionOptions.parse(listOf("nia-cell-refinement=true", "nia-cell-reuse=$reuse",
-                "nia-cell-steering=$steering"))
-            val invocation = SourceSetup.prepare(SourceSetupRequest(
-                SmtLib.parse("(declare-const x Int) (assert (= (* x x) 2))").source,
-                ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-            ))
-
-            val params = assertNotNull(SourceExecutionRequest(invocation, options).nonlinearInteger)
-
-            assertTrue(params.cellRefinement)
-            assertEquals(reuse, params.reuseSourceCells)
-            assertEquals(steering, params.steerSourceCells)
-        }
-    }
-
-    @Test
-    fun `nonlinear root admission should stay disabled unless requested`() {
-        for ((arguments, expected) in listOf(emptyList<String>() to false, listOf("nia-integer-roots=true") to true)) {
-            val invocation = SourceSetup.prepare(SourceSetupRequest(
-                SmtLib.parse("(declare-const x Int) (assert (= (* x x) 2))").source,
-                ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-            ))
-
-            val params = assertNotNull(
-                SourceExecutionRequest(invocation, ExecutionOptions.parse(arguments)).nonlinearInteger,
-            )
-
-            assertEquals(expected, params.admitIntegerRoots)
-            assertFalse(params.cellRefinement)
-        }
     }
 
     @Test
