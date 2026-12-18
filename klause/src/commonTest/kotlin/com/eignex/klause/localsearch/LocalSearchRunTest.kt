@@ -130,4 +130,17 @@ class LocalSearchRunTest {
         assertIs<SolveResult.Sat>(next.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L))
         next.close()
     }
+
+    @Test
+    fun `work scheduled slices should cancel scoring when inspection budget is exhausted`() {
+        val control = LocalSearchRunControl(ExecutionControl.Never)
+        control.offer(ExecutionControl.workScheduled(), Long.MAX_VALUE, 100L, 100L, 1L)
+
+        assertFalse(control.cancellation())
+        control.charge(4_000L)
+
+        assertTrue(control.inspectionBudgetExhausted)
+        assertTrue(control.cancellation())
+        assertEquals(1L, control.auxiliaryWork)
+    }
 }

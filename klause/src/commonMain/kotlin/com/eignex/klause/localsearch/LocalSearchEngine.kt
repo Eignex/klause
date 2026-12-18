@@ -325,12 +325,12 @@ internal class LocalSearchEngine(
         if (state.invariants?.hasBooleanLiterals == true) {
             state.booleanRepairs = preparedValue(BooleanRepairClosure.preparation(state), params, checkpoint).closure
         }
-        if (state.booleanRepairs == null) {
+        if (state.booleanRepairs == null && !params.cancellation.workScheduled) {
             state.inspectionWork = null
             state.repairWork = null
         }
-        timing?.inspectionVisits = checkpoint?.takeIf { state.booleanRepairs != null }?.let { { it.inspectionVisits } }
-        timing?.repairVisits = checkpoint?.takeIf { state.booleanRepairs != null }?.let { { it.repairVisits } }
+        timing?.inspectionVisits = checkpoint?.takeIf { state.inspectionWork != null }?.let { { it.inspectionVisits } }
+        timing?.repairVisits = checkpoint?.takeIf { state.repairWork != null }?.let { { it.repairVisits } }
         return state
     }
 
@@ -623,7 +623,7 @@ internal class LocalSearchEngine(
         val maxFlips = moveCap(params)
         return sequence {
             val state = newSatisfyState(params, effectiveAssumptions, warm, seed, checkpoint, timing)
-            val progress = LocalSearchProgress(state, params, warm, sink)
+            val progress = LocalSearchProgress(state, params, warm, sink, checkpoint)
             var flipsSinceRestart = 0
             var bestCost = state.cost
             // Only the final built-in random policies ignore anchors; custom policies retain their protocol.
@@ -810,7 +810,7 @@ internal class LocalSearchEngine(
             CircuitMoveCompletion.create(state, it, checkpoint)
         }
         traceStart(state, params.initialAssignment, params.randomSeed, "initial-descent")
-        val progress = LocalSearchProgress(state, params, warm, sink)
+        val progress = LocalSearchProgress(state, params, warm, sink, checkpoint)
         // An objective whose sum can pass the 64-bit range is scored from snapshots, which sum it exactly; the live
         // assignment's Long evaluation would wrap.
         val wideObjective = objective is LinearObjective && objective.isWideOver(state.rootDomains)

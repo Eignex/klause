@@ -25,6 +25,11 @@ class SliceBudgetTest {
         slice.begin(sliceMillis = Long.MAX_VALUE, sliceNodes = -1L)
 
         assertFalse(slice.expired())
+        assertEquals(null, slice.deadline)
+
+        slice.begin(sliceMillis = 60_000L, sliceNodes = -1L)
+
+        assertFalse(slice.expired())
         assertFalse(slice.deadline!!.hasPassedNow())
     }
 

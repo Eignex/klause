@@ -1,6 +1,7 @@
 package com.eignex.klause.bench.metric
 
 import java.security.MessageDigest
+import java.util.Locale
 
 internal object ComponentSignatures {
     fun fromStats(stats: Map<String, String>): Map<String, String> {
@@ -47,7 +48,7 @@ internal object ComponentSignatures {
             feed(key)
             feed(value)
         }
-        return digest.digest().joinToString("") { "%02x".format(it) }
+        return digest.digest().joinToString("") { "%02x".format(Locale.ROOT, it) }
     }
 
     private fun isTimingKey(key: String): Boolean =

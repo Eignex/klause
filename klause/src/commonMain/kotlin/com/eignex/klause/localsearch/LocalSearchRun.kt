@@ -21,6 +21,7 @@ internal fun interface LocalSearchCheckpoint : WorkMeter {
 
     val inspectionVisits: Long get() = 0L
     val inspectionBudgetExhausted: Boolean get() = false
+    val auxiliaryWork: Long get() = 0L
     val repairVisits: Long get() = 0L
     val repairWork: WorkMeter get() = this
 }
@@ -56,7 +57,7 @@ internal class LocalSearchRunControl(private val lifetime: ExecutionControl) : L
         private set
     val cancellation: ExecutionControl = followStopControl { token }
     val work: Long get() = slice.spent()
-    val auxiliaryWork: Long get() = pricedInspections / PROPAGATION_WORK_PER_NODE
+    override val auxiliaryWork: Long get() = pricedInspections / PROPAGATION_WORK_PER_NODE
     override val inspectionBudgetExhausted: Boolean get() = slice.remainingNodes() == 0L
 
     override fun charge(units: Long) {
@@ -76,13 +77,16 @@ internal class LocalSearchRunControl(private val lifetime: ExecutionControl) : L
         slice.noteOverspend()
         this.instructionsPerWork = instructionsPerWork
         hasSliceAllowance = slice.begin(millis, sliceNodes)
-        token = ( if (millis == Long.MAX_VALUE) {
-            lifetime.lifetimeCancellation() or global
+        val base = lifetime.lifetimeCancellation() or global
+        token = (if (millis == Long.MAX_VALUE) {
+            if (global.workScheduled && slice.workBounded && available > 0L) {
+                base or ExecutionControl { inspectionBudgetExhausted }
+            } else {
+                base
+            }
         } else {
-            lifetime.lifetimeCancellation() or global or
-                ExecutionControl.until(TimeSource.Monotonic.markNow() + millis.milliseconds)
-        }
-            ).bindStopControl()
+            base or ExecutionControl.until(TimeSource.Monotonic.markNow() + millis.milliseconds)
+        }).bindStopControl()
         limit = this.instructions + minOf(instructions, available, Long.MAX_VALUE - this.instructions)
     }
 
