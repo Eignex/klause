@@ -9,7 +9,6 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.arithmetic.RealLinearInterval
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
@@ -188,11 +187,6 @@ object LpAutoConfig {
                 is LinearIntervalIndicator -> {
                     lpEmittable = true
                     rows += f.guardedRows.size
-                }
-
-                is RealLinearInterval -> {
-                    lpEmittable = true
-                    rows += f.linearForm.rows.size
                 }
 
                 is ReifiedLinear -> {

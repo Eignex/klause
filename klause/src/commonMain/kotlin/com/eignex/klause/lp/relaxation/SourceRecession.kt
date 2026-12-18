@@ -8,7 +8,6 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
-import com.eignex.klause.factor.arithmetic.RealLinearInterval
 import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.factor.arithmetic.indicatedLinearForm
 import com.eignex.klause.factor.global.AllDifferent
@@ -107,7 +106,6 @@ private fun keepsWithinTolerance(factor: Factor, point: Sample, direction: List<
     return when (factor) {
         is ExactLinear -> factor.keeps(point, direction, sided = false)
         is ExactLinearInterval -> factor.linearForm.rows.all { it.keeps(point, direction, sided = false) }
-        is RealLinearInterval -> factor.keeps(point, direction, sided = false)
         is Linear -> factor.keepsLinear(point, direction, sided = false)
         is Abs -> {
             if (!factor.isReal) return false
@@ -141,7 +139,6 @@ private fun keeps(factor: Factor, point: Sample, direction: List<BigFraction>): 
         is AllDifferent -> factor.isAffine && factor.keeps(point, direction)
         is ExactLinear -> factor.keeps(point, direction)
         is ExactLinearInterval -> factor.linearForm.rows.all { it.keeps(point, direction) }
-        is RealLinearInterval -> factor.keeps(point, direction, sided = true)
         is Linear -> factor.keepsLinear(point, direction, sided = true)
 
         // The Boolean's pin selects the atom or its exact complement, which flips the side and the strictness.
@@ -301,15 +298,6 @@ private fun Linear.keepsLinear(point: Sample, direction: List<BigFraction>, side
         }
     }
 }
-
-private fun RealLinearInterval.keeps(point: Sample, direction: List<BigFraction>, sided: Boolean): Boolean =
-    linearForm.rows.all { row ->
-        val constants = row.constants as RealConstants
-        rowKeeps(
-            intArrayOf(), constants.intCoefficients, realVars, constants.realCoefficients,
-            row.relation, constants.bound, constants.strict, point, direction, sided,
-        )
-    }
 
 private fun LinearRow.keeps(point: Sample, direction: List<BigFraction>, sided: Boolean = true): Boolean {
     val constants = constants as? IntegralConstants ?: return false

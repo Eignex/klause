@@ -6,7 +6,6 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.factor.arithmetic.LinearStorage
-import com.eignex.klause.factor.arithmetic.RealLinearInterval
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
@@ -276,15 +275,6 @@ internal object PresolveMatrixCodec {
 
             is ExactLinearInterval -> matrix.addRow(
                 row = rowFromExactLinearInterval(factor),
-                implied = isImplied,
-                origin = factor,
-                foldSingleVar = foldSingleVar,
-                markAsModified = markAsModified,
-                control = scan,
-            )
-
-            is RealLinearInterval -> matrix.addRow(
-                row = rowFromRealLinearInterval(factor),
                 implied = isImplied,
                 origin = factor,
                 foldSingleVar = foldSingleVar,
@@ -576,23 +566,6 @@ internal object PresolveMatrixCodec {
             activator = LinearRow.ALWAYS,
             lowerDivisor = factor.lowerDivisor,
             upperDivisor = factor.upperDivisor,
-        )
-    }
-
-    internal fun rowFromRealLinearInterval(factor: RealLinearInterval): MatrixRow {
-        val realVars = factor.realVars
-        val coeffs = factor.realCoefficients
-        val refs = IntArray(realVars.size) { Term.ofRealVar(realVars[it]) }
-        val vals = DoubleArray(realVars.size) { coeffs.at(it) }
-        val interval = factor.interval
-        return MatrixRow.ofDouble(
-            refs = refs,
-            coeffs = vals,
-            lower = interval.lower ?: Double.NEGATIVE_INFINITY,
-            upper = interval.upper ?: Double.POSITIVE_INFINITY,
-            lowerStrict = interval.lowerStrict,
-            upperStrict = interval.upperStrict,
-            activator = LinearRow.ALWAYS,
         )
     }
 
@@ -1182,7 +1155,11 @@ internal object PresolveMatrixCodec {
             } else if (intCount == 0 && row.hasLower && row.hasUpper && row.lower < row.upper &&
                 !row.lowerStrict && !row.upperStrict
             ) {
-                listOf(RealLinearInterval.of(realVars, realCoeffs, row.lower, row.upper))
+                listOf(
+                    Linear.realInterval(
+                        emptyIntArray(), emptyDoubleArray(), realVars, realCoeffs, row.lower, row.upper,
+                    ),
+                )
             } else if (row.excluded) {
                 listOf(Linear(intVars, intCoeffs, realVars, realCoeffs, LinearOp.NE, row.lower, strict = false))
             } else if (row.hasLower && row.hasUpper && row.lower == row.upper && !row.lowerStrict && !row.upperStrict) {

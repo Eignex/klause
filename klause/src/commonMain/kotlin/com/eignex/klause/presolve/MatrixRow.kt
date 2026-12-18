@@ -233,7 +233,7 @@ internal sealed class MatrixRow(
         fun coeff(k: Int): BigInt = coeffs[k]
     }
 
-    // Floating binary64 storage for RealConstants and RealLinearInterval rows.
+    // Floating binary64 storage for RealConstants rows.
     class DoubleRow internal constructor(
         refs: IntArray,
         val coeffs: DoubleArray,

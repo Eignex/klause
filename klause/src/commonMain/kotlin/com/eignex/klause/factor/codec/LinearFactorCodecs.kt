@@ -8,7 +8,6 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.factor.arithmetic.LinearStorage
-import com.eignex.klause.factor.arithmetic.RealLinearInterval
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.factor.arithmetic.splitRealConsts
@@ -95,16 +94,6 @@ internal class ExactLinearIntervalPayload(
     @Serializable(with = BigIntSerializer::class) val upper: BigInt? = null,
     @Serializable(with = BigIntSerializer::class) val lowerDivisor: BigInt = BIG_ONE,
     @Serializable(with = BigIntSerializer::class) val upperDivisor: BigInt = BIG_ONE,
-)
-
-@Serializable
-internal class RealLinearIntervalPayload(
-    val vars: IntArray,
-    val coefficients: DoubleArray,
-    val lower: Double? = null,
-    val upper: Double? = null,
-    val lowerStrict: Boolean = false,
-    val upperStrict: Boolean = false,
 )
 
 @Serializable
@@ -409,23 +398,6 @@ internal fun linearFactorCodecs(): List<FactorCodec<*, *>> = listOf(
         "exactLinearInterval",
         { it.payload() },
         { it.toInterval() },
-    ),
-    factorCodec<RealLinearInterval, RealLinearIntervalPayload>(
-        "realLinearInterval",
-        { row ->
-            RealLinearIntervalPayload(
-                row.realCoefficients.sourceVariables(row.realVars),
-                row.realCoefficients.sourceCoefficients(),
-                row.interval.lower,
-                row.interval.upper,
-                row.interval.lowerStrict,
-                row.interval.upperStrict,
-            )
-        },
-        {
-            require(!it.lowerStrict && !it.upperStrict) { "a real interval must have closed sides" }
-            RealLinearInterval.of(it.vars, it.coefficients, it.lower, it.upper)
-        },
     ),
     factorCodec<LinearIndicator, LinearIndicatorPayload>(
         "linearIndicator",

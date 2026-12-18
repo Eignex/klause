@@ -10,7 +10,6 @@ import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
-import com.eignex.klause.factor.arithmetic.RealLinearInterval
 import com.eignex.klause.factor.arithmetic.indicatedLinearForm
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
@@ -53,7 +52,7 @@ import com.eignex.util.numbers.toLongExact
 
 internal fun Factor.hasCapturedLinearTolerance(): Boolean =
     this is Linear || this is ExactLinear || this is ExactLinearInterval || this is LinearIndicator ||
-        this is RealLinearInterval || this is LinearIntervalIndicator
+        this is LinearIntervalIndicator
 
 private val STRICT_REAL_MARGIN = BigFraction.of(BIG_ONE, bigIntOf(1_000_000))
 

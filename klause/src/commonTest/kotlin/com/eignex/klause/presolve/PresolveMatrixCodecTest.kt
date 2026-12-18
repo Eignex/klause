@@ -8,7 +8,6 @@ import com.eignex.klause.factor.arithmetic.ExactRealEquality
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
-import com.eignex.klause.factor.arithmetic.RealLinearInterval
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
@@ -68,7 +67,7 @@ class PresolveMatrixCodecTest {
                 BigFraction.of(bigIntOf(1), bigIntOf(6)),
                 BigFraction.of(bigIntOf(5), bigIntOf(2)),
             ),
-            RealLinearInterval.of(intArrayOf(0, 1), doubleArrayOf(1.0, 2.0), -1.0, 4.0),
+            Linear.realInterval(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 2.0), -1.0, 4.0),
             ExactRealEquality(
                 SourceRealId(2),
                 ExactRealValue(ExactRealExpression.Pi),
