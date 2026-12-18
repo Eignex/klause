@@ -26,7 +26,7 @@ import com.github.ajalt.clikt.core.PrintHelpMessage
 import com.github.ajalt.clikt.core.PrintMessage
 import com.github.ajalt.clikt.core.UsageError
 
-/** Solves one instance or runs a CLI subcommand (`solve`, `fzn`, `params`, `formats`, `completions`). */
+/** Solves one instance or runs a CLI subcommand (`solve`, `fzn`, `minizinc`, `params`, `formats`, `completions`). */
 fun main(args: Array<String>) {
     val code = runCli(args)
     if (code != EXIT_OK) exitProcess(code)

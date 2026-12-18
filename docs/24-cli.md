@@ -40,13 +40,16 @@ See the [Java launcher reference](https://docs.oracle.com/en/java/javase/25/docs
 
 ## Commands, formats and dispatch
 
-The root command exposes five subcommands:
+The root command exposes six subcommands:
 
 - `solve [options] <file>` (also the direct shorthand `klause [options] <file>`): solves one model
   with strict unknown-flag rejection and extension-based format detection.
 - `fzn [options] <file>`: MiniZinc/FlatZinc solver protocol entry point. Always selects MiniZinc
   mode and ignores unknown flags with a stderr note so standard MiniZinc flags Klause does not
   implement do not abort a run.
+- `minizinc install|uninstall [--dir DIR] [--executable PATH]`: installs or removes `klause.msc`
+  and the embedded MiniZinc predicate library in `~/.minizinc` so `minizinc --solver klause` works
+  from a standalone binary without wrappers or `MZN_SOLVER_PATH`.
 - `params [filter]`: lists available `--param key=value` solver parameters and environment knobs.
 - `formats`: lists supported input formats, extensions, aliases and compression suffixes.
 - `completions bash|zsh|fish`: emits a shell completion script.

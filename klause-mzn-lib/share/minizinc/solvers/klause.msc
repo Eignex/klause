@@ -7,6 +7,13 @@
   "executable": "../../../bin/klause-fzn",
   "tags": ["cp", "int", "finite-domain"],
   "stdFlags": ["-a", "-i", "-n", "-s", "-v", "-t", "-r", "-p", "-f"],
+  "extraFlags": [
+    ["--engine", "Solving engine", "opt:mixed:backtrack:fixed:localsearch:alns", "mixed"],
+    ["--presolve", "Presolve strength", "opt:default:off:conservative:aggressive", "default"],
+    ["--lp", "LP relaxation ceiling", "opt:aggressive:default:conservative:off", "aggressive"],
+    ["--exact", "Certify LP deductions and real completions exactly", "bool", "false"],
+    ["--reproducible", "Schedule work deterministically on one core", "bool", "false"]
+  ],
   "supportsMzn": false,
   "supportsFzn": true,
   "needsSolns2Out": true,

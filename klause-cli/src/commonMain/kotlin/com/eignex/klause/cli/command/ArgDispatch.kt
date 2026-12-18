@@ -6,7 +6,7 @@ import com.eignex.util.process.printErrorLine
 import com.github.ajalt.clikt.core.CoreCliktCommand
 import com.github.ajalt.clikt.core.parse
 
-private val SUBCOMMANDS = setOf("solve", "fzn", "params", "formats", "completions")
+private val SUBCOMMANDS = setOf("solve", "fzn", "minizinc", "params", "formats", "completions")
 private val HELP_FLAGS = setOf("-h", "--help")
 private val LEGACY_BOOL_FLAGS = mapOf(
     "--source-tolerance-envelope" to "--no-source-tolerance-envelope",

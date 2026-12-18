@@ -34,6 +34,13 @@ To build the CLI from source:
 ./klause-cli/build/bin/linuxX64/releaseExecutable/klause-cli.kexe --help
 ```
 
+To register Klause with MiniZinc (using the embedded predicate library):
+
+```sh
+klause minizinc install
+minizinc --solver klause model.mzn
+```
+
 To use Klause as a Kotlin Multiplatform library, add `com.eignex:klause:<version>` from Maven Central. See the [user guide](https://eignex.com/docs/klause/) for library setup and shell completions (`klause completions bash|zsh|fish`).
 
 ## Model support

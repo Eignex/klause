@@ -15,6 +15,7 @@ import com.eignex.klause.cli.config.integerBound
 import com.eignex.klause.cli.config.parseDurationMillis
 import com.eignex.klause.cli.config.realBound
 import com.eignex.klause.cli.config.semanticNumber
+import com.eignex.klause.cli.minizinc.MiniZincInstaller
 import com.eignex.klause.cli.mode.MODES
 import com.eignex.klause.cli.usageError
 import com.eignex.klause.config.KlauseConfigSchema
@@ -55,6 +56,7 @@ internal class KlauseRootCommand(private val onAction: (CliAction) -> Unit) : Cl
         subcommands(
             SolveCommand(onAction),
             FznCommand(onAction),
+            MinizincCommand(onAction),
             ParamsCommand(onAction),
             FormatsCommand(onAction),
             CompletionsCommand(this, onAction),
@@ -72,6 +74,7 @@ internal class KlauseRootCommand(private val onAction: (CliAction) -> Unit) : Cl
             "  $CLI_NAME -e cp -p 4 -t 30s model.mps",
             "  $CLI_NAME solve --format dimacs - < instance.cnf",
             "  $CLI_NAME fzn -a -s model.fzn",
+            "  $CLI_NAME minizinc install",
             "  $CLI_NAME params lp",
             "  $CLI_NAME formats",
         ).joinToString("\u0085")
@@ -389,6 +392,80 @@ internal class CompletionsCommand(
 
     override fun run() {
         onAction(CliAction.Output(CompletionGenerator.generateCompletionForCommand(root, shell.lowercase())))
+    }
+}
+
+internal class MinizincCommand(onAction: (CliAction) -> Unit) : CliktCommand(name = "minizinc") {
+    init {
+        subcommands(
+            MinizincInstallCommand(onAction),
+            MinizincUninstallCommand(onAction),
+        )
+    }
+
+    override fun help(context: Context): String =
+        "Install or remove Klause's MiniZinc solver configuration and predicate library."
+
+    override fun run() = Unit
+}
+
+internal class MinizincInstallCommand(
+    private val onAction: (CliAction) -> Unit,
+) : CliktCommand(name = "install") {
+    val dir by option(
+        "--dir",
+        metavar = "DIR",
+        help = "MiniZinc user config directory (default: ~/.minizinc)",
+    )
+    val executable by option(
+        "--executable",
+        metavar = "PATH",
+        help = "Klause executable path to record in klause.msc (default: detected automatically)",
+    )
+
+    override fun help(context: Context): String =
+        "Install klause.msc and the embedded predicate library into MiniZinc's user config directory."
+
+    override fun run() {
+        val result = MiniZincInstaller.install(dir, executable)
+        val text = buildString {
+            appendLine("Installed MiniZinc solver configuration:")
+            appendLine("  config:     ${result.configPath}")
+            appendLine("  library:    ${result.libraryDir} (${result.fileCount} files)")
+            appendLine("  executable: ${result.executablePath}")
+            appendLine()
+            appendLine("Verify with:")
+            appendLine("  minizinc --solvers | grep -i klause")
+            append("  minizinc --solver klause model.mzn")
+        }
+        onAction(CliAction.Output(text))
+    }
+}
+
+internal class MinizincUninstallCommand(
+    private val onAction: (CliAction) -> Unit,
+) : CliktCommand(name = "uninstall") {
+    val dir by option(
+        "--dir",
+        metavar = "DIR",
+        help = "MiniZinc user config directory (default: ~/.minizinc)",
+    )
+
+    override fun help(context: Context): String =
+        "Remove klause.msc and the installed predicate library from MiniZinc's user config directory."
+
+    override fun run() {
+        val result = MiniZincInstaller.uninstall(dir)
+        val text = if (!result.removedConfig && !result.removedLibrary) {
+            "No Klause MiniZinc installation found at ${result.configPath}."
+        } else {
+            buildString {
+                appendLine("Removed Klause MiniZinc installation:")
+                if (result.removedConfig) appendLine("  config:  ${result.configPath}")
+                if (result.removedLibrary) appendLine("  library: ${result.libraryDir}")
+            }.trimEnd()
+        }
+        onAction(CliAction.Output(text))
     }
 }
 
