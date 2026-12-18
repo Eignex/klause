@@ -60,6 +60,7 @@ private fun presolveLedgerStatPairs(effort: PresolveEffortStats): List<Pair<Stri
         add(prefix + "NativeWork" to "${calls.sumOf { it.nativeWork }}")
         add(prefix + "NarrowedColumns" to "${calls.sumOf { it.narrowedColumns.toLong() }}")
         add(prefix + "FixedColumns" to "${calls.sumOf { it.fixedColumns.toLong() }}")
+        add(prefix + "RowVisits" to "${calls.sumOf { it.rowVisits }}")
         for (key in calls.flatMap { it.structuralImpact.keys }.distinct().sorted()) {
             val values = calls.mapNotNull { it.structuralImpact[key] }
             val value = if (key.endsWith("MaxSupport") || key.endsWith("MaxDepth")) values.maxOrNull() ?: 0L

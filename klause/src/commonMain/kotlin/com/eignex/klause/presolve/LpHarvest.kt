@@ -29,7 +29,8 @@ import com.eignex.klause.util.ExecutionControl
  *  - a certified-infeasible root relaxation turns [problem] into a proven contradiction;
  *  - [LpEngine.shaveVariableBounds] proves integer bounds tighter than declared;
  *  - [LpEngine.shaveObjectiveLb] proves a lower bound on a single ascending objective variable;
- *  - [LpEngine.redundantConstraints] are dropped and [LpEngine.impliedEqualities] are appended.
+ *  - [LpEngine.redundantConstraintReductions] drops or narrows redundant rows and
+ *    [LpEngine.impliedEqualities] appends implied equalities.
  *
  * As a `Problem -> Problem` transform, the tightened domains reach every backend and later presolve passes.
  * Every shaved bound is backed by an infeasibility proof, so only values no solution can take are removed.
