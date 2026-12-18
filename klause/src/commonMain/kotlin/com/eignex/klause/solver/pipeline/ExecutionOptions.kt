@@ -195,14 +195,6 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
         val sourceRefutationPropagation: ExecutionOption<Boolean> =
             ExecutionOption("source-refutation-propagation", ValueKind.BOOLEAN)
 
-        /** Binary compatibility for callers compiled against the retired numerical resolution setting. */
-        @Deprecated(
-            "The execution setting source-refutation-resolution has been removed.",
-            level = DeprecationLevel.ERROR,
-        )
-        val sourceRefutationResolution: ExecutionOption<Boolean> =
-            ExecutionOption("source-refutation-resolution", ValueKind.BOOLEAN)
-
         /** Native polynomial or function arithmetic work; null means unlimited. */
         val nraWorkLimit: ExecutionOption<Long?> = ExecutionOption("nra-work-limit", ValueKind.ALLOWANCE)
 
@@ -396,32 +388,14 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
         /** Non-inprocessing work after the first complete root before optional slices. */
         val inprocessingWarmupWork: ExecutionOption<Long> = ExecutionOption("inprocessing-warmup-work", ValueKind.LONG)
 
-        /** The `lp-objective-cone` execution setting. */
-        val lpObjectiveCone: ExecutionOption<Boolean> = ExecutionOption("lp-objective-cone", ValueKind.BOOLEAN)
-
         /** The `lp-auto-off-reprobe` execution setting. */
         val lpAutoOffReprobe: ExecutionOption<Boolean> = ExecutionOption("lp-auto-off-reprobe", ValueKind.BOOLEAN)
-
-        /** The `lp-knapsack-lagrangian` execution setting. */
-        val lpKnapsackLagrangian: ExecutionOption<Boolean> =
-            ExecutionOption("lp-knapsack-lagrangian", ValueKind.BOOLEAN)
 
         /** The `lp-component-split` execution setting. */
         val lpComponentSplit: ExecutionOption<Boolean> = ExecutionOption("lp-component-split", ValueKind.BOOLEAN)
 
-        /** Binary compatibility for callers compiled against the retired finite search setting. */
-        @Deprecated(
-            "The finite execution setting lp-component-ownership has been removed.",
-            level = DeprecationLevel.ERROR,
-        )
-        val lpComponentOwnership: ExecutionOption<Boolean> =
-            ExecutionOption("lp-component-ownership", ValueKind.BOOLEAN)
-
         /** The `lp-component-reuse` execution setting. */
         val lpComponentReuse: ExecutionOption<Boolean> = ExecutionOption("lp-component-reuse", ValueKind.BOOLEAN)
-
-        /** The `lp-bound-max-pivots` execution setting. */
-        val lpBoundMaxPivots: ExecutionOption<Int> = ExecutionOption("lp-bound-max-pivots", ValueKind.INT)
 
         /** The `lp-adaptive-work` execution setting. */
         val lpAdaptiveWork: ExecutionOption<Boolean> = ExecutionOption("lp-adaptive-work", ValueKind.BOOLEAN)
@@ -437,9 +411,6 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
 
         /** The `lp-variable-shaving` execution setting. */
         val lpVariableShaving: ExecutionOption<Boolean> = ExecutionOption("lp-variable-shaving", ValueKind.BOOLEAN)
-
-        /** The `lp-prune-hulls` execution setting. */
-        val lpPruneHulls: ExecutionOption<Boolean> = ExecutionOption("lp-prune-hulls", ValueKind.BOOLEAN)
 
         /** The `lp-root-cuts` execution setting. */
         val lpRootCuts: ExecutionOption<Boolean> = ExecutionOption("lp-root-cuts", ValueKind.BOOLEAN)
@@ -579,47 +550,16 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
         /** Apply automatic bounded root defaults in eligible curated satisfaction pools. Defaults to true. */
         val rootMaintenance: ExecutionOption<Boolean> = ExecutionOption("root-maintenance", ValueKind.BOOLEAN)
 
-        /** Enable bounded sharing-memory observations independently of scheduling. */
-        val sharingMemory: ExecutionOption<Boolean> = ExecutionOption("sharing-memory", ValueKind.BOOLEAN)
-
-        /** Maximum charged visits per sharing-memory observation. */
-        val sharingMemoryWork: ExecutionOption<Long> = ExecutionOption("sharing-memory-work", ValueKind.LONG)
-
-        /** Maximum deduplication entries per sharing-memory observation. */
-        val sharingMemoryScratch: ExecutionOption<Int> = ExecutionOption("sharing-memory-scratch", ValueKind.INT)
-
         /** Optional modeled byte limit per shared learned-clause pool. */
         val sharingMemoryBytes: ExecutionOption<Long> = ExecutionOption("sharing-memory-bytes", ValueKind.LONG)
 
         /** Allow the curated bounded core worker before the first incumbent. Default false. */
         val coreEarly: ExecutionOption<Boolean> = ExecutionOption("core-early", ValueKind.BOOLEAN)
 
-        /** Opt-in general-integer/continuous admission for bounded numerical companions. */
-        val companionIntegers: ExecutionOption<Boolean> = ExecutionOption("companion-integers", ValueKind.BOOLEAN)
-
-        /** Defer finite numerical companion queries until a checked pool incumbent exists. */
-        val companionAfterIncumbent: ExecutionOption<Boolean> =
-            ExecutionOption("companion-after-incumbent", ValueKind.BOOLEAN)
-
         /** Active companion lifetime in milliseconds, contained by the ordinary solve deadline. */
         val companionActiveMillis: ExecutionOption<Long> = ExecutionOption("companion-active-ms", ValueKind.LONG)
 
-        internal val companionAdmission: ExecutionOption<String> =
-            ExecutionOption("companion-admission", ValueKind.STRING)
-
         internal val companionRepair: ExecutionOption<String> = ExecutionOption("companion-repair", ValueKind.STRING)
-
-        internal val capacityBranchGuidance: ExecutionOption<Boolean> =
-            ExecutionOption("source-capacity-branch-guidance", ValueKind.BOOLEAN)
-
-        internal val jointCapacityPoses: ExecutionOption<Boolean> =
-            ExecutionOption("source-joint-capacity-poses", ValueKind.BOOLEAN)
-
-        internal val jointMixedResidual: ExecutionOption<Boolean> =
-            ExecutionOption("source-joint-mixed-residual", ValueKind.BOOLEAN)
-
-        internal val automaticIncumbentReuse: ExecutionOption<Boolean> =
-            ExecutionOption("source-automatic-incumbent-reuse", ValueKind.BOOLEAN)
 
         /** Stream physical phase and lifecycle progress independently of deterministic work diagnostics. */
         val portfolioProgress: ExecutionOption<Boolean> = ExecutionOption("portfolio-progress", ValueKind.BOOLEAN)
@@ -690,11 +630,11 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
                 rootProbeBatch, rootProbeImplications, rootProbeBinaryGate, rootProbeGeneralGate, rootProbeWork,
                 inprocessingWork, inprocessingRootWork, inprocessingProbeWork, inprocessingProbeInterval,
                 inprocessingSubsumeWork, inprocessingVivifyWork, inprocessingInterval, inprocessingGrowth,
-                inprocessingCooldown, inprocessingWarmupWork, lpObjectiveCone, lpAutoOffReprobe,
-                lpKnapsackLagrangian, lpComponentSplit, lpComponentReuse,
-                lpBoundMaxPivots, lpAdaptiveWork,
+                inprocessingCooldown, inprocessingWarmupWork, lpAutoOffReprobe,
+                lpComponentSplit, lpComponentReuse,
+                lpAdaptiveWork,
                 lpBranching, lpDirectionalGains, lpDirectionalAdvice,
-                lpVariableShaving, lpPruneHulls, lpRootCuts, pbLearning, integerRowLearning, integerRowAdmission,
+                lpVariableShaving, lpRootCuts, pbLearning, integerRowLearning, integerRowAdmission,
                 integerRowReuse, arithmeticLearningWork, arithmeticLearningAllocationBytes,
                 propagationAttribution, historicalTableReasons, costAwarePropagation,
                 reasonPreflight, pbObjectiveCutoff,
@@ -703,10 +643,9 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
                 minTemp, smoothProb, smoothFactor, tabuTenure, sources,
                 scoring, acceptance, restart, strategy, localSearchArm, objectiveGuidance,
                 lambda, arms, localSearchArms, backtrackArms, clauseShareLbd,
-                clauseShareLen, sliceWork, sliceMaxWork, sliceGrowth, portfolioWork, coreEarly, companionIntegers,
-                rootMaintenance, sharingMemory, sharingMemoryWork, sharingMemoryScratch, sharingMemoryBytes,
-                coreRefinement, companionAfterIncumbent, companionActiveMillis, companionAdmission, companionRepair,
-                capacityBranchGuidance, jointCapacityPoses, jointMixedResidual, automaticIncumbentReuse,
+                clauseShareLen, sliceWork, sliceMaxWork, sliceGrowth, portfolioWork, coreEarly,
+                rootMaintenance, sharingMemoryBytes,
+                coreRefinement, companionActiveMillis, companionRepair,
                 portfolioProgress,
                 phaseRetention, portfolioReward, portfolioProofShare, portfolioProofWorkers, portfolioLpStart,
                 booleanProofTasks,

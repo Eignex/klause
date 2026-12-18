@@ -534,7 +534,6 @@ private fun executePortfolio(
     request: FiniteExecutionRequest,
     callbacks: FiniteExecutionCallbacks,
 ): FiniteExecutionResult {
-    val admission = request.executionOptions.reader()[ExecutionOption.companionAdmission]
     val adaptiveCompanionRepair = when (val repair =
         request.executionOptions.reader()[ExecutionOption.companionRepair]) {
         null, "fixed" -> false
@@ -549,11 +548,6 @@ private fun executePortfolio(
     }
     if (bufferedPublications && (!request.optimize || request.cores != 1 || request.engine != FiniteEngine.MIXED)) {
         pipelineConfigError("portfolio-publications requires curated single-core mixed optimization")
-    }
-    val fundedCompanions = when (admission) {
-        null, "ordinary" -> false
-        "funded", "progress-funded" -> true
-        else -> pipelineConfigError("companion-admission expects ordinary|funded|progress-funded, got `$admission`")
     }
     val probePolicy = when (val probes = request.executionOptions.reader()[ExecutionOption.portfolioProbes]) {
         null, "ordinary" -> InitialProbePolicy.ORDINARY
@@ -608,9 +602,7 @@ private fun executePortfolio(
             cores = request.cores,
             executionOptions = request.executionOptions.without(
                 "portfolio-proof-share", "portfolio-proof-workers", "portfolio-lp-start", "portfolio-probes",
-                "boolean-proof-tasks", "companion-admission", "companion-repair", "portfolio-publications",
-                "source-capacity-branch-guidance", "source-joint-capacity-poses", "source-joint-mixed-residual",
-                "source-automatic-incumbent-reuse",
+                "boolean-proof-tasks", "companion-repair", "portfolio-publications",
             ),
             randomSeed = request.randomSeed,
             defaultArms = request.defaultArms,
@@ -690,15 +682,6 @@ private fun executePortfolio(
             request.sourceInvocation?.requestsNumericalJointRepair == true) &&
         probePolicy == InitialProbePolicy.ORDINARY && !deferLpProbes && !bufferedPublications
     ) request.seedAnchoredTour(callbacks) else null
-    val incumbentReuse = request.executionOptions.reader().let { reader ->
-        FiniteIncumbentReuseControls(
-            capacityBranchGuidance = reader[ExecutionOption.capacityBranchGuidance] == true,
-            jointCapacityPoses = reader[ExecutionOption.jointCapacityPoses] == true,
-            jointMixedResidual = reader[ExecutionOption.jointMixedResidual] == true,
-            automatic = reader[ExecutionOption.automaticIncumbentReuse] == true &&
-                reader[ExecutionOption.sourceIncumbentCompletion] == null,
-        )
-    }
     val executor = FinitePipeline.portfolioExecutor(
         request.problem,
         scenario,
@@ -736,16 +719,13 @@ private fun executePortfolio(
             }
         },
         objectiveCoordinates = request.objectiveCoordinates,
-        incumbentCompletionCheck = request.incumbentCompletionCheck(incumbentReuse.automatic),
+        incumbentCompletionCheck = request.incumbentCompletionCheck(),
         improvementProofShare = proofShare ?: 0.5,
         deferLpProbes = deferLpProbes,
         includeRestartingProof = includeRestartingProof,
         probePolicy = probePolicy,
         booleanProofTasks = booleanProofTasks,
-        fundedCompanions = fundedCompanions,
-        waitForCompanionImprovement = admission == "progress-funded",
         adaptiveCompanionRepair = adaptiveCompanionRepair,
-        incumbentReuse = incumbentReuse,
         bufferedPublications = bufferedPublications,
         privateRebuildBudgetOnly = request.executionOptions.privateRebuildBudgetOnly ||
             privateScenario !== baseScenario,
@@ -910,6 +890,7 @@ private fun backtrackDryRun(
 
 private fun AttributedImprovement.toFiniteImprovement(preamble: Duration): FiniteImprovement {
     val improvement = result as MinimizeResult.WithSample
-    val label = if (improvement.sample.capacityBranchWitness) "$workerLabel/capacity-guided-branch" else workerLabel
-    return FiniteImprovement(improvement.sample, label, (elapsed + preamble).inWholeMilliseconds, improvement.objective)
+    return FiniteImprovement(
+        improvement.sample, workerLabel, (elapsed + preamble).inWholeMilliseconds, improvement.objective,
+    )
 }

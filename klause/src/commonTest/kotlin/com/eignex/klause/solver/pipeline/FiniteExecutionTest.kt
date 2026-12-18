@@ -609,22 +609,6 @@ class FiniteExecutionTest {
     }
 
     @Test
-    fun `parsed capacity guidance should reach the finite portfolio`() {
-        val options = ExecutionOptions.parse(listOf("source-capacity-branch-guidance=true"))
-        val model = Problem.of(0, 1, arrayOf(IntDomain(0, 1)), emptyArray(), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(0.0))
-        val shape = FiniteSolveShape(model, true, false, null,
-            LinearObjective(intCoefficients = longArrayOf(1)), 0, null)
-        val request = SourceExecutionPolicy().finiteRequest(shape, FiniteEngine.MIXED,
-            presolveConfig = PresolveConfig.NONE, executionOptions = options, nodeBudget = NodeBudget(8))
-
-        val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}),
-            TheoryParams(sourceIncumbentCompletion = true))
-
-        assertIs<FiniteSolveOutcome.Completed>(result.outcome)
-    }
-
-    @Test
     fun `typed and parsed publication batching should execute curated integer optimization`() {
         for (options in listOf(ExecutionOptions(ExecutionOption.portfolioPublications("segment")),
             ExecutionOptions.parse(listOf("portfolio-publications=segment")))) {
@@ -771,47 +755,6 @@ class FiniteExecutionTest {
 
             val completed = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
             assertTrue(completed.stats.search.learning.keys.none { it.startsWith("propagationSchedule") })
-        }
-    }
-
-    @Test
-    fun `funded companion admission should reject missing start contracts`() {
-        for (settings in listOf(listOf("companion-admission=never"), listOf("companion-admission=funded"),
-            listOf("companion-admission=funded", "companion-after-incumbent=true"),
-            listOf("companion-admission=progress-funded"),
-            listOf("companion-admission=progress-funded", "companion-after-incumbent=true"))) {
-            val problem = Problem.of(0, 1, arrayOf(IntDomain(0, 1)), emptyArray())
-            val shape = FiniteSolveShape(problem, true, false, null,
-                LinearObjective(intCoefficients = longArrayOf(1)), 0, null)
-            val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
-                shape, FiniteEngine.MIXED, presolveConfig = PresolveConfig.NONE,
-                executionOptions = ExecutionOptions.parse(settings), nodeBudget = NodeBudget(8),
-            )
-
-            assertFailsWith<PipelineConfigException> { FinitePipeline.solve(request, FiniteSolveCallbacks({}, {})) }
-        }
-    }
-
-    @Test
-    fun `typed and parsed funded admission should reach the source portfolio`() {
-        val variants = listOf("funded", "progress-funded").flatMap { admission ->
-            listOf(ExecutionOptions(ExecutionOption.companionAdmission(admission),
-                ExecutionOption.companionAfterIncumbent(true)), ExecutionOptions.parse(listOf(
-                "companion-admission=$admission", "companion-after-incumbent=true")))
-        }
-        for (options in variants) {
-            val problem = Problem.of(0, 1, arrayOf(IntDomain(0, 1)), emptyArray())
-            val shape = FiniteSolveShape(problem, true, false, null,
-                LinearObjective(intCoefficients = longArrayOf(1)), 0, null)
-            val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
-                shape, FiniteEngine.MIXED, presolveConfig = PresolveConfig.NONE,
-                cancellation = ExecutionControl.after(1.seconds), executionOptions = options, nodeBudget =
-                NodeBudget(8),
-            )
-
-            val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}))
-
-            assertIs<FiniteSolveOutcome.Completed>(result.outcome)
         }
     }
 

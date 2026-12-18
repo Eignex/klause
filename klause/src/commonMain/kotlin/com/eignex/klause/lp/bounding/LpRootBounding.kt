@@ -262,7 +262,7 @@ private fun LpEngine.rowGenerationRootBound(
     val started = TimeSource.Monotonic.markNow()
     val before = totalSolveWork()
     val generation = LpRowGeneration(
-        relaxation.model, omissible, cancellation, workLimit, pivotLimit = nodePivotBudget(),
+        relaxation.model, omissible, cancellation, workLimit, pivotLimit = 0,
         newSolver = { model, work, pivots -> dualSimplex(model, cancellation, work, pivots) },
         chargeSolve = { observeRootSolve(it) },
         chargeWork = ::noteRootOverhead,
@@ -414,34 +414,6 @@ private fun LpEngine.projectCertifiedLowerBound(relaxation: LpRelaxation, lower:
         integral && abs(projected) >= EXACT_INTEGER_DOUBLE_LIMIT -> projected.nextDown()
         else -> projected
     }
-}
-
-// The raw float root LP optimum, or NaN. Not a sound bound: it only compares relaxation variants when
-// pruning ineffective hulls.
-internal fun LpEngine.rootLpObjective(
-    relaxer: CpToLpRelaxation,
-    cancellation: ExecutionControl = ExecutionControl.Never,
-): Double = try {
-    val relaxation = relaxer.build(PropagationSession(problem), cancellation = cancellation)
-    if (relaxation.model.n == 0) {
-        Double.NaN
-    } else {
-        val simplex = dualSimplex(relaxation.model, cancellation)
-        val result = try {
-            simplex.solve()
-        } finally {
-            try {
-                observeRootSolve(simplex)
-            } finally {
-                simplex.close()
-            }
-        }
-        if (result != null) result.objective + relaxation.objectiveConstant.toDouble() else Double.NaN
-    }
-} catch (_: CheckedLongOverflowException) {
-    Double.NaN
-} catch (_: LpAssemblyCancelled) {
-    Double.NaN
 }
 
 // Root separation alone does not make a cut global: a root box may close a source-open side. A 64-bit

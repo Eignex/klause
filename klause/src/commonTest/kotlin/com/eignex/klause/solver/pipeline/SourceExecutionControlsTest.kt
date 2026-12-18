@@ -126,7 +126,6 @@ class SourceExecutionControlsTest {
             assertEquals(expected, listOf(request.theory.sourceCuts, request.theory.sourcePointCuts,
                 request.theory.sourceAggregateCuts, request.theory.sourceCutBranching))
             assertFalse(scenario.explicitArms)
-            assertFalse(scenario.companionIntegers)
             assertEquals(4_000L, scenario.companionActiveMillis)
         }
     }
@@ -236,7 +235,6 @@ class SourceExecutionControlsTest {
         assertTrue("nia-residues" in assertNotNull(failure.message))
     }
 
-    @Suppress("DEPRECATION_ERROR")
     @Test
     fun `retired numerical resolution settings should be rejected during source setup`() {
         val source = SourceAttachment(
@@ -248,22 +246,12 @@ class SourceExecutionControlsTest {
         val settings = listOf(
             ExecutionOptions.parse(listOf("source-refutation-resolution=true")),
             ExecutionOptions.parse(listOf("source-refutation-resolution=false")),
-            ExecutionOptions(ExecutionOption.sourceRefutationResolution(true)),
         )
         for (options in settings) {
             val failure = assertFailsWith<PipelineConfigException> { SourceExecutionRequest(invocation, options) }
 
             assertTrue("source-refutation-resolution" in assertNotNull(failure.message))
         }
-    }
-
-    @Test
-    fun `legacy theory parameters should reject numerical resolution`() {
-        val failure = assertFailsWith<IllegalArgumentException> {
-            TheoryParams(sourceRefutationResolution = true)
-        }
-
-        assertTrue("source-refutation-resolution" in assertNotNull(failure.message))
     }
 
     @Test

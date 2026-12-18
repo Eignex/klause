@@ -16,7 +16,6 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.solver.result.SearchEvent
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.Duration.Companion.milliseconds
@@ -31,11 +30,8 @@ internal class FiniteNumericalOptions(
 internal class FiniteCompanionControls(
     val params: TheoryParams? = null,
     val incumbentCompletionCheck: ((Sample, BigFraction, ExecutionControl) -> Boolean)? = null,
-    val funded: Boolean = false,
-    val waitForImprovement: Boolean = false,
     val adaptiveRepair: Boolean = false,
     val onJointRepair: ((String, Long, JointRepairObservation) -> Unit)? = null,
-    val incumbentReuse: FiniteIncumbentReuseControls = FiniteIncumbentReuseControls(),
     val frontierProofLearning: SourceProofLearning = SourceProofLearning.Automatic,
     val frontierBranching: SourceReliabilityBranching = SourceReliabilityBranching.Automatic,
     val numericalRepairCheck: NumericalRepairValidation? = null,
@@ -45,7 +41,6 @@ internal class FiniteCompanionControls(
 // portfolio only places them.
 internal class FiniteCompanionArms private constructor(
     private val controls: FiniteCompanionControls,
-    private val admission: FiniteCompanionAdmission?,
     private val preparation: FiniteNumericalCompanions.Preparation?,
     private val companions: FiniteNumericalCompanions?,
     private val gap: OptimalityGap?,
@@ -64,15 +59,12 @@ internal class FiniteCompanionArms private constructor(
             "finiteCompanionPreparationUnavailable" to if (companions == null) 1L else 0L)
     }.orEmpty()
 
-    val livePreparationStages: (() -> Map<String, Long>)? get() = admission?.let { it::stages }
-
     val objectiveBound: (() -> SourceEvidence?)? get() = companions?.let { { it.objectiveBound } }
 
     // The numerical arm first, joint repair after the finite workers.
     fun arrange(plan: PreparedSourcePlan, finite: List<PortfolioArmFactory>): List<PortfolioArmFactory> {
         numericalRepair?.let { return finite + it.factory(plan, finite.size) }
-        val additional = companions?.factories(plan, finite.size, gap = gap,
-            incumbentReuse = controls.incumbentReuse).orEmpty()
+        val additional = companions?.factories(plan, finite.size, gap = gap).orEmpty()
         return additional.take(1) + finite + additional.drop(1)
     }
 
@@ -115,20 +107,6 @@ internal class FiniteCompanionArms private constructor(
                     "companion-repair=adaptive requires source-incumbent-completion for numerical companions",
                 )
             }
-            val funded = controls.funded
-            if (controls.waitForImprovement && !funded) {
-                pipelineConfigError("progress-funded companion admission requires funded construction")
-            }
-            if (funded && (!scenario.companionAfterIncumbent || cancellation.deadline() == null)) {
-                pipelineConfigError(
-                    "funded companion admission requires companion-after-incumbent and a solve deadline",
-                )
-            }
-            val admission = if (funded && eligibility?.admitted == true) {
-                FiniteNumericalCompanions.admission(problem, requireNotNull(objective),
-                    cancellation or requireNotNull(params).cancellation or params.timeout,
-                    eligibility.requirements.construction)
-            } else null
             val comparison: ((SearchEvent.CompanionComparison) -> Unit)? =
                 if (scenario.reportPortfolioProgress && onEvent != null) { event -> onEvent(JOINT_REPAIR, event) }
                 else null
@@ -136,26 +114,19 @@ internal class FiniteCompanionArms private constructor(
                 { seed, observation -> report(JOINT_REPAIR, seed, observation) }
             }
             val adaptive = controls.adaptiveRepair
-            val preparation = if (!funded && eligibility?.admitted == true) {
+            val preparation = if (eligibility?.admitted == true) {
                 FiniteNumericalCompanions.prepare(problem, requireNotNull(objective), requireNotNull(params),
-                    cancellation, eligibility.requirements.construction, scenario.companionAfterIncumbent,
+                    cancellation, eligibility.requirements.construction,
                     controls.incumbentCompletionCheck, adaptiveRepair = adaptive, onComparison = comparison,
                     onObservation = observation, frontierProofLearning = controls.frontierProofLearning,
                     frontierBranching = controls.frontierBranching)
             } else null
-            val companions = if (admission?.initiallyFunded == true) {
-                FiniteNumericalCompanions.deferred(problem, requireNotNull(objective), requireNotNull(params),
-                    cancellation, requireNotNull(eligibility).requirements.construction, admission,
-                    controls.incumbentCompletionCheck, afterImprovement = controls.waitForImprovement,
-                    adaptiveRepair = adaptive, onComparison = comparison, onObservation = observation,
-                    frontierProofLearning = controls.frontierProofLearning,
-                    frontierBranching = controls.frontierBranching)
-            } else preparation?.companions
-            eligibility?.let { reportAdmission(it, admission, companions, onEvent) }
+            val companions = preparation?.companions
+            eligibility?.let { reportAdmission(it, companions, onEvent) }
             val repair = if (repairCheck != null && controls.params != null) {
                 prepareNumericalRepair(problem, scenario, objective, controls, cancellation, repairCheck, onEvent)
             } else null
-            return FiniteCompanionArms(controls, admission, preparation, companions, scenario.optimalityGap, repair)
+            return FiniteCompanionArms(controls, preparation, companions, scenario.optimalityGap, repair)
         }
 
         private fun prepareNumericalRepair(problem: BakedProblem, scenario: PortfolioScenario,
@@ -167,26 +138,21 @@ internal class FiniteCompanionArms private constructor(
             val requirements = eligibility.requirements.copy(authority = WorkerProofAuthority.WITNESS_ONLY,
                 construction = eligibility.requirements.construction.copy(sliceMillis = 250,
                     lpWorkLimit = params.sourceLpWorkLimit, allocationLimit = params.sourceLpAllocationLimit))
-            val active = requireNotNull(requirements.construction.activeMillis).milliseconds
-            val declines = eligibility.declines + if (controls.funded &&
-                cancellation.deadline()?.elapsedNow()?.let { -it <= active } != false
-            ) listOf("companion-lifetime-unfunded") else emptyList()
+            val declines = eligibility.declines
             onEvent?.invoke("portfolio", SearchEvent.WorkerAdmission(JOINT_REPAIR, declines.isEmpty(),
                 requirements.toString(), declines, selected = declines.isEmpty()))
             if (declines.isNotEmpty()) return null
             val maximumSliceInstructions = (scenario.maxSliceWork * LS_INSTRUCTIONS_PER_WORK).toLong().coerceAtLeast(1L)
             return NumericalRepairArm(problem, requireNotNull(objective), params, cancellation, requirements,
-                validation, scenario.companionAfterIncumbent, maximumSliceInstructions, controls)
+                validation, maximumSliceInstructions, controls)
         }
 
         private fun reportAdmission(
             eligibility: WorkerEligibility,
-            admission: FiniteCompanionAdmission?,
             companions: FiniteNumericalCompanions?,
             onEvent: ((worker: String, event: SearchEvent) -> Unit)?,
         ) {
-            val declines = if (admission?.initiallyFunded == false) listOf("companion-lifetime-unfunded")
-            else if (eligibility.admitted && companions == null) listOf("complete-affine-capture-unavailable")
+            val declines = if (eligibility.admitted && companions == null) listOf("complete-affine-capture-unavailable")
             else eligibility.declines
             val frontier = eligibility.requirements
             val repair = frontier.copy(authority = WorkerProofAuthority.WITNESS_ONLY,
@@ -206,7 +172,6 @@ private class NumericalRepairArm(
     private val cancellation: ExecutionControl,
     private val requirements: com.eignex.klause.portfolio.WorkerRequirements,
     private val validation: NumericalRepairValidation,
-    private val afterIncumbent: Boolean,
     private val maximumSliceInstructions: Long,
     private val controls: FiniteCompanionControls,
 ) {
@@ -232,19 +197,10 @@ private class NumericalRepairArm(
                 { repair.exhausted }, open = { repair.neighborhood(controls.adaptiveRepair) })
             val active = requireNotNull(cost.activeMillis).milliseconds
             PortfolioWorker.ofMinimize(label, arm, countsInstructions = true, resumable = {
-                val search = if (controls.funded) {
-                    DeferredCompanionSearch({ TerminationReason.BudgetExhausted }) { global, _ ->
-                        val remaining = (cancellation or global).deadline()?.let { -it.elapsedNow() }
-                        if (remaining != null && remaining > active) worker.newResumableSearch(incumbents::bound)
-                        else null
-                    }
-                } else requireNotNull(worker.newResumableSearch(incumbents::bound))
+                val search = requireNotNull(worker.newResumableSearch(incumbents::bound))
                 BoundedCompanionSearch(search, "finiteNumericalJointRepair", activeLimit = active)
             }) { _, _, _, _ -> error("numerical joint repair runs only by slice") }
-                .bindEvidence(identity, provesResults = false).also {
-                    it.startAfterIncumbent = afterIncumbent
-                    it.startAfterAcceptedImprovement = controls.waitForImprovement
-                }
+                .bindEvidence(identity, provesResults = false)
         }
     }
 }

@@ -66,7 +66,7 @@ internal fun finiteNumericalCompanionEligibility(
         activeMillis = scenario.companionActiveMillis, sliceMillis = 1_000, sliceWork = 5_000,
         maxColumns = 4_096, maxFactors = 16_384)
     val requirements = WorkerRequirements(
-        if (scenario.companionIntegers) WorkerFragment.AFFINE_MIXED else WorkerFragment.AFFINE_BINARY_MIXED,
+        WorkerFragment.AFFINE_BINARY_MIXED,
         WorkerObjectiveView.CANONICAL, WorkerProofAuthority.CHECKED_TERMINALS, cost)
     val declines = buildList {
         if (scenario.cores != 1) add("single-lane-required")
@@ -78,7 +78,7 @@ internal fun finiteNumericalCompanionEligibility(
         if (problem.numIntVars == 0 || problem.numRealVars == 0 || problem.numBoolVars != 0) {
             add("integer-continuous-fragment-required")
         }
-        if (requirements.fragment == WorkerFragment.AFFINE_BINARY_MIXED && !problem.binaryIntegers) {
+        if (!problem.binaryIntegers) {
             add("binary-integers-required")
         }
         if (cost.columns <= requireNotNull(cost.maxColumns) && (0 until problem.numIntVars).any {
@@ -98,14 +98,11 @@ internal fun finiteNumericalCompanionEligibility(
 internal class FiniteNumericalCompanions private constructor(
     private val model: BakedProblem,
     private val objective: LinearObjective,
-    private val context: SourceProofContext?,
+    private val context: SourceProofContext,
     private val params: TheoryParams,
     private val cancellation: ExecutionControl,
     private val cost: WorkerConstructionCost,
-    private val afterIncumbent: Boolean,
     private val incumbentCompletionCheck: ((Sample, BigFraction, ExecutionControl) -> Boolean)?,
-    private val admission: FiniteCompanionAdmission? = null,
-    private val afterImprovement: Boolean = false,
     private val adaptiveRepair: Boolean = false,
     private val onComparison: ((SearchEvent.CompanionComparison) -> Unit)? = null,
     private val onObservation: ((Long, JointRepairObservation) -> Unit)? = null,
@@ -122,16 +119,9 @@ internal class FiniteNumericalCompanions private constructor(
     private val repairGuidance = if (completionSharing != null) LinearRepairGuidance() else null
 
     fun factories(plan: PreparedSourcePlan, firstArm: Int, sharePoints: Boolean = true,
-        gap: OptimalityGap? = null, incumbentReuse: FiniteIncumbentReuseControls = FiniteIncumbentReuseControls(),
+        gap: OptimalityGap? = null,
     ): List<PortfolioArmFactory> {
         val identity = ModelIdentity.of(model, objective)
-        val sharesCheckedOffers = sharePoints && model.binaryIntegers && incumbentCompletionCheck != null
-        val guideCapacityClosures = incumbentReuse.capacityBranchGuidance && sharesCheckedOffers
-        val automatic = incumbentReuse.automatic && sharesCheckedOffers && !params.sourceIncumbentCompletion
-        fun mixedShape(source: SourceProofContext): Boolean = automatic &&
-            JointMixedResidual.hasRequiredShape(source, model.numIntVars, model.numRealVars, model.numBoolVars)
-        val automaticGuidance = if (automatic && (context == null || mixedShape(context)))
-            LinearRepairGuidance() else null
         val binding = EngineInvocation(plan, identity, objective)
         fun factory(arm: Int, family: ArmFamily, create: (PortfolioWorkerSlot) -> PortfolioWorker) =
             PortfolioArmFactory(plan, arm, family,
@@ -150,82 +140,47 @@ internal class FiniteNumericalCompanions private constructor(
                 lateinit var worker: PortfolioWorker
                 worker = PortfolioWorker.ofMinimize(FiniteCompanionArms.NUMERICAL_TRAVERSAL, firstArm, resumable = {
                     val limits = local(slot)
-                    fun open(source: SourceProofContext): ResumableSearch {
-                        val mixed = mixedShape(source)
-                        return numericalSearch(limits, worker, source, sharePoints, gap, guideCapacityClosures,
-                            incumbentReuse.jointCapacityPoses, automatic && !mixed,
-                            if (mixed) automaticGuidance else repairGuidance)
-                    }
-                    val search = if (admission == null) {
-                        open(requireNotNull(context))
-                    } else DeferredCompanionSearch({ admission.declineReason }) { global, millis ->
-                        admission.contextForStart(global, millis)?.let(::open)
-                    }
+                    val search = numericalSearch(limits, worker, context, sharePoints, gap, repairGuidance)
                     BoundedCompanionSearch(search, "finiteNumericalCompanion",
                         activeLimit = requireNotNull(cost.activeMillis).milliseconds,
                         sliceLimit = requireNotNull(cost.sliceMillis).milliseconds)
                 }) { _, _, _, _ -> error("numerical companion runs only by slice") }.bindEvidence(identity)
-                worker.also {
-                    it.startAfterIncumbent = afterIncumbent
-                    it.startAfterAcceptedImprovement = afterImprovement
-                }
+                worker
             },
             factory(firstArm + 1, ArmFamily.LocalSearch) { slot ->
                 repairGuidance?.let(slot::own)
-                automaticGuidance?.let(slot::own)
                 lateinit var companion: PortfolioWorker
                 val limits = local(slot)
-                fun open(source: SourceProofContext): PortfolioWorker {
-                    val mixed = mixedShape(source)
-                    val guidance = if (mixed) automaticGuidance else repairGuidance
-                    return repairWorker(slot, firstArm + 1, limits, source, sharePoints,
-                        incumbentReuse.jointMixedResidual, mixed, guidance) { companion }
-                }
-                val worker = context?.let(::open)
+                val worker = repairWorker(slot, firstArm + 1, limits, context, sharePoints, repairGuidance) { companion }
                 companion = PortfolioWorker.ofMinimize(FiniteCompanionArms.JOINT_REPAIR, firstArm + 1,
                     countsInstructions = true,
                     resumable = {
-                        val search = if (worker != null) requireNotNull(worker.newResumableSearch(incumbents::bound))
-                        else DeferredCompanionSearch({ requireNotNull(admission).declineReason }) { global, millis ->
-                            requireNotNull(admission).contextForStart(global, millis)?.let {
-                                val deferred = open(it)
-                                requireNotNull(deferred.newResumableSearch(incumbents::bound))
-                            }
-                        }
+                        val search = requireNotNull(worker.newResumableSearch(incumbents::bound))
                         BoundedCompanionSearch(search,
                             "finiteJointCompanion", activeLimit = requireNotNull(cost.activeMillis).milliseconds)
                     }) { _, _, _, _ -> error("joint companion runs only by slice") }
                     .bindEvidence(identity, provesResults = false)
-                companion.also {
-                    it.startAfterIncumbent = afterIncumbent
-                    it.startAfterAcceptedImprovement = afterImprovement
-                }
+                companion
             },
         )
     }
 
     private fun repairWorker(slot: PortfolioWorkerSlot, arm: Int, limits: TheoryParams,
-        context: SourceProofContext, sharePoints: Boolean, jointMixedResidual: Boolean,
-        automaticMixedResidual: Boolean, guidance: LinearRepairGuidance?,
+        context: SourceProofContext, sharePoints: Boolean, guidance: LinearRepairGuidance?,
         companion: () -> PortfolioWorker): PortfolioWorker {
         var readVersion = 0L
         var importedVersion = 0L
         val repair = slot.own(JointLinearRepair(model, context, objective, limits,
             boundOrdered = true, external = {
                 sharedIncumbent(companion(), sharePoints) { readVersion = it }
-            }, externalVersion = { readVersion }, onIncumbentImport = {
+            }, onIncumbentImport = {
                 importedVersion = readVersion
                 companion().observeLifecycle(PortfolioLifecycleKind.INCUMBENT_IMPORTED, importedVersion)
             }, onIncumbentUse = {
                 companion().observeLifecycle(PortfolioLifecycleKind.INCUMBENT_CONSUMED, importedVersion)
-            }, onReceivingOfferUsed = { version ->
-                companion().observeLifecycle(PortfolioLifecycleKind.INCUMBENT_IMPORTED, version)
-                companion().observeLifecycle(PortfolioLifecycleKind.INCUMBENT_CONSUMED, version)
             }, publicationLifetime = limits.cancellation or limits.timeout, observeExternalIncumbents = true,
             sharedCompletions = completionSharing,
             repairGuidance = guidance,
-            ownsRepairGuidance = automaticMixedResidual,
-            automaticIncumbentCheck = incumbentCompletionCheck.takeIf { automaticMixedResidual },
             incumbentCompletionCheck = incumbentCompletionCheck.takeIf { limits.sourceIncumbentCompletion },
             onObservation = onObservation?.let { report -> { observation -> report(slot.seed, observation) } },
             onComparison = onComparison?.let { report ->
@@ -247,7 +202,6 @@ internal class FiniteNumericalCompanions private constructor(
                         comparison.cutoff?.toString(), candidate?.toString(), disposition))
                 }
             }))
-        if (jointMixedResidual) repair.enableMixedResidual()
         return exactNeighborhoodWorker(FiniteCompanionArms.JOINT_REPAIR, arm, objective,
             limits.cancellation, limits.timeout, { repair.exhausted },
             pendingIncumbentTrial = { repair.incumbentTrialPending },
@@ -264,7 +218,6 @@ internal class FiniteNumericalCompanions private constructor(
 
     private fun numericalSearch(limits: TheoryParams, worker: PortfolioWorker,
         context: SourceProofContext, sharePoints: Boolean, gap: OptimalityGap?,
-        guideCapacityClosures: Boolean, jointCapacityPoses: Boolean, automaticCapacity: Boolean,
         guidance: LinearRepairGuidance?): ResumableSearch =
         object : ResumableSearch {
             private var readVersion = 0L
@@ -277,10 +230,8 @@ internal class FiniteNumericalCompanions private constructor(
                     worker.observeLifecycle(PortfolioLifecycleKind.INCUMBENT_CONSUMED, importedVersion)
                 }, observeExternalIncumbents = true, sharedCompletions = completionSharing,
                 incumbentCompletionCheck = incumbentCompletionCheck, repairGuidance = guidance,
-                gap = gap, useSourceGap = false, capacityBranchGuidance = guideCapacityClosures,
-                proofLearning = frontierProofLearning, frontierBranching = frontierBranching,
-                shareCapacityTopology = jointCapacityPoses,
-                automaticCapacityColumns = model.numIntVars.takeIf { automaticCapacity })
+                gap = gap, useSourceGap = false,
+                proofLearning = frontierProofLearning, frontierBranching = frontierBranching)
             private var result: MinimizeResult? = null
             private var closed = false
             override val isDone: Boolean get() = result != null
@@ -311,27 +262,8 @@ internal class FiniteNumericalCompanions private constructor(
         }
 
     companion object {
-        fun admission(model: BakedProblem, objective: LinearObjective, cancellation: ExecutionControl,
-            cost: WorkerConstructionCost): FiniteCompanionAdmission = FiniteCompanionAdmission(
-            cancellation, requireNotNull(cost.activeMillis), requireNotNull(cost.sliceMillis),
-            capture = { captureContext(model, objective, it) })
-
-        fun deferred(model: BakedProblem, objective: LinearObjective, params: TheoryParams,
-            cancellation: ExecutionControl, cost: WorkerConstructionCost, admission: FiniteCompanionAdmission,
-            incumbentCompletionCheck: ((Sample, BigFraction, ExecutionControl) -> Boolean)?,
-            afterImprovement: Boolean = false, adaptiveRepair: Boolean = false,
-            onComparison: ((SearchEvent.CompanionComparison) -> Unit)? = null,
-            onObservation: ((Long, JointRepairObservation) -> Unit)? = null,
-            frontierProofLearning: SourceProofLearning = SourceProofLearning.Automatic,
-            frontierBranching: SourceReliabilityBranching = SourceReliabilityBranching.Automatic,
-        ): FiniteNumericalCompanions =
-            FiniteNumericalCompanions(model, objective, null, params, cancellation, cost, true,
-                incumbentCompletionCheck, admission, afterImprovement, adaptiveRepair, onComparison, onObservation,
-                frontierProofLearning, frontierBranching)
-
         fun prepare(model: BakedProblem, objective: LinearObjective, params: TheoryParams,
             cancellation: ExecutionControl, cost: WorkerConstructionCost,
-            afterIncumbent: Boolean = false,
             incumbentCompletionCheck: ((Sample, BigFraction, ExecutionControl) -> Boolean)? = null,
             clock: TimeSource = TimeSource.Monotonic,
             adaptiveRepair: Boolean = false,
@@ -343,7 +275,7 @@ internal class FiniteNumericalCompanions private constructor(
             val started = clock.markNow()
             val context = captureContext(model, objective, cancellation)
             val companions = context?.let {
-                FiniteNumericalCompanions(model, objective, it, params, cancellation, cost, afterIncumbent,
+                FiniteNumericalCompanions(model, objective, it, params, cancellation, cost,
                     incumbentCompletionCheck, adaptiveRepair = adaptiveRepair, onComparison = onComparison,
                     onObservation = onObservation, frontierProofLearning = frontierProofLearning,
                     frontierBranching = frontierBranching)

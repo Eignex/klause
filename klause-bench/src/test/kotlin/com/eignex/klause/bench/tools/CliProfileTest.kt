@@ -197,7 +197,7 @@ class CliProfileTest {
         for (frame in listOf(
             "com.eignex.klause.factor.arithmetic.Linear.computeViolation",
             "com.eignex.klause.lp.relaxation.CpToLpRelaxation.prepare",
-            "com.eignex.klause.bound.KnapsackLagrangianBound.compute",
+            "com.eignex.klause.bound.LagrangianBound.compute",
         )) {
             val callers = CliProfile.cliModelCallers(listOf(
                 "com.eignex.util.numbers.BigFraction.plus",

@@ -115,13 +115,10 @@ class EngineParamsTest {
 
     @Test
     fun `companion timing controls should remain separate from admission`() {
-        val selected = scenario(1, listOf("companion-after-incumbent=true", "companion-active-ms=7000",
-            "portfolio-progress=true"))
+        val selected = scenario(1, listOf("companion-active-ms=7000", "portfolio-progress=true"))
 
-        assertTrue(selected.companionAfterIncumbent)
         assertEquals(7_000L, selected.companionActiveMillis)
         assertTrue(selected.reportPortfolioProgress)
-        assertEquals(false, selected.companionIntegers)
     }
 
     @Test
@@ -132,11 +129,10 @@ class EngineParamsTest {
     }
 
     @Test
-    fun `companion trial should retain an explicitly selected default arm count`() {
-        val selected = scenario(1, listOf("arms=6", "companion-integers=true"))
+    fun `explicit default arm count should be retained`() {
+        val selected = scenario(1, listOf("arms=6"))
 
         assertTrue(selected.explicitArms)
-        assertTrue(selected.companionIntegers)
         assertEquals(PortfolioScenario.DEFAULT_ARMS, selected.arms)
     }
 

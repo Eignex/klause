@@ -123,10 +123,6 @@ data class PortfolioScenario(
     val earlyCoreAdmission: Boolean = false,
     /** Bounded private objective-core refinement. */
     val coreRefinement: CoreRefinementMode = CoreRefinementMode.AUTO,
-    /** Trial bounded general-integer/continuous companions; preserves explicit finite recipes. */
-    val companionIntegers: Boolean = false,
-    /** Defer numerical companion queries until a source incumbent exists, without changing admission. */
-    val companionAfterIncumbent: Boolean = false,
     /** Per-companion active lifetime inside the containing solve deadline. */
     val companionActiveMillis: Long = 4_000,
     /** Stream physical phase/lifecycle events independently of work scheduling. */
@@ -135,12 +131,6 @@ data class PortfolioScenario(
     val rewardPolicy: PortfolioRewardPolicy? = null,
     /** Whether the caller selected arm counts, including the ordinary default count. */
     val explicitArms: Boolean = false,
-    /** Opt-in retained sharing-memory observation, independent of work scheduling. */
-    val sharingMemory: Boolean = false,
-    /** Maximum charged visits per sharing-memory observation. */
-    val sharingMemoryWork: Long = 32_768L,
-    /** Maximum deduplication entries across one sharing-memory observation. */
-    val sharingMemoryScratch: Int = 4_096,
     /** Optional modeled byte limit per shared learned-clause pool. */
     val sharingMemoryBytes: Long? = null,
     /** Apply bounded root defaults to eligible curated satisfaction recipes. */
@@ -152,7 +142,6 @@ data class PortfolioScenario(
     val optimalityGap: OptimalityGap? = null,
 ) {
     init {
-        require(sharingMemoryWork >= 0L && sharingMemoryScratch >= 0) { "sharing memory limits must be nonnegative" }
         require(sharingMemoryBytes == null || sharingMemoryBytes >= 0L) { "sharing memory bytes must be nonnegative" }
         require(cores >= 1) { "cores must be ≥ 1" }
         require(!earlyCoreAdmission ||

@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.RuntimeInitializedTest
-import com.eignex.klause.backtrack.LP_WORK_PER_NODE
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
@@ -42,8 +41,6 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.TestTimeSource
 
 class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     private val real = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
@@ -259,165 +256,6 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
             SourceEvidence(source.scope,
                 SourceClaim.Witness(assertNotNull(results[1].incumbent)),
                 SourceDerivation.SourceWitness)))
-    }
-
-    @Test
-    fun `a paid split should try closing a linked capacity before keeping it open`() {
-        val alternative = SourceCoordinate(SourceCoordinate.Kind.Integer, 1)
-        val replacement = SourceCoordinate(SourceCoordinate.Kind.Real, 1)
-        val excess = SourceCoordinate(SourceCoordinate.Kind.Real, 2)
-        val zero = BigFraction.ZERO
-        val one = BigFraction.ONE
-        val negative = BigFraction.MINUS_ONE
-        val two = BigFraction.ofLong(2)
-        val three = BigFraction.ofLong(3)
-        val integers = listOf(integer, alternative)
-        val reals = listOf(real, replacement, excess)
-        val rows = buildMap {
-            for (column in integers + reals) {
-                put("lower/$column", SourcePremise(SourceInequality(mapOf(column to negative), zero)))
-            }
-            for (column in integers) {
-                put("upper/$column", SourcePremise(SourceInequality(mapOf(column to one), one)))
-            }
-            put("capacity", SourcePremise(SourceInequality(mapOf(real to one, integer to two.negated()), zero)))
-            put("replacement", SourcePremise(SourceInequality(
-                mapOf(replacement to one, alternative to two.negated()), zero)))
-            put("demand", SourcePremise(SourceInequality(mapOf(real to negative, replacement to negative), negative)))
-            put("link", SourcePremise(SourceInequality(mapOf(real to one, replacement to negative), one)))
-        }
-        val source = SourceProofContext(scope, (integers + reals).toSet(), rows,
-            mapOf(integer to two, alternative to three, excess to one))
-        val received = Sample(booleanArrayOf(), longArrayOf(1, 0), doubleArrayOf(1.0, 0.0, 10.0),
-            exactReals = listOf(one, zero, BigFraction.ofLong(10)))
-        var first: BigFraction? = null
-        val stop = ExecutionControl { first != null }
-
-        LinearAuthorityInvocation(source, TheoryParams(sourceIncumbentCompletion = true), external = { received },
-            boundOrdered = true, cuts = false, capacityBranchGuidance = true).use { invocation ->
-            invocation.runSlice(stop, Long.MAX_VALUE, -1) { sample, value ->
-                if (sample !== received) first = value
-            }
-        }
-
-        assertEquals(three, first)
-    }
-
-    @Test
-    fun `automatic numerical reuse should check an offer for a saving linked exchange`() {
-        for (replacementCost in listOf(2L, 4L)) {
-            val (source, received) = capacityOffer(replacementCost)
-            var imported = false
-            val checked = mutableListOf<BigFraction>()
-            LinearAuthorityInvocation(source, TheoryParams(), external = { received }, boundOrdered = true,
-                onIncumbentImport = { imported = true }, automaticCapacityColumns = received.numIntVars,
-                incumbentCompletionCheck = { _, value, _ ->
-                    checked += value
-                    true
-                },
-            ).use { invocation ->
-                invocation.runSlice(ExecutionControl { imported }, Long.MAX_VALUE, 1_000) { _, _ -> }
-            }
-
-            assertEquals(if (replacementCost == 2L) listOf(BigFraction.ofLong(3)) else emptyList(), checked)
-        }
-    }
-
-    @Test
-    fun `automatic numerical receipt should stop at the current turn allowance`() {
-        val (source, received) = capacityOffer(replacementCost = 2L)
-        var started = false
-        LinearAuthorityInvocation(source, TheoryParams(), external = { received }, boundOrdered = true,
-            observeExternalIncumbents = true, automaticCapacityColumns = received.numIntVars,
-            incumbentCompletionCheck = check@{ _, _, stopping ->
-                started = true
-                repeat(200) {
-                    if (stopping()) return@check false
-                    stopping.charge(250L)
-                }
-                true
-            },
-        ).use { invocation ->
-            invocation.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 64) { _, _ -> }
-
-            assertTrue(started)
-            val stages = invocation.stats.smt.completeSearchStages.orEmpty()
-            assertEquals(0L, stages["numericalExternalAutomaticCapacityImported"] ?: 0L)
-            assertTrue(requireNotNull(stages["numericalFundedWork"]) <= 64 * LP_WORK_PER_NODE)
-        }
-    }
-
-    @Test
-    fun `an exhausted automatic source grant should withhold the ordinary offer`() {
-        val (source, received) = capacityOffer(replacementCost = 2L)
-        val work = 5_000L
-        val funding = SourceLpFunding(work, Long.MAX_VALUE)
-        var imports = 0
-
-        LinearAuthorityInvocation(source, TheoryParams(), external = { received }, boundOrdered = true,
-            funding = funding, onIncumbentImport = { imports++ }, automaticCapacityColumns = received.numIntVars,
-            incumbentCompletionCheck = { _, _, checking ->
-                checking.charge(work)
-                true
-            },
-        ).use { invocation ->
-            invocation.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 64) { _, _ -> }
-        }
-
-        assertEquals(work, funding.spent)
-        assertEquals(0, imports)
-    }
-
-    @Test
-    fun `an expired applicability probe should defer the ordinary offer`() {
-        val (source, received) = capacityOffer(replacementCost = 2L)
-        val clock = TestTimeSource()
-        val funding = SourceLpFunding(Long.MAX_VALUE, Long.MAX_VALUE)
-        var imports = 0
-        var expire = true
-        val turn = ExecutionControl {
-            if (expire && funding.spent > 0L) {
-                expire = false
-                clock += 2.milliseconds
-            }
-            false
-        }
-
-        LinearAuthorityInvocation(source, TheoryParams(), external = { received }, boundOrdered = true,
-            funding = funding, onIncumbentImport = { imports++ }, automaticCapacityColumns = received.numIntVars,
-            incumbentCompletionCheck = { _, _, _ -> true }, clock = clock,
-        ).use { invocation ->
-            invocation.runSlice(turn, 1, 1_000) { _, _ -> }
-            assertEquals(0, imports)
-
-            invocation.runSlice(turn, 1, 1_000) { _, _ -> }
-            assertEquals(1, imports)
-        }
-    }
-
-    private fun capacityOffer(replacementCost: Long): Pair<SourceProofContext, Sample> {
-        val alternative = SourceCoordinate(SourceCoordinate.Kind.Integer, 1)
-        val replacement = SourceCoordinate(SourceCoordinate.Kind.Real, 1)
-        val objective = SourceCoordinate(SourceCoordinate.Kind.Real, 2)
-        val zero = BigFraction.ZERO
-        val one = BigFraction.ONE
-        val negative = BigFraction.MINUS_ONE
-        val three = BigFraction.ofLong(3)
-        val received = Sample(booleanArrayOf(), longArrayOf(1, 0), doubleArrayOf(1.0, 0.0, 3.0),
-            exactReals = listOf(one, zero, three))
-
-        val costs = mapOf(integer to three, alternative to BigFraction.ofLong(replacementCost), objective to negative)
-        val rows = mapOf(
-            "active" to SourcePremise(SourceInequality(mapOf(real to one, integer to negative), zero)),
-            "replacement" to SourcePremise(
-                SourceInequality(mapOf(replacement to one, alternative to negative), zero)),
-            "link" to SourcePremise(SourceInequality(mapOf(real to one, replacement to negative), one)),
-            "cost" to SourcePremise(SourceInequality(costs, zero)),
-            "reverseCost" to SourcePremise(SourceInequality(costs.mapValues { it.value.negated() }, zero)),
-        )
-        val source = SourceProofContext(scope, setOf(integer, alternative, real, replacement, objective),
-            rows, mapOf(objective to one))
-        return source to received
     }
 
     @Test

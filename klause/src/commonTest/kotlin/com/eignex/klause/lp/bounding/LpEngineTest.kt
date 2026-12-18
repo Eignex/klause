@@ -6,7 +6,6 @@ import com.eignex.klause.backtrack.lp.LpHints
 import com.eignex.klause.backtrack.lp.lpBranchPick
 import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -1361,27 +1360,6 @@ class LpEngineTest {
         assertTrue(pruned)
         assertEquals(1.0, sink.snapshot().lp.pruned.sum)
         assertEquals(3L, sink.snapshot().lp.phases["COMPONENT_LIFECYCLE_NODE"]?.outcomes?.get("SOLVED"))
-    }
-
-    @Test
-    fun `root pruning retains complete useful element property groups`() {
-        val problem = Problem(
-            0, 4, arrayOf(IntDomain(0, 2), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 9)),
-            arrayOf(
-                Element(0, 1, longArrayOf(0, 1, 0), false, 0),
-                Element(0, 2, longArrayOf(1, 0, 1), false, 0),
-                Element(0, 3, longArrayOf(8, 9, 8), false, 0),
-            ),
-        )
-        LpEngine(
-            problem, LinearObjective(intCoefficients = longArrayOf(0, 1, 1, 0)),
-            LpParams(lpConfig = LpConfig.AUTO), SolveStatsSink("groups"),
-        ).use { engine ->
-            engine.pruneIneffectiveHulls(ExecutionControl.Never)
-
-            val relaxation = assertNotNull(engine.lpRelaxer).build(PropagationSession(problem))
-            assertEquals(setOf(0, 1, 2), relaxation.hullFactorIds.toSet())
-        }
     }
 
     @Test

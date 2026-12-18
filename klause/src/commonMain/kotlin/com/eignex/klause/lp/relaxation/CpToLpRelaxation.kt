@@ -119,9 +119,6 @@ internal class CpToLpRelaxation(
     /** One-hot selector model for each count-variable [GlobalCardinality], an exact count bound;
      *  O(Σ|domain|) columns. */
     private val gccCountHull: Boolean = false,
-    // Only the factors connected to the objective through linear/Boolean constraints, without big-M
-    // ReifiedLinear rows: for scheduling, the critical-path bound. Forces the column-heavy features off.
-    private val objectiveCone: Boolean = false,
     // Only the factors touching LP-only real columns. Propagation already enforces the Boolean/integer
     // structure, so for a feasibility prune clause rows add no strength and only grow the basis.
     private val realResidual: Boolean = false,
@@ -137,8 +134,6 @@ internal class CpToLpRelaxation(
      *  formulations for trained neural networks", Math. Programming 183 (2020),
      *  https://doi.org/10.1007/s10107-020-01474-5. */
     private val linMaxTightFace: Boolean = false,
-    // Factors whose HULL rows the root pruner found add no root strength; they keep only CORE rows.
-    private val suppressedHullFactors: Set<Int> = emptySet(),
     internal val auxiliarySources: LpAuxiliarySources = LpAuxiliarySources(),
     deferred: Boolean = false,
     private val projections: PreparedFactorProjections? = (problem as? BakedProblem)?.factorProjections,
@@ -223,10 +218,10 @@ internal class CpToLpRelaxation(
         )
     }
 
-    // Row-side half of LpRelaxation.persistentEligible: no row's coefficients depend on live domains. The
-    // objective cone, energetic rows and live-M reified rows are excluded. Auxiliary-column hulls stay
-    // candidates: their rows are fixed and the live restriction rides on column bounds the presence rule
-    // re-binds; an aux column without a presence rule keeps the relaxation off the persistent path.
+    // Row-side half of LpRelaxation.persistentEligible: no row's coefficients depend on live domains. Energetic
+    // rows and live-M reified rows are excluded. Auxiliary-column hulls stay candidates: their rows are fixed and
+    // the live restriction rides on column bounds the presence rule re-binds; an aux column without a presence
+    // rule keeps the relaxation off the persistent path.
     private var structurallyPersistent: Boolean = false
 
     val persistentLayoutCandidate: Boolean get() = structurallyPersistent && problem.numRealVars == 0
@@ -244,7 +239,7 @@ internal class CpToLpRelaxation(
             owner.preparation().forEach { yield(Unit) }
             cumulativeRelaxation = owner.takeIf { it.applicable }
         }
-        structurallyPersistent = !objectiveCone && !cumulative && !diffn && projections?.builtInRelaxation != false
+        structurallyPersistent = !cumulative && !diffn && projections?.builtInRelaxation != false
         if (structurallyPersistent) for (fid in problem.factors.indices) {
             val factor = problem.factors[fid]
             if (factor !is Linear && hasLiveDomainCoefficients(factor)) {
@@ -258,10 +253,6 @@ internal class CpToLpRelaxation(
     private fun hasLiveDomainCoefficients(factor: Factor): Boolean =
         factor is ReifiedLinear || factor is ReifiedPseudoBoolean || factor is ReifiedCardinality ||
             factor is ReifiedRealLinear || factor is RealElement || factor.indicatedLinearForm != null
-
-    private val cone: FactorConeProjection? by lazy {
-        if (objectiveCone) FactorConeProjection(problem, objective) else null
-    }
 
     // Per-hull dense-tableau caps, shared with LpAutoConfig's size guard so it estimates each enabled hull
     // against the same thresholds the builders skip at.
@@ -333,29 +324,25 @@ internal class CpToLpRelaxation(
     }.iterator()
 
     private val timeIndexedViews by lazy {
-        if (cumulativeTimeIndexed && !objectiveCone) schedulingViews(builtInFamilySource) else emptyList()
+        if (cumulativeTimeIndexed) schedulingViews(builtInFamilySource) else emptyList()
     }
 
     val emissionRegions: List<LpEmissionRegion> by lazy {
         buildList {
             add(LpEmissionRegion(LpEmissionKind.OBJECTIVE))
-            if (!objectiveCone) {
-                if (circuitArcs) {
-                    for (id in problem.factors.indices) {
-                        if (problem.factors[id] is Circuit && projections?.usesBuiltInRelaxation(id) != false) {
-                            add(LpEmissionRegion(LpEmissionKind.CIRCUIT, id))
-                        }
+            if (circuitArcs) {
+                for (id in problem.factors.indices) {
+                    if (problem.factors[id] is Circuit && projections?.usesBuiltInRelaxation(id) != false) {
+                        add(LpEmissionRegion(LpEmissionKind.CIRCUIT, id))
                     }
                 }
-                cumulativeRelaxation?.plans?.indices?.forEach {
-                    add(LpEmissionRegion(LpEmissionKind.ENERGETIC, it))
-                }
-                timeIndexedViews.indices.forEach { add(LpEmissionRegion(LpEmissionKind.TIME_INDEXED, it)) }
             }
-            val coneL = cone
+            cumulativeRelaxation?.plans?.indices?.forEach {
+                add(LpEmissionRegion(LpEmissionKind.ENERGETIC, it))
+            }
+            timeIndexedViews.indices.forEach { add(LpEmissionRegion(LpEmissionKind.TIME_INDEXED, it)) }
             for (id in problem.factors.indices) {
                 val factor = problem.factors[id]
-                if (coneL != null && !coneL.contains(id)) continue
                 if (realResidual && !touchesReals(factor)) continue
                 add(LpEmissionRegion(LpEmissionKind.FACTOR, id))
             }
@@ -830,38 +817,34 @@ internal class CpToLpRelaxation(
                     }
                 }
             }
-            // Per-factor hulls come from the main loop below; only relaxations not owned by one factor live
-            // here. Cone mode is the minimal linear+Boolean probe and skips them.
-            if (!objectiveCone) {
-                if (circuitArcs && emits(LpEmissionKind.CIRCUIT)) {
-                    for (factorId in factorIndices()) {
-                        val factor = problem.factors[factorId]
-                        checkCancellation()
-                        currentFactorId = factorId
-                        currentEmissionRoute = 1L
-                        if (factor is Circuit && projections?.usesBuiltInRelaxation(factorId) != false) {
-                            if (factor.subcircuit) buildSubcircuitArcs(factor) else buildCircuitArcs(factor)
-                        }
-                        attributeRows(factorId)
-                        if ((factorId + 1) % CONSTRUCTION_BATCH_SIZE == 0) {
-                            checkpoint()
-                            yield(Unit)
-                        }
+            // Per-factor hulls come from the main loop below; only relaxations not owned by one factor live here.
+            if (circuitArcs && emits(LpEmissionKind.CIRCUIT)) {
+                for (factorId in factorIndices()) {
+                    val factor = problem.factors[factorId]
+                    checkCancellation()
+                    currentFactorId = factorId
+                    currentEmissionRoute = 1L
+                    if (factor is Circuit && projections?.usesBuiltInRelaxation(factorId) != false) {
+                        if (factor.subcircuit) buildSubcircuitArcs(factor) else buildCircuitArcs(factor)
+                    }
+                    attributeRows(factorId)
+                    if ((factorId + 1) % CONSTRUCTION_BATCH_SIZE == 0) {
+                        checkpoint()
+                        yield(Unit)
                     }
                 }
-                if (emits(LpEmissionKind.ENERGETIC)) {
-                    cumulativeRelaxation?.let {
-                        cumulativeRows(if (region == null) it.plans else listOf(it.plans[region.index]))
-                    }
-                }
-                if (cumulativeTimeIndexed && emits(LpEmissionKind.TIME_INDEXED)) {
-                    val views = if (region == null) timeIndexedViews else listOf(timeIndexedViews[region.index])
-                    for (view in views) buildCumulativeTimeIndexed(view)
-                }
-                attributeRows(-1)
             }
+            if (emits(LpEmissionKind.ENERGETIC)) {
+                cumulativeRelaxation?.let {
+                    cumulativeRows(if (region == null) it.plans else listOf(it.plans[region.index]))
+                }
+            }
+            if (cumulativeTimeIndexed && emits(LpEmissionKind.TIME_INDEXED)) {
+                val views = if (region == null) timeIndexedViews else listOf(timeIndexedViews[region.index])
+                for (view in views) buildCumulativeTimeIndexed(view)
+            }
+            attributeRows(-1)
 
-            val coneL = cone
             for (factorId in if (emits(LpEmissionKind.FACTOR)) factorIndices() else emptyList()) {
                 val factor = problem.factors[factorId]
                 checkCancellation()
@@ -869,7 +852,6 @@ internal class CpToLpRelaxation(
                     checkpoint()
                     yield(Unit)
                 }
-                if (coneL != null && !coneL.contains(factorId)) continue
                 if (realResidual && !touchesReals(factor)) continue
                 currentFactorId = factorId
                 currentEmissionRoute = 0L
@@ -880,8 +862,7 @@ internal class CpToLpRelaxation(
                 }
                 // Factors without an LP projection contribute nothing here; separators and the blocks
                 // above handle them.
-                currentHullEnabled = factorId !in suppressedHullFactors && !objectiveCone &&
-                    factor.lpHullEnabled(hullFlags, elementIndexes)
+                currentHullEnabled = factor.lpHullEnabled(hullFlags, elementIndexes)
                 val omitted = preparationTemplates?.emit(problem, factorId, this@Assembler, linearProjection) ?: -1
                 if (omitted >= 0) {
                     templateRows += (preparationTemplates?.factors?.get(factorId)?.rows?.size ?: 0) - omitted

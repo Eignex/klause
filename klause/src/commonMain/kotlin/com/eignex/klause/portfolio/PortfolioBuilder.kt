@@ -177,9 +177,8 @@ object PortfolioBuilder {
                 is AlnsWorkerConfig -> ArmFamily.Lns
             }
             FinitePortfolioFactory(armId, family) { index, seed, budget ->
-                val observed = if (config is AlnsWorkerConfig) config.withSharingMemory(
-                    scenario.sharingMemory, scenario.sharingMemoryWork,
-                    scenario.sharingMemoryScratch, scenario.sharingMemoryBytes,
+                val observed = if (config is AlnsWorkerConfig) config.withSharingMemoryBytes(
+                    scenario.sharingMemoryBytes,
                 ) else config
                 val admitted = when {
                     config is CoreGuidedWorkerConfig && deferCore ->
@@ -375,9 +374,6 @@ object PortfolioBuilder {
             if (clausePeers) {
                 SharedClausePool(
                     Mutex(concurrent),
-                    measureMemory = scenario.sharingMemory,
-                    memorySampleWork = scenario.sharingMemoryWork,
-                    memorySampleScratchEntries = scenario.sharingMemoryScratch,
                     shareMaxLbd = scenario.clauseShareMaxLbd,
                     shareMaxLen = scenario.clauseShareMaxLen,
                     softLimitBytes = scenario.sharingMemoryBytes,

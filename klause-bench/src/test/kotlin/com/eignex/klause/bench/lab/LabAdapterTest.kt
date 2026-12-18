@@ -193,13 +193,13 @@ class LabAdapterTest {
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
     fun `verbosity should remain explicit in planned parameters and comparison controls`(verbose: Boolean) {
-        val settings = LabSettings(mapOf("verbose" to verbose.toString(), "param.companion-integers" to "true"))
+        val settings = LabSettings(mapOf("verbose" to verbose.toString(), "param.portfolio-progress" to "true"))
         val case = BenchCase("case", settings.caseParameters("cp", 3), settings.resources())
 
         val controls = KlauseLabSuite.comparisonControls(case)
 
         assertEquals(verbose.toString(), case.parameters["verbose"])
-        assertEquals("true", case.parameters["param.companion-integers"])
+        assertEquals("true", case.parameters["param.portfolio-progress"])
         assertEquals(verbose.toString(), controls["verbose"])
     }
 

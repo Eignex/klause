@@ -218,7 +218,7 @@ this is separate from heap measurements and diagnostic payload-category sums.
 - `--param <key>=<value>`: repeatable engine parameters. Unknown keys exit with
   status 2. The families are CP and LS strategy settings, portfolio slice policy
   (`slice-work`, `slice-max-work`, `slice-growth`), opt-in portfolio phase controls (`portfolio-progress`,
-  `companion-after-incumbent`, `companion-active-ms`, see
+  `companion-active-ms`, see
   [phase accounting](15-portfolio-scheduling.md#phase-progress-and-cost)), weighted objective controls
   (`core-early`, `core-refinement`, see [core search](15-portfolio-scheduling.md#boolean-objective-core-search)), resource work
   (`node-limit`, `presolve-work-limit`, see [resource allowances](06-sessions.md#resource-allowances)),
@@ -265,18 +265,12 @@ Verbose portfolio diagnostics stream to stderr separately from the solution
 protocol. The subprocess caller owns retention, persistence and stream-completion
 tracking; a retained diagnostic prefix alone cannot establish a completed trace.
 
-The portfolio diagnostic `sharing-memory=true` enables bounded retained-memory
-samples independently of `portfolio-work`. `sharing-memory-work` caps charged
-visits per sample (default 32,768); `sharing-memory-scratch` caps deduplication
-entries (default 4,096). Both accept zero. Samples report complete, partial or
-stale status; only complete current samples can support byte accounting. See
-[portfolios](14-portfolio.md#memory-observation) for ownership and aliasing.
-
 `sharing-memory-bytes` optionally limits each shared learned-clause pool's modeled
-payload and index bytes, including private ALNS repair pools. It accepts zero,
-operates independently of sampling and declines shares when bounded reclamation
-cannot make room. Each worker's duplicate filter has a separate allowance of the
-same size. It has no default byte threshold.
+payload and index bytes, including private ALNS repair pools. It accepts zero
+and declines shares when bounded reclamation cannot make room. Each worker's
+duplicate filter has a separate allowance of the same size. It has no default
+byte threshold. See [portfolios](14-portfolio.md#memory-observation) for
+ownership and aliasing.
 
 The finite backtrack controls `propagation-attribution=true` and
 `historical-table-reasons=true` independently enable bounded family diagnostics

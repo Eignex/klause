@@ -26,17 +26,6 @@ data class LpPlan(
      */
     val boundMaxDepth: Int = Int.MAX_VALUE,
     /**
-     * Pivot budget for [bounding]'s dual solve: a node LP that reaches this many pivots returns its
-     * current iterate. `0` leaves only the size-derived budget.
-     *
-     * The dual simplex is dual-feasible at every basis, so a stopped solve still prunes on a valid, looser
-     * bound; it cannot claim an optimum, so reduced-cost fixing and tableau cuts stand down on it. The
-     * budget applies only after the effort ladder's warmup window passes without a prune, and any prune
-     * lifts it permanently ([LpPivotBudget]). Off by default because a prune-based gate cannot tell a
-     * model that never finds an incumbent from one whose LP has not started pruning yet.
-     */
-    val boundMaxPivots: Int = 0,
-    /**
      * Adaptive node LP work budget ([LpWorkBudget]): stopping short while progressing raises the next
      * budget, stalling among tied columns lowers it, and a clean optimum resets it to the size-derived
      * value. It budgets work rather than pivots because a pivot costs far more on a dense basis.
@@ -129,13 +118,6 @@ data class LpPlan(
      */
     val gccCount: Boolean = false,
     /**
-     * Objective-cone sub-relaxation: build the per-node LP over only the variables and rows connected to
-     * the objective, dropping every big-M [com.eignex.klause.factor.arithmetic.ReifiedLinear] row. For
-     * scheduling this is the precedence bound; it fits the relaxation-size cap where the full relaxation
-     * does not. Forces the hull, circuit, cut and cumulative features off. Requires [bounding].
-     */
-    val objectiveCone: Boolean = false,
-    /**
      * Build the per-node relaxation over only the factors touching LP-only real columns. Propagation
      * already enforces the Boolean clause rows, so dropping them loses no pruning at an infinite incumbent.
      * Requires [bounding].
@@ -187,13 +169,6 @@ data class LpPlan(
     /** Run the [cumulativeFlow] check at one in every this-many pruning checks. Must be positive. */
     val cumulativeFlowEvery: Int = 1,
     /**
-     * 0/1 multi-knapsack Lagrangian bound for a
-     * [com.eignex.klause.solver.objective.LinearObjective] with several clean `PseudoBoolean` capacity rows:
-     * one row is solved exactly by knapsack DP while the rest are dualized. Shares [lagrangianIterations].
-     * Independent of [bounding].
-     */
-    val knapsackLagrangian: Boolean = false,
-    /**
      * Solve a separable LP per column component ([com.eignex.klause.lp.engine.ComponentLpSolver]). The
      * stitched optimum, point and duals match the monolithic solve.
      */
@@ -204,7 +179,7 @@ data class LpPlan(
      * rounded-up bound reaches the incumbent. Independent of [bounding].
      */
     val lagrangian: Boolean = false,
-    /** Subgradient ascent iterations per node for [lagrangian] / [knapsackLagrangian]. */
+    /** Subgradient ascent iterations per node for [lagrangian]. */
     val lagrangianIterations: Int = 15,
     /**
      * Energetic-reasoning infeasibility check: prune a node when some Cumulative needs more mandatory energy
@@ -227,11 +202,6 @@ data class LpPlan(
      * [energeticReasoning].
      */
     val learn: Boolean = false,
-    /**
-     * Before search, drop each convex-hull technique whose removal leaves the root relaxation bound
-     * unchanged, so an unhelpful hull is paid for once at the root. Requires [bounding].
-     */
-    val pruneHulls: Boolean = false,
     /**
      * Objective shaving: before search, assume `objVar ≤ v` and raise the root lower bound to `v + 1` when
      * the LP relaxation and propagation refute it. Requires [bounding] and a single ascending objective

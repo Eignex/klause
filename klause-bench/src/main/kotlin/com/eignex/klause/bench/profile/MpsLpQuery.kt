@@ -27,7 +27,7 @@ internal object MpsLpQuery {
         bean.isThreadAllocatedMemoryEnabled = true
         out.resolve("queries.jsonl").bufferedWriter().use { output ->
             for (mode in listOf(
-                "full-cold", "full-retained", "cone-cold", "prepared-cold", "prepared-retained", "prepared-session",
+                "full-cold", "full-retained", "prepared-cold", "prepared-retained", "prepared-session",
                 "feedback-cold", "feedback-session",
                 "query-session", "checkpoint-session",
             )) {
@@ -47,8 +47,7 @@ internal object MpsLpQuery {
         bean: ThreadMXBean,
         emit: (JsonObject) -> Unit,
     ) {
-        val plan = LpPlan(bounding = true, boundMaxDepth = 0, probe = false, cuts = false,
-            objectiveCone = mode == "cone-cold", rootBudgetFraction = 0.0)
+        val plan = LpPlan(bounding = true, boundMaxDepth = 0, probe = false, cuts = false, rootBudgetFraction = 0.0)
         val containing = ExecutionControl.after(30.seconds)
         var callStop: ExecutionControl = containing
         val token = object : ExecutionControl() {

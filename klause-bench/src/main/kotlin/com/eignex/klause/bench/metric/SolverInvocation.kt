@@ -252,8 +252,7 @@ internal object SolverInvocation {
             add(s.seed.toString())
             add("-s")
             val verbose = s.verbose ?: s.params.any {
-                it.startsWith("portfolio-work=") || it.startsWith("companion-integers=") ||
-                    it == "portfolio-progress=true"
+                it.startsWith("portfolio-work=") || it == "portfolio-progress=true"
             }
             if (verbose) add("-v")
             if (s.exact) add("--exact")

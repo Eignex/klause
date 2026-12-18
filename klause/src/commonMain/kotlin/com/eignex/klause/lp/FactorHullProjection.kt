@@ -26,11 +26,6 @@ internal fun Factor.lpHullEnabled(flags: HullFlags, elementIndexes: Set<Int>? = 
     (lpHullFamily()?.let(flags::enabled) ?: true) &&
         (this !is Element || elementIndexes == null || idx in elementIndexes)
 
-internal data class LpHullGroupKey(val family: HullFamily?, val index: Int)
-
-internal fun Factor.lpHullGroupKey(factorId: Int): LpHullGroupKey =
-    LpHullGroupKey(lpHullFamily(), if (this is Element) idx else factorId)
-
 // `null` wherever the build emits no hull, open-sided columns included, so the gate never sizes a
 // family the relaxation declines.
 internal fun Factor.estimateLpHull(boxes: RootBoxes): LpSizeEstimate? = when (this) {
