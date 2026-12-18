@@ -71,14 +71,13 @@ class CliModeOptionsTest {
     }
 
     @Test
-    fun `explicit default LP pricing should retain its flag provenance`() {
-        val defaults = parseSolveOptions(emptyArray())
-        assertEquals(false, defaults.lpPricingExplicit)
+    fun `explicit default LP pricing should retain its param provenance`() {
+        val defaults = parseSolveOptions(emptyArray()).resolveParams()
+        assertEquals(null, defaults.lpPricing)
 
-        val options = parseSolveOptions(arrayOf("--lp-pricing", "min-bound-support"))
+        val resolved = parseSolveOptions(arrayOf("--param", "lp-pricing=min-bound-support")).resolveParams()
 
-        assertEquals(LpZeroObjectivePricing.MIN_BOUND_SUPPORT, options.lpPricing)
-        assertEquals(true, options.lpPricingExplicit)
+        assertEquals(LpZeroObjectivePricing.MIN_BOUND_SUPPORT, resolved.lpPricing)
     }
 
     @Test
@@ -201,15 +200,14 @@ class CliModeOptionsTest {
     }
 
     @Test
-    fun `--lp-pricing should default to minimum bound support and accept largest pivot`() {
-        val defaults = CliOptions()
-        assertEquals(LpZeroObjectivePricing.MIN_BOUND_SUPPORT, defaults.lpPricing)
+    fun `lp-pricing param should default to unset and accept largest pivot`() {
+        assertEquals(null, CliOptions().resolveParams().lpPricing)
 
-        val overridden = parseSolveOptions(arrayOf("--lp-pricing", "largest-pivot"))
+        val overridden = parseSolveOptions(arrayOf("--param", "lp-pricing=largest-pivot")).resolveParams()
 
         assertEquals(LpZeroObjectivePricing.LARGEST_PIVOT, overridden.lpPricing)
         val error = assertFailsWith<CliUsageException> {
-            parseSolveOptions(arrayOf("--lp-pricing", "unknown"))
+            parseSolveOptions(arrayOf("--param", "lp-pricing=unknown")).resolveParams()
         }
         assertTrue("expects min-bound-support | largest-pivot" in error.message.orEmpty(), error.message.orEmpty())
     }
@@ -272,7 +270,7 @@ class CliModeOptionsTest {
             }
 
             val solveOut = captureStdout { main(arrayOf("solve", flag)) }
-            for (token in listOf("-a", "-i", "-n", "-f", "-s", "-v", "-t", "-r", "-p", "--engine")) {
+            for (token in listOf("-a", "-n", "-f", "-s", "-v", "-t", "-r", "-p", "--engine")) {
                 assertTrue(token in solveOut, "solve help missing $token:\n$solveOut")
             }
             assertTrue("minizinc" in solveOut, solveOut)
@@ -360,8 +358,8 @@ class CliModeOptionsTest {
                 arrayOf(
                     "-e",
                     "cp",
-                    "--lp-pricing",
-                    "largest-pivot",
+                    "--param",
+                    "lp-pricing=largest-pivot",
                     "--param",
                     "dry-run-solver=on",
                     fzn.absolutePath,

@@ -3,7 +3,6 @@ package com.eignex.klause.cli.driver
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.cli.cliLogger
 import com.eignex.klause.cli.config.CliKnobs
-import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.config.defaultLp
 import com.eignex.klause.cli.nowMillis
@@ -62,7 +61,7 @@ internal object SolveCore {
         val engine = context.resolvedEngine()
         // Presolve runs once, before any worker is built, so every worker shares the transformed problem.
         // The pipeline drops solution-set-altering passes for a pure-LS engine unless `--presolve` is explicit.
-        val policy = executionPolicy(options, options.presolve != null)
+        val policy = executionPolicy(context, options.presolve != null)
         val config = options.presolve?.let { PresolveConfig.parse(it) } ?: context.config.presolveConfig()
         // Symmetry breaking collapses symmetric solutions, so it is unsound when a satisfaction run
         // enumerates (`-a`) or caps several solutions (`-n N`).
@@ -224,7 +223,7 @@ internal object SolveCore {
         )
     }
 
-    private fun executionPolicy(options: CliOptions, explicitPresolve: Boolean): SourceExecutionPolicy {
+    private fun executionPolicy(context: RunContext, explicitPresolve: Boolean): SourceExecutionPolicy {
         fun ceiling(value: String?): LpConfig? = value?.let {
             runCatching { LpConfig.parse(it) }.getOrElse { failure -> usageError("--lp: ${failure.message}") }
         }
@@ -233,8 +232,8 @@ internal object SolveCore {
                 ?: usageError("portfolio arm default expects a positive integer")
         }
         return SourceExecutionPolicy(
-            ceiling(options.lp), ceiling(defaultLp()), arms,
-            options.lpPricing.takeIf { options.lpPricingExplicit }, explicitPresolve,
+            ceiling(context.options.lp), ceiling(defaultLp()), arms,
+            context.params.lpPricing, explicitPresolve,
         )
     }
 

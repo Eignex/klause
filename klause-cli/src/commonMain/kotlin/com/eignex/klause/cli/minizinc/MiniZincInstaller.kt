@@ -67,7 +67,7 @@ internal object MiniZincInstaller {
         appendLine("  \"mznlib\": \"../klause\",")
         appendLine("  \"executable\": \"${escapeJson(executablePath)}\",")
         appendLine("  \"tags\": [\"cp\", \"int\", \"finite-domain\"],")
-        appendLine("  \"stdFlags\": [\"-a\", \"-i\", \"-n\", \"-s\", \"-v\", \"-t\", \"-r\", \"-p\", \"-f\"],")
+        appendLine("  \"stdFlags\": [\"-a\", \"-n\", \"-s\", \"-v\", \"-t\", \"-r\", \"-p\", \"-f\"],")
         appendLine("  \"extraFlags\": [")
         appendLine(
             "    [\"--engine\", \"Solving engine\", " +

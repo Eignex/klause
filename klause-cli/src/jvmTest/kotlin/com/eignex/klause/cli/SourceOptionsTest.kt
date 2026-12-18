@@ -7,7 +7,6 @@ import com.eignex.klause.cli.config.semanticNumber
 import com.eignex.klause.cli.mode.CliMode
 import com.eignex.klause.cli.mode.DimacsMode
 import com.eignex.klause.cli.mode.MiniZincMode
-import com.eignex.klause.cli.mode.MpsMode
 import com.eignex.klause.cli.mode.OpbMode
 import com.eignex.klause.cli.mode.SmtLibMode
 import com.eignex.klause.cli.mode.WcnfMode
@@ -168,8 +167,6 @@ class SourceOptionsTest {
             SmtLibMode to arrayOf("--source-relative-tolerance", "0"),
             SmtLibMode to arrayOf("--source-relative-optimality-tolerance", "0"),
             MiniZincMode to arrayOf("--source-relative-optimality-tolerance", "0"),
-            MiniZincMode to arrayOf("--pin-absent-optional-values", "false"),
-            MpsMode to arrayOf("--pin-absent-optional-values", "false"),
         )
         for ((mode, args) in requests) {
             val context = RunContext(parseOptions(*args))

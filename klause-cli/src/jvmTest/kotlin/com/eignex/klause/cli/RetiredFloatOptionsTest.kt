@@ -25,10 +25,6 @@ class RetiredFloatOptionsTest(private val arguments: Array<String>) {
 
     @Test
     fun `retired grid options should not be accepted as source controls`() {
-        if (arguments.first() == "--float-semantics") {
-            assertFailsWith<CliUsageException> { parseSolveOptions(arguments) }
-        } else {
-            assertFailsWith<CliktError> { parseSolveOptions(arguments) }
-        }
+        assertFailsWith<CliktError> { parseSolveOptions(arguments) }
     }
 }

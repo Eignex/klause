@@ -8,7 +8,6 @@ private val SUBCOMMANDS = setOf("solve", "minizinc", "params", "formats", "compl
 private val HELP_FLAGS = setOf("-h", "--help")
 private val LEGACY_BOOL_FLAGS = mapOf(
     "--source-tolerance-envelope" to "--no-source-tolerance-envelope",
-    "--pin-absent-optional-values" to "--no-pin-absent-optional-values",
 )
 
 // Routes direct shorthand (`klause [options] <file>`) to `solve` and normalizes legacy `flag true|false` pairs.

@@ -63,7 +63,7 @@ The root command exposes five subcommands:
 | `lp` | `.lp` | Linear/mixed-integer status, objective and named values |
 | `nl` | `.nl` | AMPL `.nl` status, objective and named values |
 
-`--format <name>` (alias `--mode`) takes priority over the input extension. An unrecognized
+`--format <name>` takes priority over the input extension. An unrecognized
 extension exits with status 2 and asks for `--format`. Passing `-` as the input path reads a text
 format from stdin when `--format` is given; binary `.nl` rejects stdin. A trailing `.zst`,
 `.xz`, `.gz` or `.bz2` suffix is set aside before the extension is matched, and reading it can
@@ -191,8 +191,7 @@ defers reclamation. Protected state can exceed the soft limit. The policy uses
 identity-deduplicated primitive ownership plus eight bytes per modeled live reference;
 this is separate from heap measurements and diagnostic payload-category sums.
 
-- `-a` / `--all-solutions`, `-n <count>`: enumeration (satisfy). `-i` is accepted as a
-  no-op, since optimization always streams improvements. Finite enumeration uses a
+- `-a` / `--all-solutions`, `-n <count>`: enumeration (satisfy). Finite enumeration uses a
   single complete backtrack traversal for every engine; only an exhausted traversal
   earns the completeness marker. Reaching `-n` retains the requested witnesses
   without that marker.
@@ -222,9 +221,9 @@ this is separate from heap measurements and diagnostic payload-category sums.
   across finite presolve and consuming LP engines independently of that intensity.
   Earned selective reuse is the default; `preparation=index` selects complete-index reuse.
   `-scheduling-completion` disables scheduling energy cuts within cut rounds.
-  Arms choose intensity below it. `--lp-pricing` selects zero-objective
-  entering policy. `-e fixed` accepts only `off`, and native arithmetic routes reject
-  explicit LP flags.
+  Arms choose intensity below it. `--param lp-pricing=min-bound-support|largest-pivot` selects
+  the zero-objective entering policy. `-e fixed` accepts only `off`, and native arithmetic routes
+  reject explicit LP flags.
 - `--exact`: continuous float interpretation and zero source feasibility and optimality
   tolerances for the format's declared policies. MPS and FlatZinc declare a positive tolerance, so their
   finite LP deductions are [numerical](21-lp-engine.md#numerical-and-exact-deductions)
@@ -428,10 +427,8 @@ replaces its default independently, and explicit source bounds stay authoritativ
 |---|---|
 | `--unbounded-int-lo N` / `--unbounded-int-hi N` | Default integer declaration endpoints; `open` removes an endpoint |
 | `--unbounded-real-lo N` / `--unbounded-real-hi N` | Default real declaration endpoints; `open` removes an endpoint |
-| `--float-semantics continuous` | Continuous source real coordinates |
 | `--source-absolute-tolerance N` / `--source-relative-tolerance N` | Source feasibility slack components |
 | `--source-absolute-optimality-tolerance N` / `--source-relative-optimality-tolerance N` | Source optimality gap components |
-| `--pin-absent-optional-values` / `--no-pin-absent-optional-values` | Canonical value of absent optional coordinates (also accepts legacy `true\|false` values) |
 | `--source-infinite-bound N` | Least bound or row-side magnitude read as infinite |
 | `--source-small-coefficient N` / `--source-large-coefficient N` | Greatest constraint coefficient magnitude read as zero; least magnitude that is rejected, or `none` |
 

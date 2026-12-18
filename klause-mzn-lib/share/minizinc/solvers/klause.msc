@@ -6,7 +6,7 @@
   "mznlib": "../klause",
   "executable": "../../../bin/klause-fzn",
   "tags": ["cp", "int", "finite-domain"],
-  "stdFlags": ["-a", "-i", "-n", "-s", "-v", "-t", "-r", "-p", "-f"],
+  "stdFlags": ["-a", "-n", "-s", "-v", "-t", "-r", "-p", "-f"],
   "extraFlags": [
     ["--engine", "Solving engine", "opt:mixed:backtrack:fixed:localsearch:alns", "mixed"],
     ["--presolve", "Presolve strength", "opt:default:off:conservative:aggressive", "default"],

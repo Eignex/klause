@@ -3,10 +3,10 @@ package com.eignex.klause.cli.command
 import com.eignex.klause.cli.BuildInfo
 import com.eignex.klause.cli.config.CliKnobs
 import com.eignex.klause.cli.config.CliOptions
+import com.eignex.klause.cli.config.LP_PRICING_KEY
 import com.eignex.klause.cli.config.MiniZincOptions
 import com.eignex.klause.cli.config.OPEN_BOUND_PROOF_KEY
 import com.eignex.klause.cli.config.PRESOLVE_WORK_LIMIT_KEY
-import com.eignex.klause.cli.config.SourceFloatMode
 import com.eignex.klause.cli.config.SourceOptions
 import com.eignex.klause.cli.config.defaultEngine
 import com.eignex.klause.cli.config.defaultLp
@@ -22,7 +22,6 @@ import com.eignex.klause.config.KlauseConfigSchema
 import com.eignex.klause.ir.BoundsOverride
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.lp.bounding.LpEmphasis
-import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.presolve.PresolveEmphasis
 import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.solver.pipeline.ExecutionOption
@@ -39,7 +38,6 @@ import com.github.ajalt.clikt.parameters.options.convert
 import com.github.ajalt.clikt.parameters.options.flag
 import com.github.ajalt.clikt.parameters.options.multiple
 import com.github.ajalt.clikt.parameters.options.option
-import com.github.ajalt.clikt.parameters.options.switch
 import com.github.ajalt.clikt.parameters.options.versionOption
 import com.github.ajalt.clikt.parameters.types.choice
 
@@ -87,14 +85,6 @@ internal class GeneralOptions : OptionGroup(name = "General options") {
         help = "Report all solutions (satisfy) or improving incumbents (optimize)",
     ).flag(default = false)
 
-    // Improving incumbents always stream on optimize; kept for MiniZinc compatibility.
-    val intermediate by option(
-        "-i",
-        "--intermediate",
-        "--intermediate-solutions",
-        help = "Print intermediate solutions (optimize)",
-    ).flag(default = false)
-
     val freeSearch by option("-f", "--free-search", help = "Ignore model search annotations (same as -e cp)")
         .flag(default = false)
 
@@ -131,7 +121,7 @@ internal class GeneralOptions : OptionGroup(name = "General options") {
 
     val exact by option(
         "--exact",
-        help = "Certify LP deductions exactly; continuous floats and zero source tolerance where applicable",
+        help = "Certify LP deductions exactly; zero source tolerance where applicable",
     ).flag(default = false)
 
     val reproducible by option(
@@ -167,12 +157,6 @@ internal class EngineOptions : OptionGroup(name = "Engine and solver options") {
         help = "LP ceiling: ${LpEmphasis.ids()}; append +/-<technique> or preparation=disabled|object|index|admitted " +
             "(default: ${defaultLp() ?: LpEmphasis.AGGRESSIVE.id}; env: KLAUSE_LP)",
     )
-
-    val lpPricingRaw by option(
-        "--lp-pricing",
-        metavar = "POLICY",
-        help = "Zero-objective LP entering pricing: min-bound-support | largest-pivot (default: min-bound-support)",
-    )
 }
 
 internal class SourceSemanticOptions : OptionGroup(name = "Source semantics") {
@@ -201,8 +185,6 @@ internal class SourceSemanticOptions : OptionGroup(name = "Source semantics") {
         metavar = "NUM|open",
         help = "Default upper bound for undeclared reals",
     )
-
-    val floatSemantics by option("--float-semantics", metavar = "continuous", help = "Float declaration interpretation")
 
     val absoluteTolerance by option(
         "--source-absolute-tolerance",
@@ -239,13 +221,6 @@ internal class SourceSemanticOptions : OptionGroup(name = "Source semantics") {
         metavar = "NUM|none",
         help = "Least constraint coefficient rejected, or none",
     )
-
-    val pinAbsentOptionalValues by option(
-        help = "Canonicalize absent optional values",
-    ).switch(
-        "--pin-absent-optional-values" to true,
-        "--no-pin-absent-optional-values" to false,
-    )
 }
 
 internal class FlatZincOptions : OptionGroup(name = "MiniZinc / FlatZinc options") {
@@ -258,13 +233,13 @@ internal class FlatZincOptions : OptionGroup(name = "MiniZinc / FlatZinc options
     val completeAssignment by option(
         "--output-complete-assignment",
         help = "Include bounded original integer and Boolean coordinates as diagnostic comments",
+        hidden = true,
     ).flag(default = false)
 }
 
 internal class SolveCommand(private val onAction: (CliAction) -> Unit) : CliktCommand(name = "solve") {
     val format by option(
         "--format",
-        "--mode",
         metavar = "NAME",
         help = "Input format: " + MODES.joinToString(" | ") { it.names.first() },
     )
@@ -300,6 +275,7 @@ internal class ParamsCommand(private val onAction: (CliAction) -> Unit) : CliktC
             OPEN_BOUND_PROOF_KEY to "true|false (CLI routing bound-proof toggle)",
             PRESOLVE_WORK_LIMIT_KEY to "auto|unlimited|<integer> (CLI shared presolve work budget)",
             NODE_LIMIT_KEY to "auto|unlimited|<integer> (CLI shared node allowance)",
+            LP_PRICING_KEY to "min-bound-support|largest-pivot (zero-objective LP entering pricing)",
         ).filter { (k, v) -> matches(k, v) }
 
         val solverParams = ExecutionOption.entries
@@ -457,20 +433,6 @@ private fun buildCliOptions(
     source: SourceSemanticOptions,
     flatZinc: FlatZincOptions,
 ): CliOptions {
-    val pricingRaw = engine.lpPricingRaw
-    val lpPricing = when (val policy = pricingRaw?.lowercase()) {
-        null, "min-bound-support" -> LpZeroObjectivePricing.MIN_BOUND_SUPPORT
-        "largest-pivot" -> LpZeroObjectivePricing.LARGEST_PIVOT
-        else -> usageError("--lp-pricing expects min-bound-support | largest-pivot, got `$policy`")
-    }
-
-    val floatMode = source.floatSemantics?.let { raw ->
-        when (raw.lowercase()) {
-            "continuous" -> SourceFloatMode.CONTINUOUS
-            else -> usageError("--float-semantics expects continuous")
-        }
-    }
-
     val undeclaredInts = if (source.unboundedIntLo != null || source.unboundedIntHi != null) {
         BoundsOverride(
             lower = source.unboundedIntLo?.let(::integerBound),
@@ -505,17 +467,13 @@ private fun buildCliOptions(
         debug = general.debug,
         presolve = engine.presolve,
         lp = engine.lp,
-        lpPricing = lpPricing,
-        lpPricingExplicit = pricingRaw != null,
         engineParams = engine.engineParams,
         semanticOverrides = SemanticOverrides(
             undeclaredIntegers = undeclaredInts,
             undeclaredReals = undeclaredReals,
-            pinAbsentOptionalValues = source.pinAbsentOptionalValues,
         ),
         sourceOptions = SourceOptions(
             linearToleranceEnvelope = source.linearToleranceEnvelope,
-            floatMode = floatMode,
             absoluteTolerance = source.absoluteTolerance?.let(::semanticNumber),
             relativeTolerance = source.relativeTolerance?.let(::semanticNumber),
             absoluteOptimalityTolerance = source.absoluteOptimalityTolerance?.let(::semanticNumber),

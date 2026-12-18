@@ -18,11 +18,8 @@ import com.eignex.util.numbers.times
 import com.eignex.util.numbers.unaryMinus
 import kotlin.math.abs
 
-internal enum class SourceFloatMode { CONTINUOUS }
-
 internal data class SourceOptions(
     val linearToleranceEnvelope: Boolean = false,
-    val floatMode: SourceFloatMode? = null,
     val absoluteTolerance: SemanticRational? = null,
     val relativeTolerance: SemanticRational? = null,
     val absoluteOptimalityTolerance: SemanticRational? = null,
@@ -42,9 +39,6 @@ internal fun resolveSourceOverrides(
     val exact = options.exact
     require(!fields.linearToleranceEnvelope || declared.format == SourceFormat.MPS) {
         "linear tolerance envelopes require an MPS source"
-    }
-    if (fields.floatMode == SourceFloatMode.CONTINUOUS) {
-        resolved = resolved.copy(floats = FloatSemantics.Continuous)
     }
     if (fields.absoluteTolerance != null || fields.relativeTolerance != null) {
         val tolerance = resolved.feasibilityTolerance ?: if (exact && declared.feasibilityTolerance != null) {

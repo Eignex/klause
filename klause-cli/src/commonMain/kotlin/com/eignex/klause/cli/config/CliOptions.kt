@@ -8,6 +8,7 @@ import com.eignex.klause.solver.pipeline.NODE_LIMIT_KEY
 
 internal const val OPEN_BOUND_PROOF_KEY = "open-bound-proof"
 internal const val PRESOLVE_WORK_LIMIT_KEY = "presolve-work-limit"
+internal const val LP_PRICING_KEY = "lp-pricing"
 internal const val REPRODUCIBLE_KEY = "reproducible"
 
 internal data class MiniZincOptions(
@@ -39,8 +40,6 @@ internal data class CliOptions(
     val debug: Boolean = false,
     val presolve: String? = null,
     val lp: String? = null,
-    val lpPricing: LpZeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
-    val lpPricingExplicit: Boolean = false,
     val engineParams: List<String> = emptyList(),
     val semanticOverrides: SemanticOverrides = SemanticOverrides(),
     val sourceOptions: SourceOptions = SourceOptions(),
@@ -62,6 +61,7 @@ internal data class CliEngineParams(
     val reproducible: Boolean = false,
     val presolveWorkLimit: AllowanceSetting = AllowanceSetting.Automatic,
     val nodeLimit: AllowanceSetting = AllowanceSetting.Automatic,
+    val lpPricing: LpZeroObjectivePricing? = null,
     val solverParams: List<String> = emptyList(),
 ) {
     companion object {
@@ -69,25 +69,42 @@ internal data class CliEngineParams(
             val (openBoundProof, afterOpen) = extractBooleanParam(rawParams, OPEN_BOUND_PROOF_KEY, default = true)
             val (presolveWorkLimit, afterPresolve) = extractAllowanceSetting(afterOpen, PRESOLVE_WORK_LIMIT_KEY)
             val (nodeLimit, afterNode) = extractAllowanceSetting(afterPresolve, NODE_LIMIT_KEY)
-            val reproducibleParam = parseOptionalBooleanParam(afterNode, REPRODUCIBLE_KEY)
+            val (lpPricing, afterPricing) = extractLpPricingParam(afterNode)
+            val reproducibleParam = parseOptionalBooleanParam(afterPricing, REPRODUCIBLE_KEY)
             if (reproducibleFlag && reproducibleParam == false) {
                 usageError("--reproducible conflicts with --param $REPRODUCIBLE_KEY=false")
             }
             val effectiveReproducible = reproducibleFlag || reproducibleParam == true
-            val solverParams = if (effectiveReproducible && afterNode.none { it.startsWith("$REPRODUCIBLE_KEY=") }) {
-                afterNode + "$REPRODUCIBLE_KEY=true"
+            val solverParams = if (effectiveReproducible && afterPricing.none { it.startsWith("$REPRODUCIBLE_KEY=") }) {
+                afterPricing + "$REPRODUCIBLE_KEY=true"
             } else {
-                afterNode
+                afterPricing
             }
             return CliEngineParams(
                 openBoundProof = openBoundProof,
                 reproducible = effectiveReproducible,
                 presolveWorkLimit = presolveWorkLimit,
                 nodeLimit = nodeLimit,
+                lpPricing = lpPricing,
                 solverParams = solverParams,
             )
         }
     }
+}
+
+private fun extractLpPricingParam(params: List<String>): Pair<LpZeroObjectivePricing?, List<String>> {
+    val entries = params.filter { it.startsWith("$LP_PRICING_KEY=") }
+    if (entries.isEmpty()) return null to params
+    val resolved = entries.map { entry ->
+        when (val policy = entry.substringAfter('=').lowercase()) {
+            "min-bound-support" -> LpZeroObjectivePricing.MIN_BOUND_SUPPORT
+            "largest-pivot" -> LpZeroObjectivePricing.LARGEST_PIVOT
+            else -> usageError(
+                "engine param `$LP_PRICING_KEY` expects min-bound-support | largest-pivot, got `$policy`",
+            )
+        }
+    }.last()
+    return resolved to params.filterNot { it.startsWith("$LP_PRICING_KEY=") }
 }
 
 private fun parseOptionalBooleanParam(params: List<String>, key: String): Boolean? {

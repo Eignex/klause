@@ -133,20 +133,6 @@ class KlauseCommandTest {
         assertFalse(
             parseSolveOptions(arrayOf("--source-tolerance-envelope=false")).sourceOptions.linearToleranceEnvelope,
         )
-
-        assertEquals(
-            true,
-            parseSolveOptions(arrayOf("--pin-absent-optional-values")).semanticOverrides.pinAbsentOptionalValues,
-        )
-        assertEquals(
-            false,
-            parseSolveOptions(arrayOf("--no-pin-absent-optional-values")).semanticOverrides.pinAbsentOptionalValues,
-        )
-        assertEquals(
-            false,
-            parseSolveOptions(arrayOf("--pin-absent-optional-values", "false"))
-                .semanticOverrides.pinAbsentOptionalValues,
-        )
     }
 
     @Test
