@@ -22,7 +22,7 @@ internal fun certifyLpBound(
     policy: LpCertificationPolicy = ProductionLpCertificationPolicy,
 ): CertifiedLpBound? {
     if (duals.size != model.m || !model.finiteExactInput()) return null
-    if (!model.hasContinuous && model.probeClampedLo.none { it } && model.probeClampedHi.none { it }) {
+    if (!model.hasContinuous) {
         val certificate = policy.acceptNullable(LpCertifier.INTEGER, integerCertify(model, duals, observer = observer))
             ?: return null
         val numerator = certificate.objectiveNumerator()
@@ -362,8 +362,8 @@ internal fun checkedLpUnboundedness(
     val slackRay = MutableList(model.m) { BigFraction.ZERO }
     var improvement = BigFraction.ZERO
     for (j in 0 until model.n) {
-        if (model.exactBounds(j).lower != null && ray[j].signum() < 0) return null
-        if (model.hasFiniteUpper(j) && !model.probeClampedHi[j] && ray[j].signum() > 0) return null
+        if (model.hasFiniteLower(j) && ray[j].signum() < 0) return null
+        if (model.hasFiniteUpper(j) && ray[j].signum() > 0) return null
         model.forEachRationalColumn(j) { row, a -> slackRay[row] -= a * ray[j] }
         improvement += model.exactCost(j) * ray[j]
     }
@@ -408,13 +408,15 @@ internal fun LpModel.exactConstant(): BigFraction = exactState?.model?.objective
     ?: doubleView?.exactObjConstant()
     ?: BigFraction.ofLong(objConstant)
 
-internal fun LpModel.exactLower(j: Int): BigFraction = exactBounds(j).lower?.number?.value ?: BigFraction.ZERO
+internal fun LpModel.exactLower(j: Int): BigFraction = exactState?.model?.column(j)?.bounds?.lower?.number?.value
+    ?: doubleView?.exactLower(j)
+    ?: BigFraction.ofLong(lower[j])
 
 internal fun LpModel.exactBounds(j: Int): ExactLpBounds {
     exactState?.model?.let { return it.effectiveBounds(j) }
     val bounds = ExactLpBounds(
-        if (j >= n || !probeClampedLo[j]) ExactLpSide(ExactLpNumber.of(0L)) else null,
-        if (hasFiniteUpper(j) && (j >= n || !probeClampedHi[j])) ExactLpSide(ExactLpNumber.of(exactUpper(j))) else null,
+        if (hasFiniteLower(j)) ExactLpSide(ExactLpNumber.of(exactLower(j))) else null,
+        if (hasFiniteUpper(j)) ExactLpSide(ExactLpNumber.of(exactUpper(j))) else null,
     )
     return if (j >= n && exactRowStrict(j - n) && bounds.lower?.number?.value?.isZero == true) {
         bounds.copy(lower = bounds.lower.copy(strict = true))
@@ -461,7 +463,7 @@ internal fun LpModel.finiteExactInput(cancellation: ExecutionControl = Execution
     val stride = if (cancellation === ExecutionControl.Never) null else PollStride()
     if (exactState != null) return exactState.model.n == n && exactState.model.m == m
     if (n < 0 || m < 0 || n > Int.MAX_VALUE - m) return false
-    if (colContinuous.size != n || probeClampedLo.size != n || probeClampedHi.size != n ||
+    if (colContinuous.size != n ||
         rowStrict.size != m || rowGlobal.size != m || rowPremises.size != m || tag.size != n || flippedRhs.size != m
     ) {
         return false
@@ -491,15 +493,18 @@ internal fun LpModel.finiteExactInput(cancellation: ExecutionControl = Execution
         }
     }
     if (dv == null) {
-        return rhs.size == m && cost.size == numVars && upper.size == numVars &&
-            hasUpper.size == numVars && loShift.size == n && upper.indices.all { !hasUpper[it] || upper[it] >= 0L }
+        return rhs.size == m && cost.size == numVars && lower.size == numVars && hasLower.size == numVars &&
+            upper.size == numVars && hasUpper.size == numVars && loShift.size == n &&
+            (0 until numVars).all { !(hasLower[it] && hasUpper[it]) || lower[it] <= upper[it] }
     }
     if (dv.inexactCoefficients) return false
-    return dv.rhs.size == m && dv.cost.size == numVars && dv.upper.size == numVars &&
-        dv.hasUpper.size == numVars && dv.loShift.size == n &&
+    return dv.rhs.size == m && dv.cost.size == numVars && dv.lower.size == numVars && dv.hasLower.size == numVars &&
+        dv.upper.size == numVars && dv.hasUpper.size == numVars && dv.loShift.size == n &&
         dv.colVal.all { it.isFinite() } && dv.rhs.all { it.isFinite() } && dv.cost.all { it.isFinite() } &&
         dv.loShift.all { it.isFinite() } && dv.objConstant.isFinite() &&
-        dv.upper.indices.all { !dv.hasUpper[it] || (dv.upper[it].isFinite() && dv.upper[it] >= 0.0) }
+        dv.lower.indices.all { !dv.hasLower[it] || dv.lower[it].isFinite() } &&
+        dv.upper.indices.all { !dv.hasUpper[it] || dv.upper[it].isFinite() } &&
+        (0 until numVars).all { !(dv.hasLower[it] && dv.hasUpper[it]) || dv.lower[it] <= dv.upper[it] }
 }
 
 internal fun exactDouble(value: Double): BigFraction = checkNotNull(BigFraction.ofDouble(value))

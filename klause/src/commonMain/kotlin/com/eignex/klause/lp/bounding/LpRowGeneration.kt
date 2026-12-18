@@ -179,8 +179,7 @@ internal class LpRowGeneration(
         charge(model.extent())
         for (j in 0 until n) {
             if (cancellation.pollStop()) return false
-            val open = !model.hasFiniteLower(j) || !model.hasFiniteUpper(j) ||
-                model.probeClampedLo[j] || model.probeClampedHi[j]
+            val open = !model.hasFiniteLower(j) || !model.hasFiniteUpper(j)
             model.forEachInColumnD(j) { i, value ->
                 rowNorm[i] += value * value
                 if (open) opensRow[i] = true

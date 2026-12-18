@@ -30,7 +30,8 @@ internal fun openLpInfeasible(
     for (f in constraints) {
         val rel = relationOfLinear(f) ?: continue
         val constants = f.integerConstants ?: continue
-        val (cols, vals) = splitTerms(f, cb.posCol, cb.negCol) ?: continue
+        val cols = IntArray(f.vars.size) { cb.col[f.vars[it]] }
+        val vals = LongArray(f.vars.size) { constants.coeff(it) }
         cb.builder.addRow(cols, vals, rel, constants.bound)
     }
     val model = try {

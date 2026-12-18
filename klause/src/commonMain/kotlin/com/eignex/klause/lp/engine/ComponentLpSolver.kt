@@ -590,10 +590,15 @@ internal class ComponentLpSolver(
                     }
                 }
             } else if (model.exactState == null) {
-                if (c < 0.0) {
-                    if (model.hasFiniteUpper(j)) model.upperD(j) else 0.0.also { liftedRay()[j] = 1.0 }
-                } else {
-                    0.0
+                val lower = if (model.hasFiniteLower(j)) model.lowerD(j) else Double.NEGATIVE_INFINITY
+                val upper = if (model.hasFiniteUpper(j)) model.upperD(j) else Double.POSITIVE_INFINITY
+                when {
+                    c < 0.0 && upper.isFinite() -> upper
+                    c > 0.0 && lower.isFinite() -> lower
+                    else -> {
+                        if (c != 0.0) liftedRay()[j] = if (c < 0.0) 1.0 else -1.0
+                        (-model.loShiftD(j)).coerceIn(lower, upper)
+                    }
                 }
             } else {
                 (isolatedValue(j) ?: run {

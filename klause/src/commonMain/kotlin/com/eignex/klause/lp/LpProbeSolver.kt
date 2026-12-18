@@ -25,7 +25,7 @@ internal class LpProbeSolver(
     private var owner: RetainedLpSolver? = null
     private var closed = false
 
-    fun probe(column: Int, maximize: Boolean, negativeColumn: Int = -1): Pair<LpModel, FloatLpResult>? {
+    fun probe(column: Int, maximize: Boolean): Pair<LpModel, FloatLpResult>? {
         check(!closed)
         val trail = trail ?: return null
         val source = trail.state.model
@@ -33,9 +33,7 @@ internal class LpProbeSolver(
         val zero = ExactLpNumber.of(0L)
         val costs = MutableList(source.numVars) { zero }
         costs[column] = ExactLpNumber.of(sign)
-        if (negativeColumn >= 0) costs[negativeColumn] = ExactLpNumber.of(-sign)
-        var constant = source.column(column).origin.value * BigFraction.ofLong(sign)
-        if (negativeColumn >= 0) constant -= source.column(negativeColumn).origin.value * BigFraction.ofLong(sign)
+        val constant = source.column(column).origin.value * BigFraction.ofLong(sign)
         if (!trail.replaceObjective(ExactLpObjective(costs, ExactLpNumber.of(constant)), cancellation)) return null
         val state = trail.state
         val model = state.ownerWorkingModel() ?: return null

@@ -34,9 +34,8 @@ internal class TightenedIntBounds(val bounds: Array<OpenIntBounds>, val refuted:
  * Optimization-based bound tightening: closes open integer sides from the LP relaxation's extremes. A side
  * the LP leaves unbounded stays `null` for the caller to clamp.
  *
- * Sound over genuine ±∞ because open sides enter the LP open (a probe-flagged free upper via
- * [LpBuilder.addFreeVar], an open lower as the split `x = x⁺ − x⁻`), so this must run before finite
- * domains are committed. An interval prefilter closes the sides a single row implies first. The LP is built
+ * Sound over genuine ±∞ because open sides enter the LP open via [LpBuilder.addFreeVar], so this must run before
+ * finite domains are committed. An interval prefilter closes the sides a single row implies first. The LP is built
  * once and each remaining side re-solves it with a single ±1 cost, so the basis stays primal-feasible and
  * factorizations are reused. Each LP bound is derived over the prefiltered bounds only.
  *
@@ -67,8 +66,7 @@ internal fun tightenOpenIntBounds(
 
     val rx = openRelaxation(work, constraints, realConstraints, rLo, rUp)
     val builder = rx.builder
-    val posCol = rx.posCol
-    val negCol = rx.negCol
+    val col = rx.col
     val base = try {
         builder.build(Sense.MINIMIZE)
     } catch (_: CheckedLongOverflowException) {
@@ -79,7 +77,7 @@ internal fun tightenOpenIntBounds(
     // a pure relaxation, so neighborhood bounds stay valid on the full model.
     if (base.m > OBBT_MAX_LP_ROWS) {
         return TightenedIntBounds(
-            tightenByNeighborhoodProbes(base, work, posCol, negCol, cancellation, observer, context),
+            tightenByNeighborhoodProbes(base, work, col, cancellation, observer, context),
         )
     }
 
@@ -95,16 +93,12 @@ internal fun tightenOpenIntBounds(
                 if (if (maximize) cur.hi != null else cur.lo != null) continue
                 solves++
                 cancellation.charge(LP_CERTIFY_WORK_WEIGHT * certifyUnits(base))
-                val probe = probes.probe(posCol[v], maximize, negCol[v])
+                val probe = probes.probe(col[v], maximize)
                 if (probe != null) {
                     val (model, result) = probe
-                    // Minimizing an open-below variable probes the growth of x⁻.
-                    val probeCol = if (maximize || negCol[v] < 0) posCol[v] else negCol[v]
                     val bound = model.probedVariableBound(
                         result,
-                        v,
                         maximize,
-                        base.probeClampedHi[probeCol],
                         observer,
                         context,
                     )
@@ -121,8 +115,7 @@ internal fun tightenOpenIntBounds(
 private fun tightenByNeighborhoodProbes(
     base: LpModel,
     work: Array<OpenIntBounds>,
-    posCol: IntArray,
-    negCol: IntArray,
+    col: IntArray,
     cancellation: ExecutionControl,
     observer: LpCertificationObserver?,
     context: LpSolveContext,
@@ -133,10 +126,8 @@ private fun tightenByNeighborhoodProbes(
         if (cancellation() || solves >= OBBT_MAX_SIDE_SOLVES) break
         val cur = work[v]
         if (cur.lo != null && cur.hi != null) continue
-        val seeds = if (negCol[v] >= 0) intArrayOf(posCol[v], negCol[v]) else intArrayOf(posCol[v])
-        val nb = base.columnNeighborhood(seeds, OBBT_NEIGHBORHOOD_ROWS, rowIndex)
-        val p = nb.colOf(posCol[v])
-        val q = if (negCol[v] >= 0) nb.colOf(negCol[v]) else -1
+        val nb = base.columnNeighborhood(intArrayOf(col[v]), OBBT_NEIGHBORHOOD_ROWS, rowIndex)
+        val p = nb.colOf(col[v])
         var newHi = cur.hi
         var newLo = cur.lo
         LpProbeSolver(nb.model, cancellation, observer, context).use { probes ->
@@ -144,15 +135,12 @@ private fun tightenByNeighborhoodProbes(
                 if (if (maximize) cur.hi != null else cur.lo != null) continue
                 solves++
                 cancellation.charge(LP_CERTIFY_WORK_WEIGHT * certifyUnits(nb.model))
-                val probe = probes.probe(p, maximize, q)
+                val probe = probes.probe(p, maximize)
                 if (probe != null) {
                     val (model, result) = probe
-                    val probeCol = if (maximize || q < 0) p else q
                     val bound = model.probedVariableBound(
                         result,
-                        p,
                         maximize,
-                        nb.model.probeClampedHi[probeCol],
                         observer,
                         context,
                     )
@@ -167,15 +155,13 @@ private fun tightenByNeighborhoodProbes(
 
 private fun LpModel.probedVariableBound(
     result: FloatLpResult,
-    column: Int,
     maximize: Boolean,
-    clamped: Boolean,
     observer: LpCertificationObserver?,
     context: LpSolveContext,
 ): Long? = if (context.numericalDeductions) {
-    numericalVariableBound(result, column, maximize, clamped, observer)
+    numericalVariableBound(result, maximize, observer)
 } else {
-    certifiedTightVariableBound(result, column, maximize, clamped, observer, context.certificationPolicy)
+    certifiedTightVariableBound(result, maximize, observer, context.certificationPolicy)
 }
 
 // A crossed pair would assert a refutation, and an LP probe is not the evidence for one, so a crossing

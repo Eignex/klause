@@ -9,13 +9,14 @@ The builder owns its input arrays and canonicalizes every row at construction:
 terms are sorted by LP column, repeated columns are merged and zero coefficients
 are dropped. Integer rows and installed cuts share `SparseLongRow` storage.
 Real rows merge repeated columns in source order with checked binary64
-accumulation, marking rounding even when a sum cancels. The builder shifts
-right-hand sides and emits both sparse matrix layouts from those canonical rows.
+accumulation, marking rounding even when a sum cancels. The builder keeps each
+column's native `[l, u]` endpoints without shifting right-hand sides and emits
+both sparse matrix layouts from those canonical rows.
 The row layout remains available to component and neighborhood scans.
 A representable ranged comparison shares one logical slack bounded by the
 interval width. Numerical assembly uses separate endpoint rows when the boxed
-form would change a shifted endpoint. Bound rebinding and neighborhood
-extraction carry rounded widths for exact authority.
+form would change an endpoint. Bound rebinding and neighborhood
+extraction carry rounded endpoints and widths for exact authority.
 
 Scoped rows hold an immutable sparse term sequence with primitive LP columns
 and exact LP numbers, including IEEE input bits. Producers build terms in their

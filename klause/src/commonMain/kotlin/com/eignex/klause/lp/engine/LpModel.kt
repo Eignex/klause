@@ -44,14 +44,11 @@ internal class LpRowPremises(
 // [MAXIMIZE] is negated at build time.
 internal enum class Sense { MINIMIZE, MAXIMIZE }
 
-// Finite stand-in for ±∞, leaving headroom for the exact shift arithmetic in [LpBuilder.build]. A variable optimized
-// only to this frontier is unbounded, which [safeVariableBound] reports as null; callers use [LpBuilder.addFreeVar].
-internal const val LP_UNBOUNDED_PROBE: Long = Long.MAX_VALUE / 4
-
 // The Long core holds integer data; real data rides in [doubleView] and exact rational data in [exactState].
-// [LpBuilder] normalizes: lower bounds shift to zero (folded into [rhs] and [objConstant], recorded in [loShift]),
-// >= rows negate to <=, and row i gains slack column n + i, so the all-slack basis is the identity. Every lower bound
-// is 0. An equality has a fixed slack, and the width of a ranged row bounds its slack above.
+// [LpBuilder] preserves native [lower, upper] bounds per column (an absent side is open, ±∞), negates >= rows to <=,
+// and appends logical slack column n + i per row so the all-slack basis is the identity. An equality has a fixed
+// slack [0, 0], and the width of a ranged row bounds its slack above. [loShift] holds per-column coordinate origins
+// (0 for builder-built models; non-zero only for recentered exact models).
 internal class LpModel(
     override val n: Int,
     override val m: Int,
@@ -68,6 +65,9 @@ internal class LpModel(
     val objConstant: Long,
     val sense: Sense,
     val tag: IntArray,
+    // Meaningful only where [hasLower] is true.
+    override val lower: LongArray = LongArray(n + m),
+    override val hasLower: BooleanArray = BooleanArray(n + m) { true },
     // True when row i holds at every integer solution of the problem, not only inside the current node's box.
     // Learned artifacts cite only bound atoms and keep rows implicit, so they are valid only when every row their dual
     // certificate leans on is global.
@@ -77,12 +77,8 @@ internal class LpModel(
     // Citation fallback for non-global rows; null when validity is not expressible as bound atoms, and a certificate
     // leaning on such a row is withheld. Always null where [rowGlobal] is true.
     val rowPremises: Array<LpRowPremises?> = arrayOfNulls(m),
-    // Right-hand sides before the lower-bound shift, so [rebind] can recompute [rhs] over the fixed [csc].
+    // Unshifted right-hand sides retained for capture compatibility.
     val flippedRhs: LongArray = rhs,
-    // Columns whose bound is the [LP_UNBOUNDED_PROBE] stand-in, so [safeVariableBound] can report an optimum riding
-    // the probe frontier as unbounded.
-    override val probeClampedLo: BooleanArray = BooleanArray(n),
-    override val probeClampedHi: BooleanArray = BooleanArray(n),
     // LP-only real columns, absent from CP search.
     val colContinuous: BooleanArray = BooleanArray(n),
     // Present when real data is; the engine then solves it instead of the Long fields.
@@ -112,15 +108,15 @@ internal class LpModel(
     // Meaningful only where [hasFiniteUpper] is true.
     fun upperD(j: Int): Double = doubleView?.upper?.get(j) ?: upper[j].toDouble()
 
-    fun hasFiniteUpper(j: Int): Boolean = exactState?.let { it.model.column(j).bounds.upper != null }
-        ?: (doubleView?.hasUpper?.get(j) ?: hasUpper[j])
+    fun hasFiniteUpper(j: Int): Boolean = doubleView?.hasUpper?.get(j) ?: hasUpper[j]
 
-    fun hasFiniteLower(j: Int): Boolean = exactState == null || exactState.model.column(j).bounds.lower != null
+    fun hasFiniteLower(j: Int): Boolean = doubleView?.hasLower?.get(j) ?: hasLower[j]
 
-    fun lowerD(j: Int): Double = exactState?.model?.column(j)?.bounds?.lower?.number?.approximation ?: 0.0
+    // Meaningful only where [hasFiniteLower] is true.
+    fun lowerD(j: Int): Double = doubleView?.lower?.get(j) ?: lower[j].toDouble()
 
     fun fixed(j: Int): Boolean = exactState?.model?.column(j)?.bounds?.fixed
-        ?: (hasFiniteLower(j) && hasFiniteUpper(j) && (doubleView?.upperIsZero(j) ?: (upper[j] == 0L)))
+        ?: (hasFiniteLower(j) && hasFiniteUpper(j) && (doubleView?.isFixed(j) ?: (lower[j] == upper[j])))
 
     fun objectiveD(value: Double): Double = exactState?.model?.objective?.let {
         val scale = it.scale.approximation
@@ -142,73 +138,86 @@ internal class LpModel(
         }
     }
 
-    // Same structure with fresh structural bounds; recomputes only the bound-derived vectors, in O(nnz). Capture
-    // replay uses this copy to import source authority; it does not mutate a persistent solver.
+    // Same structure with fresh structural bounds in source coordinates; updates only the bound vectors in O(n),
+    // leaving [rhs], [objConstant] and [loShift] intact. Capture replay uses this copy to import source authority.
     fun rebind(lo: LongArray, hi: LongArray): LpModel {
         require(exactState == null) { "exact state bounds require the bound trail" }
         require(lo.size == n && hi.size == n) { "rebind expects $n bounds, got ${lo.size}/${hi.size}" }
-        val newRhs = flippedRhs.copyOf()
+        val newLower = lower.copyOf()
+        val newHasLower = hasLower.copyOf()
         val newUpper = upper.copyOf()
-        var newObjConstant = objConstant
-        for (j in 0 until n) newObjConstant = subExact(newObjConstant, mulExact(cost[j], loShift[j]))
+        val newHasUpper = hasUpper.copyOf()
         for (j in 0 until n) {
             require(lo[j] <= hi[j]) { "empty domain [${lo[j]}, ${hi[j]}] for column $j" }
-            forEachInColumn(j) { i, v -> newRhs[i] = subExact(newRhs[i], mulExact(v, lo[j])) }
-            newUpper[j] = subExact(hi[j], lo[j])
-            newObjConstant = addExact(newObjConstant, mulExact(cost[j], lo[j]))
+            newLower[j] = subExact(lo[j], loShift[j])
+            newHasLower[j] = true
+            newUpper[j] = subExact(hi[j], loShift[j])
+            newHasUpper[j] = true
         }
         val dv = doubleView?.let { view ->
-            // The double view has no exact pre-shift RHS; a rounded recenter cannot preserve authority.
-            require((0 until n).all { BigFraction.ofDouble(view.loShift[it]) == BigFraction.ofLong(lo[it]) }) {
-                "real rebind requires unchanged exact origins"
-            }
-            val widths = view.upper.copyOf()
+            val dLower = view.lower.copyOf()
+            val dHasLower = view.hasLower.copyOf()
+            val dUpper = view.upper.copyOf()
+            val dHasUpper = view.hasUpper.copyOf()
+            val roundedLowers = IntArrayList()
+            val roundedUppers = IntArrayList()
             for (j in 0 until n) {
-                widths[j] = newUpper[j].toDouble()
-                require(BigFraction.ofDouble(widths[j]) == BigFraction.ofLong(newUpper[j])) {
-                    "real rebind width is not exactly representable"
+                require(BigFraction.ofDouble(view.loShift[j]) == BigFraction.ofLong(loShift[j])) {
+                    "real rebind requires unchanged exact origins"
                 }
+                dLower[j] = newLower[j].toDouble()
+                dHasLower[j] = true
+                if (newLower[j].roundsInBinary64()) roundedLowers.add(j)
+                dUpper[j] = newUpper[j].toDouble()
+                dHasUpper[j] = true
+                if (newUpper[j].roundsInBinary64()) roundedUppers.add(j)
             }
             LpDoubleView(
-                view.colPtr, view.rowIdx, view.colVal, view.rhs, view.cost, widths,
-                view.hasUpper, view.objConstant, view.loShift, view.inexactCoefficients,
-                lazy { view.shifts.value.withExactStructuralUppers(n) },
+                view.colPtr, view.rowIdx, view.colVal, view.rhs, view.cost, dUpper,
+                dHasUpper, view.objConstant, view.loShift, view.inexactCoefficients,
+                lazy {
+                    view.shifts.value.withStructuralBounds(
+                        n,
+                        roundedLowers.toIntArray(),
+                        List(roundedLowers.size) { BigFraction.ofLong(newLower[roundedLowers[it]]) },
+                        roundedUppers.toIntArray(),
+                        List(roundedUppers.size) { BigFraction.ofLong(newUpper[roundedUppers[it]]) },
+                    )
+                },
                 view.rowMajor,
+                dLower,
+                dHasLower,
             )
         }
         return LpModel(
-            n = n, m = m, csc = csc, rhs = newRhs, cost = cost,
-            upper = newUpper, hasUpper = hasUpper, loShift = lo.copyOf(),
-            objConstant = newObjConstant, sense = sense, tag = tag,
+            n = n, m = m, csc = csc, rhs = rhs, cost = cost,
+            upper = newUpper, hasUpper = newHasUpper, loShift = loShift,
+            objConstant = objConstant, sense = sense, tag = tag,
+            lower = newLower, hasLower = newHasLower,
             rowGlobal = rowGlobal, rowStrict = rowStrict, rowPremises = rowPremises, flippedRhs = flippedRhs,
-            probeClampedLo = probeClampedLo, probeClampedHi = probeClampedHi,
             colContinuous = colContinuous, doubleView = dv,
         )
     }
 
-    // For a split variable x = x⁺ − x⁻, [negCol] names the negative part and takes −unitCost. Objective arrays are
-    // copied so retained models and their proof snapshots keep the objective they were built with.
-    fun withSingleColumnObjective(col: Int, unitCost: Long, negCol: Int = -1): LpModel {
+    // Replaces every structural and logical cost with a single column objective. Objective arrays are copied so
+    // retained models and their proof snapshots keep the objective they were built with.
+    fun withSingleColumnObjective(col: Int, unitCost: Long): LpModel {
         require(exactState == null) { "exact state objectives require the bound trail" }
         val cost = LongArray(numVars)
         cost[col] = unitCost
-        if (negCol >= 0) cost[negCol] = -unitCost
-        var constant = mulExact(unitCost, loShift[col])
-        if (negCol >= 0) constant = subExact(constant, mulExact(unitCost, loShift[negCol]))
+        val constant = mulExact(unitCost, loShift[col])
         val dv = doubleView?.copyObjective(unitCost.roundsInBinary64())
         if (dv != null) {
             dv.cost.fill(0.0)
             dv.cost[col] = unitCost.toDouble()
-            if (negCol >= 0) dv.cost[negCol] = -unitCost.toDouble()
-            dv.objConstant = dv.cost[col] * dv.loShift[col] +
-                (if (negCol >= 0) dv.cost[negCol] * dv.loShift[negCol] else 0.0)
+            dv.objConstant = dv.cost[col] * dv.loShift[col]
         }
         return LpModel(
             n = n, m = m, csc = csc, rhs = rhs, cost = cost,
             upper = upper, hasUpper = hasUpper, loShift = loShift,
             objConstant = constant, sense = sense, tag = tag,
+            lower = lower, hasLower = hasLower,
             rowGlobal = rowGlobal, rowStrict = rowStrict, rowPremises = rowPremises, flippedRhs = flippedRhs,
-            probeClampedLo = probeClampedLo, probeClampedHi = probeClampedHi,
             colContinuous = colContinuous,
             doubleView = dv,
         )
@@ -239,8 +248,8 @@ internal class LpModel(
             n = n, m = m, csc = csc, rhs = rhs, cost = cost,
             upper = upper, hasUpper = hasUpper, loShift = loShift,
             objConstant = constant, sense = sense, tag = tag,
+            lower = lower, hasLower = hasLower,
             rowGlobal = rowGlobal, rowStrict = rowStrict, rowPremises = rowPremises, flippedRhs = flippedRhs,
-            probeClampedLo = probeClampedLo, probeClampedHi = probeClampedHi,
             colContinuous = colContinuous,
             doubleView = dv,
         )
@@ -281,21 +290,43 @@ internal class LpDoubleView(
     // [colVal], [cost] or [loShift] rounded on conversion or when summing repeated entries. The engines and exact
     // readers share these arrays, so no exact certificate may be taken over such a view.
     val inexactCoefficients: Boolean = false,
-    // The float engines solve the rounded arrays; every exact reader goes through [exactRhs] and [exactUpper].
+    // The float engines solve the rounded arrays; every exact reader goes through [exactRhs], [exactLower] and
+    // [exactUpper].
     val shifts: Lazy<LpExactShifts> = lazyOf(LpExactShifts.NONE),
     val rowMajor: LpDoubleRows? = null,
+    override val lower: DoubleArray = DoubleArray(upper.size),
+    override val hasLower: BooleanArray = BooleanArray(upper.size) { true },
 ) : ExactSimplexDoubleView {
     fun exactRhs(i: Int): BigFraction = shifts.value.rhs(i) ?: exactDouble(rhs[i])
 
+    fun exactLower(j: Int): BigFraction = shifts.value.lower(j) ?: exactDouble(lower[j])
+
     fun exactUpper(j: Int): BigFraction = shifts.value.upper(j) ?: exactDouble(upper[j])
 
-    // Builds no fraction for a nonzero bound.
-    fun upperIsZero(j: Int): Boolean = upper[j] == 0.0 && (j >= loShift.size || (shifts.value.upper(j)?.isZero ?: true))
+    // Builds no fraction when neither endpoint rounded.
+    fun isFixed(j: Int): Boolean {
+        if (!hasLower[j] || !hasUpper[j] || lower[j] != upper[j]) return false
+        val s = shifts.value
+        val exactLo = s.lower(j)
+        val exactHi = s.upper(j)
+        if (exactLo == null && exactHi == null) return true
+        return (exactLo ?: exactDouble(lower[j])) == (exactHi ?: exactDouble(upper[j]))
+    }
+
+    // Rounded down when [outward], else up; null past Long.
+    fun integerLower(j: Int, outward: Boolean): Long? {
+        shifts.value.lower(j)?.let { exact ->
+            return if (outward) exact.floorLongSafe() else exact.ceilLong()
+        }
+        val rounded = if (outward) floor(lower[j]) else ceil(lower[j])
+        val inLong = rounded >= Long.MIN_VALUE.toDouble() && rounded < Long.MAX_VALUE.toDouble()
+        return if (inLong) rounded.toLong() else null
+    }
 
     // Rounded up when [outward], else down; null past Long.
     fun integerUpper(j: Int, outward: Boolean): Long? {
         shifts.value.upper(j)?.let { exact ->
-            return if (outward) exact.ceilLong() else exact.negated().ceilLong()?.let { -it }
+            return if (outward) exact.ceilLong() else exact.floorLongSafe()
         }
         val rounded = if (outward) ceil(upper[j]) else floor(upper[j])
         val inLong = rounded >= Long.MIN_VALUE.toDouble() && rounded < Long.MAX_VALUE.toDouble()
@@ -316,22 +347,38 @@ internal class LpDoubleView(
     }
 }
 
-// Exact values wherever binary64 rounded a shifted right-hand side or upper bound; unlisted entries are exact as
-// stored. Shifting by a distant lower bound, the [LP_UNBOUNDED_PROBE] stand-in included, rounds.
+private val MIN_LONG_FRACTION: BigFraction = BigFraction.ofLong(Long.MIN_VALUE)
+
+private fun BigFraction.floorLongSafe(): Long? {
+    if (this == MIN_LONG_FRACTION) return Long.MIN_VALUE
+    val negCeil = negated().ceilLong() ?: return null
+    return if (negCeil == Long.MIN_VALUE) null else -negCeil
+}
+
+// Exact values wherever binary64 rounded a right-hand side or bound; unlisted entries are exact as stored.
 internal class LpExactShifts(
     val rows: IntArray,
     val rhs: List<BigFraction>,
     val columns: IntArray,
     val upper: List<BigFraction>,
+    val lowerColumns: IntArray = emptyIntArray(),
+    val lower: List<BigFraction> = emptyList(),
 ) {
     init {
-        require(rows.size == rhs.size && columns.size == upper.size) { "exact shift lists differ in size" }
+        require(rows.size == rhs.size && columns.size == upper.size && lowerColumns.size == lower.size) {
+            "exact shift lists differ in size"
+        }
         require((1 until rows.size).all { rows[it - 1] < rows[it] }) { "exact shift rows must ascend" }
         require((1 until columns.size).all { columns[it - 1] < columns[it] }) { "exact shift columns must ascend" }
+        require((1 until lowerColumns.size).all { lowerColumns[it - 1] < lowerColumns[it] }) {
+            "exact shift lower columns must ascend"
+        }
     }
 
     // Null when the stored value is exact.
     fun rhs(i: Int): BigFraction? = rows.binarySearchInt(i).let { if (it >= 0) rhs[it] else null }
+
+    fun lower(j: Int): BigFraction? = lowerColumns.binarySearchInt(j).let { if (it >= 0) lower[it] else null }
 
     fun upper(j: Int): BigFraction? = columns.binarySearchInt(j).let { if (it >= 0) upper[it] else null }
 
@@ -346,29 +393,56 @@ internal class LpExactShifts(
                 subRhs.add(it)
             }
         }
+        val subLowerCols = IntArrayList()
+        val subLower = ArrayList<BigFraction>()
         val subColumns = IntArrayList()
         val subUpper = ArrayList<BigFraction>()
         for (c in takenColumns.indices) {
+            lower(takenColumns[c])?.let {
+                subLowerCols.add(c)
+                subLower.add(it)
+            }
             upper(takenColumns[c])?.let {
                 subColumns.add(c)
                 subUpper.add(it)
             }
         }
         for (r in takenRows.indices) {
+            lower(sourceStructuralColumns + takenRows[r])?.let {
+                subLowerCols.add(takenColumns.size + r)
+                subLower.add(it)
+            }
             upper(sourceStructuralColumns + takenRows[r])?.let {
                 subColumns.add(takenColumns.size + r)
                 subUpper.add(it)
             }
         }
-        return LpExactShifts(subRows.toIntArray(), subRhs, subColumns.toIntArray(), subUpper)
+        return LpExactShifts(
+            subRows.toIntArray(),
+            subRhs,
+            subColumns.toIntArray(),
+            subUpper,
+            subLowerCols.toIntArray(),
+            subLower,
+        )
     }
 
-    fun withExactStructuralUppers(structuralColumns: Int): LpExactShifts {
-        val firstLogical = columns.indexOfFirst { it >= structuralColumns }.let { if (it < 0) columns.size else it }
-        if (firstLogical == 0) return this
-        return LpExactShifts(
-            rows, rhs, columns.copyOfRange(firstLogical, columns.size), upper.subList(firstLogical, upper.size),
-        )
+    fun withStructuralBounds(
+        structuralColumns: Int,
+        newLowerCols: IntArray,
+        newLowerVals: List<BigFraction>,
+        newUpperCols: IntArray,
+        newUpperVals: List<BigFraction>,
+    ): LpExactShifts {
+        val firstLogicalLo = lowerColumns.indexOfFirst { it >= structuralColumns }
+            .let { if (it < 0) lowerColumns.size else it }
+        val firstLogicalHi = columns.indexOfFirst { it >= structuralColumns }
+            .let { if (it < 0) columns.size else it }
+        val mergedLoCols = newLowerCols + lowerColumns.copyOfRange(firstLogicalLo, lowerColumns.size)
+        val mergedLoVals = newLowerVals + lower.subList(firstLogicalLo, lower.size)
+        val mergedHiCols = newUpperCols + columns.copyOfRange(firstLogicalHi, columns.size)
+        val mergedHiVals = newUpperVals + upper.subList(firstLogicalHi, upper.size)
+        return LpExactShifts(rows, rhs, mergedHiCols, mergedHiVals, mergedLoCols, mergedLoVals)
     }
 
     companion object {
@@ -376,19 +450,16 @@ internal class LpExactShifts(
     }
 }
 
-// Owns the normalizations described on [LpModel]. The lower shift needs a finite lower bound, so an open side is
-// realized by the [LP_UNBOUNDED_PROBE] stand-in ([addFreeVar], [addRealVar]).
+// Owns the normalizations described on [LpModel]. Columns keep their native [lower, upper] bounds directly
+// without shifting lower bounds into row right-hand sides; absent sides are genuinely open (±∞).
 internal class LpBuilder {
     private val lo = LongArrayList()
     private val hi = LongArrayList()
     private val cost = LongArrayList()
     private val tags = IntArrayList()
 
-    // Columns whose bound is the [LP_UNBOUNDED_PROBE] stand-in; surfaced as probeClampedLo/Hi.
-    private val clampedLoCols = IntHashSet()
-    private val clampedHiCols = IntHashSet()
-
-    // Genuinely [lo, +∞), so they carry no upper.
+    // Genuinely open below (−∞) or open above (+∞).
+    private val openBelowCols = IntHashSet()
     private val openAboveCols = IntHashSet()
 
     // Empty for the pure-integer core, which never materializes a double view.
@@ -527,8 +598,8 @@ internal class LpBuilder {
             ExactLpNumber.of(if (upper) hi[column] else lo[column])
         }
         return ExactLpBounds(
-            if (column in clampedLoCols) null else ExactLpSide(number(false)),
-            if (column in clampedHiCols || column in openAboveCols) null else ExactLpSide(number(true)),
+            if (column in openBelowCols) null else ExactLpSide(number(false)),
+            if (column in openAboveCols) null else ExactLpSide(number(true)),
         )
     }
 
@@ -542,52 +613,43 @@ internal class LpBuilder {
         return lo.size - 1
     }
 
-    // A null side is open, realized by the flagged [LP_UNBOUNDED_PROBE] stand-in so [safeVariableBound] can reject an
-    // optimum that only reaches the probe frontier.
+    // A null side is genuinely open (±∞).
     fun addFreeVar(lower: Long?, upper: Long?, cost: Long = 0L, tag: Int = -1): Int {
-        // A declared bound past the probe magnitude would make the stand-in box empty and reject a model
-        // the caller never over-constrained; the open side widens to clear the declared one instead. The
-        // side stays flagged, so [safeVariableBound] still refuses to read a bound off the frontier.
-        val lo = lower ?: minOf(-LP_UNBOUNDED_PROBE, upper ?: -LP_UNBOUNDED_PROBE)
-        val hi = upper ?: maxOf(LP_UNBOUNDED_PROBE, lo)
-        val j = addVar(lo, hi, cost, tag)
-        if (lower == null) clampedLoCols.add(j)
-        if (upper == null) clampedHiCols.add(j)
+        if (lower != null && upper != null) require(lower <= upper) { "empty domain [$lower, $upper]" }
+        val j = lo.size
+        lo.add(lower ?: 0L)
+        hi.add(upper ?: 0L)
+        this.cost.add(cost)
+        tags.add(tag)
+        if (lower == null) openBelowCols.add(j)
+        if (upper == null) openAboveCols.add(j)
         return j
     }
 
-    // No upper bound at all, unlike [addFreeVar]'s stand-in: a refutation that never reads an upper bound refutes the
-    // open model, while one resting on the probe only rules out points inside a box the model never had. Bound
-    // extraction then cannot see an optimum ride to the frontier, so prefer [addFreeVar] unless refutation over the
-    // open model is the point.
-    fun addOpenAboveVar(lower: Long, cost: Long = 0L, tag: Int = -1): Int {
-        // The stand-in only has to keep the box non-empty for the float ride — the column is open above,
-        // so nothing downstream reads this upper (certification declines on `hasUpper = false`). A model
-        // whose own lower bound already exceeds the probe would otherwise build an empty domain.
-        val j = addVar(lower, maxOf(lower, LP_UNBOUNDED_PROBE), cost, tag)
-        openAboveCols.add(j)
-        return j
-    }
+    fun addOpenAboveVar(lower: Long, cost: Long = 0L, tag: Int = -1): Int = addFreeVar(lower, null, cost, tag)
 
-    // Absent from CP search; a null side is open, like [addFreeVar]. The Long slot stays a placeholder zero and the
-    // model is solved through the double view.
+    // Absent from CP search; a null or infinite side is genuinely open (±∞). The Long slot stays a placeholder zero
+    // and the model is solved through the double view.
     fun addRealVar(lower: Double?, upper: Double?, cost: Double = 0.0, tag: Int = -1): Int {
+        require(lower == null || (!lower.isNaN() && lower != Double.POSITIVE_INFINITY)) { "invalid lower bound $lower" }
+        require(upper == null || (!upper.isNaN() && upper != Double.NEGATIVE_INFINITY)) { "invalid upper bound $upper" }
+        val finiteLo = lower?.takeIf { it.isFinite() }
+        val finiteHi = upper?.takeIf { it.isFinite() }
+        if (finiteLo != null &&
+            finiteHi != null) require(finiteLo <= finiteHi) { "empty domain [$finiteLo, $finiteHi]" }
         val j = lo.size
         lo.add(0L)
         hi.add(0L)
         this.cost.add(0L)
         tags.add(tag)
         continuousCols.add(j)
-        contLo.put(j, lower ?: -LP_UNBOUNDED_PROBE.toDouble())
-        contHi.put(j, upper ?: LP_UNBOUNDED_PROBE.toDouble())
         contCost.put(j, cost)
-        if (lower == null) clampedLoCols.add(j)
-        if (upper == null) clampedHiCols.add(j)
+        if (finiteLo != null) contLo.put(j, finiteLo) else openBelowCols.add(j)
+        if (finiteHi != null) contHi.put(j, finiteHi) else openAboveCols.add(j)
         return j
     }
 
-    fun addOpenAboveRealVar(lower: Double, cost: Double): Int =
-        addRealVar(lower, maxOf(lower, LP_UNBOUNDED_PROBE.toDouble()), cost).also { openAboveCols.add(it) }
+    fun addOpenAboveRealVar(lower: Double, cost: Double): Int = addRealVar(lower, null, cost)
 
     // Forces the model onto the double view.
     fun addRealRow(
@@ -638,7 +700,7 @@ internal class LpBuilder {
         rowEntries += inputSize
     }
 
-    // The logical slack must carry both endpoints after the variable origins have shifted the rows.
+    // The logical slack must carry both endpoints without rounding the lower side.
     fun addRealRange(
         cols: IntArray,
         vals: DoubleArray,
@@ -649,10 +711,7 @@ internal class LpBuilder {
     ) {
         require(cols.size == vals.size) { "cols/vals length mismatch: ${cols.size} vs ${vals.size}" }
         val canonical = canonicalizeRealTerms(cols, vals)
-        if (lower <= upper && (upper - lower).isFinite() &&
-            (!preserveFloatSides ||
-                keepsFloatRange(canonical.cols.size, lower, upper, canonical.cols::get, canonical.vals::get))
-        ) {
+        if (lower <= upper && (upper - lower).isFinite() && (!preserveFloatSides || keepsFloatRange(lower, upper))) {
             appendRealRow(canonical, Relation.LE, upper, strict = false, emptyIntArray(), validity, lower, cols.size)
         } else {
             appendRealRow(canonical, Relation.GE, lower, strict = false, emptyIntArray(), validity, null, cols.size)
@@ -674,37 +733,18 @@ internal class LpBuilder {
         ) return false
         val terms = SparseLongRow.snapshot(cols, vals)
         if ((0 until terms.size).any { terms.coefficientAt(it).roundsInBinary64() } ||
-            !keepsFloatRange(terms.size, lower.toDouble(), upper.toDouble(), terms::columnAt) {
-                terms.coefficientAt(it).toDouble()
-            }
+            !keepsFloatRange(lower.toDouble(), upper.toDouble())
         ) return false
         appendIntegerRow(terms, Relation.LE, upper, premises == null, premises, cols.size, lower)
         return true
     }
 
-    private inline fun keepsFloatRange(
-        size: Int,
-        lower: Double,
-        upper: Double,
-        columnAt: (Int) -> Int,
-        coefficient: (Int) -> Double,
-    ): Boolean {
+    private fun keepsFloatRange(lower: Double, upper: Double): Boolean {
         val arithmetic = ExactDoubleArithmetic()
         val width = arithmetic.sum(upper, -lower)
         if (arithmetic.rounded) return false
-        var shiftedLower = lower
-        var shiftedUpper = upper
-        for (index in 0 until size) {
-            val column = columnAt(index)
-            if (column !in continuousCols && lo[column].roundsInBinary64()) return false
-            val origin = contLo.getOrDefault(column, lo[column].toDouble())
-            val shift = arithmetic.product(coefficient(index), origin)
-            shiftedLower = arithmetic.sum(shiftedLower, -shift)
-            shiftedUpper = arithmetic.sum(shiftedUpper, -shift)
-            if (arithmetic.rounded) return false
-        }
-        val checkedLower = arithmetic.sum(shiftedUpper, -width)
-        return !arithmetic.rounded && checkedLower == shiftedLower
+        val checkedLower = arithmetic.sum(upper, -width)
+        return !arithmetic.rounded && checkedLower == lower
     }
 
     // Repeated columns are summed; the arrays are copied. Pass [global] false for rows built from branch-tightened
@@ -749,9 +789,7 @@ internal class LpBuilder {
         val n = lo.size
         val m = rows.size
         val rhs = LongArray(m)
-        // Retained so [LpModel.rebind] can re-derive rhs.
-        val flippedRhs = LongArray(m)
-        val loShift = LongArray(n) { lo[it] }
+        val loShift = LongArray(n)
         val hasDoubleView = !continuousCols.isEmpty() || anyRealRow
         var doubleOnlyRows: BooleanArray? = null
 
@@ -766,37 +804,30 @@ internal class LpBuilder {
                 excluded[i] = true
                 continue
             }
-            var b = if (flip) subExact(0L, row.rhs) else row.rhs
-            flippedRhs[i] = b
-            for (k in 0 until row.size) {
-                val j = row.columnAt(k)
-                val value = row.wordAt(k)
-                val coeff = if (flip) subExact(0L, value) else value
-                // Apply the lower-bound shift: substituting x_j = x'_j + lo_j moves the constant
-                // coeff*lo_j across to the right-hand side.
-                b = subExact(b, mulExact(coeff, lo[j]))
-            }
-            rhs[i] = b
+            rhs[i] = if (flip) subExact(0L, row.rhs) else row.rhs
         }
 
         val csc = compactRows(doubleOnlyRows).columns(n)
 
         val numVars = n + m
         val cost = LongArray(numVars)
+        val lower = LongArray(numVars)
+        val hasLower = BooleanArray(numVars)
         val upper = LongArray(numVars)
         val hasUpper = BooleanArray(numVars)
         val signedSense = if (sense == Sense.MAXIMIZE) -1L else 1L
-        var objConstant = 0L
         for (j in 0 until n) {
             cost[j] = mulExact(signedSense, this.cost[j])
-            upper[j] = subExact(hi[j], lo[j])
+            hasLower[j] = j !in openBelowCols
+            lower[j] = if (hasLower[j]) lo[j] else 0L
             hasUpper[j] = j !in openAboveCols
-            // c_j·x_j = c_j·x'_j + c_j·lo_j; the shifted constants accumulate here.
-            objConstant = addExact(objConstant, mulExact(cost[j], lo[j]))
+            upper[j] = if (hasUpper[j]) hi[j] else 0L
         }
         for (i in 0 until m) {
             val sc = n + i
             cost[sc] = 0L
+            hasLower[sc] = true
+            lower[sc] = 0L
             val row = rows[i]
             upper[sc] = row.lower?.let { subExact(row.rhs, it) } ?: 0L
             hasUpper[sc] = row.rel == Relation.EQ || row.lower != null
@@ -808,13 +839,12 @@ internal class LpBuilder {
             n = n, m = m, csc = csc,
             rhs = rhs, cost = cost,
             upper = upper, hasUpper = hasUpper, loShift = loShift,
-            objConstant = objConstant, sense = sense, tag = IntArray(n) { tags[it] },
+            objConstant = 0L, sense = sense, tag = IntArray(n) { tags[it] },
+            lower = lower, hasLower = hasLower,
             rowGlobal = BooleanArray(m) { rows[it].global },
             rowStrict = BooleanArray(m) { rows[it].strict },
             rowPremises = Array(m) { rows[it].premises },
-            flippedRhs = flippedRhs,
-            probeClampedLo = BooleanArray(n) { it in clampedLoCols },
-            probeClampedHi = BooleanArray(n) { it in clampedHiCols },
+            flippedRhs = rhs,
             colContinuous = BooleanArray(n) { it in continuousCols },
             doubleView = doubleView,
         )
@@ -822,68 +852,71 @@ internal class LpBuilder {
 
     // Integer columns and rows contribute their Long values widened to double.
     private fun buildDoubleView(n: Int, m: Int, signedSense: Long): LpDoubleView {
-        val loD = DoubleArray(n) { contLo.getOrDefault(it, lo[it].toDouble()) }
-        // The open-side stand-in rounds too, but it is no source bound: the view shifts by its rounding throughout.
-        var roundedSource = rows.any { it.inexactCoefficients } || (0 until n).any {
-            it !in continuousCols && it !in clampedLoCols && lo[it].roundsInBinary64()
-        }
+        val loD = DoubleArray(n)
+        var roundedSource = rows.any { it.inexactCoefficients }
         val rhsD = DoubleArray(m)
-        val arithmetic = ExactDoubleArithmetic()
         val roundedRows = IntArrayList()
         for ((i, row) in rows.withIndex()) {
             val flip = row.rel == Relation.GE
             val rawRhs = row.rhsD ?: row.rhs.toDouble()
-            var b = if (flip) -rawRhs else rawRhs
-            arithmetic.reset()
-            for (k in 0 until row.size) {
-                val j = row.columnAt(k)
-                val value = row.doubleAt(k)
-                if (row.rhsD == null && row.wordAt(k).roundsInBinary64()) roundedSource = true
-                val coeff = if (flip) -value else value
-                b = arithmetic.sum(b, -arithmetic.product(coeff, loD[j]))
+            rhsD[i] = if (flip) -rawRhs else rawRhs
+            if (row.rhsD == null) {
+                for (k in 0 until row.size) {
+                    if (row.wordAt(k).roundsInBinary64()) roundedSource = true
+                }
+                if (row.rhs.roundsInBinary64()) roundedRows.add(i)
             }
-            rhsD[i] = b
-            if (arithmetic.rounded || (row.rhsD == null && row.rhs.roundsInBinary64())) roundedRows.add(i)
         }
         val rowMajor = doubleRows()
         val columns = rowMajor.columns(n)
         val numVars = n + m
         val costD = DoubleArray(numVars)
+        val lowerD = DoubleArray(numVars)
+        val hasLowerD = BooleanArray(numVars)
         val upperD = DoubleArray(numVars)
         val hasUpperD = BooleanArray(numVars)
         val signed = signedSense.toDouble()
-        var objConstantD = 0.0
-        val roundedColumns = IntArrayList()
+        val roundedLowerCols = IntArrayList()
+        val roundedUpperCols = IntArrayList()
+        val arithmetic = ExactDoubleArithmetic()
         for (j in 0 until n) {
             costD[j] = signed * contCost.getOrDefault(j, this.cost[j].toDouble())
             if (j !in continuousCols && this.cost[j].roundsInBinary64()) roundedSource = true
+            hasLowerD[j] = j !in openBelowCols
+            if (hasLowerD[j]) {
+                lowerD[j] = contLo.getOrDefault(j, lo[j].toDouble())
+                if (j !in continuousCols && lo[j].roundsInBinary64()) roundedLowerCols.add(j)
+            }
             hasUpperD[j] = j !in openAboveCols
-            arithmetic.reset()
-            upperD[j] = arithmetic.sum(contHi.getOrDefault(j, hi[j].toDouble()), -loD[j])
-            val roundedHi = j !in continuousCols && j !in clampedHiCols && hi[j].roundsInBinary64()
-            // An open side's upper is a stand-in nothing certifies against, so its rounding does not matter.
-            if ((arithmetic.rounded || roundedHi) && hasUpperD[j]) roundedColumns.add(j)
-            objConstantD += costD[j] * loD[j]
+            if (hasUpperD[j]) {
+                upperD[j] = contHi.getOrDefault(j, hi[j].toDouble())
+                if (j !in continuousCols && hi[j].roundsInBinary64()) roundedUpperCols.add(j)
+            }
         }
         for ((i, row) in rows.withIndex()) {
             val slack = n + i
+            hasLowerD[slack] = true
+            lowerD[slack] = 0.0
             hasUpperD[slack] = row.rel == Relation.EQ || row.lower != null || row.lowerD != null
-            val lowerD = row.lowerD
-            if (lowerD != null) {
+            val rowLowerD = row.lowerD
+            if (rowLowerD != null) {
                 arithmetic.reset()
-                upperD[slack] = arithmetic.sum(checkNotNull(row.rhsD), -lowerD)
-                if (arithmetic.rounded) roundedColumns.add(slack)
+                upperD[slack] = arithmetic.sum(checkNotNull(row.rhsD), -rowLowerD)
+                if (arithmetic.rounded) roundedUpperCols.add(slack)
             }
-            row.lower?.let { lower ->
-                val width = subExact(row.rhs, lower)
+            row.lower?.let { rowLower ->
+                val width = subExact(row.rhs, rowLower)
                 upperD[slack] = width.toDouble()
-                if (width.roundsInBinary64()) roundedColumns.add(slack)
+                if (width.roundsInBinary64()) roundedUpperCols.add(slack)
             }
         }
         return LpDoubleView(
-            columns.offsets, columns.rows, columns.values, rhsD, costD, upperD, hasUpperD, objConstantD, loD,
-            roundedSource, exactShifts(roundedRows.toIntArray(), roundedColumns.toIntArray(), loD),
+            columns.offsets, columns.rows, columns.values, rhsD, costD, upperD, hasUpperD, 0.0, loD,
+            roundedSource,
+            exactShifts(roundedRows.toIntArray(), roundedLowerCols.toIntArray(), roundedUpperCols.toIntArray()),
             rowMajor,
+            lowerD,
+            hasLowerD,
         )
     }
 
@@ -899,44 +932,28 @@ internal class LpBuilder {
         return entries.finishDoubles()
     }
 
-    // Recomputed from the unshifted inputs when an exact reader first asks. Every shift is by the view's own [loD],
-    // which is the source's lower bound wherever the view certifies.
-    private fun exactShifts(roundedRows: IntArray, roundedColumns: IntArray, loD: DoubleArray): Lazy<LpExactShifts> {
-        if (roundedRows.isEmpty() && roundedColumns.isEmpty()) return lazyOf(LpExactShifts.NONE)
+    // Recomputed from the raw inputs when an exact reader first asks.
+    private fun exactShifts(
+        roundedRows: IntArray,
+        roundedLowerCols: IntArray,
+        roundedUpperCols: IntArray,
+    ): Lazy<LpExactShifts> {
+        if (roundedRows.isEmpty() && roundedLowerCols.isEmpty() && roundedUpperCols.isEmpty()) {
+            return lazyOf(LpExactShifts.NONE)
+        }
         val sources = Array(roundedRows.size) { rows[roundedRows[it]] }
-        val rawUppers = List(roundedColumns.size) {
-            val j = roundedColumns[it]
-            when {
-                j >= loD.size -> exactSlackWidth(rows[j - loD.size])
-                j in continuousCols -> exactDouble(contHi.getOrDefault(j, 0.0))
-
-                // The stand-in for +∞ keeps the value the view solves with; no source bound stands behind it.
-                j in clampedHiCols -> exactDouble(hi[j].toDouble())
-
-                else -> BigFraction.ofLong(hi[j])
-            }
+        val exactLowers = List(roundedLowerCols.size) { BigFraction.ofLong(lo[roundedLowerCols[it]]) }
+        val n = lo.size
+        val exactUppers = List(roundedUpperCols.size) {
+            val j = roundedUpperCols[it]
+            if (j >= n) exactSlackWidth(rows[j - n]) else BigFraction.ofLong(hi[j])
         }
         return lazy {
             val rhs = sources.map { row ->
-                val flip = row.rel == Relation.GE
                 val rawRhs = row.rhsD?.let(::exactDouble) ?: BigFraction.ofLong(row.rhs)
-                var b = if (flip) rawRhs.negated() else rawRhs
-                for (k in 0 until row.size) {
-                    val value = if (row.rhsD == null) {
-                        BigFraction.ofLong(row.wordAt(k))
-                    } else {
-                        exactDouble(row.doubleAt(k))
-                    }
-                    val coeff = if (flip) value.negated() else value
-                    b -= coeff * exactDouble(loD[row.columnAt(k)])
-                }
-                b
+                if (row.rel == Relation.GE) rawRhs.negated() else rawRhs
             }
-            val upper = List(roundedColumns.size) {
-                val column = roundedColumns[it]
-                if (column < loD.size) rawUppers[it] - exactDouble(loD[column]) else rawUppers[it]
-            }
-            LpExactShifts(roundedRows, rhs, roundedColumns, upper)
+            LpExactShifts(roundedRows, rhs, roundedUpperCols, exactUppers, roundedLowerCols, exactLowers)
         }
     }
 
@@ -960,7 +977,7 @@ internal class LpBuilder {
 
 private fun LpDoubleView.copyObjective(roundedCost: Boolean): LpDoubleView = LpDoubleView(
     colPtr, rowIdx, colVal, rhs, cost.copyOf(), upper, hasUpper, objConstant, loShift,
-    inexactCoefficients || roundedCost, shifts, rowMajor,
+    inexactCoefficients || roundedCost, shifts, rowMajor, lower, hasLower,
 )
 
 private const val TWO_POW_63: Double = 9.223372036854775808E18

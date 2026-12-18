@@ -55,6 +55,8 @@ class IntegerDualBoundTest {
         val edits = listOf<Pair<String, (LpModel) -> Unit>>(
             "cost" to { it.cost[0] = 0L },
             "rhs" to { it.rhs[0] = 0L },
+            "lower" to { it.lower[0] = 1L },
+            "lower presence" to { it.hasLower[0] = false },
             "upper" to { it.upper[0] = 4L },
             "upper presence" to { it.hasUpper[0] = false },
             "coefficient" to { it.csc.colVal[0] = -2L },
@@ -63,8 +65,6 @@ class IntegerDualBoundTest {
             "origin" to { it.loShift[0] = 1L },
             "tag" to { it.tag[0] = 4 },
             "source rhs" to { it.flippedRhs[0] = -2L },
-            "lower probe" to { it.probeClampedLo[0] = true },
-            "upper probe" to { it.probeClampedHi[0] = true },
             "global row" to { it.rowGlobal[0] = true },
             "strict row" to { it.rowStrict[0] = true },
             "premise variable" to { assertNotNull(it.rowPremises[0]).vars[0] = 1 },
@@ -282,8 +282,10 @@ class IntegerDualBoundTest {
         val scale = BigFraction.ofLong(scaled.scale)
 
         assertEquals(BigFraction.ofDouble(0.25), BigFraction.ofLong(integral.csc.colVal.single()) * scale.reciprocal())
-        assertEquals(BigFraction.ofDouble(0.25), BigFraction.ofLong(integral.rhs.single()) * scale.reciprocal())
-        assertEquals(BigFraction.ONE, BigFraction.ofLong(integral.objConstant) * scale.reciprocal())
+        assertEquals(BigFraction.ofDouble(0.75), BigFraction.ofLong(integral.rhs.single()) * scale.reciprocal())
+        assertEquals(BigFraction.ZERO, BigFraction.ofLong(integral.objConstant) * scale.reciprocal())
+        assertEquals(2L, integral.lower[0])
+        assertEquals(4L, integral.upper[0])
         assertEquals(7, integral.tag.single())
         assertEquals(false, integral.rowGlobal.single())
         assertEquals(true, integral.rowStrict.single())
@@ -292,14 +294,16 @@ class IntegerDualBoundTest {
 
     @Test
     fun `an inexact binary objective constant should not be accepted as zero`() {
-        val model = LpBuilder().apply { addRealVar(1e-10, 1.0, cost = 1.0) }.build(Sense.MINIMIZE)
+        val model = LpBuilder().apply { addRealVar(0.0, 1.0, cost = 1.0) }.build(Sense.MINIMIZE)
+        model.doubleView!!.loShift[0] = 1e-10
+        model.doubleView.objConstant = 1e-10
 
         assertEquals(false, assertNotNull(rationalizeToIntegerModel(model, true)).objConstantExact)
         assertEquals(null, rationalizedDualLowerBoundCeil(model, doubleArrayOf()))
     }
 
     @Test
-    fun `direct certificates should not use probe sides as finite support`() {
+    fun `direct certificates should not use open sides as finite support`() {
         for (cost in listOf(-1L, 1L)) {
             val model = LpBuilder().apply { addFreeVar(null, null, cost = cost) }.build(Sense.MINIMIZE)
 
@@ -307,7 +311,7 @@ class IntegerDualBoundTest {
         }
         val model = LpBuilder().apply {
             val x = addFreeVar(null, 1L)
-            addRow(intArrayOf(x), longArrayOf(1L), Relation.EQ, -LP_UNBOUNDED_PROBE - 1L)
+            addRow(intArrayOf(x), longArrayOf(1L), Relation.EQ, -(Long.MAX_VALUE / 4) - 1L)
         }.build(Sense.MINIMIZE)
         assertEquals(null, integerFarkasRay(model, doubleArrayOf(-1.0)))
     }

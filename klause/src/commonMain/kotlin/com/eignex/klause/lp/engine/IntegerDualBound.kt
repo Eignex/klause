@@ -315,20 +315,20 @@ internal class IntegerLpView private constructor(private val model: LpModel) {
     }
 
     fun hasLower(column: Int): Boolean = if (source == null) {
-        column >= n || !model.probeClampedLo[column]
+        model.hasLower[column]
     } else {
         source.column(column).bounds.lower != null
     }
 
     fun hasUpper(column: Int): Boolean = if (source == null) {
-        model.hasUpper[column] && (column >= n || !model.probeClampedHi[column])
+        model.hasUpper[column]
     } else {
         source.column(column).bounds.upper != null
     }
 
     // The Lagrangian uses each interval's infimum/supremum; strictness affects attainability only.
     fun lower(column: Int): Long? = if (source == null) {
-        if (hasLower(column)) 0L else null
+        if (hasLower(column)) model.lower[column] else null
     } else {
         source.column(column).bounds.lower?.number?.exactLong()
     }
@@ -466,7 +466,7 @@ internal fun integerFarkasRay(
     return null
 }
 
-// ρ·rhs > Σⱼ max(0, ρ·Aⱼ)·uⱼ, exactly. A column with ρ·Aⱼ > 0 and no finite upper bound, or an overflow, fails it.
+// ρ·rhs > Σⱼ sup_{[lⱼ,uⱼ]} (ρ·Aⱼ)·xⱼ, exactly. A column with ρ·Aⱼ pointing toward an open side, or an overflow, fails it.
 private fun farkasCertifies(model: LpModel, rho: LongArray): Boolean {
     if (model.hasContinuous) return sourceFarkasValid(model, rho)
     val lhs = Int128()
@@ -482,17 +482,18 @@ private fun farkasCertifies(model: LpModel, rho: LongArray): Boolean {
         }
         if (!ajAcc.fitsLong()) return false
         val aj = ajAcc.toLong()
-        if (aj < 0L && j < model.n && model.probeClampedLo[j]) return false
-        if (aj > 0L) {
-            // A probe-clamped side stands in for `+∞`: its `upper` is an artefact of the encoding, not a bound
-            // of the model, so it counts as unbounded.
-            if (!model.hasUpper[j] || (j < model.n && model.probeClampedHi[j])) return false
+        if (aj < 0L) {
+            if (!model.hasLower[j]) return false
+            boxMax.addProduct(aj, model.lower[j])
+        } else if (aj > 0L) {
+            if (!model.hasUpper[j]) return false
             boxMax.addProduct(aj, model.upper[j])
         }
     }
-    val diff = lhs.copy() // ρ·rhs − Σ max(0, ρ·Aⱼ)·uⱼ
+    if (lhs.overflow || boxMax.overflow) return false
+    val diff = lhs.copy() // ρ·rhs − Σⱼ sup_{[lⱼ,uⱼ]} (ρ·Aⱼ)·xⱼ
     diff.subtract(boxMax)
-    return diff.isNonNegative() && !(diff.hi == 0L && diff.lo == 0L) // strictly > 0
+    return !diff.overflow && diff.isNonNegative() && !(diff.hi == 0L && diff.lo == 0L) // strictly > 0
 }
 
 // Caps [scaleBits] so maxY·2ᵏ stays exactly representable and within [Int128.ceilDivPow2]'s shift range.
@@ -528,22 +529,31 @@ private fun rationalizeToIntegerModelUnchecked(model: LpModel, outwardRealUppers
     val dv = model.doubleView ?: return RationalizedLp(model, 1L, objConstantExact = true)
     val n = model.n
     val numVars = model.numVars
-    // The exact shifted values, not the view's binary64 roundings of them, are the model being certified.
+    // The exact values, not the view's binary64 roundings of them, are the model being certified.
     val rhs = List(model.m) { dv.exactRhs(it) }
+    val logicalLowers = List(model.m) { if (dv.hasLower[n + it]) dv.exactLower(n + it) else BigFraction.ZERO }
     val logicalUppers = List(model.m) { if (dv.hasUpper[n + it]) dv.exactUpper(n + it) else BigFraction.ZERO }
     val exactObjConstant = dv.exactObjConstant()
-    val bits = commonScale(model, rhs, logicalUppers, exactObjConstant) ?: return null
+    val bits = commonScale(model, rhs, logicalLowers, logicalUppers, exactObjConstant) ?: return null
     val s = (1L shl bits).toDouble()
+    val lower = LongArray(numVars)
     val upper = LongArray(numVars)
     for (j in 0 until numVars) {
-        if (!dv.hasUpper[j]) continue
-        if (j >= n) {
-            upper[j] = scaledInteger(logicalUppers[j - n], bits) ?: return null
-        } else {
-            val u = dv.integerUpper(j, outwardRealUppers)
-            if (u == null || u < 0L) return null
-            upper[j] = u
+        if (dv.hasLower[j]) {
+            if (j >= n) {
+                lower[j] = scaledInteger(logicalLowers[j - n], bits) ?: return null
+            } else {
+                lower[j] = dv.integerLower(j, outwardRealUppers) ?: return null
+            }
         }
+        if (dv.hasUpper[j]) {
+            if (j >= n) {
+                upper[j] = scaledInteger(logicalUppers[j - n], bits) ?: return null
+            } else {
+                upper[j] = dv.integerUpper(j, outwardRealUppers) ?: return null
+            }
+        }
+        if (dv.hasLower[j] && dv.hasUpper[j] && lower[j] > upper[j]) return null
     }
     val objConstant = scaledInteger(exactObjConstant, bits)
     return RationalizedLp(
@@ -563,11 +573,11 @@ private fun rationalizeToIntegerModelUnchecked(model: LpModel, outwardRealUppers
             objConstant = objConstant ?: 0L,
             sense = model.sense,
             tag = model.tag.copyOf(),
+            lower = lower,
+            hasLower = dv.hasLower.copyOf(),
             rowGlobal = model.rowGlobal.copyOf(),
             rowStrict = model.rowStrict.copyOf(),
             rowPremises = model.rowPremises.copyOf(),
-            probeClampedLo = model.probeClampedLo.copyOf(),
-            probeClampedHi = model.probeClampedHi.copyOf(),
         ),
         1L shl bits,
         objConstant != null,
@@ -577,6 +587,7 @@ private fun rationalizeToIntegerModelUnchecked(model: LpModel, outwardRealUppers
 private fun commonScale(
     model: LpModel,
     rhs: List<BigFraction>,
+    logicalLowers: List<BigFraction>,
     logicalUppers: List<BigFraction>,
     objConstant: BigFraction,
 ): Int? {
@@ -585,6 +596,7 @@ private fun commonScale(
     if ((model.n until model.numVars).any { scaledInteger(dv.cost[it], 1.0) == null }) return null
     var exactRange = 0..MAX_SCALE_BITS
     for (value in rhs) exactRange = exactRange.meet(scaleRange(value))
+    for (value in logicalLowers) exactRange = exactRange.meet(scaleRange(value))
     for (value in logicalUppers) exactRange = exactRange.meet(scaleRange(value))
     val objectiveRange = scaleRange(objConstant)
     var fallback: Int? = null

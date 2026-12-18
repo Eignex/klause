@@ -88,6 +88,8 @@ internal class CaptureWriter(
         longs(value.colVal)
         longs(value.rhs)
         longs(value.cost)
+        longs(value.lower)
+        bools(value.hasLower)
         longs(value.upper)
         bools(value.hasUpper)
         longs(value.loShift)
@@ -107,8 +109,6 @@ internal class CaptureWriter(
             }
         }
         longs(value.flippedRhs)
-        bools(value.probeClampedLo)
-        bools(value.probeClampedHi)
         bools(value.colContinuous)
         int(value.numericAuthority.wireCode)
         bool(value.doubleView != null)
@@ -118,6 +118,8 @@ internal class CaptureWriter(
             longs(it.colValBits)
             longs(it.rhsBits)
             longs(it.costBits)
+            longs(it.lowerBits)
+            bools(it.hasLower)
             longs(it.upperBits)
             bools(it.hasUpper)
             long(it.objConstantBits)
@@ -284,6 +286,8 @@ internal class CaptureReader(private val data: ByteArray) {
         val colVal = longs()
         val rhs = longs()
         val cost = longs()
+        val lower = longs()
+        val hasLower = bools()
         val upper = longs()
         val hasUpper = bools()
         val loShift = longs()
@@ -298,21 +302,31 @@ internal class CaptureReader(private val data: ByteArray) {
             if (bool()) LpCapturedPremises(ints(), bools(), longs(), ints()) else null
         }
         val flippedRhs = longs()
-        val probeLo = bools()
-        val probeHi = bools()
         val continuous = bools()
         val authority = numericAuthorityFromWireCode(int())
         val dv = if (bool()) {
+            val dColPtr = ints()
+            val dRowIdx = ints()
+            val dColVal = longs()
+            val dRhs = longs()
+            val dCost = longs()
+            val dLower = longs()
+            val dHasLower = bools()
+            val dUpper = longs()
+            val dHasUpper = bools()
+            val dObjConstant = long()
+            val dLoShift = longs()
+            val dInexact = bool()
             LpCapturedDoubleView(
-                ints(), ints(), longs(), longs(), longs(), longs(), bools(), long(), longs(), bool(),
-                lazyOf(exactShifts()),
+                dColPtr, dRowIdx, dColVal, dRhs, dCost, dUpper, dHasUpper, dObjConstant, dLoShift, dInexact,
+                lazyOf(exactShifts()), dLower, dHasLower,
             )
         } else {
             null
         }
         return LpCapturedModel(
             n, m, colPtr, rowIdx, colVal, rhs, cost, upper, hasUpper, loShift, objConstant, sense, tag,
-            rowGlobal, rowStrict, premises, flippedRhs, probeLo, probeHi, continuous, authority, dv,
+            rowGlobal, rowStrict, premises, flippedRhs, continuous, authority, dv, lower, hasLower,
         )
     }
 
@@ -397,13 +411,16 @@ internal fun capturedStatusWireCode(status: VarStatus): Int = when (status) {
     VarStatus.BASIC -> 1
     VarStatus.AT_LOWER -> 2
     VarStatus.AT_UPPER -> 3
-    VarStatus.FREE, VarStatus.FIXED -> throw IllegalArgumentException("native status requires exact capture")
+    VarStatus.FIXED -> 4
+    VarStatus.FREE -> 5
 }
 
 internal fun capturedStatusFromWireCode(code: Int): VarStatus = when (code) {
     1 -> VarStatus.BASIC
     2 -> VarStatus.AT_LOWER
     3 -> VarStatus.AT_UPPER
+    4 -> VarStatus.FIXED
+    5 -> VarStatus.FREE
     else -> error("unknown variable status $code")
 }
 
@@ -484,13 +501,17 @@ private fun CaptureWriter.exactShifts(shifts: LpExactShifts) {
     shifts.rhs.forEach { fraction(it) }
     ints(shifts.columns)
     shifts.upper.forEach { fraction(it) }
+    ints(shifts.lowerColumns)
+    shifts.lower.forEach { fraction(it) }
 }
 
 private fun CaptureReader.exactShifts(): LpExactShifts {
     val rows = ints()
     val rhs = List(rows.size) { fraction() }
     val columns = ints()
-    return LpExactShifts(rows, rhs, columns, List(columns.size) { fraction() })
+    val upper = List(columns.size) { fraction() }
+    val lowerColumns = ints()
+    return LpExactShifts(rows, rhs, columns, upper, lowerColumns, List(lowerColumns.size) { fraction() })
 }
 
 private fun CaptureWriter.fraction(value: BigFraction) {

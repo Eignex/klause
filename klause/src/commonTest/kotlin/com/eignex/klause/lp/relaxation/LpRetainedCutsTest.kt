@@ -143,7 +143,7 @@ class LpRetainedCutsTest {
             val rootProof = cuts.parentRows(owner.state).values.single()
             assertTrue(owner.push())
             session.pinIntAtLeast(0, 4L)
-            assertTrue(owner.assertBound(1, false, ExactLpSide(ExactLpNumber.of(2L)), 7L))
+            assertTrue(owner.assertBound(1, false, ExactLpSide(ExactLpNumber.of(4L)), 7L))
             val point = assertNotNull(owner.state.ownerWorkingModel())
             val map = assertNotNull(base.sourceMap).withCpBounds(point, session)
             val fact = CutPremise.Bound(

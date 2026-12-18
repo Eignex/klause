@@ -36,7 +36,7 @@ internal sealed interface NumericalEnvelopeResult {
     data object Unavailable : NumericalEnvelopeResult
 }
 
-// Every LP column has a real lower side. Free source columns enter as a difference of two genuinely open columns.
+// Each source column enters directly with its native [l, u] bounds, open sides left absent.
 internal class NumericalEnvelopeLp(
     private val bounds: List<NumericalEnvelopeInterval>,
     private val rows: List<NumericalEnvelopeRow>,
@@ -46,41 +46,22 @@ internal class NumericalEnvelopeLp(
 ) {
     fun solve(costs: DoubleArray, captureRecession: Boolean = false): NumericalEnvelopeResult {
         val builder = LpBuilder()
-        val positive = IntArray(bounds.size)
-        val negative = IntArray(bounds.size) { -1 }
+        val cols = IntArray(bounds.size)
         for ((column, box) in bounds.withIndex()) {
             cancellation.charge(1)
             if (cancellation() || box.lower > box.upper) return NumericalEnvelopeResult.Unavailable
             val cost = costs.getOrElse(column) { 0.0 }
-            if (box.lower.isFinite()) {
-                positive[column] = addColumn(builder, box.lower, box.upper, cost)
-            } else {
-                positive[column] = addColumn(builder, 0.0, maxOf(box.upper, 0.0), cost)
-                negative[column] = builder.addOpenAboveRealVar(0.0, -cost)
-                if (box.upper < 0.0) {
-                    builder.addRealRow(
-                        intArrayOf(positive[column], negative[column]), doubleArrayOf(1.0, -1.0),
-                        Relation.LE, box.upper,
-                    )
-                }
-            }
+            cols[column] = builder.addRealVar(
+                lower = box.lower.takeIf { it.isFinite() },
+                upper = box.upper.takeIf { it.isFinite() },
+                cost = cost,
+            )
         }
         for (row in rows) {
             cancellation.charge(row.columns.size.toLong() + 1)
             if (cancellation()) return NumericalEnvelopeResult.Unavailable
-            val size = row.columns.size + row.columns.count { negative[it] >= 0 }
-            val columns = IntArray(size)
-            val coefficients = DoubleArray(size)
-            var slot = 0
-            for ((position, column) in row.columns.withIndex()) {
-                columns[slot] = positive[column]
-                coefficients[slot++] = row.coefficients[position]
-                if (negative[column] >= 0) {
-                    columns[slot] = negative[column]
-                    coefficients[slot++] = -row.coefficients[position]
-                }
-            }
-            builder.addRealRow(columns, coefficients, row.relation, row.rhs)
+            val columns = IntArray(row.columns.size) { cols[row.columns[it]] }
+            builder.addRealRow(columns, row.coefficients, row.relation, row.rhs)
         }
         cancellation.charge(builder.constructionSize)
         if (cancellation()) return NumericalEnvelopeResult.Unavailable
@@ -103,15 +84,15 @@ internal class NumericalEnvelopeLp(
                     val ray = if (captureRecession) owner.floatRecession else null
                     if (ray == null) NumericalEnvelopeResult.Unbounded else {
                         cancellation.charge(2L * bounds.size)
-                        val point = project(ray.point.primal, positive, negative)
-                        val direction = project(ray.direction, positive, negative)
+                        val point = project(ray.point.primal, cols)
+                        val direction = project(ray.direction, cols)
                         if (point == null || direction == null || cancellation()) NumericalEnvelopeResult.Unavailable
                         else NumericalEnvelopeResult.Recession(point, direction)
                     }
                 }
                 solved?.optimal != true || !solved.objective.isFinite() -> NumericalEnvelopeResult.Unavailable
                 else -> {
-                    val point = project(solved.primal, positive, negative)
+                    val point = project(solved.primal, cols)
                     if (point == null) NumericalEnvelopeResult.Unavailable
                     else NumericalEnvelopeResult.Optimum(point, solved.objective)
                 }
@@ -119,13 +100,6 @@ internal class NumericalEnvelopeLp(
         }
     }
 
-    private fun project(values: DoubleArray, positive: IntArray, negative: IntArray): DoubleArray? =
-        DoubleArray(positive.size) { column ->
-            val minus = negative[column]
-            values[positive[column]] - if (minus < 0) 0.0 else values[minus]
-        }.takeIf { point -> point.all { it.isFinite() } }
-
-    private fun addColumn(builder: LpBuilder, lower: Double, upper: Double, cost: Double): Int =
-        if (upper.isFinite()) builder.addRealVar(lower, upper, cost)
-        else builder.addOpenAboveRealVar(lower, cost)
+    private fun project(values: DoubleArray, cols: IntArray): DoubleArray? =
+        DoubleArray(cols.size) { column -> values[cols[column]] }.takeIf { point -> point.all { it.isFinite() } }
 }

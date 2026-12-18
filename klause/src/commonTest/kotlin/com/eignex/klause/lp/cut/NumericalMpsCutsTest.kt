@@ -63,19 +63,19 @@ class NumericalMpsCutsTest {
     }
 
     @Test
-    fun `split real representatives should keep the missing source side open`() {
+    fun `open real columns should enter unsplit with native bounds`() {
         val source = source()
         val view = assertNotNull(lowerLinearSource(source, ProblemSettings(), true, ExecutionControl.Never))
         val objective = assertNotNull(view.objective).toLinearObjective()
         val relaxation = CpToLpRelaxation(view.model, objective).build(PropagationSession(view.model))
         val real = relaxation.colRealId.indices.filter { relaxation.colRealId[it] == 0 }
         val model = assertNotNull(relaxation.model.authoritativeModel())
-        val separator = NumericalMpsCuts(NumericalMpsCutSource(source, view.columns))
 
-        val bounds = assertNotNull(separator.representativeUpper(relaxation, model, ExecutionControl.Never))
-
-        assertEquals(Double.POSITIVE_INFINITY, bounds[real.single { relaxation.colRealSign[it] > 0 }])
-        assertTrue(bounds[real.single { relaxation.colRealSign[it] < 0 }] >= 0.1)
+        assertEquals(1, real.size)
+        val col = real.single()
+        assertEquals(1, relaxation.colRealSign[col])
+        assertEquals(null, model.column(col).bounds.lower)
+        assertEquals(null, model.column(col).bounds.upper)
     }
 
     @Test

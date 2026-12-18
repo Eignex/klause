@@ -222,8 +222,8 @@ class PresolveMatrixCodecTest {
             realLower = materialized.realLower,
             realUpper = materialized.realUpper,
         )
-        assertTrue(openRx.realNeg.isEmpty())
-        assertEquals(2, openRx.realPos.size)
+        assertEquals(2, openRx.realCol.size)
+        assertEquals(3, openRx.builder.varCount)
 
         val cpRx = CpToLpRelaxation(materialized, objective = null).build(PropagationSession(materialized))
         // 1 integer column + 2 unsplit real columns = 3 total columns (0 negative-part split columns).
