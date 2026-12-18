@@ -151,7 +151,9 @@ internal class FiniteNumericalCompanions private constructor(
                 repairGuidance?.let(slot::own)
                 lateinit var companion: PortfolioWorker
                 val limits = local(slot)
-                val worker = repairWorker(slot, firstArm + 1, limits, context, sharePoints, repairGuidance) { companion }
+                val worker = repairWorker(
+                    slot, firstArm + 1, limits, context, sharePoints, repairGuidance,
+                ) { companion }
                 companion = PortfolioWorker.ofMinimize(FiniteCompanionArms.JOINT_REPAIR, firstArm + 1,
                     countsInstructions = true,
                     resumable = {
