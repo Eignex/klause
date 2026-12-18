@@ -3,10 +3,14 @@ package com.eignex.klause.presolve
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.formats.mps.mpsSemantics
+import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SemanticOverrides
+import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.presolve.linear.AffineMatrixOptions
 import com.eignex.klause.presolve.linear.AffineSingletons
 import com.eignex.klause.presolve.linear.DependentEqualities
@@ -21,6 +25,7 @@ import com.eignex.klause.propagation.propagate
 import com.eignex.klause.solver.result.PresolveLane
 import com.eignex.klause.solver.result.PresolveSizeStats
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -218,5 +223,72 @@ class MatrixLinearPassesTest {
         var a = Assumptions.None
         for (v in ints.indices) a = a.withInt(v, ints[v])
         assertFalse(problem.propagate(a) is PropagationResult.Unsat)
+    }
+
+    @Test
+    fun `chained singleton inequality projection rebuilds eliminated variables in reverse order`() {
+        val bounds = IntBounds.fromFiniteBounds(
+            lowerBounds = longArrayOf(0L, 10L, 0L),
+            upperBounds = longArrayOf(0L, 0L, 20L),
+            openLo = booleanArrayOf(true, false, false),
+            openHi = booleanArrayOf(true, true, false),
+            packedOpenLo = null,
+            packedOpenHi = null,
+        )
+        val problem = Problem.of(
+            numBoolVars = 0,
+            intBounds = bounds,
+            factors = arrayOf(
+                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 6),
+                Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 20),
+            ),
+        )
+        val delta = SingletonInequalityProjection.projectSource(problem, objectiveIntVars = setOf(2))
+
+        assertFalse(delta.isEmpty)
+        val ints = longArrayOf(0L, 0L, 3L)
+        delta.rebuild.rebuildInto(BooleanArray(0), ints)
+        assertEquals(10L, ints[1])
+        assertTrue(ints[0] + ints[1] <= 6L, "expected x0 + x1 <= 6, got ${ints[0]} + ${ints[1]}")
+        assertTrue(ints[1] + ints[2] <= 20L)
+    }
+
+    @Test
+    fun `singleton inequality projection skips nonzero bound shifts under positive relative tolerance`() {
+        val relSemantics = mpsSemantics.resolve(
+            SemanticOverrides(
+                feasibilityTolerance = SourceTolerance(
+                    absolute = SemanticRational.of(bigIntOf(1L), bigIntOf(1_000_000L)),
+                    relative = SemanticRational.of(bigIntOf(1L), bigIntOf(1_000_000L)),
+                ),
+            ),
+        )
+        val shiftedProblem = Problem(
+            numBoolVars = 0,
+            numIntVars = 2,
+            intDomains = arrayOf(IntDomain(2, 10), IntDomain(0, 10)),
+            factors = listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10)),
+            semantics = relSemantics,
+        )
+        val shiftedMatrix = assertNotNull(PresolveMatrixCodec.load(shiftedProblem, foldSingleVar = false))
+        assertFalse(
+            SingletonInequalityProjection.projectOnMatrix(
+                shiftedMatrix, shiftedMatrix.newCursor(), objectiveIntVars = setOf(1),
+            ).changed,
+        )
+
+        val zeroShiftProblem = Problem(
+            numBoolVars = 0,
+            numIntVars = 2,
+            intDomains = arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
+            factors = listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10)),
+            semantics = relSemantics,
+        )
+        val zeroShiftMatrix = assertNotNull(PresolveMatrixCodec.load(zeroShiftProblem, foldSingleVar = false))
+        assertTrue(
+            SingletonInequalityProjection.projectOnMatrix(
+                zeroShiftMatrix, zeroShiftMatrix.newCursor(), objectiveIntVars = setOf(1),
+            ).changed,
+        )
     }
 }

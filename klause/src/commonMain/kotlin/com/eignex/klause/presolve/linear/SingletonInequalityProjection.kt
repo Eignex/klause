@@ -83,6 +83,12 @@ internal object SingletonInequalityProjection {
                 }
                 if (!fitsHalfLong(xBest)) continue
                 if (columns.isIntClosed(x) && columns.intLower(x) > columns.intUpper(x)) continue
+                // Shifting a nonzero bound changes relTolerance * |bound| on a relaxed row's tolerance band.
+                if (!relaxingSideOpen && xBest != 0L &&
+                    columns.semantics.relaxesRows(0) && columns.relTolerance > 0.0
+                ) {
+                    continue
+                }
 
                 val restCount = longRow.size - 1
                 val restVars = IntArray(restCount)
@@ -137,7 +143,8 @@ internal object SingletonInequalityProjection {
             }
 
             if (steps.isNotEmpty()) {
-                matrix.pushRebuild(SourceRebuilds(steps))
+                // Reverse so later-eliminated columns rebuild before earlier QuotientValue steps read them.
+                matrix.pushRebuild(SourceRebuilds(steps.asReversed()))
             }
             val interrupted = scan.stopped
             if (!interrupted) matrix.syncCursor(cursor)
