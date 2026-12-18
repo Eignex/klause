@@ -7,11 +7,10 @@ import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.presolve.PassDelta
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveContext
+import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.PresolvePass
-import com.eignex.klause.presolve.PresolveSession
 import com.eignex.klause.presolve.observe
 import com.eignex.klause.presolve.presolveSize
 import com.eignex.klause.propagation.Assumptions
@@ -28,7 +27,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class SingletonInequalityProjectionTest {
@@ -387,16 +386,15 @@ class SingletonInequalityProjectionTest {
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10),
             Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 4),
         )
-        val session = PresolveSession(model)
-        assertFalse(session.occurrences.hasOneIntReader(0) {})
-        session.passInput()
-        session.passOccurrence()
-        assertTrue(session.applyDelta(PassDelta(droppedIndices = intArrayOf(1))))
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(model, foldSingleVar = false))
+        val cursor = matrix.newCursor()
+        assertEquals(2, matrix.occurrences.intDegree(0))
+        matrix.tombstone(1)
+        assertEquals(1, matrix.occurrences.intDegree(0))
 
-        val delta = PresolvePass.PROJECT_SINGLETON_INEQUALITIES.applyIncremental(
-            session.passInput(), PresolveContext(objectiveIntCoeffs = mapOf(1 to 1L)), session.occurrences,
-        )
+        val result = SingletonInequalityProjection.projectOnMatrix(matrix, cursor, setOf(1))
 
-        assertEquals(listOf(0), delta.droppedIndices.toList())
+        assertTrue(result.changed)
+        assertEquals(0, matrix.occurrences.intDegree(0))
     }
 }

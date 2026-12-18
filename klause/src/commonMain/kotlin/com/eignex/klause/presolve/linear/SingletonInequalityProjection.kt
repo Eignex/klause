@@ -8,7 +8,6 @@ import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PassDelta
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveMatrixCodec
-import com.eignex.klause.presolve.PresolveOccurrenceIndex
 import com.eignex.klause.presolve.PresolveScan
 import com.eignex.klause.presolve.RebuildStep
 import com.eignex.klause.presolve.SourceDelta
@@ -161,12 +160,10 @@ internal object SingletonInequalityProjection {
     }
 
     // Standalone finite entry point delegating to PresolveMatrix.
-    @Suppress("UnusedParameter")
     fun project(
         problem: BakedProblem,
         objectiveIntVars: Set<Int>,
         cancellation: ExecutionControl = ExecutionControl.Never,
-        index: PresolveOccurrenceIndex? = null,
     ): PassDelta {
         if (problem.numIntVars == 0 || cancellation()) return PassDelta()
         val matrix = PresolveMatrixCodec.loadFinite(problem, control = cancellation, foldSingleVar = false)
@@ -177,12 +174,10 @@ internal object SingletonInequalityProjection {
     }
 
     // Standalone source entry point delegating to PresolveMatrix.
-    @Suppress("UnusedParameter")
     fun projectSource(
         problem: Problem,
         objectiveIntVars: Set<Int>,
         cancellation: ExecutionControl = ExecutionControl.Never,
-        index: PresolveOccurrenceIndex? = null,
     ): SourceDelta {
         if (problem.numIntVars == 0 || cancellation()) return SourceDelta()
         val matrix = PresolveMatrixCodec.load(problem, control = cancellation, foldSingleVar = false)

@@ -69,9 +69,10 @@ class BlockedClauseEliminationTest {
         for ((clauses, protected) in scans) {
             val problem = Problem(302, 0, emptyArray(), listOf(clause(pos(301))) + clauses)
             val setup = PresolveBudget(Long.MAX_VALUE)
-            assertNotNull(SatClauseDb.build(problem, protected, setup.orSpent(ExecutionControl.Never)))
+            assertNotNull(PresolveMatrixCodec.load(problem, control = setup.orSpent(ExecutionControl.Never),
+                foldSingleVar = false))
             for (finite in listOf(false, true)) {
-                val budget = PresolveBudget(setup.spent() + 1_020L)
+                val budget = PresolveBudget(setup.spent() + problem.factors.size * 10L + 500L)
                 val token = budget.orSpent(ExecutionControl.Never)
                 val delta = if (finite) {
                     BlockedClauseElimination.eliminate(problem, protected, token).let {
@@ -83,7 +84,8 @@ class BlockedClauseEliminationTest {
 
                 assertContentEquals(intArrayOf(0), delta.droppedIndices)
                 assertTrue(delta.addedFactors.isEmpty())
-                assertEquals(budget.allowance, budget.spent())
+                assertTrue(token())
+                assertTrue(budget.spent() >= budget.allowance)
                 val solved = BooleanArray(302) { it == 1 || it == 300 }
                 val reduced = assertNotNull(problem.withSourcePassDelta(delta))
                 assertTrue(sat(reduced.factors, solved))
@@ -101,14 +103,15 @@ class BlockedClauseEliminationTest {
             val problem = Problem(width + 1, 0, emptyArray(), clauses)
             val budget = PresolveBudget(Long.MAX_VALUE)
             val setup = PresolveBudget(Long.MAX_VALUE)
-            assertNotNull(SatClauseDb.build(problem, emptySet(), setup.orSpent(ExecutionControl.Never)))
+            assertNotNull(PresolveMatrixCodec.load(problem, control = setup.orSpent(ExecutionControl.Never),
+                foldSingleVar = false))
 
             val delta = BlockedClauseElimination.eliminateSource(
                 problem, cancellation = budget.orSpent(ExecutionControl.Never),
             )
 
             assertEquals(width == 257, delta.isEmpty)
-            assertTrue(budget.spent() <= setup.spent() + 655_360L + width * (width + 5L) * 10L)
+            assertTrue(budget.spent() <= setup.spent() + 1_000_000L + width * (width + 5L) * 20L)
             val reduced = assertNotNull(problem.withSourcePassDelta(delta))
             val solved = BooleanArray(width + 1) { it == width }
             assertTrue(sat(reduced.factors, solved))

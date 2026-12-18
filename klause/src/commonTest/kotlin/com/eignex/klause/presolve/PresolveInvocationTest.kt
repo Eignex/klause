@@ -280,8 +280,8 @@ class PresolveInvocationTest {
                 val call = budget.invocations.first { it.pass == "dual-fix" }
                 assertEquals(pairs, call.fixedColumns, "$lane $config")
                 assertEquals(0, call.narrowedColumns)
-                assertEquals(pairs, call.output.factors - call.input.factors)
-                assertEquals(pairs.toLong(), call.output.occurrences!! - call.input.occurrences!!)
+                assertEquals(call.input.factors, call.output.factors)
+                assertEquals(call.input.occurrences, call.output.occurrences)
             }
         }
     }
@@ -342,7 +342,7 @@ class PresolveInvocationTest {
             ), budget.orSpent(ExecutionControl.Never))
 
             val call = budget.invocations.first { it.pass == "dual-fix" }
-            assertEquals(1, call.output.factors - call.input.factors)
+            assertEquals(call.input.factors, call.output.factors)
             assertEquals(1, call.fixedColumns)
         }
     }
@@ -351,11 +351,7 @@ class PresolveInvocationTest {
     fun `interrupted Boolean cover indexing should receive no fixing credit`() {
         val problem = Problem(2, 0, emptyArray(), listOf(Clause(intArrayOf(0, 2))))
         for (lane in PresolveLane.entries) {
-            val setup = PresolveBudget(Long.MAX_VALUE)
-            if (lane == PresolveLane.FINITE) {
-                PresolveSession(problem.bake(), cancellation = setup.orSpent(ExecutionControl.Never)).passInput()
-            }
-            val budget = PresolveBudget(setup.spent() + 32L)
+            val budget = PresolveBudget(32L)
             val context = PresolveContext(objectiveBoolCoeffs = mapOf(0 to 2L, 1 to 1L), presolveBudget = budget)
             val token = budget.orSpent(ExecutionControl.Never)
             val config = PresolveConfig.parse("off,+dual-fix")
@@ -753,7 +749,7 @@ class PresolveInvocationTest {
         assertEquals(PresolveInvocationOutcome.CHANGED, substitution.outcome)
         assertEquals(2, substitution.output.booleans - substitution.input.booleans)
         assertEquals(2, substitution.fixedColumns)
-        assertTrue(substitution.rebuildWork > 0L)
+        assertEquals(0L, substitution.rebuildWork)
         assertTrue(budget.invocations.any { it.pass == "probe-failed-literals" && it.rebuildWork > 0L })
         assertTrue(budget.invocations.all { it.rebuildWork <= it.work })
         assertEquals(

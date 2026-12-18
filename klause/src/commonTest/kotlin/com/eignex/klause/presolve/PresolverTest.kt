@@ -193,11 +193,14 @@ class PresolverTest {
             val reduced = if (schedule == "source") Presolver.runSource(problem, config, context).problem
             else Presolver.run(problem.bake(), config, context).problem
 
-            assertTrue((reduced as? BakedProblem)?.rootIntDomain(3)?.max == 2L ||
-                reduced.factors.filterIsInstance<Linear>().any {
-                    it.vars.contentEquals(intArrayOf(3)) &&
-                        it.op == LinearOp.LE && it.coeff(0) == 1L && it.bound == 2L
-                })
+            assertTrue(
+                reduced.intBounds.upper(3) == 2L ||
+                    (reduced as? BakedProblem)?.rootIntDomain(3)?.max == 2L ||
+                    reduced.factors.filterIsInstance<Linear>().any {
+                        it.vars.contentEquals(intArrayOf(3)) &&
+                            it.op == LinearOp.LE && it.coeff(0) == 1L && it.bound == 2L
+                    },
+            )
             assertEquals(
                 listOf(PresolveInvocationOutcome.COMPLETE_MISS, PresolveInvocationOutcome.CHANGED),
                 budget.invocations.filter { it.pass == "sparsify" }.map { it.outcome },

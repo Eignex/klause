@@ -541,8 +541,25 @@ internal class MatrixColumns private constructor(
         infeasible = true
     }
 
+    internal fun markIntColumnsModified() {
+        intColumnsModified = true
+    }
+
     internal fun restoreInfeasibleFlag(value: Boolean) {
         infeasible = value
+    }
+
+    internal fun boolFixings(): PropagationResult {
+        if (infeasible) return PropagationResult.Implied.EMPTY
+        val keys = com.eignex.util.collections.IntArrayList()
+        for (v in 0 until numBoolVars) if (boolState[v] != BOOL_UNPINNED) keys.add(v)
+        if (keys.isEmpty()) return PropagationResult.Implied.EMPTY
+        return PropagationResult.Implied(
+            boolKeys = keys.toIntArray(),
+            boolValues = BooleanArray(keys.size) { boolState[keys[it]] == BOOL_TRUE },
+            intKeys = com.eignex.util.arrays.emptyIntArray(),
+            intValues = com.eignex.util.arrays.emptyLongArray(),
+        )
     }
 
     internal fun appendBoolColumns(count: Int): Int {

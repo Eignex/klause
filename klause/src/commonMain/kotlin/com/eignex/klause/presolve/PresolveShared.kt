@@ -69,7 +69,7 @@ internal object PresolveShared {
         return withFactors(kept.toTypedArray(), implied?.toBooleanArray())
     }
 
-    // From-scratch counterpart of [PresolveSession.applyDelta], re-baked eagerly through [rebuildProblem].
+    // Applies a one-shot PassDelta to a BakedProblem, re-baking eagerly through [rebuildProblem].
     fun BakedProblem.withPassDelta(delta: PassDelta, bakeConfig: BakeConfig): BakedProblem {
         val kept = ArrayList<Factor>(factors.size - delta.droppedIndices.size + delta.addedFactors.size)
         val dropped = if (delta.droppedIndices.isEmpty()) {

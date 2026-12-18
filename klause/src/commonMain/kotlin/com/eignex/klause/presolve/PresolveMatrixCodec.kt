@@ -14,6 +14,8 @@ import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.IntBounds
+import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearConstants
 import com.eignex.klause.ir.LinearForm
@@ -26,6 +28,7 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.WideConstants
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.ExactSearchRow
 import com.eignex.klause.util.ExecutionControl
@@ -33,6 +36,7 @@ import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.DynamicBits
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -58,10 +62,9 @@ internal object PresolveMatrixCodec {
         objective: LinearObjective? = null,
         control: ExecutionControl = ExecutionControl.Never,
         foldSingleVar: Boolean = true,
+        seedUnitClauses: Boolean = true,
     ): PresolveMatrix? = PresolveScan(control).use { scan ->
-        val colCount = problem.numBoolVars.toLong() + problem.numIntVars + problem.numRealVars
-        scan.charge(colCount)
-        if (scan.poll()) return null
+        if (!chargeColumns(problem, scan)) return null
         val columns = MatrixColumns.fromProblem(problem)
         val matrix = PresolveMatrix(problem, columns, objective)
         val mask = problem.impliedFactorMask
@@ -69,7 +72,7 @@ internal object PresolveMatrixCodec {
             if (scan.poll()) return null
             val factor = problem.factors[i]
             val isImplied = mask?.get(i) == true
-            if (ingestFactor(matrix, factor, isImplied, scan, foldSingleVar = foldSingleVar) == INGEST_STOPPED) {
+            if (ingestFactor(matrix, factor, isImplied, scan, foldSingleVar, seedUnitClauses) == INGEST_STOPPED) {
                 return null
             }
         }
@@ -84,9 +87,7 @@ internal object PresolveMatrixCodec {
         control: ExecutionControl = ExecutionControl.Never,
         foldSingleVar: Boolean = true,
     ): PresolveMatrix? = PresolveScan(control).use { scan ->
-        val colCount = problem.numBoolVars.toLong() + problem.numIntVars + problem.numRealVars
-        scan.charge(colCount)
-        if (scan.poll()) return null
+        if (!chargeColumns(problem, scan)) return null
         val columns = MatrixColumns.fromBakedProblem(problem)
         val matrix = PresolveMatrix(problem, columns, objective)
         val mask = problem.impliedFactorMask
@@ -99,6 +100,22 @@ internal object PresolveMatrixCodec {
             }
         }
         matrix
+    }
+
+    private fun chargeColumns(problem: Problem, scan: PresolveScan): Boolean {
+        var remaining = problem.numBoolVars.toLong() + problem.numIntVars + problem.numRealVars
+        while (remaining > 0L) {
+            val avail = scan.admission?.quotaAvailable
+            if (avail != null && avail <= 0L) {
+                scan.isCancelled()
+                return false
+            }
+            val step = minOf(remaining, 64L, avail ?: 64L)
+            scan.charge(step)
+            remaining -= step
+            if (remaining > 0L && scan.poll()) return false
+        }
+        return true
     }
 
     // Materializes surviving factors and updated column bounds into a Problem.
@@ -191,12 +208,14 @@ internal object PresolveMatrixCodec {
         isImplied: Boolean,
         scan: ExecutionControl,
         foldSingleVar: Boolean = true,
+        seedUnitClauses: Boolean = true,
         markAsModified: Boolean = false,
     ): Int {
         val columns = matrix.columns
         return when (factor) {
             is Clause -> {
-                if (factor.literals.size == 1) {
+                if (!scan.fitsPresolveWork(1L + factor.literals.size)) return INGEST_STOPPED
+                if (seedUnitClauses && factor.literals.size == 1) {
                     val lit = factor.literals[0]
                     if (markAsModified) {
                         matrix.pinBool(Lit.variable(lit), Lit.isPositive(lit), scan)
@@ -487,8 +506,9 @@ internal object PresolveMatrixCodec {
     private fun rowFromLinearRowOrNull(row: LinearRow, control: ExecutionControl): MatrixRow? {
         val n = row.size
         val refs = IntArray(n)
+        val scan = control as? PresolveScan
         for (k in 0 until n) {
-            if ((k and 63) == 0 && control()) return null
+            if (k > 0 && (k and 63) == 0 && (scan?.isCancelled() ?: control())) return null
             control.charge(1L)
             refs[k] = row.ref(k)
         }
@@ -1141,6 +1161,229 @@ internal object PresolveMatrixCodec {
         return buildList {
             if (lower != null) add(ExactSearchRow.of(row.refs, coeffs, LinearOp.GE, lower, row.lowerStrict))
             if (upper != null) add(ExactSearchRow.of(row.refs, coeffs, LinearOp.LE, upper, row.upperStrict))
+        }
+    }
+
+    // Materializes a single live slot back into one or more immutable IR Factors.
+    internal fun materializeSlot(matrix: PresolveMatrix, slot: Int): List<Factor> {
+        matrix.factorOrNull(slot)?.let { return listOf(it) }
+        matrix.originOrNull(slot)?.let { return listOf(it) }
+        val row = matrix.rowOrNull(slot) ?: return emptyList()
+        return materializeRow(row)
+    }
+
+    // Extracts a SourceDelta from a one-shot PresolveMatrix loaded with foldSingleVar = false (1-to-1 slots).
+    internal fun extractSourceDelta(
+        problem: Problem,
+        matrix: PresolveMatrix,
+        initialObjective: LinearObjective? = null,
+        extraClippedValueSets: Map<Int, IntDomain> = emptyMap(),
+        preserveClippedBounds: Boolean = false,
+    ): SourceDelta {
+        if (matrix.infeasible) return SourceDelta(infeasible = true)
+        val origCount = problem.factors.size
+        val dropped = IntArrayList()
+        val added = ArrayList<Factor>()
+        val coveredPins = Bits(matrix.numBoolVars)
+        for (b in 0 until matrix.numBoolVars) {
+            if (matrix.columns.isInitiallyPinnedBool(b)) coveredPins.set(b)
+        }
+        fun recordPin(f: Factor) {
+            if (f is Clause && f.literals.size == 1) {
+                val lit = f.literals[0]
+                val b = Lit.variable(lit)
+                if (b in 0 until matrix.numBoolVars && matrix.columns.boolValueOrNull(b) == Lit.isPositive(lit)) {
+                    coveredPins.set(b)
+                }
+            }
+        }
+        for (slot in 0 until origCount) {
+            if (!matrix.isLive(slot)) {
+                dropped.add(slot)
+            } else {
+                val emitted = materializeSlot(matrix, slot)
+                if (emitted.size == 1 && emitted[0] === problem.factors[slot]) continue
+                dropped.add(slot)
+                for (f in emitted) {
+                    recordPin(f)
+                    added.add(f)
+                }
+            }
+        }
+        for (slot in origCount until matrix.slotCount) {
+            if (!matrix.isLive(slot)) continue
+            for (f in materializeSlot(matrix, slot)) {
+                recordPin(f)
+                added.add(f)
+            }
+        }
+        for (b in 0 until matrix.numBoolVars) {
+            if (matrix.columns.isBoolPinned(b) && !coveredPins[b]) {
+                val value = checkNotNull(matrix.columns.boolValueOrNull(b))
+                added.add(Clause(intArrayOf(Lit.make(b, value))))
+            }
+        }
+
+        var tightening: IntBounds.Tightening? = null
+        var clippedValueSets: MutableMap<Int, IntDomain>? = null
+        val curBounds = problem.intBounds
+        val canClipStated = !curBounds.hasOpenSides ||
+            (curBounds.size > 0 && problem.declaredIntDomains.statedOrNull(0) != null)
+        for (v in 0 until matrix.numIntVars) {
+            if (matrix.columns.hasIntLower(v)) {
+                val lo = matrix.columns.intLower(v)
+                if (!curBounds.hasLower(v) || lo > curBounds.lower(v)) {
+                    (tightening ?: curBounds.tightening().also { tightening = it }).atLeast(v, lo)
+                }
+            }
+            if (matrix.columns.hasIntUpper(v)) {
+                val hi = matrix.columns.intUpper(v)
+                if (!curBounds.hasUpper(v) || hi < curBounds.upper(v)) {
+                    (tightening ?: curBounds.tightening().also { tightening = it }).atMost(v, hi)
+                }
+            }
+            val nextDom = matrix.columns.intDomainOrNull(v)
+            if (nextDom != null && nextDom.holeCount > 0L) {
+                val prevDom = problem.intDomainOrNull(v)
+                if (prevDom == null || nextDom != prevDom) {
+                    if (canClipStated && curBounds.hasLower(v) && curBounds.hasUpper(v)) {
+                        (clippedValueSets ?: LinkedHashMap<Int, IntDomain>().also { clippedValueSets = it })[v] =
+                            nextDom
+                    } else {
+                        var cur = nextDom.min + 1L
+                        val limit = nextDom.max
+                        while (cur < limit) {
+                            if (cur !in nextDom && (prevDom == null || cur in prevDom)) {
+                                added.add(Linear(longArrayOf(1L), intArrayOf(v), LinearOp.NE, cur))
+                            }
+                            cur++
+                        }
+                    }
+                }
+            }
+        }
+        var bounds = tightening?.build()
+        val clips = when {
+            extraClippedValueSets.isEmpty() -> clippedValueSets ?: emptyMap()
+            clippedValueSets == null -> extraClippedValueSets
+            else -> LinkedHashMap<Int, IntDomain>(clippedValueSets).apply { putAll(extraClippedValueSets) }
+        }
+        if (preserveClippedBounds && bounds == null && (dropped.size > 0 || added.isNotEmpty())) {
+            bounds = problem.intBounds
+        }
+        var realLo: DoubleArray? = null
+        var realHi: DoubleArray? = null
+        if (matrix.columns.realColumnsModified) {
+            val candLo = matrix.columns.copyRealLower()
+            val candHi = matrix.columns.copyRealUpper()
+            if (!candLo.contentEquals(problem.realLower)) realLo = candLo
+            if (!candHi.contentEquals(problem.realUpper)) realHi = candHi
+        }
+        val rebuild = matrix.composedRebuilds()
+        val nextObj = matrix.objective.takeIf { it !== initialObjective }
+        if (dropped.size == 0 && added.isEmpty() && bounds == null && clips.isEmpty() &&
+            realLo == null && realHi == null && rebuild.isEmpty && nextObj == null
+        ) {
+            return SourceDelta()
+        }
+        return SourceDelta(
+            droppedIndices = dropped.toIntArray(),
+            addedFactors = added,
+            bounds = bounds,
+            rebuild = rebuild,
+            clippedValueSets = clips,
+            realLower = realLo,
+            realUpper = realHi,
+        ).also { it.objective = nextObj }
+    }
+
+    // Extracts a PassDelta from a one-shot finite PresolveMatrix loaded with foldSingleVar = false (1-to-1 slots).
+    internal fun extractFiniteDelta(
+        problem: BakedProblem,
+        matrix: PresolveMatrix,
+        initialObjective: LinearObjective? = null,
+        extraReconstruct: ((Sample) -> Sample)? = null,
+    ): PassDelta {
+        if (matrix.infeasible) return PassDelta(infeasible = true)
+        val origCount = problem.factors.size
+        val dropped = IntArrayList()
+        val added = ArrayList<Factor>()
+        val coveredPins = Bits(matrix.numBoolVars)
+        for (b in 0 until matrix.numBoolVars) {
+            if (matrix.columns.isInitiallyPinnedBool(b)) coveredPins.set(b)
+        }
+        fun recordPin(f: Factor) {
+            if (f is Clause && f.literals.size == 1) {
+                val lit = f.literals[0]
+                val b = Lit.variable(lit)
+                if (b in 0 until matrix.numBoolVars && matrix.columns.boolValueOrNull(b) == Lit.isPositive(lit)) {
+                    coveredPins.set(b)
+                }
+            }
+        }
+        for (slot in 0 until origCount) {
+            if (!matrix.isLive(slot)) {
+                dropped.add(slot)
+            } else {
+                val emitted = materializeSlot(matrix, slot)
+                if (emitted.size == 1 && emitted[0] === problem.factors[slot]) continue
+                dropped.add(slot)
+                for (f in emitted) {
+                    recordPin(f)
+                    added.add(f)
+                }
+            }
+        }
+        for (slot in origCount until matrix.slotCount) {
+            if (!matrix.isLive(slot)) continue
+            for (f in materializeSlot(matrix, slot)) {
+                recordPin(f)
+                added.add(f)
+            }
+        }
+        for (b in 0 until matrix.numBoolVars) {
+            if (matrix.columns.isBoolPinned(b) && !coveredPins[b]) {
+                val value = checkNotNull(matrix.columns.boolValueOrNull(b))
+                added.add(Clause(intArrayOf(Lit.make(b, value))))
+            }
+        }
+        var domains: Array<IntDomain>? = null
+        val curDomains = problem.rootIntDomainsInPlace
+        for (v in 0 until matrix.numIntVars) {
+            val next = matrix.columns.closedIntDomainOrNull(v) ?: continue
+            val prev = curDomains[v]
+            if (next.min != prev.min || next.max != prev.max || next.holeCount != prev.holeCount ||
+                (next.holeCount > 0L && next != prev)
+            ) {
+                (domains ?: curDomains.copyOf().also { domains = it })[v] = next
+            }
+        }
+        var realLo: DoubleArray? = null
+        var realHi: DoubleArray? = null
+        if (matrix.columns.realColumnsModified) {
+            val candLo = matrix.columns.copyRealLower()
+            val candHi = matrix.columns.copyRealUpper()
+            if (!candLo.contentEquals(problem.realLower)) realLo = candLo
+            if (!candHi.contentEquals(problem.realUpper)) realHi = candHi
+        }
+        val rebuild = matrix.composedRebuilds()
+        val nextObj = matrix.objective.takeIf { it !== initialObjective }
+        val reconstruct = extraReconstruct ?: rebuild.asSampleLift()
+        if (dropped.size == 0 && added.isEmpty() && domains == null && realLo == null && realHi == null &&
+            rebuild.isEmpty && reconstruct == null && nextObj == null
+        ) {
+            return PassDelta()
+        }
+        return PassDelta(
+            droppedIndices = dropped.toIntArray(),
+            addedFactors = added,
+            domains = domains,
+            reconstruct = reconstruct,
+        ).also {
+            it.rebuild = rebuild
+            it.objective = nextObj
+            it.realLower = realLo
+            it.realUpper = realHi
         }
     }
 

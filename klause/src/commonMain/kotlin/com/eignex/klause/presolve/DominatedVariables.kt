@@ -101,13 +101,11 @@ internal object DominatedVariables {
 
     // --- Standalone entry points delegating to PresolveMatrix ---
 
-    @Suppress("UnusedParameter")
     fun fixDominatedVariables(
         problem: BakedProblem,
         objectiveIntCoeffs: Map<Int, Long>,
         objectiveBoolCoeffs: Map<Int, Long> = emptyMap(),
         cancellation: ExecutionControl = ExecutionControl.Never,
-        occurrences: PresolveOccurrenceIndex? = null,
     ): PassDelta {
         if (cancellation()) return PassDelta()
         val matrix = PresolveMatrixCodec.loadFinite(problem, control = ExecutionControl.Never, foldSingleVar = false)
@@ -134,13 +132,11 @@ internal object DominatedVariables {
         return PassDelta(addedFactors = added, domains = domains)
     }
 
-    @Suppress("UnusedParameter")
     fun fixDominatedSourceVariables(
         problem: Problem,
         objectiveIntCoeffs: Map<Int, Long>,
         objectiveBoolCoeffs: Map<Int, Long> = emptyMap(),
         cancellation: ExecutionControl = ExecutionControl.Never,
-        occurrences: (() -> PresolveOccurrenceIndex?)? = null,
     ): SourceDelta {
         if (cancellation()) return SourceDelta()
         val matrix = PresolveMatrixCodec.load(problem, control = ExecutionControl.Never, foldSingleVar = false)

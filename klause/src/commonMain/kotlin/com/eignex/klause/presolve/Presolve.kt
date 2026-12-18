@@ -69,24 +69,19 @@ object Presolve {
     internal fun reduceSourceDiophantine(problem: Problem, cancellation: ExecutionControl): SourceDelta =
         DiophantineReduction.reduceSource(problem, cancellation)
 
-    /** Affine variable elimination. [incrementalTouchedVars] (from the incremental
-     *  round engine) restricts a re-run's candidate scan to the variables the delta changed. */
+    /** Affine variable elimination. */
     fun eliminateAffineSingletons(
         problem: BakedProblem,
         objectiveIntVars: Set<Int> = emptySet(),
         cancellation: ExecutionControl = ExecutionControl.Never,
-        sharedIntOcc: SharedIntOccurrence? = null,
         capWide: Boolean = false,
-        incrementalTouchedVars: IntArray? = null,
         pivotOrder: AffinePivotOrder = AffinePivotOrder.MARKOWITZ,
         objective: LinearObjective? = null,
     ): PassDelta = AffineSingletons.eliminateAffineSingletons(
         problem,
         objectiveIntVars,
         cancellation,
-        sharedIntOcc,
         capWide,
-        incrementalTouchedVars,
         pivotOrder = pivotOrder,
         objective = objective,
     )
@@ -135,16 +130,14 @@ object Presolve {
         problem: BakedProblem,
         objectiveIntVars: Set<Int>,
         cancellation: ExecutionControl,
-        occurrences: PresolveOccurrenceIndex? = null,
-    ): PassDelta = SingletonInequalityProjection.project(problem, objectiveIntVars, cancellation, occurrences)
+    ): PassDelta = SingletonInequalityProjection.project(problem, objectiveIntVars, cancellation)
 
     // Drops the row outright for a free column.
     internal fun projectSourceSingletonInequalities(
         problem: Problem,
         objectiveIntVars: Set<Int>,
         cancellation: ExecutionControl,
-        occurrences: PresolveOccurrenceIndex? = null,
-    ): SourceDelta = SingletonInequalityProjection.projectSource(problem, objectiveIntVars, cancellation, occurrences)
+    ): SourceDelta = SingletonInequalityProjection.projectSource(problem, objectiveIntVars, cancellation)
 
     /** Per-factor structural self-reduction via `Factor.structuralReduce`.
      *  See [StructuralReduction]. */
@@ -169,9 +162,8 @@ object Presolve {
         cancellation: ExecutionControl,
         keepBinary: Boolean,
         objectiveIntVars: Set<Int>,
-        occurrences: PresolveOccurrenceIndex? = null,
     ): PassDelta = ComparisonClauseFold.fold(
-        problem, objectiveBoolVars, cancellation, keepBinary, objectiveIntVars, occurrences,
+        problem, objectiveBoolVars, cancellation, keepBinary, objectiveIntVars,
     )
 
     internal fun foldSourceComparisonClauses(
@@ -180,9 +172,8 @@ object Presolve {
         cancellation: ExecutionControl,
         keepBinary: Boolean,
         objectiveIntVars: Set<Int>,
-        occurrences: PresolveOccurrenceIndex? = null,
     ): SourceDelta = ComparisonClauseFold.foldSource(
-        problem, objectiveBoolVars, cancellation, keepBinary, objectiveIntVars, occurrences,
+        problem, objectiveBoolVars, cancellation, keepBinary, objectiveIntVars,
     )
 
     /** Maximal at-most-one cliques (Lit-encoded, at most one satisfied) recognised from [problem]'s
@@ -198,21 +189,13 @@ object Presolve {
     fun mergeDuplicateColumns(
         problem: BakedProblem,
         objectiveIntVars: Set<Int> = emptySet(),
-        sharedIntOcc: SharedIntOccurrence? = null,
-        incrementalTouchedVars: IntArray? = null,
-    ): PassDelta =
-        DuplicateColumns.mergeDuplicateColumns(problem, objectiveIntVars, sharedIntOcc, incrementalTouchedVars)
+    ): PassDelta = DuplicateColumns.mergeDuplicateColumns(problem, objectiveIntVars)
 
     internal fun mergeDuplicateColumns(
         problem: BakedProblem,
         objectiveIntVars: Set<Int>,
-        sharedIntOcc: SharedIntOccurrence?,
-        incrementalTouchedVars: IntArray?,
         cancellation: ExecutionControl,
-    ): PassDelta =
-        DuplicateColumns.mergeDuplicateColumns(
-            problem, objectiveIntVars, sharedIntOcc, incrementalTouchedVars, cancellation,
-        )
+    ): PassDelta = DuplicateColumns.mergeDuplicateColumns(problem, objectiveIntVars, cancellation)
 
     // Only into a representative the aggregate fits.
     internal fun mergeSourceDuplicateColumns(

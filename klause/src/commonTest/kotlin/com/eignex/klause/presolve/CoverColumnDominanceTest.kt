@@ -12,7 +12,6 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.model.PbOp
-import com.eignex.klause.presolve.PresolveShared.withSourcePassDelta
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
@@ -87,15 +86,14 @@ class CoverColumnDominanceTest {
         val problem = Problem(3, 0, emptyArray(), listOf(blocker, covered, privateReader))
         val costs = mapOf(0 to 2L, 1 to 1L)
         val token = ExecutionControl.Never
-        val occurrences = assertNotNull(SourcePresolveOccurrences.build(problem, token))
-        assertTrue(CoverColumnDominance.pins(problem, costs, token) { occurrences.index }.isEmpty())
-        val delta = SourceDelta(droppedIndices = intArrayOf(0))
-        assertTrue(occurrences.apply(delta, token))
-        val reduced = assertNotNull(problem.withSourcePassDelta(delta))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        assertFalse(CoverColumnDominance.pinOnMatrix(matrix, costs, token).changed)
+        matrix.tombstone(0)
 
-        val pins = CoverColumnDominance.pins(reduced, costs, token) { occurrences.index }
+        val result = CoverColumnDominance.pinOnMatrix(matrix, costs, token)
 
-        assertEquals(listOf(Lit.make(0, false)), pins.map { (it as Clause).literals.single() })
+        assertTrue(result.changed)
+        assertEquals(false, matrix.columns.boolValueOrNull(0))
     }
 
     @Test
@@ -104,9 +102,7 @@ class CoverColumnDominanceTest {
         val problem = Problem(2, 0, emptyArray(), listOf(row))
         val context = PresolveContext(objectiveBoolCoeffs = mapOf(0 to -1L, 1 to 0L))
 
-        val delta = PresolvePass.DUAL_FIX.applyIndexedSource(problem, context) {
-            error("a cover scan needs positive costs")
-        }
+        val delta = PresolvePass.DUAL_FIX.applySource(problem, context)
 
         assertTrue(delta.addedFactors.any { it is Clause && it.literals.contentEquals(intArrayOf(Lit.make(0, true))) })
     }

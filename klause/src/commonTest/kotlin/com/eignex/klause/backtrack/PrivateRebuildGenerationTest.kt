@@ -382,7 +382,7 @@ class PrivateRebuildGenerationTest {
             List(128) { Clause(intArrayOf(12, 4, 6)) }).bake()
 
         val generation = assertNotNull(PrivateRebuildGeneration.prepare(
-            PropagationSession(source), 1_048_576L, ExecutionControl.Never, passWork = { 17_000L },
+            PropagationSession(source), 1_048_576L, ExecutionControl.Never, passWork = { 4_000L },
         ))
         val point = generation.reconstruct(Sample(BooleanArray(7) { it == 2 || it == 3 }, longArrayOf()))
 

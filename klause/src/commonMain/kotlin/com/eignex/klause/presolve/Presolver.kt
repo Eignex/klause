@@ -1,23 +1,23 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.IntBounds
-import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.presolve.PresolveShared.problemComplexity
-import com.eignex.klause.presolve.PresolveShared.withPassDelta
-import com.eignex.klause.presolve.PresolveShared.withSourcePassDelta
-import com.eignex.klause.presolve.linear.CoefficientStrengthening
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.isClausal
+import com.eignex.klause.solver.result.PresolveInvocationOutcome
 import com.eignex.klause.solver.result.PresolveLane
 import com.eignex.klause.solver.result.PresolvePreparationStage
 import com.eignex.klause.solver.result.PresolveSizeStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.bindStopControl
+import com.eignex.util.collections.Bits
+import com.eignex.util.collections.DynamicBits
+import com.eignex.util.numbers.BIG_ONE
 
 /**
  * Cost tier of a presolve pass. A [PresolveEmphasis] enables a set of tiers, so the level dial is "how
@@ -47,12 +47,7 @@ internal const val CAPPED_PROBE_TOTAL_BUDGET = 20_000
 internal const val AGGRESSIVE_PROBE_BUDGET_PER_VAR = 4_096
 internal const val AGGRESSIVE_PROBE_TOTAL_BUDGET = 250_000
 
-// Entry analysis beyond a pass's explicit charges: one unit per factor and variable occurrence. Hosts cache
-// it per factor revision and apply sound eligibility checks before charging.
-internal fun passBaseUnits(factors: Array<Factor>): Long =
-    factors.size.toLong() + factors.sumOf { it.structuralKeyWeight.toLong() }
-
-// Per [passBaseUnits] unit, relative to one simplex operation, on top of the pass's own charges.
+// Per entry unit, relative to one simplex operation, on top of the pass's own charges.
 internal val PresolvePass.baseWorkWeight: Long
     get() = when (this) {
         PresolvePass.REMOVE_REDUNDANT -> 10L
@@ -69,77 +64,566 @@ internal val PresolvePass.baseWorkWeight: Long
 
 private const val DEFAULT_PASS_BASE_WORK_WEIGHT = 10L
 
-private fun modelSizeOf(liveFactors: Int, problem: Problem): Long =
-    liveFactors.toLong() + problem.numIntVars + problem.numBoolVars
+private fun modelSizeOf(liveFactors: Int, numBoolVars: Int, numIntVars: Int): Long =
+    liveFactors.toLong() + numBoolVars + numIntVars
 
-private fun changedUnitsOf(
-    delta: PassDelta,
-    domains: Array<IntDomain>,
-    realLower: DoubleArray,
-    realUpper: DoubleArray,
-    invocation: PresolveInvocation?,
-): Long {
-    var units = (delta.droppedIndices.size + delta.addedFactors.size).toLong()
-    delta.domains?.let { next ->
-        for (v in next.indices) {
-            if (next[v] !== domains[v]) units++
-            if (invocation == null) continue
-            val previous = domains[v]
-            if (next[v].min > previous.min || next[v].max < previous.max || next[v].valueCount < previous.valueCount) {
-                invocation.narrowedColumns++
-            }
-            if (next[v].isFixed && !previous.isFixed) invocation.fixedColumns++
-        }
+private fun matrixComplexity(matrix: PresolveMatrix, isFinite: Boolean): Long {
+    var complexity = matrix.liveSlotCount.toLong()
+    if (!isFinite) return complexity
+    val cols = matrix.columns
+    for (v in 0 until cols.numIntVars) {
+        if (!cols.isIntClosed(v)) continue
+        val lo = cols.intLower(v)
+        val hi = cols.intUpper(v)
+        if (hi < lo) continue
+        val span = hi - lo
+        if (span < 0L || complexity > Long.MAX_VALUE - span) return Long.MAX_VALUE
+        complexity += span
     }
-    units += narrowedRealColumns(realLower, realUpper, delta.realLower, delta.realUpper, invocation)
-    return units
+    return complexity
 }
 
-private fun narrowedRealColumns(
-    prevLo: DoubleArray,
-    prevHi: DoubleArray,
-    nextLo: DoubleArray?,
-    nextHi: DoubleArray?,
-    invocation: PresolveInvocation?,
-): Int {
-    if (nextLo == null && nextHi == null) return 0
-    var n = 0
-    for (r in prevLo.indices) {
-        val lo = nextLo?.get(r) ?: prevLo[r]
-        val hi = nextHi?.get(r) ?: prevHi[r]
-        if (lo != prevLo[r] || hi != prevHi[r]) {
-            n++
-            invocation?.let {
-                it.narrowedColumns++
-                if (lo.isFinite() && lo == hi && !(prevLo[r].isFinite() && prevLo[r] == prevHi[r])) {
-                    it.fixedColumns++
+private fun isPureClausalNoOpPass(pass: PresolvePass): Boolean = when (pass) {
+    PresolvePass.STRENGTHEN_COEFFICIENTS,
+    PresolvePass.REDUCE_DIOPHANTINE,
+    PresolvePass.REDUCE_STRUCTURAL,
+    PresolvePass.FOLD_COMPARISON_CLAUSES,
+    PresolvePass.DERIVE_XOR_UNITS,
+    -> true
+    else -> false
+}
+
+private fun isUnconditionalExactIntegralEquality(row: MatrixRow): Boolean {
+    if (!row.isUnconditional || row.excluded || row.hasReals || row.hasBools) return false
+    if (row.lowerDivisor != BIG_ONE || row.upperDivisor != BIG_ONE) return false
+    return when (row) {
+        is MatrixRow.LongRow -> row.hasLower && row.hasUpper && row.lower == row.upper
+        is MatrixRow.WideRow -> row.lower != null && row.lower == row.upper
+        is MatrixRow.DoubleRow -> false
+    }
+}
+
+private fun isUnconditionalIntegralRow(row: MatrixRow): Boolean =
+    row.isUnconditional && !row.excluded && !row.hasReals && !row.hasBools &&
+        row.lowerDivisor == BIG_ONE && row.upperDivisor == BIG_ONE && row !is MatrixRow.DoubleRow
+
+private fun hasBinaryCandidate(problem: BakedProblem, cancellation: ExecutionControl): Boolean {
+    for (v in 0 until problem.numIntVars) {
+        cancellation.charge(1L)
+        if (cancellation()) return false
+        val domain = problem.rootIntDomain(v)
+        if (domain.min == 0L && domain.max == 1L) return true
+    }
+    return false
+}
+
+// Unified direct-matrix round host used by both Presolver.runSource and Presolver.run.
+// Loads PresolveMatrix lazily at most once per session, runs every pass in place with per-pass
+// MatrixChangeCursors, and never rebuilds Problem or BakedProblem between passes.
+private class MatrixRoundHost(
+    private val problem: Problem,
+    private val isFinite: Boolean,
+    passes: List<PresolvePass>,
+    initialCtx: PresolveContext,
+    private val stop: ExecutionControl,
+    private val structuralImpactLimit: Int,
+    private val finiteBase: BakedProblem? = null,
+) : PresolveRoundEngine.RoundHost {
+    var ctx: PresolveContext = initialCtx
+    var matrix: PresolveMatrix? = null
+        private set
+    val state = MatrixPassState(isFinite = isFinite, passes = passes, finiteBase = finiteBase)
+    private val lane = if (isFinite) PresolveLane.FINITE else PresolveLane.SOURCE
+    private val entrySize = PresolveEntrySize(initialCtx.presolveBudget)
+
+    // Lazy pure-clausal check to avoid allocating PresolveMatrix when only non-clausal passes touch SAT models.
+    private var pureClausalChecked = false
+    private var pureClausalValue = false
+
+    // Incremental O(delta) fixed-column trackers seeded when the matrix loads.
+    private var reportedPinnedBool = DynamicBits(0)
+    private var reportedFixedInt = Bits(0)
+    private var reportedFixedReal = Bits(0)
+
+    // Ordered reconstruction stages combining matrix rebuild steps and finite duplicate-column lifts.
+    private val reconstructStages = ArrayList<(Sample) -> Sample>()
+    private var flushedRebuildCount = 0
+    var liftDescribedByRebuild: Boolean = true
+        private set
+
+    // Change-log watch cursors driving inputRevision() for skipAfterEmpty passes without private indexes.
+    private val strengthenWatchCursor = MatrixChangeCursor()
+    private var strengthenRevision = 0L
+    private val parityWatchCursor = MatrixChangeCursor()
+    private var parityRevision = 0L
+    private val sparsifyWatchCursor = MatrixChangeCursor()
+    private var sparsifyRevision = 0L
+
+    private var changed = 0L
+
+    private fun isPureClausal(): Boolean {
+        if (matrix != null) return false
+        if (!pureClausalChecked) {
+            pureClausalValue = problem.factors.all { it is Clause }
+            pureClausalChecked = true
+        }
+        return pureClausalValue
+    }
+
+    fun ensureMatrix(token: ExecutionControl): PresolveMatrix? {
+        matrix?.let {
+            val obj = ctx.linearObjective
+            if (obj != null && it.objective !== obj) it.setObjective(obj)
+            return it
+        }
+        val loaded = if (isFinite && finiteBase != null) {
+            PresolveMatrixCodec.loadFinite(
+                finiteBase,
+                objective = ctx.linearObjective,
+                control = token,
+                foldSingleVar = false,
+            )
+        } else {
+            PresolveMatrixCodec.load(
+                problem,
+                objective = ctx.linearObjective,
+                control = token,
+                foldSingleVar = false,
+            )
+        } ?: return null
+        matrix = loaded
+        val cols = loaded.columns
+        reportedPinnedBool = DynamicBits(cols.numBoolVars).apply {
+            for (b in 0 until cols.numBoolVars) add(cols.isBoolPinned(b))
+        }
+        reportedFixedInt = Bits(cols.numIntVars).apply {
+            for (v in 0 until cols.numIntVars) if (cols.isIntFixed(v)) set(v)
+        }
+        reportedFixedReal = Bits(cols.numRealVars).apply {
+            for (r in 0 until cols.numRealVars) if (cols.isRealFixed(r)) set(r)
+        }
+        loaded.syncCursor(strengthenWatchCursor)
+        loaded.syncCursor(parityWatchCursor)
+        loaded.syncCursor(sparsifyWatchCursor)
+        return loaded
+    }
+
+    private fun currentSize(): PresolveSizeStats {
+        val m = matrix ?: return problem.presolveSize()
+        return PresolveSizeStats(m.liveSlotCount, m.numBoolVars, m.numIntVars, reals = m.numRealVars)
+    }
+
+    private fun liveFactorCount(): Int = matrix?.liveSlotCount ?: problem.factors.size
+
+    private fun entryUnitsFor(pass: PresolvePass, token: ExecutionControl): Pair<Long?, Long?> {
+        val m = matrix
+        if (m != null) {
+            if (ctx.presolveBudget == null && token.accounting == null) return 0L to 0L
+            val rawUnits = m.liveSlotCount.toLong() + m.liveTermCount
+            val payUnits = if (!isFinite && pass == PresolvePass.REMOVE_REDUNDANT && rawUnits > 0L) {
+                rawUnits - m.liveClauseTermCount
+            } else {
+                rawUnits
+            }
+            return rawUnits to payUnits
+        }
+        val rawUnits = entrySize.units(problem, token)
+        val payUnits = if (isFinite) rawUnits else entrySize.sourcePassUnits(pass, rawUnits)
+        return rawUnits to payUnits
+    }
+
+    // Runs SUBSTITUTE_BINARY_COLUMNS directly on the session matrix ahead of round 1.
+    fun runBinarySubstitution(allowMixedObjective: Boolean): Boolean {
+        val base = finiteBase ?: return false
+        val token = ctx.presolveBudget?.observeStops(stop) ?: stop
+        var fired = false
+        ctx.presolveBudget.observe(PresolvePass.SUBSTITUTE_BINARY_COLUMNS, PresolveLane.FINITE, ::currentSize) { inv ->
+            if (!PresolvePass.SUBSTITUTE_BINARY_COLUMNS.namespaceEligible(base)) {
+                inv?.outcome = PresolveInvocationOutcome.ELIGIBILITY_SKIP
+                return@observe
+            }
+            if (token.presolveStopped()) {
+                inv?.outcome = PresolveInvocationOutcome.INTERRUPTED
+                return@observe
+            }
+            if (!hasBinaryCandidate(base, token)) {
+                inv?.outcome = if (token.presolveStopped()) {
+                    PresolveInvocationOutcome.INTERRUPTED
+                } else {
+                    PresolveInvocationOutcome.ELIGIBILITY_SKIP
+                }
+                return@observe
+            }
+            val (rawUnits, payUnits) = entryUnitsFor(PresolvePass.SUBSTITUTE_BINARY_COLUMNS, token)
+            inv.recordEntries(rawUnits)
+            if (!token.payPresolveEntry(PresolvePass.SUBSTITUTE_BINARY_COLUMNS, payUnits)) {
+                inv?.interrupted = true
+                inv?.outcome = PresolveInvocationOutcome.INTERRUPTED
+                return@observe
+            }
+            if (token.presolveStopped()) {
+                inv?.outcome = PresolveInvocationOutcome.INTERRUPTED
+                return@observe
+            }
+            val m = ensureMatrix(token)
+            if (m == null) {
+                inv?.interrupted = true
+                inv?.outcome = PresolveInvocationOutcome.INTERRUPTED
+                return@observe
+            }
+            val res = BinaryColumnSubstitution.substituteOnMatrix(
+                matrix = m,
+                objectiveIntVars = ctx.objectiveIntVars,
+                allowMixedObjective = allowMixedObjective,
+                control = token,
+            )
+            while (reportedPinnedBool.size < m.numBoolVars) reportedPinnedBool.add(false)
+            for (v in 0 until m.numIntVars) {
+                if (m.columns.isIntFixed(v)) reportedFixedInt.set(v)
+            }
+            inv?.outputOccurrences = m.liveTermCount
+            when {
+                m.infeasible -> {
+                    inv?.outcome = PresolveInvocationOutcome.REFUTED
+                    fired = true
+                }
+                res.changed -> {
+                    inv?.outcome = PresolveInvocationOutcome.CHANGED
+                    inv?.fixedColumns = res.substitutedColumns
+                    ctx = ctx.withObjective(m.objective)
+                    fired = true
+                }
+                res.interrupted || token.presolveStopped() -> {
+                    inv?.interrupted = true
+                    inv?.outcome = PresolveInvocationOutcome.INTERRUPTED
+                }
+                else -> inv?.outcome = PresolveInvocationOutcome.COMPLETE_MISS
+            }
+        }
+        return fired
+    }
+
+    override fun inputRevision(pass: PresolvePass): Long? {
+        val m = matrix ?: return when (pass) {
+            PresolvePass.STRENGTHEN_COEFFICIENTS,
+            PresolvePass.SPARSIFY_LINEAR_ROWS,
+            PresolvePass.DERIVE_XOR_UNITS,
+            -> 0L
+            else -> null
+        }
+        return when (pass) {
+            PresolvePass.STRENGTHEN_COEFFICIENTS -> updateStrengthenRevision(m)
+
+            PresolvePass.SPARSIFY_LINEAR_ROWS -> updateSparsifyRevision(m)
+
+            PresolvePass.DERIVE_XOR_UNITS -> updateParityRevision(m)
+
+            else -> null
+        }
+    }
+
+    private fun isLinearSweepSlot(m: PresolveMatrix, slot: Int): Boolean {
+        if (!m.isLive(slot)) return false
+        if (m.isRow(slot) || m.isIndicatorSlot(slot)) return true
+        val f = m.factorOrNull(slot) ?: return false
+        return f !is Clause && f.linearForm != null
+    }
+
+    private fun updateStrengthenRevision(m: PresolveMatrix): Long {
+        val log = m.changeLog
+        if (!log.hasPendingSlots(strengthenWatchCursor) &&
+            !log.hasPendingBoolCols(strengthenWatchCursor) &&
+            !log.hasPendingIntCols(strengthenWatchCursor) &&
+            !log.hasPendingRealCols(strengthenWatchCursor)
+        ) {
+            return strengthenRevision
+        }
+        var relevant = log.hasPendingIntCols(strengthenWatchCursor) ||
+            log.hasPendingRealCols(strengthenWatchCursor)
+        if (!relevant && log.hasPendingSlots(strengthenWatchCursor)) {
+            val touched = log.drainSlotIds(strengthenWatchCursor, m.slotCount) { m.isLive(it) }
+            for (slot in touched) {
+                if (isLinearSweepSlot(m, slot)) {
+                    relevant = true
+                    break
                 }
             }
         }
-    }
-    return n
-}
-
-private fun narrowedColumns(current: IntBounds, proved: IntBounds, invocation: PresolveInvocation?): Int {
-    var n = 0
-    for (v in 0 until proved.size) {
-        val lower = proved.hasLower(v) && (!current.hasLower(v) || proved.lower(v) > current.lower(v))
-        val upper = proved.hasUpper(v) && (!current.hasUpper(v) || proved.upper(v) < current.upper(v))
-        if (lower || upper) {
-            n++
-            if (proved.hasLower(v) && proved.hasUpper(v) && proved.lower(v) == proved.upper(v)) {
-                invocation?.let { it.fixedColumns++ }
+        if (!relevant && log.hasPendingBoolCols(strengthenWatchCursor)) {
+            val bools = log.drainBoolCols(strengthenWatchCursor)
+            for (b in bools) {
+                m.occurrences.forEachBoolSlot(b, m, ExecutionControl.Never) { slot ->
+                    if (isLinearSweepSlot(m, slot)) {
+                        relevant = true
+                        false
+                    } else {
+                        true
+                    }
+                }
+                if (relevant) break
             }
         }
+        m.syncCursor(strengthenWatchCursor)
+        if (relevant) strengthenRevision++
+        return strengthenRevision
     }
-    return n
+
+    private fun updateSparsifyRevision(m: PresolveMatrix): Long {
+        if (!m.changeLog.hasPendingSlots(sparsifyWatchCursor)) return sparsifyRevision
+        val touched = m.changeLog.drainSlotIds(sparsifyWatchCursor, m.slotCount) { m.isLive(it) }
+        var relevant = false
+        for (slot in touched) {
+            if (!m.isLive(slot)) {
+                relevant = true
+                break
+            }
+            val row = m.rowOrNull(slot) ?: continue
+            if (isUnconditionalIntegralRow(row)) {
+                relevant = true
+                break
+            }
+        }
+        m.syncCursor(sparsifyWatchCursor)
+        if (relevant) sparsifyRevision++
+        return sparsifyRevision
+    }
+
+    private fun updateParityRevision(m: PresolveMatrix): Long {
+        val log = m.changeLog
+        if (!log.hasPendingSlots(parityWatchCursor) &&
+            !log.hasPendingBoolCols(parityWatchCursor) &&
+            !log.hasPendingIntCols(parityWatchCursor)
+        ) {
+            return parityRevision
+        }
+        var relevant = false
+        if (log.hasPendingSlots(parityWatchCursor)) {
+            val touched = log.drainSlotIds(parityWatchCursor, m.slotCount) { m.isLive(it) }
+            for (slot in touched) {
+                val f = m.factorOrNull(slot)
+                if (f is Xor) {
+                    relevant = true
+                    break
+                }
+                val row = m.rowOrNull(slot)
+                if (row != null && isUnconditionalExactIntegralEquality(row)) {
+                    relevant = true
+                    break
+                }
+            }
+        }
+        if (!relevant && log.hasPendingBoolCols(parityWatchCursor)) {
+            val bools = log.drainBoolCols(parityWatchCursor)
+            for (b in bools) {
+                m.occurrences.forEachBoolSlot(b, m, ExecutionControl.Never) { slot ->
+                    if (m.factorOrNull(slot) is Xor) {
+                        relevant = true
+                        false
+                    } else {
+                        true
+                    }
+                }
+                if (relevant) break
+            }
+        }
+        if (!relevant && log.hasPendingIntCols(parityWatchCursor)) {
+            val ints = log.drainIntCols(parityWatchCursor)
+            for (v in ints) {
+                m.occurrences.forEachIntSlot(v, m, ExecutionControl.Never) { slot ->
+                    val row = m.rowOrNull(slot)
+                    if (row != null && isUnconditionalExactIntegralEquality(row)) {
+                        relevant = true
+                        false
+                    } else {
+                        true
+                    }
+                }
+                if (relevant) break
+            }
+        }
+        m.syncCursor(parityWatchCursor)
+        if (relevant) parityRevision++
+        return parityRevision
+    }
+
+    override fun runPass(pass: PresolvePass, slice: ExecutionControl?): PassOutcome {
+        val token = (slice ?: ctx.cancellation).let { ctx.presolveBudget?.observeStops(it) ?: it }
+        return ctx.presolveBudget.observeRoundPass(
+            pass,
+            lane,
+            token,
+            ::currentSize,
+            {
+                pass.namespaceEligible(problem, liveFactorCount()) &&
+                    (isFinite || pass.sourceEligible(problem)) &&
+                    (pass != PresolvePass.ELIMINATE_AFFINE_SINGLETONS || state.hasAffineWork(matrix, token))
+            },
+        ) { invocation ->
+            val (rawUnits, payUnits) = entryUnitsFor(pass, token)
+            if (rawUnits == null || payUnits == null) return@observeRoundPass PassOutcome.UNFUNDED
+            invocation.recordEntries(rawUnits)
+            if (isFinite && ctx.presolveBudget.repeatsSource(pass, invocation)) {
+                return@observeRoundPass PassOutcome.SKIPPED
+            }
+            if (!token.payPresolveEntry(pass, payUnits)) return@observeRoundPass PassOutcome.UNFUNDED
+            if (token.presolveStopped()) return@observeRoundPass PassOutcome.UNCHANGED
+            if (matrix == null && isPureClausal() && isPureClausalNoOpPass(pass)) {
+                return@observeRoundPass PassOutcome.UNCHANGED
+            }
+            val m = ensureMatrix(token) ?: return@observeRoundPass PassOutcome.INTERRUPTED
+            val slotCountBefore = m.slotCount
+            val slotLogBefore = m.changeLog.slotLogSize
+            val boolLogBefore = m.changeLog.boolColLogSize
+            val intLogBefore = m.changeLog.intColLogSize
+            val realLogBefore = m.changeLog.realColLogSize
+            val rebuildCountBefore = m.rebuildCount
+            val finiteReconstructsBefore = state.finiteReconstructs.size
+            val captureImpact = invocation != null && structuralImpactLimit > 0 &&
+                (pass == PresolvePass.ELIMINATE_AFFINE_SINGLETONS || pass == PresolvePass.REDUCE_STRUCTURAL)
+            val oldRows = if (captureImpact) Array(slotCountBefore) { m.rowOrNull(it) } else null
+            val oldFactors = if (captureImpact) Array(slotCountBefore) { m.factorOrNull(it) } else null
+            val oldOrigins = if (captureImpact) Array(slotCountBefore) { m.originOrNull(it) } else null
+
+            val result = pass.applyMatrix(m, state, ctx, token)
+            if (result.infeasible || m.infeasible) return@observeRoundPass PassOutcome.INFEASIBLE
+            if (!result.changed) {
+                if (result.interrupted) {
+                    invocation?.interrupted = true
+                    return@observeRoundPass PassOutcome.INTERRUPTED
+                }
+                invocation?.interrupted = false
+                if (pass == PresolvePass.STRENGTHEN_COEFFICIENTS) m.syncCursor(strengthenWatchCursor)
+                if (pass == PresolvePass.DERIVE_XOR_UNITS) m.syncCursor(parityWatchCursor)
+                if (pass == PresolvePass.SPARSIFY_LINEAR_ROWS) m.syncCursor(sparsifyWatchCursor)
+                return@observeRoundPass PassOutcome.UNCHANGED
+            }
+
+            if (invocation != null) {
+                invocation.outputOccurrences = m.liveTermCount
+            }
+            val tempCursor = MatrixChangeCursor(
+                slotPos = slotLogBefore,
+                boolColPos = boolLogBefore,
+                intColPos = intLogBefore,
+                realColPos = realLogBefore,
+            )
+            val touchedSlots = m.changeLog.drainSlotIds(tempCursor, m.slotCount) { m.isLive(it) }
+            val touchedBools = m.changeLog.drainBoolCols(tempCursor)
+            val touchedInts = m.changeLog.drainIntCols(tempCursor)
+            val touchedReals = m.changeLog.drainRealCols(tempCursor)
+
+            if (captureImpact && oldRows != null && oldFactors != null && oldOrigins != null) {
+                val removed = ArrayList<Factor>()
+                val added = ArrayList<Factor>()
+                for (slot in touchedSlots) {
+                    if (slot < slotCountBefore) {
+                        val oldF = oldFactors[slot] ?: oldOrigins[slot]
+                        if (oldF != null) {
+                            removed.add(oldF)
+                        } else {
+                            oldRows[slot]?.let { removed.addAll(PresolveMatrixCodec.materializeRow(it)) }
+                        }
+                        if (m.isLive(slot)) added.addAll(PresolveMatrixCodec.materializeSlot(m, slot))
+                    } else if (m.isLive(slot)) {
+                        added.addAll(PresolveMatrixCodec.materializeSlot(m, slot))
+                    }
+                }
+                invocation.recordStructuralImpactFactors(
+                    problem,
+                    removed,
+                    added,
+                    m.rebuildsSince(rebuildCountBefore),
+                    structuralImpactLimit,
+                    token,
+                )
+            }
+
+            var deltaUnits = touchedSlots.size.toLong()
+            while (reportedPinnedBool.size < m.numBoolVars) reportedPinnedBool.add(false)
+            for (b in touchedBools) {
+                if (m.columns.isBoolPinned(b) && !reportedPinnedBool[b]) {
+                    reportedPinnedBool.set(b)
+                    invocation?.let { it.fixedColumns++ }
+                    deltaUnits++
+                }
+            }
+            for (v in touchedInts) {
+                deltaUnits++
+                invocation?.let { it.narrowedColumns++ }
+                if (m.columns.isIntFixed(v) && !reportedFixedInt[v]) {
+                    reportedFixedInt.set(v)
+                    invocation?.let { it.fixedColumns++ }
+                }
+            }
+            for (r in touchedReals) {
+                deltaUnits++
+                invocation?.let { it.narrowedColumns++ }
+                if (m.columns.isRealFixed(r) && !reportedFixedReal[r]) {
+                    reportedFixedReal.set(r)
+                    invocation?.let { it.fixedColumns++ }
+                }
+            }
+
+            if (state.finiteReconstructs.size > finiteReconstructsBefore) {
+                flushRebuildsToStages(m)
+                for (i in finiteReconstructsBefore until state.finiteReconstructs.size) {
+                    reconstructStages.add(state.finiteReconstructs[i])
+                }
+                liftDescribedByRebuild = false
+            }
+
+            ctx = ctx.withObjective(m.objective)
+            changed += deltaUnits
+            PassOutcome.CHANGED
+        }
+    }
+
+    private fun flushRebuildsToStages(m: PresolveMatrix) {
+        if (m.rebuildCount <= flushedRebuildCount) return
+        val slice = m.rebuildsSince(flushedRebuildCount)
+        flushedRebuildCount = m.rebuildCount
+        slice.asSampleLift()?.let(reconstructStages::add)
+    }
+
+    fun composedRebuilds(): SourceRebuilds = matrix?.composedRebuilds() ?: SourceRebuilds.NONE
+
+    fun composedLift(): (Sample) -> Sample {
+        val m = matrix ?: return { it }
+        if (liftDescribedByRebuild) return m.composedRebuilds().asSampleLift() ?: { it }
+        flushRebuildsToStages(m)
+        return PresolveRoundEngine.compose(reconstructStages)
+    }
+
+    override fun complexity(): Long {
+        val m = matrix
+        return if (m != null) {
+            matrixComplexity(m, isFinite)
+        } else if (isFinite && finiteBase != null) {
+            PresolveShared.problemComplexity(finiteBase.factors.size, finiteBase.rootIntDomainsInPlace)
+        } else {
+            problem.factors.size.toLong()
+        }
+    }
+
+    override fun modelSize(): Long {
+        val m = matrix
+        return if (m != null) {
+            modelSizeOf(m.liveSlotCount, m.numBoolVars, m.numIntVars)
+        } else {
+            modelSizeOf(problem.factors.size, problem.numBoolVars, problem.numIntVars)
+        }
+    }
+
+    override fun changedUnits(): Long = changed
 }
+
+private fun PresolveBudget?.repeatsSource(pass: PresolvePass, invocation: PresolveInvocation?): Boolean =
+    this != null && invocation != null && sourceCovers(pass, invocation.input)
 
 /** Runs enabled problem-transform passes to a bounded fixpoint. */
 object Presolver {
 
-    // Source passes return a [SourceDelta], which cannot name a finite domain or lift a sample, so nothing
-    // here crosses the deferred bake boundary.
+    // Source passes operate on a single session-owned PresolveMatrix and materialize Problem once at exit.
     internal fun runSource(
         problem: Problem,
         config: PresolveConfig,
@@ -150,129 +634,17 @@ object Presolver {
         if (passes.isEmpty() || config.maxRounds == 0) return SourcePresolved(problem)
         if (cancellation()) return SourcePresolved(problem)
         val stop = if (cancellation.stopPolling == null) cancellation.bindStopControl() else cancellation
-        var ctx = context.copy(preserveStructure = config.preserveStructure).withCancellation(stop)
+        val ctx = context.copy(preserveStructure = config.preserveStructure).withCancellation(stop)
             .withPresolveBudget(context.presolveBudget)
             .withAffinePivotOrder(config.affinePivotOrder)
-        val host = object : PresolveRoundEngine.RoundHost {
-            var current = problem
-
-            // In the order the passes fired, which is the order [SourceRebuilds.compose] reverses.
-            val rebuilds = ArrayList<SourceRebuilds>()
-            var changed = 0L
-            val entrySize = PresolveEntrySize(ctx.presolveBudget)
-            val booleanPins = PresolveBooleanPins()
-            val matrixBridge = MatrixSessionBridge(isFinite = false, passes = passes)
-            var sourceOccurrences: SourcePresolveOccurrences? = null
-            var parityInputs: ParityInputRevision? = null
-            val linearInputs = LinkedHashMap<PresolvePass, LinearInputRevision>()
-
-            override fun inputRevision(pass: PresolvePass): Long? {
-                if (pass.tracksLinearInputs) {
-                    val inputs = linearInputs.getOrPut(pass) {
-                        LinearInputRevision(current, pass, ctx.presolveBudget?.orSpent(stop) ?: stop)
-                    }
-                    return inputs.current(current)
-                }
-                if (pass != PresolvePass.DERIVE_XOR_UNITS) return null
-                val inputs = parityInputs ?: ParityInputRevision(
-                    current, ctx.presolveBudget?.orSpent(stop) ?: stop,
-                ).also { parityInputs = it }
-                return inputs.current(current)
-            }
-
-            override fun runPass(pass: PresolvePass, slice: ExecutionControl?): PassOutcome {
-                val token = (slice ?: ctx.cancellation).let { ctx.presolveBudget?.observeStops(it) ?: it }
-                return ctx.presolveBudget.observeRoundPass(
-                    pass, PresolveLane.SOURCE, token,
-                    { current.presolveSize() },
-                    {
-                        pass.namespaceEligible(current) && pass.sourceEligible(current) &&
-                            (pass != PresolvePass.ELIMINATE_AFFINE_SINGLETONS || matrixBridge.hasAffineWork(token))
-                    },
-                ) { invocation ->
-                    val units = entrySize.units(current, token)
-                    booleanPins.seed(entrySize.booleanPins)
-                    invocation.recordEntries(units)
-                    if (!token.payPresolveEntry(pass, entrySize.sourcePassUnits(pass, units))) {
-                        return@observeRoundPass PassOutcome.UNFUNDED
-                    }
-                    if (token.presolveStopped()) return@observeRoundPass PassOutcome.UNCHANGED
-                    val delta = applySource(pass, token)
-                    if (delta.infeasible) return@observeRoundPass PassOutcome.INFEASIBLE
-                    if (delta.isEmpty) {
-                        trackAfterCompletedMiss(pass, invocation) { inputRevision(pass) }
-                        return@observeRoundPass PassOutcome.UNCHANGED
-                    }
-                    invocation.recordDelta(current.factors, delta.droppedIndices, delta.addedFactors)
-                    invocation.recordStructuralImpact(current, delta.droppedIndices, delta.addedFactors,
-                        delta.rebuild, config.structuralImpactLimit, token)
-                    val narrowedInts = delta.bounds?.let { narrowedColumns(current.intBounds, it, invocation) } ?: 0
-                    invocation?.let { it.narrowedColumns += narrowedInts }
-                    val narrowedReals = narrowedRealColumns(
-                        current.realLower, current.realUpper, delta.realLower, delta.realUpper, invocation,
-                    )
-                    // A proved range can empty a column whose declaration it intersects, which refutes the
-                    // model even though the pass itself only claimed a bound.
-                    parityInputs?.recordDelta(
-                        current.factors,
-                        delta.droppedIndices,
-                        delta.addedFactors,
-                        deductionsChanged = delta.changesDeclarations,
-                    )
-                    for (inputs in linearInputs.values) {
-                        inputs.recordDelta(
-                            current.factors, delta.droppedIndices, delta.addedFactors,
-                            deductionsChanged = delta.changesDeclarations,
-                        )
-                    }
-                    if (!isMatrixPass(pass)) matrixBridge.syncExternalSourceDelta(delta, token)
-                    current = current.withSourcePassDelta(delta) ?: return@observeRoundPass PassOutcome.INFEASIBLE
-                    if (sourceOccurrences?.apply(delta, token) == false) sourceOccurrences = null
-                    ctx = ctx.withObjective(delta.objective)
-                    booleanPins.record(invocation, delta.addedFactors, entrySize::isBooleanPinned)
-                    if (!delta.rebuild.isEmpty) rebuilds.add(delta.rebuild)
-                    changed += delta.droppedIndices.size + delta.addedFactors.size + narrowedInts + narrowedReals
-                    PassOutcome.CHANGED
-                }
-            }
-
-            fun applySource(pass: PresolvePass, token: ExecutionControl): SourceDelta = when (pass) {
-                PresolvePass.STRENGTHEN_COEFFICIENTS -> matrixBridge.runStrengthenSource(current, token)
-                PresolvePass.REDUCE_DIOPHANTINE -> matrixBridge.runDiophantineSource(current, token)
-                PresolvePass.REMOVE_REDUNDANT -> matrixBridge.runSubsumeSource(current, token)
-                PresolvePass.ELIMINATE_AFFINE_SINGLETONS -> matrixBridge.runAffineSource(current, ctx, token)
-                PresolvePass.AGGREGATE_SUB_SUMS -> matrixBridge.runAggregateSource(current, token)
-                PresolvePass.SPARSIFY_LINEAR_ROWS -> matrixBridge.runSparsifySource(current, token)
-                PresolvePass.DROP_DEPENDENT_EQUALITIES -> matrixBridge.runDependentSource(current, token)
-                PresolvePass.PROJECT_SINGLETON_INEQUALITIES -> matrixBridge.runSingletonSource(current, ctx, token)
-                PresolvePass.MERGE_DUPLICATE_COLUMNS -> matrixBridge.runDupColumnsSource(current, ctx, token)
-                PresolvePass.DUAL_FIX -> matrixBridge.runDualFixSource(current, ctx, token)
-                PresolvePass.REDUCE_STRUCTURAL -> matrixBridge.runStructuralSource(current, ctx, token)
-                PresolvePass.FOLD_COMPARISON_CLAUSES -> matrixBridge.runComparisonFoldSource(current, ctx, token)
-                PresolvePass.DERIVE_XOR_UNITS -> matrixBridge.runXorSource(current, token)
-                PresolvePass.SUBSUME_CLAUSES -> matrixBridge.runClauseSubsumeSource(current, token)
-                PresolvePass.MERGE_AMO_CLIQUES -> matrixBridge.runAmoSource(current, token)
-                PresolvePass.IMPLICATION_GRAPH -> matrixBridge.runImplicationSource(current, ctx, token)
-                PresolvePass.ELIMINATE_BOOL_VARS -> matrixBridge.runBveSource(current, ctx, token)
-                PresolvePass.ELIMINATE_BLOCKED_CLAUSES -> matrixBridge.runBceSource(current, ctx, token)
-                PresolvePass.PROBE_OPEN_RANGES -> matrixBridge.runProbeOpenSource(current, token)
-                PresolvePass.PROBE -> matrixBridge.runProbeSource(current, token)
-                PresolvePass.BREAK_SYMMETRIES -> matrixBridge.runSymmetrySource(current, ctx, token)
-                else -> {
-                    val context = ctx.withCancellation(token)
-                    pass.applyIndexedSource(current, context) {
-                        (sourceOccurrences ?: SourcePresolveOccurrences.build(current, token)
-                            ?.also { sourceOccurrences = it })?.index
-                    }
-                }
-            }
-
-            override fun complexity(): Long = current.factors.size.toLong()
-
-            override fun modelSize(): Long = modelSizeOf(current.factors.size, current)
-
-            override fun changedUnits(): Long = changed
-        }
+        val host = MatrixRoundHost(
+            problem = problem,
+            isFinite = false,
+            passes = passes,
+            initialCtx = ctx,
+            stop = stop,
+            structuralImpactLimit = config.structuralImpactLimit,
+        )
         val rounds = PresolveRoundEngine.run(
             passes,
             config.maxRounds,
@@ -281,29 +653,47 @@ object Presolver {
             host,
             config.abortFraction,
         )
+        val m = host.matrix
+        val foldsSingleVar = PresolvePass.STRENGTHEN_COEFFICIENTS in passes ||
+            PresolvePass.REMOVE_REDUNDANT in passes
+        var postFolded = false
+        if (!rounds.infeasible && m != null && !m.infeasible && foldsSingleVar && !stop()) {
+            val pollOnly = ExecutionControl { stop() }
+            postFolded = m.foldAllSingleVarRows(pollOnly)
+        }
         cancellation()
+        val infeasible = rounds.infeasible || m?.infeasible == true
+        val fired = if (postFolded && rounds.fired.isEmpty()) {
+            listOf(
+                if (PresolvePass.STRENGTHEN_COEFFICIENTS in passes) {
+                    PresolvePass.STRENGTHEN_COEFFICIENTS
+                } else {
+                    PresolvePass.REMOVE_REDUNDANT
+                },
+            )
+        } else {
+            rounds.fired
+        }
+        if (infeasible) {
+            return SourcePresolved(
+                problem,
+                fired,
+                infeasible = true,
+                rebuild = host.composedRebuilds(),
+                objective = host.ctx.linearObjective,
+            )
+        }
+        if (m == null || (!m.modified && fired.isEmpty())) {
+            return SourcePresolved(problem)
+        }
+        val materialized = checkNotNull(PresolveMatrixCodec.materialize(m))
         return SourcePresolved(
-            host.current,
-            rounds.fired,
-            rounds.infeasible,
-            SourceRebuilds.compose(host.rebuilds),
-            ctx.linearObjective,
+            materialized,
+            fired,
+            infeasible = false,
+            rebuild = host.composedRebuilds(),
+            objective = host.ctx.linearObjective,
         )
-    }
-
-    // Read after the entry size is recorded, which the comparison needs, and before the entry charge.
-    private fun PresolveBudget?.repeatsSource(pass: PresolvePass, invocation: PresolveInvocation?): Boolean =
-        this != null && invocation != null && sourceCovers(pass, invocation.input)
-
-    private fun trackAfterCompletedMiss(
-        pass: PresolvePass,
-        invocation: PresolveInvocation?,
-        revision: () -> Long?,
-    ) {
-        if (!pass.tracksLinearInputs || invocation?.interrupted == true) return
-        revision()
-        // Dependency tracking follows the completed kernel; its stop cannot revoke that completion.
-        if (invocation != null) invocation.interrupted = false
     }
 
     private fun problemPasses(
@@ -330,361 +720,155 @@ object Presolver {
         config: PresolveConfig,
         context: PresolveContext = PresolveContext.EMPTY,
         cancellation: ExecutionControl = ExecutionControl.Never,
+    ): Presolved = runInternal(problem, config, context, cancellation, runBinarySubstitution = false)
+
+    internal fun runInternal(
+        problem: BakedProblem,
+        config: PresolveConfig,
+        context: PresolveContext = PresolveContext.EMPTY,
+        cancellation: ExecutionControl = ExecutionControl.Never,
+        runBinarySubstitution: Boolean = false,
     ): Presolved {
         val passes = problemPasses(problem, config, context, PresolvePass.Capability.FINITE)
         val maxRounds = config.maxRounds
-        if (passes.isEmpty() || maxRounds == 0 || cancellation()) {
+        if ((!runBinarySubstitution && (passes.isEmpty() || maxRounds == 0)) ||
+            problem.baked is PropagationResult.Unsat ||
+            cancellation()
+        ) {
             return Presolved(problem, { it }, infeasible = problem.baked is PropagationResult.Unsat).also {
                 it.mapping = SourceMapping(problem, problem, TransformationGuarantees.IDENTITY)
             }
         }
         val stop = if (cancellation.stopPolling == null) cancellation.bindStopControl() else cancellation
-        // An indivisible equality is infeasible independent of the session's propagated bounds.
-        val earlyRefutation = if (PresolvePass.STRENGTHEN_COEFFICIENTS in passes) {
-            val token = context.presolveBudget?.orSpent(stop) ?: stop
-            context.presolveBudget.observeRoundPass(
-                PresolvePass.STRENGTHEN_COEFFICIENTS, PresolveLane.FINITE, token,
-                { problem.presolveSize() }, { true },
-            ) { invocation ->
-                val units = PresolveEntrySize(context.presolveBudget).units(problem, token)
-                invocation.recordEntries(units)
-                if (!token.payPresolveEntry(PresolvePass.STRENGTHEN_COEFFICIENTS, units)) {
-                    return@observeRoundPass PassOutcome.UNFUNDED
-                }
-                if (CoefficientStrengthening.hasIndivisibleEquality(problem, token)) {
-                    PassOutcome.INFEASIBLE
-                } else PassOutcome.UNCHANGED
-            } == PassOutcome.INFEASIBLE
-        } else false
-        if (earlyRefutation) {
-            return Presolved(problem, { it }, infeasible = true).also {
-                it.mapping = SourceMapping(problem, problem, TransformationGuarantees.IDENTITY)
-            }
-        }
-        // Hand the round-engine cancellation to the passes so the long-running ones (affine fixpoint,
-        // symmetry search) poll it internally — a presolve budget then bounds them, not just the gaps
-        // between passes. Derive the underdetermined flag once from the original problem — later rounds
-        // shrink the factor set, so a per-round ratio would spuriously read as underdetermined.
+        // Derive the underdetermined flag once from the original problem — later rounds shrink the factor
+        // set, so a per-round ratio would spuriously read as underdetermined.
         val underdetermined = problem.factors.isNotEmpty() &&
             problem.numIntVars.toLong() > problem.factors.size.toLong() * UNDERDETERMINED_RATIO
-        var ctx = context.copy(preserveStructure = config.preserveStructure).withCancellation(stop)
+        val ctx = context.copy(preserveStructure = config.preserveStructure).withCancellation(stop)
             .withAffineUnderdetermined(underdetermined)
             .withAffinePivotOrder(config.affinePivotOrder)
             .withPresolveBudget(context.presolveBudget)
-
-        // Incremental path for the default FAST+MEDIUM rounds: one persistent [PresolveSession] absorbs
-        // each pass's delta instead of rebuilding a `Problem` per firing pass. Scoped away from any
-        // EXHAUSTIVE pass (probing, implication graph, BVE / BCE), which keeps the fresh-rebuild path.
-        if (passes.none { it.timing == PresolveTiming.EXHAUSTIVE }) {
-            return runIncremental(
-                problem, passes, maxRounds, ctx, stop, config.abortFraction, config.structuralImpactLimit,
-            ).also { cancellation() }
-        }
-
-        val host = object : PresolveRoundEngine.RoundHost {
-            var current = problem
-            val reconstructs = ArrayList<(Sample) -> Sample>()
-            val rebuilds = ArrayList<SourceRebuilds>()
-            var liftDescribedByRebuild = true
-            var changed = 0L
-            val entrySize = PresolveEntrySize(ctx.presolveBudget)
-            val booleanPins = PresolveBooleanPins()
-            val matrixBridge = MatrixSessionBridge(isFinite = true, passes = passes)
-            var parityInputs: ParityInputRevision? = null
-            val linearInputs = LinkedHashMap<PresolvePass, LinearInputRevision>()
-
-            override fun inputRevision(pass: PresolvePass): Long? {
-                if (pass.tracksLinearInputs) {
-                    val inputs = linearInputs.getOrPut(pass) {
-                        LinearInputRevision(current, pass, ctx.presolveBudget?.orSpent(stop) ?: stop)
-                    }
-                    return inputs.current(current)
-                }
-                if (pass != PresolvePass.DERIVE_XOR_UNITS) return null
-                val inputs = parityInputs ?: ParityInputRevision(
-                    current, ctx.presolveBudget?.orSpent(stop) ?: stop,
-                ).also { parityInputs = it }
-                return inputs.current(current)
-            }
-
-            override fun runPass(pass: PresolvePass, slice: ExecutionControl?): PassOutcome {
-                val token = (slice ?: ctx.cancellation).let { ctx.presolveBudget?.observeStops(it) ?: it }
-                return ctx.presolveBudget.observeRoundPass(
-                    pass, PresolveLane.FINITE, token,
-                    { current.presolveSize() },
-                    {
-                        pass.namespaceEligible(current) &&
-                            (pass != PresolvePass.ELIMINATE_AFFINE_SINGLETONS || matrixBridge.hasAffineWork(token))
-                    },
-                ) { invocation ->
-                    val units = entrySize.units(current, token)
-                    if (units == null) return@observeRoundPass PassOutcome.UNFUNDED
-                    invocation.recordEntries(units)
-                    if (ctx.presolveBudget.repeatsSource(pass, invocation)) return@observeRoundPass PassOutcome.SKIPPED
-                    if (!token.payPresolveEntry(pass, units)) return@observeRoundPass PassOutcome.UNFUNDED
-                    if (token.presolveStopped()) return@observeRoundPass PassOutcome.UNCHANGED
-                    val delta = when (pass) {
-                        PresolvePass.STRENGTHEN_COEFFICIENTS -> matrixBridge.runStrengthenFinite(current, token)
-                        PresolvePass.REDUCE_DIOPHANTINE -> matrixBridge.runDiophantineFinite(current, token)
-                        PresolvePass.REMOVE_REDUNDANT -> matrixBridge.runSubsumeFinite(current, token)
-                        PresolvePass.ELIMINATE_AFFINE_SINGLETONS -> matrixBridge.runAffineFinite(current, ctx, token)
-                        PresolvePass.AGGREGATE_SUB_SUMS -> matrixBridge.runAggregateFinite(current, token)
-                        PresolvePass.SPARSIFY_LINEAR_ROWS -> matrixBridge.runSparsifyFinite(current, token)
-                        PresolvePass.DROP_DEPENDENT_EQUALITIES -> matrixBridge.runDependentFinite(current, token)
-                        PresolvePass.PROJECT_SINGLETON_INEQUALITIES ->
-                            matrixBridge.runSingletonFinite(current, ctx, token)
-                        PresolvePass.MERGE_DUPLICATE_COLUMNS -> matrixBridge.runDupColumnsFinite(current, ctx, token)
-                        PresolvePass.DUAL_FIX -> matrixBridge.runDualFixFinite(current, ctx, token)
-                        PresolvePass.REDUCE_STRUCTURAL -> matrixBridge.runStructuralFinite(current, ctx, token)
-                        PresolvePass.FOLD_COMPARISON_CLAUSES ->
-                            matrixBridge.runComparisonFoldFinite(current, ctx, token)
-                        PresolvePass.DERIVE_XOR_UNITS -> matrixBridge.runXorFinite(current, token)
-                        PresolvePass.SUBSUME_CLAUSES -> matrixBridge.runClauseSubsumeFinite(current, token)
-                        PresolvePass.MERGE_AMO_CLIQUES -> matrixBridge.runAmoFinite(current, token)
-                        PresolvePass.IMPLICATION_GRAPH -> matrixBridge.runImplicationFinite(current, ctx, token)
-                        PresolvePass.ELIMINATE_BOOL_VARS -> matrixBridge.runBveFinite(current, ctx, token)
-                        PresolvePass.ELIMINATE_BLOCKED_CLAUSES -> matrixBridge.runBceFinite(current, ctx, token)
-                        PresolvePass.PROBE_OPEN_RANGES -> matrixBridge.runProbeOpenFinite(current, token)
-                        PresolvePass.PROBE -> matrixBridge.runProbeFinite(current, token)
-                        PresolvePass.BREAK_SYMMETRIES -> matrixBridge.runSymmetryFinite(current, ctx, token)
-                        PresolvePass.BREAK_OBJECTIVE_SYMMETRIES ->
-                            matrixBridge.runObjectiveSymmetryFinite(current, ctx, token)
-                        else -> pass.applyFinite(current, ctx.withCancellation(token))
-                    }
-                    if (delta.infeasible) return@observeRoundPass PassOutcome.INFEASIBLE
-                    if (delta.isEmpty) {
-                        trackAfterCompletedMiss(pass, invocation) { inputRevision(pass) }
-                        return@observeRoundPass PassOutcome.UNCHANGED
-                    }
-                    invocation.recordDelta(current.factors, delta.droppedIndices, delta.addedFactors)
-                    invocation.recordStructuralImpact(current, delta.droppedIndices, delta.addedFactors,
-                        delta.rebuild, config.structuralImpactLimit, token)
-                    delta.reconstruct?.let(reconstructs::add)
-                    if (delta.reconstruct != null && delta.rebuild.isEmpty) liftDescribedByRebuild = false
-                    if (!delta.rebuild.isEmpty) rebuilds.add(delta.rebuild)
-                    changed += changedUnitsOf(
-                        delta, current.rootIntDomainsInPlace, current.realLower, current.realUpper, invocation,
-                    )
-                    val root = current.rootDeductions as? PropagationResult.Implied
-                    booleanPins.record(invocation, delta.addedFactors) { root?.boolValueOrNull(it) != null }
-                    parityInputs?.recordDelta(current.factors, delta.droppedIndices, delta.addedFactors)
-                    for (inputs in linearInputs.values) {
-                        inputs.recordDelta(current.factors, delta.droppedIndices, delta.addedFactors)
-                    }
-                    if (!isMatrixPass(pass)) matrixBridge.syncExternalFiniteDelta(delta, token)
-                    current = current.withPassDelta(delta, ctx.bakeConfig)
-                    ctx = ctx.withObjective(delta.objective)
-                    PassOutcome.CHANGED
-                }
-            }
-
-            override fun complexity(): Long = problemComplexity(current.factors.size, current.rootIntDomainsInPlace)
-
-            override fun modelSize(): Long = modelSizeOf(current.factors.size, current)
-
-            override fun changedUnits(): Long = changed
-        }
-        val rounds = PresolveRoundEngine.run(
-            passes, maxRounds, stop, ctx.presolveBudget, host, config.abortFraction,
+        val host = MatrixRoundHost(
+            problem = problem,
+            isFinite = true,
+            passes = passes,
+            initialCtx = ctx,
+            stop = stop,
+            structuralImpactLimit = config.structuralImpactLimit,
+            finiteBase = problem,
         )
+
+        val fired = LinkedHashSet<PresolvePass>()
+        var infeasible = false
+        if (runBinarySubstitution) {
+            val allowMixed = config.affinePivotOrder == AffinePivotOrder.REWRITE_COST
+            if (host.runBinarySubstitution(allowMixed)) {
+                fired.add(PresolvePass.SUBSTITUTE_BINARY_COLUMNS)
+                if (host.matrix?.infeasible == true) infeasible = true
+            }
+        }
+        if (!infeasible && passes.isNotEmpty() && maxRounds > 0 && !stop()) {
+            val rounds = PresolveRoundEngine.run(
+                passes, maxRounds, stop, ctx.presolveBudget, host, config.abortFraction,
+            )
+            fired.addAll(rounds.fired)
+            infeasible = infeasible || rounds.infeasible || host.matrix?.infeasible == true
+        }
+
+        val m = host.matrix
+        val foldsSingleVar = PresolvePass.STRENGTHEN_COEFFICIENTS in passes ||
+            PresolvePass.REMOVE_REDUNDANT in passes
+        var postFolded = false
+        if (!infeasible && m != null && !m.infeasible && foldsSingleVar && !stop()) {
+            val pollOnly = ExecutionControl { stop() }
+            postFolded = m.foldAllSingleVarRows(pollOnly)
+            if (m.infeasible) infeasible = true
+        }
+        if (postFolded && fired.isEmpty()) {
+            fired.add(
+                if (PresolvePass.STRENGTHEN_COEFFICIENTS in passes) {
+                    PresolvePass.STRENGTHEN_COEFFICIENTS
+                } else {
+                    PresolvePass.REMOVE_REDUNDANT
+                },
+            )
+        }
         cancellation()
-        val mapping = SourceMapping(
-            problem, host.current, rounds.fired.transformationGuarantees(),
-            SourceRebuilds.compose(host.rebuilds),
-            liftDescribedByRebuild = host.liftDescribedByRebuild,
-            lift = composeReconstructs(host.reconstructs),
-        )
-        return Presolved(
-            host.current,
-            { mapping.reconstructFrom(host.current, it) },
-            rounds.fired,
-            rounds.infeasible || host.current.baked is PropagationResult.Unsat,
-        ).also {
-            it.mapping = mapping
-            it.objective = ctx.linearObjective
-        }
-    }
 
-    // [run]'s scheduling, but a persistent [PresolveSession] absorbs each firing pass's delta and the solver
-    // `Problem` is materialized once at the end.
-    private fun runIncremental(
-        problem: BakedProblem,
-        passes: List<PresolvePass>,
-        maxRounds: Int,
-        initialContext: PresolveContext,
-        cancellation: ExecutionControl,
-        abortFraction: Double,
-        structuralImpactLimit: Int,
-    ): Presolved {
-        var ctx = initialContext
-        val session = ctx.presolveBudget.observePreparation(
-            PresolvePreparationStage.FINITE_SESSION, PresolveLane.FINITE, problem, cancellation,
-        ) { token, observation ->
-            if (ctx.presolveBudget?.admitsRootConstruction(problem, token) == false) {
-                observation.preparationInterrupted()
-                return@observePreparation null
-            }
-            PresolveSession(problem, ctx.bakeConfig, token).also {
-                if (it.infeasible) observation.preparationRefuted()
-            }
-        } ?: return Presolved(problem, { it }, infeasible = problem.baked is PropagationResult.Unsat).also {
-            it.mapping = SourceMapping(problem, problem, TransformationGuarantees.IDENTITY)
-        }
-        val host = object : PresolveRoundEngine.RoundHost {
-            val booleanPins = PresolveBooleanPins()
-            val matrixBridge = MatrixSessionBridge(isFinite = true, passes = passes)
-            var matrixSyncMark: PresolveSession.ChangeMark? = null
-            var parityInputs: ParityInputRevision? = null
-            val linearInputs = LinkedHashMap<PresolvePass, LinearInputRevision>()
-
-            override fun inputRevision(pass: PresolvePass): Long? {
-                if (pass.tracksLinearInputs) {
-                    val inputs = linearInputs.getOrPut(pass) {
-                        LinearInputRevision(
-                            session.passInput(), pass, ctx.presolveBudget?.orSpent(cancellation) ?: cancellation,
-                        )
-                    }
-                    return inputs.current { v ->
-                        val domain = session.intDomainOf(v)
-                        domain.min to domain.max
-                    }
-                }
-                if (pass != PresolvePass.DERIVE_XOR_UNITS) return null
-                val inputs = parityInputs ?: ParityInputRevision(
-                    session.passInput(), ctx.presolveBudget?.orSpent(cancellation) ?: cancellation,
-                ).also { parityInputs = it }
-                return inputs.current(session::boolValueOf) { v ->
-                    val domain = session.intDomainOf(v)
-                    domain.min to domain.max
-                }
-            }
-
-            val reconstructs = ArrayList<(Sample) -> Sample>()
-            val rebuilds = ArrayList<SourceRebuilds>()
-            var liftDescribedByRebuild = true
-            var changed = 0L
-
-            override fun runPass(pass: PresolvePass, slice: ExecutionControl?): PassOutcome {
-                val token = (slice ?: ctx.cancellation).let { ctx.presolveBudget?.observeStops(it) ?: it }
-                return ctx.presolveBudget.observeRoundPass(
-                    pass, PresolveLane.FINITE, token,
-                    {
-                        PresolveSizeStats(
-                            session.liveFactorCount, problem.numBoolVars, problem.numIntVars,
-                            reals = problem.numRealVars,
-                        )
-                    },
-                    {
-                        pass.namespaceEligible(problem, session.liveFactorCount) &&
-                            (pass != PresolvePass.ELIMINATE_AFFINE_SINGLETONS || matrixBridge.hasAffineWork(token))
-                    },
-                ) { invocation ->
-                    // Before the context: [passOccurrence] is keyed against the factor list [passInput] fixes.
-                    val input = session.passInput()
-                    val units = session.entryUnits(token)
-                    if (units == null) return@observeRoundPass PassOutcome.UNFUNDED
-                    invocation.recordEntries(units)
-                    if (ctx.presolveBudget.repeatsSource(pass, invocation)) return@observeRoundPass PassOutcome.SKIPPED
-                    if (!token.payPresolveEntry(pass, units)) return@observeRoundPass PassOutcome.UNFUNDED
-                    if (token()) return@observeRoundPass PassOutcome.UNCHANGED
-                    if (matrixSyncMark != null && session.markStale(matrixSyncMark!!)) {
-                        matrixBridge.invalidate()
-                        matrixSyncMark = null
-                    }
-                    val delta = when (pass) {
-                        PresolvePass.STRENGTHEN_COEFFICIENTS -> matrixBridge.runStrengthenFinite(input, token)
-                        PresolvePass.REDUCE_DIOPHANTINE -> matrixBridge.runDiophantineFinite(input, token)
-                        PresolvePass.REMOVE_REDUNDANT -> matrixBridge.runSubsumeFinite(input, token)
-                        PresolvePass.ELIMINATE_AFFINE_SINGLETONS -> matrixBridge.runAffineFinite(input, ctx, token)
-                        PresolvePass.AGGREGATE_SUB_SUMS -> matrixBridge.runAggregateFinite(input, token)
-                        PresolvePass.SPARSIFY_LINEAR_ROWS -> matrixBridge.runSparsifyFinite(input, token)
-                        PresolvePass.DROP_DEPENDENT_EQUALITIES -> matrixBridge.runDependentFinite(input, token)
-                        PresolvePass.PROJECT_SINGLETON_INEQUALITIES ->
-                            matrixBridge.runSingletonFinite(input, ctx, token)
-                        PresolvePass.MERGE_DUPLICATE_COLUMNS -> matrixBridge.runDupColumnsFinite(input, ctx, token)
-                        PresolvePass.DUAL_FIX -> matrixBridge.runDualFixFinite(input, ctx, token)
-                        PresolvePass.REDUCE_STRUCTURAL -> matrixBridge.runStructuralFinite(input, ctx, token)
-                        PresolvePass.FOLD_COMPARISON_CLAUSES -> matrixBridge.runComparisonFoldFinite(input, ctx, token)
-                        PresolvePass.DERIVE_XOR_UNITS -> matrixBridge.runXorFinite(input, token)
-                        PresolvePass.SUBSUME_CLAUSES -> matrixBridge.runClauseSubsumeFinite(input, token)
-                        PresolvePass.MERGE_AMO_CLIQUES -> matrixBridge.runAmoFinite(input, token)
-                        PresolvePass.IMPLICATION_GRAPH -> matrixBridge.runImplicationFinite(input, ctx, token)
-                        PresolvePass.ELIMINATE_BOOL_VARS -> matrixBridge.runBveFinite(input, ctx, token)
-                        PresolvePass.ELIMINATE_BLOCKED_CLAUSES -> matrixBridge.runBceFinite(input, ctx, token)
-                        PresolvePass.PROBE_OPEN_RANGES -> matrixBridge.runProbeOpenFinite(input, token)
-                        PresolvePass.PROBE -> matrixBridge.runProbeFinite(input, token)
-                        PresolvePass.BREAK_SYMMETRIES -> matrixBridge.runSymmetryFinite(input, ctx, token)
-                        PresolvePass.BREAK_OBJECTIVE_SYMMETRIES ->
-                            matrixBridge.runObjectiveSymmetryFinite(input, ctx, token)
-                        else -> pass.applyIncremental(input, ctx.withCancellation(token), session.occurrences)
-                    }
-                    if (delta.infeasible) return@observeRoundPass PassOutcome.INFEASIBLE
-                    if (delta.isEmpty) {
-                        trackAfterCompletedMiss(pass, invocation) { inputRevision(pass) }
-                        return@observeRoundPass PassOutcome.UNCHANGED
-                    }
-                    invocation.recordDelta(input.factors, delta.droppedIndices, delta.addedFactors)
-                    invocation.recordStructuralImpact(input, delta.droppedIndices, delta.addedFactors,
-                        delta.rebuild, structuralImpactLimit, token)
-                    delta.reconstruct?.let(reconstructs::add)
-                    if (delta.reconstruct != null && delta.rebuild.isEmpty) liftDescribedByRebuild = false
-                    if (!delta.rebuild.isEmpty) rebuilds.add(delta.rebuild)
-                    changed += changedUnitsOf(
-                        delta, input.rootIntDomainsInPlace, input.realLower, input.realUpper, invocation,
-                    )
-                    booleanPins.record(invocation, delta.addedFactors) { session.boolValueOf(it) != null }
-                    parityInputs?.recordDelta(input.factors, delta.droppedIndices, delta.addedFactors)
-                    for (inputs in linearInputs.values) {
-                        inputs.recordDelta(input.factors, delta.droppedIndices, delta.addedFactors)
-                    }
-                    if (!isMatrixPass(pass)) matrixBridge.syncExternalFiniteDelta(delta, token)
-                    session.applyDelta(delta)
-                    matrixSyncMark = session.changeMark()
-                    ctx = ctx.withObjective(delta.objective)
-                    PassOutcome.CHANGED
-                }
-            }
-
-            override fun complexity(): Long = session.complexity()
-
-            override fun modelSize(): Long = modelSizeOf(session.liveFactorCount, problem)
-
-            override fun changedUnits(): Long = changed
-        }
-        val rounds = PresolveRoundEngine.run(passes, maxRounds, cancellation, ctx.presolveBudget, host, abortFraction)
-
-        // No pass fired: return the input problem itself, matching the fresh path's identity on a no-op.
-        if (rounds.fired.isEmpty()) {
-            return Presolved(problem, { it }, emptyList(), rounds.infeasible || session.infeasible).also {
+        if (m == null || (!m.modified && fired.isEmpty() && !infeasible)) {
+            return Presolved(problem, { it }, emptyList(), infeasible = false).also {
                 it.mapping = SourceMapping(problem, problem, TransformationGuarantees.IDENTITY)
             }
         }
 
+        val firedList = fired.toList()
         val transformed = ctx.presolveBudget.observePreparation(
-            PresolvePreparationStage.FINITE_MATERIALIZATION, PresolveLane.FINITE, problem, cancellation,
+            PresolvePreparationStage.FINITE_MATERIALIZATION,
+            PresolveLane.FINITE,
+            problem,
+            stop,
             output = { it },
-        ) { _, observation ->
-            session.materialize().also { if (session.infeasible) observation.preparationRefuted() }
+        ) { token, observation ->
+            val materialized = checkNotNull(PresolveMatrixCodec.materialize(m))
+            val domains = Array(m.numIntVars) { v ->
+                m.columns.closedIntDomainOrNull(v) ?: problem.rootIntDomain(v)
+            }
+            if (infeasible || m.infeasible) {
+                observation.preparationRefuted()
+                BakedProblem.fromPresolvedRoot(
+                    base = problem,
+                    domains = domains,
+                    factors = materialized.factors.asList(),
+                    deductions = PropagationResult.Unsat(),
+                    cancellation = token,
+                    realLower = materialized.realLower,
+                    realUpper = materialized.realUpper,
+                    numBoolVars = m.numBoolVars,
+                )
+            } else if (ctx.presolveBudget?.admitsRootConstruction(materialized, token) == false) {
+                observation.preparationInterrupted()
+                BakedProblem.fromPresolvedRoot(
+                    base = problem,
+                    domains = domains,
+                    factors = materialized.factors.asList(),
+                    deductions = m.columns.boolFixings(),
+                    cancellation = token,
+                    realLower = materialized.realLower,
+                    realUpper = materialized.realUpper,
+                    numBoolVars = m.numBoolVars,
+                )
+            } else {
+                PresolveShared.rebuildProblem(
+                    problem = problem,
+                    factors = materialized.factors.asList(),
+                    intDomains = domains,
+                    bakeConfig = ctx.bakeConfig,
+                    numBoolVars = m.numBoolVars,
+                    seedDeductions = m.columns.boolFixings(),
+                    cancellation = token,
+                    realLower = materialized.realLower,
+                    realUpper = materialized.realUpper,
+                ).also {
+                    if (it.baked is PropagationResult.Unsat) observation.preparationRefuted()
+                }
+            }
         }
         val mapping = SourceMapping(
-            problem, transformed, rounds.fired.transformationGuarantees(),
-            SourceRebuilds.compose(host.rebuilds),
+            problem,
+            transformed,
+            firedList.transformationGuarantees(),
+            host.composedRebuilds(),
             liftDescribedByRebuild = host.liftDescribedByRebuild,
-            lift = composeReconstructs(host.reconstructs),
+            lift = host.composedLift(),
         )
         return Presolved(
             transformed,
             { mapping.reconstructFrom(transformed, it) },
-            rounds.fired,
-            rounds.infeasible || session.infeasible || transformed.baked is PropagationResult.Unsat,
+            firedList,
+            infeasible || transformed.baked is PropagationResult.Unsat,
         ).also {
             it.mapping = mapping
-            it.objective = ctx.linearObjective
+            it.objective = host.ctx.linearObjective
         }
     }
-
-    private fun isMatrixPass(pass: PresolvePass): Boolean = pass.stage == PresolvePass.Stage.PROBLEM
-
-    private fun composeReconstructs(reconstructs: List<(Sample) -> Sample>): (Sample) -> Sample =
-        PresolveRoundEngine.compose(reconstructs)
 }

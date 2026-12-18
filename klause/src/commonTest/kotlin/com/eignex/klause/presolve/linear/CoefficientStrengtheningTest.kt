@@ -286,7 +286,7 @@ class CoefficientStrengtheningTest {
 
     @Test
     fun `a row the source bounds on both sides should be lifted without a finite projection`() {
-        // Amax 10 and d 2 clamp both coefficients and the bound to 2.
+        // Amax 10 and d 2 clamp both coefficients and the bound to 2, then GCD divides by 2.
         val problem = Problem(
             numBoolVars = 0,
             intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(1, 1), null, null),
@@ -296,8 +296,8 @@ class CoefficientStrengtheningTest {
         val delta = Presolve.strengthenSourceCoefficients(problem, ExecutionControl.Never)
 
         val lifted = assertIs<Linear>(delta.addedFactors.single())
-        assertEquals(listOf(2L, 2L), lifted.vars.indices.map { lifted.integerConstants!!.coeff(it) })
-        assertEquals(2L, lifted.integerConstants!!.bound)
+        assertEquals(listOf(1L, 1L), lifted.vars.indices.map { lifted.integerConstants!!.coeff(it) })
+        assertEquals(1L, lifted.integerConstants!!.bound)
     }
 
     @Test

@@ -54,9 +54,23 @@ internal fun PresolveInvocation?.recordStructuralImpact(
     token: ExecutionControl,
 ) {
     if (this == null || limit == 0 || (pass != "affine" && pass != "structural")) return
+    val removed = ArrayList<Factor>(dropped.size)
+    for (id in dropped) removed.add(problem.factors[id])
+    recordStructuralImpactFactors(problem, removed, added, rebuild, limit, token)
+}
+
+internal fun PresolveInvocation?.recordStructuralImpactFactors(
+    problem: Problem,
+    removed: List<Factor>,
+    added: List<Factor>,
+    rebuild: SourceRebuilds,
+    limit: Int,
+    token: ExecutionControl,
+) {
+    if (this == null || limit == 0 || (pass != "affine" && pass != "structural")) return
     val view = StructuralImpactView(limit, token)
-    for (id in dropped) {
-        if (!view.factor("Removed", problem.factors[id], problem)) break
+    for (factor in removed) {
+        if (!view.factor("Removed", factor, problem)) break
     }
     if (!view.stopped) for (factor in added) {
         if (!view.factor("Added", factor, problem)) break
