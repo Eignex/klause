@@ -326,6 +326,11 @@ private fun LpEngine.retainedRootLowerBound(
     val remaining = retainedRootRemainingWork()
     val duals = result?.duals ?: proposal ?: component?.partialBoundDuals(cancellation) ?: return null
     if (duals.size != model.m || cancellation.pollStop()) return null
+    if (numericalDeductions) {
+        val observer = if (sparseTrialActive) rootCertificationObserver() else null
+        val cert = FloatDeductionCertificate.of(model, duals, observer) ?: return null
+        return if (cancellation.pollStop()) null else cert.roundedLowerBound
+    }
     val checked = checkRetainedRootBound(
         model,
         duals,
@@ -377,11 +382,6 @@ private fun LpEngine.checkRetainedRootBound(
     limits: ReconstructionLimits,
     cancellation: ExecutionControl,
 ): BigFraction? {
-    if (numericalDeductions) {
-        val observer = if (sparseTrialActive) rootCertificationObserver() else null
-        return FloatDeductionCertificate.of(model, duals, observer)?.lowerBound
-            ?.let(BigFraction::ofDouble)
-    }
     val observer = rootCertificationObserver()
     val integer = if (model.exactState != null) {
         certifyLpIntegerBoundOnly(model, duals, limits, cancellation, observer, solveContext.certificationPolicy)
@@ -406,6 +406,10 @@ internal fun LpEngine.recordRootQueryBound(relaxation: LpRelaxation, result: Flo
 }
 
 private fun LpEngine.projectCertifiedLowerBound(relaxation: LpRelaxation, lower: Double?): Double {
+    if (numericalDeductions) {
+        val value = lower ?: return Double.NaN
+        return numericalSourceLowerBound(value, relaxation.objectiveConstant).takeIf { it.isFinite() } ?: Double.NaN
+    }
     val full = lower?.let { BigFraction.ofDouble(it) }?.plus(BigFraction.ofLong(relaxation.objectiveConstant))
     val projected = full?.lowerBoundDouble() ?: return Double.NaN
     val integral = relaxation.model.hasIntegralObjective()

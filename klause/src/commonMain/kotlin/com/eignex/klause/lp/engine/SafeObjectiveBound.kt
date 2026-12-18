@@ -204,7 +204,7 @@ private fun tighterLowerBound(safe: Double?, exactCeil: Long?): Double? {
 }
 
 // Past 2⁵³ widening rounds to nearest; a lower bound that grew in the conversion would be unsound.
-private fun lowerBoundAsDouble(v: Long): Double {
+internal fun lowerBoundAsDouble(v: Long): Double {
     val d = v.toDouble()
     return if (d == Long.MAX_VALUE.toDouble() || d.toLong() > v) d.nextDown() else d
 }

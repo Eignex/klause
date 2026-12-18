@@ -276,7 +276,10 @@ basis duals that bound its objective.
 Numerical deductions compute no certificate. `FloatDeductionCertificate` sums the
 Lagrangian `L(y)` from the float duals in binary64 and lowers it by that summation's
 rounding plus an absolute and relative slack, so float noise never rounds an integral
-bound up. A reduced cost beyond its rounding prices and cites its minimizing side; one
+bound up. It also derives objective integrality in binary64—directly from integral
+objective terms or by eliminating a single continuous objective column through a global
+equality row—so node pruning, reduced-cost fixing, cut trials and root bounds round up
+without exact re-checks. A reduced cost beyond its rounding prices and cites its minimizing side; one
 within it prices both sides and cites the finite ones. An open side is priced at the tightest
 bound a single row implies, preferring rows whose validity a reason can cite, and the
 reasons cite that row and each side the implied bound reads; a reduced cost within rounding

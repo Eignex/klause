@@ -122,7 +122,12 @@ internal fun LpEngine.observeAcceptedCutBoundUse(
     outcome: String,
 ) {
     val certified = certificate?.let {
-        if (relaxation.model.hasIntegralObjective()) {
+        val integral = if (numericalDeductions) {
+            it.integralObjectiveRows() != null
+        } else {
+            relaxation.model.hasIntegralObjective()
+        }
+        if (integral) {
             it.objectiveBoundCeil(relaxation.objectiveConstant)?.let(BigFraction::ofLong)
         } else it.exactObjectiveBound() + BigFraction.ofLong(relaxation.objectiveConstant)
     }
