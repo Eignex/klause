@@ -17,22 +17,31 @@ seconds ends before optimized code repays its compilation, which shares the solv
 `JAVA_OPTS` or `KLAUSE_CLI_OPTS` follow the launcher defaults, so `-XX:TieredStopAtLevel=4` there restores
 the optimizing tier for long runs.
 
-### JVM class data archive
+### JVM startup cache
 
-Loading and linking classes takes a large share of a short JVM solve. The launcher keeps the CLI's
-own class data in a dynamic archive, `lib/klause-cli.jsa`, which HotSpot maps on top of the JDK's
-default archive (`-XX:SharedArchiveFile` with `-XX:+AutoCreateSharedArchive`). HotSpot checks the
-archive against the running JDK, its options and the jars' sizes and modification times. When the
-check fails, it keeps the default archive and records a fresh one at exit. So the first solving run
-after an install, an unpack or a JDK change records the archive, and later runs map it. That first
-run carries the recording cost and holds the classes of its own input.
+Loading and linking classes takes a large share of a short JVM solve. The JVM distribution ships
+an ahead-of-time cache, `lib/klause-cli.aot`, along with the `release` file of the JDK that
+recorded it. `recordAotCache` builds the cache from a training run of
+[AotTraining](../klause-cli/src/jvmMain/kotlin/com/eignex/klause/cli/AotTraining.kt). That run solves
+smoke-corpus inputs for every frontend in one JVM, with the launcher's JVM options. It runs on
+`JAVA_HOME` when that holds JDK 25 or newer, and otherwise on the Gradle toolchain. The training
+classpath is a staged copy of `lib/` in launcher order.
 
-The [launcher snippets](../klause-cli/launcher) skip help, version and argument-less runs, which
-load too few classes to be worth recording. A read-only `lib/` maps an existing archive and records
-none. A rejected archive would log to stdout, where solver output goes, so the launcher turns the
-`aot` and `cds` log tags off. To inspect the archive, add `-Xlog:cds=info:stderr` to `KLAUSE_CLI_OPTS`.
-Deleting the archive forces a fresh recording.
-See the [Java launcher reference](https://docs.oracle.com/en/java/javase/25/docs/specs/man/java.html#creating-dynamic-cds-archive-files).
+HotSpot maps a cache only under the JDK build that recorded it, and only over jars with the
+recorded sizes and modification times. A JVM that rejects a cache also drops its default class data
+archive. So the staged and installed `lib/` files share one fixed modification time, and the
+[launcher snippets](../klause-cli/launcher) pass `-XX:AOTCache` only when both of these hold:
+
+- The running JDK's `release` file is identical to the recorded one.
+- Every jar still carries that modification time.
+
+A relocated copy that keeps file times maps the cache. An unpacked archive or a plain copy starts
+with the default archive. The POSIX launcher finds the JDK through `JAVA_HOME` or by resolving `java`
+on `PATH`. The Windows launcher only uses `JAVA_HOME`. A rejected cache would log to stdout, where
+solver output goes, so the launcher turns the `aot` and `cds` log tags off. For troubleshooting, add
+`-Xlog:aot*=info:stderr -XX:AOTMode=on` to `KLAUSE_CLI_OPTS`; the JVM then fails when it cannot load
+the cache.
+See the [Java launcher reference](https://docs.oracle.com/en/java/javase/25/docs/specs/man/java.html#ahead-of-time-cache).
 
 ## Formats and dispatch
 
