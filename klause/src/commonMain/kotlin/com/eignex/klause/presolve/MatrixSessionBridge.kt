@@ -12,22 +12,24 @@ import com.eignex.klause.presolve.linear.AffineSingletons
 import com.eignex.klause.presolve.linear.DependentEqualities
 import com.eignex.klause.presolve.linear.LinearSubSumAggregation
 import com.eignex.klause.presolve.linear.SingletonInequalityProjection
+import com.eignex.klause.presolve.structural.ComparisonClauseFold
 import com.eignex.klause.presolve.structural.DuplicateColumnMerges
 import com.eignex.klause.presolve.structural.DuplicateColumns
 import com.eignex.klause.presolve.structural.RedundantConstraints
+import com.eignex.klause.presolve.structural.StructuralReduction
 import com.eignex.klause.presolve.structural.SubsetDomination
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.collections.Bits
+import com.eignex.util.collections.DynamicBits
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 
-// Bridges PresolveMatrix and all matrix-backed passes into the Presolver round hosts (source, finite fresh,
-// and finite incremental) so all 10 matrix passes share one persistent session matrix across rounds without
-// reloading or rematerializing unchanged factors. Pure-clausal models stay on a lightweight clause-only
-// duplicate fast path when only clause-safe passes run.
+// Bridges PresolveMatrix and all Stage.PROBLEM presolve passes into the Presolver round hosts (source,
+// finite fresh, and finite incremental) so every pass shares one persistent session matrix across rounds
+// without reloading or rematerializing unchanged factors. Pure-clausal models stay on a lightweight
+// clause-only fast path for passes that have nothing to read on clauses.
 internal class MatrixSessionBridge(
     private val isFinite: Boolean,
     passes: List<PresolvePass>,
@@ -48,6 +50,18 @@ internal class MatrixSessionBridge(
     private val singletonCursor = MatrixChangeCursor()
     private val dupColumnsCursor = MatrixChangeCursor()
     private val dualFixCursor = MatrixChangeCursor()
+    private val structuralCursor = MatrixChangeCursor()
+    private val comparisonCursor = MatrixChangeCursor()
+    private val xorCursor = MatrixChangeCursor()
+    private val clauseSubsumeCursor = MatrixChangeCursor()
+    private val amoCursor = MatrixChangeCursor()
+    private val implicationCursor = MatrixChangeCursor()
+    private val bveCursor = MatrixChangeCursor()
+    private val bceCursor = MatrixChangeCursor()
+    private val probeOpenCursor = MatrixChangeCursor()
+    private val probeCursor = MatrixChangeCursor()
+    private val symmetryCursor = MatrixChangeCursor()
+    private val objSymmetryCursor = MatrixChangeCursor()
 
     // Bidirectional mapping between current Problem.factors indices and PresolveMatrix slots.
     private var factorIndexToSlot = IntArrayList(0)
@@ -55,7 +69,7 @@ internal class MatrixSessionBridge(
     private var mappingValid = false
 
     // Tracks Boolean columns already emitted as unit Clauses by matrix passes in this session.
-    private var emittedBoolPins: Bits? = null
+    private var emittedBoolPins: DynamicBits? = null
 
     // Clause-only fast-path tracking to avoid allocating PresolveMatrix on pure SAT/MaxSAT models.
     private var lastPureClausalFactors: Array<Factor>? = null
@@ -86,6 +100,18 @@ internal class MatrixSessionBridge(
         singletonCursor.reset()
         dupColumnsCursor.reset()
         dualFixCursor.reset()
+        structuralCursor.reset()
+        comparisonCursor.reset()
+        xorCursor.reset()
+        clauseSubsumeCursor.reset()
+        amoCursor.reset()
+        implicationCursor.reset()
+        bveCursor.reset()
+        bceCursor.reset()
+        probeOpenCursor.reset()
+        probeCursor.reset()
+        symmetryCursor.reset()
+        objSymmetryCursor.reset()
         factorIndexToSlot.clear()
         slotToFactorIndex.clear()
         mappingValid = false
@@ -122,9 +148,9 @@ internal class MatrixSessionBridge(
             slotToFactorIndex[i] = i
         }
         mappingValid = true
-        emittedBoolPins = Bits(loaded.numBoolVars).apply {
+        emittedBoolPins = DynamicBits(loaded.numBoolVars).apply {
             for (b in 0 until loaded.numBoolVars) {
-                if (loaded.columns.isBoolPinned(b)) set(b)
+                add(loaded.columns.isBoolPinned(b))
             }
         }
         return loaded
@@ -272,7 +298,10 @@ internal class MatrixSessionBridge(
             val b = implied.boolKeys[i]
             if (b in 0 until m.numBoolVars) {
                 if (m.pinBool(b, implied.boolValues[i], control)) {
-                    emitted?.set(b)
+                    if (emitted != null) {
+                        while (emitted.size <= b) emitted.add(false)
+                        emitted.set(b)
+                    }
                 }
             }
         }
@@ -610,6 +639,276 @@ internal class MatrixSessionBridge(
         return extractFiniteDelta(problem, synced, snap)
     }
 
+    // --- Pass runners: REDUCE_STRUCTURAL ---
+
+    fun runStructuralSource(problem: Problem, ctx: PresolveContext, control: ExecutionControl): SourceDelta {
+        if (isPureClausal(problem)) return SourceDelta()
+        val m = ensureLoaded(problem, control) ?: return SourceDelta()
+        val snap = snapshotMatrixLogs(m)
+        val result = StructuralReduction.reduceOnMatrix(
+            m, structuralCursor, isFinite = false, preserveStructure = ctx.preserveStructure, control = control,
+        )
+        if (result.infeasible) return SourceDelta(infeasible = true)
+        if (!result.changed) return SourceDelta()
+        return extractSourceDelta(problem, m, snap, preserveClippedBounds = result.clippedDeclarations)
+    }
+
+    fun runStructuralFinite(problem: BakedProblem, ctx: PresolveContext, control: ExecutionControl): PassDelta {
+        if (isPureClausal(problem)) return PassDelta()
+        val synced = ensureSyncedFinite(problem, control) ?: return PassDelta()
+        val snap = snapshotMatrixLogs(synced)
+        val result = StructuralReduction.reduceOnMatrix(
+            synced, structuralCursor, isFinite = true, preserveStructure = ctx.preserveStructure, control = control,
+        )
+        if (result.infeasible) return PassDelta(infeasible = true)
+        if (!result.changed) return PassDelta()
+        return extractFiniteDelta(problem, synced, snap)
+    }
+
+    // --- Pass runners: FOLD_COMPARISON_CLAUSES ---
+
+    fun runComparisonFoldSource(problem: Problem, ctx: PresolveContext, control: ExecutionControl): SourceDelta {
+        if (isPureClausal(problem)) return SourceDelta()
+        val m = ensureLoaded(problem, control) ?: return SourceDelta()
+        val snap = snapshotMatrixLogs(m)
+        val result = ComparisonClauseFold.foldOnMatrix(
+            m, comparisonCursor, ctx.objectiveBoolVars, ctx.keepBinaryComparisons, ctx.objectiveIntVars, control,
+        )
+        if (!result.changed) return SourceDelta()
+        return extractSourceDelta(problem, m, snap)
+    }
+
+    fun runComparisonFoldFinite(problem: BakedProblem, ctx: PresolveContext, control: ExecutionControl): PassDelta {
+        if (isPureClausal(problem)) return PassDelta()
+        val synced = ensureSyncedFinite(problem, control) ?: return PassDelta()
+        val snap = snapshotMatrixLogs(synced)
+        val result = ComparisonClauseFold.foldOnMatrix(
+            synced, comparisonCursor, ctx.objectiveBoolVars, ctx.keepBinaryComparisons, ctx.objectiveIntVars, control,
+        )
+        if (!result.changed) return PassDelta()
+        return extractFiniteDelta(problem, synced, snap)
+    }
+
+    // --- Pass runners: DERIVE_XOR_UNITS ---
+
+    fun runXorSource(problem: Problem, control: ExecutionControl): SourceDelta {
+        if (isPureClausal(problem)) return SourceDelta()
+        val m = ensureLoaded(problem, control) ?: return SourceDelta()
+        val snap = snapshotMatrixLogs(m)
+        val result = XorUnits.deriveOnMatrix(m, xorCursor, control)
+        if (result.infeasible) return SourceDelta(infeasible = true)
+        if (!result.changed) return SourceDelta()
+        return extractSourceDelta(problem, m, snap)
+    }
+
+    fun runXorFinite(problem: BakedProblem, control: ExecutionControl): PassDelta {
+        if (isPureClausal(problem)) return PassDelta()
+        val synced = ensureSyncedFinite(problem, control) ?: return PassDelta()
+        val snap = snapshotMatrixLogs(synced)
+        val result = XorUnits.deriveOnMatrix(synced, xorCursor, control)
+        if (result.infeasible) return PassDelta(infeasible = true)
+        if (!result.changed) return PassDelta()
+        return extractFiniteDelta(problem, synced, snap)
+    }
+
+    // --- Pass runners: SUBSUME_CLAUSES ---
+
+    fun runClauseSubsumeSource(problem: Problem, control: ExecutionControl): SourceDelta {
+        val m = ensureLoaded(problem, control) ?: return SourceDelta()
+        val snap = snapshotMatrixLogs(m)
+        val result = OriginalClauseSubsumption.simplifyOnMatrix(m, clauseSubsumeCursor, control)
+        if (result.infeasible) return SourceDelta(infeasible = true)
+        if (!result.changed) return SourceDelta()
+        return extractSourceDelta(problem, m, snap)
+    }
+
+    fun runClauseSubsumeFinite(problem: BakedProblem, control: ExecutionControl): PassDelta {
+        val synced = ensureSyncedFinite(problem, control) ?: return PassDelta()
+        val snap = snapshotMatrixLogs(synced)
+        val result = OriginalClauseSubsumption.simplifyOnMatrix(synced, clauseSubsumeCursor, control)
+        if (result.infeasible) return PassDelta(infeasible = true)
+        if (!result.changed) return PassDelta()
+        return extractFiniteDelta(problem, synced, snap)
+    }
+
+    // --- Pass runners: MERGE_AMO_CLIQUES ---
+
+    fun runAmoSource(problem: Problem, control: ExecutionControl): SourceDelta {
+        val m = ensureLoaded(problem, control) ?: return SourceDelta()
+        val snap = snapshotMatrixLogs(m)
+        val result = AmoCliqueMerge.mergeOnMatrix(m, amoCursor, source = true, control = control)
+        if (!result.changed) return SourceDelta()
+        return extractSourceDelta(problem, m, snap)
+    }
+
+    fun runAmoFinite(problem: BakedProblem, control: ExecutionControl): PassDelta {
+        val synced = ensureSyncedFinite(problem, control) ?: return PassDelta()
+        val snap = snapshotMatrixLogs(synced)
+        val result = AmoCliqueMerge.mergeOnMatrix(synced, amoCursor, source = false, control = control)
+        if (!result.changed) return PassDelta()
+        return extractFiniteDelta(problem, synced, snap)
+    }
+
+    // --- Pass runners: IMPLICATION_GRAPH ---
+
+    fun runImplicationSource(problem: Problem, ctx: PresolveContext, control: ExecutionControl): SourceDelta {
+        val m = ensureLoaded(problem, control) ?: return SourceDelta()
+        val snap = snapshotMatrixLogs(m)
+        val result = ImplicationGraph.reduceOnMatrix(
+            m, implicationCursor, isFinite = false, maxCandidates = IMPLICATION_GRAPH_MAX_CANDIDATES,
+            objectiveBoolVars = ctx.objectiveBoolVars, control = control,
+        )
+        if (result.infeasible) return SourceDelta(infeasible = true)
+        if (!result.changed) return SourceDelta()
+        return extractSourceDelta(problem, m, snap)
+    }
+
+    fun runImplicationFinite(problem: BakedProblem, ctx: PresolveContext, control: ExecutionControl): PassDelta {
+        val synced = ensureSyncedFinite(problem, control) ?: return PassDelta()
+        val snap = snapshotMatrixLogs(synced)
+        val result = ImplicationGraph.reduceOnMatrix(
+            synced, implicationCursor, isFinite = true, maxCandidates = IMPLICATION_GRAPH_MAX_CANDIDATES,
+            objectiveBoolVars = ctx.objectiveBoolVars, finiteProblem = problem, control = control,
+        )
+        if (result.infeasible) return PassDelta(infeasible = true)
+        if (!result.changed) return PassDelta()
+        return extractFiniteDelta(problem, synced, snap)
+    }
+
+    // --- Pass runners: ELIMINATE_BOOL_VARS ---
+
+    fun runBveSource(problem: Problem, ctx: PresolveContext, control: ExecutionControl): SourceDelta {
+        val m = ensureLoaded(problem, control) ?: return SourceDelta()
+        val snap = snapshotMatrixLogs(m)
+        val result = BoundedVariableElimination.eliminateOnMatrix(m, bveCursor, ctx.objectiveBoolVars, control)
+        if (result.infeasible) return SourceDelta(infeasible = true)
+        if (!result.changed) return SourceDelta()
+        return extractSourceDelta(problem, m, snap)
+    }
+
+    fun runBveFinite(problem: BakedProblem, ctx: PresolveContext, control: ExecutionControl): PassDelta {
+        val synced = ensureSyncedFinite(problem, control) ?: return PassDelta()
+        val snap = snapshotMatrixLogs(synced)
+        val result = BoundedVariableElimination.eliminateOnMatrix(synced, bveCursor, ctx.objectiveBoolVars, control)
+        if (result.infeasible) return PassDelta(infeasible = true)
+        if (!result.changed) return PassDelta()
+        return extractFiniteDelta(problem, synced, snap)
+    }
+
+    // --- Pass runners: ELIMINATE_BLOCKED_CLAUSES ---
+
+    fun runBceSource(problem: Problem, ctx: PresolveContext, control: ExecutionControl): SourceDelta {
+        val m = ensureLoaded(problem, control) ?: return SourceDelta()
+        val snap = snapshotMatrixLogs(m)
+        val result = BlockedClauseElimination.eliminateOnMatrix(m, bceCursor, ctx.objectiveBoolVars, control)
+        if (!result.changed) return SourceDelta()
+        return extractSourceDelta(problem, m, snap)
+    }
+
+    fun runBceFinite(problem: BakedProblem, ctx: PresolveContext, control: ExecutionControl): PassDelta {
+        val synced = ensureSyncedFinite(problem, control) ?: return PassDelta()
+        val snap = snapshotMatrixLogs(synced)
+        val result = BlockedClauseElimination.eliminateOnMatrix(synced, bceCursor, ctx.objectiveBoolVars, control)
+        if (!result.changed) return PassDelta()
+        return extractFiniteDelta(problem, synced, snap)
+    }
+
+    // --- Pass runners: PROBE_OPEN_RANGES & PROBE ---
+
+    fun runProbeOpenSource(problem: Problem, control: ExecutionControl): SourceDelta {
+        val m = ensureLoaded(problem, control) ?: return SourceDelta()
+        val snap = snapshotMatrixLogs(m)
+        val result = Probing.probeIntervalOnMatrix(m, probeOpenCursor, PROBE_PASS_MAX_CANDIDATES, control)
+        if (result.infeasible) return SourceDelta(infeasible = true)
+        if (!result.changed) return SourceDelta()
+        return extractSourceDelta(problem, m, snap)
+    }
+
+    fun runProbeOpenFinite(problem: BakedProblem, control: ExecutionControl): PassDelta {
+        val synced = ensureSyncedFinite(problem, control) ?: return PassDelta()
+        val snap = snapshotMatrixLogs(synced)
+        val result = Probing.probeIntervalOnMatrix(synced, probeOpenCursor, PROBE_PASS_MAX_CANDIDATES, control)
+        if (result.infeasible) return PassDelta(infeasible = true)
+        if (!result.changed) return PassDelta()
+        return extractFiniteDelta(problem, synced, snap)
+    }
+
+    fun runProbeSource(problem: Problem, control: ExecutionControl): SourceDelta {
+        val m = ensureLoaded(problem, control) ?: return SourceDelta()
+        val snap = snapshotMatrixLogs(m)
+        val result = Probing.probeIntervalOnMatrix(m, probeCursor, PROBE_PASS_MAX_CANDIDATES, control)
+        if (result.infeasible) return SourceDelta(infeasible = true)
+        if (!result.changed) return SourceDelta()
+        return extractSourceDelta(problem, m, snap)
+    }
+
+    fun runProbeFinite(problem: BakedProblem, control: ExecutionControl): PassDelta {
+        val synced = ensureSyncedFinite(problem, control) ?: return PassDelta()
+        val snap = snapshotMatrixLogs(synced)
+        val result = Probing.probeFiniteOnMatrix(synced, probeCursor, problem, PROBE_PASS_MAX_CANDIDATES, control)
+        if (result.infeasible) return PassDelta(infeasible = true)
+        if (!result.changed) return PassDelta()
+        return extractFiniteDelta(problem, synced, snap)
+    }
+
+    // --- Pass runners: BREAK_SYMMETRIES & BREAK_OBJECTIVE_SYMMETRIES ---
+
+    fun runSymmetrySource(problem: Problem, ctx: PresolveContext, control: ExecutionControl): SourceDelta {
+        val m = ensureLoaded(problem, control) ?: return SourceDelta()
+        val snap = snapshotMatrixLogs(m)
+        val result = SymmetryBreaking.breakOnMatrix(
+            m,
+            symmetryCursor,
+            isFinite = false,
+            objectiveIntVars = ctx.objectiveIntVars,
+            objectiveBoolVars = ctx.objectiveBoolVars,
+            solutionSetSensitive = ctx.solutionSetSensitive,
+            modelBreaksSymmetry = ctx.modelBreaksSymmetry,
+            control = control,
+        )
+        if (result.infeasible) return SourceDelta(infeasible = true)
+        if (!result.changed) return SourceDelta()
+        return extractSourceDelta(problem, m, snap, extraClippedValueSets = result.clippedValueSets)
+    }
+
+    fun runSymmetryFinite(problem: BakedProblem, ctx: PresolveContext, control: ExecutionControl): PassDelta {
+        val synced = ensureSyncedFinite(problem, control) ?: return PassDelta()
+        val snap = snapshotMatrixLogs(synced)
+        val result = SymmetryBreaking.breakOnMatrix(
+            synced,
+            symmetryCursor,
+            isFinite = true,
+            objectiveIntVars = ctx.objectiveIntVars,
+            objectiveBoolVars = ctx.objectiveBoolVars,
+            solutionSetSensitive = ctx.solutionSetSensitive,
+            modelBreaksSymmetry = ctx.modelBreaksSymmetry,
+            control = control,
+        )
+        if (result.infeasible) return PassDelta(infeasible = true)
+        if (!result.changed) return PassDelta()
+        return extractFiniteDelta(problem, synced, snap)
+    }
+
+    fun runObjectiveSymmetryFinite(problem: BakedProblem, ctx: PresolveContext, control: ExecutionControl): PassDelta {
+        val synced = ensureSyncedFinite(problem, control, ctx.linearObjective) ?: return PassDelta()
+        val snap = snapshotMatrixLogs(synced)
+        val result = SymmetryBreaking.breakOnMatrix(
+            synced,
+            objSymmetryCursor,
+            isFinite = true,
+            objectiveIntVars = ctx.objectiveIntVars,
+            objectiveBoolVars = ctx.objectiveBoolVars,
+            objective = ctx.linearObjective,
+            useObjectiveSymmetry = true,
+            solutionSetSensitive = ctx.solutionSetSensitive,
+            modelBreaksSymmetry = ctx.modelBreaksSymmetry,
+            control = control,
+        )
+        if (result.infeasible) return PassDelta(infeasible = true)
+        if (!result.changed) return PassDelta()
+        return extractFiniteDelta(problem, synced, snap)
+    }
+
     // --- Sweep helpers ---
 
     private fun hasPendingSweepWork(m: PresolveMatrix): Boolean =
@@ -699,6 +998,22 @@ internal class MatrixSessionBridge(
             intColPos = snap.intLogBefore,
             realColPos = snap.realLogBefore,
         )
+        val emittedPins = emittedBoolPins ?: DynamicBits(m.numBoolVars).apply {
+            for (b in 0 until m.numBoolVars) add(false)
+            emittedBoolPins = this
+        }
+        while (emittedPins.size < m.numBoolVars) emittedPins.add(false)
+
+        fun recordUnitClausePin(f: Factor) {
+            if (f is Clause && f.literals.size == 1) {
+                val lit = f.literals[0]
+                val b = Lit.variable(lit)
+                if (b in 0 until m.numBoolVars && m.columns.boolValueOrNull(b) == Lit.isPositive(lit)) {
+                    emittedPins.set(b)
+                }
+            }
+        }
+
         val touchedSlots = m.changeLog.drainSlotIds(tempCursor, m.slotCount) { m.isLive(it) }
         for (slot in touchedSlots) {
             if (slot < snap.slotCountBefore) {
@@ -711,6 +1026,7 @@ internal class MatrixSessionBridge(
                     if (emitted.size == 1 && emitted[0] === problem.factors[origIdx]) continue
                     dropped.add(origIdx)
                     for (f in emitted) {
+                        recordUnitClausePin(f)
                         added.add(f)
                         addedSlots.add(if (emitted.size == 1) slot else -1)
                     }
@@ -719,6 +1035,7 @@ internal class MatrixSessionBridge(
             } else if (m.isLive(slot)) {
                 val emitted = materializeSlot(m, slot)
                 for (f in emitted) {
+                    recordUnitClausePin(f)
                     added.add(f)
                     addedSlots.add(if (emitted.size == 1) slot else -1)
                 }
@@ -726,7 +1043,6 @@ internal class MatrixSessionBridge(
             }
         }
 
-        val emittedPins = emittedBoolPins ?: Bits(m.numBoolVars).also { emittedBoolPins = it }
         val changedBools = m.changeLog.drainBoolCols(tempCursor)
         for (b in changedBools) {
             if (m.columns.isBoolPinned(b) && !emittedPins[b]) {
@@ -749,7 +1065,13 @@ internal class MatrixSessionBridge(
         return PresolveMatrixCodec.materializeRow(row)
     }
 
-    private fun extractSourceDelta(problem: Problem, m: PresolveMatrix, snap: LogSnapshot): SourceDelta {
+    private fun extractSourceDelta(
+        problem: Problem,
+        m: PresolveMatrix,
+        snap: LogSnapshot,
+        extraClippedValueSets: Map<Int, IntDomain> = emptyMap(),
+        preserveClippedBounds: Boolean = false,
+    ): SourceDelta {
         val fDelta = extractFactorDelta(problem, m, snap)
         val tempCursor = MatrixChangeCursor(
             slotPos = snap.slotLogBefore,
@@ -805,8 +1127,17 @@ internal class MatrixSessionBridge(
                 }
             }
         }
-        val bounds = tightening?.build()
-        val clips = clippedValueSets ?: emptyMap()
+        var bounds = tightening?.build()
+        val clips = when {
+            extraClippedValueSets.isEmpty() -> clippedValueSets ?: emptyMap()
+            clippedValueSets == null -> extraClippedValueSets
+            else -> LinkedHashMap<Int, IntDomain>(clippedValueSets).apply { putAll(extraClippedValueSets) }
+        }
+        if (preserveClippedBounds && bounds == null &&
+            (fDelta.droppedIndices.isNotEmpty() || fDelta.addedFactors.isNotEmpty())
+        ) {
+            bounds = problem.intBounds
+        }
 
         val changedReals = m.changeLog.drainRealCols(tempCursor)
         var realLo: DoubleArray? = null

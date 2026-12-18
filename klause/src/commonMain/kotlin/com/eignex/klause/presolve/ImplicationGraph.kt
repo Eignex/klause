@@ -3,9 +3,12 @@ package com.eignex.klause.presolve
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.forEachPropagatedImplication
 import com.eignex.klause.propagation.propagatedImplicationGraph
 import com.eignex.klause.util.ExecutionControl
@@ -15,10 +18,272 @@ import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableLongIntMap
 
+internal class ImplicationGraphResult(
+    val changed: Boolean,
+    val infeasible: Boolean,
+    val interrupted: Boolean,
+)
+
 // Harvests `lit -> lit` implications by pinning free Booleans as [Probing] does, then collapses each
 // mutual-implication cycle to one representative by renaming (rebuilt by [asRebuilds]), and drops each
 // binary clause whose implication is already reachable through other binary clauses.
 internal object ImplicationGraph {
+
+    // Runs implication-graph SCC alias collapse, unit-contradiction checks, and transitive binary-clause
+    // reduction directly on PresolveMatrix. When isFinite is true and finiteProblem is supplied, harvests
+    // propagator-implied edges as well as binary clauses.
+    fun reduceOnMatrix(
+        matrix: PresolveMatrix,
+        cursor: MatrixChangeCursor,
+        isFinite: Boolean,
+        maxCandidates: Int,
+        objectiveBoolVars: Set<Int> = emptySet(),
+        finiteProblem: BakedProblem? = null,
+        control: ExecutionControl = ExecutionControl.Never,
+    ): ImplicationGraphResult {
+        if (matrix.infeasible) {
+            return ImplicationGraphResult(changed = false, infeasible = true, interrupted = false)
+        }
+        if (matrix.numBoolVars == 0) {
+            matrix.syncCursor(cursor)
+            return ImplicationGraphResult(changed = false, infeasible = false, interrupted = false)
+        }
+        if (cursor.hasVisitedSlots &&
+            !matrix.changeLog.hasPendingSlots(cursor) &&
+            !matrix.changeLog.hasPendingBoolCols(cursor) &&
+            (!isFinite || !matrix.changeLog.hasPendingIntCols(cursor))
+        ) {
+            return ImplicationGraphResult(changed = false, infeasible = false, interrupted = false)
+        }
+        val work = GraphWork(control)
+        if (!work.check()) return ImplicationGraphResult(changed = false, infeasible = false, interrupted = true)
+
+        val implications = if (isFinite && finiteProblem != null) {
+            harvestImplications(finiteProblem, maxCandidates, control)
+        } else {
+            binaryMatrixImplications(matrix, work)
+                ?: return ImplicationGraphResult(changed = false, infeasible = false, interrupted = true)
+        }
+        if (!work.check()) return ImplicationGraphResult(changed = false, infeasible = false, interrupted = true)
+
+        val candidates = equivalentVariableMerges(matrix.numBoolVars, implications, objectiveBoolVars, work)
+            ?: return ImplicationGraphResult(changed = false, infeasible = false, interrupted = true)
+        val merges = compatibleMatrixMerges(matrix, candidates, work)
+            ?: return ImplicationGraphResult(changed = false, infeasible = false, interrupted = true)
+
+        var changed = false
+        if (merges.isNotEmpty()) {
+            val applied = applyMatrixMerges(matrix, merges, work, control)
+            if (applied == null) {
+                return ImplicationGraphResult(changed = false, infeasible = matrix.infeasible, interrupted = true)
+            }
+            changed = applied
+            if (matrix.infeasible) {
+                matrix.syncCursor(cursor)
+                return ImplicationGraphResult(changed = true, infeasible = true, interrupted = false)
+            }
+        }
+
+        val droppedTransitive = dropTransitivelyRedundantMatrixBinaries(matrix, work, control)
+        if (droppedTransitive) changed = true
+        val interrupted = !work.check()
+        if (!interrupted) matrix.syncCursor(cursor)
+        return ImplicationGraphResult(changed = changed, infeasible = matrix.infeasible, interrupted = interrupted)
+    }
+
+    private fun binaryMatrixImplications(matrix: PresolveMatrix, work: GraphWork): Adjacency? {
+        if (!work.check()) return null
+        val nb = matrix.numBoolVars
+        val adj = Adjacency(2 * nb)
+        for (slot in 0 until matrix.slotCount) {
+            if (!work.visit()) return null
+            val f = matrix.factorOrNull(slot) ?: continue
+            if (!isCleanBinary(f, nb)) continue
+            val (a, b) = implicationEdges(f as Clause)
+            if (!work.visit()) return null
+            adj.addEdge(a.first, a.second)
+            if (!work.visit()) return null
+            adj.addEdge(b.first, b.second)
+        }
+        return adj
+    }
+
+    private fun compatibleMatrixMerges(
+        matrix: PresolveMatrix,
+        candidates: List<BoolMerge>,
+        work: GraphWork,
+    ): List<BoolMerge>? {
+        if (candidates.isEmpty()) return candidates
+        val nb = matrix.numBoolVars
+        val boolMap = IntArray(nb)
+        for (v in 0 until nb) {
+            if (!work.visit()) return null
+            boolMap[v] = v
+        }
+        for (merge in candidates) {
+            if (!work.visit()) return null
+            boolMap[merge.from] = merge.into
+        }
+        for (slot in 0 until matrix.slotCount) {
+            if (!work.visit()) return null
+            if (!matrix.isLive(slot)) continue
+            val row = matrix.rowOrNull(slot)
+            if (row != null) {
+                val act = row.activator
+                if (act != LinearRow.ALWAYS && row.hasBools) {
+                    for (k in 0 until row.size) {
+                        if (!work.visit()) return null
+                        val ref = row.refs[k]
+                        if (!Term.isBool(ref)) continue
+                        val bodyVar = Lit.variable(Term.lit(ref))
+                        if (boolMap[act] == boolMap[bodyVar]) {
+                            boolMap[act] = act
+                            boolMap[bodyVar] = bodyVar
+                        }
+                    }
+                }
+            } else {
+                val f = matrix.factorOrNull(slot)
+                if (f is ReifiedPseudoBoolean) restoreAuxiliarySeparation(f, boolMap, work)
+            }
+        }
+        val compatible = ArrayList<BoolMerge>()
+        for (candidate in candidates) {
+            if (!work.visit()) return null
+            if (boolMap[candidate.from] == candidate.into) compatible.add(candidate)
+        }
+        return compatible
+    }
+
+    private fun applyMatrixMerges(
+        matrix: PresolveMatrix,
+        merges: List<BoolMerge>,
+        work: GraphWork,
+        control: ExecutionControl,
+    ): Boolean? {
+        val nb = matrix.numBoolVars
+        val boolMap = IntArray(nb)
+        for (v in 0 until nb) {
+            if (!work.visit()) return null
+            boolMap[v] = v
+        }
+        for (m in merges) {
+            if (!work.visit()) return null
+            boolMap[m.from] = m.into
+        }
+        val intMap = IntArray(matrix.numIntVars)
+        for (v in intMap.indices) {
+            if (!work.visit()) return null
+            intMap[v] = v
+        }
+        val mapping = VarRemap(boolMap, intMap)
+
+        val affected = IntArrayList()
+        val seen = IntHashSet()
+        for (m in merges) {
+            if (!work.visit()) return null
+            val slots = matrix.liveBoolSlots(m.from, control)
+            for (slot in slots) {
+                if (seen.add(slot)) affected.add(slot)
+            }
+        }
+        val ordered = affected.toIntArray().also { it.sort() }
+        return matrix.runTransaction(control) {
+            var anyMutated = false
+            for (slot in ordered) {
+                if (!work.visit()) return@runTransaction false
+                if (!matrix.isLive(slot)) continue
+                if (matrix.isNonLinear(slot)) {
+                    val f = matrix.factorOrNull(slot) ?: continue
+                    val remapped = f.remap(mapping)
+                    if (remapped is Clause) {
+                        if (isTautology(remapped, work)) {
+                            if (!work.check()) return@runTransaction false
+                            matrix.tombstone(slot, control)
+                            anyMutated = true
+                            continue
+                        }
+                        if (remapped.literals.size == 1) {
+                            val lit = remapped.literals[0]
+                            val bv = Lit.variable(lit)
+                            if (bv < matrix.numBoolVars) {
+                                matrix.pinBool(bv, Lit.isPositive(lit), control)
+                            }
+                        }
+                    }
+                    matrix.replaceFactor(slot, remapped, control)
+                    anyMutated = true
+                } else {
+                    val row = matrix.rowOrNull(slot) ?: continue
+                    val origin = matrix.originOrNull(slot)
+                    val remappedRow = row.remapBools(boolMap)
+                    if (remappedRow !== row) {
+                        val remappedOrigin = origin?.remap(mapping)
+                        matrix.replaceRow(
+                            slot = slot,
+                            newRow = remappedRow,
+                            foldSingleVar = false,
+                            control = control,
+                            origin = remappedOrigin,
+                        )
+                        anyMutated = true
+                    }
+                }
+            }
+            if (!work.check()) return@runTransaction false
+            if (anyMutated) {
+                matrix.pushRebuild(merges.asRebuilds())
+            }
+            anyMutated
+        }
+    }
+
+    private fun dropTransitivelyRedundantMatrixBinaries(
+        matrix: PresolveMatrix,
+        work: GraphWork,
+        control: ExecutionControl,
+    ): Boolean {
+        val nb = matrix.numBoolVars
+        val binarySlots = IntArrayList()
+        for (slot in 0 until matrix.slotCount) {
+            if (!work.visit()) return false
+            val f = matrix.factorOrNull(slot) ?: continue
+            if (isCleanBinary(f, nb)) binarySlots.add(slot)
+        }
+        if (binarySlots.size < 2) return false
+
+        val adj = Adjacency(2 * nb)
+        val live = MutableLongIntMap()
+        for (k in 0 until binarySlots.size) {
+            if (!work.visit()) return false
+            val c = matrix.factorOrNull(binarySlots[k]) as Clause
+            val (e1, e2) = implicationEdges(c)
+            adj.addEdge(e1.first, e1.second)
+            adj.addEdge(e2.first, e2.second)
+            live.addTo(e1.key, 1)
+            live.addTo(e2.key, 1)
+        }
+
+        var dropped = false
+        for (k in 0 until binarySlots.size) {
+            if (!work.visit()) break
+            val slot = binarySlots[k]
+            val c = matrix.factorOrNull(slot) as? Clause ?: continue
+            val (e1, e2) = implicationEdges(c)
+            live.addTo(e1.key, -1)
+            live.addTo(e2.key, -1)
+            val isReachable = reachable(adj, live, e1.first, e1.second, work)
+            if (isReachable == true) {
+                matrix.tombstone(slot, control)
+                dropped = true
+            } else {
+                live.addTo(e1.key, 1)
+                live.addTo(e2.key, 1)
+            }
+            if (isReachable == null) break
+        }
+        return dropped
+    }
 
     fun reduce(
         problem: Problem,

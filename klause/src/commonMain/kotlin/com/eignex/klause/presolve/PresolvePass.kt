@@ -7,8 +7,8 @@ import com.eignex.klause.presolve.structural.RedundantConstraints
 import com.eignex.klause.presolve.structural.StructuralReduction
 import com.eignex.klause.propagation.BakedProblem
 
-private const val PROBE_PASS_MAX_CANDIDATES = 2_048
-private const val IMPLICATION_GRAPH_MAX_CANDIDATES = 2_048
+internal const val PROBE_PASS_MAX_CANDIDATES = 2_048
+internal const val IMPLICATION_GRAPH_MAX_CANDIDATES = 2_048
 
 /**
  * The catalogue of presolve passes; each entry co-locates its metadata with the transform it runs.

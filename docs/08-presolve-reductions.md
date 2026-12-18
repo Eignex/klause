@@ -103,11 +103,14 @@ the inequality and reconstructs the projected column from the remaining terms.
 ### Structural reductions
 
 Structural reduction calls each factor's `structuralReduce` hook under current
-domains; source execution restricts this to closed integer columns. Both lanes skip
-the final `Clause` type's unchanged hook before visiting its columns, retaining the
-factor-level charge and cancellation poll. Other factor types retain their hooks.
-Small ground tables allocate survivor storage on the first rejected tuple,
-copying the retained prefix once; unchanged tables keep their tuple payload.
+domains directly on the session matrix, visiting only dirty slots and non-clause
+slots incident to changed integer columns after round one; source execution
+restricts this to closed integer columns and retains clipped declaration bounds
+when a rewrite consumes them. Plain linear rows and `Clause` slots skip
+structural hooks, while `Cardinality`, unit-weight `PseudoBoolean` and non-linear
+factors reduce in place. Small ground tables allocate survivor storage on the
+first rejected tuple, copying the retained prefix once; unchanged tables keep
+their tuple payload.
 Redundancy and subsumption run ahead of affine elimination and maintain incremental
 canonical parallel-row and two-tier non-linear duplicate indexes across rounds via the
 session matrix's change cursor, processing only added, modified and tombstoned slots
@@ -140,9 +143,11 @@ unchanged model reach their comparisons.
 Completed drops survive interruption.
 
 Comparison-clause folding combines sole-use reified indicators into one comparison
-disjunction. It requires both Boolean and integer columns before entry accounting;
-unrelated real or open columns do not exclude integer comparisons. Finite preparation
-leaves a clause reified in its source and finite rounds when
+disjunction directly on the session matrix, querying live Boolean degrees and
+conditional linear rows through the shared occurrence index and change cursors. It
+requires both Boolean and integer columns before entry accounting; unrelated real
+or open columns do not exclude integer comparisons. Finite preparation leaves a
+clause reified in its source and finite rounds when
 [binary-column substitution](#binary-integer-channels) would convert a 0/1 column one
 of its comparisons reads: that comparison is a Boolean literal of the column, which
 substitution keeps in the clause lane for search and learning, while the folded clause
@@ -184,45 +189,49 @@ Like dual fixing, this rule is excluded from complete-coverage queries.
 ### Boolean reductions
 
 Opt-in `+clause-subsume` removes a clause implied by a retained subset and shortens
-clauses by self-subsuming resolution. It indexes clean Boolean clauses of width at
-most eight, with separate candidate and literal visit caps. Completed edits remain
-equivalent against the live database, preserving every assignment and objective,
-including arithmetic-shared columns; counting needs no reconstruction.
+clauses by self-subsuming resolution directly over the session matrix's clause
+slots, shared occurrence index and change cursors, folding unit clauses into
+Boolean column pins and empty clauses into refutations. It indexes clean Boolean
+clauses of width at most eight, with separate candidate and literal visit caps.
+Completed edits remain equivalent against the live database, preserving every
+assignment and objective, including arithmetic-shared columns; counting needs no
+reconstruction.
 
 Implication harvesting and finite probing share the propagation sweep over live,
 unfixed Boolean candidates. An empty set builds no probe root. Implication
 harvesting supplies presolve, local search and linear relaxation consumers.
-Mutual-implication cycles merge representatives and transitive binary
-clauses drop. Interrupted reachability restores candidate edges, and unfinished SCC
-discovery publishes no merges.
+Mutual-implication cycles merge representatives in place on the session matrix
+(remapping live linear rows and non-linear factors inside a transaction) and
+transitive binary clauses drop. Interrupted reachability restores candidate edges,
+and unfinished SCC discovery publishes no merges.
 
 Bounded variable elimination resolves an objective-free Boolean occurring only in
-clean clauses when neither distinct clause count nor literal volume grows. Each
+clean clause slots on the session matrix when neither distinct clause count nor
+literal volume grows, verifying purity through the shared occurrence index. Each
 pivot is bounded in resolvent pairs, width and visits; an unfinished pivot publishes
-nothing. A completed empty resolvent immediately refutes the model in
-either lane without materializing an empty factor, even if later work is cancelled.
+nothing. A completed empty resolvent immediately refutes the model without
+materializing an empty factor, even if later work is cancelled.
 Blocked-clause elimination removes clauses whose resolvents on one literal are all
-tautologies. Each clause attempt has a bounded visit count across candidates,
-opposite occurrences and literals; each visit charges and polls the pass token.
-Incomplete blocking checks keep their clauses, while completed removals retain
-their repairs. Both passes need witness reconstruction and can change source
-multiplicity. Their shared database construction charges and polls column,
-factor, literal and occurrence-index visits; interrupted construction publishes no
-database or rewrite. BVE also meters its stable initial degree ordering before
-attempting a pivot. Source and finite calls use the same pass token and work units.
+tautologies directly from the session matrix's clause slots. Each clause attempt
+has a bounded visit count across candidates, opposite occurrences and literals;
+each visit charges and polls the pass token. Incomplete blocking checks keep their
+clauses, while completed removals retain their repairs. Both passes need witness
+reconstruction and can change source multiplicity.
 
-At-most-one merging replaces pairwise exclusions with a cardinality when at least
-two factors drop. Cardinalities with repeated literals can impose stronger limits
-than pairwise exclusions and stay in the model. Source merging admits factor
-collection, conflict-graph setup, clique extension, subset pruning and footprint
-matching against the phase grant. Interrupted analysis leaves the source factors
-intact. Default clausal optimization retains exclusions for native SAT propagation
-and learning. The `+amo-clique` pass or aggressive emphasis permits conversion.
-XOR unit derivation uses bounded GF(2) elimination and emits only forced values and
-refutations. Source units and established finite root pins substitute into signed
-parity rows before elimination, alongside fixed integer values. Constant odd rows
-refute even when no columns remain; interrupted collection or elimination publishes
-no deductions, and established pins are not emitted again.
+At-most-one merging reads binary exclusion clauses and Boolean at-most-one rows
+from the session matrix and replaces pairwise exclusions with a cardinality row
+when at least two factors drop. Cardinalities with repeated literals can impose
+stronger limits than pairwise exclusions and stay in the model. Source merging
+admits factor collection, conflict-graph setup, clique extension, subset pruning
+and footprint matching against the phase grant. Interrupted analysis leaves the
+matrix intact. Default clausal optimization retains exclusions for native SAT
+propagation and learning. The `+amo-clique` pass or aggressive emphasis permits
+conversion. XOR unit derivation uses bounded GF(2) elimination over live XOR
+factors and exact integral equality rows in the session matrix, pinning forced
+Boolean and 0/1 integer values directly into matrix columns and skipping unchanged
+rounds via change cursors. Constant odd rows refute even when no columns remain;
+interrupted collection or elimination publishes no deductions, and established
+pins are not emitted again.
 
 ### Symmetry and probing
 
@@ -277,20 +286,23 @@ Typed integer and Boolean rows remain exact under a format's floating-point
 tolerance policy; that unused real tolerance does not exclude their symmetry scan.
 
 Boolean probing retains failed-literal units and bounds implied by both polarities;
-integer and open-range probing extend this to bounds and holes. Compilation, incidence,
-row and graph visits charge and poll the pass token. An interruption retains completed
-unconditional deductions and retracts the active hypothetical branch. Candidate,
-entry and representation limits bound optional analysis, not solve time.
-Open-range probing caches its invocation meter and charges every visit exactly.
-It propagates source clauses directly from their Boolean bounds. Other admitted
-source rows propagate through interval arithmetic.
-Full cancellation polls occur at entry, root-row and hypothetical-branch boundaries,
-and within scans at a fixed visit or work stride. An interrupted scan can spend at
-most one polling stride beyond a stop; hypothetical retraction always completes.
-Finite SAC ordering shares one lazy propagator-filtered integer incidence index per
-ordering call; fixed columns require no incidence. Interior-hole candidates follow
-present domain successors in ascending order, skipping accumulated exclusions without
-enumerating numeric gaps or materializing wide domains.
+integer and open-range probing extend this to bounds and holes. Interval probing
+operates directly on the session matrix across Boolean, integer and real columns
+(using outward binary64 arithmetic under positive feasibility tolerance, never
+reverting to exact arithmetic) and skips unchanged rounds via change cursors.
+Finite probing retains propagator-backed probing over non-linear globals and
+domain holes while gating probe construction against the phase allowance.
+Compilation, incidence, row and graph visits charge and poll the pass token. An
+interruption retains completed unconditional deductions and retracts the active
+hypothetical branch. Candidate, entry and representation limits bound optional
+analysis, not solve time. Full cancellation polls occur at entry, root-row and
+hypothetical-branch boundaries, and within scans at a fixed visit or work stride.
+An interrupted scan can spend at most one polling stride beyond a stop;
+hypothetical retraction always completes. Finite SAC ordering shares one lazy
+propagator-filtered integer incidence index per ordering call; fixed columns
+require no incidence. Interior-hole candidates follow present domain successors
+in ascending order, skipping accumulated exclusions without enumerating numeric
+gaps or materializing wide domains.
 
 Source probing and symmetry defer to finite preparation for closed discrete-only
 models. With real columns they may run in the source lane even when integer

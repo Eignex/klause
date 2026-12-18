@@ -111,7 +111,7 @@ class BoundedVariableEliminationTest {
         }
         val entryWork = problem.factors.size +
             passBaseUnits(problem.factors) * PresolvePass.ELIMINATE_BOOL_VARS.baseWorkWeight
-        val budget = PresolveBudget(entryWork + setup.spent() + 10L + 60L)
+        val budget = PresolveBudget(entryWork + 5L)
         val token = budget.orSpent(ExecutionControl.Never)
 
         val prepared = Presolver.runSource(
