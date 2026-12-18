@@ -501,6 +501,7 @@ class LocalSearchState private constructor(
         assignmentRevision++
         assignment.setInt(intVar, newValue)
         for (factorId in touched) {
+            inspectionWork?.charge(1L)
             val factor = factors[factorId]
             if (factor is SteppedIntInvariant) {
                 yieldAll(factor.applyIntSetSteps(this@LocalSearchState, factorId, intVar, old))
@@ -878,7 +879,9 @@ class LocalSearchState private constructor(
     private inline fun adjustBoolBreakMake(factorId: Int, sign: Int) {
         if (!boolScoresInitialized) return
         val f = factors[factorId]
-        for (w in problem.factors[factorId].boolVars) {
+        val vars = problem.factors[factorId].boolVars
+        if (vars.isNotEmpty()) inspectionWork?.charge(vars.size.toLong())
+        for (w in vars) {
             val d = f.deltaIfBoolFlipped(this, factorId, w)
             if (d > 0) {
                 cachedBoolBreakCount[w] += sign
@@ -932,9 +935,12 @@ class LocalSearchState private constructor(
 
     // Each factor updates its own payload and supplies an exact degree; apply* status deltas are not cost inputs.
     private inline fun refreshFactors(touchedFactors: IntArray, applyToFactor: (factorId: Int) -> Int) {
+        val work = inspectionWork
         for (factorId in touchedFactors) {
+            if (work != null) probe.checkWork()
             updateViolation(factorId, applyToFactor(factorId))
         }
+        if (work != null && !probe.active && touchedFactors.isNotEmpty()) work.charge(touchedFactors.size.toLong())
     }
 
     // Incremental factors apply their O(1) / O(arity) update; brute-force factors add post-move contributions.
