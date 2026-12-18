@@ -50,7 +50,7 @@ internal class AggregationMirSeparator : CutSeparator {
         for (factor in ctx.problem.factors) {
             when (factor) {
                 // A real or wide row carries no plain-integer Long coefficients to build a cut row from.
-                is Linear -> if (factor.integerConstants != null) {
+                is Linear -> if (factor.plainIntegerConstants != null) {
                     when (factor.op) {
                         LinearOp.LE -> addRow(ctx, factor, flip = false, loOf, rows)
 

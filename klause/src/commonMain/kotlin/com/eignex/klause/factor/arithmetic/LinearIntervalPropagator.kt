@@ -9,20 +9,49 @@ import com.eignex.klause.factor.arithmetic.internals.wideEnforceInterval
 import com.eignex.klause.factor.arithmetic.internals.wideSideReason
 import com.eignex.klause.factor.arithmetic.internals.wideSumRange
 import com.eignex.klause.ir.IntegerConstants
+import com.eignex.klause.ir.IntegralConstants
+import com.eignex.klause.ir.LinearRowSet
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
+import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.toLongExact
 
-internal class LinearIntervalPropagator(val source: ExactLinearInterval) : Propagator {
-    val vars: IntArray = source.intVars
-    private val interval = source.interval
-    private val compact = (source.coefficientStorage as? IntegerConstants)
+internal class LinearIntervalPropagator private constructor(
+    val source: ExactLinearInterval?,
+    val linearSource: Linear?,
+    val vars: IntArray,
+    private val coefficientStorage: IntegralConstants,
+    val interval: LinearRowSet.Interval<BigInt>,
+) : Propagator {
+    constructor(source: ExactLinearInterval) : this(
+        source = source,
+        linearSource = null,
+        vars = source.intVars,
+        coefficientStorage = source.coefficientStorage,
+        interval = source.interval,
+    )
+
+    constructor(source: Linear) : this(
+        source = null,
+        linearSource = source,
+        vars = source.vars,
+        coefficientStorage = source.constants as IntegralConstants,
+        interval = when (val s = source.storage) {
+            is LinearStorage.Int64 -> s.toBigInterval()
+            is LinearStorage.Wide -> checkNotNull(s.intervalOrNull)
+            is LinearStorage.Float64 -> error("real storage has no integer interval propagator")
+        },
+    )
+
+    private val compact = (coefficientStorage as? IntegerConstants)
         ?.takeIf { it.permitsCompactPropagation(reified = false) }?.coeffs
-    private val wide = if (compact == null) Array(source.size) { source.coefficient(it) } else null
+    private val wide = if (compact == null) Array(vars.size) { coefficientStorage.exactCoeff(it) } else null
     private val lower = if (compact != null) interval.lower?.toLongExact() else null
     private val upper = if (compact != null) interval.upper?.toLongExact() else null
+
+    fun exactCoefficient(index: Int): BigInt = coefficientStorage.exactCoeff(index)
 
     override val initialIntEventWatches: IntArray = IntArray(vars.size * 2).also { watches ->
         for (index in vars.indices) {

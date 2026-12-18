@@ -24,8 +24,8 @@ internal class LinearCompletionEncoding(private val encoders: PreparedFactorProj
             var independent = encoders.providers.encoder === BuiltInEncoderProvider
             for (factor in encoders.problem.factors) {
                 if (cancellation()) return null
-                if (factor.variables.reals.isNotEmpty() && factor !is Linear && factor !is ExactLinear &&
-                    factor !is ExactLinearInterval && factor !is RealLinearInterval
+                if (factor.variables.reals.isNotEmpty() && (factor !is Linear || !factor.isUnconditional) &&
+                    factor !is ExactLinear && factor !is ExactLinearInterval && factor !is RealLinearInterval
                 ) {
                     independent = false
                 }

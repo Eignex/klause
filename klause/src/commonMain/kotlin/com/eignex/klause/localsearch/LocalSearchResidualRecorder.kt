@@ -85,8 +85,16 @@ internal class LocalSearchResidualRecorder {
                 }
                 details["omittedLiterals"] = (factor.vars.size - MAX_COORDINATES).coerceAtLeast(0).toString()
             }
-            is Linear -> rowDetails(details, factor.vars, factor.op, factor.integerConstants,
-                if (state.factors[fid] is LinearInvariant) state.longPayload[fid] else null)
+            is Linear -> if (factor.isSingleComparison && factor.boolLits.isEmpty() && factor.realVars.isEmpty()) {
+                rowDetails(
+                    details, factor.vars, factor.op, factor.integerConstants,
+                    if (state.factors[fid] is LinearInvariant || state.factors[fid] is ReifiedLinearInvariant) {
+                        state.longPayload[fid]
+                    } else {
+                        null
+                    },
+                )
+            }
             is ReifiedLinear -> rowDetails(details, factor.vars, factor.op, factor.integerConstants,
                 if (state.factors[fid] is ReifiedLinearInvariant) state.longPayload[fid] else null)
             is ExactLinear -> exactRowDetails(details, state, fid, factor)

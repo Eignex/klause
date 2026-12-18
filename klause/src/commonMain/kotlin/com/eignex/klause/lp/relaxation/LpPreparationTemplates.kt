@@ -126,7 +126,6 @@ internal class LpSourceRowTemplate(
     ) {
         when (row) {
             is ExactLinear -> row.intVars
-            is Linear -> row.vars
             else -> IntArray(row.size) { Term.intVar(row.ref(it)) }
         }
     } else null
@@ -306,13 +305,16 @@ internal class LpPreparationTemplates private constructor(
         require(source === problem) { "LP templates belong to a different prepared source" }
         val factor = factors[factorId].factor
         val rows = factors[factorId].rows ?: return -1
-        if (rows.size == 2 && (factor is ExactLinearInterval || factor is RealLinearInterval)) {
+        if (rows.size == 2 && (factor is ExactLinearInterval || factor is RealLinearInterval ||
+                (factor is Linear && factor.isRange))
+        ) {
             val lowerImplied = rows.first().implied(builder)
             val upperImplied = rows.last().implied(builder)
             if (!lowerImplied && !upperImplied) {
                 when (factor) {
                     is ExactLinearInterval -> factor.emitExactLpRelaxation(builder)
                     is RealLinearInterval -> factor.emitLpRelaxation(builder, projection)
+                    is Linear -> factor.emitLpRelaxation(builder, projection)
                 }
                 return 0
             }
@@ -471,6 +473,7 @@ internal class LpPreparationTemplates private constructor(
                         if (!visit(factor.structuralKeyWeight.toLong())) return null
                         val declared = if (selection.capabilities(factorId).relaxation != RelaxationCapability.SOUND ||
                             factor.indicatedLinearForm != null ||
+                            (factor is Linear && factor.isImplied) ||
                             factor is ReifiedPseudoBoolean
                         ) null else if (factor is ExactLinear) listOf(factor)
                         else factor.impliedLinearRows.takeIf { it.isNotEmpty() }

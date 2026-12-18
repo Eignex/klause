@@ -186,7 +186,7 @@ private class SuccessorGuardSearch(
                     if (cancellation()) return null
                     if (!spend(1)) return false
                     when (val factor = state.problem.factors[id]) {
-                        is Linear -> affineAlias(variable, factor)?.let(::enqueue)
+                        is Linear -> if (factor.isPlainIntegerRow) affineAlias(variable, factor)?.let(::enqueue)
                         is ReifiedLinear -> if (guardedPredicate(variable, factor)) return true
                         is ComparisonClause -> if (comparesAsGuard(variable, factor)) return true
                     }

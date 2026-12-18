@@ -1,10 +1,17 @@
 package com.eignex.klause.lp
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.LinearStorage
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
+import com.eignex.klause.ir.LinearRowSet
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.linearRows
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.floorBigInt
 import com.eignex.util.numbers.magnitudeBitLength
@@ -27,9 +34,91 @@ internal class LinearLpProjection {
 }
 
 internal fun Linear.emitLpRelaxation(
-    builder: RelaxationBuilder, projection: LinearLpProjection? = null,
+    builder: RelaxationBuilder,
+    projection: LinearLpProjection? = null,
 ) {
+    if (isImplied) {
+        val lit = activatorLit
+        val pinned = builder.liveBool(Lit.variable(lit)) ?: return
+        if (pinned != Lit.isPositive(lit)) return
+        val form = guardedForm ?: return
+        for (row in form.rows) row.emitLpRelaxation(builder, projection)
+        return
+    }
+    if (isRange && builder is ExactRelaxationBuilder && tryEmitLinearRange(builder)) return
     for (row in linearRows) row.emitLpRelaxation(builder, projection)
+}
+
+private fun Linear.tryEmitLinearRange(builder: ExactRelaxationBuilder): Boolean = when (val s = storage) {
+    is LinearStorage.Float64 -> {
+        val iv = s.intervalOrNull ?: return false
+        val lower = iv.lower ?: return false
+        val upper = iv.upper ?: return false
+        if (lower >= upper || iv.lowerStrict || iv.upperStrict || boolLits.isNotEmpty() || vars.isNotEmpty()) {
+            return false
+        }
+        val variables = s.realCoefficients.sourceVariables(realVars)
+        val columns = IntArray(variables.size) { builder.realColumn(variables[it]) }
+        if (columns.any { it < 0 }) return false
+        builder.realRange(columns, s.realCoefficients.sourceCoefficients(), lower, upper)
+        true
+    }
+
+    is LinearStorage.Int64 -> {
+        val iv = s.accepted as? LinearRowSet.Interval<Long> ?: return false
+        val lower = iv.lower ?: return false
+        val upper = iv.upper ?: return false
+        if (lower >= upper || iv.lowerStrict || iv.upperStrict || boolLits.isNotEmpty()) return false
+        val columns = IntArray(size) { index ->
+            val reference = ref(index)
+            if (Term.isInt(reference)) builder.intColumn(Term.intVar(reference))
+            else builder.realColumn(Term.realVar(reference)).also { if (it < 0) return false }
+        }
+        val rows = linearRows
+        if (rows.all { it.compactRelaxationSupported() }) {
+            builder.integerRange(columns, s.coefficients.toLongArray(), lower, upper, -1, 0L)
+        } else {
+            val range = numericalRangeOf(s.toBigInterval()) ?: return false
+            builder.exactRange(columns, range, -1, 0L)
+        }
+    }
+
+    is LinearStorage.Wide -> {
+        val iv = s.intervalOrNull ?: return false
+        val lower = iv.lower ?: return false
+        val upper = iv.upper ?: return false
+        if (lower >= upper || iv.lowerStrict || iv.upperStrict || boolLits.isNotEmpty()) return false
+        val columns = IntArray(size) { index ->
+            val reference = ref(index)
+            if (Term.isInt(reference)) builder.intColumn(Term.intVar(reference))
+            else builder.realColumn(Term.realVar(reference)).also { if (it < 0) return false }
+        }
+        val range = numericalRangeOf(iv) ?: return false
+        builder.exactRange(columns, range, -1, 0L)
+    }
+}
+
+private fun Linear.numericalRangeOf(iv: LinearRowSet.Interval<BigInt>): NumericalLinearRange? {
+    val lower = iv.lower ?: return null
+    val upper = iv.upper ?: return null
+    val coeffs = storage.primaryConstants as? com.eignex.klause.ir.IntegralConstants ?: return null
+    var scale = BIG_ONE
+    for (b in listOf(lower, upper)) {
+        val m = b.abs()
+        if (m > scale) scale = m
+    }
+    for (index in 0 until size) {
+        val m = coeffs.exactCoeff(index).abs()
+        if (m > scale) scale = m
+    }
+    val scaledLower = BigFraction.of(lower, scale)
+    val scaledUpper = BigFraction.of(upper, scale)
+    if (!scaledLower.projectsToDouble() || !scaledUpper.projectsToDouble() ||
+        !(scaledUpper - scaledLower).projectsToDouble()
+    ) return null
+    val scaled = List(size) { BigFraction.of(coeffs.exactCoeff(it), scale) }
+    if (scaled.any { !it.projectsToDouble() }) return null
+    return NumericalLinearRange(scaled, scaledLower, scaledUpper)
 }
 
 internal fun LinearRow.emitWideLpRelaxation(builder: RelaxationBuilder) =

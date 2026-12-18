@@ -15,9 +15,6 @@ import com.eignex.klause.factor.table.*
 import com.eignex.klause.factor.tree.RootedTree
 import com.eignex.klause.factor.tree.RootedTreePropagator
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.IntegerConstants
-import com.eignex.klause.ir.RealConstants
-import com.eignex.klause.ir.WideConstants
 import com.eignex.klause.propagation.difference.DifferenceSystem
 import com.eignex.klause.propagation.difference.DifferenceSystemPropagator
 import com.eignex.klause.util.PermutationGroup
@@ -117,11 +114,7 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
 
     is LinearIntervalIndicator -> propagationView()
 
-    is Linear -> when (val c = constants) {
-        is RealConstants -> NoPropagator
-        is WideConstants -> WideLinearPropagator(intVars, vars, c.coefficients.toTypedArray(), op, c.bound)
-        is IntegerConstants -> LinearPropagator(boolVars, intVars, c.coeffs, vars, op, c.bound)
-    }
+    is Linear -> propagationView()
 
     is Mdd -> MddPropagator(
         boolVars,

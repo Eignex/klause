@@ -12,7 +12,7 @@ import com.eignex.klause.lowering.wideDivModRows
 internal fun divModEncoder(factor: DivMod, target: EncodingTarget): Encoder = when {
     factor.isWide -> when (target) {
         EncodingTarget.LINEAR -> Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
-            for (row in wideDivModRows(view as DivMod)) encoding.linear(row.linearForm)
+            for (row in wideDivModRows(view as DivMod)) encoding.linear(checkNotNull(row.linearForm))
             null
         }
         EncodingTarget.POLYNOMIAL -> Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->

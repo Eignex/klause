@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.DivMod
 import com.eignex.klause.factor.arithmetic.ExactRealEquality
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
@@ -65,6 +66,11 @@ object BuiltInEncoderProvider : EncoderProvider {
             EncodingTarget.POLYNOMIAL -> AllDifferentEncoder.polynomial
             else -> unsupported
         }
+        factor is Linear && factor.isImplied -> when (target) {
+            EncodingTarget.LINEAR -> LinearIndicatorEncoder.linearBoolImplied
+            EncodingTarget.POLYNOMIAL -> LinearIndicatorEncoder.polynomialBoolImplied
+            else -> unsupported
+        }
         factor.indicatedLinearForm != null -> when (target) {
             EncodingTarget.LINEAR -> LinearIndicatorEncoder.linear
             EncodingTarget.POLYNOMIAL -> LinearIndicatorEncoder.polynomial
@@ -82,7 +88,7 @@ object BuiltInEncoderProvider : EncoderProvider {
         factor.exactTheoryOwnable && (target != EncodingTarget.DIFFERENCE ||
             (factor.variables.reals.isEmpty() && differenceSupported(factor))) -> when {
             target == EncodingTarget.POLYNOMIAL -> polynomialRows
-            factor is LinearRow -> nativeLinear
+            factor is LinearRow && (factor !is Linear || factor.isSingleComparison) -> nativeLinear
             else -> equivalentLinear
         }
         factor.linearForm is LinearForm.Relaxation -> relaxation

@@ -1154,7 +1154,7 @@ internal class LpEngine(
         val v = objective.singleIntObjective()?.varId ?: return null
         var best: Triple<Int, Long, Long>? = null
         for (f in problem.factors) {
-            if (f !is Linear || f.op != LinearOp.EQ) continue
+            if (f !is Linear || !f.isPlainIntegerRow || f.op != LinearOp.EQ) continue
             val row = f.integerConstants ?: continue
             val vi = f.vars.indexOf(v)
             if (vi < 0) continue

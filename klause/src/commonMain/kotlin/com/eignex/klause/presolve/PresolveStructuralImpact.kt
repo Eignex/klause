@@ -11,7 +11,7 @@ import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.util.ExecutionControl
 
 internal fun Factor.retainsStructure(problem: Problem, token: ExecutionControl): Boolean =
-    (this !is Linear && this !is Clause) || isBinaryPartition(problem, token)
+    (!(this is Linear && isUnconditional && isSingleComparison) && this !is Clause) || isBinaryPartition(problem, token)
 
 internal fun protectedStructureColumns(problem: Problem, token: ExecutionControl): Set<Int>? {
     val protected = HashSet<Int>()
@@ -30,7 +30,7 @@ internal fun protectedStructureColumns(problem: Problem, token: ExecutionControl
 
 private fun Factor.isBinaryPartition(problem: Problem, token: ExecutionControl): Boolean {
     val row = this as? Linear ?: return false
-    if (row.op != LinearOp.EQ || row.vars.size < 2) return false
+    if (!row.isPlainIntegerRow || row.op != LinearOp.EQ || row.vars.size < 2) return false
     val constants = row.integerConstants ?: return false
     if (constants.bound == 0L) return false
     val bounds = problem.intBounds
@@ -104,7 +104,9 @@ private class StructuralImpactView(private val limit: Int, private val token: Ex
     fun factor(prefix: String, factor: Factor, problem: Problem): Boolean {
         if (!visit()) return false
         add(prefix + "Factors")
-        if (factor !is Linear && factor !is Clause) add(prefix + "StructuredFactors")
+        if (!(factor is Linear && factor.isUnconditional && factor.isSingleComparison) && factor !is Clause) {
+            add(prefix + "StructuredFactors")
+        }
         if (factor is Table) add(prefix + "TableCells", factor.tuples.size.toLong())
         val integers = factor.intVars
         val booleans = factor.boolVars
@@ -132,7 +134,7 @@ private class StructuralImpactView(private val limit: Int, private val token: Ex
             }
         }
         // Candidate definition edges do not assert an inferred or installed LS sweep.
-        if (factor is Linear && factor.op == LinearOp.EQ) {
+        if (factor is Linear && factor.isPlainIntegerRow && factor.op == LinearOp.EQ) {
             add(prefix + "EqualityRows")
             add(prefix + "DefinitionInputEntries", (factor.vars.size - 1).coerceAtLeast(0).toLong())
             val constants = factor.integerConstants

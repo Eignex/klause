@@ -45,9 +45,9 @@ internal class IntegerSourceRow private constructor(
 
     val identity: Any get() = linear ?: wide ?: interval ?: checkNotNull(retained)
     private val op: LinearOp get() = linear?.op ?: wide?.op ?: LinearOp.LE
-    val hasUpper: Boolean get() = if (interval != null) interval.source.interval.upper != null else
+    val hasUpper: Boolean get() = if (interval != null) interval.interval.upper != null else
         op == LinearOp.LE || op == LinearOp.EQ
-    val hasLower: Boolean get() = if (interval != null) interval.source.interval.lower != null else
+    val hasLower: Boolean get() = if (interval != null) interval.interval.lower != null else
         op == LinearOp.GE || op == LinearOp.EQ
     val variables: IntArray get() = linear?.vars ?: wide?.vars ?: interval?.vars ?: checkNotNull(retained).variables
 
@@ -55,13 +55,13 @@ internal class IntegerSourceRow private constructor(
         retained != null -> retained.takeIf { useLo }
         wide != null -> IntegerConflictRow.source(wide.vars, wide.coeffs, wide.bound, useLo, guard, budget)
         interval != null -> {
-            val source = interval.source
-            val bound = if (useLo) source.interval.upper else source.interval.lower
+            val bound = if (useLo) interval.interval.upper else interval.interval.lower
             bound?.let {
-                budget?.spend(bytes = source.size.toLong() * 8)
-                val coefficients = Array(source.size) {
+                val n = interval.vars.size
+                budget?.spend(bytes = n.toLong() * 8)
+                val coefficients = Array(n) {
                     budget?.spend()
-                    source.coefficient(it)
+                    interval.exactCoefficient(it)
                 }
                 IntegerConflictRow.source(interval.vars, coefficients, bound, useLo, guard, budget)
             }
@@ -148,7 +148,69 @@ internal class GuardedIntegerSource(
                 IntegerSourceRow(source)
             }
             is Linear -> {
-                if (original.realVars.isNotEmpty()) return decline("real-coordinates", factorId)
+                if (original.realVars.isNotEmpty() || original.boolLits.isNotEmpty() || original.hasRealStorage) {
+                    return decline("real-coordinates", factorId)
+                }
+                if (original.isImplied) return decline("implied-activation", factorId)
+                if (original.isRange) {
+                    val projection = state.factorAt(factorId) as? LinearIntervalPropagator
+                        ?: return decline("projection-kind", factorId)
+                    if (projection.linearSource !== original) return decline("projection-identity", factorId)
+                    return IntegerSourceRow(projection)
+                }
+                if (original.isEquivalent) {
+                    val aux = original.activatorBoolVar
+                    val integral = original.integralConstants ?: return decline("constants", factorId)
+                    val truth = state.boolValues[aux] ?: return decline("guard-unassigned", factorId)
+                    val guard = Lit.make(aux, truth)
+                    if (!state.integerGuardTrueAt(guard, trail)) return decline("guard-history", factorId)
+                    val op = if (truth) original.op else when (original.op) {
+                        LinearOp.LE -> LinearOp.GE
+                        LinearOp.GE -> LinearOp.LE
+                        LinearOp.EQ -> LinearOp.NE
+                        LinearOp.NE -> LinearOp.EQ
+                    }
+                    if (op == LinearOp.NE) return decline("disequality", factorId)
+                    if (state.factorAt(factorId) is WideReifiedLinearPropagator) {
+                        val source = state.factorAt(factorId) as WideReifiedLinearPropagator
+                        if (source.auxBoolVar != aux || source.op != original.op ||
+                            source.bound != integral.exactBound || !source.vars.contentEquals(original.vars) ||
+                            source.coeffs.indices.any { source.coeffs[it] != integral.exactCoeff(it) }
+                        ) return decline("projection-identity", factorId)
+                        if (!truth) budget.scalar(source.bound, BIG_ONE)
+                        val bound = if (truth) source.bound else when (original.op) {
+                            LinearOp.LE -> source.bound + BIG_ONE
+                            LinearOp.GE -> source.bound - BIG_ONE
+                            else -> source.bound
+                        }
+                        budget.spend(
+                            work = source.vars.size.toLong() * 2,
+                            bytes = 96 + source.vars.size.toLong() * 2 * Int.SIZE_BYTES,
+                        )
+                        return IntegerSourceRow(
+                            WideLinearPropagator(source.intVars, source.vars, source.coeffs, op, bound), guard,
+                        )
+                    }
+                    val constants = original.integerConstants ?: return decline("wide-constants", factorId)
+                    val source = state.factorAt(factorId) as? ReifiedLinearPropagator
+                        ?: return decline("projection-kind", factorId)
+                    if (source.auxBoolVar != aux || source.op != original.op ||
+                        source.bound != constants.bound || !source.vars.contentEquals(original.vars) ||
+                        !source.coeffs.contentEquals(constants.coeffs)
+                    ) return decline("projection-identity", factorId)
+                    val bound = if (truth) constants.bound else when (original.op) {
+                        LinearOp.LE -> addExact(constants.bound, 1L)
+                        LinearOp.GE -> subExact(constants.bound, 1L)
+                        else -> constants.bound
+                    }
+                    budget.spend(
+                        work = source.vars.size.toLong() * 2,
+                        bytes = 96 + source.vars.size.toLong() * 2 * Int.SIZE_BYTES,
+                    )
+                    return IntegerSourceRow(
+                        LinearPropagator(intArrayOf(), source.intVars, source.coeffs, source.vars, op, bound), guard,
+                    )
+                }
                 if (state.factorAt(factorId) is WideLinearPropagator) {
                     val constants = original.integralConstants ?: return decline("constants", factorId)
                     val source = state.factorAt(factorId) as WideLinearPropagator

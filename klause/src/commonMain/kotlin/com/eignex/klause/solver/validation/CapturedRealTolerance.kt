@@ -64,7 +64,8 @@ internal fun SourceTolerance?.strictMargin(): BigFraction =
 // Whether this relation is an unconditional strict row over real coordinates that a positive [margin] states as the
 // closed row `a·x <= b - margin`. That row reads no slack, so a point on the boundary `a·x = b` stays refused.
 internal fun Factor.statesStrictMargin(margin: BigFraction): Boolean =
-    margin > BigFraction.ZERO && this is Linear && realConstants?.strict == true
+    margin > BigFraction.ZERO && this is Linear && isUnconditional && isSingleComparison &&
+        realConstants?.strict == true
 
 // The closed row a strict row states under a positive [margin]: `a·x <= b - margin`, or `a·x >= b + margin`.
 internal fun ExactComparison.withMargin(margin: BigFraction): ExactComparison {
@@ -294,7 +295,7 @@ internal fun Factor.toleranceReading(): ToleranceReading? = when (this) {
     is Element -> if (isReal) ToleranceReading.COORDINATES else null
     is Product -> if (!isInteger) ToleranceReading.COORDINATES else null
     is Power -> if (base is Power.Coordinate.Real) ToleranceReading.COORDINATES else null
-    is LinearIndicator, is LinearIntervalIndicator -> ToleranceReading.ROWS
+    is Linear, is LinearIndicator, is LinearIntervalIndicator -> ToleranceReading.ROWS
     else -> when (val form = linearForm) {
         is LinearForm.Conjunction -> ToleranceReading.ROWS
         is LinearForm.Disjunction ->
@@ -366,9 +367,11 @@ private class ToleranceWitness(
 
     // An unconditional strict row read as its closed margin row, exactly.
     fun margin(id: Int, row: Linear, margin: BigFraction): Verification<Nothing, Nothing>? {
-        cancellation.charge(row.authoredSize.toLong() + 1L)
+        val linearRow = checkNotNull(row.linearForm).rows.single()
+        cancellation.charge(linearRow.authoredSize.toLong() + 1L)
         if (cancellation()) return Verification.Indeterminate("tolerance margin check cancelled")
-        val holds = row.exactComparison(reals.size, true, exactPoint::truth).withMargin(margin).holdsAt(exactPoint)
+        val holds = linearRow.exactComparison(reals.size, true, exactPoint::truth)
+            .withMargin(margin).holdsAt(exactPoint)
         return if (holds) null else Verification.Rejected("real factor $id refutes its strict margin")
     }
 
@@ -377,9 +380,13 @@ private class ToleranceWitness(
         val valid = if (indicator != null) {
             point.exactIntValue(indicator.indicator) != bigIntOf(indicator.trigger) ||
                 factor.toleranceRows.withIndex().all { (index, row) -> holds(row, exponent(id, index)) }
+        } else if (factor is Linear && factor.isImplied) {
+            val lit = factor.activatorLit
+            !Lit.evaluate(lit, exactPoint.truth(Lit.variable(lit))) ||
+                factor.toleranceRows().withIndex().all { (index, row) -> holds(row, exponent(id, index)) }
         } else when (val form = factor.linearForm) {
             is LinearForm.Conjunction -> {
-                val rows = if (factor is ExactLinearInterval) form.rowsForTolerance() else form.rows
+                val rows = if (factor is ExactLinearInterval || factor is Linear) form.rowsForTolerance() else form.rows
                 rows.withIndex().all { (index, row) -> holds(row, exponent(id, index)) }
             }
             is LinearForm.Disjunction -> form.rows.withIndex().any { (index, row) -> holds(row, exponent(id, index)) }

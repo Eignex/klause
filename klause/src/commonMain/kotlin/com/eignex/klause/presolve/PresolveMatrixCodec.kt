@@ -5,6 +5,7 @@ import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
+import com.eignex.klause.factor.arithmetic.LinearStorage
 import com.eignex.klause.factor.arithmetic.RealLinearInterval
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
@@ -21,6 +22,7 @@ import com.eignex.klause.ir.LinearConstants
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
+import com.eignex.klause.ir.LinearRowSet
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.RealConstants
@@ -228,14 +230,40 @@ internal object PresolveMatrixCodec {
                 matrix.addFactor(factor, implied = isImplied, markAsModified = markAsModified, control = scan)
             }
 
-            is Linear -> matrix.addRow(
-                row = rowFromLinear(factor),
-                implied = isImplied,
-                origin = factor,
-                foldSingleVar = foldSingleVar,
-                markAsModified = markAsModified,
-                control = scan,
-            )
+            is Linear -> if (factor.isImplied) {
+                val lit = factor.activatorLit
+                val boolVar = Lit.variable(lit)
+                val pinned = columns.boolValueOrNull(boolVar)
+                when {
+                    foldSingleVar && pinned != null && pinned == Lit.isPositive(lit) -> {
+                        matrix.addRow(
+                            row = rowFromLinearUnconditional(factor),
+                            implied = isImplied,
+                            origin = null,
+                            foldSingleVar = true,
+                            markAsModified = true,
+                            control = scan,
+                        )
+                    }
+                    foldSingleVar && pinned != null && pinned != Lit.isPositive(lit) -> {
+                        scan.charge(1L)
+                        matrix.markModified()
+                        -1
+                    }
+                    else -> matrix.addFactor(
+                        factor, implied = isImplied, markAsModified = markAsModified, control = scan,
+                    )
+                }
+            } else {
+                matrix.addRow(
+                    row = rowFromLinear(factor),
+                    implied = isImplied,
+                    origin = factor,
+                    foldSingleVar = foldSingleVar,
+                    markAsModified = markAsModified,
+                    control = scan,
+                )
+            }
 
             is ExactLinear -> matrix.addRow(
                 row = rowFromExactLinear(factor),
@@ -396,7 +424,75 @@ internal object PresolveMatrixCodec {
         }
     }
 
-    internal fun rowFromLinear(factor: Linear): MatrixRow = rowFromLinearRow(factor)
+    internal fun rowFromLinear(factor: Linear): MatrixRow {
+        val activator = if (factor.isEquivalent) factor.activatorBoolVar else LinearRow.ALWAYS
+        return rowFromLinearWithActivator(factor, activator)
+    }
+
+    internal fun rowFromLinearUnconditional(factor: Linear): MatrixRow =
+        rowFromLinearWithActivator(factor, LinearRow.ALWAYS)
+
+    private fun rowFromLinearWithActivator(factor: Linear, activator: Int): MatrixRow {
+        val n = factor.size
+        val refs = IntArray(n) { factor.ref(it) }
+        return when (val s = factor.storage) {
+            is LinearStorage.Int64 -> {
+                val coeffs = LongArray(n) { s.coefficients.at(it) }
+                when (val a = s.accepted) {
+                    is LinearRowSet.Excluded -> MatrixRow.ofLong(
+                        refs, coeffs, hasLower = false, lower = a.point, hasUpper = false, upper = 0L,
+                        excluded = true, activator = activator,
+                        lowerDivisor = s.lowerDivisor, upperDivisor = s.upperDivisor,
+                    )
+                    is LinearRowSet.Interval -> MatrixRow.ofLong(
+                        refs, coeffs,
+                        hasLower = a.lower != null, lower = a.lower ?: 0L,
+                        hasUpper = a.upper != null, upper = a.upper ?: 0L,
+                        lowerStrict = a.lowerStrict, upperStrict = a.upperStrict,
+                        activator = activator,
+                        lowerDivisor = s.lowerDivisor, upperDivisor = s.upperDivisor,
+                    )
+                }
+            }
+
+            is LinearStorage.Wide -> {
+                val coeffs = Array(n) { s.coefficients.at(it) }
+                when (val a = s.accepted) {
+                    is LinearRowSet.Excluded -> MatrixRow.ofWide(
+                        refs, coeffs, lower = a.point, upper = null,
+                        excluded = true, activator = activator,
+                        lowerDivisor = s.lowerDivisor, upperDivisor = s.upperDivisor,
+                    )
+                    is LinearRowSet.Interval -> MatrixRow.ofWide(
+                        refs, coeffs, lower = a.lower, upper = a.upper,
+                        lowerStrict = a.lowerStrict, upperStrict = a.upperStrict,
+                        activator = activator,
+                        lowerDivisor = s.lowerDivisor, upperDivisor = s.upperDivisor,
+                    )
+                }
+            }
+
+            is LinearStorage.Float64 -> {
+                val discCount = s.discreteCoefficients.size
+                val coeffs = DoubleArray(n) { k ->
+                    if (k < discCount) s.discreteCoefficients.at(k) else s.realCoefficients.at(k - discCount)
+                }
+                when (val a = s.accepted) {
+                    is LinearRowSet.Excluded -> MatrixRow.ofDouble(
+                        refs, coeffs, lower = a.point, upper = Double.POSITIVE_INFINITY,
+                        excluded = true, activator = activator,
+                    )
+                    is LinearRowSet.Interval -> MatrixRow.ofDouble(
+                        refs, coeffs,
+                        lower = a.lower ?: Double.NEGATIVE_INFINITY,
+                        upper = a.upper ?: Double.POSITIVE_INFINITY,
+                        lowerStrict = a.lowerStrict, upperStrict = a.upperStrict,
+                        activator = activator,
+                    )
+                }
+            }
+        }
+    }
 
     internal fun rowFromExactLinear(factor: ExactLinear): MatrixRow = rowFromLinearRow(factor)
 

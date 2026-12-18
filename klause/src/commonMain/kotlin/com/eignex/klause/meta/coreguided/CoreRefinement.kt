@@ -65,7 +65,11 @@ internal object CoreRefinement {
                     if (factor.integerConstants != null) factor.literals.size.toLong() else return literals
                 is ReifiedPseudoBoolean ->
                     if (factor.integerConstants != null) factor.literals.size.toLong() + 1L else return literals
-                is Linear -> if (factor.integerConstants != null) factor.vars.size.toLong() else return literals
+                is Linear -> if (factor.isIntegerOnly && factor.integerConstants != null && !factor.isImplied) {
+                    factor.vars.size.toLong() + if (factor.isEquivalent) 1L else 0L
+                } else {
+                    return literals
+                }
                 is ReifiedLinear ->
                     if (factor.integerConstants != null) factor.vars.size.toLong() + 1L else return literals
                 else -> return literals

@@ -769,7 +769,7 @@ private fun FiniteExecutionRequest.admitsAutomaticIntegerRows(
     if (executionOptions.reader()[ExecutionOption.integerRowLearning] != null) return false
     val source = preparedPlan.sourceModel ?: return false
     return source.factors.isNotEmpty() &&
-        source.factors.all { it is Linear || it is ExactLinear || it is ExactLinearInterval }
+        source.factors.all { (it is Linear && it.isUnconditional) || it is ExactLinear || it is ExactLinearInterval }
 }
 
 internal fun clausalDefaultScenario(

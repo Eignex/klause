@@ -37,7 +37,7 @@ internal class FactorProjectionPreparation(private val stableSource: Problem?) {
             return@sequence
         }
         for ((id, factor) in problem.factors.withIndex()) {
-            if (factor is Linear) index.addRow(id, factor)
+            if (factor is Linear && factor.isPlainIntegerRow) index.addRow(id, factor)
             if ((id + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
         }
         if (useDifferencePaths) {

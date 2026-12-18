@@ -92,7 +92,7 @@ internal class LagrangianBound(
             val ls = IntArrayList()
             for (f in problem.factors) {
                 if (++visits % CONSTRUCTION_BATCH_SIZE == 0) yield(Unit)
-                if (f !is Linear) continue
+                if (f !is Linear || !f.isPlainIntegerRow) continue
                 val row = f.integerConstants ?: continue
                 val sign = when (f.op) {
                     LinearOp.LE -> 1

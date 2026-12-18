@@ -277,7 +277,7 @@ class DefinitionalSweep internal constructor(
                 }
                 for (f in factors) {
                     if (cancellation.definitionStopped()) return null
-                    if (f !is Linear || f.op != LinearOp.EQ) continue
+                    if (f !is Linear || !f.isPlainIntegerRow || f.op != LinearOp.EQ) continue
                     val row = f.integerConstants ?: continue
                     val j = f.vars.indices.firstOrNull {
                         if (cancellation.definitionStopped()) return null
