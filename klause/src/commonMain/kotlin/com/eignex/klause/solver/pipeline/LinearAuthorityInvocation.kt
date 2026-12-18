@@ -91,6 +91,7 @@ internal class LinearAuthorityInvocation(
         override fun deadline() = currentStop.deadline()
         override val accounting get() = currentStop.accounting
         override val admission get() = admissionFrom(currentStop)
+        override val workScheduled get() = currentStop.workScheduled
     }
     private var sliceEnd: ComparableTimeMark? = null
     private var endWork = Long.MAX_VALUE

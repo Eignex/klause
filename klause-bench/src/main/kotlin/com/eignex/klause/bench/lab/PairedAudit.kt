@@ -77,6 +77,7 @@ internal object PairedAudit {
         val cohort: Cohort? = null,
         val gaps: List<String> = emptyList(),
         val sourceValidationRequested: Boolean? = null,
+        val components: Set<String> = emptySet(),
     )
 
     fun run(args: List<String>): PairedAuditReport {
@@ -103,6 +104,7 @@ internal object PairedAudit {
                     controls = options["control"].orEmpty()
                         .associate { it.substringBefore('=') to it.substringAfter('=') },
                     rows = options["rows"]?.single()?.toInt(),
+                    components = options["component"].orEmpty().toSet(),
                 )
             }
         val execution = file("execution")?.let { Json.parseToJsonElement(it.readText()).jsonArray }
@@ -166,6 +168,9 @@ internal object PairedAudit {
         val counts = rows.groupingBy { it.state }.eachCount()
         val missing = (counts[RowState.MISSING] ?: 0) + absent.coerceAtLeast(0)
         val accepted = (counts[RowState.INVALID] ?: 0) == 0 && missing == 0 && jobErrors.isEmpty()
+        val acceptedRows = rows.filter { it.state in ACCEPTED }
+        val treated = acceptedRows.filter { it.treatmentEffect == TreatmentEffect.TREATED }
+        val identical = acceptedRows.filter { it.treatmentEffect == TreatmentEffect.IDENTICAL }
         return PairedAuditReport(
             arms = declaration.arms,
             treatments = declaration.treatments.sorted(),
@@ -185,6 +190,15 @@ internal object PairedAudit {
             attempts = attempts,
             rows = rows,
             sourceValidationRequested = validation,
+            treatedComponents = declaration.components.sorted(),
+            treatedRows = treated.size,
+            identicalRows = identical.size,
+            unobservedRows = acceptedRows.count { it.treatmentEffect == TreatmentEffect.UNOBSERVED },
+            treatedOutcomes = declaration.arms.associateWith { arm -> PairedCosts.outcomes(treated, arm, validation) },
+            identicalOutcomes = declaration.arms.associateWith { arm ->
+                PairedCosts.outcomes(identical, arm, validation)
+            },
+            identicalOutcomeDifferences = identical.count { it.outcomeDiffers },
         )
     }
 
@@ -282,6 +296,6 @@ internal object PairedAudit {
     private val PLAN = Regex("bench-plan-(\\d+)\\.jsonl")
     private val OPTIONS = setOf(
         "cases", "request", "execution", "job", "arms", "treatment", "allow", "control", "rows", "plans", "files",
-        "revision", "executed",
+        "revision", "executed", "component",
     )
 }

@@ -179,7 +179,9 @@ less one base time allowance of lag, divided by the number of families among
 the active workers, counting local search and LNS as one. Below-floor workers
 run before ordinary selection. No fixed time is promised to a worker, and
 because coverage depends on elapsed time, a single lane and seed do not make
-the schedule reproducible.
+the ordinary schedule reproducible; reproducible mode (`reproducible=true`)
+replaces elapsed time with charged work across coverage, slices, checks and
+companion admission.
 
 ### Retained proof coverage
 
@@ -299,6 +301,16 @@ A single-lane ordinary portfolio can offer its LP backtracking worker one
 follow-up segment after a charged numerical variable recommendation. The worker
 remains subject to the ordinary admission and slice budget. The intervening
 segment uses ordinary selection. Initial coverage and owed workers keep precedence.
+
+### Reproducible mode
+
+`reproducible=true` (CLI `--reproducible`) runs a single-lane portfolio in
+work-scheduled mode without changing its worker composition, numerical
+companions or solve-wide `node-limit` allowance. Coverage floors, minimum
+shares, segment slices, incumbent checks, auxiliary trials, deferred core
+limits, companion admission and companion lifetimes all read charged work
+instead of elapsed time, and wall-clock rate rewards are rejected. The
+containing deadline remains an emergency stop hidden from worker policy.
 
 ### Reproducible diagnostics
 

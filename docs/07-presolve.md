@@ -543,6 +543,8 @@ Scans enforce quota independently of cancellation polling and share their contai
 worker's checkpoint countdown; accounting does not change that cadence.
 The CLI also bounds optional work by an elapsed ceiling; `presolve-work-limit=unlimited`
 removes only the work cap. Host speed can therefore affect which reductions finish.
+In reproducible mode (`--reproducible` / `reproducible=true`), the elapsed ceiling is omitted and
+automatic `presolve-work-limit` uses the default work calibration independently of `-t`.
 [Resource configuration](06-sessions.md#configuration-and-lifetime) owns these controls.
 
 Root construction reports a size proxy over columns, factors and structural keys;
@@ -599,8 +601,12 @@ phase work and any unattributed remainder account for the phase total.
 Operations under containing controls preserve their cancellation token and forward
 native charges unchanged, recording `nativeWork` separately from phase units.
 Observation neither reprices that work against the elective allowance nor renews
-it; the temporary recorder restores the containing meter on exit. The
-[CLI statistics](24-cli.md#statistics) expose bounded lane/pass/outcome and
+it; the temporary recorder restores the containing meter on exit. `PresolveStats.componentSignatures()` produces deterministic SHA-256 digests (excluding wall
+durations) for the presolved model (`presolvedModel`, covering bounds, root deductions, factor
+structural keys and objective), aggregate pass and stage outcomes (`presolveOutcomes`), aggregate
+charges (`presolveCharges`), and each observed pass (`presolve.pass.<id>`) and preparation stage
+(`presolve.stage.<stage>`). The
+[CLI statistics](24-cli.md#statistics) expose these digests alongside bounded lane/pass/outcome and
 preparation-stage summaries of this ledger, including preparation-only requests.
 
 Stop observation reuses a directly observed token only for its owning budget and

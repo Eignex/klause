@@ -181,9 +181,14 @@ object PortfolioBuilder {
                     scenario.sharingMemoryBytes,
                 ) else config
                 val admitted = when {
-                    config is CoreGuidedWorkerConfig && deferCore ->
-                        scenario.diagnosticWorkLimit?.let { config.withWorkLimit(it) } ?: config.withActiveTimeLimit()
-                    observed is AlnsWorkerConfig && scenario.diagnosticWorkLimit != null ->
+                    config is CoreGuidedWorkerConfig && deferCore -> when {
+                        scenario.diagnosticWorkLimit != null -> config.withWorkLimit(scenario.diagnosticWorkLimit)
+                        scenario.reproducible -> config.withWorkLimit(
+                            minOf(scenario.maxSliceWork, maxOf(scenario.sliceWork * 4L, 20_000L)),
+                        )
+                        else -> config.withActiveTimeLimit()
+                    }
+                    observed is AlnsWorkerConfig && (scenario.diagnosticWorkLimit != null || scenario.reproducible) ->
                         observed.withWorkScheduling()
                     else -> observed
                 }

@@ -60,10 +60,11 @@ internal fun CommonOptions.routingPreparationCancellation(): RoutingPreparationS
 internal fun CommonOptions.invocationCancellation(): ExecutionControl {
     invocationStop?.let { return it }
     val common = this
-    return object : ExecutionControl() {
+    val raw = object : ExecutionControl() {
         override fun isCancelled(): Boolean = common.invocationDeadline.isCancelled()
         override fun deadline() = common.invocationDeadline.deadline()
-    }.also { invocationStop = it }
+    }
+    return (if (isReproducible()) ExecutionControl.workScheduled(raw) else raw).also { invocationStop = it }
 }
 
 internal class RoutingPreparationScope(containing: ExecutionControl, private var meter: WorkMeter?) : AutoCloseable {
@@ -105,13 +106,18 @@ internal fun CommonOptions.sharedPresolveBudget(): PresolveBudget? {
         val explicit = processProperty(CliKnobs.presolveBudgetMs)?.toLongOrNull()
         val fraction = processProperty(CliKnobs.presolveBudgetFraction)?.toDoubleOrNull()
             ?: CliKnobs.DEFAULT_PRESOLVE_BUDGET_FRACTION
-        val budgetMs = explicit ?: SolveCore.derivedPresolveBudgetMs(timeLimitMs, fraction)
+        val reproducibleMode = isReproducible()
+        val budgetMs = explicit ?: if (reproducibleMode) {
+            CliKnobs.DEFAULT_PRESOLVE_BUDGET_MS
+        } else {
+            SolveCore.derivedPresolveBudgetMs(timeLimitMs, fraction)
+        }
         presolveBudget = when (val setting = takeAllowanceSetting(engineParams, "presolve-work-limit")) {
             AllowanceSetting.Automatic -> if (budgetMs <= 0L) null else PresolveBudget(presolveWorkFor(budgetMs))
             AllowanceSetting.Unlimited -> null
             is AllowanceSetting.Remaining -> PresolveBudget(setting.units)
         }
-        presolveTimeCancellation = if (budgetMs <= 0L) ExecutionControl.Never else
+        presolveTimeCancellation = if (reproducibleMode || budgetMs <= 0L) ExecutionControl.Never else
             ExecutionControl.after(budgetMs.milliseconds)
         presolveAllowanceInitialized = true
     }
@@ -144,6 +150,35 @@ internal fun CommonOptions.takeOpenBoundProof(): Boolean {
 }
 
 private const val OPEN_BOUND_PROOF_KEY = "open-bound-proof"
+private const val REPRODUCIBLE_KEY = "reproducible"
+
+internal fun CommonOptions.isReproducible(): Boolean {
+    val entries = engineParams.filter { it.startsWith("$REPRODUCIBLE_KEY=") }
+    val values = entries.map { entry ->
+        val raw = entry.substringAfter('=')
+        when (raw.lowercase()) {
+            "true", "on", "1", "yes" -> true
+            "false", "off", "0", "no" -> false
+            else -> usageError("engine param `$REPRODUCIBLE_KEY` expects a boolean, got `$raw`")
+        }
+    }.distinct()
+    val paramValue = when (values.size) {
+        0 -> null
+        1 -> values.single()
+        else -> usageError("engine param `$REPRODUCIBLE_KEY` cannot be set to conflicting values")
+    }
+    if (reproducible && paramValue == false) {
+        usageError("--reproducible conflicts with --param $REPRODUCIBLE_KEY=false")
+    }
+    return reproducible || paramValue == true
+}
+
+internal fun CommonOptions.effectiveEngineParams(): List<String> =
+    if (isReproducible() && engineParams.none { it.startsWith("$REPRODUCIBLE_KEY=") }) {
+        engineParams + "$REPRODUCIBLE_KEY=true"
+    } else {
+        engineParams.toList()
+    }
 
 internal class CommonOptions {
     var diagnostic: (String) -> Unit = ::printErrorLine
@@ -179,6 +214,7 @@ internal class CommonOptions {
     var randomSeed: Long? = null
     var verbose = false
     var exact = false
+    var reproducible = false
     var statistics = false
     var debug = false
     internal var debugStats: CliDebugStats? = null
@@ -263,6 +299,12 @@ internal fun commonFlagSpecs(o: CommonOptions): List<FlagSpec> = listOf(
         FlagGroup.KLAUSE,
         help = "certify LP deductions exactly; continuous floats and zero source tolerance where applicable",
     ) { o.exact = true },
+    FlagSpec(
+        listOf("--reproducible"),
+        false,
+        FlagGroup.KLAUSE,
+        help = "schedule presolve, portfolio slices, coverage and companions from charged work (single-core)",
+    ) { o.reproducible = true },
     FlagSpec(
         listOf("-a", "--all-solutions"),
         false,

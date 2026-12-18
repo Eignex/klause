@@ -11,6 +11,7 @@ import com.eignex.klause.simplex.exact.ExactContinuationInput
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.time.Duration.Companion.nanoseconds
@@ -253,12 +254,16 @@ internal fun continueExactLp(
                             false,
                         )
                     },
-                    cancellation = remaining.maxTimeNs?.let { cap ->
-                        // The cap's remainder is a deadline, so a phase handed this token can budget a share of it.
-                        cancellation or ExecutionControl.until(
-                            TimeSource.Monotonic.markNow() + (cap - verification.elapsedNs).nanoseconds,
-                        )
-                    } ?: cancellation,
+                    cancellation = if (cancellation.workScheduled()) {
+                        cancellation
+                    } else {
+                        remaining.maxTimeNs?.let { cap ->
+                            // The cap's remainder is a deadline, so a phase handed this token can budget a share of it.
+                            cancellation or ExecutionControl.until(
+                                TimeSource.Monotonic.markNow() + (cap - verification.elapsedNs).nanoseconds,
+                            )
+                        } ?: cancellation
+                    },
                     limits = ReconstructionLimits(
                         maxCoordinates = remaining.maxColumns,
                         maxEntries = remaining.maxCells,

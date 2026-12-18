@@ -83,6 +83,8 @@ internal data class SolveRecord(
     // Proved original-unit bound of an optimum that holds only within optimalityTolerance of exactObjective: lower
     // when minimizing, upper when maximizing. Null for an exact optimum or no optimum.
     val optimalityBound: String? = null,
+    // Deterministic SHA-256 signatures of component outputs (presolved model, pass outcomes/charges, search/LP).
+    val componentSignatures: Map<String, String> = emptyMap(),
 )
 
 internal object SolveMetric {
@@ -402,6 +404,7 @@ internal object SolveMetric {
             stderrComplete = r.stderrComplete,
             stderrCapture = r.stderrCapture,
             compiledInputHashes = r.compiledInputHashes,
+            componentSignatures = ComponentSignatures.fromStats(r.stats),
         )
     }
 

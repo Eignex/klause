@@ -42,6 +42,7 @@ internal class PreparedSource(
         constraintsRemoved = source.factors.size - problem.factors.size,
         infeasible = infeasible,
         effort = config.effortStats(budget, elapsed),
+        modelSignature = presolvedModelSignature(problem, objective, infeasible),
     )
 
     companion object {

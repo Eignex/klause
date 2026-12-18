@@ -1,6 +1,7 @@
 package com.eignex.klause.simplex.exact
 
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.bigIntOf
@@ -165,7 +166,9 @@ internal class ContinuationBudget(val limits: ExactContinuationLimits, val token
 
     fun checkpoint() {
         if (token()) throw ContinuationStop(ContinuationDecline.CANCELLED)
-        limits.maxTimeNs?.let { if (elapsedNs >= it) throw ContinuationStop(ContinuationDecline.TIME) }
+        if (!token.workScheduled()) {
+            limits.maxTimeNs?.let { if (elapsedNs >= it) throw ContinuationStop(ContinuationDecline.TIME) }
+        }
         pollingCredit = 256L
     }
 

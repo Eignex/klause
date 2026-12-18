@@ -66,15 +66,17 @@ internal object SolveCore {
         // Symmetry breaking collapses symmetric solutions, so it is unsound when a satisfaction run
         // enumerates (`-a`) or caps several solutions (`-n N`).
         val solutionSetSensitive = !rawSolvable.optimize && (common.allSolutions || (common.solutionCap ?: 1L) > 1L)
+        val reproducible = common.isReproducible()
+        val openCores = common.parallel ?: 1
+        if (reproducible && openCores != 1) usageError("reproducible mode requires one core")
         // One invocation deadline covers presolve, LP preparation and search. It must stop the driver, not
         // only the engine, or the driver keeps re-entering arms that cancel at their first poll.
         val (deadline, deadlineCancel) = deadlineCancellation(common)
         val (presolveCancel, presolveBudget) = presolveAllowance(common, deadlineCancel)
-        // `-p N` gives the open portfolio a lane per core, as it does the finite one.
-        val openCores = common.parallel ?: 1
+        val effectiveParams = common.effectiveEngineParams()
         val sourceControls = rawSolvable.sourceInvocation?.let { invocation ->
             SourceExecutionRequest(
-                invocation, policy, ExecutionOptions.parse(common.engineParams),
+                invocation, policy, ExecutionOptions.parse(effectiveParams),
                 finiteRequest = { shape ->
                     finiteRequest(
                         shape, common, engine, openCores, config, solutionSetSensitive,
@@ -392,14 +394,14 @@ internal object SolveCore {
             solutionSetSensitive = solutionSetSensitive,
             presolveBudget = presolveBudget,
             cores = cores,
-            executionOptions = ExecutionOptions.parse(common.engineParams).let {
+            executionOptions = ExecutionOptions.parse(common.effectiveEngineParams()).let {
                 if (numericalCompletion) it.withNumericalCompletion() else it
             },
             randomSeed = common.randomSeed,
             cancellation = cancel,
             presolveCancellation = presolveCancellation,
             nodeBudget = nodeBudget,
-            solveBudgetMillis = common.timeLimitMs,
+            solveBudgetMillis = if (common.isReproducible()) null else common.timeLimitMs,
             allSolutions = common.allSolutions,
             solutionCap = common.solutionCap,
             deadlineExceeded = { fixed && deadline != null && nowMillis() > deadline },

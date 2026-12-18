@@ -30,6 +30,12 @@ class StructuralKey internal constructor(private val kind: FactorKind, private v
     /** A stable, injective rendering (`kind:p0,p1,…`) for diagnostics; distinct keys render distinctly. */
     override fun toString(): String = "${kind.ordinal}:" + payload.joinToString(",")
 
+    internal fun writeTo(sink: (Long) -> Unit) {
+        sink(kind.ordinal.toLong())
+        sink(payload.size.toLong())
+        for (word in payload) sink(word)
+    }
+
     override fun compareTo(other: StructuralKey): Int {
         if (kind != other.kind) return kind.ordinal - other.kind.ordinal
         val shared = minOf(payload.size, other.payload.size)

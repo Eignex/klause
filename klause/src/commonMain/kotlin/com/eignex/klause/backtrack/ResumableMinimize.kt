@@ -1089,9 +1089,13 @@ internal class ResumableMinimize(
             }
             clausePrimal?.let { primal ->
                 if (clausePrimalCandidate == null) {
-                    val millis = slice.deadline?.let {
-                        (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds.coerceAtLeast(0L)
-                    } ?: 5_000L
+                    val millis = if (params.cancellation.workScheduled()) {
+                        Long.MAX_VALUE
+                    } else {
+                        slice.deadline?.let {
+                            (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds.coerceAtLeast(0L)
+                        } ?: 5_000L
+                    }
                     clausePrimalCandidate = primal.advance(millis, if (pausable) slice.remainingNodes() else -1L)
                     sink.search.clausalPrimalTrials = primal.trials
                     sink.search.clausalPrimalModels = primal.models

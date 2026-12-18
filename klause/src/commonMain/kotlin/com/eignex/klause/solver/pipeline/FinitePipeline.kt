@@ -14,6 +14,7 @@ import com.eignex.klause.presolve.effortStats
 import com.eignex.klause.presolve.observePreparation
 import com.eignex.klause.presolve.preparationInterrupted
 import com.eignex.klause.presolve.preparationRefuted
+import com.eignex.klause.presolve.presolvedModelSignature
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
@@ -188,12 +189,16 @@ object FinitePipeline {
         val sourceMapping = request.preparedPlan.finiteSourceMapping
         if (sourcePlan.decline == PreparedPlanDecline.RESOURCE) {
             val mapping = sourceMapping?.then(prepared.mapping) ?: prepared.mapping
+            val preparedObjective = prepared.objective ?: request.objective
             return FinitePipelinePreparation(
                 prepared.problem,
-                prepared.objective ?: request.objective,
+                preparedObjective,
                 { mapping.reconstructFrom(prepared.problem, it) },
                 prepared.stats.copy(
                     effort = config.effortStats(request.presolveBudget, start.elapsedNow()),
+                    modelSignature = presolvedModelSignature(
+                        prepared.problem, preparedObjective, prepared.stats.infeasible,
+                    ),
                 ),
             ).also {
                 it.sourceMapping = mapping
@@ -246,11 +251,17 @@ object FinitePipeline {
             }
         }
         if (bakedModel == null) {
+            val preparedObjective = outcome.objective ?: objective
             return FinitePipelinePreparation(
                 outcome.problem,
-                outcome.objective ?: objective,
+                preparedObjective,
                 { sourceToPresolved.reconstructFrom(outcome.problem, it) },
-                outcome.stats.copy(effort = config.effortStats(request.presolveBudget, start.elapsedNow())),
+                outcome.stats.copy(
+                    effort = config.effortStats(request.presolveBudget, start.elapsedNow()),
+                    modelSignature = presolvedModelSignature(
+                        outcome.problem, preparedObjective, outcome.stats.infeasible,
+                    ),
+                ),
             ).also { it.sourceMapping = sourceToPresolved }
         }
         val finiteModel = if (!outcome.stats.infeasible && bakedModel is BakedProblem) {
@@ -308,13 +319,15 @@ object FinitePipeline {
                     }
             }
         }
+        val finalObjective = outcome.objective ?: objective
         return FinitePipelinePreparation(
             problem = finiteModel,
-            objective = outcome.objective ?: objective,
+            objective = finalObjective,
             reconstruct = if (mapping === outcome.mapping) outcome.reconstruct
             else { sample -> mapping.reconstructFrom(finiteModel, sample) },
             presolve = outcome.stats.copy(
                 effort = config.effortStats(request.presolveBudget, start.elapsedNow()),
+                modelSignature = presolvedModelSignature(finiteModel, finalObjective, outcome.stats.infeasible),
             ),
             constructionBakeElapsed = (request.problem as? BakedProblem)?.bakeElapsed ?: Duration.ZERO,
         ).also {

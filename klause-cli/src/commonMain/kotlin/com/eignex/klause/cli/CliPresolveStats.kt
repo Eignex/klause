@@ -8,7 +8,9 @@ import com.eignex.util.process.printErrorLine
 
 internal fun presolveStatPairs(stats: SolveStats): List<Pair<String, String>> {
     val p = stats.presolve ?: return emptyList()
-    if (p.passes.isEmpty() && p.constraintsRemoved == 0 && !p.infeasible && p.effort == null) return emptyList()
+    if (p.passes.isEmpty() && p.constraintsRemoved == 0 && !p.infeasible && p.effort == null &&
+        p.modelSignature == null
+    ) return emptyList()
     val out = ArrayList<Pair<String, String>>()
     p.effort?.let { e ->
         out += "presolveEmphasis" to e.emphasis
@@ -39,6 +41,19 @@ internal fun presolveStatPairs(stats: SolveStats): List<Pair<String, String>> {
         if (lp.constraintsRemoved != 0) out += "lpHarvestConstraintsRemoved" to "${lp.constraintsRemoved}"
         if (lp.equalitiesAdded != 0) out += "lpHarvestEqualitiesAdded" to "${lp.equalitiesAdded}"
         if (lp.relaxationNnz != 0) out += "lpHarvestRelaxationNnz" to "${lp.relaxationNnz}"
+    }
+    for ((component, digest) in p.componentSignatures()) {
+        val statKey = when {
+            component == "presolvedModel" -> "presolvedModelSignature"
+            component == "presolveOutcomes" -> "presolveOutcomesSignature"
+            component == "presolveCharges" -> "presolveChargesSignature"
+            component.startsWith("presolve.pass.") ->
+                "presolvePassSignature_${component.removePrefix("presolve.pass.")}"
+            component.startsWith("presolve.stage.") ->
+                "presolveStageSignature_${component.removePrefix("presolve.stage.")}"
+            else -> continue
+        }
+        out += statKey to digest
     }
     return out
 }

@@ -6,6 +6,7 @@ import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.asWorkScheduled
 import com.eignex.klause.util.includingStop
 
 internal class SourceExecutionControls(
@@ -36,6 +37,8 @@ internal fun bindSourceExecutionControls(
     policy: SourceExecutionPolicy,
 ): SourceExecutionControls {
     val reader = options.reader()
+    val reproducible = reader[ExecutionOption.reproducible] == true
+    if (reproducible && cores != 1) pipelineConfigError("reproducible mode requires one core")
     val limit = reader.defaulted(ExecutionOption.nodeLimit, nodeBudget?.limit)
     if (nodeBudget != null && limit != nodeBudget.limit) {
         pipelineConfigError("node-limit conflicts with the containing node allowance")
@@ -55,7 +58,10 @@ internal fun bindSourceExecutionControls(
         invocation.canonicalPolynomial)
     val resolvedPresolve = preparation.config.takeIf { presolveConfig != null || preparation.requested }
     val owner = if ( cancellation.accounting != null) cancellation else invocation.cancellation
-    val stop = invocation.cancellation.withAccounting(owner).includingStop(cancellation).includingStop(timeout)
+    val rawStop = invocation.cancellation.withAccounting(owner).includingStop(cancellation).includingStop(timeout)
+    val stop = if (reproducible) rawStop.asWorkScheduled() else rawStop
+    val effectivePresolveStop = if (reproducible) presolveCancellation.includingStop(stop).asWorkScheduled()
+    else presolveCancellation.includingStop(stop)
     val companions = invocation.requestsFiniteNumericalCompanions
     val numericalRepair = invocation.requestsNumericalJointRepair
     val finiteOptions = options.withoutPresolve().without(
@@ -68,7 +74,7 @@ internal fun bindSourceExecutionControls(
             policy.finiteRequest(
                 shape, invocation.request.engine, resolvedPresolve ?: PresolveConfig.DEFAULT,
                 invocation.operation == ExecutionOperation.ENUMERATE,
-                cancellation = stop, presolveCancellation = presolveCancellation.includingStop( stop),
+                cancellation = stop, presolveCancellation = effectivePresolveStop,
                 presolveBudget = presolveBudget, cores = cores, executionOptions = finiteOptions,
                 randomSeed = seed, nodeBudget = budget,
                 solveBudgetMillis = null, allSolutions = invocation.operation == ExecutionOperation.ENUMERATE,
@@ -78,7 +84,7 @@ internal fun bindSourceExecutionControls(
         } else {
             require(supplied.cores == cores) { "finite factory supplied a different lane count" }
             supplied.withSourceControls(finiteOptions, budget, seed, stop, policy, resolvedPresolve, prepareOnly,
-                numericalCompanions = companions, numericalRepair = numericalRepair)
+                numericalCompanions = companions, numericalRepair = numericalRepair, reproducible = reproducible)
         }
     }
     if (kind == SourceExecutionKind.FINITE || kind == SourceExecutionKind.REFUTED) {
@@ -264,20 +270,23 @@ private fun FiniteSolveRequest.withSourceControls(
     preparationOnly: Boolean,
     numericalCompanions: Boolean,
     numericalRepair: Boolean,
+    reproducible: Boolean = false,
 ): FiniteSolveRequest {
     require(sourceControls == null) { "native finite controls must use the typed source execution constructor" }
     require(nodeBudget == null || nodeBudget === budget) { "finite factory supplied a different node allowance" }
     require(executionOptions.reader().defaulted(ExecutionOption.nodeLimit, budget?.limit) == budget?.limit) {
         "finite factory supplied a conflicting node-limit"
     }
+    val effectiveCancel = cancellation.withAccounting(
+        if (cancellation.accounting != null) cancellation else stop,
+    ).includingStop(stop).let { if (reproducible) it.asWorkScheduled() else it }
+    val effectivePresolve = presolveCancellation.withAccounting(
+        if (presolveCancellation.accounting != null) presolveCancellation else stop,
+    ).includingStop(stop).let { if (reproducible) it.asWorkScheduled() else it }
     return FiniteSolveRequest(
         shape, engine, resolvedPresolve ?: presolveConfig,
         explicitPresolveConfig || policy.explicitPresolve, solutionSetSensitive,
-        cancellation = cancellation.withAccounting(
-            if (cancellation.accounting != null) cancellation else stop,
-        ).includingStop( stop), presolveCancellation = presolveCancellation.withAccounting(
-            if (presolveCancellation.accounting != null) presolveCancellation else stop,
-        ).includingStop(stop),
+        cancellation = effectiveCancel, presolveCancellation = effectivePresolve,
         presolveBudget = presolveBudget, cores = cores,
         executionOptions = policy.options(
             engine,
@@ -288,7 +297,8 @@ private fun FiniteSolveRequest.withSourceControls(
         randomSeed = seed, defaultArms = policy.arms(engine, cores, defaultArms),
         lpConfig = policy.lpConfig(engine, lpConfig),
         zeroObjectivePricing = policy.zeroObjectivePricing ?: zeroObjectivePricing,
-        nodeBudget = budget, solveBudgetMillis = solveBudgetMillis, allSolutions = allSolutions,
+        nodeBudget = budget, solveBudgetMillis = if (reproducible) null else solveBudgetMillis,
+        allSolutions = allSolutions,
         solutionCap = solutionCap,
         deadlineExceeded = deadlineExceeded, onEvent = onEvent, onPortfolioEvent = onPortfolioEvent,
         onPortfolioFault = onPortfolioFault, prepareOnly = prepareOnly || preparationOnly,

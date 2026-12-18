@@ -7,6 +7,10 @@ import kotlinx.serialization.Transient
 @Serializable
 internal enum class RowState { COMPLETE, CENSORED, INVALID, MISSING }
 
+// Whether the treated component's recorded output differed between arms in a paired row.
+@Serializable
+internal enum class TreatmentEffect { TREATED, IDENTICAL, UNOBSERVED }
+
 @Serializable
 internal data class AuditedRow(
     val source: String,
@@ -20,6 +24,9 @@ internal data class AuditedRow(
     val state: RowState,
     val reasons: List<String>,
     val censoredArms: List<String>,
+    val treatmentEffect: TreatmentEffect = TreatmentEffect.UNOBSERVED,
+    val differingComponents: List<String> = emptyList(),
+    val outcomeDiffers: Boolean = false,
     @Transient val cases: List<AuditedCase> = emptyList(),
 )
 
@@ -111,4 +118,11 @@ internal data class PairedAuditReport(
     val attempts: AttemptSummary?,
     val rows: List<AuditedRow>,
     val sourceValidationRequested: Boolean?,
+    val treatedComponents: List<String> = emptyList(),
+    val treatedRows: Int = 0,
+    val identicalRows: Int = 0,
+    val unobservedRows: Int = 0,
+    val treatedOutcomes: Map<String, ArmOutcomes> = emptyMap(),
+    val identicalOutcomes: Map<String, ArmOutcomes> = emptyMap(),
+    val identicalOutcomeDifferences: Int = 0,
 )

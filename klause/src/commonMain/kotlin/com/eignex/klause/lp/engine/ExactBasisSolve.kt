@@ -5,6 +5,7 @@ import com.eignex.klause.simplex.basis.RationalBasisLimits
 import com.eignex.klause.simplex.basis.RationalBasisStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
+import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.magnitudeBitLength
@@ -33,7 +34,9 @@ internal class ExactBasisMeter(val limits: ExactBasisLimits, private val cancell
     var orderDecline: ExactBasisOrderDecline? = null
     var singularRank: Int? = null
 
-    val token = if (limits.factor.time.isInfinite()) {
+    private val unboundedTime = limits.factor.time.isInfinite() || cancellation.workScheduled()
+
+    val token = if (unboundedTime) {
         cancellation
     } else {
         cancellation or ExecutionControl.until(started + limits.factor.time)
@@ -42,7 +45,7 @@ internal class ExactBasisMeter(val limits: ExactBasisLimits, private val cancell
 
     fun poll() {
         if (cancellation()) throw ExactBasisStop(ExactBasisDecline.CANCELLED)
-        if (started.elapsedNow() >= limits.factor.time) throw ExactBasisStop(ExactBasisDecline.TIME)
+        if (!unboundedTime && started.elapsedNow() >= limits.factor.time) throw ExactBasisStop(ExactBasisDecline.TIME)
     }
 
     fun charge(units: Long = 1L, bytes: Long = 0L) {

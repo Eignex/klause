@@ -13,6 +13,7 @@ import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.effortStats
+import com.eignex.klause.presolve.presolvedModelSignature
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.PresolveStats
@@ -501,7 +502,16 @@ fun SourceSetup.execute(
         val effort = if (request.presolveBudget == null && observed?.effort != null) {
             observed.effort
         } else config.effortStats(request.presolveBudget, observed?.effort?.elapsed ?: Duration.ZERO)
-        result.preparationStats = (observed ?: PresolveStats()).copy(effort = effort)
+        val observedSignature = observed?.modelSignature ?: when (val route = invocation.engineRoute) {
+            is SourceProblemRoute.OpenTheory -> presolvedModelSignature(
+                route.request.model, route.request.minimizedObjective, infeasible = false,
+            )
+            else -> null
+        }
+        result.preparationStats = (observed ?: PresolveStats()).copy(
+            effort = effort,
+            modelSignature = observedSignature,
+        )
     }
     return result
 }

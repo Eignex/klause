@@ -1,0 +1,135 @@
+package com.eignex.klause.presolve
+
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.result.PresolveEffortStats
+import com.eignex.klause.solver.result.PresolveInvocationOutcome
+import com.eignex.klause.solver.result.PresolveInvocationStats
+import com.eignex.klause.solver.result.PresolveLane
+import com.eignex.klause.solver.result.PresolveSizeStats
+import com.eignex.klause.solver.result.PresolveStats
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
+import kotlin.time.Duration.Companion.milliseconds
+
+class PresolveSignaturesTest {
+    @Test
+    fun `presolved model signature should detect bound factor objective and infeasibility changes`() {
+        val base = Problem.of(
+            0,
+            2,
+            arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
+            listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 8)),
+        )
+        val tightened = Problem.of(
+            0,
+            2,
+            arrayOf(IntDomain(0, 7), IntDomain(0, 10)),
+            listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 8)),
+        )
+        val alteredFactor = Problem.of(
+            0,
+            2,
+            arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
+            listOf(Linear(intArrayOf(1, 2), intArrayOf(0, 1), LinearOp.LE, 8)),
+        )
+        val objective = LinearObjective(intCoefficients = longArrayOf(1L, 0L))
+        val altObjective = LinearObjective(intCoefficients = longArrayOf(0L, 1L))
+
+        val baseSig = presolvedModelSignature(base, objective, infeasible = false)
+        val repeatSig = presolvedModelSignature(base, objective, infeasible = false)
+
+        assertEquals(baseSig, repeatSig)
+        assertNotEquals(baseSig, presolvedModelSignature(tightened, objective, infeasible = false))
+        assertNotEquals(baseSig, presolvedModelSignature(alteredFactor, objective, infeasible = false))
+        assertNotEquals(baseSig, presolvedModelSignature(base, altObjective, infeasible = false))
+        assertNotEquals(baseSig, presolvedModelSignature(base, null, infeasible = false))
+        assertNotEquals(baseSig, presolvedModelSignature(base, objective, infeasible = true))
+    }
+
+    @Test
+    fun `component signatures should ignore elapsed duration and isolate pass changes`() {
+        val size = PresolveSizeStats(factors = 3, booleans = 0, integers = 2, reals = 0, occurrences = 6)
+        fun call(
+            pass: String,
+            outcome: PresolveInvocationOutcome,
+            elapsedMs: Long,
+            work: Long,
+            rebuildWork: Long = 0L,
+            nativeWork: Long = work,
+            narrowed: Int = 0,
+        ) = PresolveInvocationStats(
+            pass = pass,
+            lane = PresolveLane.SOURCE,
+            outcome = outcome,
+            elapsed = elapsedMs.milliseconds,
+            work = work,
+            rebuildWork = rebuildWork,
+            nativeWork = nativeWork,
+            input = size,
+            output = size,
+            narrowedColumns = narrowed,
+            fixedColumns = 0,
+        )
+        val strengthen = call("strengthen", PresolveInvocationOutcome.CHANGED, 5L, 12L, 2L, 10L, 1)
+        val bve = call("bve", PresolveInvocationOutcome.COMPLETE_MISS, 1L, 4L)
+        val effort = PresolveEffortStats(
+            emphasis = "default",
+            abortFraction = 0.2,
+            maxRounds = 4,
+            probeBudgetPerVar = 100,
+            probeTotalBudget = 1000,
+            elapsed = 6.milliseconds,
+            work = 16L,
+            allowance = 100L,
+            rounds = 1,
+            passCalls = mapOf("strengthen" to 1, "bve" to 1),
+            probeCalls = 0L,
+            invocations = listOf(strengthen, bve),
+        )
+        val fast = PresolveStats(modelSignature = "abc", effort = effort)
+        val slow = fast.copy(
+            effort = effort.copy(
+                elapsed = 900.milliseconds,
+                invocations = listOf(
+                    call("strengthen", PresolveInvocationOutcome.CHANGED, 400L, 12L, 2L, 10L, 1),
+                    call("bve", PresolveInvocationOutcome.COMPLETE_MISS, 500L, 4L),
+                ),
+            ),
+        )
+        val alteredCharge = fast.copy(
+            effort = effort.copy(
+                work = 17L,
+                invocations = listOf(
+                    call("strengthen", PresolveInvocationOutcome.CHANGED, 5L, 13L, 2L, 10L, 1),
+                    bve,
+                ),
+            ),
+        )
+        val alteredOutcome = fast.copy(
+            effort = effort.copy(
+                invocations = listOf(
+                    call("strengthen", PresolveInvocationOutcome.COMPLETE_MISS, 5L, 12L, 2L, 10L, 1),
+                    bve,
+                ),
+            ),
+        )
+
+        val fastSigs = fast.componentSignatures()
+        val slowSigs = slow.componentSignatures()
+        val chargeSigs = alteredCharge.componentSignatures()
+        val outcomeSigs = alteredOutcome.componentSignatures()
+
+        assertEquals(fastSigs, slowSigs)
+        assertEquals(fastSigs["presolveOutcomes"], chargeSigs["presolveOutcomes"])
+        assertNotEquals(fastSigs["presolveCharges"], chargeSigs["presolveCharges"])
+        assertNotEquals(fastSigs["presolve.pass.strengthen"], chargeSigs["presolve.pass.strengthen"])
+        assertEquals(fastSigs["presolve.pass.bve"], chargeSigs["presolve.pass.bve"])
+        assertNotEquals(fastSigs["presolveOutcomes"], outcomeSigs["presolveOutcomes"])
+        assertEquals(fastSigs["presolveCharges"], outcomeSigs["presolveCharges"])
+    }
+}

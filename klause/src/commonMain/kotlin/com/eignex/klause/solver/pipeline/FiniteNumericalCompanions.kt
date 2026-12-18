@@ -108,6 +108,7 @@ internal class FiniteNumericalCompanions private constructor(
     private val onObservation: ((Long, JointRepairObservation) -> Unit)? = null,
     private val frontierProofLearning: SourceProofLearning,
     private val frontierBranching: SourceReliabilityBranching,
+    private val reproducible: Boolean = false,
 ) {
     class Preparation(val companions: FiniteNumericalCompanions?, val elapsedNanos: Long)
 
@@ -143,7 +144,10 @@ internal class FiniteNumericalCompanions private constructor(
                     val search = numericalSearch(limits, worker, context, sharePoints, gap, repairGuidance)
                     BoundedCompanionSearch(search, "finiteNumericalCompanion",
                         activeLimit = requireNotNull(cost.activeMillis).milliseconds,
-                        sliceLimit = requireNotNull(cost.sliceMillis).milliseconds)
+                        sliceLimit = requireNotNull(cost.sliceMillis).milliseconds,
+                        activeWorkLimit = if (reproducible) {
+                            companionWorkAllowance(requireNotNull(cost.activeMillis))
+                        } else null)
                 }) { _, _, _, _ -> error("numerical companion runs only by slice") }.bindEvidence(identity)
                 worker
             },
@@ -159,7 +163,10 @@ internal class FiniteNumericalCompanions private constructor(
                     resumable = {
                         val search = requireNotNull(worker.newResumableSearch(incumbents::bound))
                         BoundedCompanionSearch(search,
-                            "finiteJointCompanion", activeLimit = requireNotNull(cost.activeMillis).milliseconds)
+                            "finiteJointCompanion", activeLimit = requireNotNull(cost.activeMillis).milliseconds,
+                            activeWorkLimit = if (reproducible) {
+                                companionWorkAllowance(requireNotNull(cost.activeMillis))
+                            } else null)
                     }) { _, _, _, _ -> error("joint companion runs only by slice") }
                     .bindEvidence(identity, provesResults = false)
                 companion
@@ -273,6 +280,7 @@ internal class FiniteNumericalCompanions private constructor(
             onObservation: ((Long, JointRepairObservation) -> Unit)? = null,
             frontierProofLearning: SourceProofLearning = SourceProofLearning.Automatic,
             frontierBranching: SourceReliabilityBranching = SourceReliabilityBranching.Automatic,
+            reproducible: Boolean = false,
         ): Preparation {
             val started = clock.markNow()
             val context = captureContext(model, objective, cancellation)
@@ -280,7 +288,7 @@ internal class FiniteNumericalCompanions private constructor(
                 FiniteNumericalCompanions(model, objective, it, params, cancellation, cost,
                     incumbentCompletionCheck, adaptiveRepair = adaptiveRepair, onComparison = onComparison,
                     onObservation = onObservation, frontierProofLearning = frontierProofLearning,
-                    frontierBranching = frontierBranching)
+                    frontierBranching = frontierBranching, reproducible = reproducible)
             }
             return Preparation(companions, started.elapsedNow().inWholeNanoseconds)
         }

@@ -41,6 +41,7 @@ import com.eignex.klause.solver.selectedFactorProjections
 import com.eignex.klause.solver.validation.verifyOpenWitness
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
+import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.abs
@@ -507,7 +508,9 @@ internal class OpenPortfolio(
             LocalSearchModel.open(model, it)
         } ?: LocalSearchModel.open(model)
         if (!localSearchSupports(searchModel, completes = model.numRealVars > 0)) return emptyList()
-        val start = model.lpSeed(searchModel.domains, cancellation or ExecutionControl.after(SEED_BUDGET))
+        val seedStop = if (cancellation.workScheduled()) cancellation else cancellation or
+            ExecutionControl.after(SEED_BUDGET)
+        val start = model.lpSeed(searchModel.domains, seedStop)
         val profile = ProblemProfile.of(model, optimizing = objective != null)
         val recipes = LocalSearchCatalog.diverse(profile.kind, localSearchArms, profile.problemClass)
         return recipes.mapIndexed { i, recipe ->

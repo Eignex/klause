@@ -8,6 +8,7 @@ import com.eignex.klause.presolve.OpenPresolveResult
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.closeOpenBounds
+import com.eignex.klause.presolve.presolvedModelSignature
 import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.solver.incumbent.EngineInvocation
@@ -206,11 +207,19 @@ object OpenTheoryPipeline {
             base.copy(lpStats = base.lpStats.mergedWith(closingStats))
         }
         return when (closed) {
-            OpenPresolveResult.Refuted ->
-                OpenPreparation(planned.model, stats, closedSides = 0, infeasible = true)
+            OpenPresolveResult.Refuted -> OpenPreparation(
+                planned.model,
+                stats.copy(modelSignature = presolvedModelSignature(planned.model, request.minimizedObjective, true)),
+                closedSides = 0,
+                infeasible = true,
+            )
 
-            is OpenPresolveResult.Tightened ->
-                OpenPreparation(closed.spec, stats, closed.closedSides, infeasible = false)
+            is OpenPresolveResult.Tightened -> OpenPreparation(
+                closed.spec,
+                stats.copy(modelSignature = presolvedModelSignature(closed.spec, request.minimizedObjective, false)),
+                closed.closedSides,
+                infeasible = false,
+            )
         }
     }
 

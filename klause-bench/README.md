@@ -1522,8 +1522,10 @@ config over `base`; its `param.` keys are treatments, arms with different refs m
 and `bench.request.parameters` supplies inherited values. Without a request pass `--arms a,b`.
 `--treatment KEY` adds a benchCase parameter that may differ between arms, `--allow FACET`
 permits an identity difference (`revision`, `runtime`, `harness`, `libraries`, `checker` or
-`controls.KEY`), `--control KEY=VALUE` pins a comparison control and `--rows N` declares the
-expected row count.
+`controls.KEY`), `--control KEY=VALUE` pins a comparison control, `--rows N` declares the
+expected row count and repeatable `--component NAME` names the treated component signatures
+(`presolvedModel`, `presolveOutcomes`, `presolveCharges`, `presolve.pass.<id>`,
+`presolve.stage.<stage>`, `lp`, `coreGuided`, `companions`, `search`).
 
 The declared experiment binds every arm to evidence the job retains:
 
@@ -1565,6 +1567,16 @@ carries an independent proof. Cost scopes stay separate because they nest: CLI C
 CPU, solver elapsed inside command wall time, and worker attempt counters over every row they ran.
 Each case and attempt is counted once, unknown values are counted, and uncommitted attempts keep
 their costs. Benefit thresholds belong to the campaign; an accepted comparison is not a speedup.
+
+For fixed-node qualification comparisons, pass `param.reproducible=true` (with one processor) so
+presolve ceilings, portfolio coverage floors, segment slices, incumbent checks, auxiliary/core
+limits and companion admission read charged work rather than elapsed time; the containing timeout
+remains an emergency stop. Each `SolveRecord` records deterministic SHA-256 `componentSignatures`
+for the presolved model, pass outcomes, charges, observed passes/stages and search/LP/companion
+counters. A loss counts against a change only on rows where the treated component's output differs
+(`TREATED`); rows where the treated component's output is identical (`IDENTICAL`) are reported
+apart (`identicalRows`, `identicalOutcomes`, `identicalOutcomeDifferences`), and rows missing the
+signature stay `UNOBSERVED`.
 
 `FinitePortfolioLpCapture` accepts `capture-mode=joint-before handoff=true` for a
 bounded direct-owner joint-repair diagnostic through `lab profile`. Supply the

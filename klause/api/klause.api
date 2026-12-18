@@ -10025,8 +10025,8 @@ public final class com/eignex/klause/portfolio/PortfolioScenario {
 	public static final field Companion Lcom/eignex/klause/portfolio/PortfolioScenario$Companion;
 	public static final field DEFAULT_ARMS I
 	public static final field DEFAULT_SLICE_WORK J
-	public fun <init> (IILcom/eignex/klause/portfolio/Kind;Lcom/eignex/klause/portfolio/EngineMix;JDLcom/eignex/klause/lp/bounding/LpConfig;Lcom/eignex/klause/lp/engine/LpZeroObjectivePricing;Lkotlin/jvm/functions/Function1;Ljava/util/List;Ljava/util/List;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/backtrack/BacktrackParams;ZIIJDILcom/eignex/klause/backtrack/NodeBudget;ZZJDLjava/lang/Long;ZLcom/eignex/klause/meta/coreguided/CoreRefinementMode;JZLcom/eignex/klause/portfolio/PortfolioRewardPolicy;ZLjava/lang/Long;ZZLcom/eignex/klause/solver/objective/OptimalityGap;)V
-	public synthetic fun <init> (IILcom/eignex/klause/portfolio/Kind;Lcom/eignex/klause/portfolio/EngineMix;JDLcom/eignex/klause/lp/bounding/LpConfig;Lcom/eignex/klause/lp/engine/LpZeroObjectivePricing;Lkotlin/jvm/functions/Function1;Ljava/util/List;Ljava/util/List;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/backtrack/BacktrackParams;ZIIJDILcom/eignex/klause/backtrack/NodeBudget;ZZJDLjava/lang/Long;ZLcom/eignex/klause/meta/coreguided/CoreRefinementMode;JZLcom/eignex/klause/portfolio/PortfolioRewardPolicy;ZLjava/lang/Long;ZZLcom/eignex/klause/solver/objective/OptimalityGap;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (IILcom/eignex/klause/portfolio/Kind;Lcom/eignex/klause/portfolio/EngineMix;JDLcom/eignex/klause/lp/bounding/LpConfig;Lcom/eignex/klause/lp/engine/LpZeroObjectivePricing;Lkotlin/jvm/functions/Function1;Ljava/util/List;Ljava/util/List;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/backtrack/BacktrackParams;ZIIJDILcom/eignex/klause/backtrack/NodeBudget;ZZJDLjava/lang/Long;ZLcom/eignex/klause/meta/coreguided/CoreRefinementMode;JZLcom/eignex/klause/portfolio/PortfolioRewardPolicy;ZLjava/lang/Long;ZZLcom/eignex/klause/solver/objective/OptimalityGap;Z)V
+	public synthetic fun <init> (IILcom/eignex/klause/portfolio/Kind;Lcom/eignex/klause/portfolio/EngineMix;JDLcom/eignex/klause/lp/bounding/LpConfig;Lcom/eignex/klause/lp/engine/LpZeroObjectivePricing;Lkotlin/jvm/functions/Function1;Ljava/util/List;Ljava/util/List;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/backtrack/BacktrackParams;ZIIJDILcom/eignex/klause/backtrack/NodeBudget;ZZJDLjava/lang/Long;ZLcom/eignex/klause/meta/coreguided/CoreRefinementMode;JZLcom/eignex/klause/portfolio/PortfolioRewardPolicy;ZLjava/lang/Long;ZZLcom/eignex/klause/solver/objective/OptimalityGap;ZIILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()I
 	public final fun component10 ()Ljava/util/List;
 	public final fun component11 ()Ljava/util/List;
@@ -10056,14 +10056,15 @@ public final class com/eignex/klause/portfolio/PortfolioScenario {
 	public final fun component33 ()Z
 	public final fun component34 ()Z
 	public final fun component35 ()Lcom/eignex/klause/solver/objective/OptimalityGap;
+	public final fun component36 ()Z
 	public final fun component4 ()Lcom/eignex/klause/portfolio/EngineMix;
 	public final fun component5 ()J
 	public final fun component6 ()D
 	public final fun component7 ()Lcom/eignex/klause/lp/bounding/LpConfig;
 	public final fun component8 ()Lcom/eignex/klause/lp/engine/LpZeroObjectivePricing;
 	public final fun component9 ()Lkotlin/jvm/functions/Function1;
-	public final fun copy (IILcom/eignex/klause/portfolio/Kind;Lcom/eignex/klause/portfolio/EngineMix;JDLcom/eignex/klause/lp/bounding/LpConfig;Lcom/eignex/klause/lp/engine/LpZeroObjectivePricing;Lkotlin/jvm/functions/Function1;Ljava/util/List;Ljava/util/List;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/backtrack/BacktrackParams;ZIIJDILcom/eignex/klause/backtrack/NodeBudget;ZZJDLjava/lang/Long;ZLcom/eignex/klause/meta/coreguided/CoreRefinementMode;JZLcom/eignex/klause/portfolio/PortfolioRewardPolicy;ZLjava/lang/Long;ZZLcom/eignex/klause/solver/objective/OptimalityGap;)Lcom/eignex/klause/portfolio/PortfolioScenario;
-	public static synthetic fun copy$default (Lcom/eignex/klause/portfolio/PortfolioScenario;IILcom/eignex/klause/portfolio/Kind;Lcom/eignex/klause/portfolio/EngineMix;JDLcom/eignex/klause/lp/bounding/LpConfig;Lcom/eignex/klause/lp/engine/LpZeroObjectivePricing;Lkotlin/jvm/functions/Function1;Ljava/util/List;Ljava/util/List;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/backtrack/BacktrackParams;ZIIJDILcom/eignex/klause/backtrack/NodeBudget;ZZJDLjava/lang/Long;ZLcom/eignex/klause/meta/coreguided/CoreRefinementMode;JZLcom/eignex/klause/portfolio/PortfolioRewardPolicy;ZLjava/lang/Long;ZZLcom/eignex/klause/solver/objective/OptimalityGap;IILjava/lang/Object;)Lcom/eignex/klause/portfolio/PortfolioScenario;
+	public final fun copy (IILcom/eignex/klause/portfolio/Kind;Lcom/eignex/klause/portfolio/EngineMix;JDLcom/eignex/klause/lp/bounding/LpConfig;Lcom/eignex/klause/lp/engine/LpZeroObjectivePricing;Lkotlin/jvm/functions/Function1;Ljava/util/List;Ljava/util/List;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/backtrack/BacktrackParams;ZIIJDILcom/eignex/klause/backtrack/NodeBudget;ZZJDLjava/lang/Long;ZLcom/eignex/klause/meta/coreguided/CoreRefinementMode;JZLcom/eignex/klause/portfolio/PortfolioRewardPolicy;ZLjava/lang/Long;ZZLcom/eignex/klause/solver/objective/OptimalityGap;Z)Lcom/eignex/klause/portfolio/PortfolioScenario;
+	public static synthetic fun copy$default (Lcom/eignex/klause/portfolio/PortfolioScenario;IILcom/eignex/klause/portfolio/Kind;Lcom/eignex/klause/portfolio/EngineMix;JDLcom/eignex/klause/lp/bounding/LpConfig;Lcom/eignex/klause/lp/engine/LpZeroObjectivePricing;Lkotlin/jvm/functions/Function1;Ljava/util/List;Ljava/util/List;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/backtrack/BacktrackParams;ZIIJDILcom/eignex/klause/backtrack/NodeBudget;ZZJDLjava/lang/Long;ZLcom/eignex/klause/meta/coreguided/CoreRefinementMode;JZLcom/eignex/klause/portfolio/PortfolioRewardPolicy;ZLjava/lang/Long;ZZLcom/eignex/klause/solver/objective/OptimalityGap;ZIILjava/lang/Object;)Lcom/eignex/klause/portfolio/PortfolioScenario;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAnnotationArm ()Lcom/eignex/klause/backtrack/BacktrackParams;
 	public final fun getArms ()I
@@ -10090,6 +10091,7 @@ public final class com/eignex/klause/portfolio/PortfolioScenario {
 	public final fun getReportLsPhaseTimes ()Z
 	public final fun getReportLsResiduals ()Z
 	public final fun getReportPortfolioProgress ()Z
+	public final fun getReproducible ()Z
 	public final fun getReseedStaleThreshold ()I
 	public final fun getRewardPolicy ()Lcom/eignex/klause/portfolio/PortfolioRewardPolicy;
 	public final fun getRootMaintenance ()Z
@@ -12883,6 +12885,7 @@ public final class com/eignex/klause/solver/pipeline/ExecutionOption$Companion {
 	public final fun getPropagationAttribution ()Lcom/eignex/klause/solver/pipeline/ExecutionOption;
 	public final fun getReasonPreflight ()Lcom/eignex/klause/solver/pipeline/ExecutionOption;
 	public final fun getRephaseInterval ()Lcom/eignex/klause/solver/pipeline/ExecutionOption;
+	public final fun getReproducible ()Lcom/eignex/klause/solver/pipeline/ExecutionOption;
 	public final fun getReseedStaleThreshold ()Lcom/eignex/klause/solver/pipeline/ExecutionOption;
 	public final fun getRestart ()Lcom/eignex/klause/solver/pipeline/ExecutionOption;
 	public final fun getRootMaintenance ()Lcom/eignex/klause/solver/pipeline/ExecutionOption;
@@ -15780,8 +15783,8 @@ public final class com/eignex/klause/solver/result/PresolveSizeStats {
 
 public final class com/eignex/klause/solver/result/PresolveStats {
 	public fun <init> ()V
-	public synthetic fun <init> (Ljava/util/List;IZLcom/eignex/klause/solver/result/LpHarvestReport;Lcom/eignex/klause/solver/result/LpStats;JLcom/eignex/klause/solver/result/PresolveEffortStats;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (Ljava/util/List;IZLcom/eignex/klause/solver/result/LpHarvestReport;Lcom/eignex/klause/solver/result/LpStats;JLcom/eignex/klause/solver/result/PresolveEffortStats;ZLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/util/List;IZLcom/eignex/klause/solver/result/LpHarvestReport;Lcom/eignex/klause/solver/result/LpStats;JLcom/eignex/klause/solver/result/PresolveEffortStats;ZLjava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/util/List;IZLcom/eignex/klause/solver/result/LpHarvestReport;Lcom/eignex/klause/solver/result/LpStats;JLcom/eignex/klause/solver/result/PresolveEffortStats;ZLjava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/util/List;
 	public final fun component2 ()I
 	public final fun component3 ()Z
@@ -15790,8 +15793,10 @@ public final class com/eignex/klause/solver/result/PresolveStats {
 	public final fun component6-UwyO8pc ()J
 	public final fun component7 ()Lcom/eignex/klause/solver/result/PresolveEffortStats;
 	public final fun component8 ()Z
-	public final fun copy-HOFDmpg (Ljava/util/List;IZLcom/eignex/klause/solver/result/LpHarvestReport;Lcom/eignex/klause/solver/result/LpStats;JLcom/eignex/klause/solver/result/PresolveEffortStats;Z)Lcom/eignex/klause/solver/result/PresolveStats;
-	public static synthetic fun copy-HOFDmpg$default (Lcom/eignex/klause/solver/result/PresolveStats;Ljava/util/List;IZLcom/eignex/klause/solver/result/LpHarvestReport;Lcom/eignex/klause/solver/result/LpStats;JLcom/eignex/klause/solver/result/PresolveEffortStats;ZILjava/lang/Object;)Lcom/eignex/klause/solver/result/PresolveStats;
+	public final fun component9 ()Ljava/lang/String;
+	public final fun componentSignatures ()Ljava/util/Map;
+	public final fun copy-Tu6dINM (Ljava/util/List;IZLcom/eignex/klause/solver/result/LpHarvestReport;Lcom/eignex/klause/solver/result/LpStats;JLcom/eignex/klause/solver/result/PresolveEffortStats;ZLjava/lang/String;)Lcom/eignex/klause/solver/result/PresolveStats;
+	public static synthetic fun copy-Tu6dINM$default (Lcom/eignex/klause/solver/result/PresolveStats;Ljava/util/List;IZLcom/eignex/klause/solver/result/LpHarvestReport;Lcom/eignex/klause/solver/result/LpStats;JLcom/eignex/klause/solver/result/PresolveEffortStats;ZLjava/lang/String;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/PresolveStats;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBakeElapsed-UwyO8pc ()J
 	public final fun getComponentProofRefuted ()Z
@@ -15800,6 +15805,7 @@ public final class com/eignex/klause/solver/result/PresolveStats {
 	public final fun getInfeasible ()Z
 	public final fun getLpHarvest ()Lcom/eignex/klause/solver/result/LpHarvestReport;
 	public final fun getLpStats ()Lcom/eignex/klause/solver/result/LpStats;
+	public final fun getModelSignature ()Ljava/lang/String;
 	public final fun getPasses ()Ljava/util/List;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -18441,6 +18447,8 @@ public final class com/eignex/klause/util/ExecutionControl$Companion {
 	public final fun after-LRDsOJo (J)Lcom/eignex/klause/util/ExecutionControl;
 	public final fun getNever ()Lcom/eignex/klause/util/ExecutionControl;
 	public final fun until (Lkotlin/time/ComparableTimeMark;)Lcom/eignex/klause/util/ExecutionControl;
+	public final fun workScheduled (Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/util/ExecutionControl;
+	public static synthetic fun workScheduled$default (Lcom/eignex/klause/util/ExecutionControl$Companion;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/util/ExecutionControl;
 }
 
 public final class com/eignex/klause/util/ExecutionControlKt {

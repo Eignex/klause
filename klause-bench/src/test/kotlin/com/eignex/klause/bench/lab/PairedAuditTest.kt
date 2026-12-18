@@ -358,6 +358,87 @@ class PairedAuditTest {
         assertEquals(verified, report.declared.verified, report.declared.gaps.toString())
     }
 
+    @Test
+    fun `paired audit should classify rows as treated identical or unobserved from component signatures`() {
+        val identicalPair = row(seed = 1, first = 0).map {
+            it.with(
+                "record.componentSignatures",
+                buildJsonObject {
+                    put("presolvedModel", "a".repeat(64))
+                    put("presolveOutcomes", "b".repeat(64))
+                },
+            )
+        }
+        val (tBase, tCand) = row(seed = 2, first = 2)
+        val treatedPair = listOf(
+            tBase.with(
+                "record.componentSignatures",
+                buildJsonObject {
+                    put("presolvedModel", "a".repeat(64))
+                    put("presolveOutcomes", "b".repeat(64))
+                },
+            ),
+            tCand.with(
+                "record.componentSignatures",
+                buildJsonObject {
+                    put("presolvedModel", "f".repeat(64))
+                    put("presolveOutcomes", "b".repeat(64))
+                },
+            ),
+        )
+        val unobservedPair = row(seed = 3, first = 4)
+
+        val report = audit(identicalPair + treatedPair + unobservedPair)
+
+        assertEquals(1, report.identicalRows)
+        assertEquals(1, report.treatedRows)
+        assertEquals(1, report.unobservedRows)
+        assertEquals(TreatmentEffect.IDENTICAL, report.rows[0].treatmentEffect)
+        assertEquals(TreatmentEffect.TREATED, report.rows[1].treatmentEffect)
+        assertEquals(listOf("presolvedModel"), report.rows[1].differingComponents)
+        assertEquals(TreatmentEffect.UNOBSERVED, report.rows[2].treatmentEffect)
+    }
+
+    @Test
+    fun `paired audit should report identical row outcome differences apart from treated rows`() {
+        val sigs = buildJsonObject {
+            put("presolvedModel", "a".repeat(64))
+            put("presolve.pass.bve", "b".repeat(64))
+        }
+        val (idBase, idCand) = row(seed = 1, first = 0)
+        val identicalDifferingOutcome = listOf(
+            idBase.with("record.componentSignatures", sigs),
+            idCand.with("record.componentSignatures", sigs).with("record.proven", false),
+        )
+        val (trBase, trCand) = row(seed = 2, first = 2)
+        val treatedDifferingOutcome = listOf(
+            trBase.with("record.componentSignatures", sigs),
+            trCand.with(
+                "record.componentSignatures",
+                buildJsonObject {
+                    put("presolvedModel", "a".repeat(64))
+                    put("presolve.pass.bve", "c".repeat(64))
+                },
+            ).with("record.proven", false),
+        )
+
+        val report = audit(
+            identicalDifferingOutcome + treatedDifferingOutcome,
+            declaration.copy(components = setOf("presolve.pass.bve")),
+        )
+
+        assertEquals(listOf("presolve.pass.bve"), report.treatedComponents)
+        assertEquals(1, report.treatedRows)
+        assertEquals(1, report.identicalRows)
+        assertEquals(1, report.identicalOutcomeDifferences)
+        assertTrue(report.rows[0].outcomeDiffers)
+        assertEquals(TreatmentEffect.IDENTICAL, report.rows[0].treatmentEffect)
+        assertEquals(1, report.treatedOutcomes.getValue("base").rows)
+        assertEquals(1, report.identicalOutcomes.getValue("base").rows)
+        assertEquals(mapOf("feasible" to 1), report.identicalOutcomes.getValue("candidate").native)
+        assertEquals(mapOf("feasible" to 1), report.treatedOutcomes.getValue("candidate").native)
+    }
+
     private fun declared(
         planned: List<JsonObject>,
         ref: String = COMMIT,
