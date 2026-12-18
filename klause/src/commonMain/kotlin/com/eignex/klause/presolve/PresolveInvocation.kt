@@ -1,8 +1,6 @@
 package com.eignex.klause.presolve
 
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.result.PresolveInvocationOutcome
 import com.eignex.klause.solver.result.PresolveInvocationStats
@@ -12,7 +10,6 @@ import com.eignex.klause.solver.result.PresolvePreparationStats
 import com.eignex.klause.solver.result.PresolveSizeStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
-import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.saturatedMul
 import kotlin.time.Duration
 import kotlin.time.TimeSource
@@ -20,50 +17,18 @@ import kotlin.time.TimeSource
 internal class PresolveEntrySize(private val budget: PresolveBudget?) {
     private var factors: Array<Factor>? = null
     private var entries = 0L
-    private var clauseOccurrences = 0L
-    var booleanPins: IntHashSet? = null
-        private set
 
     fun units(problem: Problem, token: ExecutionControl): Long? {
         if (budget == null && token.accounting == null) return 0L
         if (factors !== problem.factors) {
-            if (budget != null) {
-                entries = budget.entryUnits(problem.factors, token) ?: return null
-                clauseOccurrences = budget.entryClauseOccurrences
+            entries = if (budget != null) {
+                budget.entryUnits(problem.factors, token) ?: return null
             } else {
-                val measured = measureFactorEntries(problem.factors)
-                entries = measured.units
-                clauseOccurrences = measured.clauseOccurrences
+                measureFactorEntries(problem.factors).units
             }
-            booleanPins = budget?.entryBooleanPins
             factors = problem.factors
         }
         return entries
-    }
-
-    // The full source scan meters shallow-key visits and charges full clause keys on collisions.
-    fun sourcePassUnits(pass: PresolvePass, units: Long?): Long? =
-        if (pass == PresolvePass.REMOVE_REDUNDANT && units != null && units > 0L) units - clauseOccurrences else units
-
-    fun isBooleanPinned(variable: Int): Boolean = booleanPins?.contains(variable) == true
-}
-
-internal class PresolveBooleanPins {
-    private val reported = IntHashSet()
-    private var initial: IntHashSet? = null
-
-    fun seed(pins: IntHashSet?) {
-        if (initial == null) initial = pins
-    }
-
-    fun record(invocation: PresolveInvocation?, added: List<Factor>, alreadyFixed: (Int) -> Boolean) {
-        if (invocation == null) return
-        for (factor in added) {
-            if (factor !is Clause || factor.literals.size != 1) continue
-            val variable = Lit.variable(factor.literals[0])
-            if (variable >= invocation.input.booleans || initial?.contains(variable) == true) continue
-            if (reported.add(variable) && !alreadyFixed(variable)) invocation.fixedColumns++
-        }
     }
 }
 
@@ -253,13 +218,5 @@ internal fun PresolveInvocation?.recordEntries(units: Long?) {
     if (this == null || units == null) return
     val occurrences = units - input.factors
     input = PresolveSizeStats(input.factors, input.booleans, input.integers, occurrences, input.reals)
-    outputOccurrences = occurrences
-}
-
-internal fun PresolveInvocation?.recordDelta(inputFactors: Array<Factor>, dropped: IntArray, added: List<Factor>) {
-    if (this == null) return
-    var occurrences = outputOccurrences ?: return
-    for (id in dropped) occurrences -= inputFactors[id].structuralKeyWeight
-    for (factor in added) occurrences += factor.structuralKeyWeight
     outputOccurrences = occurrences
 }

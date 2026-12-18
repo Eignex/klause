@@ -14,15 +14,80 @@ import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.gcdMagnitude
 
 internal object PresolveShared {
+    internal const val OPEN_INT_SIDE_COMPLEXITY = 65L
+    internal const val COMPLETELY_OPEN_INT_COMPLEXITY = 66L
 
-    fun problemComplexity(factorCount: Int, domains: Array<IntDomain>): Long {
-        var complexity = factorCount.toLong()
+    // Bit length of the closed integer domain span [lo, hi]: 0 when fixed or crossed, else 1..64.
+    // Unsigned subtraction avoids signed overflow across full Long ranges.
+    fun spanBitLength(lo: Long, hi: Long): Long {
+        if (hi <= lo) return 0L
+        return (64 - (hi.toULong() - lo.toULong()).countLeadingZeroBits()).toLong()
+    }
+
+    fun intColumnComplexity(hasLower: Boolean, lower: Long, hasUpper: Boolean, upper: Long): Long = when {
+        hasLower && hasUpper -> spanBitLength(lower, upper)
+        hasLower || hasUpper -> OPEN_INT_SIDE_COMPLEXITY
+        else -> COMPLETELY_OPEN_INT_COMPLEXITY
+    }
+
+    fun problemComplexity(
+        factorCount: Int,
+        domains: Array<IntDomain>,
+        unfixedBools: Int = 0,
+        unfixedReals: Int = 0,
+    ): Long {
+        var complexity = factorCount.toLong() + unfixedBools.toLong() + unfixedReals.toLong()
         for (domain in domains) {
-            val span = domain.max - domain.min
-            // Ordered endpoints can differ by more than Long.MAX_VALUE;
-            // several representable spans can also overflow their sum.
-            if (span < 0L || complexity > Long.MAX_VALUE - span) return Long.MAX_VALUE
-            complexity += span
+            complexity += spanBitLength(domain.min, domain.max)
+        }
+        return complexity
+    }
+
+    fun finiteProblemComplexity(problem: BakedProblem): Long {
+        val rootPinnedBools = (problem.rootDeductions as? PropagationResult.Implied)?.let { implied ->
+            var count = 0
+            for (v in implied.boolKeys) {
+                if (v in 0 until problem.numBoolVars) count++
+            }
+            count
+        } ?: 0
+        val unfixedBools = (problem.numBoolVars - rootPinnedBools).coerceAtLeast(0)
+        var unfixedReals = 0
+        for (r in 0 until problem.numRealVars) {
+            if (problem.realLower[r] < problem.realUpper[r]) unfixedReals++
+        }
+        return problemComplexity(problem.factors.size, problem.rootIntDomainsInPlace, unfixedBools, unfixedReals)
+    }
+
+    fun sourceProblemComplexity(problem: Problem): Long {
+        var complexity = problem.factors.size.toLong() + problem.numBoolVars.toLong()
+        val intBounds = problem.intBounds
+        for (v in 0 until problem.numIntVars) {
+            val hasLo = intBounds.hasLower(v)
+            val hasHi = intBounds.hasUpper(v)
+            if (!hasLo || !hasHi) {
+                complexity += intColumnComplexity(hasLo, 0L, hasHi, 0L)
+                continue
+            }
+            val rawLo = intBounds.lower(v)
+            val rawHi = intBounds.upper(v)
+            if (rawLo > rawHi) continue
+            var lo = rawLo
+            var hi = rawHi
+            val declared = problem.intDomainOrNull(v)
+            if (declared != null && rawLo <= declared.max && rawHi >= declared.min) {
+                var clipped = declared
+                if (rawLo > clipped.min) clipped = clipped.withMinAtLeast(rawLo)
+                if (rawHi >= clipped.min) {
+                    if (rawHi < clipped.max) clipped = clipped.withMaxAtMost(rawHi)
+                    lo = clipped.min
+                    hi = clipped.max
+                }
+            }
+            complexity += spanBitLength(lo, hi)
+        }
+        for (r in 0 until problem.numRealVars) {
+            if (problem.realLower[r] < problem.realUpper[r]) complexity++
         }
         return complexity
     }

@@ -2,7 +2,6 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.RootWorkMeter
 import com.eignex.klause.propagation.rootConstructionEntries
@@ -16,11 +15,10 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.WorkReservation
 import com.eignex.klause.util.withQuota
-import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.saturatedMul
 
-private const val ROOT_CONSTRUCTION_WEIGHT = 53L
+internal const val ROOT_CONSTRUCTION_WEIGHT = 53L
 private const val ROOT_PROPAGATION_WEIGHT = 53L
 
 /**
@@ -50,9 +48,6 @@ class PresolveBudget(
     private var cachedFactorEntries = FactorEntries(0L, 0L)
     private var nativeRootFactors: Array<Factor>? = null
     private var cachedNativeRootEntries = FactorEntries(0L, 0L)
-    internal var entryBooleanPins = IntHashSet()
-        private set
-    internal val entryClauseOccurrences: Long get() = cachedFactorEntries.clauseOccurrences
 
     /** Invocation observations in completion order, including nested construction stages. */
     val invocations: List<PresolveInvocationStats> get() = observations.toList()
@@ -69,8 +64,7 @@ class PresolveBudget(
             val available = token.admission?.takeIf { it.quotaOwner === this }?.quotaAvailable ?: remaining()
             if (factors.size.toLong() >= available) return null
             entrySizeVisits = saturatedSum(entrySizeVisits, factors.size.toLong())
-            entryBooleanPins = IntHashSet()
-            cachedFactorEntries = measureFactorEntries(factors, entryBooleanPins)
+            cachedFactorEntries = measureFactorEntries(factors)
             entryFactors = factors
             charge(factors.size.toLong())
         }
@@ -301,26 +295,22 @@ class PresolveBudget(
     }
 }
 
-internal class FactorEntries(val units: Long, val nativeWatches: Long, val clauseOccurrences: Long = 0L)
+internal class FactorEntries(val units: Long, val nativeWatches: Long)
 
-internal fun measureFactorEntries(factors: Array<Factor>, booleanPins: IntHashSet? = null): FactorEntries {
+internal fun measureFactorEntries(factors: Array<Factor>): FactorEntries {
     var units = factors.size.toLong()
-    var clauseOccurrences = 0L
     var watchPostings = 0L
     var allClauses = true
     for (factor in factors) {
-        val weight = factor.structuralKeyWeight
-        units += weight
+        units += factor.structuralKeyWeight
         if (factor is Clause) {
-            clauseOccurrences += weight
-            if (factor.literals.size == 1) booleanPins?.add(Lit.variable(factor.literals[0]))
-            else watchPostings += 2L
+            if (factor.literals.size != 1) watchPostings += 2L
         } else {
             allClauses = false
         }
     }
     // The native constructor reserves both postings for each non-unit clause before entering BCP.
-    return FactorEntries(units, if (allClauses) watchPostings else 0L, clauseOccurrences)
+    return FactorEntries(units, if (allClauses) watchPostings else 0L)
 }
 
 private class PresolveRootWorkMeter(val budget: PresolveBudget) : RootWorkMeter {

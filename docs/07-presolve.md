@@ -87,11 +87,13 @@ reuse. Template construction spends the same allowance, unfinished preparation
 publishes no reusable state, and reuse changes assembly work only, not pass
 admission, probe selection, reconstruction guarantees or source authority.
 
-The round-boundary diminishing-return check counts live slots plus closed
-integer-domain endpoint spans, saturating at `Long.MAX_VALUE`, so saturation can
-hide reductions; open-domain sessions count live slots only. A round below the abort
-fraction (0.001 by default) ends iteration; this structural heuristic supplies no
-runtime guarantee.
+The round-boundary diminishing-return check uses an overflow-free structural and
+log-span complexity metric matching both before and after lazy session-matrix load:
+live slots plus unfixed Boolean columns, integer column complexity (`0` when fixed or
+empty, closed span bit length in `1..64`, `65` with one open side, `66` with both
+sides open), and unfixed real columns (`lo < hi`). A round whose positive drop falls
+below the abort fraction (0.001 by default) ends iteration; this structural heuristic
+supplies no runtime guarantee.
 
 | Family | Passes |
 |---|---|
@@ -540,6 +542,14 @@ native-work meter.
 
 [PresolveBudget](../klause/src/commonMain/kotlin/com/eignex/klause/presolve/PresolveBudget.kt)
 owns one deterministic phase allowance across routing, passes, probes and rebuilds.
+Within each round, an eligible pass receives a slice capped at `remaining / min(eligible, 4)`
+of the active remaining allowance (returning unspent work to the pool), so early
+passes cannot consume more than a quarter of the phase allowance while four or more
+passes remain due. When source preparation feeds the finite lane under a presolve
+budget, source rounds reserve minimum root-bake construction headroom
+(`rootConstructionEntries * 53`, while keeping at least half of the remaining
+allowance for source passes on tight budgets) so elective source passes do not starve
+the base root bake.
 Scans enforce quota independently of cancellation polling and share their containing
 worker's checkpoint countdown; accounting does not change that cadence.
 The CLI also bounds optional work by an elapsed ceiling; `presolve-work-limit=unlimited`

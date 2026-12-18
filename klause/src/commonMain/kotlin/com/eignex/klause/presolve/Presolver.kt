@@ -60,18 +60,21 @@ private const val DEFAULT_PASS_BASE_WORK_WEIGHT = 10L
 private fun modelSizeOf(liveFactors: Int, numBoolVars: Int, numIntVars: Int): Long =
     liveFactors.toLong() + numBoolVars + numIntVars
 
-private fun matrixComplexity(matrix: PresolveMatrix, isFinite: Boolean): Long {
-    var complexity = matrix.liveSlotCount.toLong()
-    if (!isFinite) return complexity
+internal fun matrixComplexity(matrix: PresolveMatrix): Long {
     val cols = matrix.columns
+    val unfixedBools = (cols.numBoolVars - cols.baseBoolPinCount - cols.newBoolPinCount).coerceAtLeast(0)
+    var complexity = matrix.liveSlotCount.toLong() + unfixedBools.toLong()
     for (v in 0 until cols.numIntVars) {
-        if (!cols.isIntClosed(v)) continue
-        val lo = cols.intLower(v)
-        val hi = cols.intUpper(v)
-        if (hi < lo) continue
-        val span = hi - lo
-        if (span < 0L || complexity > Long.MAX_VALUE - span) return Long.MAX_VALUE
-        complexity += span
+        val hasLo = cols.hasIntLower(v)
+        val hasHi = cols.hasIntUpper(v)
+        complexity += if (hasLo && hasHi) {
+            PresolveShared.spanBitLength(cols.intLower(v), cols.intUpper(v))
+        } else {
+            PresolveShared.intColumnComplexity(hasLo, 0L, hasHi, 0L)
+        }
+    }
+    for (r in 0 until cols.numRealVars) {
+        if (cols.realLower(r) < cols.realUpper(r)) complexity++
     }
     return complexity
 }
@@ -579,12 +582,10 @@ private class MatrixRoundHost(
 
     override fun complexity(): Long {
         val m = matrix
-        return if (m != null) {
-            matrixComplexity(m, isFinite)
-        } else if (isFinite && finiteBase != null) {
-            PresolveShared.problemComplexity(finiteBase.factors.size, finiteBase.rootIntDomainsInPlace)
-        } else {
-            problem.factors.size.toLong()
+        return when {
+            m != null -> matrixComplexity(m)
+            isFinite && finiteBase != null -> PresolveShared.finiteProblemComplexity(finiteBase)
+            else -> PresolveShared.sourceProblemComplexity(problem)
         }
     }
 
