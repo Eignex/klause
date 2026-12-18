@@ -1,5 +1,6 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.RealLinearInterval
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
@@ -17,8 +18,12 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.model.PbOp
+import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.PresolvePreparationStage
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
@@ -26,6 +31,7 @@ import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class MatrixSessionTest {
@@ -197,6 +203,100 @@ class MatrixSessionTest {
                 "spent=${budget.spent()} exceeded allowance=$allowance",
             )
         }
+    }
+
+    @Test
+    fun `finite presolve skips untouched root deduction unit clauses and enforces folded bool pins`() {
+        val problem = Problem(
+            numBoolVars = 3,
+            numIntVars = 2,
+            intDomains = arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
+            factors = listOf(
+                Clause(intArrayOf(Lit.make(0, true))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+                PseudoBoolean(longArrayOf(2L), intArrayOf(Lit.make(2, true)), PbOp.GE, 2L),
+                Linear(intArrayOf(2, 2), intArrayOf(0, 1), LinearOp.LE, 15),
+            ),
+        )
+        val baked = problem.bake()
+        val presolved = Presolver.run(baked, PresolveConfig.parse("off,+strengthen"))
+
+        assertFalse(presolved.infeasible)
+        val unitClauses = presolved.problem.factors.filterIsInstance<Clause>().filter { it.literals.size == 1 }
+        // b1 is an untouched root deduction implied by surviving clauses, so no unit clause is fabricated;
+        // b2's 1-var PseudoBoolean row was folded and tombstoned, so its unit clause is emitted and enforced.
+        assertEquals(
+            setOf(Lit.make(0, true), Lit.make(2, true)),
+            unitClauses.map { it.literals[0] }.toSet(),
+        )
+        val solved = assertIs<MinimizeResult.Optimal>(
+            BacktrackSolver(presolved.problem).minimize(LinearObjective(boolWeights = longArrayOf(0L, 1L, 1L))),
+        )
+        assertTrue(solved.sample.boolValue(1))
+        assertTrue(solved.sample.boolValue(2))
+    }
+
+    @Test
+    fun `finite presolve preserves consumed initial bool pin after multi var row fold`() {
+        val baked = BakedProblem(
+            numBoolVars = 2,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = listOf(
+                PseudoBoolean(longArrayOf(1L, 1L), intArrayOf(Lit.make(0, true), Lit.make(1, true)), PbOp.GE, 1L),
+                PseudoBoolean(longArrayOf(1L, 1L), intArrayOf(Lit.make(0, true), Lit.make(1, false)), PbOp.GE, 1L),
+            ),
+            seedDeductions = PropagationResult.Implied(
+                intArrayOf(0), booleanArrayOf(true), intArrayOf(), longArrayOf(),
+            ),
+        )
+        val presolved = Presolver.run(baked, PresolveConfig.parse("off,+strengthen"))
+
+        assertFalse(presolved.infeasible)
+        val solved = assertIs<MinimizeResult.Optimal>(
+            BacktrackSolver(presolved.problem).minimize(LinearObjective(boolWeights = longArrayOf(1L, 0L))),
+        )
+        assertTrue(solved.sample.boolValue(0))
+    }
+
+    @Test
+    fun `source bve does not resurrect eliminated initial unit clause`() {
+        val problem = Problem(
+            numBoolVars = 2,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = listOf(
+                Clause(intArrayOf(Lit.make(0, true))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+            ),
+        )
+        val presolved = Presolver.runSource(problem, PresolveConfig.parse("off,+bve"))
+
+        assertFalse(presolved.infeasible)
+        assertFalse(
+            presolved.problem.factors.filterIsInstance<Clause>().any { c ->
+                c.literals.size == 1 && Lit.variable(c.literals[0]) == 0
+            },
+            "eliminated initial unit clause for b0 should not be resurrected",
+        )
+    }
+
+    @Test
+    fun `matrix row sweep cascades unit propagation across matrix row clause and matrix row`() {
+        val problem = Problem(
+            numBoolVars = 2,
+            numIntVars = 1,
+            intDomains = arrayOf(IntDomain(0, 10)),
+            factors = listOf(
+                PseudoBoolean(longArrayOf(2L), intArrayOf(Lit.make(0, true)), PbOp.GE, 2L),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+                ReifiedLinear(1, intArrayOf(1), intArrayOf(0), LinearOp.LE, 4),
+            ),
+        )
+        val presolved = Presolver.runSource(problem, PresolveConfig.parse("off,+strengthen"))
+
+        assertFalse(presolved.infeasible)
+        assertEquals(4L, presolved.problem.intBounds.upper(0))
     }
 
     private fun countUnconditionalSingleVarLinearRows(problem: Problem): Int {

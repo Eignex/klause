@@ -546,6 +546,9 @@ internal object BinaryColumnSubstitution {
         } else {
             projected.captureBinaryIntegerView(matrix.source, objective)
         }
+        for (b in 0 until matrix.numBoolVars) {
+            matrix.markInitialBoolPinConsumed(b)
+        }
         matrix.setObjective(finalObj)
         return finalObj
     }

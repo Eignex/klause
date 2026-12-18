@@ -1039,15 +1039,18 @@ private fun foldZeroVarActivated(
     val holdsExact = satisfiesZeroExact(row)
     if (!columns.relaxesRows) {
         val changed = columns.pinBool(activator, holdsExact, journal)
+        columns.markInitialBoolPinConsumed(activator, journal)
         return RowFoldResult.Tombstone(changedBool = if (changed) activator else -1)
     }
     // Reified rows with false activator hold their exact complement; true activator holds within source slack.
     if (holdsExact) {
         val changed = columns.pinBool(activator, true, journal)
+        columns.markInitialBoolPinConsumed(activator, journal)
         return RowFoldResult.Tombstone(changedBool = if (changed) activator else -1)
     }
     if (!satisfiesZero(row, columns)) {
         val changed = columns.pinBool(activator, false, journal)
+        columns.markInitialBoolPinConsumed(activator, journal)
         return RowFoldResult.Tombstone(changedBool = if (changed) activator else -1)
     }
     return RowFoldResult.Retain(row)
@@ -1249,6 +1252,7 @@ private fun foldSingleBool(
         holds0 && holds1 -> RowFoldResult.Tombstone()
         else -> {
             val changed = columns.pinBool(boolVar, holds1, journal)
+            columns.markInitialBoolPinConsumed(boolVar, journal)
             RowFoldResult.Tombstone(changedBool = if (changed) boolVar else -1)
         }
     }

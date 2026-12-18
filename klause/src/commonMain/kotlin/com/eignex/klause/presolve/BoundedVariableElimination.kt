@@ -290,6 +290,7 @@ internal object BoundedVariableElimination {
             }
             matrix.addFactor(Clause(r), implied = false, control = control)
         }
+        matrix.markBoolEliminated(v)
         eliminations.add(VarElim(v, clauses))
         return 1
     }

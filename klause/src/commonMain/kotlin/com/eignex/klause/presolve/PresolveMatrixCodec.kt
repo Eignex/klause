@@ -170,7 +170,9 @@ internal object PresolveMatrixCodec {
             }
 
             for (b in 0 until columns.numBoolVars) {
-                if (columns.isBoolPinned(b) && !coveredBoolPins[b]) {
+                if (!coveredBoolPins[b] && !columns.isBoolEliminated(b) &&
+                    (columns.isNewlyPinnedBool(b) || columns.isInitialBoolPinConsumed(b))
+                ) {
                     scan.charge(1L)
                     if (scan.poll()) return null
                     val value = checkNotNull(columns.boolValueOrNull(b))
@@ -1185,9 +1187,6 @@ internal object PresolveMatrixCodec {
         val dropped = IntArrayList()
         val added = ArrayList<Factor>()
         val coveredPins = Bits(matrix.numBoolVars)
-        for (b in 0 until matrix.numBoolVars) {
-            if (matrix.columns.isInitiallyPinnedBool(b)) coveredPins.set(b)
-        }
         fun recordPin(f: Factor) {
             if (f is Clause && f.literals.size == 1) {
                 val lit = f.literals[0]
@@ -1202,7 +1201,10 @@ internal object PresolveMatrixCodec {
                 dropped.add(slot)
             } else {
                 val emitted = materializeSlot(matrix, slot)
-                if (emitted.size == 1 && emitted[0] === problem.factors[slot]) continue
+                if (emitted.size == 1 && emitted[0] === problem.factors[slot]) {
+                    recordPin(emitted[0])
+                    continue
+                }
                 dropped.add(slot)
                 for (f in emitted) {
                     recordPin(f)
@@ -1218,7 +1220,9 @@ internal object PresolveMatrixCodec {
             }
         }
         for (b in 0 until matrix.numBoolVars) {
-            if (matrix.columns.isBoolPinned(b) && !coveredPins[b]) {
+            if (!coveredPins[b] && !matrix.columns.isBoolEliminated(b) &&
+                (matrix.columns.isNewlyPinnedBool(b) || matrix.columns.isInitialBoolPinConsumed(b))
+            ) {
                 val value = checkNotNull(matrix.columns.boolValueOrNull(b))
                 added.add(Clause(intArrayOf(Lit.make(b, value))))
             }
@@ -1309,9 +1313,6 @@ internal object PresolveMatrixCodec {
         val dropped = IntArrayList()
         val added = ArrayList<Factor>()
         val coveredPins = Bits(matrix.numBoolVars)
-        for (b in 0 until matrix.numBoolVars) {
-            if (matrix.columns.isInitiallyPinnedBool(b)) coveredPins.set(b)
-        }
         fun recordPin(f: Factor) {
             if (f is Clause && f.literals.size == 1) {
                 val lit = f.literals[0]
@@ -1326,7 +1327,10 @@ internal object PresolveMatrixCodec {
                 dropped.add(slot)
             } else {
                 val emitted = materializeSlot(matrix, slot)
-                if (emitted.size == 1 && emitted[0] === problem.factors[slot]) continue
+                if (emitted.size == 1 && emitted[0] === problem.factors[slot]) {
+                    recordPin(emitted[0])
+                    continue
+                }
                 dropped.add(slot)
                 for (f in emitted) {
                     recordPin(f)
@@ -1342,7 +1346,9 @@ internal object PresolveMatrixCodec {
             }
         }
         for (b in 0 until matrix.numBoolVars) {
-            if (matrix.columns.isBoolPinned(b) && !coveredPins[b]) {
+            if (!coveredPins[b] && !matrix.columns.isBoolEliminated(b) &&
+                (matrix.columns.isNewlyPinnedBool(b) || matrix.columns.isInitialBoolPinConsumed(b))
+            ) {
                 val value = checkNotNull(matrix.columns.boolValueOrNull(b))
                 added.add(Clause(intArrayOf(Lit.make(b, value))))
             }
@@ -1368,7 +1374,8 @@ internal object PresolveMatrixCodec {
         }
         val rebuild = matrix.composedRebuilds()
         val nextObj = matrix.objective.takeIf { it !== initialObjective }
-        val reconstruct = extraReconstruct ?: rebuild.asSampleLift()
+        val stages = listOfNotNull(rebuild.asSampleLift(), extraReconstruct)
+        val reconstruct = if (stages.isEmpty()) null else PresolveRoundEngine.compose(stages)
         if (dropped.size == 0 && added.isEmpty() && domains == null && realLo == null && realHi == null &&
             rebuild.isEmpty && reconstruct == null && nextObj == null
         ) {

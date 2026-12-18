@@ -660,7 +660,11 @@ enum class PresolvePass(
             )
             if (!state.isFinite && r.changed && r.clippedValueSets.isNotEmpty()) {
                 for ((v, dom) in r.clippedValueSets) matrix.restrictIntDomain(v, dom, control)
-                state.clippedValueSets = r.clippedValueSets
+                state.clippedValueSets = if (state.clippedValueSets.isEmpty()) {
+                    r.clippedValueSets
+                } else {
+                    state.clippedValueSets + r.clippedValueSets
+                }
             }
             MatrixPassResult(r.changed, r.infeasible, r.interrupted)
         }
