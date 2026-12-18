@@ -1,5 +1,13 @@
 package com.eignex.klause.cli
 
+import com.eignex.klause.cli.command.parseSolveOptions
+import com.eignex.klause.cli.config.CliOptions
+import com.eignex.klause.cli.config.MiniZincOptions
+import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.driver.SolveCore
+import com.eignex.klause.cli.driver.preparedSourceSolvable
+import com.eignex.klause.cli.mode.MiniZincMode
+import com.eignex.klause.cli.output.ForwardingOutput
 import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -47,21 +55,23 @@ class MiniZincModeTest(private val direction: String) {
                 solve $direction hidden;
             """.trimIndent())
         }
-        val common = CommonOptions().apply {
-            engine = "cp"
-            parallel = 1
-            randomSeed = 17
-        }
+        val context = RunContext(
+            CliOptions(
+                engine = "cp",
+                parallel = 1,
+                randomSeed = 17,
+                miniZinc = MiniZincOptions(completeAssignment = true),
+            ),
+        )
         val session = MiniZincMode.newSession()
-        parseArgs(arrayOf("--output-complete-assignment"), session.flags()) {}
         val bytes = ByteArrayOutputStream()
         val previous = System.out
         val stream = PrintStream(bytes)
 
         try {
-            val solvable = session.load(source.absolutePath, common)
+            val solvable = session.load(source.absolutePath, context)
             System.setOut(stream)
-            SolveCore.solve(solvable, common, session.output(common))
+            SolveCore.solve(solvable, context, session.output(context))
         } finally {
             System.setOut(previous)
             stream.close()
@@ -81,21 +91,23 @@ class MiniZincModeTest(private val direction: String) {
         val source = File.createTempFile("complete-float-assignment", ".fzn").apply {
             writeText("var 0.0..1.0: x :: output_var; constraint float_eq(x,0.25); solve $direction x;")
         }
-        val common = CommonOptions().apply {
-            engine = "cp"
-            parallel = 1
-            randomSeed = 17
-        }
+        val context = RunContext(
+            CliOptions(
+                engine = "cp",
+                parallel = 1,
+                randomSeed = 17,
+                miniZinc = MiniZincOptions(completeAssignment = true),
+            ),
+        )
         val session = MiniZincMode.newSession()
-        parseArgs(arrayOf("--output-complete-assignment"), session.flags()) {}
         val bytes = ByteArrayOutputStream()
         val previous = System.out
         val stream = PrintStream(bytes)
 
         try {
-            val solvable = session.load(source.absolutePath, common)
+            val solvable = session.load(source.absolutePath, context)
             System.setOut(stream)
-            SolveCore.solve(solvable, common, session.output(common))
+            SolveCore.solve(solvable, context, session.output(context))
         } finally {
             System.setOut(previous)
             stream.close()
@@ -135,21 +147,23 @@ class MiniZincModeTest(private val direction: String) {
                         "_objective = ", show(total), ";\n"];
             """.trimIndent())
         }
-        val common = CommonOptions().apply {
-            engine = "cp"
-            parallel = 1
-            randomSeed = 17
-        }
+        val context = RunContext(
+            CliOptions(
+                engine = "cp",
+                parallel = 1,
+                randomSeed = 17,
+                miniZinc = MiniZincOptions(oznPath = outputModel.absolutePath),
+            ),
+        )
         val session = MiniZincMode.newSession()
-        parseArgs(arrayOf("--ozn", outputModel.absolutePath), session.flags()) {}
         val bytes = ByteArrayOutputStream()
         val previous = System.out
         val stream = PrintStream(bytes)
 
         try {
-            val solvable = session.load(source.absolutePath, common)
+            val solvable = session.load(source.absolutePath, context)
             System.setOut(stream)
-            SolveCore.solve(solvable, common, session.output(common))
+            SolveCore.solve(solvable, context, session.output(context))
         } finally {
             System.setOut(previous)
             stream.close()
@@ -171,19 +185,16 @@ class MiniZincModeTest(private val direction: String) {
         val previous = System.out
         try {
             for (engine in listOf("cp", "mixed")) {
-                val common = CommonOptions().apply {
-                    this.engine = engine
-                    parallel = 1
-                }
+                val context = RunContext(CliOptions(engine = engine, parallel = 1))
                 val session = MiniZincMode.newSession()
-                val solvable = session.load(source.absolutePath, common)
+                val solvable = session.load(source.absolutePath, context)
                 val invocation = assertNotNull(solvable.sourceInvocation)
                 assertTrue(ExecutionStrategy.COMPLETE in assertNotNull(invocation.admission).arms)
                 val bytes = ByteArrayOutputStream()
                 val stream = PrintStream(bytes)
                 try {
                     System.setOut(stream)
-                    SolveCore.solve(solvable, common, session.output(common))
+                    SolveCore.solve(solvable, context, session.output(context))
                 } finally {
                     System.setOut(previous)
                     stream.close()
@@ -205,23 +216,24 @@ class MiniZincModeTest(private val direction: String) {
             writeText("var 0.0..1.0: x :: output_var; var 0.0..1.0: y :: output_var; " +
                 "constraint float_eq(x,0.25); constraint float_times(x,x,y); solve $direction y;")
         }
-        val common = CommonOptions().apply {
-            engine = "cp"
-            parallel = 1
-            randomSeed = 17
-        }
-        parseArgs(arrayOf("--exact"), commonFlagSpecs(common)) {}
+        val context = RunContext(
+            parseSolveOptions(arrayOf("--exact")).copy(
+                engine = "cp",
+                parallel = 1,
+                randomSeed = 17,
+            ),
+        )
         val session = MiniZincMode.newSession()
         val bytes = ByteArrayOutputStream()
         val previous = System.out
         val stream = PrintStream(bytes)
 
         try {
-            val solvable = session.load(source.absolutePath, common)
+            val solvable = session.load(source.absolutePath, context)
             val invocation = assertNotNull(solvable.sourceInvocation)
             assertEquals(FloatSemantics.Continuous, invocation.source.semantics.effective.floats)
             System.setOut(stream)
-            SolveCore.solve(solvable, common, session.output(common))
+            SolveCore.solve(solvable, context, session.output(context))
         } finally {
             System.setOut(previous)
             stream.close()
@@ -241,21 +253,22 @@ class MiniZincModeTest(private val direction: String) {
             writeText("var 0.0..2.0: x :: output_var; var 0.0..4.0: y; " +
                 "constraint float_times(x,x,y); constraint float_eq(y,2.0); solve $direction x;")
         }
-        val common = CommonOptions().apply {
-            engine = "cp"
-            parallel = 1
-            randomSeed = 17
-        }
-        parseArgs(arrayOf("--exact"), commonFlagSpecs(common)) {}
+        val context = RunContext(
+            parseSolveOptions(arrayOf("--exact")).copy(
+                engine = "cp",
+                parallel = 1,
+                randomSeed = 17,
+            ),
+        )
         val session = MiniZincMode.newSession()
         val bytes = ByteArrayOutputStream()
         val previous = System.out
         val stream = PrintStream(bytes)
 
         try {
-            val solvable = session.load(source.absolutePath, common)
+            val solvable = session.load(source.absolutePath, context)
             System.setOut(stream)
-            SolveCore.solve(solvable, common, session.output(common))
+            SolveCore.solve(solvable, context, session.output(context))
         } finally {
             System.setOut(previous)
             stream.close()
@@ -290,9 +303,9 @@ class MiniZincModeTest(private val direction: String) {
         }
         try {
             for (engine in listOf("ls", "alns")) {
-                val common = CommonOptions().apply { this.engine = engine }
+                val context = RunContext(CliOptions(engine = engine))
 
-                val solvable = MiniZincMode.newSession().load(source.absolutePath, common)
+                val solvable = MiniZincMode.newSession().load(source.absolutePath, context)
                 val invocation = assertNotNull(solvable.sourceInvocation)
 
                 assertEquals(1, assertIs<com.eignex.klause.ir.Problem>(invocation.source.originalSource).numRealVars)
@@ -311,9 +324,9 @@ class MiniZincModeTest(private val direction: String) {
         }
         try {
             for (engine in listOf("cp", "ls")) {
-                val common = CommonOptions().apply { this.engine = engine }
+                val context = RunContext(CliOptions(engine = engine))
 
-                val solvable = MiniZincMode.newSession().load(source.absolutePath, common)
+                val solvable = MiniZincMode.newSession().load(source.absolutePath, context)
                 val shape = solvable.finiteShape
                 val invocation = assertNotNull(shape.sourceInvocation)
 
@@ -345,19 +358,14 @@ class MiniZincModeTest(private val direction: String) {
                 """.trimIndent(),
             )
         }
-        val common = CommonOptions().apply {
-            engine = "cp"
-            parallel = 1
-            randomSeed = 17
-            exact = true
-        }
+        val context = RunContext(CliOptions(engine = "cp", parallel = 1, randomSeed = 17, exact = true))
         val session = MiniZincMode.newSession()
-        val protocol = session.output(common)
+        val protocol = session.output(context)
         var terminalResult: QuadraticOptimizationResult? = null
-        val output = object : OutputProtocol by protocol {
+        val output = object : ForwardingOutput(protocol) {
             override fun onQuadraticResult(rendered: String?, result: QuadraticOptimizationResult) {
                 terminalResult = result
-                protocol.onQuadraticResult(rendered, result)
+                super.onQuadraticResult(rendered, result)
             }
         }
         val bytes = ByteArrayOutputStream()
@@ -365,9 +373,9 @@ class MiniZincModeTest(private val direction: String) {
         val stream = PrintStream(bytes)
 
         try {
-            val solvable = session.load(source.absolutePath, common)
+            val solvable = session.load(source.absolutePath, context)
             System.setOut(stream)
-            SolveCore.solve(solvable, common, output)
+            SolveCore.solve(solvable, context, output)
         } finally {
             System.setOut(previous)
             stream.close()

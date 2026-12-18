@@ -7,17 +7,24 @@ import co.touchlab.kermit.StaticConfig
 import com.eignex.util.process.printErrorLine
 
 // With `-v` off the minimum severity is Assert, so nothing the CLI emits passes and hot paths stay cheap.
-private class DiagnosticCommentWriter(private val emit: (String) -> Unit) : LogWriter() {
+private class DiagnosticCommentWriter(
+    private val prefix: String,
+    private val emit: (String) -> Unit,
+) : LogWriter() {
     override fun log(severity: Severity, message: String, tag: String, throwable: Throwable?) {
-        emit("% $message")
-        throwable?.let { emit("% ${it.stackTraceToString()}") }
+        emit("$prefix $message")
+        throwable?.let { emit("$prefix ${it.stackTraceToString()}") }
     }
 }
 
-internal fun cliLogger(verbose: Boolean, emit: (String) -> Unit = ::printErrorLine): Logger = Logger(
+internal fun cliLogger(
+    verbose: Boolean,
+    emit: (String) -> Unit = ::printErrorLine,
+    commentPrefix: String = "%",
+): Logger = Logger(
     config = StaticConfig(
         minSeverity = if (verbose) Severity.Verbose else Severity.Assert,
-        logWriterList = listOf(DiagnosticCommentWriter(emit)),
+        logWriterList = listOf(DiagnosticCommentWriter(commentPrefix, emit)),
     ),
     tag = "klause-cli",
 )

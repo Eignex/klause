@@ -1,5 +1,5 @@
 package com.eignex.klause.cli
-
+import com.eignex.klause.cli.mode.DimacsOutput
 import com.eignex.klause.solver.result.ConflictAnalysisStats
 import com.eignex.klause.solver.result.RunStats
 import com.eignex.klause.solver.result.SolveStats

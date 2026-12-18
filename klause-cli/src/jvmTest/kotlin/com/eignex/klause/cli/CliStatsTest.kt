@@ -1,6 +1,14 @@
 package com.eignex.klause.cli
-
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.cli.stats.lpStatPairs
+import com.eignex.klause.cli.stats.lsStatPairs
+import com.eignex.klause.cli.stats.nodeBudgetStatPairs
+import com.eignex.klause.cli.stats.openHintUsageStatPairs
+import com.eignex.klause.cli.stats.openTheoryStatPairs
+import com.eignex.klause.cli.stats.portfolioStatPairs
+import com.eignex.klause.cli.stats.presolveEffortStats
+import com.eignex.klause.cli.stats.presolveStatPairs
+import com.eignex.klause.cli.stats.searchStatPairs
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.PresolveBudget

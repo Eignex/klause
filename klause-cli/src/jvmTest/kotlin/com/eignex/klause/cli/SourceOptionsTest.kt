@@ -1,5 +1,17 @@
 package com.eignex.klause.cli
 
+import com.eignex.klause.cli.command.parseSolveOptions
+import com.eignex.klause.cli.config.CliOptions
+import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.config.semanticNumber
+import com.eignex.klause.cli.mode.CliMode
+import com.eignex.klause.cli.mode.DimacsMode
+import com.eignex.klause.cli.mode.MiniZincMode
+import com.eignex.klause.cli.mode.MpsMode
+import com.eignex.klause.cli.mode.OpbMode
+import com.eignex.klause.cli.mode.SmtLibMode
+import com.eignex.klause.cli.mode.WcnfMode
+import com.eignex.klause.cli.mode.Xcsp3Mode
 import com.eignex.klause.formats.dimacs.dimacsSemantics
 import com.eignex.klause.formats.dimacs.wcnfSemantics
 import com.eignex.klause.formats.flatzinc.flatZincSemantics
@@ -23,6 +35,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 
 class SourceOptionsTest {
+    private fun parseOptions(vararg args: String): CliOptions = parseSolveOptions(arrayOf(*args))
+
     @Test
     fun `source numbers should retain exact decimal scientific and rational values`() {
         val tenth = SemanticRational.of(bigIntOf(1), bigIntOf(10))
@@ -51,15 +65,12 @@ class SourceOptionsTest {
     @Test
     fun `integer source controls should distinguish finite extrema from open endpoints across formats`() {
         for (declared in listOf(flatZincSemantics, smtLibSemantics)) {
-            val common = CommonOptions()
-            parseArgs(
-                arrayOf("--unbounded-int-lo", Long.MIN_VALUE.toString(), "--unbounded-int-hi", "open"),
-                commonFlagSpecs(common),
-            ) {}
+            val context =
+                RunContext(parseOptions("--unbounded-int-lo", Long.MIN_VALUE.toString(), "--unbounded-int-hi", "open"))
 
-            common.sourceOverrides(declared)
+            context.sourceOverrides(declared)
 
-            val bounds = assertNotNull(common.sourceSemantics?.effective?.undeclaredIntegers)
+            val bounds = assertNotNull(context.sourceSemantics?.effective?.undeclaredIntegers)
             assertEquals(Long.MIN_VALUE, bounds.lower)
             assertEquals(null, bounds.upper)
         }
@@ -69,12 +80,11 @@ class SourceOptionsTest {
     fun `exact source controls should require continuous floats and zero applicable tolerance`() {
         for (declared in listOf(flatZincSemantics, smtLibSemantics, mpsSemantics, dimacsSemantics,
             wcnfSemantics, opbSemantics, xcsp3Semantics)) {
-            val common = CommonOptions()
-            parseArgs(arrayOf("--exact"), commonFlagSpecs(common)) {}
+            val context = RunContext(parseOptions("--exact"))
 
-            common.sourceOverrides(declared)
+            context.sourceOverrides(declared)
 
-            val capture = assertNotNull(common.sourceSemantics)
+            val capture = assertNotNull(context.sourceSemantics)
             assertFalse(capture.relaxesFeasibility)
             if (declared.floats != null) assertEquals(FloatSemantics.Continuous, capture.effective.floats)
             if (declared.feasibilityTolerance != null) {
@@ -88,12 +98,11 @@ class SourceOptionsTest {
         for ((flag, absolute) in listOf(
             "--source-absolute-tolerance" to true, "--source-relative-tolerance" to false,
         )) {
-            val common = CommonOptions()
-            parseArgs(arrayOf(flag, "1/10"), commonFlagSpecs(common)) {}
+            val context = RunContext(parseOptions(flag, "1/10"))
 
-            common.sourceOverrides(mpsSemantics)
+            context.sourceOverrides(mpsSemantics)
 
-            val tolerance = assertNotNull(common.sourceSemantics?.effective?.feasibilityTolerance)
+            val tolerance = assertNotNull(context.sourceSemantics?.effective?.feasibilityTolerance)
             val defaults = assertNotNull(mpsSemantics.feasibilityTolerance)
             val tenth = SemanticRational.of(bigIntOf(1), bigIntOf(10))
             assertEquals(if (absolute) tenth else defaults.absolute, tolerance.absolute)
@@ -106,38 +115,35 @@ class SourceOptionsTest {
         for ((flag, absolute) in listOf(
             "--source-absolute-optimality-tolerance" to true, "--source-relative-optimality-tolerance" to false,
         )) {
-            val common = CommonOptions()
-            parseArgs(arrayOf(flag, "1/10"), commonFlagSpecs(common)) {}
+            val context = RunContext(parseOptions(flag, "1/10"))
 
-            common.sourceOverrides(mpsSemantics)
+            context.sourceOverrides(mpsSemantics)
 
-            val gap = assertNotNull(common.sourceSemantics?.effective?.optimalityTolerance)
+            val gap = assertNotNull(context.sourceSemantics?.effective?.optimalityTolerance)
             val defaults = assertNotNull(mpsSemantics.optimalityTolerance)
             val tenth = SemanticRational.of(bigIntOf(1), bigIntOf(10))
             assertEquals(if (absolute) tenth else defaults.absolute, gap.absolute)
             assertEquals(if (absolute) defaults.relative else tenth, gap.relative)
-            assertEquals(mpsSemantics.feasibilityTolerance, common.sourceSemantics?.effective?.feasibilityTolerance)
+            assertEquals(mpsSemantics.feasibilityTolerance, context.sourceSemantics?.effective?.feasibilityTolerance)
         }
     }
 
     @Test
     fun `a zero feasibility tolerance flag should make the optimality gap exact`() {
-        val common = CommonOptions()
-        parseArgs(arrayOf("--source-absolute-tolerance", "0"), commonFlagSpecs(common)) {}
+        val context = RunContext(parseOptions("--source-absolute-tolerance", "0"))
 
-        common.sourceOverrides(mpsSemantics)
+        context.sourceOverrides(mpsSemantics)
 
-        assertEquals(OptimalityTolerance(), common.sourceSemantics?.effective?.optimalityTolerance)
+        assertEquals(OptimalityTolerance(), context.sourceSemantics?.effective?.optimalityTolerance)
     }
 
     @Test
     fun `exact source controls should accept an explicit zero tolerance component`() {
-        val common = CommonOptions()
-        parseArgs(arrayOf("--exact", "--source-absolute-tolerance", "0"), commonFlagSpecs(common)) {}
+        val context = RunContext(parseOptions("--exact", "--source-absolute-tolerance", "0"))
 
-        common.sourceOverrides(mpsSemantics)
+        context.sourceOverrides(mpsSemantics)
 
-        assertEquals(SourceTolerance(), common.sourceSemantics?.effective?.feasibilityTolerance)
+        assertEquals(SourceTolerance(), context.sourceSemantics?.effective?.feasibilityTolerance)
     }
 
     @Test
@@ -146,10 +152,9 @@ class SourceOptionsTest {
             mpsSemantics to arrayOf("--exact", "--source-relative-tolerance", "1/10"),
             mpsSemantics to arrayOf("--exact", "--source-relative-optimality-tolerance", "1/10"),
         )) {
-            val common = CommonOptions()
-            parseArgs(args, commonFlagSpecs(common)) {}
+            val context = RunContext(parseOptions(*args))
 
-            assertFailsWith<IllegalArgumentException> { common.sourceOverrides(declared) }
+            assertFailsWith<IllegalArgumentException> { context.sourceOverrides(declared) }
         }
     }
 
@@ -167,10 +172,11 @@ class SourceOptionsTest {
             MpsMode to arrayOf("--pin-absent-optional-values", "false"),
         )
         for ((mode, args) in requests) {
-            val common = CommonOptions()
-            parseArgs(args, commonFlagSpecs(common)) {}
+            val context = RunContext(parseOptions(*args))
 
-            assertFailsWith<IllegalArgumentException>(mode.names.first()) { mode.newSession().load("unopened", common) }
+            assertFailsWith<IllegalArgumentException>(mode.names.first()) {
+                mode.newSession().load("unopened", context)
+            }
         }
     }
 
@@ -184,16 +190,13 @@ class SourceOptionsTest {
                 writeText(text)
                 deleteOnExit()
             }
-            val common = CommonOptions()
-            parseArgs(
-                arrayOf("--unbounded-int-lo", "2", "--unbounded-int-hi", "3"), commonFlagSpecs(common),
-            ) {}
+            val context = RunContext(parseOptions("--unbounded-int-lo", "2", "--unbounded-int-hi", "3"))
 
-            val model = assertNotNull(mode.newSession().load(input.absolutePath, common).problem)
+            val model = assertNotNull(mode.newSession().load(input.absolutePath, context).problem)
 
             assertEquals(2L, model.intBounds.lower(0))
             assertEquals(3L, model.intBounds.upper(0))
-            assertEquals(common.sourceSemantics?.effective, model.semantics.effective)
+            assertEquals(context.sourceSemantics?.effective, model.semantics.effective)
         }
     }
 
@@ -205,15 +208,13 @@ class SourceOptionsTest {
             ),
         )
         for ((declared, base) in policies) {
-            val common = CommonOptions().apply {
-                exact = true
-                semanticOverrides = base
-            }
+            val options = CliOptions(exact = true, semanticOverrides = base)
+            val context = RunContext(options)
 
-            common.sourceOverrides(declared)
+            context.sourceOverrides(declared)
 
-            assertSame(base, common.semanticOverrides)
-            assertFalse(assertNotNull(common.sourceSemantics).relaxesFeasibility)
+            assertSame(base, options.semanticOverrides)
+            assertFalse(assertNotNull(context.sourceSemantics).relaxesFeasibility)
         }
     }
 }

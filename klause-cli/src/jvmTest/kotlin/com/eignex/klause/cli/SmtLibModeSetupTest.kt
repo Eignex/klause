@@ -1,5 +1,7 @@
 package com.eignex.klause.cli
-
+import com.eignex.klause.cli.config.CliOptions
+import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.mode.SmtLibMode
 import com.eignex.klause.solver.Sample
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
@@ -25,10 +27,10 @@ class SmtLibModeSetupTest(private val engine: String) {
                     "(maximize (+ 7 (* 2 i))) (check-sat)",
             )
         }
-        val common = CommonOptions().apply { this.engine = this@SmtLibModeSetupTest.engine }
+        val context = RunContext(CliOptions(engine = this@SmtLibModeSetupTest.engine))
 
         val solvable = try {
-            SmtLibMode.newSession().load(file.absolutePath, common)
+            SmtLibMode.newSession().load(file.absolutePath, context)
         } finally {
             file.delete()
         }

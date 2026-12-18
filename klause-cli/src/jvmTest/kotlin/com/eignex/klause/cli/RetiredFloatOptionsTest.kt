@@ -1,5 +1,8 @@
 package com.eignex.klause.cli
 
+import com.eignex.klause.cli.command.parseFznOptions
+import com.eignex.klause.cli.command.parseSolveOptions
+import com.github.ajalt.clikt.core.CliktError
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import kotlin.test.Test
@@ -24,12 +27,11 @@ class RetiredFloatOptionsTest(private val arguments: Array<String>) {
 
     @Test
     fun `retired grid options should not be accepted as source controls`() {
-        val common = CommonOptions()
-
         if (arguments.first() == "--float-semantics") {
-            assertFailsWith<CliUsageException> { parseArgs(arguments, commonFlagSpecs(common)) {} }
+            assertFailsWith<CliUsageException> { parseSolveOptions(arguments) }
         } else {
-            val diagnostic = captureStderr { parseArgs(arguments, commonFlagSpecs(common)) {} }
+            assertFailsWith<CliktError> { parseSolveOptions(arguments) }
+            val diagnostic = captureStderr { parseFznOptions(arguments) }
             assertTrue("ignoring unknown flag ${arguments.first()}" in diagnostic, diagnostic)
         }
     }

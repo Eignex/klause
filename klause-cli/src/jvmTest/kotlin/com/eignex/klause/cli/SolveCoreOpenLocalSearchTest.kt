@@ -1,5 +1,13 @@
 package com.eignex.klause.cli
-
+import com.eignex.klause.cli.config.CliOptions
+import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.driver.SolveCore
+import com.eignex.klause.cli.driver.sourceSolvable
+import com.eignex.klause.cli.mode.SmtLibOutput
+import com.eignex.klause.cli.mode.renderOpenTheoryModel
+import com.eignex.klause.cli.output.ForwardingOutput
+import com.eignex.klause.cli.output.Verdict
+import com.eignex.klause.cli.output.VerdictContext
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
@@ -43,17 +51,19 @@ class SolveCoreOpenLocalSearchTest(private val maximize: Boolean) {
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
         val original = LinearObjective(realCoefficients = doubleArrayOf(1.0), constant = 7)
-        val common = CommonOptions().apply {
-            engine = "ls"
-            parallel = 1
-            engineParams += "max-flips=12"
-        }
-        val solvable = sourceSolvable(model, if (maximize) original.negated() else original, maximize, common,
+        val context = RunContext(
+            CliOptions(
+                engine = "ls",
+                parallel = 1,
+                engineParams = listOf("max-flips=12"),
+            ),
+        )
+        val solvable = sourceSolvable(model, if (maximize) original.negated() else original, maximize, context,
             { "" }, { renderOpenTheoryModel(emptyMap(), emptyMap(), mapOf("x" to 0), it) })
         val values = mutableListOf<BigFraction>()
         var terminal = false
         var completed: Verdict? = null
-        val output = object : OutputProtocol by SmtLibOutput() {
+        val output = object : ForwardingOutput(SmtLibOutput()) {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
                 assertFalse(terminal)
                 assertTrue("(/ 1.0 3.0)" in rendered, rendered)
@@ -69,7 +79,7 @@ class SolveCoreOpenLocalSearchTest(private val maximize: Boolean) {
             }
         }
 
-        SolveCore.solve(solvable, common, output)
+        SolveCore.solve(solvable, context, output)
 
         assertEquals(listOf(BigFraction.ofLong(22) * BigFraction.ofLong(3).reciprocal()), values)
         assertTrue(terminal)

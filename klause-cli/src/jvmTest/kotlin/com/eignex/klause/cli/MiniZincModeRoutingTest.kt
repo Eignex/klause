@@ -1,5 +1,8 @@
 package com.eignex.klause.cli
-
+import com.eignex.klause.cli.config.CliOptions
+import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.driver.cliInvocationStats
+import com.eignex.klause.cli.mode.MiniZincMode
 import com.eignex.klause.ir.BoundOverride
 import com.eignex.klause.ir.BoundsOverride
 import com.eignex.klause.ir.SemanticOverrides
@@ -34,16 +37,18 @@ class MiniZincModeRoutingTest(
     fun `loading should retain actual routing telemetry`() {
         val source = File.createTempFile("flatzinc-routing", ".fzn").apply { writeText(sourceText) }
         try {
-            val common = CommonOptions().apply {
-                this.engine = this@MiniZincModeRoutingTest.engine
-                allSolutions = enumerate
-                semanticOverrides = SemanticOverrides(
-                    undeclaredIntegers = BoundsOverride(BoundOverride.Open, BoundOverride.Open),
-                )
-            }
+            val context = RunContext(
+                CliOptions(
+                    engine = this@MiniZincModeRoutingTest.engine,
+                    allSolutions = enumerate,
+                    semanticOverrides = SemanticOverrides(
+                        undeclaredIntegers = BoundsOverride(BoundOverride.Open, BoundOverride.Open),
+                    ),
+                ),
+            )
 
-            val solvable = MiniZincMode.newSession().load(source.absolutePath, common)
-            val pairs = cliInvocationStats(common, solvable.rendering).pairs(SolveStats.EMPTY).toMap()
+            val solvable = MiniZincMode.newSession().load(source.absolutePath, context)
+            val pairs = cliInvocationStats(context, solvable.rendering).pairs(SolveStats.EMPTY).toMap()
 
             assertNotNull(solvable.sourceInvocation)
             assertNotNull(pairs["frontendRoutingOutcome"])

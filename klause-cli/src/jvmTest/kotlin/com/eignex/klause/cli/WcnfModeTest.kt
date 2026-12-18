@@ -1,5 +1,5 @@
 package com.eignex.klause.cli
-
+import com.eignex.klause.cli.driver.linearSolvable
 import com.eignex.klause.formats.dimacs.Dimacs
 import com.eignex.klause.formats.dimacs.toProblem
 import com.eignex.klause.localsearch.LocalSearchModel

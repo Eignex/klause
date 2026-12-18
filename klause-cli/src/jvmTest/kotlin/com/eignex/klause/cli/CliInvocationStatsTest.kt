@@ -1,5 +1,9 @@
 package com.eignex.klause.cli
-
+import com.eignex.klause.cli.config.CliOptions
+import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.driver.SourceRendering
+import com.eignex.klause.cli.driver.cliInvocationStats
+import com.eignex.klause.cli.driver.sourceSolvable
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.pipeline.SourceProblemRoute
@@ -15,31 +19,31 @@ import kotlin.test.assertFalse
 class CliInvocationStatsTest {
     @Test
     fun `unmeasured frontend phases and backend should remain absent`() {
-        val pairs = cliInvocationStats(CommonOptions(), SourceRendering.FiniteCp).pairs(SolveStats.EMPTY).toMap()
+        val pairs = cliInvocationStats(RunContext(), SourceRendering.FiniteCp).pairs(SolveStats.EMPTY).toMap()
 
         assertEquals(mapOf("solvePipeline" to "finite-cp"), pairs)
     }
 
     @Test
     fun `interrupted source admission should report load without routing or a solve backend`() {
-        val common = CommonOptions().apply { loadElapsedMs = 7L }
+        val context = RunContext().apply { loadElapsedMs = 7L }
         val pipeline = SourceRendering.Interrupted(TerminationReason.Timeout)
 
-        val pairs = cliInvocationStats(common, pipeline).pairs(SolveStats.EMPTY).toMap()
+        val pairs = cliInvocationStats(context, pipeline).pairs(SolveStats.EMPTY).toMap()
 
         assertEquals(mapOf("frontendLoadMs" to "7", "solvePipeline" to "interrupted"), pairs)
     }
 
     @Test
     fun `routing snapshots should retain measured zero and stay owned by their invocation`() {
-        val common = CommonOptions().apply {
+        val context = RunContext().apply {
             loadElapsedMs = 7L
             logRoute(SourceProblemRoute.Refuted, 0L)
         }
-        val first = cliInvocationStats(common, SourceRendering.FiniteCp)
+        val first = cliInvocationStats(context, SourceRendering.FiniteCp)
 
-        common.resetInvocationStatistics()
-        val second = cliInvocationStats(common, SourceRendering.FiniteCp)
+        context.resetInvocationStatistics()
+        val second = cliInvocationStats(context, SourceRendering.FiniteCp)
 
         assertEquals("7", first.pairs(SolveStats.EMPTY).toMap()["frontendLoadMs"])
         assertEquals("0", first.pairs(SolveStats.EMPTY).toMap()["frontendRoutingMs"])
@@ -58,10 +62,10 @@ class CliInvocationStatsTest {
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
-        val common = CommonOptions().apply { engine = "cp" }
-        val pipeline = sourceSolvable(model, null, false, common, { "" }, { "" }).rendering
+        val context = RunContext(CliOptions(engine = "cp"))
+        val pipeline = sourceSolvable(model, null, false, context, { "" }, { "" }).rendering
 
-        val pairs = cliInvocationStats(CommonOptions(), pipeline)
+        val pairs = cliInvocationStats(RunContext(), pipeline)
             .pairs(SolveStats(run = RunStats(backend = "mixed"))).toMap()
 
         assertEquals("open-theory", pairs["solvePipeline"])
@@ -77,10 +81,10 @@ class CliInvocationStatsTest {
             solve satisfy;
         """.trimIndent()
         val model = parseFlatZinc(source).problem
-        val common = CommonOptions().apply { engine = "cp" }
-        val pipeline = sourceSolvable(model, null, false, common, { "" }, { "" }).rendering
+        val context = RunContext(CliOptions(engine = "cp"))
+        val pipeline = sourceSolvable(model, null, false, context, { "" }, { "" }).rendering
 
-        val pairs = cliInvocationStats(CommonOptions(), pipeline).pairs(SolveStats.EMPTY).toMap()
+        val pairs = cliInvocationStats(RunContext(), pipeline).pairs(SolveStats.EMPTY).toMap()
 
         assertEquals("numerical_nra", pairs["declaredTheoryRoute"])
     }
@@ -90,10 +94,10 @@ class CliInvocationStatsTest {
         val model = Problem.of(0, 0, emptyArray(), emptyList(), numRealVars = 1,
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY))
-        val common = CommonOptions().apply { engine = "ls" }
-        val pipeline = sourceSolvable(model, null, false, common, { "" }, { "" }).rendering
+        val context = RunContext(CliOptions(engine = "ls"))
+        val pipeline = sourceSolvable(model, null, false, context, { "" }, { "" }).rendering
 
-        val pairs = cliInvocationStats(CommonOptions(), pipeline)
+        val pairs = cliInvocationStats(RunContext(), pipeline)
             .pairs(SolveStats(run = RunStats(backend = "local-search"))).toMap()
 
         assertEquals("open-theory", pairs["solvePipeline"])
@@ -108,7 +112,7 @@ class CliInvocationStatsTest {
             search = SearchStats(propagations = SumResult(13.0)),
         )
 
-        val pairs = cliInvocationStats(CommonOptions(), SourceRendering.FiniteCp).pairs(stats).toMap()
+        val pairs = cliInvocationStats(RunContext(), SourceRendering.FiniteCp).pairs(stats).toMap()
 
         assertFalse(pairs.keys.any { it.startsWith("nativeCp") })
     }
@@ -124,7 +128,7 @@ class CliInvocationStatsTest {
             ),
         )
 
-        val pairs = cliInvocationStats(CommonOptions(), SourceRendering.FiniteCp).pairs(stats).toMap()
+        val pairs = cliInvocationStats(RunContext(), SourceRendering.FiniteCp).pairs(stats).toMap()
 
         assertEquals("17", pairs["nativeCpPropagationWork"])
         assertEquals("5", pairs["nativeCpRootPropagationWork"])

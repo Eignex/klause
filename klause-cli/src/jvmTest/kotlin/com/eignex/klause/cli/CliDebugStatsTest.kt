@@ -1,5 +1,9 @@
 package com.eignex.klause.cli
 
+import com.eignex.klause.cli.command.parseSolveOptions
+import com.eignex.klause.cli.config.CliOptions
+import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.stats.CliDebugStats
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -10,34 +14,42 @@ import kotlin.test.assertTrue
 class CliDebugStatsTest {
     @Test
     fun `ordinary statistics should not initialize runtime instrumentation`() {
-        val common = CommonOptions().apply { statistics = true }
+        val context = RunContext(
+            options = CliOptions(statistics = true),
+            debugEnabledByEnv = false,
+            debugStatsFactory = { error("debug collector initialized") },
+        )
 
-        common.startDebugStatistics(false) { error("debug collector initialized") }
-
-        assertNull(common.debugStats)
+        assertNull(context.debugStats)
     }
 
     @Test
     fun `debug flag should enable statistics and initialize the collector`() {
-        val common = CommonOptions()
-        parseArgs(arrayOf("--debug"), commonFlagSpecs(common)) {}
+        val options = parseSolveOptions(arrayOf("--debug"))
         val collector = CliDebugStats { null }
 
-        common.startDebugStatistics(false) { collector }
+        val context = RunContext(
+            options = options,
+            debugEnabledByEnv = false,
+            debugStatsFactory = { collector },
+        )
 
-        assertTrue(common.statistics)
-        assertSame(collector, common.debugStats)
+        assertTrue(context.statistics)
+        assertSame(collector, context.debugStats)
     }
 
     @Test
     fun `environment debug setting should enable instrumentation without a flag`() {
-        val common = CommonOptions()
         val collector = CliDebugStats { null }
 
-        common.startDebugStatistics(true) { collector }
+        val context = RunContext(
+            options = CliOptions(),
+            debugEnabledByEnv = true,
+            debugStatsFactory = { collector },
+        )
 
-        assertTrue(common.statistics)
-        assertSame(collector, common.debugStats)
+        assertTrue(context.statistics)
+        assertSame(collector, context.debugStats)
     }
 
     @Test

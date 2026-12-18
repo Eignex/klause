@@ -1,5 +1,12 @@
 package com.eignex.klause.cli
-
+import com.eignex.klause.cli.config.CliOptions
+import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.driver.SolveCore
+import com.eignex.klause.cli.mode.MiniZincMode
+import com.eignex.klause.cli.mode.SmtLibMode
+import com.eignex.klause.cli.output.ForwardingOutput
+import com.eignex.klause.cli.output.Verdict
+import com.eignex.klause.cli.output.VerdictContext
 import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.util.numbers.BigFraction
@@ -25,23 +32,20 @@ class SolveCoreTest(private val route: String) {
     fun `source improvements should reach the output before terminal reporting without a duplicate final`() {
         val source = File.createTempFile("solve-core-stream", if (route == "mixed-product") ".fzn" else ".smt2")
         source.writeText(sourceText())
-        val common = CommonOptions().apply {
-            engine = "cp"
-            parallel = 1
-            randomSeed = 17
-            exact = true
-        }
-        if (route == "open-linear") common.presolve = "off"
-        if (route == "quadratic-integer") {
-            common.engine = "ls"
-            common.engineParams += "max-flips=100000"
-            common.engineParams += "nia-moves=2"
-        }
+        val options = CliOptions(
+            engine = if (route == "quadratic-integer") "ls" else "cp",
+            parallel = 1,
+            randomSeed = 17,
+            exact = true,
+            presolve = if (route == "open-linear") "off" else null,
+            engineParams = if (route == "quadratic-integer") listOf("max-flips=100000", "nia-moves=2") else emptyList(),
+        )
+        val context = RunContext(options)
         val session = if (route == "mixed-product") MiniZincMode.newSession() else SmtLibMode.newSession()
         val values = mutableListOf<BigFraction>()
         var terminal = false
         var completed: Verdict? = null
-        val output = object : OutputProtocol by session.output(common) {
+        val output = object : ForwardingOutput(session.output(context)) {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
                 assertFalse(terminal, rendered)
                 values += when (objective) {
@@ -68,7 +72,7 @@ class SolveCoreTest(private val route: String) {
         }
 
         try {
-            SolveCore.solve(session.load(source.absolutePath, common), common, output)
+            SolveCore.solve(session.load(source.absolutePath, context), context, output)
         } finally {
             source.delete()
         }

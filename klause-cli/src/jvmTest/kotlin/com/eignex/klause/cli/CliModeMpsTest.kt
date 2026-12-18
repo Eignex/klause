@@ -1,5 +1,5 @@
 package com.eignex.klause.cli
-
+import com.eignex.klause.cli.mode.LinearSourceOutput
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals

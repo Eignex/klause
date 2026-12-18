@@ -1,5 +1,18 @@
 package com.eignex.klause.cli
-
+import com.eignex.klause.cli.config.CliOptions
+import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.driver.SolveCore
+import com.eignex.klause.cli.driver.SourceRendering
+import com.eignex.klause.cli.driver.polynomialAssignment
+import com.eignex.klause.cli.mode.MiniZincOutput
+import com.eignex.klause.cli.mode.SmtLibMode
+import com.eignex.klause.cli.mode.SmtLibOutput
+import com.eignex.klause.cli.mode.renderOpenTheoryModel
+import com.eignex.klause.cli.output.ArithmeticPublication
+import com.eignex.klause.cli.output.ForwardingOutput
+import com.eignex.klause.cli.output.Verdict
+import com.eignex.klause.cli.output.VerdictContext
+import com.eignex.klause.cli.output.reportLinearOptimization
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.SemanticRational
@@ -55,7 +68,7 @@ class CliModePublicationTest {
         val result = OpenTheoryPipeline.optimizeLinear(context, TheoryParams(sourceCuts = false))
         var completed: Verdict? = null
         var retained: LinearOptimizationResult? = null
-        val output = object : OutputProtocol by SmtLibOutput() {
+        val output = object : ForwardingOutput(SmtLibOutput()) {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean = true
             override fun onLinearResult(result: LinearOptimizationResult) {
                 retained = result
@@ -77,15 +90,11 @@ class CliModePublicationTest {
         val source = File.createTempFile("linear-publication-failure", ".smt2").apply {
             writeText("(declare-const x Real) (assert (= (* 3 x) 1)) (minimize (+ 7 x)) (check-sat)")
         }
-        val common = CommonOptions().apply {
-            engine = "fixed"
-            parallel = 1
-            presolve = "off"
-        }
+        val context = RunContext(CliOptions(engine = "fixed", parallel = 1, presolve = "off"))
         val session = SmtLibMode.newSession()
         val expected = IOException("closed linear consumer")
         var terminal = false
-        val failed = object : OutputProtocol by session.output(common) {
+        val failed = object : ForwardingOutput(session.output(context)) {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
                 assertFalse(terminal)
                 throw expected
@@ -96,7 +105,7 @@ class CliModePublicationTest {
         }
         val values = mutableListOf<BigFraction>()
         var completed: Verdict? = null
-        val healthy = object : OutputProtocol by session.output(common) {
+        val healthy = object : ForwardingOutput(session.output(context)) {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
                 values += assertIs<SourceValue.Rational>(objective).value
                 return true
@@ -107,14 +116,10 @@ class CliModePublicationTest {
         }
 
         try {
-            val solvable = session.load(source.absolutePath, common)
+            val solvable = session.load(source.absolutePath, context)
             assertIs<SourceRendering.ExactSource>(solvable.rendering)
-            assertSame(expected, assertFailsWith<IOException> { SolveCore.solve(solvable, common, failed) })
-            val later = CommonOptions().apply {
-                engine = "fixed"
-                parallel = 1
-                presolve = "off"
-            }
+            assertSame(expected, assertFailsWith<IOException> { SolveCore.solve(solvable, context, failed) })
+            val later = RunContext(CliOptions(engine = "fixed", parallel = 1, presolve = "off"))
             SolveCore.solve(solvable, later, healthy)
         } finally {
             source.delete()
@@ -130,15 +135,11 @@ class CliModePublicationTest {
         val source = File.createTempFile("linear-source-veto", ".smt2").apply {
             writeText("(declare-const x Real) (assert (= x 1)) (minimize 7) (check-sat)")
         }
-        val common = CommonOptions().apply {
-            engine = "fixed"
-            parallel = 1
-            presolve = "off"
-        }
+        val context = RunContext(CliOptions(engine = "fixed", parallel = 1, presolve = "off"))
         val session = SmtLibMode.newSession()
         var checked = 0
         var completed: Verdict? = null
-        val output = object : OutputProtocol by session.output(common) {
+        val output = object : ForwardingOutput(session.output(context)) {
             override fun arithmeticSourceValue(objective: SourceValue): SourceValue? {
                 checked++
                 return null
@@ -155,9 +156,9 @@ class CliModePublicationTest {
         }
 
         try {
-            val solvable = session.load(source.absolutePath, common)
+            val solvable = session.load(source.absolutePath, context)
             assertIs<SourceRendering.ExactSource>(solvable.rendering)
-            SolveCore.solve(solvable, common, output)
+            SolveCore.solve(solvable, context, output)
         } finally {
             source.delete()
         }
@@ -174,16 +175,12 @@ class CliModePublicationTest {
                     "(minimize (- 7 (* x x))) (check-sat)",
             )
         }
-        val common = CommonOptions().apply {
-            engine = "cp"
-            parallel = 1
-            randomSeed = 17
-        }
+        val context = RunContext(CliOptions(engine = "cp", parallel = 1, randomSeed = 17))
         val session = SmtLibMode.newSession()
         val expected = CancellationException("consumer cancelled")
         val values = mutableListOf<BigFraction>()
         var terminal = false
-        val output = object : OutputProtocol by session.output(common) {
+        val output = object : ForwardingOutput(session.output(context)) {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
                 assertFalse(terminal)
                 values += assertNotNull(assertIs<SourceValue.Algebraic>(objective).value.rational)
@@ -200,7 +197,7 @@ class CliModePublicationTest {
             assertSame(
                 expected,
                 assertFailsWith<CancellationException> {
-                    SolveCore.solve(session.load(source.absolutePath, common), common, output)
+                    SolveCore.solve(session.load(source.absolutePath, context), context, output)
                 },
             )
         } finally {
@@ -216,14 +213,11 @@ class CliModePublicationTest {
         val source = File.createTempFile("quadratic-source-veto", ".smt2").apply {
             writeText("(declare-const x Real) (assert (= x 1)) (minimize (* x x)) (check-sat)")
         }
-        val common = CommonOptions().apply {
-            engine = "fixed"
-            parallel = 1
-        }
+        val context = RunContext(CliOptions(engine = "fixed", parallel = 1))
         val session = SmtLibMode.newSession()
         var checked = 0
         var completed: Verdict? = null
-        val output = object : OutputProtocol by session.output(common) {
+        val output = object : ForwardingOutput(session.output(context)) {
             override fun arithmeticSourceValue(objective: SourceValue): SourceValue? {
                 checked++
                 return null
@@ -240,7 +234,7 @@ class CliModePublicationTest {
         }
 
         try {
-            SolveCore.solve(session.load(source.absolutePath, common), common, output)
+            SolveCore.solve(session.load(source.absolutePath, context), context, output)
         } finally {
             source.delete()
         }
@@ -254,15 +248,12 @@ class CliModePublicationTest {
         val source = File.createTempFile("quadratic-output-failure", ".smt2").apply {
             writeText("(declare-const x Real) (assert (= x 1)) (minimize (* x x)) (check-sat)")
         }
-        val common = CommonOptions().apply {
-            engine = "fixed"
-            parallel = 1
-        }
+        val context = RunContext(CliOptions(engine = "fixed", parallel = 1))
         val session = SmtLibMode.newSession()
-        val solvable = session.load(source.absolutePath, common)
+        val solvable = session.load(source.absolutePath, context)
         val expected = IOException("closed consumer")
         var terminal = false
-        val failed = object : OutputProtocol by session.output(common) {
+        val failed = object : ForwardingOutput(session.output(context)) {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
                 assertEquals(false, terminal)
                 throw expected
@@ -273,7 +264,7 @@ class CliModePublicationTest {
         }
         var emitted = 0
         var completed: Verdict? = null
-        val healthy = object : OutputProtocol by session.output(common) {
+        val healthy = object : ForwardingOutput(session.output(context)) {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
                 emitted++
                 return true
@@ -287,13 +278,10 @@ class CliModePublicationTest {
         }
 
         try {
-            assertSame(expected, assertFailsWith<IOException> { SolveCore.solve(solvable, common, failed) })
+            assertSame(expected, assertFailsWith<IOException> { SolveCore.solve(solvable, context, failed) })
             SolveCore.solve(
                 solvable,
-                CommonOptions().apply {
-                    engine = "fixed"
-                    parallel = 1
-                },
+                RunContext(CliOptions(engine = "fixed", parallel = 1)),
                 healthy,
             )
         } finally {
@@ -375,7 +363,7 @@ class CliModePublicationTest {
         val protocol = SmtLibOutput()
         val values = mutableListOf<BigFraction>()
         var returned = false
-        val output = object : OutputProtocol by protocol {
+        val output = object : ForwardingOutput(protocol) {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
                 assertFalse(returned)
                 values += assertIs<SourceValue.Rational>(objective).value
@@ -544,7 +532,7 @@ class CliModePublicationTest {
             writeText("(declare-const x Real) (assert (= (* x x) 2)) (assert (> x 0)) (minimize x)")
             deleteOnExit()
         }
-        val solvable = SmtLibMode.newSession().load(source.absolutePath, CommonOptions().apply { engine = "cp" })
+        val solvable = SmtLibMode.newSession().load(source.absolutePath, RunContext(CliOptions(engine = "cp")))
         val pipeline = assertIs<SourceRendering.ExactSource>(solvable.rendering)
         val execution = assertIs<SourceExecutionResult.Quadratic>(
             SourceSetup.execute(SourceExecutionRequest(assertNotNull(solvable.sourceInvocation))),

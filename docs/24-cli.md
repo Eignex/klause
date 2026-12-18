@@ -38,7 +38,18 @@ cache is missing or incompatible. For troubleshooting, add `-XX:AOTMode=on` to f
 cannot load the cache.
 See the [Java launcher reference](https://docs.oracle.com/en/java/javase/25/docs/specs/man/java.html#ahead-of-time-cache).
 
-## Formats and dispatch
+## Commands, formats and dispatch
+
+The root command exposes five subcommands:
+
+- `solve [options] <file>` (also the direct shorthand `klause [options] <file>`): solves one model
+  with strict unknown-flag rejection and extension-based format detection.
+- `fzn [options] <file>`: MiniZinc/FlatZinc solver protocol entry point. Always selects MiniZinc
+  mode and ignores unknown flags with a stderr note so standard MiniZinc flags Klause does not
+  implement do not abort a run.
+- `params [filter]`: lists available `--param key=value` solver parameters and environment knobs.
+- `formats`: lists supported input formats, extensions, aliases and compression suffixes.
+- `completions bash|zsh|fish`: emits a shell completion script.
 
 | Format name | Extensions | Output |
 |---|---|---|
@@ -49,21 +60,26 @@ See the [Java launcher reference](https://docs.oracle.com/en/java/javase/25/docs
 | `opb` | `.opb`, `.wbo` | Pseudo-Boolean status, objective and assignment |
 | `wcnf` | `.wcnf` | Weighted MaxSAT status, objective and assignment |
 | `mps` | `.mps` | Linear/mixed-integer status, objective and named values |
+| `lp` | `.lp` | Linear/mixed-integer status, objective and named values |
+| `nl` | `.nl` | AMPL `.nl` status, objective and named values |
 
-`--format <name>` (alias `--mode`) takes priority over the input extension; an
-unrecognized extension defaults to MiniZinc mode. A trailing `.zst`, `.xz`, `.gz` or `.bz2`
-suffix is set aside before the extension is matched, and reading it can require the
-matching decompressor (`zstd`, `xz`, `gzip`, `bzip2`) on `PATH`. MiniZinc source
+`--format <name>` (alias `--mode`) takes priority over the input extension. Under `solve` (and
+direct shorthand), an unrecognized extension exits with status 2 and asks for `--format`; under
+`fzn`, MiniZinc mode is always selected. Passing `-` as the input path reads a text format from
+stdin when `--format` is given (or under `fzn`); binary `.nl` rejects stdin. A trailing `.zst`,
+`.xz`, `.gz` or `.bz2` suffix is set aside before the extension is matched, and reading it can
+require the matching decompressor (`zstd`, `xz`, `gzip`, `bzip2`) on `PATH`. MiniZinc source
 models go through the
 [MiniZinc integration](../klause-mzn-lib/README.md), which compiles them to FlatZinc
-first. The registry in
-[Main.kt](../klause-cli/src/commonMain/kotlin/com/eignex/klause/cli/Main.kt) and the
-flags in [CliMode.kt](../klause-cli/src/commonMain/kotlin/com/eignex/klause/cli/CliMode.kt)
+first. The command definitions in
+[KlauseCommand.kt](../klause-cli/src/commonMain/kotlin/com/eignex/klause/cli/command/KlauseCommand.kt),
+dispatch in [Main.kt](../klause-cli/src/commonMain/kotlin/com/eignex/klause/cli/Main.kt) and
+mode registry in [CliMode.kt](../klause-cli/src/commonMain/kotlin/com/eignex/klause/cli/mode/CliMode.kt)
 define supported names, aliases and help text.
 
-Usage, configuration and format errors exit with status 2. Status 3 reports an
-`UnsoundnessException` that reached the CLI: an independent check refuted an engine verdict.
-It marks a solver defect, never a property of the input.
+Usage, configuration, file I/O and format errors exit with status 2 without stack traces. Status 3
+reports an `UnsoundnessException` that reached the CLI: an independent check refuted an engine
+verdict. It marks a solver defect, never a property of the input.
 
 Each loader closes its input source when parsing returns or fails, including when
 the parser stops before end of file. Compressed sources release their readers and
@@ -138,9 +154,11 @@ proof. A representation decline does not mean that a search budget was exhausted
 
 ## Flags
 
-Solver-control flags are common to every mode; `--help` lists every flag. Unknown flags
-are ignored with a note on stderr, since MiniZinc may pass standard flags that Klause does
-not implement.
+Solver-control flags are common to `solve` and `fzn`; `--help` lists root subcommands and
+`solve --help` / `fzn --help` list every flag. `solve` (and direct shorthand) rejects unknown
+flags with exit status 2; `fzn` ignores unknown flags with a note on stderr for MiniZinc
+compatibility. Verbose `-v` diagnostics on stderr use the active format's comment prefix (`%` for
+MiniZinc, `;` for SMT-LIB, `c` for others).
 
 The `source-cuts`, `source-point-cuts` and `source-aggregate-cuts` Boolean parameters
 configure [source cut selection](20-linear-programming.md#cuts) in admitted numerical
@@ -181,7 +199,8 @@ this is separate from heap measurements and diagnostic payload-category sums.
   single complete backtrack traversal for every engine; only an exhausted traversal
   earns the completeness marker. Reaching `-n` retains the requested witnesses
   without that marker.
-- `-t <ms>` time limit, `-r <seed>`, `-s` statistics, `-v` verbose.
+- `-t <duration>` time limit in bare milliseconds or duration syntax (`500ms`, `30s`, `2m`, `1h`,
+  `1m30s`), `-r <seed>`, `-s` statistics, `-v` verbose.
 - `--debug`: enable statistics and lightweight runtime instrumentation. The same
   setting is available as `klause.debug=true` / `KLAUSE_DEBUG=true`.
 - `-p <n>`: parallelism. Portfolio engines run sequentially at `n=1` and use up to
@@ -231,12 +250,12 @@ this is separate from heap measurements and diagnostic payload-category sums.
   see [Boolean task coverage](15-portfolio-scheduling.md#boolean-task-sharing)),
   `dry-run-presolve=true` for a preparation summary without solving, and presolve
   effort ([presolve](07-presolve.md)).
-- `--ozn FILE` (MiniZinc mode): render output with the native `.ozn` applier
-  instead of `solns2out`.
-- `--output-complete-assignment` (MiniZinc mode): include bounded original integer
-  and Boolean coordinates as diagnostic comments, including hidden FlatZinc variables.
-  The [output contract](04-finite-formats.md#minizinc-output-rendering) defines limits
-  and unavailable markers. This capture does not validate the assignment.
+- `--ozn FILE` (MiniZinc/FlatZinc mode only): render output with the native `.ozn` applier
+  instead of `solns2out`. Rejected on non-MiniZinc formats.
+- `--output-complete-assignment` (MiniZinc/FlatZinc mode only): include bounded original integer
+  and Boolean coordinates as diagnostic comments, including hidden FlatZinc variables. Rejected on
+  non-MiniZinc formats. The [output contract](04-finite-formats.md#minizinc-output-rendering)
+  defines limits and unavailable markers. This capture does not validate the assignment.
 
 ### Arithmetic routes
 
@@ -415,11 +434,12 @@ replaces its default independently, and explicit source bounds stay authoritativ
 | `--float-semantics continuous` | Continuous source real coordinates |
 | `--source-absolute-tolerance N` / `--source-relative-tolerance N` | Source feasibility slack components |
 | `--source-absolute-optimality-tolerance N` / `--source-relative-optimality-tolerance N` | Source optimality gap components |
-| `--pin-absent-optional-values true\|false` | Canonical value of absent optional coordinates |
+| `--pin-absent-optional-values` / `--no-pin-absent-optional-values` | Canonical value of absent optional coordinates (also accepts legacy `true\|false` values) |
 | `--source-infinite-bound N` | Least bound or row-side magnitude read as infinite |
 | `--source-small-coefficient N` / `--source-large-coefficient N` | Greatest constraint coefficient magnitude read as zero; least magnitude that is rejected, or `none` |
 
-`--source-tolerance-envelope true` opts an MPS source into exact LP separation and
+`--source-tolerance-envelope` / `--no-source-tolerance-envelope` (also accepting legacy
+`true|false` values) opts an MPS source into exact LP separation and
 completion over its absolute-tolerance accepted set. It requires zero relative
 feasibility tolerance. Binary64 MPS with only integer columns widens its rows the
 same way without the option when relative tolerance is zero and nominal equivalence
@@ -449,9 +469,9 @@ authority. [FlatZinc floats](04-finite-formats.md#flatzinc-floats) define source
 
 ## Environment knobs
 
-The CLI captures its configuration in `CommonOptions` before loading the input, so
-later changes to library defaults cannot change the run. Process-wide defaults are
-read as a JVM system property or as the uppercased environment variable
+The CLI captures parsed flags in an immutable `CliOptions` and per-run configuration in
+`RunContext` before loading the input, without mutating `KlauseConfig.current`. Process-wide
+defaults are read as a JVM system property or as the uppercased environment variable
 (`klause.bitset.threshold` → `KLAUSE_BITSET_THRESHOLD`); a flag overrides either.
 They cover the default engine, arm-pool size, LP ceiling, LP and domain resource
 limits, and the preparation budget (`klause.presolve.budget.ms`,

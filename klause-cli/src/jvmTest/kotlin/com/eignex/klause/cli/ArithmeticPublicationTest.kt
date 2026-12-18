@@ -1,5 +1,7 @@
 package com.eignex.klause.cli
-
+import com.eignex.klause.cli.mode.SmtLibOutput
+import com.eignex.klause.cli.output.ArithmeticPublication
+import com.eignex.klause.cli.output.ForwardingOutput
 import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.util.numbers.BigFraction
 import java.io.IOException
@@ -13,7 +15,7 @@ class ArithmeticPublicationTest {
     @Test
     fun `an accepted identity should suppress a final equivalent source-owned representation`() {
         var emitted = 0
-        val output = object : OutputProtocol by SmtLibOutput() {
+        val output = object : ForwardingOutput(SmtLibOutput()) {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
                 emitted++
                 return true
@@ -34,7 +36,7 @@ class ArithmeticPublicationTest {
     fun `source refinement should be able to veto a repeated accepted identity`() {
         var permitted = true
         var emitted = 0
-        val output = object : OutputProtocol by SmtLibOutput() {
+        val output = object : ForwardingOutput(SmtLibOutput()) {
             override fun arithmeticSourceValue(objective: SourceValue): SourceValue? =
                 if (permitted) objective else null
 
@@ -80,7 +82,7 @@ class ArithmeticPublicationTest {
     @Test
     fun `two accepted incumbents should reach the consumer before terminal return`() {
         val received = mutableListOf<Pair<String, SourceValue>>()
-        val output = object : OutputProtocol by SmtLibOutput() {
+        val output = object : ForwardingOutput(SmtLibOutput()) {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
                 received.add(rendered to objective)
                 return true
@@ -101,7 +103,7 @@ class ArithmeticPublicationTest {
     @Test
     fun `repeating the final assignment and objective should emit no duplicate`() {
         val received = mutableListOf<String>()
-        val output = object : OutputProtocol by SmtLibOutput() {
+        val output = object : ForwardingOutput(SmtLibOutput()) {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
                 received.add(rendered)
                 return true
@@ -118,7 +120,7 @@ class ArithmeticPublicationTest {
 
     @Test
     fun `consumer failure should propagate without recording successful publication`() {
-        val output = object : OutputProtocol by SmtLibOutput() {
+        val output = object : ForwardingOutput(SmtLibOutput()) {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
                 error("closed output")
             }
@@ -136,7 +138,7 @@ class ArithmeticPublicationTest {
     fun `a source renderer veto should not be counted or retained as a publication`() {
         var permitted = false
         var emitted = 0
-        val output = object : OutputProtocol by SmtLibOutput() {
+        val output = object : ForwardingOutput(SmtLibOutput()) {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
                 if (!permitted) return false
                 emitted++

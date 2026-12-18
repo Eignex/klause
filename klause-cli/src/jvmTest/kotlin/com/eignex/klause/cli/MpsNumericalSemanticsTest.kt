@@ -1,5 +1,10 @@
 package com.eignex.klause.cli
-
+import com.eignex.klause.cli.config.CliOptions
+import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.mode.MpsMode
+import com.eignex.klause.cli.output.linearFeasibilityRowScale
+import com.eignex.klause.cli.output.linearNumericalSemantics
+import com.eignex.klause.cli.output.linearOptimalityTolerance
 import com.eignex.klause.formats.mps.mpsSemantics
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceFormat
@@ -19,15 +24,15 @@ class MpsNumericalSemanticsTest {
         }
         val bytes = ByteArrayOutputStream()
         val previous = System.out
-        val options = CommonOptions().apply { exact = true }
+        val context = RunContext(CliOptions(exact = true))
         try {
             System.setOut(PrintStream(bytes))
 
-            MpsMode.newSession().load(source.absolutePath, options)
+            MpsMode.newSession().load(source.absolutePath, context)
 
             assertEquals(
-                "c numericalSemantics=${linearNumericalSemantics(checkNotNull(options.sourceSemantics))}\n" +
-                    "c optimalityTolerance=${linearOptimalityTolerance(checkNotNull(options.sourceSemantics))}\n",
+                "c numericalSemantics=${linearNumericalSemantics(checkNotNull(context.sourceSemantics))}\n" +
+                    "c optimalityTolerance=${linearOptimalityTolerance(checkNotNull(context.sourceSemantics))}\n",
                 bytes.toString().replace("\r\n", "\n"),
             )
         } finally {
@@ -78,11 +83,11 @@ class MpsNumericalSemanticsTest {
 
     @Test
     fun `exact MPS loading should print a zero optimality gap`() {
-        val options = CommonOptions().apply { exact = true }
+        val context = RunContext(CliOptions(exact = true))
 
-        options.sourceOverrides(mpsSemantics)
+        context.sourceOverrides(mpsSemantics)
 
-        val exported = linearOptimalityTolerance(checkNotNull(options.sourceSemantics))
+        val exported = linearOptimalityTolerance(checkNotNull(context.sourceSemantics))
         assertContains(exported.substringAfter("\"effective\":"),
             "{\"absolute\":\"0/1\",\"relative\":\"0/1\"}")
     }

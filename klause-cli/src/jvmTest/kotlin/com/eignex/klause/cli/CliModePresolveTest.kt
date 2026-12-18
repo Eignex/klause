@@ -1,5 +1,14 @@
 package com.eignex.klause.cli
-
+import com.eignex.klause.cli.config.CliKnobs
+import com.eignex.klause.cli.config.CliOptions
+import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.config.derivedPresolveBudgetMs
+import com.eignex.klause.cli.config.presolveWorkFor
+import com.eignex.klause.cli.config.routingSlice
+import com.eignex.klause.cli.driver.SolveCore
+import com.eignex.klause.cli.driver.SourceRendering
+import com.eignex.klause.cli.driver.printFiniteLinearSourcePreparation
+import com.eignex.klause.cli.mode.SmtLibMode
 import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.IntDomain
@@ -204,28 +213,27 @@ class CliModePresolveTest {
 
     @Test
     fun `routing and source preparation should share one presolve allowance`() {
-        val common = CommonOptions().apply {
-            timeLimitMs = 60_000L
-            deadlineAtMs = nowMillis() + 60_000L
-        }
-        assertFalse(common.routingCancellation()())
-        val shared = requireNotNull(common.presolveBudget)
+        val context = RunContext(CliOptions(timeLimitMs = 60_000L))
+        assertFalse(context.routingCancellation()())
+        val shared = requireNotNull(context.presolveBudget)
         assertEquals(presolveWorkFor(6_000L), shared.allowance)
 
         shared.charge(shared.allowance)
-        val (cancel, budget) = SolveCore.presolveAllowance(common, ExecutionControl.Never)
+        val (cancel, budget) = SolveCore.presolveAllowance(context, ExecutionControl.Never)
         assertSame(shared, budget)
         assertTrue(cancel())
     }
 
     @Test
     fun `elapsed presolve exhaustion should preserve the search cancellation`() {
-        val common = CommonOptions().apply { timeLimitMs = 10_000L }
-        val shared = requireNotNull(common.sharedPresolveBudget())
-        common.presolveTimeCancellation = ExecutionControl { true }
+        val context = RunContext(
+            CliOptions(timeLimitMs = 10_000L),
+            presolveTimeCancellationOverride = ExecutionControl { true },
+        )
+        val shared = requireNotNull(context.presolveBudget)
 
         val solveCancellation = ExecutionControl { false }
-        val (cancel, budget) = SolveCore.presolveAllowance(common, solveCancellation)
+        val (cancel, budget) = SolveCore.presolveAllowance(context, solveCancellation)
 
         assertTrue(cancel())
         assertSame(shared, budget)
@@ -247,15 +255,12 @@ class CliModePresolveTest {
 
     @Test
     fun `routing allowance should not restart after local exhaustion`() {
-        val common = CommonOptions().apply {
-            timeLimitMs = 60_000L
-            deadlineAtMs = nowMillis() + 60_000L
-        }
-        val route = common.routingCancellation()
-        val parent = common.presolveBudget
+        val context = RunContext(CliOptions(timeLimitMs = 60_000L))
+        val route = context.routingCancellation()
+        val parent = context.presolveBudget
 
-        assertTrue(route === common.routingCancellation())
-        assertSame(parent, common.presolveBudget)
+        assertTrue(route === context.routingCancellation())
+        assertSame(parent, context.presolveBudget)
     }
 
     @Test
@@ -276,17 +281,14 @@ class CliModePresolveTest {
         try {
             System.setProperty(CliKnobs.presolveBudgetMs, "12000")
             System.setProperty(CliKnobs.presolveBudgetFraction, "0.02")
-            val common = CommonOptions().apply {
-                timeLimitMs = 60_000L
-                deadlineAtMs = nowMillis() + 60_000L
-            }
-            assertFalse(common.routingCancellation()())
-            val shared = requireNotNull(common.presolveBudget)
+            val context = RunContext(CliOptions(timeLimitMs = 60_000L))
+            assertFalse(context.routingCancellation()())
+            val shared = requireNotNull(context.presolveBudget)
             assertEquals(presolveWorkFor(12_000L), shared.allowance)
 
             System.setProperty(CliKnobs.presolveBudgetMs, "1")
-            SolveCore.presolveAllowance(common, ExecutionControl.Never)
-            assertSame(shared, common.presolveBudget)
+            SolveCore.presolveAllowance(context, ExecutionControl.Never)
+            assertSame(shared, context.presolveBudget)
         } finally {
             if (oldBudget == null) {
                 System.clearProperty(CliKnobs.presolveBudgetMs)
@@ -308,12 +310,9 @@ class CliModePresolveTest {
         try {
             System.setProperty(CliKnobs.presolveBudgetMs, "invalid")
             System.setProperty(CliKnobs.presolveBudgetFraction, "0.2")
-            val common = CommonOptions().apply {
-                timeLimitMs = 60_000L
-                deadlineAtMs = nowMillis() + 60_000L
-            }
-            assertFalse(common.routingCancellation()())
-            assertEquals(presolveWorkFor(12_000L), common.presolveBudget?.allowance)
+            val context = RunContext(CliOptions(timeLimitMs = 60_000L))
+            assertFalse(context.routingCancellation()())
+            assertEquals(presolveWorkFor(12_000L), context.presolveBudget?.allowance)
         } finally {
             if (oldBudget == null) {
                 System.clearProperty(CliKnobs.presolveBudgetMs)
@@ -333,15 +332,12 @@ class CliModePresolveTest {
         val oldBudget = System.getProperty(CliKnobs.presolveBudgetMs)
         try {
             System.setProperty(CliKnobs.presolveBudgetMs, "0")
-            val common = CommonOptions().apply {
-                timeLimitMs = 60_000L
-                deadlineAtMs = nowMillis() + 60_000L
-            }
-            assertFalse(common.routingCancellation()())
-            assertTrue(common.presolveAllowanceInitialized)
-            assertEquals(null, common.presolveBudget)
+            val context = RunContext(CliOptions(timeLimitMs = 60_000L))
+            assertFalse(context.routingCancellation()())
+            assertTrue(context.presolveAllowanceInitialized)
+            assertEquals(null, context.presolveBudget)
 
-            val (cancel, budget) = SolveCore.presolveAllowance(common, ExecutionControl.Never)
+            val (cancel, budget) = SolveCore.presolveAllowance(context, ExecutionControl.Never)
             assertFalse(cancel())
             assertEquals(null, budget)
         } finally {
@@ -355,16 +351,14 @@ class CliModePresolveTest {
 
     @Test
     fun `disabled routing proof should leave presolve allowance for preparation`() {
-        val common = CommonOptions().apply {
-            timeLimitMs = 60_000L
-            deadlineAtMs = nowMillis() + 60_000L
-            engineParams += "open-bound-proof=false"
-        }
-        assertTrue(common.routingCancellation()())
-        assertTrue(common.routingCancellation()())
-        assertFalse(common.presolveAllowanceInitialized)
+        val context = RunContext(
+            CliOptions(timeLimitMs = 60_000L, engineParams = listOf("open-bound-proof=false")),
+        )
+        assertTrue(context.routingCancellation()())
+        assertTrue(context.routingCancellation()())
+        assertFalse(context.presolveAllowanceInitialized)
 
-        val (cancel, budget) = SolveCore.presolveAllowance(common, ExecutionControl.Never)
+        val (cancel, budget) = SolveCore.presolveAllowance(context, ExecutionControl.Never)
         assertFalse(cancel())
         assertEquals(presolveWorkFor(6_000L), budget?.remaining())
     }
@@ -376,23 +370,23 @@ class CliModePresolveTest {
                 "(assert (<= (+ (* 2 x) (* 3 y)) 1)) (check-sat)")
             deleteOnExit()
         }
-        val common = CommonOptions().apply { engineParams += "presolve-work-limit=1" }
+        val context = RunContext(CliOptions(engineParams = listOf("presolve-work-limit=1")))
 
-        val loaded = SmtLibMode.newSession().load(source.absolutePath, common)
+        val loaded = SmtLibMode.newSession().load(source.absolutePath, context)
 
         val pipeline = assertIs<SourceRendering.ExactSource>(loaded.rendering)
         val route = assertIs<SourceProblemRoute.OpenTheory>(pipeline.invocation.route)
         assertEquals(ProblemPipeline.EXACT_LIRA, route.request.route)
-        assertTrue(common.routingCancellation()())
-        assertFalse(common.routingPreparationCancellation().control())
+        assertTrue(context.routingCancellation()())
+        assertFalse(context.routingPreparationCancellation().control())
     }
 
     @Test
     fun `required admission should retain routing charges after optional exhaustion`() {
-        val common = CommonOptions().apply { engineParams += "presolve-work-limit=1" }
-        val optional = common.routingCancellation()
-        val required = common.routingPreparationCancellation().control
-        val budget = checkNotNull(common.presolveBudget)
+        val context = RunContext(CliOptions(engineParams = listOf("presolve-work-limit=1")))
+        val optional = context.routingCancellation()
+        val required = context.routingPreparationCancellation().control
+        val budget = checkNotNull(context.presolveBudget)
 
         required.charge(2)
 
@@ -404,15 +398,15 @@ class CliModePresolveTest {
 
     @Test
     fun `required routing admission should retain the containing deadline`() {
-        val common = CommonOptions().apply {
-            deadlineAtMs = nowMillis() - 1L
-            engineParams += "open-bound-proof=false"
-        }
+        val context = RunContext(
+            CliOptions(engineParams = listOf("open-bound-proof=false")),
+            deadlineAtMs = nowMillis() - 1L,
+        )
 
-        val stop = common.routingPreparationCancellation().control
+        val stop = context.routingPreparationCancellation().control
 
         assertTrue(stop())
-        assertFalse(common.presolveAllowanceInitialized)
+        assertFalse(context.presolveAllowanceInitialized)
     }
 
     @Test

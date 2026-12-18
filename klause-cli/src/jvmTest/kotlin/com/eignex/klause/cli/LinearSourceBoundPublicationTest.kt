@@ -1,5 +1,11 @@
 package com.eignex.klause.cli
-
+import com.eignex.klause.cli.config.CliOptions
+import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.config.SourceOptions
+import com.eignex.klause.cli.driver.SolveCore
+import com.eignex.klause.cli.driver.linearSourceSolvable
+import com.eignex.klause.cli.mode.SmtLibOutput
+import com.eignex.klause.cli.output.ForwardingOutput
 import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceRow
@@ -49,29 +55,31 @@ class LinearSourceBoundPublicationTest(private val sense: ObjectiveSense) {
             SourceSemantics(SourceFormat.MPS, feasibilityTolerance = SourceTolerance(
                 absolute = SemanticRational.of(slack.num, slack.den))).resolve(),
         )
-        val common = CommonOptions().apply {
-            engine = "mixed"
-            parallel = 1
-            statistics = true
-            presolve = "off"
-            sourceOptions.linearToleranceEnvelope = true
-        }
-        val solvable = linearSourceSolvable(SourceAttachment(source, ProblemSettings()), common, { "point" })
-        val pairs = mutableMapOf<String, String>()
-        val output = object : OutputProtocol by SmtLibOutput() {
-            override fun onAllowanceStatistics(values: List<Pair<String, String>>) {
-                pairs.putAll(values)
+        val context = RunContext(
+            CliOptions(
+                engine = "mixed",
+                parallel = 1,
+                statistics = true,
+                presolve = "off",
+                sourceOptions = SourceOptions(linearToleranceEnvelope = true),
+            ),
+        )
+        val solvable = linearSourceSolvable(SourceAttachment(source, ProblemSettings()), context, { "point" })
+        val collected = mutableMapOf<String, String>()
+        val output = object : ForwardingOutput(SmtLibOutput()) {
+            override fun onAllowanceStatistics(pairs: List<Pair<String, String>>) {
+                collected.putAll(pairs)
             }
         }
 
-        SolveCore.solve(solvable, common, output)
+        SolveCore.solve(solvable, context, output)
 
         val expected = if (sense == ObjectiveSense.MINIMIZE) BigFraction.ONE - slack
         else BigFraction.ofLong(2) + slack
-        assertEquals(expected.toString(), pairs["nativeAcceptedObjectiveBound"])
-        assertEquals("absolute-tolerance-envelope", pairs["nativeAcceptedObjectiveBoundScope"])
-        assertEquals("true", pairs["nativeAcceptedObjectiveBoundCoversTolerance"])
-        assertFalse("nativeNominalObjectiveBound" in pairs)
+        assertEquals(expected.toString(), collected["nativeAcceptedObjectiveBound"])
+        assertEquals("absolute-tolerance-envelope", collected["nativeAcceptedObjectiveBoundScope"])
+        assertEquals("true", collected["nativeAcceptedObjectiveBoundCoversTolerance"])
+        assertFalse("nativeNominalObjectiveBound" in collected)
     }
 
     @Test
@@ -86,33 +94,35 @@ class LinearSourceBoundPublicationTest(private val sense: ObjectiveSense) {
             LinearSourceObjective(listOf(LinearSourceTerm(0, third), LinearSourceTerm(1, third)),
                 SemanticRational.of(BIG_ONE, bigIntOf(10)), sense),
         )
-        val common = CommonOptions().apply {
-            engine = "mixed"
-            parallel = 1
-            statistics = true
-            presolve = "off"
-        }
-        val solvable = linearSourceSolvable(SourceAttachment(source, ProblemSettings()), common, { "point" })
-        val pairs = mutableMapOf<String, String>()
-        var result: SourceExecutionResult? = null
-        val output = object : OutputProtocol by SmtLibOutput() {
-            override fun onLinearSourceResult(value: SourceExecutionResult) {
-                result = value
+        val context = RunContext(
+            CliOptions(
+                engine = "mixed",
+                parallel = 1,
+                statistics = true,
+                presolve = "off",
+            ),
+        )
+        val solvable = linearSourceSolvable(SourceAttachment(source, ProblemSettings()), context, { "point" })
+        val collected = mutableMapOf<String, String>()
+        var captured: SourceExecutionResult? = null
+        val output = object : ForwardingOutput(SmtLibOutput()) {
+            override fun onLinearSourceResult(result: SourceExecutionResult) {
+                captured = result
             }
-            override fun onAllowanceStatistics(values: List<Pair<String, String>>) {
-                pairs.putAll(values)
+            override fun onAllowanceStatistics(pairs: List<Pair<String, String>>) {
+                collected.putAll(pairs)
             }
         }
 
-        SolveCore.solve(solvable, common, output)
+        SolveCore.solve(solvable, context, output)
 
-        assertIs<SourceExecutionResult.Finite>(result)
+        assertIs<SourceExecutionResult.Finite>(captured)
         assertEquals(if (sense == ObjectiveSense.MINIMIZE) "4/15" else "23/30",
-            pairs["nativeNominalObjectiveBound"])
+            collected["nativeNominalObjectiveBound"])
         assertEquals(if (sense == ObjectiveSense.MINIMIZE) "lower" else "upper",
-            pairs["nativeNominalObjectiveBoundDirection"])
-        assertEquals("false", pairs["nativeNominalObjectiveBoundStrict"])
-        assertEquals("nominal-source", pairs["nativeNominalObjectiveBoundScope"])
-        assertEquals("true", pairs["nativeNominalObjectiveBoundCoversTolerance"])
+            collected["nativeNominalObjectiveBoundDirection"])
+        assertEquals("false", collected["nativeNominalObjectiveBoundStrict"])
+        assertEquals("nominal-source", collected["nativeNominalObjectiveBoundScope"])
+        assertEquals("true", collected["nativeNominalObjectiveBoundCoversTolerance"])
     }
 }

@@ -1,5 +1,7 @@
 package com.eignex.klause.cli
-
+import com.eignex.klause.cli.mode.LinearSourceOutput
+import com.eignex.klause.cli.mode.renderLinearSourceWitness
+import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.checkMpsWitness
 import com.eignex.klause.formats.mps.toLinearSourceProblem

@@ -20,7 +20,21 @@ Klause is a constraint solver for satisfaction and optimization problems over Bo
 
 ## Install
 
-TODO
+Download a prebuilt native CLI binary (`klause-<version>-<os>-<arch>`) or JVM distribution from [GitHub Releases](https://github.com/Eignex/klause/releases). Native executables require no JVM; the JVM distribution requires JDK 25 or newer.
+
+To build the CLI from source:
+
+```sh
+# JVM distribution (requires JDK 25+)
+./gradlew :klause-cli:installJvmDist
+./klause-cli/build/install/klause-cli-jvm/bin/klause-cli --help
+
+# Native Linux x86-64 executable
+./gradlew :klause-cli:linkReleaseExecutableLinuxX64
+./klause-cli/build/bin/linuxX64/releaseExecutable/klause-cli.kexe --help
+```
+
+To use Klause as a Kotlin Multiplatform library, add `com.eignex:klause:<version>` from Maven Central. See the [user guide](https://eignex.com/docs/klause/) for library setup and shell completions (`klause completions bash|zsh|fish`).
 
 ## Model support
 
@@ -28,7 +42,7 @@ Boolean models can express required rules with SAT and add weighted preferences 
 
 Klause's global constraints include scheduling with variable job durations and resource demands, packing rectangles without overlap, and routing with optional stops. Weighted automata can enforce sequence rules and assign costs to valid sequences. See the [modeling vocabulary](docs/03-input-semantics.md#schema-json).
 
-Klause reads DIMACS, WCNF, OPB/WBO, XCSP3, MPS, SMT-LIB and FlatZinc, with an integration for [MiniZinc](klause-mzn-lib/README.md). You can use the same solving API across formats because Klause converts their models to a [shared representation](docs/03-input-semantics.md).
+Klause reads DIMACS, WCNF, OPB/WBO, XCSP3, MPS, LP, AMPL NL, SMT-LIB and FlatZinc, with an integration for [MiniZinc](klause-mzn-lib/README.md). You can use the same solving API across formats because Klause converts their models to a [shared representation](docs/03-input-semantics.md).
 
 ## When to use Klause
 

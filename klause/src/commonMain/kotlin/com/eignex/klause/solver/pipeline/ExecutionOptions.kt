@@ -6,7 +6,13 @@ import com.eignex.klause.meta.coreguided.CoreRefinementMode
 import com.eignex.klause.presolve.AffinePivotOrder
 
 /** A typed execution setting. Values describe policy; workers own live heuristic state. */
-class ExecutionOption<T> private constructor(internal val id: String, private val kind: ValueKind) {
+class ExecutionOption<T> private constructor(
+    /** Parameter key accepted by `--param <key>=<value>`. */
+    val id: String,
+    private val kind: ValueKind,
+) {
+    /** Human-readable description of accepted parameter values. */
+    val valueType: String get() = kind.description
     /** Bind this option to a value without command-line syntax. */
     @Suppress("UNCHECKED_CAST")
     operator fun invoke(value: T): ExecutionSetting<T> {
@@ -85,22 +91,22 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
         return value
     }
 
-    private enum class ValueKind {
-        CORE_REFINEMENT,
-        LONG,
-        POSITIVE_LONG,
-        INT,
-        DOUBLE,
-        BOOLEAN,
-        STRING,
-        VARIABLE_SELECTOR,
-        VALUE_SELECTOR,
-        SOURCES,
-        SCALAR_AXIS,
-        LABELS,
-        ALLOWANCE,
-        OPEN_BRANCHING,
-        AFFINE_PIVOT_ORDER,
+    private enum class ValueKind(val description: String) {
+        CORE_REFINEMENT("none|deletion|reasons"),
+        LONG("integer"),
+        POSITIVE_LONG("positive integer"),
+        INT("integer"),
+        DOUBLE("number"),
+        BOOLEAN("true|false"),
+        STRING("string"),
+        VARIABLE_SELECTOR("selector"),
+        VALUE_SELECTOR("selector"),
+        SOURCES("sources"),
+        SCALAR_AXIS("axis"),
+        LABELS("label,..."),
+        ALLOWANCE("auto|unlimited|<integer>"),
+        OPEN_BRANCHING("strategy"),
+        AFFINE_PIVOT_ORDER("pivot order"),
     }
 
     internal val allowance: Boolean get() = kind == ValueKind.ALLOWANCE
@@ -602,6 +608,9 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
 
         /** The `bt-arm` execution setting. */
         val backtrackArmsByLabel: ExecutionOption<List<String>> = ExecutionOption("bt-arm", ValueKind.LABELS)
+
+        /** All registered execution options in declaration order. */
+        val entries: List<ExecutionOption<*>> get() = byId.values.toList()
 
         internal val byId by lazy {
             listOf(

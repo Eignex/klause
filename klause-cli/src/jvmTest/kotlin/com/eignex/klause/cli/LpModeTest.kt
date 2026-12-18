@@ -1,5 +1,5 @@
 package com.eignex.klause.cli
-
+import com.eignex.klause.cli.output.linearFeasibilityRowScale
 import com.eignex.klause.ir.SourceFormat
 import java.io.File
 import kotlin.test.Test

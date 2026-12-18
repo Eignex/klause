@@ -1,5 +1,11 @@
 package com.eignex.klause.cli
-
+import com.eignex.klause.cli.config.CliOptions
+import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.driver.SolveCore
+import com.eignex.klause.cli.driver.linearSourceSolvable
+import com.eignex.klause.cli.mode.SmtLibOutput
+import com.eignex.klause.cli.output.ForwardingOutput
+import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceTerm
@@ -39,19 +45,21 @@ class LinearSourceSolvingTest(private val engine: String) {
                 SemanticRational.of(BIG_ONE, bigIntOf(10)), ObjectiveSense.MAXIMIZE,
             ),
         )
-        val common = CommonOptions().apply {
-            this.engine = this@LinearSourceSolvingTest.engine
-            parallel = 1
-            randomSeed = 17L
-            engineParams += "node-limit=32"
-        }
-        val solvable = linearSourceSolvable(SourceAttachment(source, ProblemSettings()), common, {
+        val context = RunContext(
+            CliOptions(
+                engine = this@LinearSourceSolvingTest.engine,
+                parallel = 1,
+                randomSeed = 17L,
+                engineParams = listOf("node-limit=32"),
+            ),
+        )
+        val solvable = linearSourceSolvable(SourceAttachment(source, ProblemSettings()), context, {
             "n=${it.values.single()}"
         })
         val points = mutableListOf<Pair<String, BigFraction>>()
         var completed: Verdict? = null
         var retained: SourceExecutionResult? = null
-        val output = object : OutputProtocol by SmtLibOutput() {
+        val output = object : ForwardingOutput(SmtLibOutput()) {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
                 points += rendered to assertIs<SourceValue.Rational>(objective).value
                 return true
@@ -64,7 +72,7 @@ class LinearSourceSolvingTest(private val engine: String) {
             }
         }
 
-        SolveCore.solve(solvable, common, output)
+        SolveCore.solve(solvable, context, output)
 
         assertEquals(listOf("n=3" to (BigFraction.ofLong(11) * BigFraction.ofLong(10).reciprocal())), points)
         if (engine in setOf("fixed", "cp", "mixed")) {

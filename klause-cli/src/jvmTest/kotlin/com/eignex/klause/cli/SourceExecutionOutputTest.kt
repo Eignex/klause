@@ -1,5 +1,16 @@
 package com.eignex.klause.cli
-
+import com.eignex.klause.cli.config.CliOptions
+import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.driver.SolveCore
+import com.eignex.klause.cli.driver.SourceRendering
+import com.eignex.klause.cli.driver.linearSourceSolvable
+import com.eignex.klause.cli.driver.preparedSourceSolvable
+import com.eignex.klause.cli.driver.reportNativeSatisfaction
+import com.eignex.klause.cli.mode.SmtLibOutput
+import com.eignex.klause.cli.output.ForwardingOutput
+import com.eignex.klause.cli.output.Verdict
+import com.eignex.klause.cli.output.VerdictContext
+import com.eignex.klause.cli.stats.presolveStatPairs
 import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceVariable
@@ -30,19 +41,21 @@ class SourceExecutionOutputTest {
             ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
         ))
         val solvable = preparedSourceSolvable(invocation, { error("open source is not finite") }, { "point" })
-        val common = CommonOptions().apply {
-            engine = "cp"
-            statistics = true
-            presolve = "off,+strengthen"
-        }
+        val context = RunContext(
+            CliOptions(
+                engine = "cp",
+                statistics = true,
+                presolve = "off,+strengthen",
+            ),
+        )
         var observed: SolveStats? = null
-        val output = object : OutputProtocol by SmtLibOutput() {
+        val output = object : ForwardingOutput(SmtLibOutput()) {
             override fun onStatistics(stats: SolveStats, solveTimeMs: Long, solutions: Long) {
                 observed = stats
             }
         }
 
-        SolveCore.solve(solvable, common, output)
+        SolveCore.solve(solvable, context, output)
 
         val pairs = presolveStatPairs(assertNotNull(observed)).toMap()
         assertEquals("off", pairs["presolveEmphasis"])
@@ -58,20 +71,22 @@ class SourceExecutionOutputTest {
         val source = SourceAttachment(
             LinearSourceProblem(listOf(LinearSourceVariable("x", true)), emptyList()), ProblemSettings(),
         )
-        val common = CommonOptions().apply {
-            engine = "cp"
-            statistics = true
-            presolve = "off"
-        }
-        val solvable = linearSourceSolvable(source, common, { "point" })
+        val context = RunContext(
+            CliOptions(
+                engine = "cp",
+                statistics = true,
+                presolve = "off",
+            ),
+        )
+        val solvable = linearSourceSolvable(source, context, { "point" })
         var observed: SolveStats? = null
-        val output = object : OutputProtocol by SmtLibOutput() {
+        val output = object : ForwardingOutput(SmtLibOutput()) {
             override fun onStatistics(stats: SolveStats, solveTimeMs: Long, solutions: Long) {
                 observed = stats
             }
         }
 
-        SolveCore.solve(solvable, common, output)
+        SolveCore.solve(solvable, context, output)
 
         val pairs = presolveStatPairs(assertNotNull(observed)).toMap()
         assertEquals("off", pairs["presolveEmphasis"])
@@ -93,7 +108,7 @@ class SourceExecutionOutputTest {
         val execution = PolynomialTheoryExecution(OpenTheoryResult.Unsat(SolveStats.EMPTY), PolynomialTheoryStats())
         var completed: Verdict? = null
         var verdictContext: VerdictContext? = null
-        val output = object : OutputProtocol by SmtLibOutput() {
+        val output = object : ForwardingOutput(SmtLibOutput()) {
             override fun onVerdictContext(context: VerdictContext) {
                 verdictContext = context
             }
@@ -123,7 +138,7 @@ class SourceExecutionOutputTest {
         )
         var completed: Verdict? = null
         var verdictContext: VerdictContext? = null
-        val output = object : OutputProtocol by SmtLibOutput() {
+        val output = object : ForwardingOutput(SmtLibOutput()) {
             override fun onVerdictContext(context: VerdictContext) {
                 verdictContext = context
             }
@@ -148,10 +163,10 @@ class SourceExecutionOutputTest {
         ))
         assertEquals(SourceExecutionKind.LINEAR, SourceSetup.executionKind(invocation))
         val solvable = preparedSourceSolvable(invocation, { error("open source is not finite") }, { "point" })
-        val common = CommonOptions().apply { engine = "cp" }
+        val context = RunContext(CliOptions(engine = "cp"))
         val points = mutableListOf<String>()
         var completed: Verdict? = null
-        val output = object : OutputProtocol by SmtLibOutput() {
+        val output = object : ForwardingOutput(SmtLibOutput()) {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean =
                 error("satisfaction has no source objective")
 
@@ -166,7 +181,7 @@ class SourceExecutionOutputTest {
             }
         }
 
-        SolveCore.solve(solvable, common, output)
+        SolveCore.solve(solvable, context, output)
 
         assertEquals(listOf("point"), points)
         assertEquals(Verdict.SATISFIABLE, completed)

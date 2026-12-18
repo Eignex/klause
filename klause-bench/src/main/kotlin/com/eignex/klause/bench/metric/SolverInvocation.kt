@@ -260,7 +260,7 @@ internal object SolverInvocation {
             if (optimize) {
                 add("-a")
                 // The objective var is usually not in the model's `output` section.
-                add("--output-objective")
+                if (entry.ref.format == Format.MINIZINC) add("--output-objective")
             }
             // No -f: the engine value encodes free vs fixed search (fixed = follow the annotation).
             s.engine?.let {

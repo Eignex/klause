@@ -1,5 +1,11 @@
 package com.eignex.klause.cli
-
+import com.eignex.klause.cli.config.CliOptions
+import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.driver.SolveCore
+import com.eignex.klause.cli.driver.linearSourceSolvable
+import com.eignex.klause.cli.mode.LinearSourceOutput
+import com.eignex.klause.cli.output.ForwardingOutput
+import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceTerm
@@ -52,22 +58,24 @@ class LinearSourceAttributionTest(
                 if (maximize) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE,
             ),
         )
-        val common = CommonOptions().apply {
-            engine = "cp"
-            this.parallel = this@LinearSourceAttributionTest.parallel
-            this.statistics = this@LinearSourceAttributionTest.statistics
-            randomSeed = 17L
-            presolve = "off"
-            lp = "off"
-            engineParams += listOf("arms=$parallel", "node-limit=32")
-        }
-        val solvable = linearSourceSolvable(SourceAttachment(source, ProblemSettings()), common, {
+        val context = RunContext(
+            CliOptions(
+                engine = "cp",
+                parallel = this@LinearSourceAttributionTest.parallel,
+                statistics = this@LinearSourceAttributionTest.statistics,
+                randomSeed = 17L,
+                presolve = "off",
+                lp = "off",
+                engineParams = listOf("arms=$parallel", "node-limit=32"),
+            ),
+        )
+        val solvable = linearSourceSolvable(SourceAttachment(source, ProblemSettings()), context, {
             "n=${it.values.single()}"
         })
         val points = mutableListOf<BigFraction>()
         val attributed = mutableListOf<BigFraction>()
         var retained: SourceExecutionResult? = null
-        val output = object : OutputProtocol by LinearSourceOutput() {
+        val output = object : ForwardingOutput(LinearSourceOutput()) {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
                 points += assertIs<SourceValue.Rational>(objective).value
                 return accepted
@@ -87,7 +95,7 @@ class LinearSourceAttributionTest(
             override fun onStatistics(stats: SolveStats, solveTimeMs: Long, solutions: Long) = Unit
         }
 
-        SolveCore.solve(solvable, common, output)
+        SolveCore.solve(solvable, context, output)
 
         assertIs<SourceExecutionResult.Finite>(retained)
         assertTrue(points.isNotEmpty())
