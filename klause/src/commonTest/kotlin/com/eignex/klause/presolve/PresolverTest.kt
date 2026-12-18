@@ -245,6 +245,89 @@ class PresolverTest {
     }
 
     @Test
+    fun `a finite run should skip clause-subsume and sparsify when source already completed on identical dimensions`() {
+        val cases = listOf(
+            "clause-subsume" to Problem(
+                3, 0, emptyArray(),
+                listOf(Clause(intArrayOf(0, 2)), Clause(intArrayOf(1, 2, 4))),
+            ),
+            "sparsify" to Problem(
+                0, 3, Array(3) { IntDomain(-5, 5) },
+                listOf(
+                    Linear(intArrayOf(2, 3, 5), intArrayOf(0, 1, 2), LinearOp.EQ, 7),
+                    Linear(intArrayOf(4, 6, 7), intArrayOf(0, 1, 2), LinearOp.LE, 12),
+                ),
+            ),
+        )
+        for ((passId, problem) in cases) {
+            val budget = PresolveBudget(Long.MAX_VALUE)
+            val config = PresolveConfig.parse("off,+$passId")
+            val context = PresolveContext(presolveBudget = budget)
+            val source = Presolver.runSource(problem, config, context)
+            Presolver.run(source.problem.bake(), config, context)
+
+            val lanes = budget.invocations.filter { it.pass == passId }.map { it.lane to it.outcome }
+            assertEquals(
+                listOf(
+                    PresolveLane.SOURCE to PresolveInvocationOutcome.CHANGED,
+                    PresolveLane.FINITE to PresolveInvocationOutcome.ELIGIBILITY_SKIP,
+                ),
+                lanes,
+                passId,
+            )
+        }
+    }
+
+    @Test
+    fun `a finite run should analyse clause-subsume and sparsify when finite changes the model`() {
+        val clauseBudget = PresolveBudget(Long.MAX_VALUE)
+        val clauseConfig = PresolveConfig.parse("off,+clause-subsume")
+        val clauseContext = PresolveContext(presolveBudget = clauseBudget)
+        val clauseSource = Presolver.runSource(
+            Problem(3, 0, emptyArray(), listOf(Clause(intArrayOf(0, 2)), Clause(intArrayOf(1, 2, 4)))),
+            clauseConfig,
+            clauseContext,
+        )
+        val extraClause = Clause(intArrayOf(0, 4))
+        Presolver.run(
+            Problem(clauseSource.problem.numBoolVars, 0, emptyArray(),
+                clauseSource.problem.factors.toList() + extraClause)
+                .bake(),
+            clauseConfig,
+            clauseContext,
+        )
+        assertEquals(
+            PresolveInvocationOutcome.COMPLETE_MISS,
+            clauseBudget.invocations.last { it.pass == "clause-subsume" }.outcome,
+        )
+
+        val sparsifyBudget = PresolveBudget(Long.MAX_VALUE)
+        val sparsifyConfig = PresolveConfig.parse("off,+sparsify")
+        val sparsifyContext = PresolveContext(presolveBudget = sparsifyBudget)
+        val sparsifySource = Presolver.runSource(
+            Problem(
+                0, 3, Array(3) { IntDomain(-5, 5) },
+                listOf(
+                    Linear(intArrayOf(2, 3, 5), intArrayOf(0, 1, 2), LinearOp.EQ, 7),
+                    Linear(intArrayOf(4, 6, 7), intArrayOf(0, 1, 2), LinearOp.LE, 12),
+                ),
+            ),
+            sparsifyConfig,
+            sparsifyContext,
+        )
+        val extraRow = Linear(intArrayOf(4, 6, 9), intArrayOf(0, 1, 2), LinearOp.LE, 15)
+        Presolver.run(
+            Problem(0, 3, Array(3) { IntDomain(-5, 5) }, sparsifySource.problem.factors.toList() + extraRow).bake(),
+            sparsifyConfig,
+            sparsifyContext,
+        )
+        assertEquals(
+            PresolveInvocationOutcome.CHANGED,
+            sparsifyBudget.invocations.last { it.pass == "sparsify" }.outcome,
+        )
+    }
+
+    @Test
     fun `a source symmetry run over finite columns should decline so the finite lane analyses them`() {
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 3) }, listOf(
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 4),

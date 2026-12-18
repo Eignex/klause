@@ -46,7 +46,7 @@ cursors on the session matrix, waking when a relevant revision changes while
 unrelated slot, pin and range changes keep them parked: parity elimination watches
 XOR and exact integral equality slots, participating Boolean pins and integer
 columns; coefficient strengthening watches live linear, indicator and linear-form
-slots and their participating columns; opt-in row sparsification watches complete
+slots and their participating columns; row sparsification watches complete
 integral rows only. Tracking reads only logged deltas since each watch cursor and
 dies with its session. A changed revision establishes eligibility, not an obligation
 to spend, and other parked analyses keep their completed misses. These signals are

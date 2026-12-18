@@ -63,7 +63,7 @@ Rarest-partner incidence and row widths bound candidate scans by indexed size
 and an absolute work cap. Definitions store sorted signed-word partner terms
 and retain their traversal order for anchor selection and bounded matching.
 
-Opt-in `+sparsify` subtracts retained unconditional integer equalities from complete
+Row sparsification subtracts retained unconditional integer equalities from complete
 single-row factors, accepting only fewer nonzero terms. Positive target scaling
 preserves the comparison; no domain, objective or variable elimination is involved.
 Sparsification holds normalized candidates as sorted signed-word rows and
@@ -188,7 +188,7 @@ Like dual fixing, this rule is excluded from complete-coverage queries.
 
 ### Boolean reductions
 
-Opt-in `+clause-subsume` removes a clause implied by a retained subset and shortens
+Original-clause subsumption removes a clause implied by a retained subset and shortens
 clauses by self-subsuming resolution directly over the session matrix's clause
 slots, shared occurrence index and change cursors, folding unit clauses into
 Boolean column pins and empty clauses into refutations. It indexes clean Boolean

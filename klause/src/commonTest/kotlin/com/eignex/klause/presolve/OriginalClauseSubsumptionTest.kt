@@ -183,10 +183,27 @@ class OriginalClauseSubsumptionTest {
     }
 
     @Test
-    fun `automatic presets should keep the unpromoted pass disabled`() {
-        for (emphasis in PresolveEmphasis.entries) {
-            assertFalse(PresolveConfig(emphasis).resolved(PresolvePass.SUBSUME_CLAUSES, PresolveContext.EMPTY))
+    fun `default and aggressive presets should enable clause subsumption including weighted clauses`() {
+        for (context in listOf(PresolveContext.EMPTY, PresolveContext(solutionSetSensitive = true))) {
+            for (emphasis in PresolveEmphasis.entries) {
+                val expected = emphasis == PresolveEmphasis.DEFAULT || emphasis == PresolveEmphasis.AGGRESSIVE
+                assertEquals(
+                    expected,
+                    PresolveConfig(emphasis).resolved(PresolvePass.SUBSUME_CLAUSES, context),
+                    "$emphasis $context",
+                )
+            }
         }
+        assertTrue(
+            PresolveConfig.DEFAULT
+                .forWeightedClauses()
+                .resolved(PresolvePass.SUBSUME_CLAUSES, PresolveContext.EMPTY),
+        )
+        assertFalse(
+            PresolveConfig(PresolveEmphasis.CONSERVATIVE)
+                .forWeightedClauses()
+                .resolved(PresolvePass.SUBSUME_CLAUSES, PresolveContext.EMPTY),
+        )
         assertEquals(TransformationGuarantees.IDENTITY, PresolvePass.SUBSUME_CLAUSES.guarantees)
     }
 }

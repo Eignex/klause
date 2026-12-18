@@ -86,14 +86,21 @@ class PresolveBudget(
     // Whether the source lane's last invocation of [pass] completed over a model of [input]'s dimensions, so a
     // finite run of a [PresolvePass.finiteRepeatsSource] pass would repeat it. A reduction counts as completed
     // too, above [PresolveTiming.FAST]: the round engine never reruns a costly pass for its own change alone.
-    internal fun sourceCovers(pass: PresolvePass, input: PresolveSizeStats): Boolean {
-        if (!pass.finiteRepeatsSource || input.occurrences == null) return false
+    internal fun sourceCovers(
+        pass: PresolvePass,
+        input: PresolveSizeStats,
+        allowUnmeasuredOccurrences: Boolean = false,
+    ): Boolean {
+        if (!pass.finiteRepeatsSource) return false
+        if (input.occurrences == null && !allowUnmeasuredOccurrences) return false
         val last = observations.lastOrNull { it.pass == pass.id && it.lane == PresolveLane.SOURCE } ?: return false
         val completed = last.outcome == PresolveInvocationOutcome.COMPLETE_MISS ||
             (last.outcome == PresolveInvocationOutcome.CHANGED && pass.timing != PresolveTiming.FAST)
         if (!completed) return false
         val output = last.output
-        return output.occurrences == input.occurrences && output.factors == input.factors &&
+        if (output.occurrences == null) return false
+        val occurrencesMatch = input.occurrences == null || output.occurrences == input.occurrences
+        return occurrencesMatch && output.factors == input.factors &&
             output.booleans == input.booleans && output.integers == input.integers && output.reals == input.reals
     }
 
