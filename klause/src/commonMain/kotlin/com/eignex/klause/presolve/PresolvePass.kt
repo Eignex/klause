@@ -275,7 +275,7 @@ enum class PresolvePass(
 
     /**
      * Interchangeable-variable, block and value symmetry breaking. On a source model only the breaks a
-     * theory can own are posted; see [SymmetryBreaking.breakSourceSymmetries].
+     * theory can own are posted; see [SymmetryBreaking].
      */
     BREAK_SYMMETRIES(
         "symmetry",
