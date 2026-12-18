@@ -78,11 +78,10 @@ kotlin {
 val cliTierJvmOpt = "-XX:TieredStopAtLevel=1"
 
 // Class loading and linking take a large share of a short JVM solve, so the JVM distribution ships an AOT
-// cache recorded by a training run over the inputs below. The launcher maps it when it matches the running
-// JDK and jars and starts without it otherwise. A rejected cache logs to stdout, where solver output goes,
-// so the launcher silences the cache's log tags.
+// cache recorded by a training run over the inputs below, next to the recording JDK's release file. The
+// launcher passes the cache only under a JDK with the same release file; the snippets in launcher/ hold that
+// check. A rejected cache logs to stdout, where solver output goes, so both runs silence its log tags.
 val aotCacheName = "klause-cli.aot"
-val aotAppHome = "__APP_HOME__"
 val aotLogJvmOpt = "-Xlog:aot*=off,cds*=off"
 val aotTrainingCorpus = rootProject.layout.projectDirectory.dir("klause-bench/smoke-corpus")
 val aotTrainingCases = listOf(
@@ -110,19 +109,37 @@ val aotTrainingCases = listOf(
 )
 
 val startScriptsForJvm = tasks.named<CreateStartScripts>("startScriptsForJvm")
+val isWindows = System.getProperty("os.name").startsWith("Windows")
+
+fun javaFeatureVersion(javaHome: File): Int? = javaHome.resolve("release").takeIf { it.isFile }?.readLines()
+    ?.firstOrNull { it.startsWith("JAVA_VERSION=") }
+    ?.substringAfter('=')?.trim('"')?.substringBefore('.')?.toIntOrNull()
+
+val aotTrainingJavaHome: Provider<File> = providers.environmentVariable("JAVA_HOME")
+    .map { File(it) }
+    .filter { (javaFeatureVersion(it) ?: 0) >= 25 }
+    .orElse(
+        javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) }
+            .map { it.metadata.installationPath.asFile },
+    )
 
 tasks.withType<CreateStartScripts>().configureEach {
     // Locals keep script object references out of the configuration cache.
-    val appHome = aotAppHome
-    val launcherJvmOpts = listOf(cliTierJvmOpt, "-XX:AOTCache=$appHome/lib/$aotCacheName", aotLogJvmOpt)
-    inputs.property("launcherJvmOpts", launcherJvmOpts)
-    doFirst { defaultJvmOpts = (defaultJvmOpts ?: emptyList()) + launcherJvmOpts }
-    // The start script quotes its default options literally, so the cache path is spliced in afterwards.
+    val tier = cliTierJvmOpt
+    val unixSnippet = layout.projectDirectory.file("launcher/aot-cache.sh")
+    val windowsSnippet = layout.projectDirectory.file("launcher/aot-cache.bat")
+    inputs.files(unixSnippet, windowsSnippet).withPathSensitivity(PathSensitivity.RELATIVE)
+    doFirst { defaultJvmOpts = (defaultJvmOpts ?: emptyList()) + tier }
     doLast {
-        val unix = unixScript
-        unix.writeText(unix.readText().replace("$appHome/lib/", "'\"\$APP_HOME\"'/lib/"))
-        val windows = windowsScript
-        windows.writeText(windows.readText().replace("$appHome/lib/", "%APP_HOME%\\lib\\"))
+        fun File.insert(anchor: Regex, snippet: String, before: Boolean) {
+            val text = readText()
+            val match = checkNotNull(anchor.find(text)) { "$name has no line matching $anchor" }
+            val at = if (before) match.range.first else match.range.last + 1
+            writeText(text.substring(0, at) + snippet + text.substring(at))
+        }
+        unixScript.insert(Regex("(?m)^DEFAULT_JVM_OPTS='.*'\n"), unixSnippet.asFile.readText(), before = false)
+        val windowsText = windowsSnippet.asFile.readText().replace(Regex("\r?\n"), "\r\n")
+        windowsScript.insert(Regex("(?m)^set CLASSPATH="), windowsText, before = true)
     }
 }
 
@@ -141,9 +158,15 @@ val recordAotCache = tasks.register<JavaExec>("recordAotCache") {
     dependsOn(stageAotTrainingLib)
     classpath(stagedLib.zip(launcherOrder) { lib, names -> names.map { lib.file(it) } })
     mainClass.set("com.eignex.klause.cli.AotTraining")
-    javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) })
+    // The launcher's JDK records the cache, so it maps at run time: JAVA_HOME when it holds JDK 25 or newer,
+    // as the launcher prefers it, else the build toolchain.
+    val javaHome = aotTrainingJavaHome.get()
+    setExecutable(javaHome.resolve(if (isWindows) "bin/java.exe" else "bin/java").absolutePath)
+    val jdkRelease = javaHome.resolve("release")
+    inputs.file(jdkRelease).withPathSensitivity(PathSensitivity.NONE)
     val cache = layout.buildDirectory.file("aot-training/$aotCacheName")
-    outputs.file(cache)
+    val release = layout.buildDirectory.file("aot-training/$aotCacheName.release")
+    outputs.files(cache, release)
     val corpus = aotTrainingCorpus
     val cases = aotTrainingCases
     inputs.files(cases.map { corpus.file(it.first()) }).withPathSensitivity(PathSensitivity.RELATIVE)
@@ -158,8 +181,14 @@ val recordAotCache = tasks.register<JavaExec>("recordAotCache") {
             separator + corpus.file(case.first()).asFile.absolutePath + case.drop(1) + listOf("-t", "10000")
         }
     }
-    doFirst { cache.get().asFile.delete() }
-    doLast { check(cache.get().asFile.isFile) { "the training run wrote no AOT cache" } }
+    doFirst {
+        cache.get().asFile.delete()
+        release.get().asFile.delete()
+    }
+    doLast {
+        check(cache.get().asFile.isFile) { "the training run wrote no AOT cache" }
+        jdkRelease.copyTo(release.get().asFile, overwrite = true)
+    }
 }
 
 the<DistributionContainer>().named("jvm") {
