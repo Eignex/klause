@@ -440,10 +440,6 @@ internal class CpToLpRelaxation(
         private val colRealId = IntArrayList()
         private val colRealSign = IntArrayList()
 
-        // Primary column -> negative-part column of a split lower-unbounded real variable.
-        private val realNegOf = MutableIntIntMap()
-        private val realUpperRows = HashMap<Int, Int>()
-
         // Persistent re-binding rule for an auxiliary column: colReq(c) holds flat (intVar, value) membership
         // pairs and colPresentUpper(c) the upper bound while all hold, else the column is pinned to 0.
         // null/0 for CP-var columns and for aux columns without a rule, which keep the relaxation off the
@@ -606,30 +602,34 @@ internal class CpToLpRelaxation(
         }
 
         // A side the front-end could not bound is an artefact of the search box, so where domains honor open
-        // sides the column spans its true range and Farkas refutations or OBBT bounds hold over the
-        // unbounded model. Only the upper side opens: a lower-open column would need realColumn's
-        // x⁺ − x⁻ split, since a −2⁶² shift folds into rhs doubles whose spacing swallows ordinary
-        // right-hand sides. A closed side only forgoes global validity, never soundness.
+        // sides the column spans its true range natively and Farkas refutations or OBBT bounds hold over the
+        // unbounded model.
         override fun intColumn(intVar: Int): Int {
             checkCancellation()
             var c = if (region == null) intCol[intVar] else sparseIntCol.getOrDefault(intVar, -1)
             if (c == -1) {
                 val dom = columnDomains.intDomain(intVar)
                 val intBounds = problem.intBounds
-                val openHi = columnDomains.honorsOpenSides && !intBounds.hasUpper(intVar) && intBounds.hasLower(intVar)
+                val openLo = columnDomains.honorsOpenSides && !intBounds.hasLower(intVar)
+                val openHi = columnDomains.honorsOpenSides && !intBounds.hasUpper(intVar)
                 val template = preparationTemplates?.bound(intVar)?.takeIf {
                     it.lower == dom.min && it.upper == dom.max &&
                         it.statedLower == intBounds.hasLower(intVar) && it.statedUpper == intBounds.hasUpper(intVar)
                 }
                 if (template != null) templateBounds++
-                val lower = if (openHi) intBounds.lower(intVar) else template?.lower ?: dom.min
-                val upper = template?.upper ?: dom.max
+                val lower = if (!openLo && openHi) intBounds.lower(intVar) else template?.lower ?: dom.min
+                val upper = if (openLo && !openHi) intBounds.upper(intVar) else template?.upper ?: dom.max
                 columnBounds?.let {
                     it.first[intVar] = lower
                     it.second[intVar] = upper
                 }
-                c = if (openHi) {
-                    builder.addOpenAboveVar(lower, intCost(intVar), tag = intVar)
+                c = if (openLo || openHi) {
+                    builder.addFreeVar(
+                        if (openLo) null else lower,
+                        if (openHi) null else upper,
+                        intCost(intVar),
+                        tag = intVar,
+                    )
                 } else {
                     builder.addVar(lower, upper, intCost(intVar), tag = intVar)
                 }
@@ -645,33 +645,19 @@ internal class CpToLpRelaxation(
             return c
         }
 
-        // No CP variable backs the column, so persistent rebinding and reduced-cost fixing skip it. Finite
-        // lower bounds become column shifts; a lower-open variable splits as x = x⁺ − x⁻ with mirrored
-        // coefficients and costs and a finite upper bound as the row x⁺ − x⁻ ≤ hi. The probe stand-in is
-        // only a box bound: as a shift it would erase small right-hand sides through cancellation.
+        // No CP variable backs the column, so persistent rebinding and reduced-cost fixing skip it. Native [l, u]
+        // bounds carry open lower and upper sides directly without splitting into a signed pair.
         override fun realColumn(realVar: Int): Int {
             var c = if (region == null) realCol[realVar] else sparseRealCol.getOrDefault(realVar, -1)
             if (c == -1) {
                 val lo = problem.realLower[realVar]
                 val hi = problem.realUpper[realVar]
-                if (lo.isFinite()) {
-                    c = builder.addRealVar(
-                        lower = lo,
-                        upper = if (hi.isFinite()) hi else null,
-                        cost = realCost(realVar),
-                    )
-                    registerRealCol(realVar, sign = 1)
-                } else {
-                    c = builder.addRealVar(lower = 0.0, upper = null, cost = realCost(realVar))
-                    registerRealCol(realVar, sign = 1)
-                    val neg = builder.addRealVar(lower = 0.0, upper = null, cost = -realCost(realVar))
-                    registerRealCol(realVar, sign = -1)
-                    realNegOf.put(c, neg)
-                    if (hi.isFinite()) {
-                        realUpperRows[builder.rowCount] = realVar
-                        builder.addRealRow(intArrayOf(c, neg), doubleArrayOf(1.0, -1.0), Relation.LE, hi)
-                    }
-                }
+                c = builder.addRealVar(
+                    lower = lo.takeIf { it.isFinite() },
+                    upper = hi.takeIf { it.isFinite() },
+                    cost = realCost(realVar),
+                )
+                registerRealCol(realVar, sign = 1)
                 if (region == null) realCol[realVar] = c else sparseRealCol.put(realVar, c)
             }
             return c
@@ -966,7 +952,6 @@ internal class CpToLpRelaxation(
                 gatedRows = gatedRowList.toIntArray(),
                 gatedAux = gatedAuxList.toIntArray(),
                 gatedWhenTrue = BooleanArray(gatedWhenTrueList.size) { gatedWhenTrueList[it] == 1 },
-                realUpperRows = realUpperRows.toMap(),
                 preparationTemplates = preparationTemplates,
             ).also { templateStats?.observeTemplateUse(templateRows, templateBounds) }
         }
@@ -1189,17 +1174,7 @@ internal class CpToLpRelaxation(
         private fun addSourceRow(
             columns: IntArray, coeffs: LongArray, relation: Relation, rhs: Long, premises: LpRowPremises? = null,
         ) {
-            if (realNegOf.isEmpty() || columns.none { realNegOf.containsKey(it) }) {
-                builder.addRow(columns, coeffs, relation, rhs, premises == null, premises)
-                return
-            }
-            val mirrored = columns.indices.filter { realNegOf.containsKey(columns[it]) }
-            if (mirrored.any { coeffs[it] == Long.MIN_VALUE }) return
-            val expandedColumns = columns + IntArray(mirrored.size) {
-                realNegOf.getOrDefault(columns[mirrored[it]], -1)
-            }
-            val expandedCoefficients = coeffs + LongArray(mirrored.size) { -coeffs[mirrored[it]] }
-            builder.addRow(expandedColumns, expandedCoefficients, relation, rhs, premises == null, premises)
+            builder.addRow(columns, coeffs, relation, rhs, premises == null, premises)
         }
 
         override fun exactRow(
@@ -1212,10 +1187,7 @@ internal class CpToLpRelaxation(
                 if (domain.min != value || domain.max != value) return
                 LpRowPremises(intArrayOf(indicator, indicator), booleanArrayOf(false, true), longArrayOf(value, value))
             }
-            val mirrored = columns.indices.filter { realNegOf.containsKey(columns[it]) }
-            val expanded = columns + IntArray(mirrored.size) { realNegOf.getOrDefault(columns[mirrored[it]], -1) }
-            val coefficients = row.coefficients + mirrored.map { row.coefficients[it].negated() }
-            exactRows.add(builder, expanded, coefficients, rel, row.rhs, premises)
+            exactRows.add(builder, columns, row.coefficients, rel, row.rhs, premises)
         }
 
         override fun integerRange(
@@ -1230,12 +1202,7 @@ internal class CpToLpRelaxation(
             if (problem.semantics.relaxesFeasibility) return false
             val premises = rangePremises(indicator, trigger)
             if (indicator >= 0 && premises == null) return true
-            val mirrored = columns.indices.filter { realNegOf.containsKey(columns[it]) }
-            if (mirrored.any { coefficients[it] == Long.MIN_VALUE }) return false
-            val expanded = expandRangeColumns(columns, mirrored)
-            val weights = if (mirrored.isEmpty()) coefficients
-            else coefficients + LongArray(mirrored.size) { -coefficients[mirrored[it]] }
-            return builder.addRange(expanded, weights, lower, upper, premises)
+            return builder.addRange(columns, coefficients, lower, upper, premises)
         }
 
         override fun exactRange(
@@ -1245,26 +1212,14 @@ internal class CpToLpRelaxation(
             if (problem.semantics.relaxesFeasibility) return false
             val premises = rangePremises(indicator, trigger)
             if (indicator >= 0 && premises == null) return true
-            val mirrored = columns.indices.filter { realNegOf.containsKey(columns[it]) }
-            val expanded = expandRangeColumns(columns, mirrored)
-            val coefficients = row.coefficients + mirrored.map { row.coefficients[it].negated() }
-            exactRows.addRange(builder, expanded, coefficients, row.lower, row.upper, premises)
+            exactRows.addRange(builder, columns, row.coefficients, row.lower, row.upper, premises)
             return true
         }
 
         override fun realRange(columns: IntArray, coefficients: DoubleArray, lower: Double, upper: Double) {
             checkCancellation()
-            val mirrored = columns.indices.filter { realNegOf.containsKey(columns[it]) }
-            val expanded = expandRangeColumns(columns, mirrored)
-            val weights = if (mirrored.isEmpty()) coefficients
-            else coefficients + DoubleArray(mirrored.size) { -coefficients[mirrored[it]] }
-            builder.addRealRange(expanded, weights, lower, upper)
+            builder.addRealRange(columns, coefficients, lower, upper)
         }
-
-        private fun expandRangeColumns(columns: IntArray, mirrored: List<Int>): IntArray =
-            if (mirrored.isEmpty()) columns else {
-                columns + IntArray(mirrored.size) { realNegOf.getOrDefault(columns[mirrored[it]], -1) }
-            }
 
         private fun rangePremises(indicator: Int, trigger: Long): LpRowPremises? {
             if (indicator < 0) return null
@@ -1309,24 +1264,7 @@ internal class CpToLpRelaxation(
             validity: LpRowPremises? = null,
         ) {
             val rel = relationOf(op) ?: return
-            if (realNegOf.isEmpty() || columns.none { realNegOf.containsKey(it) }) {
-                builder.addRealRow(columns, coeffs, rel, rhs, strict, premiseLits, validity)
-                return
-            }
-            // Mirror each split column's negative part with the negated coefficient.
-            val extra = columns.count { realNegOf.containsKey(it) }
-            val cols = IntArray(columns.size + extra)
-            val vals = DoubleArray(columns.size + extra)
-            var w = columns.size
-            for (k in columns.indices) {
-                cols[k] = columns[k]
-                vals[k] = coeffs[k]
-                val neg = realNegOf.getOrDefault(columns[k], -1).takeIf { it >= 0 } ?: continue
-                cols[w] = neg
-                vals[w] = -coeffs[k]
-                w++
-            }
-            builder.addRealRow(cols, vals, rel, rhs, strict, premiseLits, validity)
+            builder.addRealRow(columns, coeffs, rel, rhs, strict, premiseLits, validity)
         }
 
         override fun bigMRow(

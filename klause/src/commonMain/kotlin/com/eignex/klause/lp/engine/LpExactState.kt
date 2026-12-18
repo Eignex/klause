@@ -501,15 +501,16 @@ internal class LpExactState internal constructor(
             objConstant = 0L,
             sense = model.objective.sense,
             tag = layout.tag,
+            lower = layout.lower,
+            hasLower = scalars.hasLower,
             rowGlobal = layout.rowGlobal,
             rowStrict = layout.rowStrict,
             rowPremises = layout.rowPremises,
-            probeClampedLo = layout.probeClampedLo,
-            probeClampedHi = layout.probeClampedHi,
             colContinuous = layout.continuous,
             doubleView = LpDoubleView(
                 matrix.colPtr, matrix.rowIdx, matrix.values, scalars.rhs, scalars.cost,
                 scalars.upper, scalars.hasUpper, scalars.constant, scalars.origins,
+                lower = scalars.lower, hasLower = scalars.hasLower,
             ),
             exactState = this,
         )
@@ -533,15 +534,19 @@ internal class LpExactState internal constructor(
         meter.reserveVectors(model)
         val rhs = DoubleArray(model.m)
         val costs = DoubleArray(model.numVars)
+        val lowers = DoubleArray(model.numVars)
+        val hasLower = BooleanArray(model.numVars)
         val uppers = DoubleArray(model.numVars)
         val hasUpper = BooleanArray(model.numVars)
         val origins = DoubleArray(model.n)
-        val constant = projectScalars(meter, rhs, costs, uppers, hasUpper, origins) ?: return null
+        val constant = projectScalars(meter, rhs, costs, lowers, hasLower, uppers, hasUpper, origins) ?: return null
         val nonzero = LpProjectionNonzero(model)
         meter.poll()
         return LpVectorProjection(
             rhs,
             costs,
+            lowers,
+            hasLower,
             uppers,
             hasUpper,
             constant,
@@ -569,6 +574,8 @@ internal class LpExactState internal constructor(
         meter: LpProjectionMeter,
         rhs: DoubleArray? = null,
         costs: DoubleArray? = null,
+        lowers: DoubleArray? = null,
+        hasLower: BooleanArray? = null,
         uppers: DoubleArray? = null,
         hasUpper: BooleanArray? = null,
         origins: DoubleArray? = null,
@@ -584,7 +591,12 @@ internal class LpExactState internal constructor(
             val cost = model.objective.cost(j).project(nonzeroRequired = true)
             if (cost.isNaN()) return null
             if (costs != null) costs[j] = cost
-            model.column(j).bounds.lower?.let { if (it.number.project().isNaN()) return null }
+            model.column(j).bounds.lower?.let {
+                val lower = it.number.project()
+                if (lower.isNaN()) return null
+                if (lowers != null) lowers[j] = lower
+                if (hasLower != null) hasLower[j] = true
+            }
             model.column(j).bounds.upper?.let {
                 val upper = it.number.project()
                 if (upper.isNaN()) return null
@@ -631,14 +643,13 @@ private fun ExactLpNumber.project(nonzeroRequired: Boolean = false): Double {
 private class LpProjectionLayout(model: ExactLpModel) {
     val rhs = LongArray(model.m)
     val cost = LongArray(model.numVars)
+    val lower = LongArray(model.numVars)
     val upper = LongArray(model.numVars)
     val origins = LongArray(model.n)
     val tag = IntArray(model.n) { model.column(it).tag }
     val rowGlobal = BooleanArray(model.m) { model.row(it).global }
     val rowStrict = BooleanArray(model.m) { model.row(it).strict }
     val rowPremises = arrayOfNulls<LpRowPremises>(model.m)
-    val probeClampedLo = BooleanArray(model.n)
-    val probeClampedHi = BooleanArray(model.n)
     val continuous = BooleanArray(model.n) { !model.column(it).integral }
 }
 
@@ -712,6 +723,8 @@ private class LpProjectionNonzero(
 private class LpVectorProjection(
     val rhs: DoubleArray,
     val cost: DoubleArray,
+    val lower: DoubleArray,
+    val hasLower: BooleanArray,
     val upper: DoubleArray,
     val hasUpper: BooleanArray,
     val constant: Double,
@@ -736,6 +749,8 @@ private class LpVectorProjection(
         return LpVectorProjection(
             rhs.copyOf(),
             cost.copyOf(),
+            lower.copyOf(),
+            hasLower.copyOf(),
             upper.copyOf(),
             hasUpper.copyOf(),
             constant,
@@ -747,12 +762,30 @@ private class LpVectorProjection(
 
     fun withBounds(model: ExactLpModel, columns: IntArray, meter: LpProjectionMeter): LpVectorProjection? {
         meter.reserve(columns.size * 4L + 1L, 0L, matrix = false)
+        var nextLower = lower
+        var nextHasLower = hasLower
         var nextUpper = upper
         var nextHasUpper = hasUpper
         for (column in columns) {
             meter.poll()
             val bounds = model.column(column).bounds
-            bounds.lower?.let { if (it.number.project().isNaN()) return null }
+            val lowerBound = bounds.lower
+            val lowerValue = if (lowerBound == null) 0.0 else lowerBound.number.project()
+            if (lowerValue.isNaN()) return null
+            if (lower[column].toRawBits() != lowerValue.toRawBits()) {
+                if (nextLower === lower) {
+                    meter.reserve(lower.size.toLong(), lower.size * 8L, matrix = false)
+                    nextLower = lower.copyOf()
+                }
+                nextLower[column] = lowerValue
+            }
+            if (hasLower[column] != (lowerBound != null)) {
+                if (nextHasLower === hasLower) {
+                    meter.reserve(hasLower.size.toLong(), hasLower.size.toLong(), matrix = false)
+                    nextHasLower = hasLower.copyOf()
+                }
+                nextHasLower[column] = lowerBound != null
+            }
             val bound = bounds.upper
             val value = if (bound == null) 0.0 else bound.number.project()
             if (value.isNaN()) return null
@@ -775,6 +808,8 @@ private class LpVectorProjection(
         return LpVectorProjection(
             rhs,
             cost,
+            nextLower,
+            nextHasLower,
             nextUpper,
             nextHasUpper,
             constant,
@@ -806,7 +841,7 @@ private class LpVectorProjection(
             return null
         }
         meter.poll()
-        return LpVectorProjection(rhs, nextCost, upper, hasUpper, nextConstant, origins, layout,
+        return LpVectorProjection(rhs, nextCost, lower, hasLower, upper, hasUpper, nextConstant, origins, layout,
             nonzero.withCosts(model, columns, meter))
     }
 }

@@ -78,6 +78,57 @@ class OpenIntBoundsTest : RuntimeInitializedTest() {
         assertTrue(out.refuted)
     }
 
+    @Test
+    fun `open relaxation should create one unsplit column per free or open below variable`() {
+        val bounds = arrayOf(
+            OpenIntBounds(null, null),
+            OpenIntBounds(null, -4L),
+            OpenIntBounds(2L, null),
+        )
+        val intRows = listOf(Linear(longArrayOf(1L, 1L), intArrayOf(0, 1), LinearOp.GE, -10L))
+        val realRows = listOf(
+            realRow(longArrayOf(1L), intArrayOf(2), doubleArrayOf(1.0, -2.0), LinearOp.LE, 5.0),
+        )
+        val rx = openRelaxation(
+            bounds = bounds,
+            constraints = intRows,
+            realConstraints = realRows,
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, -3.0),
+        )
+
+        assertEquals(5, rx.builder.varCount)
+        assertEquals(2, rx.builder.rowCount)
+        assertEquals(3, rx.col.size)
+        assertEquals(2, rx.realCol.size)
+        val model = rx.builder.build(com.eignex.klause.lp.engine.Sense.MINIMIZE)
+        assertEquals(false, model.hasFiniteLower(rx.col[0]))
+        assertEquals(false, model.hasFiniteUpper(rx.col[0]))
+        assertEquals(false, model.hasFiniteLower(rx.col[1]))
+        assertEquals(-4.0, model.upperD(rx.col[1]))
+        assertEquals(2.0, model.lowerD(rx.col[2]))
+        assertEquals(false, model.hasFiniteUpper(rx.col[2]))
+        assertEquals(false, model.hasFiniteLower(rx.realCol.getValue(1)))
+        assertEquals(-3.0, model.upperD(rx.realCol.getValue(1)))
+    }
+
+    @Test
+    fun `obbt should close both sides of free variables without splitting columns`() {
+        // x + y <= 3, x - y <= 5, -x + y <= 1, -x - y <= 7 => x in [-4, 4], y in [-6, 2]
+        val rows = listOf(
+            Linear(longArrayOf(1L, 1L), intArrayOf(0, 1), LinearOp.LE, 3L),
+            Linear(longArrayOf(1L, -1L), intArrayOf(0, 1), LinearOp.LE, 5L),
+            Linear(longArrayOf(-1L, 1L), intArrayOf(0, 1), LinearOp.LE, 1L),
+            Linear(longArrayOf(-1L, -1L), intArrayOf(0, 1), LinearOp.LE, 7L),
+        )
+        val out = tightenOpenIntBounds(arrayOf(OpenIntBounds(null, null), OpenIntBounds(null, null)), rows)
+
+        assertEquals(-4L, out.bounds[0].lo)
+        assertEquals(4L, out.bounds[0].hi)
+        assertEquals(-6L, out.bounds[1].lo)
+        assertEquals(2L, out.bounds[1].hi)
+    }
+
     private fun realRow(
         intCoeffs: LongArray,
         intVars: IntArray,

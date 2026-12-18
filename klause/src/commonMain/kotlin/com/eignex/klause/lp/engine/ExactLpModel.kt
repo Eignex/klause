@@ -355,13 +355,20 @@ internal class ExactLpModel private constructor(
             return null
         }
         if (objective.scale != ExactLpNumber.of(1L) || objective.externalConstant != ExactLpNumber.of(0L)) return null
+        val lower = LongArray(numVars)
+        val hasLower = BooleanArray(numVars)
         val upper = LongArray(numVars)
         val hasUpper = BooleanArray(numVars)
         val origin = LongArray(n)
         val cost = LongArray(numVars)
         for (j in columns.indices) {
             val bounds = columns[j].bounds
-            if (bounds.lower != ExactLpSide(ExactLpNumber.of(0L))) return null
+            bounds.lower?.let { side ->
+                if (side.strict || side.premises != null) return null
+                lower[j] = side.number.integerModelLong() ?: return null
+                hasLower[j] = true
+            }
+            if (j >= n && (!hasLower[j] || lower[j] != 0L)) return null
             bounds.upper?.let { side ->
                 if (side.strict || side.premises != null) return null
                 upper[j] = side.number.integerModelLong() ?: return null
@@ -405,6 +412,7 @@ internal class ExactLpModel private constructor(
         return LpModel(
             n, m, Csc(pointers, indices, values), rhs, cost, upper, hasUpper, origin, constant,
             objective.sense, IntArray(n) { columns[it].tag },
+            lower = lower, hasLower = hasLower,
             rowGlobal = BooleanArray(m) { rows[it].global }, rowPremises = premises, flippedRhs = flipped,
         )
     }

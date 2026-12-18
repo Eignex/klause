@@ -298,7 +298,11 @@ class LpRetainedSourcesTest {
                     val result = assertNotNull(owner.solve())
 
                     assertEquals(BigFraction.ofLong(2L * origin + 3L), result.lowerBound)
-                    assertEquals(BigFraction.ofLong(origin), owner.state.model.column(0).origin.value)
+                    assertEquals(
+                        BigFraction.ofLong(origin),
+                        assertNotNull(owner.state.model.column(0).bounds.lower).number.value,
+                    )
+                    assertEquals(BigFraction.ZERO, owner.state.model.column(0).origin.value)
                     assertEquals(open, owner.state.model.column(1).bounds.upper == null)
                     if (templates) assertSame(assertNotNull(consumer.preparationTemplates).bounds.getValue(0).column,
                         owner.state.model.column(0))
@@ -419,16 +423,16 @@ class LpRetainedSourcesTest {
                 session.pinIntAtMost(0, origin + 1L)
                 val sibling = sources.liveBounds(domains)[column]
 
-                assertEquals(BigFraction.ZERO, assertNotNull(root.lower).number.value)
-                assertEquals(BigFraction.ofLong(4L), assertNotNull(root.upper).number.value)
-                assertEquals(BigFraction.ofLong(2L), assertNotNull(child.lower).number.value)
-                assertEquals(BigFraction.ofLong(4L), assertNotNull(child.upper).number.value)
-                assertEquals(BigFraction.ofLong(2L), assertNotNull(nested.lower).number.value)
-                assertEquals(BigFraction.ofLong(3L), assertNotNull(nested.upper).number.value)
+                assertEquals(BigFraction.ofLong(origin), assertNotNull(root.lower).number.value)
+                assertEquals(BigFraction.ofLong(origin + 4L), assertNotNull(root.upper).number.value)
+                assertEquals(BigFraction.ofLong(origin + 2L), assertNotNull(child.lower).number.value)
+                assertEquals(BigFraction.ofLong(origin + 4L), assertNotNull(child.upper).number.value)
+                assertEquals(BigFraction.ofLong(origin + 2L), assertNotNull(nested.lower).number.value)
+                assertEquals(BigFraction.ofLong(origin + 3L), assertNotNull(nested.upper).number.value)
                 assertEquals(child, parent)
                 assertEquals(root, restored)
-                assertEquals(BigFraction.ZERO, assertNotNull(sibling.lower).number.value)
-                assertEquals(BigFraction.ONE, assertNotNull(sibling.upper).number.value)
+                assertEquals(BigFraction.ofLong(origin), assertNotNull(sibling.lower).number.value)
+                assertEquals(BigFraction.ofLong(origin + 1L), assertNotNull(sibling.upper).number.value)
             }
         }
     }
@@ -452,10 +456,10 @@ class LpRetainedSourcesTest {
             val finite = sources.liveBounds(searchDomains)[column]
             val reopened = sources.liveBounds(rootDomains)[column]
 
-            assertEquals(BigFraction.ZERO, assertNotNull(root.lower).number.value)
+            assertEquals(BigFraction.ofLong(5L), assertNotNull(root.lower).number.value)
             assertNull(root.upper)
-            assertEquals(BigFraction.ZERO, assertNotNull(finite.lower).number.value)
-            assertEquals(BigFraction.ofLong(4L), assertNotNull(finite.upper).number.value)
+            assertEquals(BigFraction.ofLong(5L), assertNotNull(finite.lower).number.value)
+            assertEquals(BigFraction.ofLong(9L), assertNotNull(finite.upper).number.value)
             assertEquals(root, reopened)
         }
     }
@@ -696,7 +700,7 @@ class LpRetainedSourcesTest {
             assertTrue(edit.rows.isEmpty() && edit.columns.isEmpty() && edit.retired.isEmpty())
             edit.commit()
             val bounds = sources.liveBounds(domains)
-            assertEquals(BigFraction.ofLong(2L), bounds[0].lower?.number?.value)
+            assertEquals(BigFraction.ofLong(5L), bounds[0].lower?.number?.value)
             assertTrue(owner.assertBound(0, false, assertNotNull(bounds[0].lower), 7L))
             val rebound = sources.relaxation(owner.state, domains)
             assertSame(original.rowFactorIds, rebound.rowFactorIds)
@@ -760,15 +764,15 @@ class LpRetainedSourcesTest {
             )
             child.commit()
 
-            assertEquals(2, owner.state.model.n)
-            assertEquals(1, child.permanentRows.size)
-            assertEquals(3, owner.state.rows.activeCount)
-            assertEquals(1, sources.relaxation(owner.state, domains).realUpperRows.size)
+            assertEquals(1, owner.state.model.n)
+            assertEquals(0, child.permanentRows.size)
+            assertEquals(2, owner.state.rows.activeCount)
+            assertEquals(0, sources.relaxation(owner.state, domains).realUpperRows.size)
             assertEquals(BigFraction.ZERO, assertNotNull(owner.solve()).lowerBound)
             assertTrue(owner.pop(0))
             sources.retract(0)
             pin = null
-            assertEquals(1, owner.state.rows.activeCount)
+            assertEquals(0, owner.state.rows.activeCount)
             assertEquals(BigFraction.ZERO, assertNotNull(owner.solve()).lowerBound)
         }
     }

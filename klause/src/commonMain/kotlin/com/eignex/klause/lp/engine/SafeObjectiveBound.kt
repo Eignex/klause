@@ -1,7 +1,6 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.util.numbers.BigFraction
-import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.nextDown
 
@@ -57,97 +56,63 @@ internal fun BigFraction.lowerBoundDouble(): Double? {
     return null
 }
 
-// Integer bound on [objectiveCol]'s max (when [maximize]) or min from a solved [result]; null when unbounded in that
-// direction. The objective must be that single column with cost ±1 and no constant. An optimum that only rode to
-// the [LP_UNBOUNDED_PROBE] frontier, the stand-in for ±∞ on a [LpBuilder.addFreeVar] side, is reported unbounded,
-// never as a bound at the probe magnitude. [clamped] overrides which probe flag guards that rejection: a split
-// variable x = x⁺ − x⁻ descends by x⁻ riding its own upper probe, which [objectiveCol]'s flags cannot see.
+// Integer bound on a single-column objective's max (when [maximize]) or min from a solved [result]; null when no
+// finite bound is certified. The objective must be that single column with cost ±1 and no constant.
 internal fun LpModel.safeVariableBound(
     result: FloatLpResult,
-    objectiveCol: Int,
     maximize: Boolean,
-    clamped: Boolean? = null,
     observer: LpCertificationObserver? = null,
 ): Long? {
     if (!hasIntegralObjective()) return null
     val objMin = safeObjectiveLowerBound(this, result.duals, observer) ?: return null
-    return orientedVariableBound(objMin, objectiveCol, maximize, clamped)
+    return orientedVariableBound(objMin, maximize)
 }
 
 internal fun LpModel.numericalVariableBound(
     result: FloatLpResult,
-    objectiveCol: Int,
     maximize: Boolean,
-    clamped: Boolean,
     observer: LpCertificationObserver?,
 ): Long? {
     if (!result.optimal || result.exactState !== exactState) return null
     val bound = FloatDeductionCertificate.of(this, result.duals, observer, requireOpenSideSupport = true)
         ?.lowerBound ?: return null
-    return orientedVariableBound(bound, objectiveCol, maximize, clamped)
+    return orientedVariableBound(bound, maximize)
 }
 
-private fun LpModel.orientedVariableBound(
-    objMin: Double,
-    objectiveCol: Int,
-    maximize: Boolean,
-    clamped: Boolean?,
-): Long? {
+private fun orientedVariableBound(objMin: Double, maximize: Boolean): Long? {
     val ceilMin = ceil(objMin)
     if (!ceilMin.isFinite() || ceilMin < Long.MIN_VALUE.toDouble() || ceilMin >= Long.MAX_VALUE.toDouble()) {
         return null
     }
-    return orientedVariableBound(ceilMin.toLong(), objectiveCol, maximize, clamped)
+    return orientedVariableBound(ceilMin.toLong(), maximize)
 }
 
-// The source objective must have an integer lattice. Null on unsupported scaling, overflow or missing finite
-// support. Shares the probe-frontier rejection of [safeVariableBound].
+// The source objective must have an integer lattice. Null on unsupported scaling, overflow or missing finite support.
 internal fun LpModel.exactVariableBound(
     result: FloatLpResult,
-    objectiveCol: Int,
     maximize: Boolean,
-    clamped: Boolean? = null,
     observer: LpCertificationObserver? = null,
 ): Long? {
     val ceilMin = exactObjectiveLowerBoundCeil(result.duals, observer) ?: return null
-    return orientedVariableBound(ceilMin, objectiveCol, maximize, clamped)
+    return orientedVariableBound(ceilMin, maximize)
 }
 
-// Orients ⌈L⌉ on the minimized objective ([ceilMin]) to the requested sense, then rejects a bound that only rode the
-// probe frontier.
-private fun LpModel.orientedVariableBound(
-    ceilMin: Long,
-    objectiveCol: Int,
-    maximize: Boolean,
-    clamped: Boolean?,
-): Long? {
-    // cost is −1 on the column for a maximization (we minimize −x), +1 for a minimization; `−⌈L⌉` is
-    // exactly the `⌊−L⌋` a maximization wants.
-    val bound = if (maximize) {
-        if (ceilMin == Long.MIN_VALUE) return null // −Long.MIN_VALUE overflows
-        -ceilMin
-    } else {
-        ceilMin
-    }
-    val clampedThatSide = clamped ?: if (maximize) probeClampedHi[objectiveCol] else probeClampedLo[objectiveCol]
-    // Reject well below the exact cap: a bound this large is "at the frontier" and means unbounded (a
-    // real bound worth keeping is tiny next to the probe, which is ~Long.MAX/4).
-    val frontier = LP_UNBOUNDED_PROBE - LP_UNBOUNDED_PROBE / 4
-    if (clampedThatSide && (bound == Long.MIN_VALUE || abs(bound) >= frontier)) return null
-    return bound
+// Orients ⌈L⌉ on the minimized objective ([ceilMin]) to the requested sense.
+private fun orientedVariableBound(ceilMin: Long, maximize: Boolean): Long? = if (maximize) {
+    if (ceilMin == Long.MIN_VALUE) null else -ceilMin
+} else {
+    ceilMin
 }
 
 // Both sides are valid, so the tighter wins; the exact side is sharper on free columns. Null only when neither is
-// available. [clamped] is the split-representation probe override of [safeVariableBound].
+// available.
 internal fun LpModel.tightVariableBound(
     result: FloatLpResult,
-    objectiveCol: Int,
     maximize: Boolean,
-    clamped: Boolean? = null,
     observer: LpCertificationObserver? = null,
 ): Long? {
-    val safe = safeVariableBound(result, objectiveCol, maximize, clamped, observer)
-    val exact = exactVariableBound(result, objectiveCol, maximize, clamped, observer)
+    val safe = safeVariableBound(result, maximize, observer)
+    val exact = exactVariableBound(result, maximize, observer)
     return when {
         safe == null -> exact
         exact == null -> safe

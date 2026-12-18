@@ -11,7 +11,7 @@ import com.eignex.util.collections.Bits
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class LpSeedTest {
     @Test
@@ -37,8 +37,8 @@ class LpSeedTest {
     }
 
     @Test
-    fun `lpSeed should return null when shifting a row to its box overflows Long`() {
-        // 27300000000·x0 ≤ 0 with x0's box starting at −2^30: the shifted constant is past Long.
+    fun `lpSeed should solve wide box rows without shifting overflow`() {
+        // 27300000000·x0 ≤ 0 with x0's box starting at −2^30: native column bounds avoid shifting rhs.
         val open = Bits(1).also { it.set(0) }
         val model = Problem(
             numBoolVars = 0,
@@ -46,8 +46,8 @@ class LpSeedTest {
             factors = arrayOf<Factor>(Linear(longArrayOf(27_300_000_000L), intArrayOf(0), LinearOp.LE, 0L)),
         )
 
-        val seed = model.lpSeed(arrayOf(IntDomain(-(1L shl 30), 1L shl 30)), ExecutionControl.Never)
+        val seed = assertNotNull(model.lpSeed(arrayOf(IntDomain(-(1L shl 30), 1L shl 30)), ExecutionControl.Never))
 
-        assertNull(seed)
+        assertTrue(seed.ints[0] in -(1L shl 30)..0L)
     }
 }

@@ -330,10 +330,8 @@ private fun integralVectorBits(model: LpModel): Int {
     for (column in 0 until model.numVars) {
         bits = maxOf(bits, signedMagnitudeBits(model.cost[column]))
         if (column < model.n) bits = maxOf(bits, signedMagnitudeBits(model.loShift[column]))
-        // Normalized lower sides are zero. Probe upper sides are absent from the exact box.
-        if (model.hasUpper[column] && (column >= model.n || !model.probeClampedHi[column])) {
-            bits = maxOf(bits, signedMagnitudeBits(model.upper[column]))
-        }
+        if (model.hasLower[column]) bits = maxOf(bits, signedMagnitudeBits(model.lower[column]))
+        if (model.hasUpper[column]) bits = maxOf(bits, signedMagnitudeBits(model.upper[column]))
     }
     return bits
 }

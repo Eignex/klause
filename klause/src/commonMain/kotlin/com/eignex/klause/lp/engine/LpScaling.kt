@@ -167,7 +167,11 @@ internal class LpScalingView private constructor(
                 val costValue = checkedScale(next.costD(j), columnExponents[j])
                 if (costValue.isNaN()) return null
                 nextCost = refreshedValue(cost, nextCost, j, costValue, prefixOnly = true) { copied += it }
-                val lowerValue = checkedScale(next.lowerD(j), -columnExponents[j])
+                val lowerValue = if (next.hasFiniteLower(j)) {
+                    checkedScale(next.lowerD(j), -columnExponents[j])
+                } else {
+                    0.0
+                }
                 if (lowerValue.isNaN()) return null
                 nextLower = refreshedValue(lower, nextLower, j, lowerValue, prefixOnly = true) { copied += it }
                 val upperValue = if (next.hasFiniteUpper(j)) {
@@ -215,7 +219,11 @@ internal class LpScalingView private constructor(
                 ) {
                     return null
                 }
-                val scaledLower = checkedScale(lowerValue, -columnExponents[column])
+                val scaledLower = if (next.hasFiniteLower(column)) {
+                    checkedScale(lowerValue, -columnExponents[column])
+                } else {
+                    0.0
+                }
                 if (scaledLower.isNaN()) return null
                 val scaledUpper = if (next.hasFiniteUpper(column)) {
                     checkedScale(upperValue, -columnExponents[column])
@@ -494,7 +502,11 @@ private fun scaledVectors(model: LpModel, rowExponents: IntArray, columnExponent
     for (j in cost.indices) {
         cost[j] = checkedScale(model.costD(j), columnExponents[j])
         if (cost[j].isNaN()) return null
-        lower[j] = checkedScale(model.lowerD(j), -columnExponents[j])
+        lower[j] = if (model.hasFiniteLower(j)) {
+            checkedScale(model.lowerD(j), -columnExponents[j])
+        } else {
+            0.0
+        }
         if (lower[j].isNaN()) return null
         upper[j] = if (model.hasFiniteUpper(j)) {
             checkedScale(model.upperD(j), -columnExponents[j])
