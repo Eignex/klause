@@ -235,29 +235,66 @@ afterEvaluate {
             distDir.get().copyRecursively(shareDir, overwrite = true)
             val jdkHome = defaultJavaHome.get()
             val isWindows = System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
+            val launcher = File(shareDir, if (isWindows) "bin/klause-cli.bat" else "bin/klause-cli")
+            if (!isWindows) launcher.setExecutable(true)
+
+            // Train a HotSpot JDK 25 AOT startup cache beside the installed distribution (best effort).
+            val aotCache = File(shareDir, "klause.aot")
+            val aotAvailable = !aotCache.absolutePath.any(Char::isWhitespace) && runCatching {
+                val cmd = if (isWindows) {
+                    listOf("cmd", "/c", launcher.absolutePath, "solve", "--help")
+                } else {
+                    listOf(launcher.absolutePath, "solve", "--help")
+                }
+                val proc = ProcessBuilder(cmd).apply {
+                    environment()["JAVA_HOME"] = jdkHome
+                    environment()["KLAUSE_CLI_OPTS"] =
+                        "-XX:-AOTClassLinking -XX:AOTCacheOutput=${aotCache.absolutePath}"
+                    redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    redirectError(ProcessBuilder.Redirect.DISCARD)
+                }.start()
+                proc.waitFor() == 0 && aotCache.isFile
+            }.getOrDefault(false)
+            val aotOpts = if (aotAvailable) {
+                "-XX:-AOTClassLinking -XX:AOTCache=${aotCache.absolutePath} " +
+                    "-Xlog:aot*=off:stdout -Xlog:aot*=warning:stderr"
+            } else {
+                ""
+            }
+            val aotTag = if (aotAvailable) ", AOT cache" else ""
+
             if (isWindows) {
-                val launcher = File(shareDir, "bin/klause-cli.bat")
                 val shim = File(binDir, "klause.bat")
+                val aotLine = if (aotOpts.isNotEmpty()) {
+                    "set \"KLAUSE_CLI_OPTS=$aotOpts %KLAUSE_CLI_OPTS%\"\r\n"
+                } else {
+                    ""
+                }
                 shim.writeText(
                     "@echo off\r\n" +
                         "if defined KLAUSE_JAVA_HOME (set \"JAVA_HOME=%KLAUSE_JAVA_HOME%\") else (set \"JAVA_HOME=$jdkHome\")\r\n" +
                         "if not defined KLAUSE_BIN set \"KLAUSE_BIN=%~f0\"\r\n" +
+                        aotLine +
                         "\"${launcher.absolutePath}\" %*\r\n",
                 )
-                logger.lifecycle("Installed Klause (JVM) to ${shim.absolutePath}")
+                logger.lifecycle("Installed Klause (JVM$aotTag) to ${shim.absolutePath}")
             } else {
-                val launcher = File(shareDir, "bin/klause-cli")
-                launcher.setExecutable(true)
                 val shim = File(binDir, "klause")
                 Files.deleteIfExists(shim.toPath())
+                val aotLine = if (aotOpts.isNotEmpty()) {
+                    "export KLAUSE_CLI_OPTS=\"$aotOpts\${KLAUSE_CLI_OPTS:+ \$KLAUSE_CLI_OPTS}\"\n"
+                } else {
+                    ""
+                }
                 shim.writeText(
                     "#!/usr/bin/env sh\n" +
                         "export JAVA_HOME=\"\${KLAUSE_JAVA_HOME:-$jdkHome}\"\n" +
                         "export KLAUSE_BIN=\"\${KLAUSE_BIN:-${shim.absolutePath}}\"\n" +
+                        aotLine +
                         "exec \"${launcher.absolutePath}\" \"\$@\"\n",
                 )
                 shim.setExecutable(true)
-                logger.lifecycle("Installed Klause (JVM) to ${shim.absolutePath}")
+                logger.lifecycle("Installed Klause (JVM$aotTag) to ${shim.absolutePath}")
             }
         }
     }

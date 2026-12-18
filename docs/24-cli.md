@@ -19,8 +19,9 @@ the optimizing tier for long runs.
 
 ### JVM startup cache
 
-On HotSpot JDK 25, train an ahead-of-time cache with `--help` to reuse startup classes across
-short JVM invocations. These POSIX shell commands use the installed launcher on `PATH`.
+`:klause-cli:installJvm` trains an ahead-of-time cache (`klause.aot`) automatically beside the
+installed distribution and attaches it in `~/.local/bin/klause`. For a standalone `klause-cli`
+distribution on `PATH`, you can also train one manually on HotSpot JDK 25:
 
 ```sh
 aot_options="-XX:-AOTClassLinking"
