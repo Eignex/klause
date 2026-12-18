@@ -207,44 +207,55 @@ chooses an attaining operand. Numerical enumeration over the original discrete
 coordinates keeps the real extremum leaf-enforced, so ties add no discrete
 assignments.
 
-### Exact linear source relations
+### Linear relations
 
-`Linear`, `ReifiedLinear`, `ExactLinear` and `ExactLinearInterval` keep their terms
-in column order and sum repeated columns when constructing or remapping a row.
-Integer and real columns occupy separate namespaces. Structural hashing for exact
-comparisons and intervals orders remapped terms by namespace and full column ID,
-coalescing aliases and dropping zero sums. This also handles synthetic IDs used
-in symmetry refinement. A binary64 coefficient retains its original
-contributions when they share a column, so exact arithmetic reads the rational
-sum and source-tolerance checks keep the authored coefficient magnitudes.
+`factor.arithmetic.Linear` is the single linear factor kind. Terms span separate
+Boolean, integer and real column namespaces, stored in canonical column order with
+repeated columns summed and zero-sum terms dropped; empty rows are permitted.
+Structural hashing orders remapped terms by namespace and full column ID, coalescing
+aliases and dropping zero sums, including synthetic IDs used in symmetry refinement.
+A binary64 coefficient retains its authored contributions per column, with negative
+zero normalized to positive zero, so exact arithmetic reads the rational sum and
+source-tolerance checks keep the authored coefficient magnitudes.
 
-`factor.arithmetic.Linear` canonicalizes integral greater-equal rows to less-equal
-by exact negation. A bound or coalesced coefficient at `Long.MIN_VALUE` promotes
-the constants to arbitrary precision before negation; representable negations
-retain word-sized constants. Canonical counterparts share a structural key.
+The right-hand side is either an interval with at least one finite endpoint (optional
+lower and upper bounds, each with a strictness flag) or an excluded point (`!=`).
+Equal closed endpoints state equality (`=`), and distinct finite endpoints state a
+ranged row sharing one coefficient vector. Strictness stays open only when real
+columns or binary64 constants are present; integral rows without real columns
+normalize strict `< b` to `<= b - 1` and `> a` to `>= a + 1`, promoting to arbitrary
+precision on signed 64-bit overflow. One-sided lower-bounded rows (`>=` or `>`)
+canonicalize to upper-bounded rows (`<=` or `<`) by exact negation across every
+reification mode and storage width, promoting `Long.MIN_VALUE` constants to arbitrary
+precision before negation so canonical counterparts share a structural key. Exact
+checks and positive-tolerance checks (activity slack, equilibration scale, strict
+margins and false-branch complements) are invariant under this negation. For exact
+ranged intervals whose sides have distinct original denominators, per-side source
+divisors are retained so tolerance checks rescale each side to its authored scale
+while reusing sides whose divisor is one.
 
-`factor.arithmetic.ExactLinear` captures rational comparisons over integer and real
-coordinates, coalescing aliases before exact denominator clearing. Strict real
-comparisons keep their open boundary; integer-only strict comparisons use the
-equivalent integral threshold. An optional Boolean activator reifies the whole
-comparison in both directions. The numerical projection emits representable scaled
-rows; a row it cannot represent weakens the relaxation and leaves enforcement to
-the selected exact linear or polynomial consumer.
+Each `Linear` row carries a reification mode (`NONE`, `IMPLIED` or `EQUIVALENT`)
+and, for `IMPLIED` and `EQUIVALENT`, an activating Boolean literal. `NONE` asserts
+the row unconditionally; finite propagation over a ranged interval computes the
+activity range once and records which side justified each inference. `IMPLIED`
+asserts `lit -> row` over a single comparison or a ranged interval and leaves the
+row unrestricted when `lit` is false. Its `linearForm` is absent so unconditional
+linear consumers never treat a guarded row as implied; LP premises, tolerance checks
+and theory encoders read the guarded form directly. `EQUIVALENT` asserts `lit <-> row`
+in both directions over a single comparison; integer-only rows keep native
+biconditional propagation (compact when activity and complement arithmetic fit signed
+64-bit bounds, wide otherwise) rather than decomposing into two implied rows.
 
-Linear comparisons keep optional lower and upper sides. A linear disequality
-excludes a point. Ranged MPS rows share one coefficient vector across both sides,
-while the source record retains the authored terms and endpoints for witness
-checking. For exact intervals, tolerance checks reuse sides whose source scale
-matches the interval scale and rescale other sides with their own divisors.
-Finite propagation computes an activity range once and records which
-side justified each inference.
-Reified integer comparisons use wide propagation when their complement or
-the compact activity arithmetic can exceed its signed width.
-
-`LinearIndicator` and ranged indicators retain one integer trigger and the exact
-comparison it enables. The disabled branch leaves the terms unrestricted. Finite
-checks, numerical rows and source verification read the same trigger, and live
-pins remain scoped premises.
+Coefficients and bounds are stored at the narrowest exact width. Compact 64-bit
+storage holds word-sized coefficients (unit, 32-bit or 64-bit packed) and `Long`
+endpoints when every value fits signed 64-bit range. Arbitrary-precision storage
+holds `BigInt` values cleared by positive denominator LCM (or negated `Long.MIN_VALUE`
+constants) outside 64-bit range; the numerical LP projection emits representable
+scaled or outer-rounded rows when possible and otherwise weakens the relaxation,
+leaving enforcement to wide propagation or the selected exact linear or polynomial
+consumer. Binary64 float storage holds finite `Double` coefficients and endpoints
+with authored per-column contributions, with or without real columns, enforced by LP
+completion and source checks rather than CP propagation.
 
 ### Weighted Boolean relations
 
@@ -394,7 +405,7 @@ single role as a supported-model flag.
 |---|---|---|---|
 | `Clause`, `Cardinality`, `PseudoBoolean`, `ReifiedPseudoBoolean` | Yes | Yes | Yes |
 | `ReifiedCardinality`, `Xor`, `GaussianXor` | Yes; Gaussian rows can have inert scoring beside source checks | No | No |
-| `Linear`, `ExactLinear`, `LinearIndicator`, reified linear rows | Integer forms; continuous forms need source completion | Yes | Yes |
+| `Linear` | Integer forms (unconditional, implied and equivalent); continuous forms need source completion | Yes | Yes |
 | `AllDifferent` | Yes for finite coordinates | Yes | Yes |
 | `Increasing`, `ComparisonClause` | Yes | Yes | Yes |
 | `Product` | Integer form; mixed and real forms need continuous completion | Conditioned integer operand (mixed) or declared finite operand choices (real) | Yes |

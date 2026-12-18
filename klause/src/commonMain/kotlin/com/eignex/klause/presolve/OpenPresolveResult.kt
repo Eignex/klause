@@ -3,12 +3,14 @@ package com.eignex.klause.presolve
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
-import com.eignex.klause.factor.arithmetic.indicatedLinearForm
 import com.eignex.klause.factor.arithmetic.internals.ceilDivLong
 import com.eignex.klause.factor.arithmetic.internals.floorDivLong
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.lp.OpenIntBounds
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.exactBoundsInfeasible
@@ -232,19 +234,105 @@ private fun Problem.closeDeclaredIntegerBounds(
 }
 
 private fun Problem.openPresolveRows(): List<Linear> {
-    val activeIndicators = factors.mapNotNull { factor ->
-        val indicator = factor.indicatedLinearForm ?: return@mapNotNull null
-        val id = indicator.indicator
-        if (!intBounds.hasLower(id) || !intBounds.hasUpper(id) ||
-            intBounds.lower(id) != indicator.trigger || intBounds.upper(id) != indicator.trigger
-        ) return@mapNotNull null
-        when (factor) {
-            is LinearIndicator -> factor.row
-            is LinearIntervalIndicator -> factor.row
-            else -> null
+    val matrix = PresolveMatrixCodec.load(this, foldSingleVar = false) ?: return emptyList()
+    val cols = matrix.columns
+    val out = ArrayList<Linear>(matrix.liveSlotCount)
+
+    fun emitRow(raw: MatrixRow) {
+        val row = raw.substituteFixed(cols)
+        if (!row.isUnconditional || row.excluded || row.hasBools || row.size == 0) return
+        when (row) {
+            is MatrixRow.LongRow -> if (!row.hasReals && row.lowerDivisor == com.eignex.util.numbers.BIG_ONE &&
+                row.upperDivisor == com.eignex.util.numbers.BIG_ONE
+            ) {
+                val vars = IntArray(row.size) { Term.intVar(row.refs[it]) }
+                if (row.hasLower && row.hasUpper && row.lower == row.upper) {
+                    out.add(roundIntegerRow(Linear(row.coeffs.copyOf(), vars, LinearOp.EQ, row.lower)))
+                } else {
+                    if (row.hasLower) {
+                        out.add(roundIntegerRow(Linear(row.coeffs.copyOf(), vars, LinearOp.GE, row.lower)))
+                    }
+                    if (row.hasUpper) {
+                        out.add(roundIntegerRow(Linear(row.coeffs.copyOf(), vars, LinearOp.LE, row.upper)))
+                    }
+                }
+            }
+            is MatrixRow.WideRow -> if (!row.hasReals && row.lowerDivisor == com.eignex.util.numbers.BIG_ONE &&
+                row.upperDivisor == com.eignex.util.numbers.BIG_ONE
+            ) {
+                val vars = IntArray(row.size) { Term.intVar(row.refs[it]) }
+                val lo = row.lower
+                val hi = row.upper
+                if (lo != null && hi != null && lo == hi) {
+                    out.add(Linear(vars, row.coeffs.copyOf(), LinearOp.EQ, lo))
+                } else {
+                    if (lo != null) out.add(Linear(vars, row.coeffs.copyOf(), LinearOp.GE, lo))
+                    if (hi != null) out.add(Linear(vars, row.coeffs.copyOf(), LinearOp.LE, hi))
+                }
+            }
+            is MatrixRow.DoubleRow -> {
+                val intCount = row.intCount
+                val realCount = row.realCount
+                val intVars = IntArray(intCount)
+                val intCoeffs = DoubleArray(intCount)
+                val realVars = IntArray(realCount)
+                val realCoeffs = DoubleArray(realCount)
+                var ii = 0
+                var ri = 0
+                for (k in 0 until row.size) {
+                    val ref = row.refs[k]
+                    if (Term.isInt(ref)) {
+                        intVars[ii] = Term.intVar(ref)
+                        intCoeffs[ii] = row.coeffs[k]
+                        ii++
+                    } else {
+                        realVars[ri] = Term.realVar(ref)
+                        realCoeffs[ri] = row.coeffs[k]
+                        ri++
+                    }
+                }
+                if (row.hasLower && row.hasUpper && row.lower == row.upper && !row.lowerStrict && !row.upperStrict) {
+                    out.add(Linear(intVars, intCoeffs, realVars, realCoeffs, LinearOp.EQ, row.lower, false))
+                } else {
+                    if (row.hasLower) {
+                        out.add(
+                            Linear(intVars, intCoeffs, realVars, realCoeffs, LinearOp.GE, row.lower, row.lowerStrict),
+                        )
+                    }
+                    if (row.hasUpper) {
+                        out.add(
+                            Linear(intVars, intCoeffs, realVars, realCoeffs, LinearOp.LE, row.upper, row.upperStrict),
+                        )
+                    }
+                }
+            }
         }
     }
-    return presolveLinearRows(factors.asList() + activeIndicators).map(::roundIntegerRow)
+
+    for (slot in 0 until matrix.slotCount) {
+        if (!matrix.isLive(slot)) continue
+        val row = matrix.rowOrNull(slot)
+        if (row != null) {
+            emitRow(row)
+        } else {
+            val f = matrix.factorOrNull(slot) ?: continue
+            if (f is Clause) continue
+            when {
+                f is LinearIndicator && cols.isIntFixed(f.indicator) &&
+                    cols.intFixedValue(f.indicator) == (if (f.whenOne) 1L else 0L) ->
+                    emitRow(PresolveMatrixCodec.rowFromExactLinear(f.row))
+
+                f is LinearIntervalIndicator && cols.isIntFixed(f.indicator) &&
+                    cols.intFixedValue(f.indicator) == (if (f.whenOne) 1L else 0L) ->
+                    emitRow(PresolveMatrixCodec.rowFromExactLinearInterval(f.row))
+
+                else -> for (implied in f.impliedLinearRows) {
+                    emitRow(PresolveMatrixCodec.rowFromLinearRow(implied))
+                }
+            }
+        }
+    }
+    return out
 }
 
 private fun roundIntegerRow(row: Linear): Linear {

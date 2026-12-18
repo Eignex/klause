@@ -304,8 +304,9 @@ class BakedProblem private constructor(
             cancellation: ExecutionControl,
             realLower: DoubleArray = base.realLower,
             realUpper: DoubleArray = base.realUpper,
+            numBoolVars: Int = base.numBoolVars,
         ): BakedProblem = BakedProblem(
-            numBoolVars = base.numBoolVars,
+            numBoolVars = numBoolVars,
             numIntVars = base.numIntVars,
             foldedIntDomains = domains,
             alreadyFolded = true,

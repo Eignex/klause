@@ -14,7 +14,6 @@ import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.PresolveScan
 import com.eignex.klause.presolve.RebuildStep
-import com.eignex.klause.presolve.SharedIntOccurrence
 import com.eignex.klause.presolve.SourceDelta
 import com.eignex.klause.presolve.SourceRebuilds
 import com.eignex.klause.presolve.asSampleLift
@@ -193,14 +192,11 @@ internal object AffineSingletons {
     }
 
     // Standalone finite entry point delegating to the PresolveMatrix implementation.
-    @Suppress("UnusedParameter")
     fun eliminateAffineSingletons(
         problem: BakedProblem,
         objectiveIntVars: Set<Int> = emptySet(),
         cancellation: ExecutionControl = ExecutionControl.Never,
-        sharedIntOcc: SharedIntOccurrence? = null,
         capWide: Boolean = false,
-        incrementalTouchedVars: IntArray? = null,
         maxFactors: Int = AFFINE_DEFAULT_MAX_FACTORS,
         pivotOrder: AffinePivotOrder = AffinePivotOrder.MARKOWITZ,
         objective: LinearObjective? = null,

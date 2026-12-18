@@ -70,6 +70,9 @@ internal class MatrixColumns private constructor(
     var realColumnsModified: Boolean = false
         private set
 
+    private var consumedInitialBoolPins: Bits = Bits(numBoolVars)
+    private var eliminatedBools: Bits = Bits(numBoolVars)
+
     internal fun boundSlack(bound: Double): Double {
         if (!relaxesRows || !bound.isFinite()) return 0.0
         return maxOf(absTolerance, relTolerance * abs(bound))
@@ -92,6 +95,27 @@ internal class MatrixColumns private constructor(
     fun isInitiallyPinnedBool(v: Int): Boolean = initialBoolPins[v]
 
     fun isNewlyPinnedBool(v: Int): Boolean = boolState[v] != BOOL_UNPINNED && !initialBoolPins[v]
+
+    fun isInitialBoolPinConsumed(v: Int): Boolean = consumedInitialBoolPins[v]
+
+    fun isBoolEliminated(v: Int): Boolean = eliminatedBools[v]
+
+    fun markInitialBoolPinConsumed(v: Int, journal: MatrixUndoJournal? = null) {
+        if (v !in 0 until numBoolVars || !initialBoolPins[v] || consumedInitialBoolPins[v]) return
+        journal?.recordBoolPinFlags(v, consumedInitialBoolPins[v], eliminatedBools[v])
+        consumedInitialBoolPins.set(v)
+    }
+
+    fun markBoolEliminated(v: Int, journal: MatrixUndoJournal? = null) {
+        if (v !in 0 until numBoolVars || eliminatedBools[v]) return
+        journal?.recordBoolPinFlags(v, consumedInitialBoolPins[v], eliminatedBools[v])
+        eliminatedBools.set(v)
+    }
+
+    internal fun restoreBoolPinFlags(v: Int, consumed: Boolean, eliminated: Boolean) {
+        if (consumed) consumedInitialBoolPins.set(v) else consumedInitialBoolPins.clear(v)
+        if (eliminated) eliminatedBools.set(v) else eliminatedBools.clear(v)
+    }
 
     // Seeds an already-declared pin on load (such as a unit Clause); conflicting seeds latch infeasibility.
     internal fun seedInitialBoolPin(v: Int, value: Boolean) {
@@ -541,8 +565,25 @@ internal class MatrixColumns private constructor(
         infeasible = true
     }
 
+    internal fun markIntColumnsModified() {
+        intColumnsModified = true
+    }
+
     internal fun restoreInfeasibleFlag(value: Boolean) {
         infeasible = value
+    }
+
+    internal fun boolFixings(): PropagationResult {
+        if (infeasible) return PropagationResult.Implied.EMPTY
+        val keys = com.eignex.util.collections.IntArrayList()
+        for (v in 0 until numBoolVars) if (boolState[v] != BOOL_UNPINNED) keys.add(v)
+        if (keys.isEmpty()) return PropagationResult.Implied.EMPTY
+        return PropagationResult.Implied(
+            boolKeys = keys.toIntArray(),
+            boolValues = BooleanArray(keys.size) { boolState[keys[it]] == BOOL_TRUE },
+            intKeys = com.eignex.util.arrays.emptyIntArray(),
+            intValues = com.eignex.util.arrays.emptyLongArray(),
+        )
     }
 
     internal fun appendBoolColumns(count: Int): Int {
@@ -552,10 +593,16 @@ internal class MatrixColumns private constructor(
         val nextCount = start + count
         boolState = boolState.copyOf(nextCount)
         val nextPins = Bits(nextCount)
+        val nextConsumed = Bits(nextCount)
+        val nextEliminated = Bits(nextCount)
         for (b in 0 until start) {
             if (initialBoolPins[b]) nextPins.set(b)
+            if (consumedInitialBoolPins[b]) nextConsumed.set(b)
+            if (eliminatedBools[b]) nextEliminated.set(b)
         }
         initialBoolPins = nextPins
+        consumedInitialBoolPins = nextConsumed
+        eliminatedBools = nextEliminated
         numBoolVars = nextCount
         boolColumnsModified = true
         return start
@@ -566,10 +613,16 @@ internal class MatrixColumns private constructor(
         if (targetCount < numBoolVars) {
             boolState = boolState.copyOf(targetCount)
             val nextPins = Bits(targetCount)
+            val nextConsumed = Bits(targetCount)
+            val nextEliminated = Bits(targetCount)
             for (b in 0 until targetCount) {
                 if (initialBoolPins[b]) nextPins.set(b)
+                if (consumedInitialBoolPins[b]) nextConsumed.set(b)
+                if (eliminatedBools[b]) nextEliminated.set(b)
             }
             initialBoolPins = nextPins
+            consumedInitialBoolPins = nextConsumed
+            eliminatedBools = nextEliminated
             numBoolVars = targetCount
         }
         boolColumnsModified = savedModified
