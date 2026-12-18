@@ -82,7 +82,9 @@ class ReifiedFactorTest {
                     }
                     val sums = LongArray(model.m)
                     for (col in point.indices) {
-                        assertTrue(point[col] >= 0, "$family/$index: column lower bound")
+                        if (model.hasLower[col]) {
+                            assertTrue(point[col] >= model.lower[col], "$family/$index: column lower bound")
+                        }
                         if (model.hasUpper[col]) assertTrue(point[col] <= model.upper[col])
                         model.forEachInColumn(col) { row, coefficient -> sums[row] += coefficient * point[col] }
                     }

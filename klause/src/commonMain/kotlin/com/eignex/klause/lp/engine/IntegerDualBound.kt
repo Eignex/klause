@@ -466,7 +466,8 @@ internal fun integerFarkasRay(
     return null
 }
 
-// ρ·rhs > Σⱼ sup_{[lⱼ,uⱼ]} (ρ·Aⱼ)·xⱼ, exactly. A column with ρ·Aⱼ pointing toward an open side, or an overflow, fails it.
+// ρ·rhs > Σⱼ sup_{[lⱼ,uⱼ]} (ρ·Aⱼ)·xⱼ, exactly.
+// A column with ρ·Aⱼ pointing toward an open side, or an overflow, fails it.
 private fun farkasCertifies(model: LpModel, rho: LongArray): Boolean {
     if (model.hasContinuous) return sourceFarkasValid(model, rho)
     val lhs = Int128()
