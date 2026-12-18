@@ -134,6 +134,7 @@ class LocalSearchState private constructor(
 
     internal var phaseTimer: LocalSearchPhaseTimer? = null
     internal var inspectionWork: WorkMeter? = null
+    internal var chargeFactorRefreshes: Boolean = false
     internal var repairWork: WorkMeter? = null
     internal var circuitCompletion: CircuitMoveCompletion? = null
 
@@ -501,7 +502,7 @@ class LocalSearchState private constructor(
         assignmentRevision++
         assignment.setInt(intVar, newValue)
         for (factorId in touched) {
-            inspectionWork?.charge(1L)
+            if (chargeFactorRefreshes) inspectionWork?.charge(1L)
             val factor = factors[factorId]
             if (factor is SteppedIntInvariant) {
                 yieldAll(factor.applyIntSetSteps(this@LocalSearchState, factorId, intVar, old))
@@ -880,7 +881,7 @@ class LocalSearchState private constructor(
         if (!boolScoresInitialized) return
         val f = factors[factorId]
         val vars = problem.factors[factorId].boolVars
-        if (vars.isNotEmpty()) inspectionWork?.charge(vars.size.toLong())
+        if (chargeFactorRefreshes && vars.isNotEmpty()) inspectionWork?.charge(vars.size.toLong())
         for (w in vars) {
             val d = f.deltaIfBoolFlipped(this, factorId, w)
             if (d > 0) {
@@ -935,7 +936,7 @@ class LocalSearchState private constructor(
 
     // Each factor updates its own payload and supplies an exact degree; apply* status deltas are not cost inputs.
     private inline fun refreshFactors(touchedFactors: IntArray, applyToFactor: (factorId: Int) -> Int) {
-        val work = inspectionWork
+        val work = if (chargeFactorRefreshes) inspectionWork else null
         for (factorId in touchedFactors) {
             if (work != null) probe.checkWork()
             updateViolation(factorId, applyToFactor(factorId))
