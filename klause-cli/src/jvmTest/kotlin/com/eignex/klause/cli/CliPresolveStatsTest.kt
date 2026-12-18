@@ -42,9 +42,12 @@ class CliPresolveStatsTest {
         assertEquals(once.keys, many.keys)
         assertEquals(many.toList(), reversed)
         assertEquals("100", many["presolveInvocation_SOURCE_bve_ELIGIBILITY_SKIP_Calls"])
+        assertEquals("0", many["presolveInvocation_SOURCE_bve_ELIGIBILITY_SKIP_RowVisits"])
         assertEquals("0", many["presolveInvocation_SOURCE_bve_ELIGIBILITY_SKIP_InputOccurrenceCalls"])
         assertEquals(null, many["presolveInvocation_SOURCE_bve_ELIGIBILITY_SKIP_InputOccurrences"])
         assertEquals(100 * once.getValue("presolveInvocationWork").toLong(),
             many.getValue("presolveInvocationWork").toLong())
+        assertEquals(100 * once.getValue("presolveInvocation_SOURCE_strengthen_CHANGED_RowVisits").toLong(),
+            many.getValue("presolveInvocation_SOURCE_strengthen_CHANGED_RowVisits").toLong())
     }
 }
