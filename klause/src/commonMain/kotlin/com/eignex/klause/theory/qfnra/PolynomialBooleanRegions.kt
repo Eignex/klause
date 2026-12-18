@@ -16,9 +16,6 @@ internal class PolynomialBooleanRegions(
     private val arithmetic: PolynomialArithmetic,
     private val progress: PolynomialQueryProgress? = null,
     private val onConflict: ((List<PolynomialAtom>) -> Unit)? = null,
-    private val onPartialCheck: ((Any, List<PolynomialAtom>) -> Unit)? = null,
-    private val coupled: PolynomialCoupledSections? = null,
-    private val onCoupledConflict: ((List<PolynomialAtom>) -> Unit)? = null,
     private val arithmeticPruning: Boolean = true,
 ) {
     private val state = PolynomialBooleanPropagation(nodes, root, arithmetic,
@@ -28,8 +25,6 @@ internal class PolynomialBooleanRegions(
     private var partialAvailable = arithmeticPruning
     private var partialSigns: PolynomialSignPropagation? = null
     private val partialValues = HashMap<Int, Int>()
-    private var coupledChanges = -1L
-    private val coupledSupports = HashSet<List<Long>>()
 
     fun prepare(): Iterator<PolynomialBooleanRegion?> = sequence<PolynomialBooleanRegion?> {
         if (!initialize()) return@sequence
@@ -58,7 +53,7 @@ internal class PolynomialBooleanRegions(
             val proof = proof()
             if (proof == null) {
                 check(state.decide())
-            } else if (!refuteCoupled()) {
+            } else {
                 yield(proof.region)
                 arithmetic.step()
                 // Exclusions record visited regions; only the numeric caller can certify their exhaustion.
@@ -123,13 +118,8 @@ internal class PolynomialBooleanRegions(
         if (exclusion.kind == ExclusionKind.Region) return
         arithmetic.step()
         progress?.let {
-            if (exclusion.kind == ExclusionKind.Sign) {
-                it.partialExclusionUses++
-                if (exclusion.uses > 0) it.partialExclusionReuses++
-            } else {
-                it.coupledExclusionUses++
-                if (exclusion.uses > 0) it.coupledExclusionReuses++
-            }
+            it.partialExclusionUses++
+            if (exclusion.uses > 0) it.partialExclusionReuses++
         }
         exclusion.uses++
     }
@@ -144,32 +134,6 @@ internal class PolynomialBooleanRegions(
             required.add(if (value == TRUE) atom else atom.complemented())
             premises.add(Literal(index, value))
         }
-    }
-
-    private fun refuteCoupled(): Boolean {
-        val sections = coupled ?: return false
-        arithmetic.step()
-        if (!sections.available || state.numericChanges == coupledChanges) return false
-        coupledChanges = state.numericChanges
-        val required = ArrayList<PolynomialAtom>()
-        val premises = ArrayList<Literal>()
-        assignedPremises(required, premises)
-        val identities = premises.map {
-            arithmetic.step()
-            2L * it.node + if (it.value == TRUE) 1 else 0
-        }
-        val support = sections.refute(required, identities, coupledSupports) ?: return false
-        // The support's signed predicates have no common real point, so the exclusion holds under every prefix.
-        exclusions.add(Exclusion(support.map {
-            arithmetic.step()
-            premises[it]
-        }, ExclusionKind.Coupled))
-        progress?.let {
-            it.coupledConflicts++
-            it.coupledConflictPremises += support.size
-        }
-        onCoupledConflict?.invoke(support.map { required[it] })
-        return true
     }
 
     private fun checkPartial(): Iterator<Boolean?> = sequence {
@@ -206,13 +170,9 @@ internal class PolynomialBooleanRegions(
                 if (retained != null) it.partialExtensions++
                 it.partialInputAtoms += added.size
             }
-            val checkOwner = onPartialCheck?.let { Any() }
             val checking = propagation.prepare(added)
             var conflict: Boolean? = null
             while (conflict == null) {
-                checkOwner?.let { owner ->
-                    arithmetic.execution.handoff { onPartialCheck?.invoke(owner, required) }
-                }
                 conflict = checking.next()
                 if (conflict == null) yield(null)
             }
@@ -306,7 +266,7 @@ internal class PolynomialBooleanRegions(
     }
 
     private class Literal(val node: Int, val value: Int)
-    private enum class ExclusionKind { Region, Sign, Coupled }
+    private enum class ExclusionKind { Region, Sign }
     private class Exclusion(val literals: List<Literal>, val kind: ExclusionKind, var uses: Long = 0)
     private class Proof(val region: PolynomialBooleanRegion, val literals: List<Literal>)
 }

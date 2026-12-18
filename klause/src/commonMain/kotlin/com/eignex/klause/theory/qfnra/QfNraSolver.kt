@@ -20,11 +20,6 @@ internal data class QfNraParams(
     val cancellation: ExecutionControl = ExecutionControl.Never,
     val maximumWork: Long? = null,
     val polynomialLimits: PolynomialLimits = PolynomialLimits(),
-    val cellRefinement: Boolean = false,
-    val cellFeedback: Boolean = false,
-    val coupledSections: Boolean = false,
-    val coupledPreparation: Boolean = true,
-    val coupledJoint: Boolean = true,
 ) {
     init {
         require(maximumWork == null || maximumWork >= 0)
@@ -101,34 +96,6 @@ internal class QfNraQuery(
     private val arithmetic = PolynomialArithmetic(work, params.polynomialLimits).also {
         work.execution = it.execution
     }
-    var failureCapture: PolynomialFailureCapture? = null
-        set(value) {
-            check(work.spentWork == 0L && result == null) { "attach failure capture before query entry" }
-            if (value !== field) value?.attach()
-            field = value
-        }
-    var checkedCellObserver: ((CheckedPolynomialCell) -> Unit)? = null
-    private val cellFeedback = if (params.cellRefinement && params.cellFeedback) {
-        PolynomialCellFeedback(formula, condition, parent = work, limits = params.polynomialLimits)
-    } else null
-    private val cellRefinement = if (params.cellRefinement) {
-        PolynomialCellRefinement(formula, condition, work, params.polynomialLimits, cellFeedback) {
-            checkedCellObserver?.let { observer -> arithmetic.execution.handoff { observer(it) } }
-        }
-    } else {
-        null
-    }
-    private val coupledSections = if (params.coupledSections) {
-        PolynomialCoupledSections(work, params.polynomialLimits,
-            prepareSupports = params.coupledPreparation, joint = params.coupledJoint)
-    } else null
-    val coupledStats: PolynomialCoupledStats? get() = coupledSections?.stats
-    var coupledConflictObserver: ((List<PolynomialAtom>) -> Unit)? = null
-    val cellStats: PolynomialCellStats? get() = cellRefinement?.stats
-    val cellFeedbackStats: PolynomialCellFeedbackStats? get() = cellFeedback?.stats
-    val firstCellFeedbackUse: PolynomialCellFeedbackUse? get() = cellFeedback?.firstRegionUse
-    val firstCellFeedbackReuse: PolynomialCellFeedbackUse? get() = cellFeedback?.firstCrossRegionUse
-    val checkedCells: List<CheckedPolynomialCell> get() = cellRefinement?.cells.orEmpty()
     var projectionObserver: ((Int, List<Polynomial>, Polynomial?) -> Unit)? = null
     var reducedRegionObserver: ((List<PolynomialAtom>) -> Unit)? = null
     var partialConflictObserver: ((List<PolynomialAtom>) -> Unit)? = null
@@ -144,7 +111,6 @@ internal class QfNraQuery(
     private var preparation: Iterator<QfNraResult?>? = sequence<QfNraResult?> {
         val algebraic = AlgebraicArithmetic(arithmetic)
         try {
-            failureCapture?.operation("normalization", 0, 0, work.spentWork, arithmetic)
             arithmetic.step()
             val conditioned = condition.apply(formula, boolCount, realCount, arithmetic::step)
             conditioned.requireVariableCounts(boolCount, realCount, arithmetic::step)
@@ -153,21 +119,8 @@ internal class QfNraQuery(
                 condition.upper[id] == value
             }
             val normalized = PolynomialFormula.normalize(conditioned, arithmetic, fixed)
-            failureCapture?.scope(normalized, condition, arithmetic)
             val mandatory = normalized.forcedAtoms(arithmetic)
             envelopePruning = mandatory?.let { PolynomialLpPruning(it, realCount, arithmetic, work) }
-            cellRefinement?.let { refinement ->
-                failureCapture?.operation("cell-refinement", 0, 0, work.spentWork, arithmetic)
-                refinement.prepare(normalized)
-                val witness = refinement.witness(realCount, fixed) { point, checking, scalars ->
-                    checkSample(normalized, point, boolCount, checking, scalars)
-                }
-                if (witness != null) {
-                    arithmetic.step()
-                    yield(QfNraResult.Satisfiable(witness, work.snapshot()))
-                    return@sequence
-                }
-            }
             yield(null)
             work.equationalSections = 0
             val preparingFormula = PolynomialFormulaReduction.stages(normalized, realCount, arithmetic) {
@@ -176,9 +129,6 @@ internal class QfNraQuery(
             }
             var reduction = checkNotNull(preparingFormula.next())
             progress.committed(reduction, work.spentWork)
-            failureCapture?.context(reduction, arithmetic)
-            var rootCapture = failureCapture?.cursorState()
-            var searchCapture: PolynomialFailureCursorState? = null
             var searched = reduction
             var searching: Iterator<QfNraResult?>? = null
             var startedSearch = false
@@ -197,9 +147,6 @@ internal class QfNraQuery(
                 if (!acceptingWitness && !reduction.finished &&
                     (searching == null || progress.rootWork < progress.searchWork)
                 ) {
-                    rootCapture?.let { failureCapture?.restoreCursor(it) }
-                    failureCapture?.operation("root-reduction", progress.snapshots, progress.regions,
-                        work.spentWork, arithmetic)
                     val before = work.spentWork
                     val stage = try {
                         preparingFormula.next()
@@ -208,7 +155,6 @@ internal class QfNraQuery(
                     }
                     if (stage != null) {
                         progress.committed(stage, work.spentWork)
-                        failureCapture?.context(stage, arithmetic)
                         reduction = stage
                         if (stage.inconsistent) {
                             arithmetic.step()
@@ -219,7 +165,6 @@ internal class QfNraQuery(
                             (stage.finished && stage.formula !== searched.formula)
                         ) {
                             searching = search(normalized, stage, fixed, algebraic)
-                            searchCapture = PolynomialFailureCursorState(emptyMap(), emptyMap())
                             searched = stage
                             declined = null
                             progress.started(stage)
@@ -227,16 +172,13 @@ internal class QfNraQuery(
                             startedSearch = true
                         }
                     }
-                    rootCapture = failureCapture?.cursorState()
                 } else if (searching != null) {
-                    searchCapture?.let { failureCapture?.restoreCursor(it) }
                     val before = work.spentWork
                     val completed = try {
                         searching.next()
                     } catch (stop: PolynomialResourceLimit) {
                         QfNraResult.Unknown(QfNraReason.ResourceLimit, work.snapshot(), stop.resource)
                     } finally {
-                        searchCapture = failureCapture?.cursorState()
                         progress.searchWork += work.spentWork - before
                     }
                     if (completed is QfNraResult.Unknown) {
@@ -244,7 +186,6 @@ internal class QfNraQuery(
                         searching = null
                         if (reduction.formula !== searched.formula) {
                             searching = search(normalized, reduction, fixed, algebraic)
-                            searchCapture = PolynomialFailureCursorState(emptyMap(), emptyMap())
                             searched = reduction
                             declined = null
                             progress.started(reduction)
@@ -333,8 +274,6 @@ internal class QfNraQuery(
             return@sequence
         }
         val reducedFormula = formulaReduction.formula
-        failureCapture?.context(formulaReduction, arithmetic)
-        failureCapture?.operation("probe", progress.searchSnapshot, progress.regions, work.spentWork, arithmetic)
         var refuted = false
         val witness = work.probe {
             refuted = realCount <= MAX_WITNESS_REALS && (
@@ -345,10 +284,6 @@ internal class QfNraQuery(
                         MAX_WITNESS_TERMS, MAX_WITNESS_BITS))
                 )
             if (refuted) null else WitnessProbe(reducedFormula, boolCount, arithmetic, algebraic, work)
-                .also {
-                    it.failureCapture = failureCapture
-                    it.captureSnapshot = progress.searchSnapshot
-                }
                 .probeWitness(realCount, fixed, work::coupled)
         }
         probeCompleted = true
@@ -377,29 +312,12 @@ internal class QfNraQuery(
         val regions = reducedFormula.booleanRegions(
             arithmetic,
             progress,
-            onPartialCheck = failureCapture?.let { capture ->
-                { owner, premises ->
-                    capture.signCheck(owner, premises, progress.searchSnapshot, work.spentWork, arithmetic)
-                }
-            },
             onConflict = {
-                failureCapture?.signConflict(it, progress.searchSnapshot, work.spentWork, arithmetic)
                 partialConflictObserver?.let { observer -> arithmetic.execution.handoff { observer(it) } }
-            },
-            coupled = coupledSections,
-            onCoupledConflict = { conflict ->
-                coupledConflictObserver?.let { observer -> arithmetic.execution.handoff { observer(conflict) } }
             },
         )
         var incomplete: PolynomialResource? = null
         while (true) {
-            failureCapture?.operation(
-                "boolean-region",
-                progress.searchSnapshot,
-                progress.regions,
-                work.spentWork,
-                arithmetic,
-            )
             if (!regions.hasNext()) break
             val region = regions.next()
             if (region == null) {
@@ -438,14 +356,6 @@ internal class QfNraQuery(
                     work.booleanTheoryConstantRefutations = constants + minOf(1L, Long.MAX_VALUE - constants)
                     continue
                 }
-                failureCapture?.context(formulaReduction, arithmetic, region)
-                failureCapture?.operation(
-                    "regional-reduction",
-                    progress.searchSnapshot,
-                    progress.regions,
-                    work.spentWork,
-                    arithmetic,
-                )
                 val reducing = PolynomialAffineReduction.prepare(reducedFormula, region, realCount, arithmetic) {
                     val sections = checkNotNull(work.equationalSections)
                     work.equationalSections = sections + minOf(1L, Long.MAX_VALUE - sections)
@@ -456,16 +366,6 @@ internal class QfNraQuery(
                     if (reduction == null) yield(null)
                 }
                 if (reduction.inconsistent) continue
-                failureCapture?.context(formulaReduction, arithmetic, region, reduction)
-                val cellRegion = cellRefinement?.region(reducedFormula, region, reduction)
-                val feedbackScope = cellFeedback?.candidateScope(reducedFormula, region, cellRegion?.scope, arithmetic)
-                val numericFeedback: ((PolynomialAtom, Map<Int, AlgebraicReal>) -> Boolean)? =
-                    feedbackScope?.let { scope ->
-                        val available = { cellRefinement?.cells.orEmpty() }
-                        return@let { atom, point ->
-                            cellFeedback?.candidateRejection(atom, scope, point, available) != null
-                        }
-                    }
                 reducedRegionObserver?.let { observer -> arithmetic.execution.handoff { observer(reduction.atoms) } }
                 val activeFormula = if (reduction.changed) {
                     PolynomialFormula.conjunction(reduction.atoms, arithmetic)
@@ -527,11 +427,6 @@ internal class QfNraQuery(
                             arithmetic.step()
                             it in family
                         }
-                        failureCapture?.operation(
-                            "projection", progress.searchSnapshot, progress.regions,
-                            work.spentWork, arithmetic, selected, zeroes = required, nonzero = exclusions,
-                            completeFamily = complete,
-                        )
                         val pending = PolynomialProjection.prepare(
                             selected,
                             realCount,
@@ -540,10 +435,6 @@ internal class QfNraQuery(
                             order,
                             nonzeroPolynomials = exclusions,
                             onElimination = { variable, operands, root ->
-                                failureCapture?.operation(
-                                    "elimination", progress.searchSnapshot, progress.regions,
-                                    work.spentWork, arithmetic, operands, variable, root, completeFamily = complete,
-                                )
                                 projectionObserver?.let { observer ->
                                     arithmetic.execution.handoff { observer(variable, operands, root) }
                                 }
@@ -567,18 +458,8 @@ internal class QfNraQuery(
                             Long.MAX_VALUE - work.projectedPolynomials,
                         )
                         yield(null)
-                        failureCapture?.operation(
-                            "lifting",
-                            progress.searchSnapshot,
-                            progress.regions,
-                            work.spentWork,
-                            arithmetic,
-                            selected,
-                            completeFamily = complete,
-                        )
                         val lifting = prepareCellSearch(activeFormula, activeRegion, projection,
-                            arithmetic, algebraic, work, fixed, if (complete) null else family,
-                            failureCapture, progress.searchSnapshot, cellRegion, numericFeedback)
+                            arithmetic, algebraic, work, fixed, if (complete) null else family)
                         val candidate = resume(lifting).point
                         if (candidate != null) {
                             val checked = acceptWitness {
@@ -597,7 +478,6 @@ internal class QfNraQuery(
                             return@sequence
                         }
                     } catch (stop: PolynomialResourceLimit) {
-                        failureCapture?.refused(stop.resource.name, arithmetic)
                         if (complete) throw stop
                         // A larger required family can admit a section that avoids the refused projection.
                         finishProjection = true
@@ -606,7 +486,6 @@ internal class QfNraQuery(
                     yield(null)
                 } while (!complete)
             } catch (stop: PolynomialResourceLimit) {
-                failureCapture?.refused(stop.resource.name, arithmetic)
                 // An incomplete region can be skipped for SAT search, but withholds source exhaustion.
                 if (incomplete == null) incomplete = stop.resource
                 val refusals = checkNotNull(work.booleanTheoryResourceRefusals)
@@ -623,7 +502,7 @@ internal class QfNraQuery(
                 QfNraResult.Unknown(QfNraReason.ResourceLimit, work.snapshot(), incomplete)
             },
         )
-    }.iterator().also { cellFeedback?.replaceSnapshot(formulaReduction.formula, arithmetic) }
+    }.iterator()
 
     private suspend fun SequenceScope<QfNraResult?>.restoreSourceWitness(
         assignment: QfNraAssignment,
@@ -658,10 +537,8 @@ internal class QfNraQuery(
     fun next(): QfNraResult? {
         result?.let { return it }
         val cursor = checkNotNull(preparation) { "polynomial query is closed" }
-        var entered = false
         val next = try {
             arithmetic.execution.operation {
-                entered = true
                 val initial = firstAdvance
                 firstAdvance = false
                 val started = work.spentWork
@@ -681,7 +558,6 @@ internal class QfNraQuery(
                 next
             }
         } catch (_: PolynomialInterrupted) {
-            if (!entered) failureCapture?.restoreCursor(PolynomialFailureCursorState(emptyMap(), emptyMap()))
             QfNraResult.Unknown(
                 if (work.limitReached) QfNraReason.WorkLimit else QfNraReason.Interrupted,
                 work.snapshot(),

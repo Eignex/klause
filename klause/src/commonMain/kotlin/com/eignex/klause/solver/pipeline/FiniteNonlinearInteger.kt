@@ -20,7 +20,6 @@ import com.eignex.klause.solver.search.SearchModel
 import com.eignex.klause.solver.search.completedSearchSample
 import com.eignex.klause.theory.qfnia.NonlinearIntegerCursor
 import com.eignex.klause.theory.qfnia.NonlinearIntegerParams
-import com.eignex.klause.theory.qfnia.NonlinearIntegerRootStore
 import com.eignex.klause.theory.qfnia.NonlinearIntegerStrategy
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.PolynomialSearchBounds
@@ -142,11 +141,10 @@ private class FiniteNonlinearIntegerComponent(
         .associate { (id, column) -> cp.cpId(id.index) to column.index }
     private val arithmetic = QfNraParams(stop, polynomialLimits = PolynomialLimits(
         params.polynomial.maximumDenseCoefficients, params.polynomial.maximumMatrixCells,
-    ), cellRefinement = params.cellRefinement)
+    ))
     private val invocation = PolynomialTheoryService(source.formula, source.boolCount, source.numericCount)
         .invocation(arithmetic)
     private val bounds = PolynomialSearchBounds(source.boolCount, invocation, shared, fixed, checkFeasibility = true)
-    private val roots = NonlinearIntegerRootStore(source)
     private var witness: Sample? = null
 
     override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
@@ -183,9 +181,8 @@ private class FiniteNonlinearIntegerComponent(
             work.remaining,
             NonlinearIntegerStrategy.SEARCH,
             params.polynomial.strategy.backtrack.randomSeed ?: 1L,
-            params.reuseSourceCells, params.steerSourceCells, params.admitIntegerRoots, params.residueRefutation,
         )
-        val completed = NonlinearIntegerCursor(source, cursorParams, condition, roots, openColumns,
+        val completed = NonlinearIntegerCursor(source, cursorParams, condition, openColumns,
             relaxWithoutCandidates = true).use {
             requireNotNull(it.runSlice())
         }
