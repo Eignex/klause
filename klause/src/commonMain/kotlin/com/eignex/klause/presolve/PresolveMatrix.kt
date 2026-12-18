@@ -414,7 +414,7 @@ internal class PresolveMatrix internal constructor(
         liveSlotCount--
         if (row != null) {
             control.charge(1L + row.size)
-            occurrences.unindexRow(slot, row)
+            occurrences.unindexRow(row)
             liveRowCount--
             liveTermCount -= row.size.toLong()
         } else if (factor != null) {

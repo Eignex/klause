@@ -885,7 +885,7 @@ internal object PresolveMatrixCodec {
                     )
                 }
             } else {
-                // Linear's RealConstants constructor requires realVars.isNotEmpty(), so emit ExactLinear/ExactLinearInterval.
+                // Linear with RealConstants requires realVars.isNotEmpty(), so emit ExactLinear/ExactLinearInterval.
                 val coeffs = List(row.size) { checkNotNull(BigFraction.ofDouble(row.coeffs[it])) }
                 if (row.excluded) {
                     listOf(
