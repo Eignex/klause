@@ -125,6 +125,74 @@ internal object MatrixRowSweep {
                 queue.add(slot)
             }
 
+            val pinnedBoolQueue = IntArrayList()
+            val enqueuedPinnedBool = DynamicBits(matrix.numBoolVars)
+            var pinnedBoolHead = 0
+
+            fun enqueuePinnedBool(b: Int) {
+                if (!options.foldFixed || !matrix.columns.isBoolPinned(b)) return
+                while (enqueuedPinnedBool.size <= b) enqueuedPinnedBool.add(false)
+                if (enqueuedPinnedBool[b]) return
+                enqueuedPinnedBool.set(b)
+                pinnedBoolQueue.add(b)
+            }
+
+            fun propagatePinnedBools(): Boolean {
+                val cols = matrix.columns
+                while (pinnedBoolHead < pinnedBoolQueue.size && !matrix.infeasible) {
+                    if (scan.poll()) return false
+                    val b = pinnedBoolQueue[pinnedBoolHead++]
+                    var stopped = false
+                    matrix.occurrences.forEachBoolSlot(b, matrix, scan) { slot ->
+                        if (matrix.isRow(slot)) {
+                            enqueue(slot)
+                            return@forEachBoolSlot true
+                        }
+                        val clause = matrix.factorOrNull(slot) as? Clause ?: return@forEachBoolSlot true
+                        val lits = clause.literals
+                        val work = 1L + lits.size
+                        if (!scan.fitsPresolveWork(work)) {
+                            stopped = true
+                            return@forEachBoolSlot false
+                        }
+                        scan.charge(work)
+                        var satisfied = false
+                        var unpinned = 0
+                        var unitLit = 0
+                        for (lit in lits) {
+                            val assigned = cols.boolValueOrNull(Lit.variable(lit))
+                            if (assigned == null) {
+                                unpinned++
+                                unitLit = lit
+                                if (unpinned >= 2) break
+                            } else if (assigned == Lit.isPositive(lit)) {
+                                satisfied = true
+                                break
+                            }
+                        }
+                        if (!satisfied) {
+                            if (unpinned == 0) {
+                                matrix.markInfeasible()
+                                return@forEachBoolSlot false
+                            }
+                            if (unpinned == 1) {
+                                val uv = Lit.variable(unitLit)
+                                val uval = Lit.isPositive(unitLit)
+                                if (matrix.pinBool(uv, uval, scan)) enqueuePinnedBool(uv)
+                                if (matrix.infeasible) return@forEachBoolSlot false
+                            }
+                        }
+                        if (scan.poll()) {
+                            stopped = true
+                            return@forEachBoolSlot false
+                        }
+                        true
+                    }
+                    if (stopped) return false
+                }
+                return true
+            }
+
             if (!cursor.hasVisitedSlots) {
                 val initialSlots = matrix.drainChangedSlots(cursor, scan)
                 matrix.syncCursor(cursor)
@@ -139,6 +207,11 @@ internal object MatrixRowSweep {
                     }
                     enqueue(slot)
                 }
+                if (options.foldFixed) {
+                    for (b in 0 until matrix.numBoolVars) {
+                        if (matrix.columns.isBoolPinned(b)) enqueuePinnedBool(b)
+                    }
+                }
             } else {
                 val dirtySlots = matrix.drainChangedSlots(cursor, scan)
                 for (slot in dirtySlots) enqueue(slot)
@@ -151,6 +224,10 @@ internal object MatrixRowSweep {
                             infeasible = matrix.infeasible,
                             interrupted = true,
                         )
+                    }
+                    if (options.foldFixed && matrix.columns.isBoolPinned(b)) {
+                        enqueuePinnedBool(b)
+                        continue
                     }
                     matrix.occurrences.forEachBoolSlot(b, matrix, scan) { slot ->
                         if (matrix.isRow(slot)) enqueue(slot)
@@ -201,9 +278,12 @@ internal object MatrixRowSweep {
                 }
                 for (b in matrix.drainChangedBoolCols(watch, scan)) {
                     if (scan.poll()) return false
-                    val revisitSame = (options.foldFixed && matrix.columns.isBoolPinned(b)) || revisitSameForTwoSided
+                    if (options.foldFixed && matrix.columns.isBoolPinned(b)) {
+                        enqueuePinnedBool(b)
+                        continue
+                    }
                     matrix.occurrences.forEachBoolSlot(b, matrix, scan) { slot ->
-                        if (matrix.isRow(slot) && (slot != justVisitedSlot || revisitSame)) {
+                        if (matrix.isRow(slot) && (slot != justVisitedSlot || revisitSameForTwoSided)) {
                             enqueue(slot)
                         }
                         true
@@ -233,7 +313,22 @@ internal object MatrixRowSweep {
             }
 
             var head = 0
-            while (head < queue.size && !matrix.infeasible) {
+            while ((head < queue.size || pinnedBoolHead < pinnedBoolQueue.size) && !matrix.infeasible) {
+                if (pinnedBoolHead < pinnedBoolQueue.size) {
+                    if (!propagatePinnedBools()) {
+                        cursor.restoreFrom(savedCursor)
+                        return RowSweepResult(
+                            changed = hasChangedSince(matrix, slotLogStart, boolLogStart, intLogStart, realLogStart),
+                            infeasible = matrix.infeasible,
+                            interrupted = true,
+                        )
+                    }
+                    if (matrix.infeasible) {
+                        matrix.syncCursor(cursor)
+                        return RowSweepResult(changed = true, infeasible = true, interrupted = false)
+                    }
+                    if (head >= queue.size) continue
+                }
                 if (scan.poll()) {
                     cursor.restoreFrom(savedCursor)
                     return RowSweepResult(

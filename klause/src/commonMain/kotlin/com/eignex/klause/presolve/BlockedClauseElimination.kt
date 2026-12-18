@@ -138,6 +138,7 @@ internal object BlockedClauseElimination {
                 blockingLiteralOnMatrix(matrix, slot, clause.literals, eligible, AttemptWork(control), control)
                     ?: continue
             matrix.tombstone(slot, control)
+            if (clause.literals.size == 1) matrix.markBoolEliminated(Lit.variable(blocking))
             removed.add(Blocked(clause.literals, blocking))
             changed = true
         }

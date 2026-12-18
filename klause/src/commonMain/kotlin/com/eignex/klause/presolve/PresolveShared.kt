@@ -126,8 +126,6 @@ internal object PresolveShared {
         realLower: DoubleArray = problem.realLower,
         realUpper: DoubleArray = problem.realUpper,
     ): BakedProblem {
-        // Inherit the pass-view mode: an already-folded input yields an already-folded output (the session
-        // re-folds via incremental propagation); an eager input yields an eager rebuild.
         val base = BakedProblem(
             settings = problem.settings,
             semantics = problem.semantics,
@@ -137,7 +135,7 @@ internal object PresolveShared {
             factors = factors,
             seedDeductions = seedDeductions,
             cancellation = cancellation,
-            alreadyFolded = problem.alreadyFolded,
+            alreadyFolded = false,
             numRealVars = problem.numRealVars,
             realLower = realLower,
             realUpper = realUpper,

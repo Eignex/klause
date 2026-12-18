@@ -5,7 +5,9 @@ import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.Term
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
@@ -85,6 +87,12 @@ internal class MatrixUndoJournal(
             val newFactor: Factor,
         ) : Entry
 
+        class BoolPinFlags(
+            val v: Int,
+            val consumed: Boolean,
+            val eliminated: Boolean,
+        ) : Entry
+
         data object InfeasibleLatch : Entry
     }
 
@@ -133,6 +141,10 @@ internal class MatrixUndoJournal(
 
     fun recordReplacedFactor(slot: Int, oldFactor: Factor, newFactor: Factor) {
         entries.add(Entry.ReplacedFactor(slot, oldFactor, newFactor))
+    }
+
+    fun recordBoolPinFlags(v: Int, consumed: Boolean, eliminated: Boolean) {
+        entries.add(Entry.BoolPinFlags(v, consumed, eliminated))
     }
 
     fun recordMatrixInfeasible() {
@@ -213,8 +225,40 @@ internal class PresolveMatrix internal constructor(
 
     fun pushRebuild(rebuilds: SourceRebuilds) {
         if (rebuilds.isEmpty) return
+        for (step in rebuilds.steps) {
+            when (step) {
+                is RebuildStep.SatisfyClauses -> markBoolEliminated(step.variable)
+                is RebuildStep.CopyLiteral -> markBoolEliminated(step.variable)
+                is RebuildStep.ComparisonValue -> markBoolEliminated(step.variable)
+                is RebuildStep.RepairClause -> if (step.clause.size == 1) markBoolEliminated(Lit.variable(step.literal))
+                else -> Unit
+            }
+        }
         rebuildStack.add(rebuilds)
         modified = true
+    }
+
+    fun markInitialBoolPinConsumed(v: Int) {
+        columns.markInitialBoolPinConsumed(v, activeTransaction)
+    }
+
+    fun markBoolEliminated(v: Int) {
+        columns.markBoolEliminated(v, activeTransaction)
+    }
+
+    private fun markRowInitialBoolPinsConsumed(row: MatrixRow) {
+        if (!row.isUnconditional) columns.markInitialBoolPinConsumed(row.activator, activeTransaction)
+        val refs = row.refs
+        for (k in 0 until row.size) {
+            val ref = refs[k]
+            if (Term.isBool(ref)) {
+                columns.markInitialBoolPinConsumed(Lit.variable(Term.lit(ref)), activeTransaction)
+            }
+        }
+    }
+
+    private fun markFactorInitialBoolPinsConsumed(factor: Factor) {
+        for (v in factor.boolVars) columns.markInitialBoolPinConsumed(v, activeTransaction)
     }
 
     val rebuildCount: Int get() = rebuildStack.size
@@ -474,6 +518,7 @@ internal class PresolveMatrix internal constructor(
     ): Boolean {
         val oldRow = rowOrNull(slot) ?: return false
         control.charge(1L + newRow.size)
+        markRowInitialBoolPinsConsumed(oldRow)
         var toStore = newRow
         var nextOrigin = origin
         if (foldSingleVar && (newRow.size == 0 || (newRow.isUnconditional && newRow.size == 1))) {
@@ -509,6 +554,7 @@ internal class PresolveMatrix internal constructor(
     ): Boolean {
         val oldFactor = factorOrNull(slot) ?: return false
         if (oldFactor === newFactor) return true
+        markFactorInitialBoolPinsConsumed(oldFactor)
         activeTransaction?.recordReplacedFactor(slot, oldFactor, newFactor)
         val delta = occurrences.updateFactor(slot, oldFactor, newFactor)
         factors[slot] = newFactor
@@ -533,11 +579,13 @@ internal class PresolveMatrix internal constructor(
         origins[slot] = null
         liveSlotCount--
         if (row != null) {
+            markRowInitialBoolPinsConsumed(row)
             control.charge(1L + row.size)
             occurrences.unindexRow(row)
             liveRowCount--
             liveTermCount -= row.size.toLong()
         } else if (factor != null) {
+            markFactorInitialBoolPinsConsumed(factor)
             val weight = occurrences.unindexFactor(factor)
             control.charge(1L + weight)
             liveNonLinearCount--
@@ -853,6 +901,9 @@ internal class PresolveMatrix internal constructor(
             when (val entry = journal.entries[i]) {
                 is MatrixUndoJournal.Entry.BoolCol -> columns.restoreBool(
                     entry.v, entry.state, entry.wasInitial, entry.newBoolPinCount, entry.modified, entry.infeasible,
+                )
+                is MatrixUndoJournal.Entry.BoolPinFlags -> columns.restoreBoolPinFlags(
+                    entry.v, entry.consumed, entry.eliminated,
                 )
                 is MatrixUndoJournal.Entry.IntCol -> columns.restoreInt(
                     entry.v, entry.lo, entry.hi, entry.openLo, entry.openHi,
