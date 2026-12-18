@@ -23,23 +23,38 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 
+internal sealed interface AllDifferentStorage {
+    class Variables(
+        val vars: IntArray,
+        val presents: IntArray,
+        val exceptSet: LongArray,
+        val boundsConsistent: Boolean,
+    ) : AllDifferentStorage {
+        init {
+            require(vars.size >= 2) { "AllDifferent needs at least two variables" }
+            require(presents.isEmpty() || presents.size == vars.size) {
+                "AllDifferent: presents must be empty or match vars arity"
+            }
+        }
+
+        val exceptSorted: LongArray =
+            if (exceptSet.isEmpty()) emptyLongArray() else exceptSet.distinct().sorted().toLongArray()
+    }
+
+    class Affine(val operands: List<AllDifferent.Operand>, val activator: Int) : AllDifferentStorage {
+        init {
+            require(activator >= LinearRow.ALWAYS)
+        }
+    }
+}
+
 /**
  * Pairwise distinctness over bare integer variables (optionally with per-position [presents],
  * [exceptSet], and [boundsConsistent] filtering) or exact rational affine [operands] over integer,
  * Boolean, and real coordinates with an optional whole-relation reifying Boolean [activator].
  */
 class AllDifferent private constructor(
-    /** Integer variable ids required to be pairwise distinct (empty for affine forms). */
-    val vars: IntArray,
-    /** Per-position presence literals, or empty when every position is present. */
-    override val presents: IntArray,
-    /** Values any number of variables may share (`alldifferent_except`); empty for plain all-different. */
-    val exceptSet: LongArray,
-    /** Request bounds consistency (a Hall-interval filter) instead of matching-based GAC. */
-    val boundsConsistent: Boolean,
-    private val capturedOperands: List<Operand>?,
-    /** Boolean coordinate equivalent to the affine relation, or [LinearRow.ALWAYS] for an assertion. */
-    val activator: Int,
+    internal val storage: AllDifferentStorage,
 ) : Factor,
     OptionalFactor {
 
@@ -116,7 +131,7 @@ class AllDifferent private constructor(
         presents: IntArray = emptyIntArray(),
         exceptSet: LongArray = emptyLongArray(),
         boundsConsistent: Boolean = false,
-    ) : this(vars, presents, exceptSet, boundsConsistent, null, LinearRow.ALWAYS)
+    ) : this(AllDifferentStorage.Variables(vars, presents, exceptSet, boundsConsistent))
 
     /** Retain a distinctness relation from a caller supplying a finite value-window hint. */
     constructor(
@@ -131,38 +146,40 @@ class AllDifferent private constructor(
     }
 
     /** Pairwise distinct exact affine values, optionally reified by one Boolean coordinate [activator]. */
-    constructor(operands: List<Operand>, activator: Int = LinearRow.ALWAYS) : this(
-        emptyIntArray(), emptyIntArray(), emptyLongArray(), false, operands.toList(), activator,
-    )
+    constructor(operands: List<Operand>, activator: Int = LinearRow.ALWAYS) :
+        this(AllDifferentStorage.Affine(operands.toList(), activator))
 
-    init {
-        if (capturedOperands != null) {
-            require(activator >= LinearRow.ALWAYS)
-        } else {
-            require(vars.size >= 2) { "AllDifferent needs at least two variables" }
-            require(presents.isEmpty() || presents.size == vars.size) {
-                "AllDifferent: presents must be empty or match vars arity"
-            }
-        }
-    }
+    /** Integer variable ids required to be pairwise distinct (empty for affine forms). */
+    val vars: IntArray get() = (storage as? AllDifferentStorage.Variables)?.vars ?: emptyIntArray()
+
+    /** Per-position presence literals, or empty when every position is present. */
+    override val presents: IntArray get() = (storage as? AllDifferentStorage.Variables)?.presents ?: emptyIntArray()
+
+    /** Values any number of variables may share (`alldifferent_except`); empty for plain all-different. */
+    val exceptSet: LongArray get() = (storage as? AllDifferentStorage.Variables)?.exceptSet ?: emptyLongArray()
+
+    /** Request bounds consistency (a Hall-interval filter) instead of matching-based GAC. */
+    val boundsConsistent: Boolean get() = (storage as? AllDifferentStorage.Variables)?.boundsConsistent ?: false
+
+    /** Boolean coordinate equivalent to the affine relation, or [LinearRow.ALWAYS] for an assertion. */
+    val activator: Int get() = (storage as? AllDifferentStorage.Affine)?.activator ?: LinearRow.ALWAYS
 
     /** Whether this relation holds general exact affine [operands] rather than bare integer [vars]. */
-    val isAffine: Boolean get() = capturedOperands != null
+    val isAffine: Boolean get() = storage is AllDifferentStorage.Affine
 
     /** Immutable source operands in their original order (empty for bare integer forms). */
-    val operands: List<Operand> get() = capturedOperands?.toList().orEmpty()
-
-    private val exceptSorted: LongArray =
-        if (exceptSet.isEmpty()) emptyLongArray() else exceptSet.distinct().sorted().toLongArray()
+    val operands: List<Operand> get() = (storage as? AllDifferentStorage.Affine)?.operands?.toList().orEmpty()
 
     internal fun collisions(
         integer: (Int) -> BigInt,
         boolean: (Int) -> Boolean,
         real: (Int) -> BigFraction,
     ): Int {
+        val affine = storage as? AllDifferentStorage.Affine
+            ?: error("affine collisions require an affine AllDifferent")
         val values = HashSet<BigFraction>()
         var collisions = 0
-        for (operand in checkNotNull(capturedOperands)) {
+        for (operand in affine.operands) {
             if (!values.add(operand.value(integer, boolean, real))) collisions++
         }
         return collisions
@@ -177,113 +194,142 @@ class AllDifferent private constructor(
 
     override fun structuralKey(): StructuralKey = key()
 
-    override fun remapStructuralHash(mapping: VarRemap): Int = if (capturedOperands != null) {
-        key(mapping).hashCode()
-    } else {
-        remap(mapping).structuralKey().hashCode()
+    override fun remapStructuralHash(mapping: VarRemap): Int = when (storage) {
+        is AllDifferentStorage.Affine -> key(mapping).hashCode()
+        is AllDifferentStorage.Variables -> remap(mapping).structuralKey().hashCode()
     }
 
     private fun key(mapping: VarRemap? = null): StructuralKey = StructuralKey.of(FactorKind.ALL_DIFFERENT) {
-        bool(capturedOperands != null)
-        if (capturedOperands == null) {
-            pairsByKey(vars) { presents.getOrElse(it) { -1 }.toLong() }
-            longs(exceptSorted)
-            bool(boundsConsistent)
-        } else {
-            // Symmetry refinement uses colors, including a negative focal marker, rather than source ids.
-            bool(activator != LinearRow.ALWAYS)
-            if (activator != LinearRow.ALWAYS) int(mapping?.bool(activator) ?: activator)
-            int(capturedOperands.size)
-            for (operand in capturedOperands) {
-                val terms = HashMap<Pair<Int, Int>, BigFraction>()
-                for ((reference, coefficient) in operand.references.zip(operand.coefficients)) {
-                    val coordinate = when {
-                        Term.isInt(reference) -> 0 to (mapping?.int(Term.intVar(reference)) ?: Term.intVar(reference))
-                        Term.isBool(reference) -> {
-                            val id = Lit.variable(Term.lit(reference))
-                            1 to (mapping?.bool(id) ?: id)
+        when (storage) {
+            is AllDifferentStorage.Variables -> {
+                bool(false)
+                pairsByKey(storage.vars) { storage.presents.getOrElse(it) { -1 }.toLong() }
+                longs(storage.exceptSorted)
+                bool(storage.boundsConsistent)
+            }
+            is AllDifferentStorage.Affine -> {
+                bool(true)
+                // Symmetry refinement uses colors, including a negative focal marker, rather than source ids.
+                bool(storage.activator != LinearRow.ALWAYS)
+                if (storage.activator != LinearRow.ALWAYS) int(mapping?.bool(storage.activator) ?: storage.activator)
+                int(storage.operands.size)
+                for (operand in storage.operands) {
+                    val terms = HashMap<Pair<Int, Int>, BigFraction>()
+                    for ((reference, coefficient) in operand.references.zip(operand.coefficients)) {
+                        val coordinate = when {
+                            Term.isInt(reference) -> 0 to (
+                                mapping?.int(Term.intVar(reference)) ?: Term.intVar(reference)
+                                )
+                            Term.isBool(reference) -> {
+                                val id = Lit.variable(Term.lit(reference))
+                                1 to (mapping?.bool(id) ?: id)
+                            }
+                            else -> 2 to (mapping?.real(Term.realVar(reference)) ?: Term.realVar(reference))
                         }
-                        else -> 2 to (mapping?.real(Term.realVar(reference)) ?: Term.realVar(reference))
+                        terms[coordinate] = (terms[coordinate] ?: BigFraction.ZERO) + coefficient
                     }
-                    terms[coordinate] = (terms[coordinate] ?: BigFraction.ZERO) + coefficient
+                    val kept = terms.filterValues { !it.isZero }.entries.sortedWith(
+                        compareBy({ it.key.first }, { it.key.second }),
+                    )
+                    int(kept.size)
+                    for ((coordinate, coefficient) in kept) {
+                        int(coordinate.first)
+                        int(coordinate.second)
+                        ints(coefficient.num.toString().map { it.code }.toIntArray())
+                        ints(coefficient.den.toString().map { it.code }.toIntArray())
+                    }
+                    ints(operand.constant.num.toString().map { it.code }.toIntArray())
+                    ints(operand.constant.den.toString().map { it.code }.toIntArray())
                 }
-                val kept = terms.filterValues { !it.isZero }.entries.sortedWith(
-                    compareBy({ it.key.first }, { it.key.second }),
-                )
-                int(kept.size)
-                for ((coordinate, coefficient) in kept) {
-                    int(coordinate.first)
-                    int(coordinate.second)
-                    ints(coefficient.num.toString().map { it.code }.toIntArray())
-                    ints(coefficient.den.toString().map { it.code }.toIntArray())
-                }
-                ints(operand.constant.num.toString().map { it.code }.toIntArray())
-                ints(operand.constant.den.toString().map { it.code }.toIntArray())
             }
         }
     }
 
-    override fun isValueAnonymous(): Boolean = !isAffine && exceptSet.isEmpty()
+    override fun isValueAnonymous(): Boolean = storage is AllDifferentStorage.Variables && storage.exceptSet.isEmpty()
 
-    override fun remapValues(valueMap: (Long) -> Long): Factor? = when {
-        isAffine -> null
-        exceptSet.isEmpty() -> this
-        else -> AllDifferent(vars, presents, LongArray(exceptSet.size) { valueMap(exceptSet[it]) }, boundsConsistent)
+    override fun remapValues(valueMap: (Long) -> Long): Factor? = when (storage) {
+        is AllDifferentStorage.Affine -> null
+        is AllDifferentStorage.Variables -> if (storage.exceptSet.isEmpty()) {
+            this
+        } else {
+            AllDifferent(
+                storage.vars,
+                storage.presents,
+                LongArray(storage.exceptSet.size) { valueMap(storage.exceptSet[it]) },
+                storage.boundsConsistent,
+            )
+        }
     }
 
-    override fun remap(mapping: VarRemap): AllDifferent = if (capturedOperands != null) {
-        AllDifferent(
-            capturedOperands.map { it.remap(mapping) },
-            if (activator == LinearRow.ALWAYS) activator else mapping.bool(activator).also {
-                require(it >= 0) { "removed distinct activator" }
+    override fun remap(mapping: VarRemap): AllDifferent = when (storage) {
+        is AllDifferentStorage.Affine -> AllDifferent(
+            storage.operands.map { it.remap(mapping) },
+            if (storage.activator == LinearRow.ALWAYS) {
+                storage.activator
+            } else {
+                mapping.bool(storage.activator).also { require(it >= 0) { "removed distinct activator" } }
             },
         )
-    } else {
-        AllDifferent(mapping.ints(vars), mapping.lits(presents), exceptSet, boundsConsistent)
+        is AllDifferentStorage.Variables -> AllDifferent(
+            mapping.ints(storage.vars),
+            mapping.lits(storage.presents),
+            storage.exceptSet,
+            storage.boundsConsistent,
+        )
     }
 
     override fun structuralReduce(domains: Array<IntDomain>): FactorReduction {
-        if (isAffine || presents.isNotEmpty() || exceptSet.isNotEmpty()) return Unchanged
-        if (vars.size == 2) {
-            return Rewrite(listOf(Linear(intArrayOf(1, -1), intArrayOf(vars[0], vars[1]), LinearOp.NE, 0)))
+        if (storage !is AllDifferentStorage.Variables) return Unchanged
+        if (storage.presents.isNotEmpty() || storage.exceptSet.isNotEmpty()) return Unchanged
+        if (storage.vars.size == 2) {
+            return Rewrite(
+                listOf(Linear(intArrayOf(1, -1), intArrayOf(storage.vars[0], storage.vars[1]), LinearOp.NE, 0)),
+            )
         }
-        return splitIntoValueDisjointComponents(domains)
+        return splitIntoValueDisjointComponents(storage, domains)
     }
 
-    private fun splitIntoValueDisjointComponents(domains: Array<IntDomain>): FactorReduction {
-        val order = vars.indices.sortedBy { domains[vars[it]].min }
+    private fun splitIntoValueDisjointComponents(
+        v: AllDifferentStorage.Variables,
+        domains: Array<IntDomain>,
+    ): FactorReduction {
+        val order = v.vars.indices.sortedBy { domains[v.vars[it]].min }
         val components = ArrayList<List<Int>>()
         var start = 0
-        var runningMax: Long = domains[vars[order[0]]].max
+        var runningMax: Long = domains[v.vars[order[0]]].max
         for (k in 1 until order.size) {
-            val d = domains[vars[order[k]]]
+            val d = domains[v.vars[order[k]]]
             if (d.min <= runningMax) {
                 if (d.max > runningMax) runningMax = d.max
             } else {
-                components.add(order.subList(start, k).map { vars[it] })
+                components.add(order.subList(start, k).map { v.vars[it] })
                 start = k
                 runningMax = d.max
             }
         }
-        components.add(order.subList(start, order.size).map { vars[it] })
+        components.add(order.subList(start, order.size).map { v.vars[it] })
         if (components.size == 1) return Unchanged
         val replacement = ArrayList<Factor>(components.size)
         for (group in components) {
             if (group.size < 2) continue
-            replacement.add(AllDifferent(group.toIntArray(), boundsConsistent = boundsConsistent))
+            replacement.add(AllDifferent(group.toIntArray(), boundsConsistent = v.boundsConsistent))
         }
         return Rewrite(replacement)
     }
 
-    override val variables: VarList = if (capturedOperands != null) {
-        val references = capturedOperands.flatMap { it.references.toList() }.distinct()
-        MixedVars(
-            boundInts = references.filter(Term::isInt).map(Term::intVar).distinct().toIntArray(),
-            boolVars = (references.filter(Term::isBool).map { Lit.variable(Term.lit(it)) } +
-                if (activator == LinearRow.ALWAYS) emptyList() else listOf(activator)).distinct().toIntArray(),
-            reals = references.filter(Term::isReal).map(Term::realVar).distinct().toIntArray(),
-        )
-    } else {
-        MixedVars(spanInts = vars, boolVars = OptPresence.presenceVarIds(presents))
+    override val variables: VarList = when (storage) {
+        is AllDifferentStorage.Affine -> {
+            val references = storage.operands.flatMap { it.references.toList() }.distinct()
+            MixedVars(
+                boundInts = references.filter(Term::isInt).map(Term::intVar).distinct().toIntArray(),
+                boolVars = (
+                    references.filter(Term::isBool).map { Lit.variable(Term.lit(it)) } +
+                        if (storage.activator == LinearRow.ALWAYS) emptyList() else listOf(storage.activator)
+                    ).distinct().toIntArray(),
+                reals = references.filter(Term::isReal).map(Term::realVar).distinct().toIntArray(),
+            )
+        }
+        is AllDifferentStorage.Variables ->
+            MixedVars(spanInts = storage.vars, boolVars = OptPresence.presenceVarIds(storage.presents))
     }
 }

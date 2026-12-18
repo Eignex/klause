@@ -34,6 +34,7 @@ class ArrayMinMax private constructor(
     val max: Boolean,
     /** Whether [result] and [xs] live in the source real namespace. */
     val isReal: Boolean,
+    internal val leafEnforced: Boolean = false,
 ) : Factor {
     /** Integer extremum `result = max(xs)` or `result = min(xs)`. */
     constructor(result: Int, xs: IntArray, max: Boolean) : this(result, xs, max, isReal = false)
@@ -47,20 +48,23 @@ class ArrayMinMax private constructor(
 
     init {
         require(xs.isNotEmpty()) { "ArrayMinMax needs at least one operand" }
+        require(!leafEnforced || isReal) { "only real extrema carry leaf enforcement" }
         if (isReal) require(result >= 0 && xs.all { it >= 0 })
     }
 
-    internal var leafEnforced: Boolean = false
-        private set
-
     internal fun leafEnforcedCopy(): ArrayMinMax {
         require(isReal) { "only real extrema carry leaf enforcement" }
-        return ArrayMinMax(result, xs, max, isReal = true).also { it.leafEnforced = true }
+        return ArrayMinMax(result, xs, max, isReal = true, leafEnforced = true)
     }
 
     override fun remap(mapping: VarRemap): Factor = if (isReal) {
-        ArrayMinMax(mapping.real(result), IntArray(xs.size) { mapping.real(xs[it]) }, max, isReal = true)
-            .also { it.leafEnforced = leafEnforced }
+        ArrayMinMax(
+            mapping.real(result),
+            IntArray(xs.size) { mapping.real(xs[it]) },
+            max,
+            isReal = true,
+            leafEnforced = leafEnforced,
+        )
     } else {
         ArrayMinMax(mapping.int(result), mapping.ints(xs), max)
     }
