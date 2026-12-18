@@ -70,13 +70,13 @@ class Product private constructor(
     }
 
     /** First operand coordinate id (integer for [Kind.INTEGER] and [Kind.MIXED], real for [Kind.REAL]). */
-    val a: Int get() = aRef shr 2
+    val a: Int get() = Term.payload(aRef)
 
     /** Second operand coordinate id (integer for [Kind.INTEGER], real for [Kind.MIXED] and [Kind.REAL]). */
-    val b: Int get() = bRef shr 2
+    val b: Int get() = Term.payload(bRef)
 
     /** Result coordinate id (integer for [Kind.INTEGER], real for [Kind.MIXED] and [Kind.REAL]). */
-    val result: Int get() = resultRef shr 2
+    val result: Int get() = Term.payload(resultRef)
 
     /** Numeric namespaces of the operands and result. */
     val kind: Kind = when {

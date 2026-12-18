@@ -30,27 +30,38 @@ enum class DivisionConvention {
     EUCLIDEAN,
 }
 
+internal sealed interface DivModStorage {
+    class Coordinates(
+        val dividend: Int,
+        val divisor: Int?,
+        val constantDivisor: BigInt?,
+        val quotient: Int,
+        val remainder: Int,
+    ) : DivModStorage {
+        init {
+            require((divisor != null) != (constantDivisor != null)) {
+                "DivMod requires either a variable divisor or a constant divisor"
+            }
+        }
+    }
+
+    class WideAffine(
+        val dividend: WideAffineInt,
+        val divisor: BigInt,
+        val quotient: WideAffineInt,
+        val remainder: WideAffineInt,
+    ) : DivModStorage
+}
+
 /**
  * Correlated integer quotient and remainder: `dividend = divisor * quotient + remainder`.
  * The divisor must be nonzero. Wide affine forms keep exact digit-view expressions on the factor
  * so values wider than `Long` never enter `IntDomain` or the trail.
  */
 class DivMod private constructor(
-    /** Dividend coordinate (`-1` for wide affine forms). */
-    val dividend: Int,
-    /** Divisor coordinate, absent for a literal divisor. */
-    val divisor: Int?,
-    /** Exact literal divisor, absent for a variable divisor. */
-    val constantDivisor: BigInt?,
-    /** Quotient coordinate (`-1` for wide affine forms). */
-    val quotient: Int,
-    /** Remainder coordinate (`-1` for wide affine forms). */
-    val remainder: Int,
+    internal val storage: DivModStorage,
     /** Source rounding convention. */
     val convention: DivisionConvention,
-    internal val wideDividend: WideAffineInt?,
-    internal val wideQuotient: WideAffineInt?,
-    internal val wideRemainder: WideAffineInt?,
 ) : Factor {
     /** Construct division by an integer source coordinate. */
     constructor(
@@ -59,7 +70,7 @@ class DivMod private constructor(
         quotient: Int,
         remainder: Int,
         convention: DivisionConvention = DivisionConvention.TRUNCATING,
-    ) : this(dividend, divisor, null, quotient, remainder, convention, null, null, null)
+    ) : this(DivModStorage.Coordinates(dividend, divisor, null, quotient, remainder), convention)
 
     /** Construct division by an exact integer literal, including arbitrary-width constants. */
     constructor(
@@ -68,7 +79,7 @@ class DivMod private constructor(
         quotient: Int,
         remainder: Int,
         convention: DivisionConvention = DivisionConvention.TRUNCATING,
-    ) : this(dividend, null, divisor, quotient, remainder, convention, null, null, null)
+    ) : this(DivModStorage.Coordinates(dividend, null, divisor, quotient, remainder), convention)
 
     internal constructor(
         dividend: WideAffineInt,
@@ -76,56 +87,97 @@ class DivMod private constructor(
         quotient: WideAffineInt,
         remainder: WideAffineInt,
         convention: DivisionConvention = DivisionConvention.EUCLIDEAN,
-    ) : this(-1, null, divisor, -1, -1, convention, dividend, quotient, remainder)
+    ) : this(DivModStorage.WideAffine(dividend, divisor, quotient, remainder), convention)
 
-    internal val isWide: Boolean get() = wideDividend != null
+    /** Dividend coordinate (`-1` for wide affine forms). */
+    val dividend: Int get() = (storage as? DivModStorage.Coordinates)?.dividend ?: -1
+
+    /** Divisor coordinate, absent for a literal divisor. */
+    val divisor: Int? get() = (storage as? DivModStorage.Coordinates)?.divisor
+
+    /** Exact literal divisor, absent for a variable divisor. */
+    val constantDivisor: BigInt?
+        get() = when (storage) {
+            is DivModStorage.Coordinates -> storage.constantDivisor
+            is DivModStorage.WideAffine -> storage.divisor
+        }
+
+    /** Quotient coordinate (`-1` for wide affine forms). */
+    val quotient: Int get() = (storage as? DivModStorage.Coordinates)?.quotient ?: -1
+
+    /** Remainder coordinate (`-1` for wide affine forms). */
+    val remainder: Int get() = (storage as? DivModStorage.Coordinates)?.remainder ?: -1
+
+    internal val wideDividend: WideAffineInt? get() = (storage as? DivModStorage.WideAffine)?.dividend
+    internal val wideQuotient: WideAffineInt? get() = (storage as? DivModStorage.WideAffine)?.quotient
+    internal val wideRemainder: WideAffineInt? get() = (storage as? DivModStorage.WideAffine)?.remainder
+    internal val isWide: Boolean get() = storage is DivModStorage.WideAffine
 
     override val variables: VarList = IntVars(
-        if (wideDividend != null) {
-            (wideDividend.coefficients.keys + checkNotNull(wideQuotient).coefficients.keys +
-                checkNotNull(wideRemainder).coefficients.keys).distinct().toIntArray()
-        } else if (divisor == null) {
-            intArrayOf(dividend, quotient, remainder)
-        } else {
-            intArrayOf(dividend, divisor, quotient, remainder)
+        when (storage) {
+            is DivModStorage.WideAffine -> (
+                storage.dividend.coefficients.keys +
+                    storage.quotient.coefficients.keys +
+                    storage.remainder.coefficients.keys
+                ).distinct().toIntArray()
+            is DivModStorage.Coordinates -> if (storage.divisor == null) {
+                intArrayOf(storage.dividend, storage.quotient, storage.remainder)
+            } else {
+                intArrayOf(storage.dividend, storage.divisor, storage.quotient, storage.remainder)
+            }
         },
     )
 
-    override fun remap(mapping: VarRemap): Factor = if (wideDividend != null) {
-        DivMod(
-            wideDividend.remap(mapping), checkNotNull(constantDivisor),
-            checkNotNull(wideQuotient).remap(mapping), checkNotNull(wideRemainder).remap(mapping), convention,
+    override fun remap(mapping: VarRemap): Factor = when (storage) {
+        is DivModStorage.WideAffine -> DivMod(
+            storage.dividend.remap(mapping),
+            storage.divisor,
+            storage.quotient.remap(mapping),
+            storage.remainder.remap(mapping),
+            convention,
         )
-    } else {
-        DivMod(
-            mapping.int(dividend), divisor?.let(mapping::int), constantDivisor,
-            mapping.int(quotient), mapping.int(remainder), convention, null, null, null,
+        is DivModStorage.Coordinates -> DivMod(
+            DivModStorage.Coordinates(
+                mapping.int(storage.dividend),
+                storage.divisor?.let(mapping::int),
+                storage.constantDivisor,
+                mapping.int(storage.quotient),
+                mapping.int(storage.remainder),
+            ),
+            convention,
         )
     }
 
     override fun structuralKey(): StructuralKey = materializeKey(FactorKind.DIV_MOD, ::buildKey)
 
-    override fun remapStructuralHash(mapping: VarRemap): Int = if (wideDividend != null) {
-        remap(mapping).structuralKey().hashCode()
-    } else {
-        hashRemappedKey(FactorKind.DIV_MOD, mapping, ::buildKey)
+    override fun remapStructuralHash(mapping: VarRemap): Int = when (storage) {
+        is DivModStorage.WideAffine -> remap(mapping).structuralKey().hashCode()
+        is DivModStorage.Coordinates -> hashRemappedKey(FactorKind.DIV_MOD, mapping, ::buildKey)
     }
 
     private fun buildKey(sink: KeySink) {
-        sink.bool(wideDividend != null)
-        sink.enum(convention)
-        if (wideDividend != null) {
-            sink.constInts(checkNotNull(constantDivisor).toString().map { it.code }.toIntArray())
-            wideDividend.buildKey(sink)
-            checkNotNull(wideQuotient).buildKey(sink)
-            checkNotNull(wideRemainder).buildKey(sink)
-        } else {
-            sink.intVar(dividend)
-            sink.bool(divisor != null)
-            if (divisor != null) sink.intVar(divisor)
-            else sink.constInts(checkNotNull(constantDivisor).toString().map { it.code }.toIntArray())
-            sink.intVar(quotient)
-            sink.intVar(remainder)
+        when (storage) {
+            is DivModStorage.WideAffine -> {
+                sink.bool(true)
+                sink.enum(convention)
+                sink.constInts(storage.divisor.toString().map { it.code }.toIntArray())
+                storage.dividend.buildKey(sink)
+                storage.quotient.buildKey(sink)
+                storage.remainder.buildKey(sink)
+            }
+            is DivModStorage.Coordinates -> {
+                sink.bool(false)
+                sink.enum(convention)
+                sink.intVar(storage.dividend)
+                sink.bool(storage.divisor != null)
+                if (storage.divisor != null) {
+                    sink.intVar(storage.divisor)
+                } else {
+                    sink.constInts(checkNotNull(storage.constantDivisor).toString().map { it.code }.toIntArray())
+                }
+                sink.intVar(storage.quotient)
+                sink.intVar(storage.remainder)
+            }
         }
     }
 

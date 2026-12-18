@@ -16,6 +16,64 @@ import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 
+internal sealed interface ElementEntries {
+    val size: Int
+    val isReal: Boolean
+    val isVars: Boolean
+
+    class IntConstants(val values: LongArray, private var cachedKey: LongArray? = null) : ElementEntries {
+        init {
+            require(values.isNotEmpty()) { "element: empty array" }
+        }
+
+        override val size: Int get() = values.size
+        override val isReal: Boolean get() = false
+        override val isVars: Boolean get() = false
+
+        // A constant-array remap leaves [values] untouched, so its key fragment is carried across remaps,
+        // keeping the O(|arr|) encode out of symmetry refinement's per-round hot path.
+        fun keyWords(): LongArray = cachedKey ?: StructuralKey.words {
+            long(values.size.toLong())
+            for (x in values) long(x)
+        }.also { cachedKey = it }
+    }
+
+    class IntVars(val vars: LongArray) : ElementEntries {
+        init {
+            require(vars.isNotEmpty()) { "element: empty array" }
+        }
+
+        override val size: Int get() = vars.size
+        override val isReal: Boolean get() = false
+        override val isVars: Boolean get() = true
+
+        fun keyWords(): LongArray = StructuralKey.words {
+            long(vars.size.toLong())
+            for (x in vars) long(x)
+        }
+    }
+
+    class RealConstants(val values: DoubleArray) : ElementEntries {
+        init {
+            require(values.all { it.isFinite() })
+        }
+
+        override val size: Int get() = values.size
+        override val isReal: Boolean get() = true
+        override val isVars: Boolean get() = false
+    }
+
+    class RealVars(val vars: IntArray) : ElementEntries {
+        init {
+            require(vars.all { it >= 0 })
+        }
+
+        override val size: Int get() = vars.size
+        override val isReal: Boolean get() = true
+        override val isVars: Boolean get() = true
+    }
+}
+
 /**
  * `result = arr(idx − indexOffset)` over integer or real entries, kept whole because a per-index
  * decomposition gives local search no gradient.
@@ -30,51 +88,60 @@ class Element private constructor(
     val idx: Int,
     /** Result variable id (integer when `!isReal`, real when [isReal]). */
     val result: Int,
-    /** Integer variable ids when `!isReal && arrIsVars`, integer constants when `!isReal && !arrIsVars`, else empty. */
-    val arr: LongArray,
-    /** Finite binary64 constants when `isReal && !arrIsVars`, else empty. */
-    val realConstants: DoubleArray,
-    /** Ordered real column ids when `isReal && arrIsVars`, else empty. */
-    val realEntries: IntArray,
-    /** Whether entries hold variable ids (`true`) or constants (`false`). */
-    val arrIsVars: Boolean,
-    /** Whether [result] and the array entries live in the source real namespace. */
-    val isReal: Boolean,
+    internal val entries: ElementEntries,
     /** Integer representing index 0 of the array. */
     val indexOffset: Int,
-    cachedArrKey: LongArray?,
 ) : Factor {
 
     /** Integer array selection over integer constants or integer variable ids. */
-    constructor(idx: Int, result: Int, arr: LongArray, arrIsVars: Boolean, indexOffset: Int = 1) :
-        this(idx, result, arr, emptyDoubleArray(), emptyIntArray(), arrIsVars, false, indexOffset, null)
+    constructor(idx: Int, result: Int, arr: LongArray, arrIsVars: Boolean, indexOffset: Int = 1) : this(
+        idx,
+        result,
+        if (arrIsVars) ElementEntries.IntVars(arr) else ElementEntries.IntConstants(arr),
+        indexOffset,
+    )
 
     /** Factories for real-valued array selection. */
     companion object {
         /** Select from exact binary64 constants into a real column [result]. */
-        fun real(idx: Int, result: Int, arr: DoubleArray, indexOffset: Int = 1): Element = Element(
-            idx, result, emptyLongArray(), arr, emptyIntArray(), arrIsVars = false, isReal = true, indexOffset, null,
-        )
+        fun real(idx: Int, result: Int, arr: DoubleArray, indexOffset: Int = 1): Element =
+            Element(idx, result, ElementEntries.RealConstants(arr), indexOffset)
 
         /** Select from real columns into a real column [result]. */
-        fun real(idx: Int, result: Int, arr: IntArray, indexOffset: Int = 1): Element = Element(
-            idx, result, emptyLongArray(), emptyDoubleArray(), arr, arrIsVars = true, isReal = true, indexOffset, null,
-        )
+        fun real(idx: Int, result: Int, arr: IntArray, indexOffset: Int = 1): Element =
+            Element(idx, result, ElementEntries.RealVars(arr), indexOffset)
     }
 
     init {
-        if (isReal) {
-            require(idx >= 0 && result >= 0 && realEntries.all { it >= 0 })
-            require(realConstants.all { it.isFinite() })
-        } else {
-            require(arr.isNotEmpty()) { "element: empty array" }
+        if (entries.isReal) {
+            require(idx >= 0 && result >= 0)
         }
     }
 
+    /** Integer variable ids when `!isReal && arrIsVars`, integer constants when `!isReal && !arrIsVars`, else empty. */
+    val arr: LongArray
+        get() = when (entries) {
+            is ElementEntries.IntConstants -> entries.values
+            is ElementEntries.IntVars -> entries.vars
+            is ElementEntries.RealConstants, is ElementEntries.RealVars -> emptyLongArray()
+        }
+
+    /** Finite binary64 constants when `isReal && !arrIsVars`, else empty. */
+    val realConstants: DoubleArray
+        get() = (entries as? ElementEntries.RealConstants)?.values ?: emptyDoubleArray()
+
+    /** Ordered real column ids when `isReal && arrIsVars`, else empty. */
+    val realEntries: IntArray
+        get() = (entries as? ElementEntries.RealVars)?.vars ?: emptyIntArray()
+
+    /** Whether entries hold variable ids (`true`) or constants (`false`). */
+    val arrIsVars: Boolean get() = entries.isVars
+
+    /** Whether [result] and the array entries live in the source real namespace. */
+    val isReal: Boolean get() = entries.isReal
+
     /** Number of ordered entries. */
-    val size: Int get() = if (isReal) {
-        if (arrIsVars) realEntries.size else realConstants.size
-    } else arr.size
+    val size: Int get() = entries.size
 
     internal fun position(index: Long): Int? {
         val first = indexOffset.toLong()
@@ -82,126 +149,132 @@ class Element private constructor(
         return (index - first).toInt()
     }
 
-    // A constant-array remap leaves [arr] untouched, so its key fragment is carried across remaps, keeping the
-    // O(|arr|) encode out of symmetry refinement's per-round hot path.
-    private var cachedArrKey: LongArray? = cachedArrKey
-
-    private fun arrKey(): LongArray = cachedArrKey ?: StructuralKey.words {
-        long(arr.size.toLong())
-        for (x in arr) long(x)
-    }.also { cachedArrKey = it }
-
-    override fun remap(mapping: VarRemap): Factor = if (isReal) {
-        if (arrIsVars) {
-            real(mapping.int(idx), mapping.real(result), IntArray(size) { mapping.real(realEntries[it]) }, indexOffset)
-        } else {
-            real(mapping.int(idx), mapping.real(result), realConstants, indexOffset)
-        }
-    } else if (arrIsVars) {
-        Element(
+    override fun remap(mapping: VarRemap): Factor = when (entries) {
+        is ElementEntries.RealVars -> Element(
             mapping.int(idx),
-            mapping.int(result),
-            LongArray(arr.size) { mapping.int(arr[it].toInt()).toLong() },
-            emptyDoubleArray(),
-            emptyIntArray(),
-            arrIsVars,
-            false,
+            mapping.real(result),
+            ElementEntries.RealVars(IntArray(entries.size) { mapping.real(entries.vars[it]) }),
             indexOffset,
-            null,
         )
-    } else {
-        Element(
+        is ElementEntries.RealConstants -> Element(mapping.int(idx), mapping.real(result), entries, indexOffset)
+        is ElementEntries.IntVars -> Element(
             mapping.int(idx),
             mapping.int(result),
-            arr,
-            emptyDoubleArray(),
-            emptyIntArray(),
-            arrIsVars,
-            false,
+            ElementEntries.IntVars(LongArray(entries.size) { mapping.int(entries.vars[it].toInt()).toLong() }),
             indexOffset,
-            arrKey(),
+        )
+        is ElementEntries.IntConstants -> Element(
+            mapping.int(idx),
+            mapping.int(result),
+            ElementEntries.IntConstants(entries.values, entries.keyWords()),
+            indexOffset,
         )
     }
 
     // A unit-scale shift of the index folds into [indexOffset]. A scaled index would reindex the array, and `x`
     // must appear only as the index so the rewrite removes every occurrence.
-    override fun substituteAffine(x: Int, scale: Int, offset: Int, replacement: Int): Factor? =
-        if (!isReal && x == idx && scale == 1 && x != result && (!arrIsVars || x.toLong() !in arr) &&
-            indexOffset.toLong() - offset in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()
-        ) {
-            Element(replacement, result, arr, arrIsVars, indexOffset - offset)
-        } else {
-            null
-        }
+    override fun substituteAffine(x: Int, scale: Int, offset: Int, replacement: Int): Factor? {
+        if (entries.isReal || x != idx || scale != 1 || x == result) return null
+        if (entries is ElementEntries.IntVars && x.toLong() in entries.vars) return null
+        if (indexOffset.toLong() - offset !in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()) return null
+        return Element(replacement, result, entries, indexOffset - offset)
+    }
 
     // Keeps array order and every distinguishing field, since a coarser key would let symmetry verification
-    // accept a false swap. Builder form because the cached [arrKey] holds variable ids the KeySink cannot remap.
+    // accept a false swap. Builder form because the cached constant key holds variable ids the KeySink cannot remap.
     override fun structuralKey(): StructuralKey = StructuralKey.of(FactorKind.ELEMENT) {
-        bool(isReal)
-        if (isReal) {
-            int(idx)
-            int(result)
-            long(indexOffset.toLong())
-            bool(arrIsVars)
-            long(size.toLong())
-            if (arrIsVars) for (entry in realEntries) int(entry)
-            else for (value in realConstants) long(value.toRawBits())
-        } else {
-            bool(arrIsVars)
-            int(indexOffset)
-            int(idx)
-            int(result)
-            words(arrKey())
+        bool(entries.isReal)
+        when (entries) {
+            is ElementEntries.RealVars -> {
+                int(idx)
+                int(result)
+                long(indexOffset.toLong())
+                bool(true)
+                long(entries.size.toLong())
+                for (entry in entries.vars) int(entry)
+            }
+            is ElementEntries.RealConstants -> {
+                int(idx)
+                int(result)
+                long(indexOffset.toLong())
+                bool(false)
+                long(entries.size.toLong())
+                for (value in entries.values) long(value.toRawBits())
+            }
+            is ElementEntries.IntVars -> {
+                bool(true)
+                int(indexOffset)
+                int(idx)
+                int(result)
+                words(entries.keyWords())
+            }
+            is ElementEntries.IntConstants -> {
+                bool(false)
+                int(indexOffset)
+                int(idx)
+                int(result)
+                words(entries.keyWords())
+            }
         }
     }
 
     // No remapValues override: `idx`'s value selects a position, so a swap of two idx values leaves the constant
     // array unchanged and the value-symmetry verifier would wrongly accept it.
 
-    override val variables: VarList = if (isReal) {
-        MixedVars(
+    override val variables: VarList = when (entries) {
+        is ElementEntries.RealVars -> MixedVars(
             boundInts = intArrayOf(idx),
-            reals = (intArrayOf(result) + realEntries).distinct().toIntArray(),
+            reals = (intArrayOf(result) + entries.vars).distinct().toIntArray(),
         )
-    } else {
-        MixedVars(
+        is ElementEntries.RealConstants -> MixedVars(
+            boundInts = intArrayOf(idx),
+            reals = intArrayOf(result),
+        )
+        is ElementEntries.IntVars -> MixedVars(
             spanInts = intArrayOf(idx),
-            // The result and the entries are read through their bounds, and enumerated only when they happen
-            // to be narrow enough to walk. When arrIsVars the entries are var ids stored as Long.
-            boundInts = if (arrIsVars) {
-                intArrayOf(result) + IntArray(arr.size) { arr[it].toInt() }
-            } else intArrayOf(result),
+            boundInts = intArrayOf(result) + IntArray(entries.size) { entries.vars[it].toInt() },
+        )
+        is ElementEntries.IntConstants -> MixedVars(
+            spanInts = intArrayOf(idx),
+            boundInts = intArrayOf(result),
         )
     }
 
     // A constant array is embedded in the key but is not part of [intVars], so its size must be added
     // explicitly; a variable array is already counted via [intVars].
-    override val structuralKeyWeight: Int get() = if (isReal) {
-        (size.toLong() + 3).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-    } else {
-        intVars.size + if (arrIsVars) 0 else arr.size
-    }
+    override val structuralKeyWeight: Int
+        get() = when (entries) {
+            is ElementEntries.RealVars, is ElementEntries.RealConstants ->
+                (entries.size.toLong() + 3).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            is ElementEntries.IntVars -> intVars.size
+            is ElementEntries.IntConstants -> intVars.size + entries.size
+        }
 
     // A fixed index or a single-valued constant array reduces to an equality; the latter keeps the implicit
     // idx-in-range constraint by narrowing idx. An out-of-range index is left to the propagator to refute.
     override fun structuralReduce(domains: Array<IntDomain>): FactorReduction {
-        if (isReal) return Unchanged
+        if (entries.isReal) return Unchanged
         val idxDom = domains[idx]
         if (idxDom.min == idxDom.max) {
             val pos = idxDom.min - indexOffset
-            if (pos < 0 || pos >= arr.size) return Unchanged
+            if (pos < 0 || pos >= entries.size) return Unchanged
             val p = pos.toInt()
-            if (!arrIsVars) return Rewrite(listOf(resultEquals(arr[p])))
-            val v = arr[p].toInt()
-            return if (v == result) Rewrite(emptyList()) else Rewrite(listOf(equate(v)))
+            return when (entries) {
+                is ElementEntries.IntConstants -> Rewrite(listOf(resultEquals(entries.values[p])))
+                is ElementEntries.IntVars -> {
+                    val v = entries.vars[p].toInt()
+                    if (v == result) Rewrite(emptyList()) else Rewrite(listOf(equate(v)))
+                }
+                else -> Unchanged
+            }
         }
-        if (!arrIsVars && arr.all { it == arr[0] }) {
+        if (entries is ElementEntries.IntConstants && entries.values.all { it == entries.values[0] }) {
             val lo = indexOffset
-            val hi = indexOffset.toLong() + arr.size - 1
+            val hi = indexOffset.toLong() + entries.size - 1
             // Structural bound rewrites carry IntRange endpoints.
             if (hi > Int.MAX_VALUE) return Unchanged
             if (maxOf(idxDom.min, lo.toLong()) > minOf(idxDom.max, hi)) return Unchanged
-            return Rewrite(listOf(resultEquals(arr[0])), mapOf(idx to lo..hi.toInt()))
+            return Rewrite(listOf(resultEquals(entries.values[0])), mapOf(idx to lo..hi.toInt()))
         }
         return Unchanged
     }
