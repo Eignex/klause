@@ -6,6 +6,7 @@ import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.LinearRowSet
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
@@ -23,6 +24,7 @@ internal class MixedExactLinearScore(
     private val indicator: Int = -1,
     private val whenOne: Boolean = true,
     interval: LinearRowSet.Interval<BigInt>? = null,
+    private val impliedLit: Int = Lit.NONE,
 ) : Invariant {
     private val constants = row.constants as IntegralConstants
     private val scale = run {
@@ -57,8 +59,14 @@ internal class MixedExactLinearScore(
         }
         for (k in 0 until row.size) {
             val ref = row.ref(k)
-            val value = if (Term.isInt(ref)) state.assignment.intValue(Term.intVar(ref)).toDouble()
-            else state.assignment.realValue(Term.realVar(ref))
+            val value = when {
+                Term.isBool(ref) -> {
+                    val lit = Term.lit(ref)
+                    if (Lit.evaluate(lit, state.assignment.boolValue(Lit.variable(lit)))) 1.0 else 0.0
+                }
+                Term.isInt(ref) -> state.assignment.intValue(Term.intVar(ref)).toDouble()
+                else -> state.assignment.realValue(Term.realVar(ref))
+            }
             tree[leaves + k] = coefficients[k] * value
         }
         for (k in leaves - 1 downTo 1) tree[k] = tree[2 * k] + tree[2 * k + 1]
@@ -99,6 +107,12 @@ internal class MixedExactLinearScore(
         if (indicator >= 0) {
             val value = if (indicator == changedInt) integer else state.assignment.intValue(indicator)
             if (value != (if (whenOne) 1L else 0L)) return 0
+        }
+        if (impliedLit != Lit.NONE) {
+            val v = Lit.variable(impliedLit)
+            val actual = state.assignment.boolValue(v)
+            val truth = if (v == flippedBool) !actual else actual
+            if (!Lit.evaluate(impliedLit, truth)) return 0
         }
         if (lower != null || upper != null) {
             val residual = when {
@@ -143,9 +157,26 @@ internal class MixedExactLinearScore(
     override fun deltaIfRealSet(state: LocalSearchState, factorId: Int, realVar: Int, newValue: Double): Int =
         score(state, activity(state, factorId, Term.ofRealVar(realVar), newValue)) - state.factorDegree[factorId]
 
-    override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int =
-        score(state, (state.refPayload[factorId] as DoubleArray)[1], flippedBool = boolVar) -
-            state.factorDegree[factorId]
+    override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
+        val posRef = Term.ofLit(Lit.make(boolVar, true))
+        val negRef = Term.ofLit(Lit.make(boolVar, false))
+        val current = state.assignment.boolValue(boolVar)
+        val act = when {
+            index[posRef] >= 0 -> activity(state, factorId, posRef, if (!current) 1.0 else 0.0)
+            index[negRef] >= 0 -> activity(state, factorId, negRef, if (current) 1.0 else 0.0)
+            else -> (state.refPayload[factorId] as DoubleArray)[1]
+        }
+        return score(state, act, flippedBool = boolVar) - state.factorDegree[factorId]
+    }
+
+    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
+        val posRef = Term.ofLit(Lit.make(boolVar, true))
+        val negRef = Term.ofLit(Lit.make(boolVar, false))
+        val value = state.assignment.boolValue(boolVar)
+        if (index[posRef] >= 0) update(state, factorId, posRef, if (value) 1.0 else 0.0)
+        if (index[negRef] >= 0) update(state, factorId, negRef, if (!value) 1.0 else 0.0)
+        return 0
+    }
 
     override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
         update(state, factorId, Term.ofIntVar(intVar), state.assignment.intValue(intVar).toDouble())

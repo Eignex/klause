@@ -7,6 +7,7 @@ import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
+import com.eignex.klause.factor.arithmetic.hasLiveLpCoefficients
 import com.eignex.klause.factor.arithmetic.indicatedLinearForm
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
@@ -241,7 +242,8 @@ internal class CpToLpRelaxation(
         structurallyPersistent = !cumulative && !diffn && projections?.builtInRelaxation != false
         if (structurallyPersistent) for (fid in problem.factors.indices) {
             val factor = problem.factors[fid]
-            if (factor !is Linear && hasLiveDomainCoefficients(factor)) {
+            val hasLive = if (factor is Linear) factor.hasLiveLpCoefficients else hasLiveDomainCoefficients(factor)
+            if (hasLive) {
                 structurallyPersistent = false
                 break
             }
@@ -1012,7 +1014,7 @@ internal class CpToLpRelaxation(
                 currentFactorId = factorId
                 currentEmissionRoute = 2L
                 if (rltColumns >= MAX_RLT_COLUMNS) break
-                if (f !is Linear || f.op != LinearOp.LE) continue
+                if (f !is Linear || !f.isPlainIntegerRow || f.op != LinearOp.LE) continue
                 val row = f.integerConstants ?: continue
                 if (f.vars.size < 2 || f.vars.size > MAX_RLT_ROW) continue
                 if (row.bound < 0 || f.vars.indices.any { row.coeff(it) <= 0 }) continue

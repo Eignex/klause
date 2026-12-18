@@ -45,7 +45,7 @@ internal fun isAffineFoldableRow(row: MatrixRow?, rewriteStructured: Boolean): B
 
 private fun isPlainLinearSlot(matrix: PresolveMatrix, slot: Int, row: MatrixRow): Boolean {
     val origin = matrix.originOrNull(slot)
-    if (origin != null) return origin is Linear
+    if (origin != null) return origin is Linear && origin.isPlainIntegerRow
     return row is MatrixRow.LongRow && row.isUnconditional && row.isIntOnly &&
         !row.lowerStrict && !row.upperStrict &&
         row.lowerDivisor == BIG_ONE && row.upperDivisor == BIG_ONE &&

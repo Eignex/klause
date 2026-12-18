@@ -108,13 +108,7 @@ private fun keepsWithinTolerance(factor: Factor, point: Sample, direction: List<
         is ExactLinear -> factor.keeps(point, direction, sided = false)
         is ExactLinearInterval -> factor.linearForm.rows.all { it.keeps(point, direction, sided = false) }
         is RealLinearInterval -> factor.keeps(point, direction, sided = false)
-        is Linear -> {
-            val constants = factor.realConstants ?: return false
-            rowKeeps(
-                factor.vars, constants.intCoefficients, factor.realVars, constants.realCoefficients,
-                factor.op, constants.bound, constants.strict, point, direction, sided = false,
-            )
-        }
+        is Linear -> factor.keepsLinear(point, direction, sided = false)
         is Abs -> {
             if (!factor.isReal) return false
             val operand = reals[factor.operand]
@@ -148,13 +142,7 @@ private fun keeps(factor: Factor, point: Sample, direction: List<BigFraction>): 
         is ExactLinear -> factor.keeps(point, direction)
         is ExactLinearInterval -> factor.linearForm.rows.all { it.keeps(point, direction) }
         is RealLinearInterval -> factor.keeps(point, direction, sided = true)
-        is Linear -> {
-            val constants = factor.realConstants ?: return false
-            rowKeeps(
-                factor.vars, constants.intCoefficients, factor.realVars, constants.realCoefficients,
-                factor.op, constants.bound, constants.strict, point, direction,
-            )
-        }
+        is Linear -> factor.keepsLinear(point, direction, sided = true)
 
         // The Boolean's pin selects the atom or its exact complement, which flips the side and the strictness.
         is ReifiedRealLinear -> {
@@ -293,6 +281,26 @@ private fun BigFraction.roundedSign(magnitude: BigFraction, terms: Int): Int {
 }
 
 private fun BigFraction.magnitude(): BigFraction = if (signum() < 0) negated() else this
+
+private fun Linear.keepsLinear(point: Sample, direction: List<BigFraction>, sided: Boolean): Boolean {
+    if (isImplied && !Lit.evaluate(activatorLit, point.boolValue(Lit.variable(activatorLit)))) return true
+    val rows = (linearForm ?: checkNotNull(guardedForm)).rows
+    return rows.all { row ->
+        when (val c = row.constants) {
+            is IntegralConstants -> row.keeps(point, direction, sided)
+            is RealConstants -> {
+                if (boolLits.isNotEmpty()) return false
+                val truth = row.activator == LinearRow.ALWAYS || point.boolValue(row.activator)
+                val op = if (truth) row.relation else row.relation.complemented()
+                val strictSide = if (truth) c.strict else !c.strict
+                rowKeeps(
+                    vars, c.intCoefficients, realVars, c.realCoefficients,
+                    op, c.bound, strictSide, point, direction, sided,
+                )
+            }
+        }
+    }
+}
 
 private fun RealLinearInterval.keeps(point: Sample, direction: List<BigFraction>, sided: Boolean): Boolean =
     linearForm.rows.all { row ->

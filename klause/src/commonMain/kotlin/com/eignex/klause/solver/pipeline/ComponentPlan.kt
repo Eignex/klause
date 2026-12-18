@@ -256,6 +256,7 @@ class ComponentPlan internal constructor(
             val replacement = spec.factors.last()
             require(selected is Linear &&
                 replacement is Linear &&
+                selected.isPlainIntegerRow && replacement.isPlainIntegerRow &&
                 selected.op == replacement.op && selected.vars.contentEquals(replacement.vars) &&
                 selected.constants is IntegralConstants &&
                 replacement.constants is IntegralConstants &&

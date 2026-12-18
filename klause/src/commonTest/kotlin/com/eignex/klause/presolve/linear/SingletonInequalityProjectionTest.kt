@@ -42,7 +42,7 @@ class SingletonInequalityProjectionTest {
                     reads++
                     return row.intVars
                 }
-                override val linearForm: LinearForm get() {
+                override val linearForm: LinearForm? get() {
                     reads++
                     return row.linearForm
                 }
@@ -73,7 +73,7 @@ class SingletonInequalityProjectionTest {
             var work = 0L
             val row = Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10)
             val factor = object : Factor by row, Propagator by row.propagatorProjection() {
-                override val linearForm: LinearForm get() {
+                override val linearForm: LinearForm? get() {
                     rows++
                     return row.linearForm
                 }
@@ -106,7 +106,7 @@ class SingletonInequalityProjectionTest {
                 var work = 0L
                 val row = Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10)
                 val factor = object : Factor by row, Propagator by row.propagatorProjection() {
-                    override val linearForm: LinearForm get() {
+                    override val linearForm: LinearForm? get() {
                         reads++
                         return row.linearForm
                     }

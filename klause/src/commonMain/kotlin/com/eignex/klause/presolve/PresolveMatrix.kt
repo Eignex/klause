@@ -1,5 +1,6 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.factor.bool.Clause
@@ -281,7 +282,8 @@ internal class PresolveMatrix internal constructor(
 
     fun isIndicatorSlot(slot: Int): Boolean {
         val factor = factorOrNull(slot) ?: return false
-        return factor is LinearIndicator || factor is LinearIntervalIndicator
+        return factor is LinearIndicator || factor is LinearIntervalIndicator ||
+            (factor is Linear && factor.isImplied)
     }
 
     fun isImplied(slot: Int): Boolean = slot in 0 until slotCount && impliedFlags[slot]
@@ -645,6 +647,33 @@ internal class PresolveMatrix internal constructor(
     }
 
     private fun specializeIndicatorSlot(slot: Int, factor: Factor, control: ExecutionControl): Boolean = when (factor) {
+        is Linear -> if (factor.isImplied) {
+            control.charge(1L)
+            val lit = factor.activatorLit
+            val pinned = columns.boolValueOrNull(Lit.variable(lit))
+            when {
+                pinned != null && pinned == Lit.isPositive(lit) -> {
+                    val wasImplied = isImplied(slot)
+                    tombstone(slot, control)
+                    addRow(
+                        row = PresolveMatrixCodec.rowFromLinearUnconditional(factor),
+                        implied = wasImplied,
+                        origin = null,
+                        foldSingleVar = true,
+                        control = control,
+                    )
+                    true
+                }
+                pinned != null && pinned != Lit.isPositive(lit) -> {
+                    tombstone(slot, control)
+                    true
+                }
+                else -> false
+            }
+        } else {
+            false
+        }
+
         is LinearIndicator -> {
             control.charge(1L)
             val trigger = if (factor.whenOne) 1L else 0L

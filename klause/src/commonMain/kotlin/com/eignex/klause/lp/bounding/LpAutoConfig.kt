@@ -14,6 +14,7 @@ import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
+import com.eignex.klause.factor.arithmetic.estimatedLpRows
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
@@ -170,7 +171,7 @@ object LpAutoConfig {
             if (++visits % CONSTRUCTION_BATCH_SIZE == 0) yield(Unit)
             if (f is Linear) {
                 lpEmittable = true
-                rows += 1
+                rows += f.estimatedLpRows
                 continue
             }
             when (f) {

@@ -45,7 +45,7 @@ class PresolveInvocationTest {
                         reads++
                         return intArrayOf(0, 1)
                     }
-                    override val linearForm: LinearForm get() {
+                    override val linearForm: LinearForm? get() {
                         reads++
                         return row.linearForm
                     }
@@ -111,7 +111,7 @@ class PresolveInvocationTest {
                         reads++
                         return intArrayOf(0, 1)
                     }
-                    override val linearForm: LinearForm get() {
+                    override val linearForm: LinearForm? get() {
                         reads++
                         return row.linearForm
                     }
@@ -211,7 +211,7 @@ class PresolveInvocationTest {
                 val factors = List(4096) {
                     val row = Linear(intArrayOf(1, 1), intArrayOf(it, it + 1), LinearOp.LE, 10)
                     object : Factor by row, Propagator by row.propagatorProjection() {
-                        override val linearForm: LinearForm get() {
+                        override val linearForm: LinearForm? get() {
                             reads++
                             return row.linearForm
                         }

@@ -36,7 +36,7 @@ internal class EnvelopeCompletion(
             for (id in state.projection.intOccurrences[part.varId]) {
                 if (visits++ == DISCOVERY_CAP || count == TARGET_CAP || !visit()) break
                 val row = state.problem.factors[id] as? Linear ?: continue
-                if (row.op != LinearOp.LE) continue
+                if (!row.isPlainIntegerRow || row.op != LinearOp.LE) continue
                 val constants = row.integerConstants ?: continue
                 if (!spend(row.vars.size)) return geometry
                 for (i in row.vars.indices) {
@@ -65,7 +65,7 @@ internal class EnvelopeCompletion(
         for (id in state.projection.intOccurrences[v]) {
             if (!visit()) return null
             val row = state.problem.factors[id] as? Linear ?: continue
-            if (row.op != LinearOp.LE) continue
+            if (!row.isPlainIntegerRow || row.op != LinearOp.LE) continue
             val constants = row.integerConstants ?: return null
             if (!spend(row.vars.size)) return null
             val index = row.vars.indexOf(v)

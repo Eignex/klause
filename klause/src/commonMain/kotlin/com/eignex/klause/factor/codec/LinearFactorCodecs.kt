@@ -7,24 +7,29 @@ import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
+import com.eignex.klause.factor.arithmetic.LinearStorage
 import com.eignex.klause.factor.arithmetic.RealLinearInterval
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
-import com.eignex.klause.ir.IntegerConstants
+import com.eignex.klause.factor.arithmetic.splitRealConsts
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
-import com.eignex.klause.ir.RealConstants
-import com.eignex.klause.ir.WideConstants
+import com.eignex.klause.ir.LinearRowSet
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Term
+import com.eignex.util.arrays.emptyDoubleArray
+import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.bigIntOf
 import kotlinx.serialization.Serializable
 
-// `Σ terms ⟨op⟩ bound` with 64-bit, `wide…` arbitrary-width, or binary64 LP-only constants over real columns.
+// Unified linear row payload over 64-bit, arbitrary-width (`wide…`), or binary64 (`real…`) constants.
 @Serializable
 internal class LinearPayload(
     val vars: IntArray,
-    val op: LinearOp,
+    val op: LinearOp? = null,
     val coefficients: LongArray? = null,
     val bound: Long? = null,
     val wideCoefficients: List<
@@ -37,6 +42,18 @@ internal class LinearPayload(
     val realCoefficients: DoubleArray? = null,
     val realBound: Double? = null,
     val strict: Boolean = false,
+    val boolLits: IntArray? = null,
+    val boolCoefficients: DoubleArray? = null,
+    @Serializable(with = BigIntSerializer::class) val lower: BigInt? = null,
+    @Serializable(with = BigIntSerializer::class) val upper: BigInt? = null,
+    val realLower: Double? = null,
+    val realUpper: Double? = null,
+    val lowerStrict: Boolean = false,
+    val upperStrict: Boolean = false,
+    @Serializable(with = BigIntSerializer::class) val lowerDivisor: BigInt = BIG_ONE,
+    @Serializable(with = BigIntSerializer::class) val upperDivisor: BigInt = BIG_ONE,
+    val reification: Linear.Reification = Linear.Reification.NONE,
+    val activatorLit: Int? = null,
 )
 
 @Serializable
@@ -115,46 +132,221 @@ internal class ReifiedRealLinearPayload(
 @Serializable
 internal class ComparisonClausePayload(val vars: IntArray, val ops: List<LinearOp>, val constants: LongArray)
 
-private fun Linear.payload(): LinearPayload = when (val c = constants) {
-    is IntegerConstants -> LinearPayload(vars, op, coefficients = c.coeffs, bound = c.bound)
-    is WideConstants -> LinearPayload(
-        vars, op, wideCoefficients = c.coefficients.toTypedArray().toList(), wideBound = c.bound,
-    )
-    is RealConstants -> LinearPayload(
-        c.intCoefficients.sourceVariables(vars),
-        op,
-        realVars = c.realCoefficients.sourceVariables(realVars),
-        intCoefficients = c.intCoefficients.sourceCoefficients(),
-        realCoefficients = c.realCoefficients.sourceCoefficients(),
-        realBound = c.bound,
-        strict = c.strict,
-    )
+private fun Linear.payload(): LinearPayload {
+    val act = activatorLit.takeIf { it != Lit.NONE }
+    val bLits = boolLits.takeIf { it.isNotEmpty() }
+    val rVars = realVars.takeIf { it.isNotEmpty() }
+    return when (val s = storage) {
+        is LinearStorage.Int64 -> {
+            val coeffs = s.coefficients.toLongArray()
+            if (!s.isRange && !s.hasDistinctDivisors) {
+                LinearPayload(
+                    vars = vars,
+                    op = op,
+                    coefficients = coeffs,
+                    bound = s.primaryConstants.bound,
+                    realVars = rVars,
+                    strict = strict,
+                    boolLits = bLits,
+                    reification = reification,
+                    activatorLit = act,
+                )
+            } else {
+                val iv = s.accepted as LinearRowSet.Interval<Long>
+                LinearPayload(
+                    vars = vars,
+                    coefficients = coeffs,
+                    realVars = rVars,
+                    boolLits = bLits,
+                    lower = iv.lower?.let(::bigIntOf),
+                    upper = iv.upper?.let(::bigIntOf),
+                    lowerStrict = iv.lowerStrict,
+                    upperStrict = iv.upperStrict,
+                    lowerDivisor = s.lowerDivisor,
+                    upperDivisor = s.upperDivisor,
+                    reification = reification,
+                    activatorLit = act,
+                )
+            }
+        }
+
+        is LinearStorage.Wide -> {
+            val coeffs = s.coefficients.toTypedArray().toList()
+            if (!s.isRange && !s.hasDistinctDivisors) {
+                LinearPayload(
+                    vars = vars,
+                    op = op,
+                    wideCoefficients = coeffs,
+                    wideBound = s.primaryConstants.bound,
+                    realVars = rVars,
+                    strict = strict,
+                    boolLits = bLits,
+                    reification = reification,
+                    activatorLit = act,
+                )
+            } else {
+                val iv = s.accepted as LinearRowSet.Interval<BigInt>
+                LinearPayload(
+                    vars = vars,
+                    wideCoefficients = coeffs,
+                    realVars = rVars,
+                    boolLits = bLits,
+                    lower = iv.lower,
+                    upper = iv.upper,
+                    lowerStrict = iv.lowerStrict,
+                    upperStrict = iv.upperStrict,
+                    lowerDivisor = s.lowerDivisor,
+                    upperDivisor = s.upperDivisor,
+                    reification = reification,
+                    activatorLit = act,
+                )
+            }
+        }
+
+        is LinearStorage.Float64 -> {
+            val (bConsts, iConsts) = splitRealConsts(s.discreteCoefficients, boolLits.size)
+            val srcBools = if (boolLits.isEmpty()) null else bConsts.sourceVariables(boolLits)
+            val srcBoolCoeffs = if (boolLits.isEmpty()) null else bConsts.sourceCoefficients()
+            val srcInts = iConsts.sourceVariables(vars)
+            val srcIntCoeffs = iConsts.sourceCoefficients()
+            val srcReals = s.realCoefficients.sourceVariables(realVars)
+            val srcRealCoeffs = s.realCoefficients.sourceCoefficients()
+            if (!s.isRange) {
+                LinearPayload(
+                    vars = srcInts,
+                    op = op,
+                    realVars = srcReals,
+                    intCoefficients = srcIntCoeffs,
+                    realCoefficients = srcRealCoeffs,
+                    realBound = s.primaryConstants.bound,
+                    strict = strict,
+                    boolLits = srcBools,
+                    boolCoefficients = srcBoolCoeffs,
+                    reification = reification,
+                    activatorLit = act,
+                )
+            } else {
+                val iv = s.accepted as LinearRowSet.Interval<Double>
+                LinearPayload(
+                    vars = srcInts,
+                    realVars = srcReals,
+                    intCoefficients = srcIntCoeffs,
+                    realCoefficients = srcRealCoeffs,
+                    boolLits = srcBools,
+                    boolCoefficients = srcBoolCoeffs,
+                    realLower = iv.lower,
+                    realUpper = iv.upper,
+                    lowerStrict = iv.lowerStrict,
+                    upperStrict = iv.upperStrict,
+                    reification = reification,
+                    activatorLit = act,
+                )
+            }
+        }
+    }
 }
 
 private fun LinearPayload.toLinear(): Linear {
-    val realVars = realVars
-    if (realVars == null) {
-        require(intCoefficients == null && realCoefficients == null && realBound == null && !strict) {
-            "real row fields need 'realVars'"
+    val act = activatorLit ?: Lit.NONE
+    val isFloat = intCoefficients != null || realCoefficients != null ||
+        realBound != null || realLower != null || realUpper != null || boolCoefficients != null
+    if (isFloat) {
+        require(coefficients == null && bound == null && wideCoefficients == null && wideBound == null &&
+            lower == null && upper == null) {
+            "a real row states float coefficients and bounds only"
         }
-        return integralRow(
-            coefficients, bound, wideCoefficients, wideBound,
-            { coeffs, bound -> Linear(coeffs, vars, op, bound) },
-            { coeffs, bound -> Linear(vars, coeffs, op, bound) },
-        )
+        val bLits = boolLits ?: emptyIntArray()
+        val bCoeffs = boolCoefficients ?: emptyDoubleArray()
+        val iCoeffs = intCoefficients ?: emptyDoubleArray()
+        val rVars = realVars ?: emptyIntArray()
+        val rCoeffs = realCoefficients ?: emptyDoubleArray()
+        return if (op != null) {
+            Linear.real(
+                vars, iCoeffs, rVars, rCoeffs, op,
+                requireNotNull(realBound) { "a real row needs 'realBound'" },
+                strict, reification, act, bLits, bCoeffs,
+            )
+        } else {
+            Linear.realInterval(
+                vars, iCoeffs, rVars, rCoeffs, realLower, realUpper,
+                lowerStrict, upperStrict, reification, act, bLits, bCoeffs,
+            )
+        }
     }
-    require(coefficients == null && bound == null && wideCoefficients == null && wideBound == null) {
-        "a real row states 'intCoefficients', 'realCoefficients' and 'realBound'"
+    val bLits = boolLits ?: emptyIntArray()
+    val rVars = realVars ?: emptyIntArray()
+    val isPlain = bLits.isEmpty() && rVars.isEmpty() && lowerDivisor == BIG_ONE && upperDivisor == BIG_ONE &&
+        !lowerStrict && !upperStrict && !strict
+    if (op != null) {
+        if (isPlain && reification == Linear.Reification.NONE) {
+            return integralRow(
+                coefficients, bound, wideCoefficients, wideBound,
+                { coeffs, b -> Linear(coeffs, vars, op, b) },
+                { coeffs, b -> Linear(vars, coeffs, op, b) },
+            )
+        }
+        if (isPlain && reification == Linear.Reification.EQUIVALENT) {
+            return integralRow(
+                coefficients, bound, wideCoefficients, wideBound,
+                { coeffs, b -> Linear.reified(act, coeffs, vars, op, b) },
+                { coeffs, b -> Linear.reified(act, vars, coeffs, op, b) },
+            )
+        }
+        val refs = buildTaggedRefs(bLits, vars, rVars)
+        val (coeffs, rhs) = exactSinglePayload(coefficients, bound, wideCoefficients, wideBound)
+        return Linear.exact(refs, coeffs, op, rhs, strict, reification, act)
     }
-    return Linear(
-        vars,
-        intCoefficients ?: DoubleArray(0),
-        realVars,
-        requireNotNull(realCoefficients) { "a real row needs 'realCoefficients'" },
-        op,
-        requireNotNull(realBound) { "a real row needs 'realBound'" },
-        strict,
+    val refs = buildTaggedRefs(bLits, vars, rVars)
+    val coeffs = exactIntervalCoeffs(coefficients, wideCoefficients)
+    return Linear.exactInterval(
+        refs,
+        coeffs,
+        lower?.let { BigFraction.of(it, BIG_ONE) },
+        upper?.let { BigFraction.of(it, BIG_ONE) },
+        lowerStrict,
+        upperStrict,
+        lowerDivisor to upperDivisor,
+        reification,
+        act,
     )
+}
+
+private fun buildTaggedRefs(boolLits: IntArray, vars: IntArray, realVars: IntArray): IntArray =
+    IntArray(boolLits.size + vars.size + realVars.size) { k ->
+        when {
+            k < boolLits.size -> Term.ofLit(boolLits[k])
+            k < boolLits.size + vars.size -> Term.ofIntVar(vars[k - boolLits.size])
+            else -> Term.ofRealVar(realVars[k - boolLits.size - vars.size])
+        }
+    }
+
+private fun exactSinglePayload(
+    coefficients: LongArray?,
+    bound: Long?,
+    wideCoefficients: List<BigInt>?,
+    wideBound: BigInt?,
+): Pair<List<BigFraction>, BigFraction> = when {
+    coefficients != null && bound != null -> {
+        require(wideCoefficients == null && wideBound == null) { "row cannot state both compact and wide constants" }
+        List(coefficients.size) { BigFraction.ofLong(coefficients[it]) } to BigFraction.ofLong(bound)
+    }
+    wideCoefficients != null && wideBound != null -> {
+        require(coefficients == null && bound == null) { "row cannot state both compact and wide constants" }
+        wideCoefficients.map { BigFraction.of(it, BIG_ONE) } to BigFraction.of(wideBound, BIG_ONE)
+    }
+    else -> throw IllegalArgumentException("integral linear row needs compact or wide constants")
+}
+
+private fun exactIntervalCoeffs(
+    coefficients: LongArray?,
+    wideCoefficients: List<BigInt>?,
+): List<BigFraction> = when {
+    coefficients != null -> {
+        require(wideCoefficients == null) { "row cannot state both compact and wide constants" }
+        List(coefficients.size) { BigFraction.ofLong(coefficients[it]) }
+    }
+    wideCoefficients != null -> wideCoefficients.map { BigFraction.of(it, BIG_ONE) }
+    else -> throw IllegalArgumentException("integral linear interval needs compact or wide constants")
 }
 
 private fun ExactLinear.payload(): ExactLinearPayload {

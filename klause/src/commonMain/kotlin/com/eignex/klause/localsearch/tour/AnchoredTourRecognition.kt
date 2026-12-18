@@ -77,7 +77,7 @@ private class TourRelations(private val problem: Problem, private val stop: Exec
             if (stop()) break
             when (factor) {
                 is Element -> if (!factor.isReal) elements.getOrPut(factor.idx, ::ArrayList).add(factor)
-                is Linear -> {
+                is Linear -> if (factor.isPlainIntegerRow) {
                     sourceRows += factor
                     for (variable in factor.vars) {
                         if (!visit()) break@indexFactors

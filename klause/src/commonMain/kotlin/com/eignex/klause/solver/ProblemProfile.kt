@@ -80,7 +80,7 @@ data class ProblemProfile(
                 if (bounds.lower(v) < Int.MIN_VALUE || bounds.upper(v) > Int.MAX_VALUE) return true
             }
             return problem.factors.any {
-                (it is Linear && it.wideConstants != null) || (it is ReifiedLinear && it.wideConstants != null) ||
+                (it is Linear && it.hasWideStorage) || (it is ReifiedLinear && it.wideConstants != null) ||
                     (it is ExactLinear && it.constants is WideConstants) ||
                     (it is ExactLinearInterval && it.coefficientStorage is WideConstants) ||
                     (it is PseudoBoolean && it.constants is WideConstants) ||

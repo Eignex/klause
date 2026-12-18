@@ -10,7 +10,6 @@ import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.factor.table.*
 import com.eignex.klause.factor.tree.RootedTree
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.propagation.Propagator
@@ -172,7 +171,11 @@ private fun Factor.generalExecutionCapabilities(): FactorExecutionCapabilities? 
     is ExactLinear, is ExactLinearInterval -> if (variables.reals.isNotEmpty()) realArithmetic else boundRelaxation
     is LinearIndicator, is LinearIntervalIndicator ->
         if (variables.reals.isNotEmpty()) realArithmetic else filteringRelaxation
-    is Linear -> if (constants is RealConstants) realArithmetic else boundRelaxation
+    is Linear -> when {
+        hasRealStorage || realVars.isNotEmpty() -> realArithmetic
+        isImplied || boolLits.isNotEmpty() -> filteringRelaxation
+        else -> boundRelaxation
+    }
     is Circuit, is Cumulative, is Diffn -> filteringRelaxation
     is ComparisonClause, is Xor, is LexLess, is Sort, is AllDifferentTuples -> finiteFiltering
     is ReifiedRealLinear, is RealLinearInterval -> realArithmetic

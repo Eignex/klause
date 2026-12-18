@@ -106,10 +106,16 @@ internal suspend fun SequenceScope<Unit>.prepareSparseLpAdmission(
     for ((index, factor) in problem.factors.withIndex()) {
         if (cancellation()) return decline("Cancelled")
         inspected++
-        if (factor is ExactLinear && factor.strict) return decline("StrictRow")
-        val sides = if (factor is ExactLinearInterval) factor.linearForm.rows.size else 1
+        if ((factor is ExactLinear && factor.strict) || (factor is Linear && factor.strict)) return decline("StrictRow")
+        val sides = when (factor) {
+            is ExactLinearInterval -> factor.linearForm.rows.size
+            is Linear -> factor.linearForm?.rows?.size ?: 1
+            else -> 1
+        }
         val size = when (factor) {
-            is Linear -> if (factor.integerConstants != null && factor.op != LinearOp.NE) factor.vars.size
+            is Linear -> if (factor.isUnconditional && factor.isIntegerOnly && !factor.hasRealStorage &&
+                !factor.hasWideStorage && (factor.isRange || factor.op != LinearOp.NE)
+            ) factor.vars.size
             else return decline("Source")
             is ExactLinear -> if (factor.constants is IntegerConstants && factor.activator == LinearRow.ALWAYS &&
                 factor.relation != LinearOp.NE) factor.size else return decline("Source")

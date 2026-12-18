@@ -124,8 +124,10 @@ fun Problem.sourceProofContext(
         BigFraction.ofLong(objective?.constant ?: 0L))
     val source = this
     val completeAffine = source.factors.all { factor ->
-        if (factor !is Linear || factor.op == LinearOp.NE) return@all false
-        (0 until factor.size).none { Term.isBool(factor.ref(it)) }
+        if (factor !is Linear || !factor.isUnconditional || factor.boolLits.isNotEmpty() ||
+            (!factor.isRange && factor.op == LinearOp.NE)
+        ) return@all false
+        true
     }
     val completeAbsSource = source.hasCompleteAbsSource()
     val checker = object : SourceSemanticsChecker {

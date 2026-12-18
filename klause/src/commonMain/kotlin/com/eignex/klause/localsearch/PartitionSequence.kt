@@ -128,7 +128,7 @@ private class PartitionSequenceReader(
             if (++visits % PARTITION_BATCH == 0) yield(null)
             if (!implied[id]) continue
             val row = problem.factors[id] as? Linear ?: continue
-            if (row.op != LinearOp.LE) continue
+            if (!row.isPlainIntegerRow || row.op != LinearOp.LE) continue
             val constants = row.integerConstants ?: continue
             if (constants.bound == 1L && unitDifference(row.vars, constants, result, previous)) return true
             if (fixed != null && fixed < Long.MAX_VALUE && row.vars.size == 1 &&
@@ -162,7 +162,7 @@ private class PartitionSequenceReader(
                 for (id in occurrences[current]) {
                     if (++visits % PARTITION_BATCH == 0) yield(null)
                     val row = problem.factors[id] as? Linear ?: continue
-                    if (row.op != LinearOp.EQ || row.vars.size != 2) continue
+                    if (!row.isPlainIntegerRow || row.op != LinearOp.EQ || row.vars.size != 2) continue
                     val constants = row.integerConstants ?: continue
                     val other = if (row.vars[0] == current) row.vars[1] else row.vars[0]
                     if (constants.bound == 0L && (unitDifference(row.vars, constants, current, other) ||

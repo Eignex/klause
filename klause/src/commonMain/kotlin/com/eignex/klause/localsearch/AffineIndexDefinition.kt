@@ -57,7 +57,7 @@ private class AffineIndexInference(
         for (fid in factors.indices) {
             if (cancellation.definitionStopped()) return emptyList()
             val factor = factors[fid] as? Linear ?: continue
-            if (factor.op != LinearOp.EQ) continue
+            if (!factor.isPlainIntegerRow || factor.op != LinearOp.EQ) continue
             val row = factor.integerConstants ?: continue
             val j = factor.vars.indices.firstOrNull {
                 if (cancellation.definitionStopped()) return emptyList()
@@ -87,7 +87,9 @@ private class AffineIndexInference(
             val fid = readers[i]
             val factor = factors[fid]
             if (acceptedRows[fid] || factor.isIndexRead(v)) continue
-            if (candidate >= 0 || factor !is Linear || factor.op != LinearOp.EQ || factor.vars.size != 2) return null
+            if (candidate >= 0 || factor !is Linear || !factor.isPlainIntegerRow ||
+                factor.op != LinearOp.EQ || factor.vars.size != 2
+            ) return null
             val row = factor.integerConstants ?: return null
             val j = factor.vars.indexOf(v)
             if (row.coeff(j) != 1L && row.coeff(j) != -1L) return null

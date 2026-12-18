@@ -33,7 +33,7 @@ internal class FlowCoverSeparator : CutSeparator {
         val indicator = MutableIntIntMap()
         val vubCap = MutableIntLongMap()
         for (f in problem.factors) {
-            if (f !is Linear || f.op != LinearOp.LE || f.vars.size != 2) continue
+            if (f !is Linear || !f.isPlainIntegerRow || f.op != LinearOp.LE || f.vars.size != 2) continue
             val row = f.integerConstants ?: continue
             if (row.bound != 0L) continue
             val (y, x, u) = matchVub(f.vars, row) ?: continue
@@ -51,7 +51,7 @@ internal class FlowCoverSeparator : CutSeparator {
 
         val cuts = ArrayList<Cut>()
         for (f in problem.factors) {
-            if (f !is Linear || f.op != LinearOp.LE || f.vars.size < 2) continue
+            if (f !is Linear || !f.isPlainIntegerRow || f.op != LinearOp.LE || f.vars.size < 2) continue
             val row = f.integerConstants ?: continue
             val arcs = explicitArcs(f.vars, row, indicator, vubCap, intColOf)
                 ?: implicitArcs(f.vars, row, problem, intColOf)

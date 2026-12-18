@@ -45,7 +45,7 @@ internal fun extremumDefinitions(
             if (cancellation.definitionStopped()) return emptyList()
             if (used[i]) continue
             val f = factors[i] as? Linear ?: continue
-            if (f.op != LinearOp.EQ) continue
+            if (!f.isPlainIntegerRow || f.op != LinearOp.EQ) continue
             val row = f.integerConstants ?: continue
             val candidates = f.vars.indices.filter {
                 if (cancellation.definitionStopped()) return emptyList()
@@ -72,7 +72,7 @@ internal fun extremumDefinitions(
         if (cancellation.definitionStopped()) return emptyList()
         if (used[i]) continue
         val f = factors[i] as? Linear ?: continue
-        if (f.op != LinearOp.EQ) continue
+        if (!f.isPlainIntegerRow || f.op != LinearOp.EQ) continue
         val row = f.integerConstants ?: continue
         if (f.vars.size < 2) continue
         val candidates = f.vars.indices.filter {

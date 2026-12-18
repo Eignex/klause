@@ -104,24 +104,7 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
 
     is LinearIntervalIndicator -> scoringView()
 
-    is Linear -> integralConstants?.let { integral ->
-        val integer = integerConstants
-        if (integer != null && (domains == null || !needsExactSum(integer, vars, domains))) {
-            LinearInvariant(integer.coeffs, vars, op, integer.bound)
-        } else {
-            ExactLinearInvariant(integral, vars, op)
-        }
-    } ?: realConstants?.let {
-        RealRowInvariant(
-            vars,
-            it.intCoefficients.toDoubleArray(),
-            realVars,
-            it.realCoefficients.toDoubleArray(),
-            op,
-            it.bound,
-            it.strict,
-        )
-    } ?: NoInvariant
+    is Linear -> scoringView(domains)
 
     is Mdd -> MddInvariant(seq, numStatesPerLayer, layerStarts, transitions, initial, accepting, recordStride, cost)
 

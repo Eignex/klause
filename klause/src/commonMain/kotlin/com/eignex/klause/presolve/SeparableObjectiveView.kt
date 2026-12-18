@@ -61,7 +61,7 @@ private class Expansion(
         for (factor in problem.factors) {
             visit()
             val row = factor as? Linear ?: continue
-            if (row.op != LinearOp.EQ) continue
+            if (!row.isPlainIntegerRow || row.op != LinearOp.EQ) continue
             val constants = row.integerConstants ?: continue
             for (index in row.vars.indices) {
                 visit()

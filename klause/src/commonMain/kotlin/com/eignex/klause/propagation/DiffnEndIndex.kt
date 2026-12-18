@@ -47,6 +47,7 @@ internal class DiffnEndIndex {
     }
 
     fun addRow(factorId: Int, row: Linear) {
+        if (!row.isPlainIntegerRow) return
         val vars = row.vars
         if (vars.size == 3) {
             val sum = readSum(factorId, row) ?: return
@@ -99,6 +100,7 @@ internal class DiffnEndIndex {
     }
 
     private fun readSum(factorId: Int, row: Linear): Sum? {
+        if (!row.isPlainIntegerRow) return null
         val vars = row.vars
         if (vars.size != 3 || row.op != LinearOp.EQ || row.boolVars.isNotEmpty()) return null
         val constants = row.integerConstants ?: return null

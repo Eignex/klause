@@ -2,6 +2,7 @@ package com.eignex.klause.solver.validation
 
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
@@ -189,6 +190,10 @@ private fun checkExactRealRows(
     val valid = if (indicator != null) {
         point.sample.exactIntValue(indicator.indicator) != bigIntOf(indicator.trigger) ||
             indicator.form.rows.all { point.holdsExactly(it, cancellation) }
+    } else if (factor is Linear && factor.isImplied) {
+        val lit = factor.activatorLit
+        !Lit.evaluate(lit, point.truth(Lit.variable(lit))) ||
+            checkNotNull(factor.guardedForm).rows.all { point.holdsExactly(it, cancellation) }
     } else when (val form = factor.linearForm) {
         is LinearForm.Conjunction -> form.rows.all { point.holdsExactly(it, cancellation) }
         is LinearForm.Disjunction -> form.rows.any { point.holdsExactly(it, cancellation) }

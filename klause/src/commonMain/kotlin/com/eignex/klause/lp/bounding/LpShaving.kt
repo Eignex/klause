@@ -107,6 +107,7 @@ internal fun LpEngine.redundantConstraintReductions(token: ExecutionControl): Re
         val f = problem.factors[i]
         when (f) {
             is Linear -> {
+                if (!f.isPlainIntegerRow) continue
                 val relation = f.op
                 if (relation == LinearOp.NE) continue
                 val row = f.integerConstants ?: continue
@@ -200,7 +201,7 @@ internal fun LpEngine.impliedEqualities(token: ExecutionControl): List<Linear> {
     var probes = 0
     for (f in problem.factors) {
         if (probes >= SHAVE_MAX_ITERS || token()) break
-        if (f !is Linear || f.op == LinearOp.EQ || f.vars.size != 2) continue
+        if (f !is Linear || !f.isPlainIntegerRow || f.op == LinearOp.EQ || f.vars.size != 2) continue
         val row = f.integerConstants ?: continue
         val c0 = row.coeff(0)
         val c1 = row.coeff(1)
