@@ -139,13 +139,36 @@ class LabAdapterTest {
 
     @ParameterizedTest
     @CsvSource(
-        "typo,true", "cpus,0", "memory-mib,2047", "repeats,0", "timeout-ms,0", "engines,no-such-engine",
-        "debug,yes", "exact,yes", "measurement,arbitrary", "heap-mib,8192", "gc,arbitrary", "compile-timeout-sec,0",
+        "typo,true", "cpus,0", "memory-mib,1023", "repeats,0", "timeout-ms,0", "engines,no-such-engine",
+        "debug,yes", "exact,yes", "measurement,arbitrary", "heap-mib,511", "gc,arbitrary", "compile-timeout-sec,0",
         "max,no", "lp,invalid", "presolve,invalid", "param.,value", "complete-assignment,yes", "compiler-seed,3",
         "source-staging,arbitrary", "harness-jfr,yes", "verbose,yes", "jvm-tier,invalid",
     )
     fun `invalid controls fail validation`(key: String, value: String) {
         assertFailsWith<IllegalArgumentException> { LabSettings(mapOf(key to value)) }
+    }
+
+    @Test
+    fun `case memory reservation sizes from heap plus headroom without changing default heap`() {
+        val defaultSettings = LabSettings(emptyMap())
+        assertEquals(2560L, defaultSettings.heap)
+        assertEquals(3072L, defaultSettings.memory)
+
+        val largeHeap = LabSettings(mapOf("heap-mib" to "4096"))
+        assertEquals(4096L, largeHeap.heap)
+        assertEquals(4608L, largeHeap.memory)
+
+        val roomyMemory = LabSettings(mapOf("memory-mib" to "4096"))
+        assertEquals(2560L, roomyMemory.heap)
+        assertEquals(4096L, roomyMemory.memory)
+
+        val smallMemory = LabSettings(mapOf("memory-mib" to "2048"))
+        assertEquals(1536L, smallMemory.heap)
+        assertEquals(2048L, smallMemory.memory)
+
+        assertFailsWith<IllegalArgumentException> {
+            LabSettings(mapOf("memory-mib" to "3072", "heap-mib" to "2561"))
+        }
     }
 
     @Test

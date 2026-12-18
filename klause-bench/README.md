@@ -1420,7 +1420,7 @@ across seeds before counting them as independent samples.
 
 The status-sweep recipe selects `sweep-v2` with [lab/bench.json](lab/bench.json) and pins
 solver/compiler seed 1, one processor, a 10s CLI
-budget, 60s compiler ceiling, 4096 MiB case memory, 2560 MiB heap, default GC,
+budget, 60s compiler ceiling, 3072 MiB case memory, 2560 MiB heap, default GC,
 debug statistics, uninstrumented measurement and default tolerance. The
 `sdk-v2` comparison series retains complete assignments for supported independent
 witness checks. A revision regression is attributed only by a fresh paired comparison

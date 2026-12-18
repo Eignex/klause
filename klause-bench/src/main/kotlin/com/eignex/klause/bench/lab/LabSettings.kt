@@ -12,7 +12,13 @@ internal data class LabSettings(val parameters: Map<String, String>) {
     } ?: listOf(parameters.filterKeys { it in SELECTORS }.ifEmpty { mapOf("suite" to "dimacs-core", "name" to "php4") })
     val cpus = (parameters["cpus"] ?: "1").toInt().also { require(it in 1..1024) }
     val timeout = (parameters["timeout-ms"] ?: "10000").toLong().also { require(it in 1..300_000_000) }
-    val memory = (parameters["memory-mib"] ?: "4096").toLong().also { require(it in 2048..Int.MAX_VALUE.toLong()) }
+    val heap = (
+        parameters["heap-mib"]?.toLong()
+            ?: parameters["memory-mib"]?.toLong()?.let { minOf(DEFAULT_HEAP_MIB, it - HEADROOM_MIB) }
+            ?: DEFAULT_HEAP_MIB
+        ).also { require(it in MIN_HEAP_MIB..Int.MAX_VALUE.toLong() - HEADROOM_MIB) }
+    val memory = (parameters["memory-mib"]?.toLong() ?: (heap + HEADROOM_MIB))
+        .also { require(it in MIN_MEMORY_MIB..Int.MAX_VALUE.toLong()) }
     val compileTimeout = (parameters["compile-timeout-sec"] ?: "60").toInt().also { require(it in 1..3600) }
     val compilerSeed = (parameters["compiler-seed"] ?: MZN_RANDOM_SEED.toString()).toInt().also {
         require(it == MZN_RANDOM_SEED) { "The pinned MiniZinc compiler seed is $MZN_RANDOM_SEED" }
@@ -25,7 +31,6 @@ internal data class LabSettings(val parameters: Map<String, String>) {
     val inputOnly = parameters["input-only"]?.toBooleanStrict() ?: false
     val debug = parameters["debug"]?.toBooleanStrict() ?: true
     val measurement = parameters["measurement"] ?: "none"
-    val heap = (parameters["heap-mib"] ?: (memory - 1536).toString()).toLong()
     val gc = parameters["gc"] ?: "default"
     val comparisonSeries = parameters["comparison-series"] ?: "sdk-v1"
     val sourceStaging = SourceStaging.parse(parameters["source-staging"] ?: "cache")
@@ -55,7 +60,9 @@ internal data class LabSettings(val parameters: Map<String, String>) {
         require(unknown.isEmpty()) { "Unknown Klause bench parameters: $unknown" }
         require(engines.all { it in ENGINES }) { "Unknown engine; supported: $ENGINES" }
         require(measurement in setOf("none", "resources", "jfr", "compilation", "compilation+log"))
-        require(heap in 512..memory - 1536) { "heap-mib must reserve 1536 MiB for harness and native memory" }
+        require(heap in MIN_HEAP_MIB..memory - HEADROOM_MIB) {
+            "heap-mib must reserve $HEADROOM_MIB MiB for harness and native memory"
+        }
         require(gc in setOf("default", "serial", "parallel", "g1", "z"))
         require(wallTimeout <= 604800) { "Combined solve and compiler ceilings exceed the lab's seven-day case limit" }
         parameters["exact"]?.toBooleanStrict()
@@ -133,6 +140,10 @@ internal data class LabSettings(val parameters: Map<String, String>) {
             return setOf("platform:$platform", "arch:$architecture")
         }
 
+        private const val DEFAULT_HEAP_MIB = 2560L
+        private const val MIN_HEAP_MIB = 512L
+        private const val HEADROOM_MIB = 512L
+        private const val MIN_MEMORY_MIB = MIN_HEAP_MIB + HEADROOM_MIB
         private val PASSED_THROUGH = setOf("lp", "presolve", "exact", "verbose", "jvm-tier")
         val SELECTORS = setOf("suite", "set", "name", "category", "tag", "kind", "per-family", "seed", "max", "balance")
         private val OPTIONS = setOf(
