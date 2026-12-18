@@ -12,7 +12,6 @@ import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.equalityIsIndivisible
-import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.MutableLongObjectMap
 import com.eignex.util.hash.splitmix64
@@ -2121,74 +2120,6 @@ internal class MatrixParallelRows {
             if (!d.isFinite()) return null
             val rt = BigFraction.ofDouble(d) ?: return null
             return if (rt == frac) MatrixColumns.normalizeZero(d) else null
-        }
-
-        // Fast two-tier duplicate-only scan for pure-clausal models without loading a PresolveMatrix.
-        internal fun deduplicateClausesOnly(
-            factors: Array<Factor>,
-            control: ExecutionControl,
-        ): IntArray? = PresolveScan(control).use { scan ->
-            if (scan.poll()) return null
-            val index = ClauseShallowIndex(factors)
-            val keysByShallow = MutableLongObjectMap<HashSet<StructuralKey>>()
-            var dropped: IntArrayList? = null
-            for (i in factors.indices) {
-                scan.charge(WORK_WEIGHT)
-                if (scan.poll()) return null
-                val clause = factors[i]
-                var vsum = 0L
-                for (v in clause.boolVars) {
-                    scan.charge(WORK_WEIGHT)
-                    vsum += splitmix64(v.toLong() or BOOL_VAR_MARK)
-                }
-                val sk = vsum * 31L + clause.structuralKeyWeight
-                val first = index.findOrInsert(sk, i, scan)
-                if (scan.stopped) return null
-                if (first < 0) continue
-                val keys = keysByShallow[sk] ?: hashSetOf(
-                    factors[first].structuralKey().also {
-                        scan.charge(
-                            WORK_WEIGHT * (1L + factors[first].structuralKeyWeight))
-                    },
-                ).also { keysByShallow.put(sk, it) }
-                scan.charge(WORK_WEIGHT * (1L + clause.structuralKeyWeight))
-                if (scan.poll()) return null
-                if (!keys.add(clause.structuralKey())) {
-                    (dropped ?: IntArrayList(4).also { dropped = it }).add(i)
-                }
-            }
-            if (scan.poll()) return null
-            dropped?.toIntArray() ?: EMPTY_DROPS
-        }
-
-        private val EMPTY_DROPS = IntArray(0)
-
-        private class ClauseShallowIndex(private val factors: Array<Factor>) {
-            private val indexBits = Int.SIZE_BITS - maxOf(factors.size, 1).countLeadingZeroBits()
-            private val indexMask = -1 ushr (Int.SIZE_BITS - indexBits)
-            private val heads = IntArray(maxOf(factors.size / 2, 1))
-            private val links = IntArray(factors.size)
-
-            fun findOrInsert(key: Long, occurrence: Int, scan: PresolveScan): Int {
-                val bucket = (key ushr 33).toInt() % heads.size
-                val fingerprint = key.toInt() shl indexBits
-                var link = heads[bucket]
-                while (link != 0) {
-                    if (scan.poll()) return -1
-                    val previous = link - 1
-                    val entry = links[previous]
-                    if ((entry and indexMask.inv()) == fingerprint) {
-                        val prev = factors[previous]
-                        var vsum = 0L
-                        for (v in prev.boolVars) vsum += splitmix64(v.toLong() or BOOL_VAR_MARK)
-                        if (vsum * 31L + prev.structuralKeyWeight == key) return previous
-                    }
-                    link = entry and indexMask
-                }
-                links[occurrence] = fingerprint or heads[bucket]
-                heads[bucket] = occurrence + 1
-                return -1
-            }
         }
     }
 }

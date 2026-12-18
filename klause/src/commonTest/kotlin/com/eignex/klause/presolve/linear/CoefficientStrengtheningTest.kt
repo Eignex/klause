@@ -12,15 +12,16 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.model.PbOp
-import com.eignex.klause.presolve.BakeConfig
-import com.eignex.klause.presolve.Presolve
+import com.eignex.klause.presolve.MatrixRowSweep
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveContext
-import com.eignex.klause.presolve.PresolveShared.withPassDelta
+import com.eignex.klause.presolve.PresolveMatrix
+import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.Presolver
+import com.eignex.klause.presolve.RowSweepOptions
+import com.eignex.klause.presolve.RowSweepResult
 import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.propagate
@@ -36,15 +37,33 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class CoefficientStrengtheningTest {
+    private val strengthenOnly = RowSweepOptions(
+        foldFixed = false,
+        tightenActivity = false,
+        strengthenCoefficients = true,
+        reduceDiophantine = false,
+        carveSmallDomains = false,
+    )
+
+    private fun sweepStrengthen(
+        problem: Problem,
+        control: ExecutionControl = ExecutionControl.Never,
+    ): Pair<PresolveMatrix, RowSweepResult> {
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val result = MatrixRowSweep.sweep(matrix, matrix.newCursor(), strengthenOnly, control)
+        return matrix to result
+    }
+
     @Test
     fun `the early equality scan should refute an indivisible bound`() {
         val source = Linear(intArrayOf(2, 4), intArrayOf(0, 1), LinearOp.EQ, 3)
         val model = Problem(0, 2, Array(2) { IntDomain(0, 5) }, listOf(source))
 
-        assertTrue(CoefficientStrengthening.hasIndivisibleEquality(model, ExecutionControl.Never))
+        assertTrue(sweepStrengthen(model).second.infeasible)
     }
 
     @Test
@@ -58,10 +77,18 @@ class CoefficientStrengtheningTest {
             Triple(0L, 0L, false),
         )
         for ((coefficient, bound, expected) in cases) {
-            val source = Linear(longArrayOf(coefficient), intArrayOf(0), LinearOp.EQ, bound)
-            val model = Problem(0, 1, arrayOf(IntDomain(0, 1)), listOf(source))
+            val source = Linear(longArrayOf(coefficient, coefficient), intArrayOf(0, 1), LinearOp.EQ, bound)
+            val model = Problem(
+                numBoolVars = 0,
+                numIntVars = 2,
+                intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
+                factors = listOf(source),
+                openIntLo = booleanArrayOf(true, true),
+                openIntHi = booleanArrayOf(true, true),
+            )
+            val res = Presolver.runSource(model, PresolveConfig.parse("off,+strengthen").withEffort(maxRounds = 1))
 
-            assertEquals(expected, CoefficientStrengthening.hasIndivisibleEquality(model, ExecutionControl.Never))
+            assertEquals(expected, res.infeasible)
         }
     }
 
@@ -70,7 +97,10 @@ class CoefficientStrengtheningTest {
         val source = Linear(intArrayOf(2), intArrayOf(0), LinearOp.EQ, 3)
         val model = Problem(0, 1, arrayOf(IntDomain(0, 5)), listOf(source))
 
-        assertFalse(CoefficientStrengthening.hasIndivisibleEquality(model, ExecutionControl { true }))
+        val (_, result) = sweepStrengthen(model, ExecutionControl { true })
+
+        assertFalse(result.infeasible)
+        assertTrue(result.interrupted)
     }
 
     @Test
@@ -80,7 +110,12 @@ class CoefficientStrengtheningTest {
             val model = Problem(0, 2, Array(2) { IntDomain(0, 20) }, listOf(table))
             val budget = PresolveBudget(1_000L)
 
-            CoefficientStrengthening.strengthenCoefficients(model, budget.orSpent(ExecutionControl.Never))
+            Presolver.runSource(
+                model,
+                PresolveConfig.parse("off,+strengthen").withEffort(maxRounds = 1),
+                PresolveContext(presolveBudget = budget),
+                budget.orSpent(ExecutionControl.Never),
+            )
             budget.spent()
         }
 
@@ -93,9 +128,10 @@ class CoefficientStrengtheningTest {
         val model = Problem(0, 1, arrayOf(IntDomain(0, 5)), listOf(source))
         val budget = PresolveBudget(1L)
 
-        val refutes = CoefficientStrengthening.hasIndivisibleEquality(model, budget.orSpent(ExecutionControl.Never))
+        val (_, result) = sweepStrengthen(model, budget.orSpent(ExecutionControl.Never))
 
-        assertFalse(refutes)
+        assertFalse(result.infeasible)
+        assertTrue(result.interrupted)
     }
 
     @Test
@@ -117,10 +153,11 @@ class CoefficientStrengtheningTest {
         val source = PseudoBoolean(longArrayOf(2, 4), intArrayOf(Lit.make(0, true), Lit.make(1, true)), PbOp.LE, 5)
         val model = Problem(2, 0, emptyArray(), listOf(object : Factor by source {}))
 
-        val delta = CoefficientStrengthening.strengthenCoefficients(model)
+        val (matrix, result) = sweepStrengthen(model)
 
-        assertEquals(listOf(0), delta.droppedIndices.toList())
-        val rewritten = assertIs<PseudoBoolean>(delta.addedFactors.single())
+        assertTrue(result.changed)
+        val materialized = assertNotNull(PresolveMatrixCodec.materialize(matrix))
+        val rewritten = assertIs<PseudoBoolean>(materialized.factors.single())
         for (mask in 0..3) {
             val assignment = BooleanArray(2) { (mask and (1 shl it)) != 0 }
             assertEquals(evalPb(source, assignment), evalPb(rewritten, assignment))
@@ -139,10 +176,11 @@ class CoefficientStrengtheningTest {
                 factors = arrayOf(factor),
             )
 
-            val delta = CoefficientStrengthening.strengthenCoefficients(model)
+            val (matrix, result) = sweepStrengthen(model)
 
-            assertEquals(listOf(0), delta.droppedIndices.toList())
-            val reduced = assertIs<Linear>(delta.addedFactors.single())
+            assertTrue(result.changed)
+            val materialized = assertNotNull(PresolveMatrixCodec.materialize(matrix))
+            val reduced = assertIs<Linear>(materialized.factors.single())
             assertEquals(listOf(1L, 2L), checkNotNull(reduced.integerConstants).coeffs.toList())
             assertEquals(2L, reduced.integerConstants?.bound)
         }
@@ -157,9 +195,10 @@ class CoefficientStrengtheningTest {
             }
             val model = Problem(0, 2, Array(2) { IntDomain(0, 5) }, listOf(factor))
 
-            val delta = CoefficientStrengthening.strengthenCoefficients(model)
+            val (_, result) = sweepStrengthen(model)
 
-            assertTrue(delta.isEmpty)
+            assertFalse(result.changed)
+            assertFalse(result.infeasible)
         }
     }
 
@@ -171,13 +210,10 @@ class CoefficientStrengtheningTest {
         }
         val model = Problem(0, 2, Array(2) { IntDomain(0, 5) }, listOf(factor))
 
-        val delta = CoefficientStrengthening.strengthenCoefficients(model)
+        val (_, result) = sweepStrengthen(model)
 
-        assertTrue(delta.infeasible)
+        assertTrue(result.infeasible)
     }
-
-    private fun strengthened(problem: BakedProblem): Problem =
-        problem.withPassDelta(Presolve.strengthenCoefficients(problem), BakeConfig.NONE)
 
     private fun evalLinear(f: Linear, assign: IntArray): Boolean {
         val row = checkNotNull(f.integerConstants)
@@ -216,9 +252,8 @@ class CoefficientStrengtheningTest {
                 Array(numVars) { IntDomain(domains[it].first.toLong(), domains[it].last.toLong()) },
                 listOf(original),
             )
-        val delta = Presolve.strengthenCoefficients(problem, ExecutionControl.Never, problem.finiteIntDomains())
-        val rewritten =
-            problem.factors.filterIndexed { index, _ -> index !in delta.droppedIndices } + delta.addedFactors
+        val (matrix, result) = sweepStrengthen(problem)
+        val rewritten = assertNotNull(PresolveMatrixCodec.materialize(matrix)).factors.asList()
         val values = Array(numVars) { v ->
             domains[v].toList().toIntArray()
         }
@@ -226,7 +261,7 @@ class CoefficientStrengtheningTest {
         enumerateMixed(values) { idx ->
             for (v in 0 until numVars) assign[v] = values[v][idx[v]]
             val origSat = evalLinear(original, assign)
-            val newSat = !delta.infeasible && rewritten.all { evalLinear(assertIs<Linear>(it), assign) }
+            val newSat = !result.infeasible && rewritten.all { evalLinear(assertIs<Linear>(it), assign) }
             assertEquals(origSat, newSat, "linear disagrees at ${assign.toList()}: $original -> $rewritten")
         }
         return rewritten
@@ -259,10 +294,10 @@ class CoefficientStrengtheningTest {
     }
 
     private fun assertInfeasibleAfterStrengthen(problem: Problem) {
-        val out = strengthened(problem.bake())
+        val out = Presolver.run(problem.bake(), PresolveConfig.parse("off,+strengthen").withEffort(maxRounds = 1))
         assertTrue(
-            out.propagate(Assumptions.None) is PropagationResult.Unsat,
-            "strengthened problem should be infeasible: ${out.factors}",
+            out.infeasible || out.problem.propagate(Assumptions.None) is PropagationResult.Unsat,
+            "strengthened problem should be infeasible: ${out.problem.factors}",
         )
     }
 
@@ -293,9 +328,10 @@ class CoefficientStrengtheningTest {
             factors = arrayOf(Linear(intArrayOf(7, 3), intArrayOf(0, 1), LinearOp.LE, 8)),
         )
 
-        val delta = Presolve.strengthenSourceCoefficients(problem, ExecutionControl.Never)
+        val (matrix, result) = sweepStrengthen(problem)
 
-        val lifted = assertIs<Linear>(delta.addedFactors.single())
+        assertTrue(result.changed)
+        val lifted = assertIs<Linear>(assertNotNull(PresolveMatrixCodec.materialize(matrix)).factors.single())
         assertEquals(listOf(1L, 1L), lifted.vars.indices.map { lifted.integerConstants!!.coeff(it) })
         assertEquals(1L, lifted.integerConstants!!.bound)
     }
@@ -313,7 +349,7 @@ class CoefficientStrengtheningTest {
                 factors = arrayOf(Linear(intArrayOf(7, 3), intArrayOf(0, 1), LinearOp.LE, 8)),
             )
 
-            assertTrue(Presolve.strengthenSourceCoefficients(problem, ExecutionControl.Never).isEmpty)
+            assertFalse(sweepStrengthen(problem).second.changed)
         }
     }
 
@@ -327,7 +363,7 @@ class CoefficientStrengtheningTest {
             intDomains = arrayOf(open, open, open),
             factors = listOf(Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 10)),
         )
-        assertTrue(Presolve.strengthenCoefficients(problem, ExecutionControl.Never, problem.finiteIntDomains()).isEmpty)
+        assertFalse(sweepStrengthen(problem).second.changed)
     }
 
     @Test
@@ -369,9 +405,10 @@ class CoefficientStrengtheningTest {
         val domains = arrayOf(IntDomain(0, 3).excludeValue(1), IntDomain(0, 1))
         val problem = Problem(0, 2, domains, listOf(row))
 
-        val delta = Presolve.strengthenCoefficients(problem, ExecutionControl.Never, domains)
+        val (matrix, result) = sweepStrengthen(problem)
 
-        val lifted = assertIs<Linear>(delta.addedFactors.single())
+        assertTrue(result.changed)
+        val lifted = assertIs<Linear>(assertNotNull(PresolveMatrixCodec.materialize(matrix)).factors.single())
         for (x in listOf(0, 2, 3)) {
             for (y in 0..1) {
                 val assignment = intArrayOf(x, y)
@@ -402,9 +439,12 @@ class CoefficientStrengtheningTest {
         val domains = Array(2) { IntDomain(0, Long.MAX_VALUE) }
         val problem = Problem(0, 2, domains, listOf(row))
 
-        val delta = Presolve.strengthenCoefficients(problem, ExecutionControl.Never, domains)
+        val (matrix, result) = sweepStrengthen(problem)
 
-        val reduced = checkNotNull(assertIs<Linear>(delta.addedFactors.single()).integerConstants)
+        assertTrue(result.changed)
+        val reduced = checkNotNull(
+            assertIs<Linear>(assertNotNull(PresolveMatrixCodec.materialize(matrix)).factors.single()).integerConstants,
+        )
         assertEquals(listOf(1L, 2L), reduced.coeffs.toList())
         assertEquals(2L, reduced.bound)
     }
@@ -419,9 +459,9 @@ class CoefficientStrengtheningTest {
             factors = arrayOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 0)),
         )
 
-        val delta = Presolve.strengthenSourceCoefficients(problem, ExecutionControl.Never)
+        val (_, result) = sweepStrengthen(problem)
 
-        assertTrue(delta.isEmpty)
+        assertFalse(result.changed)
     }
 
     @Test

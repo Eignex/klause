@@ -7,10 +7,16 @@ import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.linearRows
+import com.eignex.klause.presolve.MatrixRowSweep
 import com.eignex.klause.presolve.PassOutcome
 import com.eignex.klause.presolve.PresolveBudget
+import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.PresolvePass
+import com.eignex.klause.presolve.Presolver
+import com.eignex.klause.presolve.RowSweepOptions
+import com.eignex.klause.presolve.RowSweepResult
 import com.eignex.klause.presolve.observeRoundPass
 import com.eignex.klause.presolve.presolveSize
 import com.eignex.klause.propagation.BakedProblem
@@ -26,6 +32,32 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class DiophantineReductionTest {
+    private fun diophantineOptions(isFinite: Boolean) = RowSweepOptions(
+        foldFixed = false,
+        tightenActivity = false,
+        strengthenCoefficients = false,
+        reduceDiophantine = true,
+        carveSmallDomains = isFinite,
+    )
+
+    private fun sweepSource(
+        problem: Problem,
+        control: ExecutionControl = ExecutionControl.Never,
+    ): Pair<PresolveMatrix, RowSweepResult> {
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val result = MatrixRowSweep.sweep(matrix, matrix.newCursor(), diophantineOptions(isFinite = false), control)
+        return matrix to result
+    }
+
+    private fun sweepFinite(
+        problem: BakedProblem,
+        control: ExecutionControl = ExecutionControl.Never,
+    ): Pair<PresolveMatrix, RowSweepResult> {
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        val result = MatrixRowSweep.sweep(matrix, matrix.newCursor(), diophantineOptions(isFinite = true), control)
+        return matrix to result
+    }
+
     @Test
     fun `already cancelled source and finite passes should leave the model unchanged without charging work`() {
         val source = sourceProblem(xHi = 7)
@@ -38,16 +70,11 @@ class DiophantineReductionTest {
                 true
             })
 
-            if (sourceLane) {
-                val delta = DiophantineReduction.reduceSource(source, token)
-                assertTrue(delta.isEmpty)
-                assertFalse(delta.infeasible)
-            } else {
-                val delta = DiophantineReduction.reduce(finite, token)
-                assertTrue(delta.isEmpty)
-                assertFalse(delta.infeasible)
-            }
+            val (_, result) = if (sourceLane) sweepSource(source, token) else sweepFinite(finite, token)
 
+            assertFalse(result.changed)
+            assertFalse(result.infeasible)
+            assertTrue(result.interrupted)
             assertTrue(polls > 0)
             assertEquals(0L, budget.spent())
         }
@@ -66,16 +93,11 @@ class DiophantineReductionTest {
             val budget = PresolveBudget(1)
             val token = budget.orSpent(ExecutionControl.Never)
 
-            if (sourceLane) {
-                val delta = DiophantineReduction.reduceSource(source, token)
-                assertTrue(delta.isEmpty)
-                assertFalse(delta.infeasible)
-            } else {
-                val delta = DiophantineReduction.reduce(finite, token)
-                assertTrue(delta.isEmpty)
-                assertFalse(delta.infeasible)
-            }
+            val (_, result) = if (sourceLane) sweepSource(source, token) else sweepFinite(finite, token)
 
+            assertFalse(result.changed)
+            assertFalse(result.infeasible)
+            assertTrue(result.interrupted)
             assertTrue(budget.spent() in 1L..30L)
         }
     }
@@ -89,16 +111,15 @@ class DiophantineReductionTest {
             Array(width) { IntDomain(-1, 1) },
             listOf(Linear(LongArray(width) { 2 }, IntArray(width) { it }, LinearOp.EQ, 0)),
         )
-        val budget = PresolveBudget(Long.MAX_VALUE)
-        var extractionPolls = 0
-        val token = budget.orSpent(ExecutionControl { budget.spent() > 0 && ++extractionPolls >= 3 })
+        val budget = PresolveBudget(width.toLong() + 64L)
+        val token = budget.orSpent(ExecutionControl.Never)
 
-        val delta = DiophantineReduction.reduceSource(source, token)
+        val (_, result) = sweepSource(source, token)
 
-        assertEquals(3, extractionPolls)
+        assertTrue(result.interrupted)
         assertTrue(budget.spent() in 1L..10L * (1 + width))
-        assertTrue(delta.isEmpty)
-        assertFalse(delta.infeasible)
+        assertFalse(result.changed)
+        assertFalse(result.infeasible)
     }
 
     @Test
@@ -119,21 +140,21 @@ class DiophantineReductionTest {
             listOf(Linear(longArrayOf(2, 3, 3), intArrayOf(0, 1, 2), LinearOp.EQ, 10)),
         )
         val firstRow = PresolveBudget(Long.MAX_VALUE)
-        DiophantineReduction.reduceSource(oneRow, firstRow.orSpent(ExecutionControl.Never))
+        sweepSource(oneRow, firstRow.orSpent(ExecutionControl.Never))
         val full = PresolveBudget(Long.MAX_VALUE)
-        DiophantineReduction.reduceSource(source, full.orSpent(ExecutionControl.Never))
+        sweepSource(source, full.orSpent(ExecutionControl.Never))
         val budget = PresolveBudget((firstRow.spent() + full.spent()) / 2L)
         val token = budget.orSpent(ExecutionControl.Never)
 
-        val delta = DiophantineReduction.reduceSource(source, token)
+        val (matrix, result) = sweepSource(source, token)
 
         assertTrue(token())
-        val bounds = assertNotNull(delta.bounds)
-        assertEquals(2, bounds.lower(0))
-        assertEquals(5, bounds.upper(0))
-        assertEquals(0, bounds.lower(3))
-        assertEquals(7, bounds.upper(3))
-        assertFalse(delta.infeasible)
+        assertTrue(result.interrupted)
+        assertEquals(2L, matrix.columns.intLower(0))
+        assertEquals(5L, matrix.columns.intUpper(0))
+        assertEquals(0L, matrix.columns.intLower(3))
+        assertEquals(7L, matrix.columns.intUpper(3))
+        assertFalse(result.infeasible)
     }
 
     @Test
@@ -143,10 +164,7 @@ class DiophantineReductionTest {
             Linear(longArrayOf(1, 2), intArrayOf(0, 1), LinearOp.EQ, 0),
             Linear(longArrayOf(1, 2), intArrayOf(2, 3), LinearOp.EQ, 0),
         )
-        val setup = PresolveBudget(Long.MAX_VALUE)
-        assertNotNull(PresolveMatrixCodec.loadFinite(model, control = setup.orSpent(ExecutionControl.Never),
-            foldSingleVar = false))
-        val limit = setup.spent() + 24L
+        val limit = 24L
         for (workLimited in listOf(true, false)) {
             val budget = PresolveBudget(if (workLimited) limit else Long.MAX_VALUE)
             var polls = 0
@@ -155,16 +173,18 @@ class DiophantineReductionTest {
                 !workLimited && budget.spent() >= limit
             })
 
-            val delta = DiophantineReduction.reduce(model, token)
+            val (matrix, result) = sweepFinite(model, token)
 
+            assertTrue(result.interrupted)
             assertTrue(polls > 0)
             assertTrue(budget.spent() in limit..(limit + 128L))
-            val domains = assertNotNull(delta.domains)
-            assertTrue(0L in domains[0] && 2L in domains[0] && 1L !in domains[0])
-            assertEquals(model.rootIntDomain(2), domains[2])
-            assertTrue(1L in domains[2])
-            assertTrue(delta.addedFactors.isEmpty())
-            assertFalse(delta.infeasible)
+            val dom0 = assertNotNull(matrix.columns.closedIntDomainOrNull(0))
+            assertTrue(0L in dom0 && 2L in dom0 && 1L !in dom0)
+            val dom2 = assertNotNull(matrix.columns.closedIntDomainOrNull(2))
+            assertEquals(0L, dom2.holeCount)
+            assertTrue(1L in dom2)
+            assertEquals(model.factors.size, matrix.liveSlotCount)
+            assertFalse(result.infeasible)
         }
     }
 
@@ -174,9 +194,6 @@ class DiophantineReductionTest {
             arrayOf(IntDomain(0, 4095), IntDomain(-2047, 0)),
             Linear(longArrayOf(1, 2), intArrayOf(0, 1), LinearOp.EQ, 0),
         )
-        val setup = PresolveBudget(Long.MAX_VALUE)
-        assertNotNull(PresolveMatrixCodec.loadFinite(model, control = setup.orSpent(ExecutionControl.Never),
-            foldSingleVar = false))
         val budget = PresolveBudget(Long.MAX_VALUE)
         var polls = 0
         val token = budget.orSpent(ExecutionControl {
@@ -184,14 +201,15 @@ class DiophantineReductionTest {
             false
         })
 
-        val delta = DiophantineReduction.reduce(model, token)
+        val (matrix, result) = sweepFinite(model, token)
 
-        assertTrue(budget.spent() >= setup.spent() + model.rootIntDomain(0).span().size - 1L)
-        assertTrue(budget.spent() <= setup.spent() + model.rootIntDomain(0).span().size + 32L)
+        assertTrue(result.changed)
+        assertTrue(budget.spent() >= model.rootIntDomain(0).span().size - 1L)
+        assertTrue(budget.spent() <= model.rootIntDomain(0).span().size + 32L)
         assertTrue(polls >= 64)
-        val domain = assertNotNull(delta.domains)[0]
+        val domain = assertNotNull(matrix.columns.closedIntDomainOrNull(0))
         for (value in 0L..4094L) assertEquals(value % 2 == 0L, value in domain)
-        assertTrue(delta.addedFactors.isEmpty())
+        assertEquals(model.factors.size, matrix.liveSlotCount)
     }
 
     @Test
@@ -202,12 +220,13 @@ class DiophantineReductionTest {
         }
         val model = problem(arrayOf(IntDomain(0, 5), IntDomain(0, 2), IntDomain(0, 2)), factor)
 
-        val delta = DiophantineReduction.reduce(model)
+        val (matrix, result) = sweepFinite(model)
 
-        val domain = assertNotNull(delta.domains)[0]
+        assertTrue(result.changed)
+        val domain = assertNotNull(matrix.columns.closedIntDomainOrNull(0))
         assertTrue(3L !in domain && 4L !in domain)
         assertTrue(2L in domain && 5L in domain)
-        assertTrue(delta.droppedIndices.isEmpty())
+        assertTrue(matrix.isLive(0))
     }
 
     @Test
@@ -218,9 +237,10 @@ class DiophantineReductionTest {
             alreadyFolded = true,
         )
 
-        val delta = DiophantineReduction.reduce(problem)
+        val (matrix, result) = sweepFinite(problem)
 
-        assertEquals(IntDomain(1, 9_999), assertNotNull(delta.domains)[0])
+        assertTrue(result.changed)
+        assertEquals(IntDomain(1, 9_999), matrix.columns.closedIntDomainOrNull(0))
     }
 
     @Test
@@ -230,19 +250,24 @@ class DiophantineReductionTest {
             listOf(Linear(longArrayOf(1, 2), intArrayOf(0, 1), LinearOp.EQ, 10_001)),
             alreadyFolded = true,
         )
-        val setup = PresolveBudget(Long.MAX_VALUE)
-        assertNotNull(PresolveMatrixCodec.loadFinite(problem, control = setup.orSpent(ExecutionControl.Never),
-            foldSingleVar = false))
-        val budget = PresolveBudget(setup.spent() + 3L)
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        val budget = PresolveBudget(8L)
         val token = budget.orSpent(ExecutionControl.Never)
 
         val result = budget.observeRoundPass(
             PresolvePass.REDUCE_DIOPHANTINE, PresolveLane.FINITE, token, { problem.presolveSize() }, { true },
         ) {
-            if (DiophantineReduction.reduce(problem, token).isEmpty) PassOutcome.UNCHANGED else PassOutcome.CHANGED
+            val sweep = MatrixRowSweep.sweep(matrix, matrix.newCursor(), diophantineOptions(isFinite = true), token)
+            when {
+                sweep.infeasible -> PassOutcome.INFEASIBLE
+                sweep.changed -> PassOutcome.CHANGED
+                sweep.interrupted -> PassOutcome.INTERRUPTED
+                else -> PassOutcome.UNCHANGED
+            }
         }
 
         assertEquals(PassOutcome.INTERRUPTED, result)
+        assertEquals(IntDomain(0, 10_000), matrix.columns.closedIntDomainOrNull(0))
     }
 
     private fun problem(domains: Array<IntDomain>, vararg factors: Factor) =
@@ -259,17 +284,25 @@ class DiophantineReductionTest {
     @Test
     fun `source reduction should move each closed side to the nearest in-class value`() {
         // x = 2 (mod 3), so the declared 0..7 narrows to 2..5.
-        val bounds = assertNotNull(DiophantineReduction.reduceSource(sourceProblem(xHi = 7)).bounds)
+        val res = Presolver.runSource(
+            sourceProblem(xHi = 7),
+            PresolveConfig.parse("off,+diophantine").withEffort(maxRounds = 1),
+        )
+        val bounds = res.problem.intBounds
 
-        assertEquals(2, bounds.lower(0))
-        assertEquals(5, bounds.upper(0))
+        assertEquals(2L, bounds.lower(0))
+        assertEquals(5L, bounds.upper(0))
     }
 
     @Test
     fun `source reduction should leave an open side open`() {
-        val bounds = assertNotNull(DiophantineReduction.reduceSource(sourceProblem(xHi = 0, openX = true)).bounds)
+        val res = Presolver.runSource(
+            sourceProblem(xHi = 0, openX = true),
+            PresolveConfig.parse("off,+diophantine").withEffort(maxRounds = 1),
+        )
+        val bounds = res.problem.intBounds
 
-        assertEquals(2, bounds.lower(0))
+        assertEquals(2L, bounds.lower(0))
         assertTrue(bounds.isOpenUpper(0))
     }
 
@@ -282,6 +315,8 @@ class DiophantineReductionTest {
             factors = listOf(Linear(longArrayOf(2, 4), intArrayOf(0, 1), LinearOp.EQ, 3)),
         )
 
-        assertTrue(DiophantineReduction.reduceSource(p).infeasible)
+        val res = Presolver.runSource(p, PresolveConfig.parse("off,+diophantine").withEffort(maxRounds = 1))
+
+        assertTrue(res.infeasible)
     }
 }

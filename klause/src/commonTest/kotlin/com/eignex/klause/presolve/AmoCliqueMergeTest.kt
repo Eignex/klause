@@ -5,7 +5,6 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.presolve.PresolveShared.withPassDelta
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.result.PresolveInvocationOutcome
 import com.eignex.klause.util.ExecutionControl
@@ -42,8 +41,10 @@ class AmoCliqueMergeTest {
 
     private fun checkMerge(numBool: Int, factors: List<Factor>): Problem {
         val problem = Problem(numBool, 0, emptyArray(), factors).bake()
-        val delta = Presolve.mergeAmoCliques(problem)
-        val reduced = problem.withPassDelta(delta, BakeConfig.NONE)
+        val reduced = Presolver.run(
+            problem,
+            PresolveConfig.parse("off,+amo-clique").withEffort(maxRounds = 1),
+        ).problem
         assertEquals(
             feasibleCount(problem.factors, numBool),
             feasibleCount(reduced.factors, numBool),
@@ -63,11 +64,19 @@ class AmoCliqueMergeTest {
             emptyArray(),
             listOf(clause(pos(0), pos(1)), clause(pos(0), pos(2)), clause(pos(1), pos(2))),
         )
+        val matrix = checkNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
         var polls = 0
 
-        val delta = AmoCliqueMerge.mergeAmoCliques(problem, ExecutionControl { ++polls > 1 })
+        val result = AmoCliqueMerge.mergeOnMatrix(
+            matrix,
+            matrix.newCursor(),
+            source = false,
+            control = ExecutionControl { ++polls > 3 },
+        )
 
-        assertTrue(delta.isEmpty)
+        assertTrue(result.interrupted)
+        assertTrue(!result.changed)
+        assertEquals(3, matrix.liveSlotCount)
     }
 
     @Test

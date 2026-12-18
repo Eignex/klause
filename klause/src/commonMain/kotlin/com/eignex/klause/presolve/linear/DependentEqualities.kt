@@ -3,7 +3,6 @@ package com.eignex.klause.presolve.linear
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.impliedLinearRows
@@ -14,9 +13,7 @@ import com.eignex.klause.presolve.MatrixChangeCursor
 import com.eignex.klause.presolve.MatrixColumns
 import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PresolveMatrix
-import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.PresolveScan
-import com.eignex.klause.presolve.SourceDelta
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.sortedRowColumns
 import com.eignex.util.collections.IntArrayList
@@ -90,20 +87,6 @@ internal object DependentEqualities {
             }
         }
         return PresolveScan(control).use { scan -> dropImpliedWithin(matrix, cursor, scan) }
-    }
-
-    fun dropImplied(problem: Problem, cancellation: ExecutionControl): SourceDelta {
-        if (problem.semantics.relaxesRows(problem.numRealVars) || cancellation()) return SourceDelta()
-        val matrix = PresolveMatrixCodec.load(problem, control = ExecutionControl.Never, foldSingleVar = false)
-            ?: return SourceDelta()
-        val result = dropImpliedOnMatrix(matrix, matrix.newCursor(), cancellation)
-        if (result.infeasible) return SourceDelta(infeasible = true)
-        if (!result.changed) return SourceDelta()
-        val dropped = IntArrayList()
-        for (slot in 0 until problem.factors.size) {
-            if (!matrix.isLive(slot)) dropped.add(slot)
-        }
-        return SourceDelta(droppedIndices = dropped.toIntArray())
     }
 
     private fun isUnconditionalExactEquality(row: MatrixRow): Boolean = when (row) {

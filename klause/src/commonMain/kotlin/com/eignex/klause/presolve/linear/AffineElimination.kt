@@ -1,26 +1,17 @@
 package com.eignex.klause.presolve.linear
 
-import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.presolve.AffinePivotOrder
 import com.eignex.klause.presolve.MatrixChangeCursor
 import com.eignex.klause.presolve.MatrixColumns
 import com.eignex.klause.presolve.MatrixRow
-import com.eignex.klause.presolve.PassDelta
 import com.eignex.klause.presolve.PresolveMatrix
-import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.PresolveScan
 import com.eignex.klause.presolve.RebuildStep
-import com.eignex.klause.presolve.SourceDelta
 import com.eignex.klause.presolve.SourceRebuilds
-import com.eignex.klause.presolve.asSampleLift
-import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
@@ -188,195 +179,6 @@ internal object AffineSingletons {
                 infeasible = matrix.infeasible,
                 interrupted = interrupted,
             )
-        }
-    }
-
-    // Standalone finite entry point delegating to the PresolveMatrix implementation.
-    fun eliminateAffineSingletons(
-        problem: BakedProblem,
-        objectiveIntVars: Set<Int> = emptySet(),
-        cancellation: ExecutionControl = ExecutionControl.Never,
-        capWide: Boolean = false,
-        maxFactors: Int = AFFINE_DEFAULT_MAX_FACTORS,
-        pivotOrder: AffinePivotOrder = AffinePivotOrder.MARKOWITZ,
-        objective: LinearObjective? = null,
-        preserveStructure: Boolean = false,
-    ): PassDelta {
-        if (problem.numIntVars == 0 || problem.factors.size > maxFactors) return PassDelta()
-        if (problem.semantics.relaxesRows(0)) return PassDelta()
-        val matrix = PresolveMatrixCodec.loadFinite(
-            problem, objective = objective, control = cancellation, foldSingleVar = false,
-        ) ?: return PassDelta()
-        val result = eliminateOnMatrix(
-            matrix,
-            matrix.newCursor(),
-            AffineMatrixOptions(
-                objectiveIntVars = objectiveIntVars,
-                objective = objective,
-                isFinite = true,
-                capWide = capWide,
-                pivotOrder = pivotOrder,
-                preserveStructure = preserveStructure,
-                maxFactors = maxFactors,
-            ),
-            cancellation,
-        )
-        if (result.infeasible) return PassDelta(infeasible = true)
-        if (!result.changed) return PassDelta()
-        return extractStandaloneFiniteDelta(problem, matrix, objective)
-    }
-
-    // Standalone source entry point delegating to the PresolveMatrix implementation.
-    fun eliminateSourceAffineSingletons(
-        problem: Problem,
-        objectiveIntVars: Set<Int> = emptySet(),
-        cancellation: ExecutionControl = ExecutionControl.Never,
-        maxFactors: Int = AFFINE_DEFAULT_MAX_FACTORS,
-        pivotOrder: AffinePivotOrder = AffinePivotOrder.MARKOWITZ,
-        objective: LinearObjective? = null,
-        preserveStructure: Boolean = false,
-    ): SourceDelta {
-        if (problem.numIntVars == 0 || problem.factors.size > maxFactors) return SourceDelta()
-        if (problem.semantics.relaxesRows(0)) return SourceDelta()
-        val matrix = PresolveMatrixCodec.load(
-            problem, objective = objective, control = cancellation, foldSingleVar = false,
-        ) ?: return SourceDelta()
-        val result = eliminateOnMatrix(
-            matrix,
-            matrix.newCursor(),
-            AffineMatrixOptions(
-                objectiveIntVars = objectiveIntVars,
-                objective = objective,
-                isFinite = false,
-                capWide = false,
-                pivotOrder = pivotOrder,
-                preserveStructure = preserveStructure,
-                maxFactors = maxFactors,
-            ),
-            cancellation,
-        )
-        if (result.infeasible) return SourceDelta(infeasible = true)
-        if (!result.changed) return SourceDelta()
-        return extractStandaloneSourceDelta(problem, matrix, objective)
-    }
-
-    private fun extractStandaloneFiniteDelta(
-        problem: BakedProblem,
-        matrix: PresolveMatrix,
-        initialObjective: LinearObjective?,
-    ): PassDelta {
-        val origCount = problem.factors.size
-        val dropped = IntArrayList()
-        val added = ArrayList<Factor>()
-        for (slot in 0 until origCount) {
-            if (!matrix.isLive(slot)) {
-                dropped.add(slot)
-                continue
-            }
-            val factor = matrix.factorOrNull(slot)
-            if (factor != null) {
-                if (factor !== problem.factors[slot]) {
-                    dropped.add(slot)
-                    added.add(factor)
-                }
-                continue
-            }
-            val origin = matrix.originOrNull(slot)
-            if (origin === problem.factors[slot]) continue
-            val row = checkNotNull(matrix.rowOrNull(slot))
-            dropped.add(slot)
-            added.addAll(PresolveMatrixCodec.materializeRow(row))
-        }
-        for (slot in origCount until matrix.slotCount) {
-            if (!matrix.isLive(slot)) continue
-            matrix.factorOrNull(slot)?.let {
-                added.add(it)
-                continue
-            }
-            matrix.rowOrNull(slot)?.let { added.addAll(PresolveMatrixCodec.materializeRow(it)) }
-        }
-        val curDomains = problem.rootIntDomainsInPlace
-        var domains: Array<IntDomain>? = null
-        for (v in curDomains.indices) {
-            val next = matrix.columns.closedIntDomainOrNull(v) ?: continue
-            val prev = curDomains[v]
-            if (next.min != prev.min || next.max != prev.max || next.holeCount != prev.holeCount ||
-                (next.holeCount > 0L && next != prev)
-            ) {
-                (domains ?: curDomains.copyOf().also { domains = it })[v] = next
-            }
-        }
-        val rebuild = matrix.composedRebuilds()
-        return PassDelta(
-            droppedIndices = dropped.toIntArray(),
-            addedFactors = added,
-            domains = domains,
-            reconstruct = rebuild.asSampleLift(),
-        ).also {
-            it.rebuild = rebuild
-            if (matrix.objective !== initialObjective) it.objective = matrix.objective
-        }
-    }
-
-    private fun extractStandaloneSourceDelta(
-        problem: Problem,
-        matrix: PresolveMatrix,
-        initialObjective: LinearObjective?,
-    ): SourceDelta {
-        val origCount = problem.factors.size
-        val dropped = IntArrayList()
-        val added = ArrayList<Factor>()
-        for (slot in 0 until origCount) {
-            if (!matrix.isLive(slot)) {
-                dropped.add(slot)
-                continue
-            }
-            val factor = matrix.factorOrNull(slot)
-            if (factor != null) {
-                if (factor !== problem.factors[slot]) {
-                    dropped.add(slot)
-                    added.add(factor)
-                }
-                continue
-            }
-            val origin = matrix.originOrNull(slot)
-            if (origin === problem.factors[slot]) continue
-            val row = checkNotNull(matrix.rowOrNull(slot))
-            dropped.add(slot)
-            added.addAll(PresolveMatrixCodec.materializeRow(row))
-        }
-        for (slot in origCount until matrix.slotCount) {
-            if (!matrix.isLive(slot)) continue
-            matrix.factorOrNull(slot)?.let {
-                added.add(it)
-                continue
-            }
-            matrix.rowOrNull(slot)?.let { added.addAll(PresolveMatrixCodec.materializeRow(it)) }
-        }
-        val curBounds = problem.intBounds
-        var tightening: IntBounds.Tightening? = null
-        for (v in 0 until matrix.numIntVars) {
-            if (matrix.columns.hasIntLower(v)) {
-                val lo = matrix.columns.intLower(v)
-                if (!curBounds.hasLower(v) || lo > curBounds.lower(v)) {
-                    (tightening ?: curBounds.tightening().also { tightening = it }).atLeast(v, lo)
-                }
-            }
-            if (matrix.columns.hasIntUpper(v)) {
-                val hi = matrix.columns.intUpper(v)
-                if (!curBounds.hasUpper(v) || hi < curBounds.upper(v)) {
-                    (tightening ?: curBounds.tightening().also { tightening = it }).atMost(v, hi)
-                }
-            }
-        }
-        val rebuild = matrix.composedRebuilds()
-        return SourceDelta(
-            droppedIndices = dropped.toIntArray(),
-            addedFactors = added,
-            bounds = tightening?.build(),
-            rebuild = rebuild,
-        ).also {
-            if (matrix.objective !== initialObjective) it.objective = matrix.objective
         }
     }
 

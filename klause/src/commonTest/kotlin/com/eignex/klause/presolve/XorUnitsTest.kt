@@ -9,8 +9,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.presolve.PresolveShared.withPassDelta
-import com.eignex.klause.presolve.PresolveShared.withSourcePassDelta
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.util.ExecutionControl
@@ -25,11 +23,13 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class XorUnitsTest {
+    private val xorConfig = PresolveConfig.parse("off,+xor-units").withEffort(maxRounds = 1)
+
     private fun units(problem: Problem): List<Int> =
         problem.factors.filterIsInstance<Clause>().filter { it.literals.size == 1 }.map { it.literals[0] }
 
     private fun derived(problem: Problem): Problem =
-        assertNotNull(problem.withSourcePassDelta(XorUnits.deriveXorUnits(problem)))
+        Presolver.runSource(problem, xorConfig).problem
 
     @Test
     fun `source pins should refute exactly the incompatible sibling parities`() {
@@ -41,11 +41,12 @@ class XorUnitsTest {
                     Clause(intArrayOf(Lit.make(2, c))),
                     Clause(intArrayOf(Lit.make(3, d))),
                 ))
+                val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
 
-                val delta = XorUnits.deriveXorUnits(problem)
+                val result = XorUnits.deriveOnMatrix(matrix, matrix.newCursor())
 
-                assertEquals(c != d, delta.infeasible, "c=$c d=$d")
-                assertTrue(delta.isEmpty)
+                assertEquals(c != d, result.infeasible, "c=$c d=$d")
+                if (c == d) assertFalse(result.changed, "c=$c d=$d")
             }
         }
     }
@@ -58,11 +59,13 @@ class XorUnitsTest {
                     val problem = Problem(1, 0, emptyArray(), listOf(
                         Xor(intArrayOf(Lit.make(0, true), Lit.make(0, positive)), target),
                     ) + if (fixed == null) emptyList() else listOf(Clause(intArrayOf(Lit.make(0, fixed)))))
+                    val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
 
-                    val delta = XorUnits.deriveXorUnits(problem)
+                    val result = XorUnits.deriveOnMatrix(matrix, matrix.newCursor())
+                    val expectInfeasible = target != (if (positive) 0 else 1)
 
-                    assertEquals(target != (if (positive) 0 else 1), delta.infeasible)
-                    assertTrue(delta.isEmpty)
+                    assertEquals(expectInfeasible, result.infeasible)
+                    if (!expectInfeasible) assertFalse(result.changed)
                 }
             }
         }
@@ -82,13 +85,12 @@ class XorUnitsTest {
                     ))
                     val expected = value xor !pinPositive xor !freePositive xor true
 
-                    val delta = XorUnits.deriveXorUnits(problem)
-                    val once = assertNotNull(problem.withSourcePassDelta(delta))
-                    val again = XorUnits.deriveXorUnits(once)
+                    val once = Presolver.runSource(problem, xorConfig)
+                    val again = Presolver.runSource(once.problem, xorConfig)
 
-                    assertEquals(listOf(Lit.make(0, value), Lit.make(1, expected)), units(once))
-                    assertTrue(delta.rebuild.isEmpty)
-                    assertTrue(again.isEmpty)
+                    assertEquals(listOf(Lit.make(0, value), Lit.make(1, expected)), units(once.problem))
+                    assertTrue(once.rebuild.isEmpty)
+                    assertTrue(again.passesFired.isEmpty())
                     assertFalse(again.infeasible)
                     assertTrue(again.rebuild.isEmpty)
                 }
@@ -107,13 +109,14 @@ class XorUnitsTest {
             ))
             val baked = source.bake()
             assertEquals(value, assertIs<PropagationResult.Implied>(baked.rootDeductions).boolValueOrNull(2))
-            assertTrue(XorUnits.deriveXorUnits(source).isEmpty)
+            assertTrue(Presolver.runSource(source, xorConfig).passesFired.isEmpty())
 
-            val delta = Presolve.deriveXorUnits(baked)
-            val once = baked.withPassDelta(delta, BakeConfig.NONE)
+            val presolved = Presolver.run(baked, xorConfig)
+            val addedUnits = presolved.problem.factors.drop(baked.factors.size)
+                .filterIsInstance<Clause>().map { it.literals.single() }
 
-            assertEquals(listOf(Lit.make(3, value)), delta.addedFactors.map { (it as Clause).literals.single() })
-            assertTrue(Presolve.deriveXorUnits(once.bake()).isEmpty)
+            assertEquals(listOf(Lit.make(3, value)), addedUnits)
+            assertTrue(Presolver.run(presolved.problem, xorConfig).passesFired.isEmpty())
         }
     }
 
@@ -124,11 +127,13 @@ class XorUnitsTest {
                 val problem = Problem(0, 1, arrayOf(IntDomain(fixed, fixed)), listOf(
                     Linear(longArrayOf(1L), intArrayOf(0), LinearOp.EQ, bound),
                 ))
+                val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
 
-                val delta = XorUnits.deriveXorUnits(problem)
+                val result = XorUnits.deriveOnMatrix(matrix, matrix.newCursor())
+                val expectInfeasible = (fixed and 1L) != bound
 
-                assertEquals((fixed and 1L) != bound, delta.infeasible)
-                assertTrue(delta.isEmpty)
+                assertEquals(expectInfeasible, result.infeasible)
+                if (!expectInfeasible) assertFalse(result.changed)
             }
         }
     }
@@ -140,14 +145,18 @@ class XorUnitsTest {
             Xor(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(3, true)), 0),
             Clause(intArrayOf(Lit.make(2, true))),
         ))
-        for (limit in listOf(0L, 1L, 15L, 17L)) {
+        for (limit in listOf(0L, 1L, 5L, 11L, 17L)) {
+            val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
             val budget = PresolveBudget(limit)
 
-            val delta = XorUnits.deriveXorUnits(problem, budget.orSpent(ExecutionControl.Never))
+            val result = XorUnits.deriveOnMatrix(
+                matrix, matrix.newCursor(), budget.orSpent(ExecutionControl.Never),
+            )
 
-            assertTrue(delta.isEmpty, "limit=$limit")
-            assertFalse(delta.infeasible)
-            assertTrue(delta.rebuild.isEmpty)
+            assertFalse(result.changed, "limit=$limit")
+            assertFalse(result.infeasible)
+            assertTrue(result.interrupted, "limit=$limit")
+            assertTrue(matrix.composedRebuilds().isEmpty)
         }
         assertEquals(listOf(Lit.make(3, true)), units(derived(problem)).filter { Lit.variable(it) == 3 })
     }
@@ -179,7 +188,7 @@ class XorUnitsTest {
             ),
         )
 
-        assertTrue(Presolve.deriveXorUnits(problem.bake()).infeasible)
+        assertTrue(Presolver.run(problem.bake(), xorConfig).infeasible)
     }
 
     @Test
@@ -202,9 +211,9 @@ class XorUnitsTest {
             val problem = Problem(0, domains.size, domains.toTypedArray(), listOf<Factor>(row))
             val expected = if (index == 2) 0L else 1L
 
-            val bounds = assertNotNull(XorUnits.deriveXorUnits(problem).bounds, "case $index")
+            val out = derived(problem)
 
-            assertEquals(expected to expected, bounds.lower(0) to bounds.upper(0), "case $index")
+            assertEquals(expected to expected, out.intBounds.lower(0) to out.intBounds.upper(0), "case $index")
         }
     }
 
@@ -233,9 +242,9 @@ class XorUnitsTest {
     fun `parities of separate integer equalities should combine`() {
         val problem = parityRows(2, intArrayOf(0, 1) to 1L, intArrayOf(1) to 4L)
 
-        val bounds = assertNotNull(XorUnits.deriveXorUnits(problem).bounds)
+        val out = derived(problem)
 
-        assertEquals(listOf(1L to 1L, 0L to 0L), (0..1).map { bounds.lower(it) to bounds.upper(it) })
+        assertEquals(listOf(1L to 1L, 0L to 0L), (0..1).map { out.intBounds.lower(it) to out.intBounds.upper(it) })
     }
 
     @Test
@@ -247,14 +256,14 @@ class XorUnitsTest {
             factors = listOf(Linear(longArrayOf(1L, 2L), intArrayOf(0, 1), LinearOp.EQ, 1L)),
         )
 
-        assertTrue(XorUnits.deriveXorUnits(problem).isEmpty)
+        assertTrue(Presolver.runSource(problem, xorConfig).passesFired.isEmpty())
     }
 
     @Test
     fun `integer equalities with contradictory parities should refute the model`() {
         val problem = parityRows(1, intArrayOf(0) to 1L, intArrayOf(0) to 2L)
 
-        assertTrue(XorUnits.deriveXorUnits(problem).infeasible)
+        assertTrue(Presolver.runSource(problem, xorConfig).infeasible)
     }
 
     @Test
@@ -273,6 +282,6 @@ class XorUnitsTest {
             setOf(Lit.make(0, true), Lit.make(1, true)),
             units(once).toSet(),
         )
-        assertTrue(Presolve.deriveXorUnits(once.bake()).isEmpty)
+        assertTrue(Presolver.run(once.bake(), xorConfig).passesFired.isEmpty())
     }
 }

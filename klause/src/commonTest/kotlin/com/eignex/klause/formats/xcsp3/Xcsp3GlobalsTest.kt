@@ -15,8 +15,8 @@ import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
-import com.eignex.klause.presolve.BakeConfig
-import com.eignex.klause.presolve.BinaryColumnSubstitution
+import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.presolve.Presolver
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.util.ExecutionControl
@@ -565,8 +565,8 @@ class Xcsp3GlobalsTest {
                 """<var id="x">0..32</var><var id="y">0..32</var><var id="z">0..32</var>""",
             )
             val source = parsed.problem
-            val lowered = assertNotNull(
-                BinaryColumnSubstitution.substitute(source.bake(), emptySet(), BakeConfig.NONE),
+            val lowered = Presolver.runInternal(
+                source.bake(), PresolveConfig.parse("off,+binary-columns"), runBinarySubstitution = true,
             ).problem
             val state = LocalSearchState(lowered, Random(5))
             for (name in listOf("x", "y", "z")) state.assignment.setInt(parsed.intVarNames.getValue(name), 16)

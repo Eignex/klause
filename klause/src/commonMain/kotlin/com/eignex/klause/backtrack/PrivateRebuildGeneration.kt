@@ -4,7 +4,6 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.presolve.PresolveShared.withSourcePassDelta
 import com.eignex.klause.presolve.RebuildStep
 import com.eignex.klause.presolve.SourceMapping
 import com.eignex.klause.presolve.SourceRebuilds
@@ -255,7 +254,7 @@ internal class PrivateRebuildGeneration private constructor(
             } else null
             val rebuild = delta?.rebuild ?: equivalences?.rebuild ?: SourceRebuilds(emptyList())
             if (cancellation()) return null
-            if (delta?.infeasible == true || equivalences?.infeasible == true) {
+            if (delta?.infeasible == true) {
                 onDecline("Refutation")
                 return null
             }
@@ -291,8 +290,7 @@ internal class PrivateRebuildGeneration private constructor(
             if (cancellation()) return null
             val reduced = when {
                 delta != null -> delta.materialize(cancellation) ?: return null
-                equivalences != null -> pinned.withSourcePassDelta(equivalences)
-                    .takeUnless { cancellation() } ?: return null
+                equivalences != null -> equivalences.materialize(cancellation) ?: return null
                 else -> pinned
             }
             mapping = mapping.then(SourceMapping(pinned, reduced, guarantees, rebuild))

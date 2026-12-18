@@ -5,8 +5,8 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.BoundedVariableElimination
-import com.eignex.klause.presolve.PresolveShared.withSourcePassDelta
-import com.eignex.klause.presolve.SourceDelta
+import com.eignex.klause.presolve.PresolveMatrixCodec
+import com.eignex.klause.presolve.SourceRebuilds
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 
@@ -22,24 +22,52 @@ internal class PrivateRebuildNeighborhood private constructor(
     fun eliminate(cancellation: ExecutionControl): Reduction = Reduction(cancellation)
 
     inner class Reduction internal constructor(cancellation: ExecutionControl) {
-        private val delta = BoundedVariableElimination.eliminateSource(problem, objectiveBoolVars = protectedColumns,
-            cancellation = cancellation)
-        val rebuild get() = delta.rebuild
-        val infeasible get() = delta.infeasible
+        private val matrix = PresolveMatrixCodec.load(
+            problem, control = cancellation, foldSingleVar = false, seedUnitClauses = false,
+        )
+        private val result = matrix?.let {
+            BoundedVariableElimination.eliminateOnMatrix(
+                it, it.newCursor(), objectiveBoolVars = protectedColumns, control = cancellation,
+            )
+        }
+        val rebuild: SourceRebuilds get() = matrix?.composedRebuilds() ?: SourceRebuilds.NONE
+        val infeasible: Boolean get() = matrix?.infeasible == true || result?.infeasible == true
 
         fun materialize(cancellation: ExecutionControl): Problem? {
-            if (cancellation()) return null
+            if (cancellation() || infeasible) return null
+            val m = matrix ?: return source
             val indices = sourceIndices
-            val restored = if (indices == null) delta else {
-                cancellation.charge(delta.droppedIndices.size * 2L + 1L)
+                ?: return PresolveMatrixCodec.materialize(m, cancellation).takeUnless { cancellation() }
+            val dropped = BooleanArray(source.numFactors)
+            val added = ArrayList<Factor>()
+            var anyDropped = false
+            for (slot in 0 until problem.numFactors) {
+                cancellation.charge(2L)
                 if (cancellation()) return null
-                SourceDelta(
-                    droppedIndices = IntArray(delta.droppedIndices.size) { indices[delta.droppedIndices[it]] },
-                    addedFactors = delta.addedFactors, bounds = delta.bounds, infeasible = delta.infeasible,
-                    rebuild = delta.rebuild,
-                ).also { it.objective = delta.objective }
+                if (!m.isLive(slot)) {
+                    dropped[indices[slot]] = true
+                    anyDropped = true
+                } else {
+                    val factor = m.factorOrNull(slot)
+                    if (factor !== problem.factors[slot]) {
+                        dropped[indices[slot]] = true
+                        anyDropped = true
+                        if (factor != null) added.add(factor)
+                    }
+                }
             }
-            return source.withSourcePassDelta(restored).takeUnless { cancellation() }
+            for (slot in problem.numFactors until m.slotCount) {
+                cancellation.charge(1L)
+                if (cancellation()) return null
+                if (m.isLive(slot)) m.factorOrNull(slot)?.let(added::add)
+            }
+            if (!anyDropped && added.isEmpty()) return source
+            val out = ArrayList<Factor>(source.numFactors + added.size)
+            for (i in source.factors.indices) {
+                if (!dropped[i]) out.add(source.factors[i])
+            }
+            out.addAll(added)
+            return source.withFactors(out.toTypedArray()).takeUnless { cancellation() }
         }
     }
 

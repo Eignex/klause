@@ -3,6 +3,7 @@ package com.eignex.klause.presolve
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
+import com.eignex.klause.factor.bool.internals.maximalAmoCliques
 import com.eignex.klause.factor.bool.internals.mergeCliques
 import com.eignex.klause.ir.DomainStorageSettings
 import com.eignex.klause.ir.IntDomain
@@ -181,7 +182,7 @@ class PresolveSharedTest {
             emptyArray(),
             listOf(PseudoBoolean(longArrayOf(5, 4, 1), intArrayOf(pos(0), pos(1), pos(2)), PbOp.LE, 6L)),
         )
-        assertEquals(listOf(setOf(pos(0), pos(1))), Presolve.amoCliques(problem))
+        assertEquals(listOf(setOf(pos(0), pos(1))), maximalAmoCliques(problem.factors.asList()))
     }
 
     @Test
@@ -196,7 +197,7 @@ class PresolveSharedTest {
                 Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
             ),
         )
-        assertEquals(listOf(setOf(pos(0), pos(1), pos(2))), Presolve.amoCliques(problem))
+        assertEquals(listOf(setOf(pos(0), pos(1), pos(2))), maximalAmoCliques(problem.factors.asList()))
     }
 
     @Test

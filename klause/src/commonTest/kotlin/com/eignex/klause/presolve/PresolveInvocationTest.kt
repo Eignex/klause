@@ -127,16 +127,38 @@ class PresolveInvocationTest {
                 val budget = PresolveBudget(200L)
                 val context = PresolveContext(cancellation = budget.orSpent(ExecutionControl.Never))
 
-                val empty = when (lane) {
-                    PresolveLane.SOURCE -> pass.applySource(problem, context).isEmpty
-                    PresolveLane.FINITE -> pass.applyFinite(problem, context).isEmpty
-                }
+                val empty = !applyMatrixOnce(pass, lane, problem, context)
 
                 assertTrue(empty, "$pass $lane")
                 assertTrue(reads in 1..127, "$pass $lane: $reads reads")
                 assertTrue(budget.spent() in 200L..1_300L, "$pass $lane: ${budget.spent()} work")
             }
         }
+    }
+
+    private fun applyMatrixOnce(
+        pass: PresolvePass,
+        lane: PresolveLane,
+        problem: BakedProblem,
+        context: PresolveContext,
+    ): Boolean {
+        val control = context.cancellation
+        if (control()) return false
+        val matrix = when (lane) {
+            PresolveLane.SOURCE -> PresolveMatrixCodec.load(
+                problem, objective = context.linearObjective, control = control, foldSingleVar = false,
+            )
+            PresolveLane.FINITE -> PresolveMatrixCodec.loadFinite(
+                problem, objective = context.linearObjective, control = control, foldSingleVar = false,
+            )
+        } ?: return false
+        val state = MatrixPassState(
+            isFinite = lane == PresolveLane.FINITE,
+            passes = listOf(pass),
+            finiteBase = problem.takeIf { lane == PresolveLane.FINITE },
+        )
+        val res = pass.applyMatrix(matrix, state, context, control)
+        return res.changed || res.infeasible
     }
 
     @Test
@@ -161,10 +183,7 @@ class PresolveInvocationTest {
                 val context = PresolveContext(cancellation = budget.orSpent(ExecutionControl.Never))
                 refs = 0
 
-                val empty = when (lane) {
-                    PresolveLane.SOURCE -> pass.applySource(problem, context).isEmpty
-                    PresolveLane.FINITE -> pass.applyFinite(problem, context).isEmpty
-                }
+                val empty = !applyMatrixOnce(pass, lane, problem, context)
 
                 assertTrue(empty, "$pass $lane")
                 assertTrue(refs in 1..255, "$pass $lane: $refs term reads")
@@ -189,11 +208,7 @@ class PresolveInvocationTest {
                 }))
 
                 val empty = tokens.map {
-                    val context = PresolveContext(cancellation = it)
-                    when (lane) {
-                        PresolveLane.SOURCE -> pass.applySource(problem, context).isEmpty
-                        PresolveLane.FINITE -> pass.applyFinite(problem, context).isEmpty
-                    }
+                    !applyMatrixOnce(pass, lane, problem, PresolveContext(cancellation = it))
                 }
 
                 assertEquals(listOf(true, true), empty, "$pass $lane")
@@ -221,10 +236,7 @@ class PresolveInvocationTest {
                 reads = 0
                 val context = PresolveContext(cancellation = ExecutionControl { reads >= 8 })
 
-                val empty = when (lane) {
-                    PresolveLane.SOURCE -> pass.applySource(problem, context).isEmpty
-                    PresolveLane.FINITE -> pass.applyFinite(problem, context).isEmpty
-                }
+                val empty = !applyMatrixOnce(pass, lane, problem, context)
 
                 assertTrue(empty, "$pass $lane")
                 assertTrue(reads in 8..1032, "$pass $lane: $reads reads")
@@ -249,10 +261,7 @@ class PresolveInvocationTest {
                 val budget = PresolveBudget(Long.MAX_VALUE)
                 val context = PresolveContext(cancellation = budget.orSpent(ExecutionControl.Never))
 
-                val empty = when (lane) {
-                    PresolveLane.SOURCE -> pass.applySource(problem, context).isEmpty
-                    PresolveLane.FINITE -> pass.applyFinite(problem, context).isEmpty
-                }
+                val empty = !applyMatrixOnce(pass, lane, problem, context)
 
                 assertFalse(empty, "$pass $lane")
                 assertTrue(budget.spent() > 0L, "$pass $lane")
@@ -493,21 +502,23 @@ class PresolveInvocationTest {
     }
 
     @Test
-    fun `sparsification admission should follow the live factor count before parking`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyList())
+    fun `sparsification admission should depend on integer columns without a factor count cap`() {
+        val withInt = Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyList())
+        val withoutInt = Problem(2, 0, emptyArray(), emptyList())
         val pass = PresolvePass.SPARSIFY_LINEAR_ROWS
 
-        assertFalse(pass.namespaceEligible(problem, 200_001))
-        assertTrue(pass.namespaceEligible(problem, 200_000))
+        assertTrue(pass.namespaceEligible(withInt))
+        assertFalse(pass.namespaceEligible(withoutInt))
     }
 
     @Test
-    fun `clause subsumption eligibility should follow the supplied live factor count at its cap`() {
-        val problem = Problem(3, 0, emptyArray(), listOf(Clause(intArrayOf(0, 2)), Clause(intArrayOf(0, 2, 4))))
+    fun `clause subsumption eligibility should depend on Boolean columns without a factor count cap`() {
+        val withBool = Problem(3, 0, emptyArray(), listOf(Clause(intArrayOf(0, 2)), Clause(intArrayOf(0, 2, 4))))
+        val withoutBool = Problem(0, 2, Array(2) { IntDomain(0, 1) }, emptyList())
         val pass = PresolvePass.SUBSUME_CLAUSES
 
-        assertFalse(pass.namespaceEligible(problem, 200_001))
-        assertTrue(pass.namespaceEligible(problem, 200_000))
+        assertTrue(pass.namespaceEligible(withBool))
+        assertFalse(pass.namespaceEligible(withoutBool))
     }
 
     @Test

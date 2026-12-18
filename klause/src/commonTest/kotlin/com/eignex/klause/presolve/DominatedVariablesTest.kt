@@ -12,8 +12,6 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.model.PbOp
-import com.eignex.klause.presolve.PresolveShared.withPassDelta
-import com.eignex.klause.presolve.PresolveShared.withSourcePassDelta
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.Propagator
@@ -34,9 +32,10 @@ class DominatedVariablesTest {
         val factor = object : Factor by source, Propagator by source.propagatorProjection() {}
         val model = Problem(2, 0, emptyArray(), listOf(factor)).bake()
 
-        val delta = Presolve.fixDominatedVariables(model, emptyMap())
+        val out = Presolver.run(model, PresolveConfig.parse("off,+dual-fix").withEffort(maxRounds = 1)).problem
 
-        val units = delta.addedFactors.map { (it as Clause).literals.single() }.toSet()
+        val units = out.factors.filterIsInstance<Clause>().filter { it.literals.size == 1 }.map { it.literals.single() }
+            .toSet()
         assertEquals(setOf(Lit.make(0, false), Lit.make(1, true)), units)
     }
 
@@ -68,13 +67,20 @@ class DominatedVariablesTest {
         return best
     }
 
-    private fun fixed(problem: Problem, intCoeffs: Map<Int, Long>, boolCoeffs: Map<Int, Long> = emptyMap()): Problem {
-        val baked = problem.bake()
-        return baked.withPassDelta(Presolve.fixDominatedVariables(baked, intCoeffs, boolCoeffs), BakeConfig.NONE)
-    }
+    private fun fixed(problem: Problem, intCoeffs: Map<Int, Long>, boolCoeffs: Map<Int, Long> = emptyMap()): Problem =
+        Presolver.run(
+            problem.bake(),
+            PresolveConfig.parse("off,+dual-fix").withEffort(maxRounds = 1),
+            PresolveContext(objectiveIntCoeffs = intCoeffs, objectiveBoolCoeffs = boolCoeffs),
+        ).problem
 
     private fun checkDualFix(name: String, problem: Problem, coeffs: Map<Int, Long>, expectFixed: Set<Int>) {
-        val out = fixed(problem, coeffs)
+        val presolved = Presolver.run(
+            problem.bake(),
+            PresolveConfig.parse("off,+dual-fix").withEffort(maxRounds = 1),
+            PresolveContext(objectiveIntCoeffs = coeffs),
+        )
+        val out = presolved.problem
         assertEquals(minObjective(problem, coeffs), minObjective(out, coeffs), "$name: optimum changed")
         for (v in expectFixed) {
             assertTrue(
@@ -83,7 +89,7 @@ class DominatedVariablesTest {
             )
         }
         if (expectFixed.isEmpty()) {
-            assertTrue(Presolve.fixDominatedVariables(problem.bake(), coeffs).isEmpty, "$name: expected no fixing")
+            assertTrue(presolved.passesFired.isEmpty(), "$name: expected no fixing")
         }
     }
 
@@ -142,7 +148,10 @@ class DominatedVariablesTest {
             emptyArray(),
             listOf(Cardinality(intArrayOf(pos(0), pos(1), pos(2)), min = 1, max = 1)),
         )
-        assertTrue(Presolve.fixDominatedVariables(problem.bake(), emptyMap(), emptyMap()).isEmpty)
+        assertTrue(
+            Presolver.run(problem.bake(), PresolveConfig.parse("off,+dual-fix").withEffort(maxRounds = 1))
+                .passesFired.isEmpty(),
+        )
     }
 
     @Test
@@ -184,9 +193,8 @@ class DominatedVariablesTest {
     fun `a down-safe column open above should be pinned to its lower bound`() {
         val problem = openAbove(0L, Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 7))
 
-        val delta = Presolve.fixDominatedSourceVariables(problem, emptyMap())
+        val out = Presolver.runSource(problem, PresolveConfig.parse("off,+dual-fix").withEffort(maxRounds = 1)).problem
 
-        val out = assertNotNull(problem.withSourcePassDelta(delta))
         assertEquals(0L, out.intBounds.lower(0))
         assertEquals(0L, out.intBounds.upper(0))
     }
@@ -194,20 +202,25 @@ class DominatedVariablesTest {
     @Test
     fun `an unfunded safety scan should leave the source column unpinned`() {
         val problem = openAbove(0L, Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 7))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
         val budget = PresolveBudget(12L)
 
-        val delta = Presolve.fixDominatedSourceVariables(problem, emptyMap(), cancellation = budget.slice(12L))
+        val result = DominatedVariables.fixOnMatrix(
+            matrix, matrix.newCursor(), emptyMap(), emptyMap(), control = budget.slice(12L),
+        )
 
-        assertTrue(delta.isEmpty)
+        assertFalse(result.changed)
+        assertTrue(result.interrupted)
+        assertFalse(matrix.columns.hasIntUpper(0))
     }
 
     @Test
     fun `a down-safe column open below should be left free`() {
         val problem = openBelow(7L, Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 7))
 
-        val delta = Presolve.fixDominatedSourceVariables(problem, emptyMap())
+        val presolved = Presolver.runSource(problem, PresolveConfig.parse("off,+dual-fix").withEffort(maxRounds = 1))
 
-        assertTrue(delta.isEmpty)
+        assertTrue(presolved.passesFired.isEmpty())
     }
 
     @Test
@@ -223,9 +236,12 @@ class DominatedVariablesTest {
             factors = arrayOf(Linear(intArrayOf(-1, 1), intArrayOf(0, 1), LinearOp.LE, 4)),
         )
 
-        val delta = Presolve.fixDominatedSourceVariables(problem, mapOf(0 to -1L))
+        val out = Presolver.runSource(
+            problem,
+            PresolveConfig.parse("off,+dual-fix").withEffort(maxRounds = 1),
+            PresolveContext(objectiveIntCoeffs = mapOf(0 to -1L)),
+        ).problem
 
-        val out = assertNotNull(problem.withSourcePassDelta(delta))
         assertFalse(out.intBounds.hasUpper(0))
         assertEquals(0L, out.intBounds.lower(1))
         assertEquals(0L, out.intBounds.upper(1))
@@ -241,9 +257,8 @@ class DominatedVariablesTest {
             modelBounds = IntBounds.fromModelBounds(longArrayOf(0L), longArrayOf(1_000_000L), null, null),
         )
 
-        val delta = Presolve.fixDominatedSourceVariables(problem, emptyMap())
+        val out = Presolver.runSource(problem, PresolveConfig.parse("off,+dual-fix").withEffort(maxRounds = 1)).problem
 
-        val out = assertNotNull(problem.withSourcePassDelta(delta))
         assertEquals(1000L, out.intBounds.lower(0))
         assertEquals(1000L, out.intBounds.upper(0))
     }
@@ -258,9 +273,8 @@ class DominatedVariablesTest {
             modelBounds = IntBounds.fromModelBounds(longArrayOf(5), longArrayOf(8), null, null),
         )
 
-        val delta = Presolve.fixDominatedSourceVariables(problem, emptyMap())
+        val out = Presolver.runSource(problem, PresolveConfig.parse("off,+dual-fix").withEffort(maxRounds = 1)).problem
 
-        val out = assertNotNull(problem.withSourcePassDelta(delta))
         assertEquals(6L, out.intBounds.lower(0))
         assertEquals(6L, out.intBounds.upper(0))
     }

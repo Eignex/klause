@@ -12,7 +12,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.presolve.PresolveShared.withPassDelta
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
@@ -598,7 +597,9 @@ class PresolverTest {
         )
         val baked = trivial.bake()
         for (p in PresolvePass.entries.filter { it.stage == PresolvePass.Stage.PROBLEM }) {
-            val applied = baked.withPassDelta(p.applyFinite(baked, PresolveContext.EMPTY), BakeConfig.NONE)
+            val applied = Presolver.run(
+                baked, PresolveConfig(PresolveEmphasis.OFF, overrides = mapOf(p to true), maxRounds = 1),
+            ).problem
             assertEquals(trivial.numIntVars, applied.numIntVars, "${p.id} returned a malformed problem")
         }
     }

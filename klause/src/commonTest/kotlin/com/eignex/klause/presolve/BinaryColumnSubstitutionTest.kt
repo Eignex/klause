@@ -13,6 +13,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
@@ -186,8 +187,32 @@ class BinaryColumnSubstitutionTest {
     private fun problem(numIntVars: Int, factors: List<Factor>, domains: Array<IntDomain> = binary(numIntVars)) =
         Problem(numBoolVars = 0, numIntVars = numIntVars, intDomains = domains, factors = factors)
 
-    private fun substitute(problem: Problem, objectiveIntVars: Set<Int> = emptySet()) =
-        BinaryColumnSubstitution.substitute(problem.bake(), objectiveIntVars, BakeConfig.NONE)
+    private class Substituted(
+        val problem: BakedProblem,
+        val columns: Int,
+        val reconstruct: (Sample) -> Sample,
+    )
+
+    private fun substitute(problem: Problem, objectiveIntVars: Set<Int> = emptySet()): Substituted? {
+        val baked = problem.bake()
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(baked, foldSingleVar = false))
+        val res = BinaryColumnSubstitution.substituteOnMatrix(matrix, objectiveIntVars = objectiveIntVars)
+        if (!res.changed) return null
+        val materialized = checkNotNull(PresolveMatrixCodec.materialize(matrix))
+        val domains = Array(matrix.numIntVars) { v ->
+            matrix.columns.closedIntDomainOrNull(v) ?: baked.rootIntDomain(v)
+        }
+        val transformed = PresolveShared.rebuildProblem(
+            problem = baked,
+            factors = materialized.factors.asList(),
+            intDomains = domains,
+            bakeConfig = BakeConfig.NONE,
+            numBoolVars = matrix.numBoolVars,
+            seedDeductions = matrix.columns.boolFixings(),
+        )
+        val lift = matrix.composedRebuilds().asSampleLift() ?: { it }
+        return Substituted(transformed, res.substitutedColumns, lift)
+    }
 
     private fun satisfies(problem: Problem, bools: BooleanArray, ints: LongArray): Boolean {
         var a = Assumptions.None

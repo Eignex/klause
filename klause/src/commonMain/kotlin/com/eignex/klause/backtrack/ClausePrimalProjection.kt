@@ -5,7 +5,7 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.BoundedVariableElimination
-import com.eignex.klause.presolve.PresolveShared.withSourcePassDelta
+import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.SourceRebuilds
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
@@ -64,17 +64,23 @@ internal class ClausePrimalProjection private constructor(
                 if (remaining.isEmpty()) return Preparation(infeasible = true)
                 clauses.add(Clause(remaining))
             }
-            var reduced = Problem(
+            val initial = Problem(
                 source.numBoolVars, 0, emptyArray(), clauses.toTypedArray(),
                 settings = source.settings, semantics = source.semantics,
             )
-            val rebuilds = mutableListOf<SourceRebuilds>()
-            repeat(2) {
+            val matrix = PresolveMatrixCodec.load(
+                initial, control = token, foldSingleVar = false, seedUnitClauses = false,
+            ) ?: return Preparation()
+            val cursor = matrix.newCursor()
+            for (round in 0 until 2) {
                 if (cancellation()) return Preparation()
-                val delta = BoundedVariableElimination.eliminateSource(reduced, cancellation = token)
-                reduced = reduced.withSourcePassDelta(delta) ?: return Preparation(infeasible = true)
-                rebuilds.add(delta.rebuild)
+                val res = BoundedVariableElimination.eliminateOnMatrix(matrix, cursor, control = token)
+                if (res.infeasible || matrix.infeasible) return Preparation(infeasible = true)
+                if (!res.changed) break
             }
+            if (cancellation()) return Preparation()
+            val rebuild = matrix.composedRebuilds()
+            val reduced = PresolveMatrixCodec.materialize(matrix, token) ?: return Preparation()
             if (cancellation()) return Preparation()
             val variables = reduced.factors.flatMap { (it as Clause).literals.map(Lit::variable) }
                 .distinct().sorted().toIntArray()
@@ -93,7 +99,7 @@ internal class ClausePrimalProjection private constructor(
                 settings = source.settings, semantics = source.semantics,
             ).bake(token)
             if (cancellation()) return Preparation()
-            return Preparation(ClausePrimalProjection(problem, fixed, variables, SourceRebuilds.compose(rebuilds)))
+            return Preparation(ClausePrimalProjection(problem, fixed, variables, rebuild))
         }
     }
 }

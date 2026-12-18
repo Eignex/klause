@@ -8,9 +8,12 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.PresolveBudget
+import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveContext
 import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.PresolvePass
+import com.eignex.klause.presolve.Presolver
+import com.eignex.klause.presolve.asSampleLift
 import com.eignex.klause.presolve.observe
 import com.eignex.klause.presolve.presolveSize
 import com.eignex.klause.propagation.Assumptions
@@ -27,7 +30,9 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SingletonInequalityProjectionTest {
@@ -52,12 +57,12 @@ class SingletonInequalityProjectionTest {
                 override fun isCancelled(): Boolean = true
                 override val accounting: WorkMeter get() = WorkMeter { work += it }
             }
-            val context = PresolveContext(cancellation = token)
+            val config = PresolveConfig.parse("off,+singleton-column").withEffort(maxRounds = 1)
             reads = 0
 
             val empty = when (lane) {
-                PresolveLane.SOURCE -> PresolvePass.PROJECT_SINGLETON_INEQUALITIES.applySource(problem, context).isEmpty
-                PresolveLane.FINITE -> PresolvePass.PROJECT_SINGLETON_INEQUALITIES.applyFinite(problem, context).isEmpty
+                PresolveLane.SOURCE -> Presolver.runSource(problem, config, cancellation = token).passesFired.isEmpty()
+                PresolveLane.FINITE -> Presolver.run(problem, config, cancellation = token).passesFired.isEmpty()
             }
 
             assertTrue(empty, "$lane")
@@ -83,12 +88,12 @@ class SingletonInequalityProjectionTest {
                 override fun isCancelled(): Boolean = rows >= 8
                 override val accounting: WorkMeter get() = WorkMeter { work += it }
             }
-            val context = PresolveContext(cancellation = token)
+            val config = PresolveConfig.parse("off,+singleton-column").withEffort(maxRounds = 1)
             rows = 0
 
             val empty = when (lane) {
-                PresolveLane.SOURCE -> PresolvePass.PROJECT_SINGLETON_INEQUALITIES.applySource(problem, context).isEmpty
-                PresolveLane.FINITE -> PresolvePass.PROJECT_SINGLETON_INEQUALITIES.applyFinite(problem, context).isEmpty
+                PresolveLane.SOURCE -> Presolver.runSource(problem, config, cancellation = token).passesFired.isEmpty()
+                PresolveLane.FINITE -> Presolver.run(problem, config, cancellation = token).passesFired.isEmpty()
             }
 
             assertTrue(empty, "$lane")
@@ -123,13 +128,24 @@ class SingletonInequalityProjectionTest {
                     override val accounting: WorkMeter get() = WorkMeter { work += it }
                 }
                 val budget = PresolveBudget(0L)
-                val context = PresolveContext(cancellation = budget.preparationCancellation(containing))
+                val token = budget.preparationCancellation(containing)
                 reads = 0
 
-                val empty = budget.observe(pass, lane, { problem.presolveSize() }) {
-                    when (lane) {
-                        PresolveLane.SOURCE -> pass.applySource(problem, context).isEmpty
-                        PresolveLane.FINITE -> pass.applyFinite(problem, context).isEmpty
+                val empty = budget.observe(pass, lane, { problem.presolveSize() }) { inv ->
+                    val matrix = when (lane) {
+                        PresolveLane.SOURCE -> PresolveMatrixCodec.load(problem, control = token, foldSingleVar = false)
+                        PresolveLane.FINITE ->
+                            PresolveMatrixCodec.loadFinite(problem, control = token, foldSingleVar = false)
+                    }
+                    if (matrix == null) {
+                        inv?.outcome = PresolveInvocationOutcome.INTERRUPTED
+                        true
+                    } else {
+                        val res = SingletonInequalityProjection.projectOnMatrix(
+                            matrix, matrix.newCursor(), emptySet(), token,
+                        )
+                        if (res.interrupted) inv?.outcome = PresolveInvocationOutcome.INTERRUPTED
+                        !res.changed
                     }
                 }
 
@@ -158,12 +174,13 @@ class SingletonInequalityProjectionTest {
                 override val linearForm = LinearForm.Conjunction(listOf(row))
             }
             val problem = BakedProblem(0, 4096, Array(4096) { IntDomain(0, 10) }, listOf(factor), alreadyFolded = true)
-            val context = PresolveContext(cancellation = ExecutionControl { refs >= 32 })
+            val config = PresolveConfig.parse("off,+singleton-column").withEffort(maxRounds = 1)
+            val token = ExecutionControl { refs >= 32 }
             refs = 0
 
             val empty = when (lane) {
-                PresolveLane.SOURCE -> PresolvePass.PROJECT_SINGLETON_INEQUALITIES.applySource(problem, context).isEmpty
-                PresolveLane.FINITE -> PresolvePass.PROJECT_SINGLETON_INEQUALITIES.applyFinite(problem, context).isEmpty
+                PresolveLane.SOURCE -> Presolver.runSource(problem, config, cancellation = token).passesFired.isEmpty()
+                PresolveLane.FINITE -> Presolver.run(problem, config, cancellation = token).passesFired.isEmpty()
             }
 
             assertTrue(empty, "$lane")
@@ -179,29 +196,35 @@ class SingletonInequalityProjectionTest {
         val problem = BakedProblem(0, width, Array(width) { IntDomain(0, 10) }, listOf(row), alreadyFolded = true)
         for (lane in PresolveLane.entries) {
             for (phase in listOf("occurrences", "candidates", "rewrite")) {
-                val occurrenceWork = 10L * (1 + width)
                 val allowance = when (phase) {
                     "occurrences" -> 320L
-                    "candidates" -> occurrenceWork + 320L
-                    else -> occurrenceWork + 10L + 10L + 320L
+                    "candidates" -> 320L
+                    else -> width.toLong() + 320L
                 }
                 val budget = PresolveBudget(allowance)
-                val objective = if (phase == "candidates") {
-                    (0 until width - 1).associateWith { 1L }
+                val token = budget.orSpent(ExecutionControl.Never)
+                if (phase == "occurrences") {
+                    val loaded = when (lane) {
+                        PresolveLane.SOURCE -> PresolveMatrixCodec.load(problem, control = token, foldSingleVar = false)
+                        PresolveLane.FINITE ->
+                            PresolveMatrixCodec.loadFinite(problem, control = token, foldSingleVar = false)
+                    }
+                    assertNull(loaded, "$lane $phase")
                 } else {
-                    emptyMap()
+                    val matrix = assertNotNull(
+                        when (lane) {
+                            PresolveLane.SOURCE -> PresolveMatrixCodec.load(problem, foldSingleVar = false)
+                            PresolveLane.FINITE -> PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false)
+                        },
+                    )
+                    val objective = if (phase == "candidates") (0 until width - 1).toSet() else emptySet()
+                    val res = SingletonInequalityProjection.projectOnMatrix(
+                        matrix, matrix.newCursor(), objective, token,
+                    )
+                    assertFalse(res.changed, "$lane $phase")
+                    assertTrue(res.interrupted, "$lane $phase")
                 }
-                val context = PresolveContext(
-                    objectiveIntCoeffs = objective,
-                    cancellation = budget.orSpent(ExecutionControl.Never),
-                )
 
-                val empty = when (lane) {
-                    PresolveLane.SOURCE -> pass.applySource(problem, context).isEmpty
-                    PresolveLane.FINITE -> pass.applyFinite(problem, context).isEmpty
-                }
-
-                assertTrue(empty, "$lane $phase")
                 assertTrue(budget.spent() in allowance..allowance + 640L, "$lane $phase: ${budget.spent()} units")
             }
         }
@@ -226,24 +249,27 @@ class SingletonInequalityProjectionTest {
                     override val accounting: WorkMeter get() = WorkMeter { work += it }
                 }
                 val budget = PresolveBudget(0L)
-                val context = PresolveContext(
-                    objectiveIntCoeffs = mapOf(1 to 1L),
-                    cancellation = budget.preparationCancellation(containing),
-                )
+                val token = budget.preparationCancellation(containing)
 
-                val delta = budget.observe(pass, lane, { problem.presolveSize() }) {
-                    when (lane) {
-                        PresolveLane.SOURCE -> pass.applySource(problem, context).asPassDelta(problem.rootIntDomains())
-                        PresolveLane.FINITE -> pass.applyFinite(problem, context)
-                    }
+                val (matrix, materialized) = budget.observe(pass, lane, { problem.presolveSize() }) {
+                    val m = assertNotNull(
+                        when (lane) {
+                            PresolveLane.SOURCE ->
+                                PresolveMatrixCodec.load(problem, control = token, foldSingleVar = false)
+                            PresolveLane.FINITE ->
+                                PresolveMatrixCodec.loadFinite(problem, control = token, foldSingleVar = false)
+                        },
+                    )
+                    val res = SingletonInequalityProjection.projectOnMatrix(m, m.newCursor(), setOf(1), token)
+                    assertTrue(res.changed, "$lane $openBelow")
+                    m to assertNotNull(PresolveMatrixCodec.materialize(m, control = token))
                 }
 
                 val free = lane == PresolveLane.SOURCE && openBelow
                 val ints = longArrayOf(99, if (free) 15 else 8)
-                delta.rebuild.rebuildInto(BooleanArray(0), ints)
-                assertEquals(listOf(0), delta.droppedIndices.toList(), "$lane $openBelow")
+                matrix.composedRebuilds().rebuildInto(BooleanArray(0), ints)
                 assertEquals(if (free) -5L else 2L, ints[0], "$lane $openBelow")
-                assertEquals(if (free) 0 else 1, delta.addedFactors.size, "$lane $openBelow")
+                assertEquals(if (free) 0 else 1, materialized.factors.size, "$lane $openBelow")
                 assertTrue(work > 0L)
                 assertEquals(work, budget.invocations.single().nativeWork)
                 assertEquals(0L, budget.spent())
@@ -267,9 +293,9 @@ class SingletonInequalityProjectionTest {
                     alreadyFolded = true,
                 )
                 val matrix = if (lane == PresolveLane.FINITE) {
-                    com.eignex.klause.presolve.PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false)!!
+                    assertNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
                 } else {
-                    com.eignex.klause.presolve.PresolveMatrixCodec.load(problem, foldSingleVar = false)!!
+                    assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
                 }
                 // Stop after column 0 has been projected (before column 1).
                 val budget = PresolveBudget(40L)
@@ -297,13 +323,15 @@ class SingletonInequalityProjectionTest {
 
     @Test
     fun `source projection should pin a column whose relaxing side is closed`() {
-        val delta = SingletonInequalityProjection.projectSource(sourceModel(openBelow = false), emptySet())
+        val matrix = assertNotNull(PresolveMatrixCodec.load(sourceModel(openBelow = false), foldSingleVar = false))
+        val res = SingletonInequalityProjection.projectOnMatrix(matrix, matrix.newCursor(), emptySet())
+        val materialized = assertNotNull(PresolveMatrixCodec.materialize(matrix))
         val ints = longArrayOf(0, 8)
 
-        delta.rebuild.rebuildInto(BooleanArray(0), ints)
+        matrix.composedRebuilds().rebuildInto(BooleanArray(0), ints)
 
-        assertEquals(listOf(0), delta.droppedIndices.toList())
-        assertEquals(8L, (delta.addedFactors.single() as Linear).integerConstants!!.bound, "y <= 10 - 2")
+        assertTrue(res.changed)
+        assertEquals(8L, (materialized.factors.single() as Linear).integerConstants!!.bound, "y <= 10 - 2")
         assertEquals(2L, ints[0])
     }
 
@@ -315,22 +343,27 @@ class SingletonInequalityProjectionTest {
             listOf(Linear(longArrayOf(1, coefficient), intArrayOf(0, 1), LinearOp.LE, 10)),
         )
 
-        val delta = SingletonInequalityProjection.projectSource(source, setOf(1))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(source, foldSingleVar = false))
+        val res = SingletonInequalityProjection.projectOnMatrix(matrix, matrix.newCursor(), setOf(1))
+        val materialized = assertNotNull(PresolveMatrixCodec.materialize(matrix))
 
-        val row = checkNotNull((delta.addedFactors.single() as Linear).integerConstants)
+        assertTrue(res.changed)
+        val row = checkNotNull((materialized.factors.single() as Linear).integerConstants)
         assertEquals(coefficient, row.coeff(0))
         assertEquals(8L, row.bound)
     }
 
     @Test
     fun `source projection should drop the row of a column free on its relaxing side`() {
-        val delta = SingletonInequalityProjection.projectSource(sourceModel(openBelow = true), emptySet())
+        val matrix = assertNotNull(PresolveMatrixCodec.load(sourceModel(openBelow = true), foldSingleVar = false))
+        val res = SingletonInequalityProjection.projectOnMatrix(matrix, matrix.newCursor(), emptySet())
+        val materialized = assertNotNull(PresolveMatrixCodec.materialize(matrix))
         val ints = longArrayOf(0, 15)
 
-        delta.rebuild.rebuildInto(BooleanArray(0), ints)
+        matrix.composedRebuilds().rebuildInto(BooleanArray(0), ints)
 
-        assertEquals(listOf(0), delta.droppedIndices.toList())
-        assertTrue(delta.addedFactors.isEmpty())
+        assertTrue(res.changed)
+        assertTrue(materialized.factors.isEmpty())
         assertEquals(-5L, ints[0], "x + 15 <= 10")
     }
 
@@ -340,10 +373,14 @@ class SingletonInequalityProjectionTest {
         val factor = object : Factor by source, Propagator by source.propagatorProjection() {}
         val model = problem(arrayOf(IntDomain(0, 5), IntDomain(0, 20)), factor)
 
-        val delta = SingletonInequalityProjection.project(model, objectiveIntVars = setOf(1))
+        val res = Presolver.run(
+            model,
+            PresolveConfig.parse("off,+singleton-column").withEffort(maxRounds = 1),
+            PresolveContext(objectiveIntCoeffs = mapOf(1 to 1L)),
+        )
 
-        assertEquals(1, delta.droppedIndices.size)
-        val sample = delta.reconstruct!!(Sample(bools = booleanArrayOf(), ints = longArrayOf(99, 5)))
+        assertTrue(res.passesFired.isNotEmpty())
+        val sample = res.reconstruct(Sample(bools = booleanArrayOf(), ints = longArrayOf(99, 5)))
         assertEquals(0L, sample.ints[0])
         assertTrue(isFeasible(model, sample))
     }
@@ -363,7 +400,8 @@ class SingletonInequalityProjectionTest {
             arrayOf(IntDomain(0, 5), IntDomain(0, 20)),
             Linear(longArrayOf(2, 1), intArrayOf(0, 1), LinearOp.LE, 10),
         )
-        assertEquals(0, SingletonInequalityProjection.project(p, objectiveIntVars = setOf(0, 1)).droppedIndices.size)
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(p, foldSingleVar = false))
+        assertFalse(SingletonInequalityProjection.projectOnMatrix(matrix, matrix.newCursor(), setOf(0, 1)).changed)
     }
 
     @Test
@@ -373,9 +411,13 @@ class SingletonInequalityProjectionTest {
             Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10),
             Linear(longArrayOf(1, 1), intArrayOf(0, 2), LinearOp.LE, 10),
         )
-        val d = SingletonInequalityProjection.project(p, emptySet())
-        assertEquals(listOf(listOf(0), listOf(0)), d.addedFactors.map { (it as Linear).vars.toList() })
-        val rebuilt = d.reconstruct!!(Sample(bools = BooleanArray(0), ints = longArrayOf(4, 6, 6)))
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(p, foldSingleVar = false))
+        val res = SingletonInequalityProjection.projectOnMatrix(matrix, matrix.newCursor(), emptySet())
+        assertTrue(res.changed)
+        val materialized = assertNotNull(PresolveMatrixCodec.materialize(matrix))
+        assertEquals(listOf(listOf(0), listOf(0)), materialized.factors.map { (it as Linear).vars.toList() })
+        val lift = assertNotNull(matrix.composedRebuilds().asSampleLift())
+        val rebuilt = lift(Sample(bools = BooleanArray(0), ints = longArrayOf(4, 6, 6)))
         assertEquals(4L, rebuilt.ints[0])
     }
 

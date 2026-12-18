@@ -2,7 +2,6 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -15,15 +14,10 @@ internal class ClauseSubsumptionResult(
 
 internal object OriginalClauseSubsumption {
     private const val MAX_WIDTH = 8
-    private const val MAX_FACTORS = 200_000
-    private const val MAX_BOOL_VARS = 200_000
     private const val MAX_WORK = 1_000_000L
     private const val NO_FLIP = -1
 
     internal class Limits(val candidates: Long = 100_000L, val literals: Long = 1_000_000L)
-
-    fun eligible(numBoolVars: Int, factorCount: Int): Boolean = numBoolVars in 1..MAX_BOOL_VARS &&
-        factorCount <= MAX_FACTORS
 
     // Subsumption and self-subsuming resolution directly over PresolveMatrix's Clause slots and
     // shared MatrixOccurrenceIndex, tombstoning subsumed clauses and shortening self-subsumed clauses
@@ -37,7 +31,7 @@ internal object OriginalClauseSubsumption {
         if (matrix.infeasible) {
             return ClauseSubsumptionResult(changed = false, infeasible = true, interrupted = false)
         }
-        if (!eligible(matrix.numBoolVars, matrix.liveSlotCount)) {
+        if (matrix.numBoolVars == 0) {
             matrix.syncCursor(cursor)
             return ClauseSubsumptionResult(changed = false, infeasible = false, interrupted = false)
         }
@@ -47,7 +41,7 @@ internal object OriginalClauseSubsumption {
         ) {
             return ClauseSubsumptionResult(changed = false, infeasible = false, interrupted = false)
         }
-        if (control()) {
+        if (control() || !control.fitsPresolveEntry(matrix.slotCount.toLong())) {
             return ClauseSubsumptionResult(changed = false, infeasible = false, interrupted = true)
         }
 
@@ -258,22 +252,6 @@ internal object OriginalClauseSubsumption {
             stopped = true
             cancellation.presolveBudget()?.activeInvocation?.interrupted = true
         }
-    }
-
-    fun simplify(
-        problem: Problem,
-        cancellation: ExecutionControl = ExecutionControl.Never,
-        limits: Limits = Limits(),
-    ): SourceDelta {
-        if (cancellation() || !eligible(problem.numBoolVars, problem.factors.size)) {
-            return SourceDelta()
-        }
-        val matrix = PresolveMatrixCodec.load(problem, control = cancellation, foldSingleVar = false)
-            ?: return SourceDelta()
-        val result = simplifyOnMatrix(matrix, matrix.newCursor(), cancellation, limits)
-        if (result.infeasible) return SourceDelta(infeasible = true)
-        if (!result.changed) return SourceDelta()
-        return PresolveMatrixCodec.extractSourceDelta(problem, matrix)
     }
 
     private fun match(premise: IntArray, target: IntArray, premiseSig: Long, targetSig: Long, work: Work): Int? {

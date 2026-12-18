@@ -7,10 +7,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
-import com.eignex.klause.solver.Sample
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.gcdMagnitude
 
 internal object PresolveShared {
@@ -90,91 +87,6 @@ internal object PresolveShared {
             if (problem.realLower[r] < problem.realUpper[r]) complexity++
         }
         return complexity
-    }
-
-    // Null when [delta] refutes. A proved range intersects the column's declaration rather than replacing
-    // it, so a non-contiguous declaration does not widen to its hull; the intersection can itself refute.
-    fun Problem.withSourcePassDelta(delta: SourceDelta): Problem? {
-        if (delta.infeasible) return null
-        if (delta.isEmpty) return this
-        val declared = declaredIntDomains.withClippedValueSets(delta.clippedValueSets)
-        val rebounded = delta.bounds?.let {
-            if (it.crossedColumn() >= 0) return null
-            declared.rebounded(it) ?: return null
-        } ?: declared
-        val spec = if (rebounded === declaredIntDomains) this else withDeclaredIntDomains(rebounded)
-        val realUpdated = if (delta.realLower != null || delta.realUpper != null) {
-            spec.withRealBounds(delta.realLower ?: spec.realLower, delta.realUpper ?: spec.realUpper)
-        } else {
-            spec
-        }
-        return realUpdated.withFactorPassDelta(delta)
-    }
-
-    private fun Problem.withFactorPassDelta(delta: SourceDelta): Problem {
-        if (delta.droppedIndices.isEmpty() && delta.addedFactors.isEmpty()) return this
-        val dropped = if (delta.droppedIndices.isEmpty()) {
-            null
-        } else {
-            IntHashSet().apply { for (index in delta.droppedIndices) add(index) }
-        }
-        val capacity = factors.size - delta.droppedIndices.size + delta.addedFactors.size
-        val kept = ArrayList<Factor>(capacity)
-        val implied = impliedFactorMask?.let { ArrayList<Boolean>(capacity) }
-        for (index in factors.indices) {
-            if (dropped == null || index !in dropped) {
-                kept.add(factors[index])
-                implied?.add(impliedFactorMask[index])
-            }
-        }
-        for (factor in delta.addedFactors) {
-            kept.add(factor)
-            implied?.add(false)
-        }
-        return withFactors(kept.toTypedArray(), implied?.toBooleanArray())
-    }
-
-    // Applies a one-shot PassDelta to a BakedProblem, re-baking eagerly through [rebuildProblem].
-    fun BakedProblem.withPassDelta(delta: PassDelta, bakeConfig: BakeConfig): BakedProblem {
-        val kept = ArrayList<Factor>(factors.size - delta.droppedIndices.size + delta.addedFactors.size)
-        val dropped = if (delta.droppedIndices.isEmpty()) {
-            null
-        } else {
-            IntHashSet().apply { for (x in delta.droppedIndices) add(x) }
-        }
-        for (i in factors.indices) if (dropped == null || i !in dropped) kept.add(factors[i])
-        kept.addAll(delta.addedFactors)
-        return rebuildProblem(
-            this, kept, delta.domains ?: rootIntDomains(), bakeConfig,
-            realLower = delta.realLower ?: realLower,
-            realUpper = delta.realUpper ?: realUpper,
-        )
-    }
-
-    // For passes that rebuild their whole factor list. Survivors are matched by identity (`Factor` uses
-    // reference equality), so a rewritten factor counts as dropped and added.
-    fun identityDelta(
-        inputFactors: Array<Factor>,
-        out: List<Factor>,
-        domains: Array<IntDomain>? = null,
-        reconstruct: ((Sample) -> Sample)? = null,
-    ): PassDelta {
-        val idByFactor = HashMap<Factor, Int>(inputFactors.size)
-        for (i in inputFactors.indices) idByFactor[inputFactors[i]] = i
-        val kept = IntHashSet()
-        val added = ArrayList<Factor>()
-        for (f in out) {
-            val id = idByFactor[f]
-            if (id != null) kept.add(id) else added.add(f)
-        }
-        val dropped = IntArrayList()
-        for (i in inputFactors.indices) if (i !in kept) dropped.add(i)
-        return PassDelta(dropped.toIntArray(), added, domains, reconstruct)
-    }
-
-    fun sourceIdentityDelta(inputFactors: Array<Factor>, out: List<Factor>, rebuild: SourceRebuilds): SourceDelta {
-        val delta = identityDelta(inputFactors, out)
-        return SourceDelta(delta.droppedIndices, delta.addedFactors, rebuild = rebuild)
     }
 
     fun rebuildProblem(

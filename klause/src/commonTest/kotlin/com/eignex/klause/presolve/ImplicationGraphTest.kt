@@ -8,8 +8,6 @@ import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.presolve.PresolveShared.withPassDelta
-import com.eignex.klause.presolve.PresolveShared.withSourcePassDelta
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
@@ -19,6 +17,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -32,11 +31,12 @@ class ImplicationGraphTest {
         return problem.propagate(a) !is PropagationResult.Unsat
     }
 
-    private fun reduced(problem: Problem, objectiveBoolVars: Set<Int> = emptySet()): Problem {
-        val baked = problem.bake()
-        val delta = Presolve.reduceImplicationGraph(baked, cap, objectiveBoolVars = objectiveBoolVars)
-        return baked.withPassDelta(delta, BakeConfig.NONE)
-    }
+    private fun reduced(problem: Problem, objectiveBoolVars: Set<Int> = emptySet()): Problem =
+        Presolver.run(
+            problem.bake(),
+            PresolveConfig.parse("off,+impl-graph").withEffort(maxRounds = 1),
+            PresolveContext(objectiveBoolCoeffs = objectiveBoolVars.associateWith { 1L }),
+        ).problem
 
     @Test
     fun `merging should keep equivalent cardinality literals distinct`() {
@@ -112,11 +112,11 @@ class ImplicationGraphTest {
             ),
         )
 
-        val delta = Presolve.reduceSourceImplicationGraph(problem, ExecutionControl.Never, emptySet())
+        val presolved = Presolver.runSource(problem, PresolveConfig.parse("off,+impl-graph").withEffort(maxRounds = 1))
 
-        val reduced = assertNotNull(problem.withSourcePassDelta(delta))
+        val reduced = presolved.problem
         assertTrue(reduced.factors.none { 1 in it.boolVars })
-        val lifted = booleanArrayOf(true, false).also { delta.rebuild.rebuildInto(it) }
+        val lifted = booleanArrayOf(true, false).also { presolved.rebuild.rebuildInto(it) }
         assertEquals(listOf(true, true), lifted.toList())
     }
 
@@ -131,21 +131,29 @@ class ImplicationGraphTest {
                 Clause(intArrayOf(Lit.make(7, false), Lit.make(6, true))),
             ),
         ).bake()
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
 
-        val delta = Presolve.reduceImplicationGraph(problem, 2)
+        val result = ImplicationGraph.reduceOnMatrix(
+            matrix, matrix.newCursor(), isFinite = true, maxCandidates = 2, finiteProblem = problem,
+        )
 
-        assertNotNull(delta.reconstruct)
-        assertTrue(problem.withPassDelta(delta, BakeConfig.NONE).factors.none { 7 in it.boolVars })
+        assertTrue(result.changed)
+        assertFalse(matrix.composedRebuilds().isEmpty)
+        assertTrue(assertNotNull(PresolveMatrixCodec.materialize(matrix)).factors.none { 7 in it.boolVars })
     }
 
     @Test
     fun `unused columns should cause no implication probe construction`() {
         val problem = Problem(16, 0, emptyArray(), emptyList()).bake()
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
         val budget = PresolveBudget(Long.MAX_VALUE)
 
-        val delta = Presolve.reduceImplicationGraph(problem, 4, budget.orSpent(ExecutionControl.Never))
+        val result = ImplicationGraph.reduceOnMatrix(
+            matrix, matrix.newCursor(), isFinite = true, maxCandidates = 4, finiteProblem = problem,
+            control = budget.orSpent(ExecutionControl.Never),
+        )
 
-        assertTrue(delta.isEmpty)
+        assertFalse(result.changed)
         assertEquals(0L, budget.rootConstructionEntries)
     }
 
@@ -157,13 +165,17 @@ class ImplicationGraphTest {
             pairs.map { (a, b) -> Clause(intArrayOf(Lit.make(a, false), Lit.make(b, true))) },
         )
         for (allowance in listOf(1L, 31L, 491L, 681L, 1001L)) {
+            val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
             val budget = PresolveBudget(allowance)
 
-            val delta = Presolve.reduceSourceImplicationGraph(problem, budget.orSpent(ExecutionControl.Never),
-                emptySet())
+            val result = ImplicationGraph.reduceOnMatrix(
+                matrix, matrix.newCursor(), isFinite = false, maxCandidates = cap,
+                control = budget.orSpent(ExecutionControl.Never),
+            )
 
-            assertTrue(delta.isEmpty, "allowance=$allowance")
-            assertTrue(delta.rebuild.isEmpty)
+            assertFalse(result.changed, "allowance=$allowance")
+            assertTrue(result.interrupted, "allowance=$allowance")
+            assertTrue(matrix.composedRebuilds().isEmpty)
             assertTrue(budget.spent() in allowance..allowance + 9, "spent=${budget.spent()}")
         }
     }
@@ -175,16 +187,20 @@ class ImplicationGraphTest {
             10, 0, emptyArray(),
             pairs.map { (a, b) -> Clause(intArrayOf(Lit.make(a, false), Lit.make(b, true))) },
         )
-        for (allowance in listOf(1851L, 1901L, 1951L)) {
+        for (allowance in listOf(1611L, 1661L, 1711L)) {
+            val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
             val budget = PresolveBudget(allowance)
 
-            val delta = Presolve.reduceSourceImplicationGraph(
-                problem, budget.orSpent(ExecutionControl.Never), (0 until 10).toSet(),
+            val result = ImplicationGraph.reduceOnMatrix(
+                matrix, matrix.newCursor(), isFinite = false, maxCandidates = cap,
+                objectiveBoolVars = (0 until 10).toSet(),
+                control = budget.orSpent(ExecutionControl.Never),
             )
 
-            assertTrue(delta.isEmpty, "allowance=$allowance")
+            assertFalse(result.changed, "allowance=$allowance")
+            assertTrue(result.interrupted, "allowance=$allowance")
             assertTrue(budget.spent() in allowance..allowance + 9, "spent=${budget.spent()}")
-            val retained = assertNotNull(problem.withSourcePassDelta(delta))
+            val retained = assertNotNull(PresolveMatrixCodec.materialize(matrix))
             val forced = retained.propagate(Assumptions.None.withBool(0, true)) as PropagationResult.Implied
             assertEquals(true, forced.boolValueOrNull(9))
         }
@@ -199,13 +215,17 @@ class ImplicationGraphTest {
                 Clause(intArrayOf(Lit.make(1, false), Lit.make(0, true))),
             ),
         )
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
         var polls = 0
         val token = ExecutionControl { ++polls == 5 }
 
-        val delta = Presolve.reduceSourceImplicationGraph(problem, token, emptySet())
+        val result = ImplicationGraph.reduceOnMatrix(
+            matrix, matrix.newCursor(), isFinite = false, maxCandidates = cap, control = token,
+        )
 
-        assertTrue(delta.isEmpty)
-        assertTrue(delta.rebuild.isEmpty)
+        assertFalse(result.changed)
+        assertTrue(result.interrupted)
+        assertTrue(matrix.composedRebuilds().isEmpty)
         assertEquals(5, polls)
     }
 }

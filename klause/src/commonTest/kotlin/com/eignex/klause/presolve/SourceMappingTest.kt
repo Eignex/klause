@@ -13,8 +13,6 @@ import com.eignex.klause.ir.SearchGroup
 import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.ir.ValueSelection
 import com.eignex.klause.ir.VariableSelection
-import com.eignex.klause.presolve.PresolveShared.withPassDelta
-import com.eignex.klause.presolve.linear.SingletonInequalityProjection
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
@@ -48,12 +46,13 @@ class SourceMappingTest {
         val source = Problem(2, 4,
             arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(-2, 2), IntDomain(0, 2)),
             listOf(Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1), Abs(2, 3))).bake()
-        val substitution = assertNotNull(BinaryColumnSubstitution.substitute(source, emptySet(), BakeConfig.NONE))
-        val middle = substitution.problem
-        val delta = BoundedVariableElimination.eliminate(middle)
-        val target = middle.withPassDelta(delta, BakeConfig.NONE)
-        val mapping = SourceMapping(source, middle, TransformationGuarantees.IDENTITY, substitution.rebuild)
-            .then(SourceMapping(middle, target, PresolvePass.ELIMINATE_BOOL_VARS.guarantees, delta.rebuild))
+        val first = Presolver.runInternal(
+            source, PresolveConfig.parse("off,+binary-columns"), runBinarySubstitution = true,
+        )
+        val middle = first.problem
+        val second = Presolver.run(middle, PresolveConfig.parse("off,+bve").withEffort(maxRounds = 1))
+        val target = second.problem
+        val mapping = first.mapping.then(second.mapping)
         val reduced = Sample(booleanArrayOf(true, false, false, false), longArrayOf(0, 0, -2, 2))
 
         val coordinates = assertNotNull(mapping.retainedCoordinates())
@@ -84,13 +83,18 @@ class SourceMappingTest {
                 Clause(intArrayOf(Lit.make(1, false), Lit.make(0, true))),
             ) else listOf(Clause(intArrayOf(Lit.make(1, true), Lit.make(0, true))))
             val source = Problem(3, 1, arrayOf(IntDomain(0, 3)), clauses).bake()
-            val delta = when (pass) {
-                PresolvePass.ELIMINATE_BOOL_VARS -> BoundedVariableElimination.eliminate(source, setOf(0, 2))
-                PresolvePass.ELIMINATE_BLOCKED_CLAUSES -> BlockedClauseElimination.eliminate(source, setOf(0, 2))
-                else -> ImplicationGraph.reduce(source, 3, ExecutionControl.Never)
+            val ctx = if (pass == PresolvePass.IMPLICATION_GRAPH) {
+                PresolveContext.EMPTY
+            } else {
+                PresolveContext(objectiveBoolCoeffs = mapOf(0 to 1L, 2 to 1L))
             }
-            val target = source.withPassDelta(delta, BakeConfig.NONE)
-            val mapping = SourceMapping(source, target, pass.guarantees, delta.rebuild)
+            val prepared = Presolver.run(
+                source,
+                PresolveConfig(PresolveEmphasis.OFF, overrides = mapOf(pass to true), maxRounds = 1),
+                ctx,
+            )
+            val target = prepared.problem
+            val mapping = prepared.mapping
 
             val coordinates = assertNotNull(mapping.retainedCoordinates(), pass.id)
             val search = assertNotNull(SearchHints(listOf(SearchGroup(intArrayOf(1, 2, 0), intArrayOf(0),
@@ -115,10 +119,13 @@ class SourceMappingTest {
     fun `finite singleton projection should retain hints for its surviving columns`() {
         val source = Problem(1, 3, arrayOf(IntDomain(2, 5), IntDomain(0, 8), IntDomain(0, 8)),
             listOf(Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10))).bake()
-        val delta = SingletonInequalityProjection.project(source, setOf(1))
-        val target = source.withPassDelta(delta, BakeConfig.NONE)
-        val mapping = SourceMapping(source, target, PresolvePass.PROJECT_SINGLETON_INEQUALITIES.guarantees,
-            delta.rebuild)
+        val prepared = Presolver.run(
+            source,
+            PresolveConfig.parse("off,+singleton-column").withEffort(maxRounds = 1),
+            PresolveContext(objectiveIntCoeffs = mapOf(1 to 1L)),
+        )
+        val target = prepared.problem
+        val mapping = prepared.mapping
 
         val coordinates = assertNotNull(mapping.retainedCoordinates())
         val search = assertNotNull(SearchHints(listOf(SearchGroup(intArrayOf(0), intArrayOf(0, 2, 1))))

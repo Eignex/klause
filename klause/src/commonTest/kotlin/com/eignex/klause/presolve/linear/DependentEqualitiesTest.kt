@@ -21,6 +21,7 @@ import com.eignex.klause.ir.WideConstants
 import com.eignex.klause.ir.WideConsts
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.presolve.PresolveBudget
+import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
@@ -30,6 +31,7 @@ import com.eignex.util.numbers.shl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class DependentEqualitiesTest {
@@ -46,7 +48,20 @@ class DependentEqualitiesTest {
 
     private fun problem(vararg factors: Factor) = Problem(0, 3, Array(3) { IntDomain(0, 10) }, factors.toList())
 
-    private fun dropped(p: Problem) = DependentEqualities.dropImplied(p, ExecutionControl.Never)
+    private class DropOutcome(
+        val droppedIndices: List<Int>,
+        val infeasible: Boolean,
+        val changed: Boolean,
+    ) {
+        val isEmpty: Boolean get() = !changed && !infeasible
+    }
+
+    private fun dropped(p: Problem, control: ExecutionControl = ExecutionControl.Never): DropOutcome {
+        val matrix = assertNotNull(PresolveMatrixCodec.load(p, foldSingleVar = false))
+        val result = DependentEqualities.dropImpliedOnMatrix(matrix, matrix.newCursor(), control)
+        val droppedSlots = (0 until p.factors.size).filter { !matrix.isLive(it) }
+        return DropOutcome(droppedSlots, result.infeasible, result.changed)
+    }
 
     @Test
     fun `pure real blocks should drop dependent equalities at exact fractional and wide scales`() {
@@ -325,7 +340,7 @@ class DependentEqualitiesTest {
         val p = Problem(0, 17, Array(17) { IntDomain(0, 1) }, factors)
         val budget = PresolveBudget(1)
 
-        val delta = DependentEqualities.dropImplied(p, budget.orSpent(ExecutionControl.Never))
+        val delta = dropped(p, budget.orSpent(ExecutionControl.Never))
 
         assertTrue(delta.isEmpty)
         assertFalse(delta.infeasible)

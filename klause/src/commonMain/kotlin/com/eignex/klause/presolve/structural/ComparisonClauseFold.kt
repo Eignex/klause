@@ -4,20 +4,15 @@ import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.presolve.BinaryColumnSubstitution
 import com.eignex.klause.presolve.MatrixChangeCursor
 import com.eignex.klause.presolve.MatrixColumns
 import com.eignex.klause.presolve.MatrixRow
-import com.eignex.klause.presolve.PassDelta
 import com.eignex.klause.presolve.PresolveMatrix
-import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.PresolveScan
 import com.eignex.klause.presolve.RebuildStep
-import com.eignex.klause.presolve.SourceDelta
 import com.eignex.klause.presolve.SourceRebuilds
-import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -289,42 +284,6 @@ internal object ComparisonClauseFold {
             freeCoeff == -1L && bound != Long.MIN_VALUE -> Triple(freeVar, op.flipSign(), -bound)
             else -> null
         }
-    }
-
-    // Standalone finite entry point delegating to PresolveMatrix.
-    fun fold(
-        problem: BakedProblem,
-        objectiveBoolVars: Set<Int> = emptySet(),
-        cancellation: ExecutionControl = ExecutionControl.Never,
-        keepBinary: Boolean = false,
-        objectiveIntVars: Set<Int> = emptySet(),
-    ): PassDelta {
-        if (problem.numBoolVars == 0 || problem.numIntVars == 0 || cancellation()) return PassDelta()
-        val matrix = PresolveMatrixCodec.loadFinite(problem, control = cancellation, foldSingleVar = false)
-            ?: return PassDelta()
-        val result = foldOnMatrix(
-            matrix, matrix.newCursor(), objectiveBoolVars, keepBinary, objectiveIntVars, cancellation,
-        )
-        if (!result.changed) return PassDelta()
-        return PresolveMatrixCodec.extractFiniteDelta(problem, matrix)
-    }
-
-    // Standalone source entry point delegating to PresolveMatrix.
-    fun foldSource(
-        problem: Problem,
-        objectiveBoolVars: Set<Int> = emptySet(),
-        cancellation: ExecutionControl = ExecutionControl.Never,
-        keepBinary: Boolean = false,
-        objectiveIntVars: Set<Int> = emptySet(),
-    ): SourceDelta {
-        if (problem.numBoolVars == 0 || problem.numIntVars == 0 || cancellation()) return SourceDelta()
-        val matrix = PresolveMatrixCodec.load(problem, control = cancellation, foldSingleVar = false)
-            ?: return SourceDelta()
-        val result = foldOnMatrix(
-            matrix, matrix.newCursor(), objectiveBoolVars, keepBinary, objectiveIntVars, cancellation,
-        )
-        if (!result.changed) return SourceDelta()
-        return PresolveMatrixCodec.extractSourceDelta(problem, matrix)
     }
 
     private fun LinearOp.flipSign(): LinearOp = when (this) {

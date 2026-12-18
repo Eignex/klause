@@ -1,19 +1,13 @@
 package com.eignex.klause.presolve.structural
 
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.presolve.MatrixChangeCursor
 import com.eignex.klause.presolve.MatrixColumns
 import com.eignex.klause.presolve.MatrixRow
-import com.eignex.klause.presolve.PassDelta
 import com.eignex.klause.presolve.PresolveMatrix
-import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.RebuildStep
-import com.eignex.klause.presolve.SourceDelta
 import com.eignex.klause.presolve.SourceRebuilds
-import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
@@ -346,71 +340,6 @@ internal object DuplicateColumns {
         (!columns.hasIntLower(v) || fitsSplit(columns.intLower(v))) &&
             (!columns.hasIntUpper(v) || fitsSplit(columns.intUpper(v))) &&
             (!columns.isIntClosed(v) || columns.intLower(v) <= columns.intUpper(v))
-
-    // --- Standalone entry points delegating to PresolveMatrix ---
-
-    fun mergeDuplicateColumns(
-        problem: BakedProblem,
-        objectiveIntVars: Set<Int> = emptySet(),
-        cancellation: ExecutionControl = ExecutionControl.Never,
-    ): PassDelta {
-        if (problem.numIntVars < 2 || cancellation()) return PassDelta()
-        val matrix = PresolveMatrixCodec.loadFinite(problem, control = cancellation, foldSingleVar = false)
-            ?: return PassDelta()
-        val result =
-            mergeOnMatrix(matrix, matrix.newCursor(), objectiveIntVars, isFinite = true, control = cancellation)
-        if (!result.changed) return PassDelta()
-        val dropped = IntArrayList()
-        val added = ArrayList<Factor>()
-        for (slot in 0 until problem.factors.size) {
-            if (!matrix.isLive(slot)) {
-                dropped.add(slot)
-                continue
-            }
-            val origin = matrix.originOrNull(slot)
-            if (origin === problem.factors[slot] || matrix.factorOrNull(slot) === problem.factors[slot]) continue
-            val row = matrix.rowOrNull(slot) ?: continue
-            dropped.add(slot)
-            added.addAll(PresolveMatrixCodec.materializeRow(row))
-        }
-        val curDomains = problem.rootIntDomainsInPlace
-        val domains = Array(curDomains.size) { v ->
-            matrix.columns.closedIntDomainOrNull(v) ?: curDomains[v]
-        }
-        return PassDelta(
-            dropped.toIntArray(),
-            added,
-            domains,
-            DuplicateColumnMerges(result.finiteBatches)::reconstruct,
-        )
-    }
-
-    fun mergeSourceDuplicateColumns(
-        problem: Problem,
-        objectiveIntVars: Set<Int>,
-        cancellation: ExecutionControl = ExecutionControl.Never,
-    ): SourceDelta {
-        if (problem.numIntVars < 2 || cancellation()) return SourceDelta()
-        val matrix = PresolveMatrixCodec.load(problem, control = cancellation, foldSingleVar = false)
-            ?: return SourceDelta()
-        val result =
-            mergeOnMatrix(matrix, matrix.newCursor(), objectiveIntVars, isFinite = false, control = cancellation)
-        if (!result.changed) return SourceDelta()
-        val dropped = IntArrayList()
-        val added = ArrayList<Factor>()
-        for (slot in 0 until problem.factors.size) {
-            if (!matrix.isLive(slot)) {
-                dropped.add(slot)
-                continue
-            }
-            val origin = matrix.originOrNull(slot)
-            if (origin === problem.factors[slot] || matrix.factorOrNull(slot) === problem.factors[slot]) continue
-            val row = matrix.rowOrNull(slot) ?: continue
-            dropped.add(slot)
-            added.addAll(PresolveMatrixCodec.materializeRow(row))
-        }
-        return SourceDelta(dropped.toIntArray(), added, rebuild = matrix.composedRebuilds())
-    }
 
     private class ColumnSignature(private val rows: IntArray, private val coefficients: LongArray) {
         override fun hashCode(): Int = 31 * rows.contentHashCode() + coefficients.contentHashCode()

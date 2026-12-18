@@ -44,6 +44,37 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class BinaryObjectiveViewTest {
+    private class SubstitutedObjective(
+        val problem: BakedProblem,
+        val columns: Int,
+        val objective: LinearObjective?,
+        val reconstruct: (Sample) -> Sample,
+    )
+
+    private fun substituteWithObjective(
+        source: BakedProblem,
+        objectiveIntVars: Set<Int>,
+        objective: LinearObjective,
+    ): SubstitutedObjective? {
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(source, objective = objective, foldSingleVar = false))
+        val res = BinaryColumnSubstitution.substituteOnMatrix(matrix, objectiveIntVars = objectiveIntVars)
+        if (!res.changed) return null
+        val materialized = checkNotNull(PresolveMatrixCodec.materialize(matrix))
+        val domains = Array(matrix.numIntVars) { v ->
+            matrix.columns.closedIntDomainOrNull(v) ?: source.rootIntDomain(v)
+        }
+        val transformed = PresolveShared.rebuildProblem(
+            problem = source,
+            factors = materialized.factors.asList(),
+            intDomains = domains,
+            bakeConfig = BakeConfig.NONE,
+            numBoolVars = matrix.numBoolVars,
+            seedDeductions = matrix.columns.boolFixings(),
+        )
+        val lift = matrix.composedRebuilds().asSampleLift() ?: { it }
+        return SubstitutedObjective(transformed, res.substitutedColumns, matrix.objective, lift)
+    }
+
     @Test
     fun `mixed costs should reuse signed binary channels and retain nonbinary terms`() {
         for (bound in listOf(0L, 1L)) {
@@ -315,9 +346,7 @@ class BinaryObjectiveViewTest {
             listOf(Linear(longArrayOf(2, 2, 1), intArrayOf(0, 1, 2), LinearOp.GE, 3)),
         ).bake()
         val original = LinearObjective(intCoefficients = longArrayOf(-3, 5), constant = 7)
-        val transformed = checkNotNull(BinaryColumnSubstitution.substitute(
-            source, setOf(0, 1), BakeConfig.NONE, original,
-        ))
+        val transformed = checkNotNull(substituteWithObjective(source, setOf(0, 1), original))
         val objective = checkNotNull(transformed.objective)
 
         val result = assertIs<MinimizeResult.Optimal>(BacktrackSolver(transformed.problem).minimize(
@@ -399,9 +428,7 @@ class BinaryObjectiveViewTest {
                 ),
             )
             val original = LinearObjective(longArrayOf(5), longArrayOf(3))
-            val transformed = checkNotNull(BinaryColumnSubstitution.substitute(
-                source, setOf(0), BakeConfig.NONE, original,
-            ))
+            val transformed = checkNotNull(substituteWithObjective(source, setOf(0), original))
 
             val result = assertIs<MinimizeResult.Optimal>(BacktrackSolver(transformed.problem).minimize(
                 checkNotNull(transformed.objective),
@@ -442,9 +469,7 @@ class BinaryObjectiveViewTest {
         ).bake()
         val original = LinearObjective(intCoefficients = longArrayOf(-3, 5), constant = 7)
 
-        val transformed = checkNotNull(BinaryColumnSubstitution.substitute(
-            source, setOf(0, 1), BakeConfig.NONE, original,
-        ))
+        val transformed = checkNotNull(substituteWithObjective(source, setOf(0, 1), original))
         val objective = checkNotNull(transformed.objective)
         val samples = BacktrackSolver(transformed.problem).enumerate().toList()
 

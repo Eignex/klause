@@ -2,15 +2,11 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.IntBounds
-import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
-import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
 import com.eignex.util.numbers.BIG_ONE
@@ -97,75 +93,6 @@ internal object DominatedVariables {
         val interrupted = coverResult.interrupted
         if (!interrupted) matrix.syncCursor(cursor)
         return DualFixResult(changed = changed, infeasible = false, interrupted = interrupted)
-    }
-
-    // --- Standalone entry points delegating to PresolveMatrix ---
-
-    fun fixDominatedVariables(
-        problem: BakedProblem,
-        objectiveIntCoeffs: Map<Int, Long>,
-        objectiveBoolCoeffs: Map<Int, Long> = emptyMap(),
-        cancellation: ExecutionControl = ExecutionControl.Never,
-    ): PassDelta {
-        if (cancellation()) return PassDelta()
-        val matrix = PresolveMatrixCodec.loadFinite(problem, control = ExecutionControl.Never, foldSingleVar = false)
-            ?: return PassDelta()
-        val result = fixOnMatrix(matrix, matrix.newCursor(), objectiveIntCoeffs, objectiveBoolCoeffs, cancellation)
-        if (result.infeasible) return PassDelta(infeasible = true)
-        if (!result.changed) return PassDelta()
-        val root = problem.rootIntDomainsInPlace
-        var domains: Array<IntDomain>? = null
-        for (v in root.indices) {
-            val next = matrix.columns.closedIntDomainOrNull(v) ?: continue
-            val prev = root[v]
-            if (next.min != prev.min || next.max != prev.max) {
-                (domains ?: root.copyOf().also { domains = it })[v] = next
-            }
-        }
-        val added = ArrayList<Factor>()
-        for (b in 0 until matrix.numBoolVars) {
-            if (matrix.columns.isNewlyPinnedBool(b)) {
-                val value = checkNotNull(matrix.columns.boolValueOrNull(b))
-                added.add(Clause(intArrayOf(Lit.make(b, value))))
-            }
-        }
-        return PassDelta(addedFactors = added, domains = domains)
-    }
-
-    fun fixDominatedSourceVariables(
-        problem: Problem,
-        objectiveIntCoeffs: Map<Int, Long>,
-        objectiveBoolCoeffs: Map<Int, Long> = emptyMap(),
-        cancellation: ExecutionControl = ExecutionControl.Never,
-    ): SourceDelta {
-        if (cancellation()) return SourceDelta()
-        val matrix = PresolveMatrixCodec.load(problem, control = ExecutionControl.Never, foldSingleVar = false)
-            ?: return SourceDelta()
-        val result = fixOnMatrix(matrix, matrix.newCursor(), objectiveIntCoeffs, objectiveBoolCoeffs, cancellation)
-        if (result.infeasible) return SourceDelta(infeasible = true)
-        if (!result.changed) return SourceDelta()
-        val bounds = problem.intBounds
-        var tightening: IntBounds.Tightening? = null
-        for (v in 0 until matrix.numIntVars) {
-            if (matrix.columns.isIntFixed(v)) {
-                val value = matrix.columns.intFixedValue(v)
-                val already = bounds.hasLower(v) && bounds.hasUpper(v) &&
-                    bounds.lower(v) == value && bounds.upper(v) == value
-                if (!already) {
-                    val target = tightening ?: bounds.tightening().also { tightening = it }
-                    target.atLeast(v, value)
-                    target.atMost(v, value)
-                }
-            }
-        }
-        val added = ArrayList<Factor>()
-        for (b in 0 until matrix.numBoolVars) {
-            if (matrix.columns.isNewlyPinnedBool(b)) {
-                val value = checkNotNull(matrix.columns.boolValueOrNull(b))
-                added.add(Clause(intArrayOf(Lit.make(b, value))))
-            }
-        }
-        return SourceDelta(addedFactors = added, bounds = tightening?.build())
     }
 
     private class Safety(

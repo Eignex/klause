@@ -8,14 +8,13 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.linearRows
-import com.eignex.klause.presolve.BakeConfig
-import com.eignex.klause.presolve.Presolve
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveContext
 import com.eignex.klause.presolve.PresolveEmphasis
+import com.eignex.klause.presolve.PresolveMatrix
+import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.PresolvePass
-import com.eignex.klause.presolve.PresolveShared.withPassDelta
 import com.eignex.klause.presolve.Presolver
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
@@ -28,9 +27,76 @@ import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class LinearSubSumAggregationTest {
+    private class MatrixPassRun(
+        val problem: Problem,
+        val changed: Boolean,
+        val infeasible: Boolean,
+        val dropped: List<Int>,
+        val added: List<Factor>,
+    ) {
+        val isEmpty: Boolean get() = !changed && !infeasible
+    }
+
+    private fun aggregate(
+        problem: Problem,
+        control: ExecutionControl = ExecutionControl.Never,
+    ): MatrixPassRun {
+        val matrix = assertNotNull(
+            PresolveMatrixCodec.load(problem, control = ExecutionControl.Never, foldSingleVar = false),
+        )
+        val res = LinearSubSumAggregation.aggregateOnMatrix(matrix, matrix.newCursor(), control)
+        return collectRun(problem, matrix, res.changed, res.infeasible)
+    }
+
+    private fun sparsify(
+        problem: Problem,
+        control: ExecutionControl = ExecutionControl.Never,
+    ): MatrixPassRun {
+        val matrix = assertNotNull(
+            PresolveMatrixCodec.load(problem, control = ExecutionControl.Never, foldSingleVar = false),
+        )
+        val res = LinearSubSumAggregation.sparsifyOnMatrix(matrix, matrix.newCursor(), control)
+        return collectRun(problem, matrix, res.changed, res.infeasible)
+    }
+
+    private fun collectRun(
+        problem: Problem,
+        matrix: PresolveMatrix,
+        changed: Boolean,
+        infeasible: Boolean,
+    ): MatrixPassRun {
+        if (infeasible || matrix.infeasible) {
+            return MatrixPassRun(problem, changed = true, infeasible = true, dropped = emptyList(), added = emptyList())
+        }
+        if (!changed) {
+            return MatrixPassRun(
+                problem, changed = false, infeasible = false, dropped = emptyList(), added = emptyList(),
+            )
+        }
+        val dropped = ArrayList<Int>()
+        val added = ArrayList<Factor>()
+        for (slot in 0 until problem.factors.size) {
+            if (!matrix.isLive(slot)) {
+                dropped.add(slot)
+                continue
+            }
+            if (matrix.originOrNull(slot) === problem.factors[slot] ||
+                matrix.factorOrNull(slot) === problem.factors[slot]
+            ) {
+                continue
+            }
+            val row = matrix.rowOrNull(slot) ?: continue
+            dropped.add(slot)
+            added.addAll(PresolveMatrixCodec.materializeRow(row))
+        }
+        val materialized = assertNotNull(PresolveMatrixCodec.materialize(matrix))
+        return MatrixPassRun(materialized, changed = true, infeasible = false, dropped = dropped, added = added)
+    }
+
     @Test
     fun `a three column definition should contract its target in both schedules`() {
         for (lane in PresolveLane.entries) {
@@ -59,11 +125,14 @@ class LinearSubSumAggregationTest {
             listOf(sumDef(), Linear(intArrayOf(1, 1, 1), intArrayOf(1, 2, 3), LinearOp.LE, 3)),
         )
         val budget = PresolveBudget(1000)
-        val context = PresolveContext(cancellation = budget.orSpent(ExecutionControl { true }))
+        val cancel = budget.orSpent(ExecutionControl { true })
+        val context = PresolveContext(presolveBudget = budget, cancellation = cancel)
 
-        val delta = PresolvePass.AGGREGATE_SUB_SUMS.applySource(problem, context)
+        val result = Presolver.runSource(
+            problem, PresolveConfig.parse("off,+aggregate").withEffort(maxRounds = 1), context, cancel,
+        )
 
-        assertTrue(delta.isEmpty)
+        assertTrue(result.passesFired.isEmpty())
         assertEquals(0L, budget.spent())
     }
 
@@ -78,9 +147,9 @@ class LinearSubSumAggregationTest {
         )
         val budget = PresolveBudget(16)
 
-        val delta = LinearSubSumAggregation.aggregateSubSums(problem, budget.orSpent(ExecutionControl.Never))
+        val run = aggregate(problem, budget.orSpent(ExecutionControl.Never))
 
-        assertTrue(delta.isEmpty)
+        assertTrue(run.isEmpty)
         assertTrue(budget.spent() in 16L..79L)
     }
 
@@ -96,10 +165,10 @@ class LinearSubSumAggregationTest {
         val problem = Problem(0, count + 6, Array(count + 6) { IntDomain(0, 2) }, factors)
         val budget = PresolveBudget(Long.MAX_VALUE)
 
-        val delta = LinearSubSumAggregation.aggregateSubSums(problem, budget.orSpent(ExecutionControl.Never))
+        val run = aggregate(problem, budget.orSpent(ExecutionControl.Never))
 
-        assertEquals(listOf(factors.lastIndex), delta.droppedIndices.toList())
-        assertEquals(setOf(count + 2, count + 5), (delta.addedFactors.single() as Linear).vars.toSet())
+        assertEquals(listOf(factors.lastIndex), run.dropped)
+        assertEquals(setOf(count + 2, count + 5), (run.added.single() as Linear).vars.toSet())
         assertTrue(budget.spent() in 1L..(40L * factors.size))
     }
 
@@ -110,19 +179,18 @@ class LinearSubSumAggregationTest {
         }
         val problem = Problem(0, 4, Array(4) { IntDomain(0, 2) }, listOf(sumDef()) + targets)
         val fullBudget = PresolveBudget(Long.MAX_VALUE)
-        val complete = LinearSubSumAggregation.aggregateSubSums(problem, fullBudget.orSpent(ExecutionControl.Never))
+        val complete = aggregate(problem, fullBudget.orSpent(ExecutionControl.Never))
         val budget = PresolveBudget(fullBudget.spent() - 64)
 
-        val delta = LinearSubSumAggregation.aggregateSubSums(problem, budget.orSpent(ExecutionControl.Never))
+        val run = aggregate(problem, budget.orSpent(ExecutionControl.Never))
 
-        assertEquals(targets.size, complete.addedFactors.size)
-        assertTrue(delta.addedFactors.size in 1 until targets.size)
+        assertEquals(targets.size, complete.added.size)
+        assertTrue(run.added.size in 1 until targets.size)
         assertTrue(budget.spent() in budget.allowance..(budget.allowance + 63))
-        assertTrue(0 !in delta.droppedIndices)
-        val remaining = problem.factors.filterIndexed { i, _ -> i !in delta.droppedIndices } + delta.addedFactors
+        assertTrue(0 !in run.dropped)
         assertEquals(
             feasible(problem.factors, LongArray(4), LongArray(4) { 2 }),
-            feasible(remaining.toTypedArray(), LongArray(4), LongArray(4) { 2 }),
+            feasible(run.problem.factors, LongArray(4), LongArray(4) { 2 }),
         )
     }
 
@@ -158,18 +226,18 @@ class LinearSubSumAggregationTest {
             solutionSetSensitive = true,
         )
 
-        val delta = PresolvePass.SPARSIFY_LINEAR_ROWS.applySource(problem, context)
+        val reduced = Presolver.runSource(
+            problem, PresolveConfig.parse("off,+sparsify").withEffort(maxRounds = 1), context,
+        )
 
-        assertEquals(listOf(1), delta.droppedIndices.toList())
-        val replacement = delta.addedFactors.single() as Linear
+        val replacement = reduced.problem.factors.filterIsInstance<Linear>().single { it.op == LinearOp.LE }
         assertEquals(listOf(2), replacement.vars.toList())
         assertEquals(listOf(-3L), replacement.integerConstants?.coeffs?.toList())
         assertEquals(-2L, replacement.integerConstants?.bound)
-        assertTrue((0..2).all { !problem.intBounds.hasLower(it) && !problem.intBounds.hasUpper(it) })
-        val remaining = arrayOf<Factor>(equality, reader, replacement)
+        assertTrue((0..2).all { !reduced.problem.intBounds.hasLower(it) && !reduced.problem.intBounds.hasUpper(it) })
         assertEquals(
             feasible(problem.factors, LongArray(3) { -5 }, LongArray(3) { 5 }),
-            feasible(remaining, LongArray(3) { -5 }, LongArray(3) { 5 }),
+            feasible(reduced.problem.factors, LongArray(3) { -5 }, LongArray(3) { 5 }),
         )
     }
 
@@ -186,15 +254,15 @@ class LinearSubSumAggregationTest {
                 val target = Linear(intArrayOf(2, 3, 4), intArrayOf(0, 1, 2), op, 5)
                 val problem = Problem(0, 3, Array(3) { IntDomain(-2, 2) }, listOf(equality, target))
 
-                val delta = LinearSubSumAggregation.sparsifyRows(problem)
+                val run = sparsify(problem)
 
-                assertEquals(listOf(1), delta.droppedIndices.toList())
-                val replacement = delta.addedFactors.single() as Linear
+                assertEquals(listOf(1), run.dropped)
+                val replacement = run.added.single() as Linear
                 assertEquals(1, replacement.vars.size)
                 assertEquals(target.op, replacement.op)
                 assertEquals(
                     feasible(problem.factors, LongArray(3) { -2 }, LongArray(3) { 2 }),
-                    feasible(arrayOf(equality, replacement), LongArray(3) { -2 }, LongArray(3) { 2 }),
+                    feasible(run.problem.factors, LongArray(3) { -2 }, LongArray(3) { 2 }),
                 )
             }
         }
@@ -207,10 +275,10 @@ class LinearSubSumAggregationTest {
         val factors = listOf(equality, target).map { object : Factor by it {} }
         val problem = Problem(0, 3, Array(3) { IntDomain(-5, 5) }, factors)
 
-        val delta = LinearSubSumAggregation.sparsifyRows(problem)
+        val run = sparsify(problem)
 
-        assertEquals(listOf(1), delta.droppedIndices.toList())
-        assertEquals(listOf(2), (delta.addedFactors.single() as Linear).vars.toList())
+        assertEquals(listOf(1), run.dropped)
+        assertEquals(listOf(2), (run.added.single() as Linear).vars.toList())
     }
 
     @Test
@@ -231,7 +299,7 @@ class LinearSubSumAggregationTest {
                 val factors = if (row === equality) listOf(wrapper, target) else listOf(equality, wrapper)
                 val problem = Problem(1, 3, Array(3) { IntDomain(-5, 5) }, factors)
 
-                assertTrue(LinearSubSumAggregation.sparsifyRows(problem).isEmpty)
+                assertTrue(sparsify(problem).isEmpty)
             }
         }
     }
@@ -246,7 +314,7 @@ class LinearSubSumAggregationTest {
         )) {
             val problem = Problem(0, 4, Array(4) { IntDomain(-5, 5) }, listOf(equality, target))
 
-            assertTrue(LinearSubSumAggregation.sparsifyRows(problem).isEmpty)
+            assertTrue(sparsify(problem).isEmpty)
         }
     }
 
@@ -261,7 +329,7 @@ class LinearSubSumAggregationTest {
                 Linear(intArrayOf(1, 1, 1, 1), intArrayOf(0, 1, 3, 4), LinearOp.EQ, 1),
             ),
         )
-        assertTrue(LinearSubSumAggregation.sparsifyRows(overlapping).isEmpty)
+        assertTrue(sparsify(overlapping).isEmpty)
 
         val contained = Problem(
             0,
@@ -272,9 +340,9 @@ class LinearSubSumAggregationTest {
                 Linear(intArrayOf(1, 1, 1, 1), intArrayOf(0, 1, 2, 3), LinearOp.EQ, 1),
             ),
         )
-        val delta = LinearSubSumAggregation.sparsifyRows(contained)
-        assertEquals(listOf(1), delta.droppedIndices.toList())
-        val replacement = delta.addedFactors.single() as Linear
+        val run = sparsify(contained)
+        assertEquals(listOf(1), run.dropped)
+        val replacement = run.added.single() as Linear
         assertEquals(listOf(2, 3), replacement.vars.toList())
         assertEquals(listOf(1L, 1L), replacement.integerConstants?.coeffs?.toList())
         assertEquals(0L, replacement.integerConstants?.bound)
@@ -305,7 +373,7 @@ class LinearSubSumAggregationTest {
                     realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
                 )
 
-                assertTrue(LinearSubSumAggregation.sparsifyRows(problem).isEmpty)
+                assertTrue(sparsify(problem).isEmpty)
             }
         }
     }
@@ -324,7 +392,7 @@ class LinearSubSumAggregationTest {
             val target = Linear(targetCoefficients, intArrayOf(0, 1, 2), LinearOp.LE, 12)
             val problem = Problem(0, 3, Array(3) { IntDomain(-5, 5) }, listOf(equality, target))
 
-            assertTrue(LinearSubSumAggregation.sparsifyRows(problem).isEmpty)
+            assertTrue(sparsify(problem).isEmpty)
         }
     }
 
@@ -376,19 +444,19 @@ class LinearSubSumAggregationTest {
             val target = Linear(intArrayOf(4, 6, 10), intArrayOf(0, 1, 2), op, 12)
             val problem = Problem(0, 3, Array(3) { IntDomain(-2, 2) }, listOf(equality, target))
 
-            val delta = LinearSubSumAggregation.sparsifyRows(problem)
+            val run = sparsify(problem)
 
             // 4x + 6y + 10z = 14, so target reduces to 0 <op> -2: refutes for LE/EQ, drops as tautology for GE/NE.
             if (op == LinearOp.LE || op == LinearOp.EQ) {
-                assertTrue(delta.infeasible, "$op should refute")
+                assertTrue(run.infeasible, "$op should refute")
                 assertTrue(feasible(problem.factors, LongArray(3) { -2 }, LongArray(3) { 2 }).isEmpty())
             } else {
-                assertFalse(delta.infeasible, "$op should not refute")
-                assertEquals(listOf(1), delta.droppedIndices.toList())
-                assertTrue(delta.addedFactors.isEmpty())
+                assertFalse(run.infeasible, "$op should not refute")
+                assertEquals(listOf(1), run.dropped)
+                assertTrue(run.added.isEmpty())
                 assertEquals(
                     feasible(problem.factors, LongArray(3) { -2 }, LongArray(3) { 2 }),
-                    feasible(arrayOf(equality), LongArray(3) { -2 }, LongArray(3) { 2 }),
+                    feasible(run.problem.factors, LongArray(3) { -2 }, LongArray(3) { 2 }),
                 )
             }
         }
@@ -400,7 +468,7 @@ class LinearSubSumAggregationTest {
         val target = Linear(longArrayOf(20_000, 30_000, 7), intArrayOf(0, 1, 2), LinearOp.LE, 12)
         val problem = Problem(0, 3, Array(3) { IntDomain(-2, 2) }, listOf(equality, target))
 
-        assertTrue(LinearSubSumAggregation.sparsifyRows(problem).isEmpty)
+        assertTrue(sparsify(problem).isEmpty)
     }
 
     @Test
@@ -412,10 +480,7 @@ class LinearSubSumAggregationTest {
             var problem = Problem(0, 3, Array(3) { IntDomain(-2, 2) }, factors)
             val expected = feasible(problem.factors, LongArray(3) { -2 }, LongArray(3) { 2 })
             repeat(3) {
-                val delta = LinearSubSumAggregation.sparsifyRows(problem)
-                val remaining =
-                    problem.factors.filterIndexed { i, _ -> i !in delta.droppedIndices } + delta.addedFactors
-                problem = problem.withFactors(remaining.toTypedArray())
+                problem = sparsify(problem).problem
 
                 assertEquals(expected, feasible(problem.factors, LongArray(3) { -2 }, LongArray(3) { 2 }))
             }
@@ -428,9 +493,9 @@ class LinearSubSumAggregationTest {
         val problem = Problem(0, 3, Array(3) { IntDomain(-2, 2) }, factors)
         val budget = PresolveBudget(Long.MAX_VALUE)
 
-        val delta = LinearSubSumAggregation.sparsifyRows(problem, budget.orSpent(ExecutionControl.Never))
+        val run = sparsify(problem, budget.orSpent(ExecutionControl.Never))
 
-        assertTrue(delta.isEmpty)
+        assertTrue(run.isEmpty)
         assertEquals(factors.size.toLong(), budget.spent())
     }
 
@@ -439,9 +504,9 @@ class LinearSubSumAggregationTest {
         val problem = Problem(0, 4, Array(4) { IntDomain(0, 2) }, listOf(sumDef()))
         val budget = PresolveBudget(1000)
 
-        val delta = LinearSubSumAggregation.sparsifyRows(problem, budget.orSpent(ExecutionControl { true }))
+        val run = sparsify(problem, budget.orSpent(ExecutionControl { true }))
 
-        assertTrue(delta.isEmpty)
+        assertTrue(run.isEmpty)
         assertEquals(0L, budget.spent())
     }
 
@@ -456,9 +521,9 @@ class LinearSubSumAggregationTest {
         )
         val budget = PresolveBudget(16)
 
-        val delta = LinearSubSumAggregation.sparsifyRows(problem, budget.orSpent(ExecutionControl.Never))
+        val run = sparsify(problem, budget.orSpent(ExecutionControl.Never))
 
-        assertTrue(delta.isEmpty)
+        assertTrue(run.isEmpty)
         assertTrue(budget.spent() in 16L..79L)
     }
 
@@ -468,19 +533,18 @@ class LinearSubSumAggregationTest {
         val target = Linear(intArrayOf(4, 6, 7), intArrayOf(0, 1, 2), LinearOp.LE, 12)
         val problem = Problem(0, 3, Array(3) { IntDomain(-2, 2) }, listOf(equality) + List(16) { target })
         val completeBudget = PresolveBudget(Long.MAX_VALUE)
-        val complete = LinearSubSumAggregation.sparsifyRows(problem, completeBudget.orSpent(ExecutionControl.Never))
+        val complete = sparsify(problem, completeBudget.orSpent(ExecutionControl.Never))
         val budget = PresolveBudget(completeBudget.spent() * 3 / 4)
 
-        val delta = LinearSubSumAggregation.sparsifyRows(problem, budget.orSpent(ExecutionControl.Never))
+        val run = sparsify(problem, budget.orSpent(ExecutionControl.Never))
 
-        assertEquals(16, complete.addedFactors.size)
-        assertTrue(delta.addedFactors.size in 1 until 16)
-        assertTrue(0 !in delta.droppedIndices)
+        assertEquals(16, complete.added.size)
+        assertTrue(run.added.size in 1 until 16)
+        assertTrue(0 !in run.dropped)
         assertTrue(budget.spent() in budget.allowance..(budget.allowance + 63))
-        val remaining = problem.factors.filterIndexed { i, _ -> i !in delta.droppedIndices } + delta.addedFactors
         assertEquals(
             feasible(problem.factors, LongArray(3) { -2 }, LongArray(3) { 2 }),
-            feasible(remaining.toTypedArray(), LongArray(3) { -2 }, LongArray(3) { 2 }),
+            feasible(run.problem.factors, LongArray(3) { -2 }, LongArray(3) { 2 }),
         )
     }
 
@@ -496,9 +560,9 @@ class LinearSubSumAggregationTest {
         val problem = Problem(0, count + 5, Array(count + 5) { IntDomain(-2, 2) }, factors)
         val budget = PresolveBudget(Long.MAX_VALUE)
 
-        val delta = LinearSubSumAggregation.sparsifyRows(problem, budget.orSpent(ExecutionControl.Never))
+        val run = sparsify(problem, budget.orSpent(ExecutionControl.Never))
 
-        assertEquals(listOf(factors.lastIndex), delta.droppedIndices.toList())
+        assertEquals(listOf(factors.lastIndex), run.dropped)
         assertTrue(budget.spent() in 1L..(500L * factors.size))
     }
 
@@ -510,7 +574,7 @@ class LinearSubSumAggregationTest {
 
     private fun run(vararg factors: Factor): Problem {
         val p = Problem(0, 4, Array(4) { IntDomain(0, 8) }, factors.toList())
-        return p.bake().withPassDelta(Presolve.aggregateSubSums(p), BakeConfig.NONE)
+        return aggregate(p).problem
     }
 
     @Test
@@ -521,7 +585,7 @@ class LinearSubSumAggregationTest {
             Array(4) { IntDomain(0, 8) },
             listOf(sumDef(), Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.LE, 5)),
         )
-        assertTrue(Presolve.aggregateSubSums(p).isEmpty)
+        assertTrue(aggregate(p).isEmpty)
     }
 
     @Test
@@ -532,7 +596,7 @@ class LinearSubSumAggregationTest {
             Array(4) { IntDomain(0, 8) },
             listOf(sumDef(), Linear(intArrayOf(2, 1, 1), intArrayOf(1, 2, 3), LinearOp.LE, 9)),
         )
-        assertTrue(Presolve.aggregateSubSums(p).isEmpty)
+        assertTrue(aggregate(p).isEmpty)
     }
 
     @Test
@@ -547,7 +611,7 @@ class LinearSubSumAggregationTest {
                 Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 5),
             ),
         )
-        assertTrue(Presolve.aggregateSubSums(p).isEmpty)
+        assertTrue(aggregate(p).isEmpty)
     }
 
     @Test
@@ -558,14 +622,14 @@ class LinearSubSumAggregationTest {
         for (factors in listOf(listOf(definition, target, dependency), listOf(dependency, target, definition))) {
             val problem = Problem(0, 5, Array(5) { IntDomain(0, 2) }, factors)
             val expected = feasible(problem.factors, LongArray(5), LongArray(5) { 2 })
-            val delta = Presolve.aggregateSubSums(problem)
+            val first = aggregate(problem)
 
-            var output = problem.bake().withPassDelta(delta, BakeConfig.NONE)
+            var output = first.problem
 
-            assertTrue(delta.addedFactors.isNotEmpty())
+            assertTrue(first.added.isNotEmpty())
             assertEquals(expected, feasible(output.factors, LongArray(5), LongArray(5) { 2 }))
             repeat(3) {
-                output = output.bake().withPassDelta(Presolve.aggregateSubSums(output), BakeConfig.NONE)
+                output = aggregate(output).problem
                 assertEquals(expected, feasible(output.factors, LongArray(5), LongArray(5) { 2 }))
             }
         }
@@ -590,9 +654,7 @@ class LinearSubSumAggregationTest {
         for ((definition, target) in cases) {
             val problem = Problem(0, 4, Array(4) { IntDomain(0, 1) }, listOf(definition, target))
 
-            val delta = Presolve.aggregateSubSums(problem)
-
-            assertTrue(delta.isEmpty)
+            assertTrue(aggregate(problem).isEmpty)
         }
     }
 

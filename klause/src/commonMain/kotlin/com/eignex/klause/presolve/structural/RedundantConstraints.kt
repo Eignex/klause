@@ -8,21 +8,13 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
-import com.eignex.klause.presolve.ColumnRanges
 import com.eignex.klause.presolve.MatrixChangeCursor
 import com.eignex.klause.presolve.MatrixColumns
-import com.eignex.klause.presolve.MatrixParallelRows
 import com.eignex.klause.presolve.MatrixRow
-import com.eignex.klause.presolve.PassDelta
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveMatrixCodec
-import com.eignex.klause.presolve.SourceDelta
-import com.eignex.klause.presolve.asSourceDelta
-import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.numbers.BIG_ONE
@@ -30,78 +22,6 @@ import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 
 internal object RedundantConstraints {
-
-    // Standalone finite entry point: runs canonical parallel-row hashing and duplicate removal plus
-    // phases 3-5 directly in place on a PresolveMatrix without intermediate Factor-list round-trips.
-    @Suppress("UnusedParameter")
-    fun removeRedundantConstraints(
-        problem: Problem,
-        ranges: ColumnRanges,
-        cancellation: ExecutionControl = ExecutionControl.Never,
-    ): PassDelta {
-        if (cancellation()) return PassDelta()
-        if (problem.factors.all { it is Clause }) {
-            val drops = MatrixParallelRows.deduplicateClausesOnly(problem.factors, cancellation)
-                ?: return PassDelta()
-            SubsetDomination().removeDominated(problem, ranges, emptyList(), cancellation)
-            return if (drops.isEmpty()) PassDelta() else PassDelta(droppedIndices = drops)
-        }
-
-        val matrix = if (problem is BakedProblem) {
-            PresolveMatrixCodec.loadFinite(problem, control = cancellation, foldSingleVar = false)
-        } else {
-            PresolveMatrixCodec.load(problem, control = cancellation, foldSingleVar = false)
-        } ?: return PassDelta()
-        val parallel = MatrixParallelRows()
-        val p12 = parallel.reconcile(matrix, cancellation)
-        if (p12.infeasible) return PassDelta(infeasible = true)
-        if (p12.interrupted) return PassDelta()
-
-        val subsets = SubsetDomination()
-        applyPhases3To5OnMatrix(matrix, subsets, matrix.newCursor(), matrix.newCursor(), cancellation)
-
-        val origCount = problem.factors.size
-        val dropped = IntArrayList()
-        val added = ArrayList<Factor>()
-        for (slot in 0 until origCount) {
-            if (!matrix.isLive(slot)) {
-                dropped.add(slot)
-                continue
-            }
-            val factor = matrix.factorOrNull(slot)
-            if (factor != null) {
-                if (factor !== problem.factors[slot]) {
-                    dropped.add(slot)
-                    added.add(factor)
-                }
-                continue
-            }
-            val origin = matrix.originOrNull(slot)
-            if (origin === problem.factors[slot]) continue
-            val row = checkNotNull(matrix.rowOrNull(slot))
-            dropped.add(slot)
-            added.addAll(PresolveMatrixCodec.materializeRow(row))
-        }
-        for (slot in origCount until matrix.slotCount) {
-            if (!matrix.isLive(slot)) continue
-            matrix.factorOrNull(slot)?.let {
-                added.add(it)
-                continue
-            }
-            matrix.rowOrNull(slot)?.let { added.addAll(PresolveMatrixCodec.materializeRow(it)) }
-        }
-        if (dropped.isEmpty() && added.isEmpty()) return PassDelta()
-        return PassDelta(droppedIndices = dropped.toIntArray(), addedFactors = added)
-    }
-
-    // Phases 1, 2 and 4 justify each drop by another retained row, never by a column's extent. Phases 3 and 5
-    // charge a column its whole width, so here they decline any row or global mentioning an open column side.
-    fun removeRedundantSourceConstraints(
-        problem: Problem,
-        cancellation: ExecutionControl,
-    ): SourceDelta = removeRedundantConstraints(
-        problem, ColumnRanges.of(problem.intBounds), cancellation,
-    ).asSourceDelta()
 
     // Phases 3-5 directly on PresolveMatrix: variable-subset domination, clique-implied knapsacks, and
     // vacuous globals, tombstoning redundant slots in place without materializing intermediate factor lists.

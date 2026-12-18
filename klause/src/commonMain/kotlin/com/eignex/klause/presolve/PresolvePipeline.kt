@@ -448,7 +448,7 @@ private fun phaseCancellation(cancellation: ExecutionControl, budget: PresolveBu
 
 private fun needsWideDomainLp(problem: Problem): Boolean {
     val threshold = problem.settings.largeSpanThreshold
-    if (Presolve.maxIntSpan(problem) <= threshold) return false
+    if (PresolveShared.maxIntSpan(problem) <= threshold) return false
     val wide = BooleanArray(problem.numIntVars) { v ->
         val domain = problem.finiteIntDomain(v)
         val span = domain.max - domain.min

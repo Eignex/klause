@@ -8,8 +8,6 @@ import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.presolve.PresolveShared.withPassDelta
-import com.eignex.klause.presolve.PresolveShared.withSourcePassDelta
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.result.PresolveInvocationOutcome
@@ -17,8 +15,8 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.Bits
 import kotlin.test.Test
-import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -32,8 +30,12 @@ class BoundedVariableEliminationTest {
 
     private fun checkBve(numBool: Int, clauses: List<Clause>, objectiveBoolVars: Set<Int> = emptySet()): Problem {
         val problem = Problem(numBool, 0, emptyArray(), clauses).bake()
-        val delta = Presolve.eliminateBoolVars(problem, objectiveBoolVars)
-        val reduced = problem.withPassDelta(delta, BakeConfig.NONE)
+        val presolved = Presolver.run(
+            problem,
+            PresolveConfig.parse("off,+bve").withEffort(maxRounds = 1),
+            PresolveContext(objectiveBoolCoeffs = objectiveBoolVars.associateWith { 1L }),
+        )
+        val reduced = presolved.problem
         var origSat = false
         var reducedSat = false
         for (mask in 0 until (1 shl numBool)) {
@@ -46,7 +48,7 @@ class BoundedVariableEliminationTest {
             }
             if (red) {
                 reducedSat = true
-                val recon = delta.reconstruct?.invoke(Sample(a.copyOf(), LongArray(0)))?.bools ?: a
+                val recon = presolved.reconstruct(Sample(a.copyOf(), LongArray(0))).bools
                 assertTrue(
                     sat(problem.factors, recon),
                     "reconstruct produced an invalid original solution (mask $mask)",
@@ -71,14 +73,14 @@ class BoundedVariableEliminationTest {
         )
         for (clauses in contradictions) {
             val problem = Problem(2, 0, emptyArray(), clauses)
+            val matrix = assertNotNull(
+                PresolveMatrixCodec.load(problem, foldSingleVar = false, seedUnitClauses = false),
+            )
 
-            val finite = BoundedVariableElimination.eliminate(problem)
-            val source = BoundedVariableElimination.eliminateSource(problem)
+            val result = BoundedVariableElimination.eliminateOnMatrix(matrix, matrix.newCursor())
 
-            assertTrue(finite.infeasible)
-            assertTrue(source.infeasible)
-            assertTrue(finite.addedFactors.isEmpty())
-            assertTrue(source.addedFactors.isEmpty())
+            assertTrue(result.infeasible)
+            assertTrue(matrix.infeasible)
             val budget = PresolveBudget(Long.MAX_VALUE)
             val prepared = Presolver.runSource(
                 problem, PresolveConfig.parse("off,+bve"), PresolveContext(presolveBudget = budget),
@@ -93,26 +95,26 @@ class BoundedVariableEliminationTest {
     @Test
     fun `a completed empty resolvent should survive cancellation at the next poll`() {
         val problem = Problem(1, 0, emptyArray(), listOf(clause(pos(0)), clause(neg(0))))
-        val setup = PresolveBudget(Long.MAX_VALUE)
-        assertNotNull(PresolveMatrixCodec.load(problem, control = setup.orSpent(ExecutionControl.Never),
-            foldSingleVar = false))
         val full = PresolveBudget(Long.MAX_VALUE)
-        assertTrue(BoundedVariableElimination.eliminateSource(problem,
-            cancellation = full.orSpent(ExecutionControl.Never)).infeasible)
-        for (finite in listOf(false, true)) {
-            val budget = PresolveBudget(full.spent())
-            val token = budget.orSpent(ExecutionControl.Never)
+        val probeMatrix = assertNotNull(
+            PresolveMatrixCodec.load(problem, foldSingleVar = false, seedUnitClauses = false),
+        )
+        assertTrue(
+            BoundedVariableElimination.eliminateOnMatrix(
+                probeMatrix, probeMatrix.newCursor(), control = full.orSpent(ExecutionControl.Never),
+            ).infeasible,
+        )
+        val matrixBudget = PresolveBudget(full.spent())
+        val matrixToken = matrixBudget.orSpent(ExecutionControl.Never)
+        val matrix = assertNotNull(
+            PresolveMatrixCodec.load(problem, foldSingleVar = false, seedUnitClauses = false),
+        )
 
-            val infeasible = if (finite) {
-                BoundedVariableElimination.eliminate(problem, cancellation = token).infeasible
-            } else {
-                BoundedVariableElimination.eliminateSource(problem, cancellation = token).infeasible
-            }
+        val result = BoundedVariableElimination.eliminateOnMatrix(matrix, matrix.newCursor(), control = matrixToken)
 
-            assertTrue(infeasible)
-            assertTrue(token())
-            assertEquals(budget.allowance, budget.spent())
-        }
+        assertTrue(result.infeasible)
+        assertTrue(matrixToken())
+        assertEquals(matrixBudget.allowance, matrixBudget.spent())
         val fullRun = PresolveBudget(Long.MAX_VALUE)
         assertTrue(
             Presolver.runSource(
@@ -138,27 +140,24 @@ class BoundedVariableEliminationTest {
     fun `interruption before an empty resolvent is complete should publish no refutation`() {
         val clauses = listOf(clause(pos(0))) + List(251) { clause(neg(0)) }
         val problem = Problem(1, 0, emptyArray(), clauses)
-        val setup = PresolveBudget(Long.MAX_VALUE)
-        assertNotNull(PresolveMatrixCodec.load(problem, control = setup.orSpent(ExecutionControl.Never),
-            foldSingleVar = false))
-        for (finite in listOf(false, true)) {
-            val budget = PresolveBudget(setup.spent() + 100L)
-            val token = budget.orSpent(ExecutionControl.Never)
+        val matrix = assertNotNull(
+            PresolveMatrixCodec.load(problem, foldSingleVar = false, seedUnitClauses = false),
+        )
+        val budget = PresolveBudget(100L)
+        val token = budget.orSpent(ExecutionControl.Never)
 
-            val delta = if (finite) {
-                BoundedVariableElimination.eliminate(problem, cancellation = token).let {
-                    SourceDelta(it.droppedIndices, it.addedFactors, infeasible = it.infeasible, rebuild = it.rebuild)
-                }
-            } else {
-                BoundedVariableElimination.eliminateSource(problem, cancellation = token)
-            }
+        val result = BoundedVariableElimination.eliminateOnMatrix(matrix, matrix.newCursor(), control = token)
 
-            assertTrue(!delta.infeasible)
-            assertTrue(delta.isEmpty)
-            assertTrue(token())
-            assertTrue(budget.spent() >= budget.allowance)
-        }
-        assertTrue(BoundedVariableElimination.eliminateSource(problem).infeasible)
+        assertFalse(result.infeasible)
+        assertFalse(result.changed)
+        assertTrue(result.interrupted)
+        assertFalse(matrix.infeasible)
+        assertTrue(token())
+        assertTrue(budget.spent() >= budget.allowance)
+        val fresh = assertNotNull(
+            PresolveMatrixCodec.load(problem, foldSingleVar = false, seedUnitClauses = false),
+        )
+        assertTrue(BoundedVariableElimination.eliminateOnMatrix(fresh, fresh.newCursor()).infeasible)
     }
 
     @Test
@@ -194,12 +193,19 @@ class BoundedVariableEliminationTest {
             ).map { if (duplicates) Clause(it.literals + it.literals) else it }
             val problem = Problem(9, 0, emptyArray(), clauses)
             val protected = (1..8).toSet()
+            val matrix = assertNotNull(
+                PresolveMatrixCodec.load(problem, foldSingleVar = false, seedUnitClauses = false),
+            )
 
-            val finite = BoundedVariableElimination.eliminate(problem, protected)
-            val source = BoundedVariableElimination.eliminateSource(problem, protected)
+            val result = BoundedVariableElimination.eliminateOnMatrix(matrix, matrix.newCursor(), protected)
+            val finite = Presolver.run(
+                problem.bake(),
+                PresolveConfig.parse("off,+bve").withEffort(maxRounds = 1),
+                PresolveContext(objectiveBoolCoeffs = protected.associateWith { 1L }),
+            )
 
-            assertTrue(finite.isEmpty)
-            assertTrue(source.isEmpty)
+            assertFalse(result.changed)
+            assertTrue(finite.passesFired.isEmpty())
         }
     }
 
@@ -211,13 +217,18 @@ class BoundedVariableEliminationTest {
                 Clause(intArrayOf(neg(0)) + (33..width).map(::pos)),
             )
             val problem = Problem(width + 1, 0, emptyArray(), clauses)
+            val matrix = assertNotNull(
+                PresolveMatrixCodec.load(problem, foldSingleVar = false, seedUnitClauses = false),
+            )
 
-            val delta = BoundedVariableElimination.eliminateSource(problem, (1..width).toSet())
+            val result = BoundedVariableElimination.eliminateOnMatrix(matrix, matrix.newCursor(), (1..width).toSet())
 
-            assertEquals(width > 64, delta.isEmpty)
+            assertEquals(width > 64, !result.changed)
             if (width == 64) {
-                assertEquals(64, (delta.addedFactors.single() as Clause).literals.size)
-                assertContentEquals(intArrayOf(0, 1), delta.droppedIndices)
+                assertFalse(matrix.isLive(0))
+                assertFalse(matrix.isLive(1))
+                val reduced = assertNotNull(PresolveMatrixCodec.materialize(matrix))
+                assertEquals(64, (reduced.factors.single() as Clause).literals.size)
             }
         }
     }
@@ -233,16 +244,21 @@ class BoundedVariableEliminationTest {
             clause(neg(0), pos(2)),
         )
         val problem = Problem(3, 0, emptyArray(), clauses)
+        val matrix = assertNotNull(
+            PresolveMatrixCodec.load(problem, foldSingleVar = false, seedUnitClauses = false),
+        )
 
-        val delta = BoundedVariableElimination.eliminateSource(problem, setOf(1, 2))
+        val result = BoundedVariableElimination.eliminateOnMatrix(matrix, matrix.newCursor(), setOf(1, 2))
 
-        assertContentEquals(intArrayOf(0, 1, 2, 3, 4, 5), delta.droppedIndices)
-        assertEquals(setOf(pos(1), pos(2)), (delta.addedFactors.single() as Clause).literals.toSet())
-        val reduced = assertNotNull(problem.withSourcePassDelta(delta))
+        assertTrue(result.changed)
+        for (slot in 0..5) assertFalse(matrix.isLive(slot))
+        val reduced = assertNotNull(PresolveMatrixCodec.materialize(matrix))
+        assertEquals(setOf(pos(1), pos(2)), (reduced.factors.single() as Clause).literals.toSet())
+        val rebuild = matrix.composedRebuilds()
         for (mask in 0 until 8) {
             val solved = BooleanArray(3) { (mask shr it) and 1 == 1 }
             if (!sat(reduced.factors, solved)) continue
-            delta.rebuild.rebuildInto(solved)
+            rebuild.rebuildInto(solved)
             assertTrue(sat(problem.factors, solved))
         }
     }
@@ -252,54 +268,67 @@ class BoundedVariableEliminationTest {
         val positive = Clause(intArrayOf(pos(0)) + (1..32).map(::pos))
         val negative = Clause(intArrayOf(neg(0)) + (33..64).map(::pos))
         val problem = Problem(65, 0, emptyArray(), List(32) { positive } + List(32) { negative })
+        val matrix = assertNotNull(
+            PresolveMatrixCodec.load(problem, foldSingleVar = false, seedUnitClauses = false),
+        )
         var charged = 0L
         val meter = object : ExecutionControl() {
             override fun isCancelled(): Boolean = false
             override val accounting: WorkMeter get() = WorkMeter { charged += it }
         }
 
-        val delta = BoundedVariableElimination.eliminateSource(problem, (1..64).toSet(), meter)
+        val result = BoundedVariableElimination.eliminateOnMatrix(matrix, matrix.newCursor(), (1..64).toSet(), meter)
 
-        assertTrue(delta.isEmpty)
+        assertFalse(result.changed)
         assertTrue(charged >= 655_360L)
     }
 
     @Test
     fun `unused candidates should charge work and stop on the phase allowance`() {
         val problem = Problem(64, 0, emptyArray(), emptyArray())
+        val matrix = assertNotNull(
+            PresolveMatrixCodec.load(problem, foldSingleVar = false, seedUnitClauses = false),
+        )
         var charged = 0L
         val stop = object : ExecutionControl() {
             override fun isCancelled(): Boolean = charged >= 30L
             override val accounting: WorkMeter get() = WorkMeter { charged += it }
         }
 
-        val delta = BoundedVariableElimination.eliminateSource(problem, cancellation = stop)
+        val result = BoundedVariableElimination.eliminateOnMatrix(matrix, matrix.newCursor(), control = stop)
 
-        assertTrue(delta.isEmpty)
+        assertFalse(result.changed)
+        assertTrue(result.interrupted)
         assertTrue(charged >= 30L)
     }
 
     @Test
     fun `candidate collection and sorting should stop before eliminating any clause`() {
         val problem = Problem(4, 0, emptyArray(), listOf(clause(pos(0))))
-        val setup = PresolveBudget(Long.MAX_VALUE)
-        assertNotNull(PresolveMatrixCodec.load(problem, control = setup.orSpent(ExecutionControl.Never),
-            foldSingleVar = false))
         for (extra in listOf(10L, 20L)) {
-            val budget = PresolveBudget(setup.spent() + extra)
+            val matrix = assertNotNull(
+                PresolveMatrixCodec.load(problem, foldSingleVar = false, seedUnitClauses = false),
+            )
+            val budget = PresolveBudget(extra)
 
-            val delta = BoundedVariableElimination.eliminateSource(
-                problem,
-                cancellation = budget.orSpent(ExecutionControl.Never),
+            val result = BoundedVariableElimination.eliminateOnMatrix(
+                matrix,
+                matrix.newCursor(),
+                control = budget.orSpent(ExecutionControl.Never),
             )
 
-            assertTrue(delta.isEmpty)
-            assertTrue(budget.spent() >= setup.spent() + extra)
+            assertFalse(result.changed)
+            assertTrue(result.interrupted)
+            assertTrue(budget.spent() >= extra)
         }
-        val productive = BoundedVariableElimination.eliminateSource(problem)
-        assertContentEquals(intArrayOf(0), productive.droppedIndices)
+        val matrix = assertNotNull(
+            PresolveMatrixCodec.load(problem, foldSingleVar = false, seedUnitClauses = false),
+        )
+        val productive = BoundedVariableElimination.eliminateOnMatrix(matrix, matrix.newCursor())
+        assertTrue(productive.changed)
+        assertFalse(matrix.isLive(0))
         val solved = BooleanArray(4)
-        productive.rebuild.rebuildInto(solved)
+        matrix.composedRebuilds().rebuildInto(solved)
         assertTrue(sat(problem.factors, solved))
     }
 
@@ -318,15 +347,22 @@ class BoundedVariableEliminationTest {
                 clause(neg(1), pos(10), pos(11)),
             ),
         )
+        val matrix = assertNotNull(
+            PresolveMatrixCodec.load(problem, foldSingleVar = false, seedUnitClauses = false),
+        )
 
-        val delta = BoundedVariableElimination.eliminateSource(problem, (2..11).toSet())
+        val result = BoundedVariableElimination.eliminateOnMatrix(matrix, matrix.newCursor(), (2..11).toSet())
 
-        assertContentEquals(intArrayOf(0, 1), delta.droppedIndices)
-        assertEquals(setOf(pos(2), pos(3)), (delta.addedFactors.single() as Clause).literals.toSet())
-        val reduced = assertNotNull(problem.withSourcePassDelta(delta))
+        assertTrue(result.changed)
+        assertFalse(matrix.isLive(0))
+        assertFalse(matrix.isLive(1))
+        for (slot in 2..5) assertTrue(matrix.isLive(slot))
+        val reduced = assertNotNull(PresolveMatrixCodec.materialize(matrix))
+        assertEquals(5, reduced.factors.size)
+        assertTrue(reduced.factors.any { it is Clause && it.literals.toSet() == setOf(pos(2), pos(3)) })
         val reconstructed = BooleanArray(12) { it == 3 || it == 4 || it == 6 }
         assertTrue(sat(reduced.factors, reconstructed))
-        delta.rebuild.rebuildInto(reconstructed)
+        matrix.composedRebuilds().rebuildInto(reconstructed)
         assertTrue(sat(problem.factors, reconstructed))
     }
 
@@ -340,26 +376,29 @@ class BoundedVariableEliminationTest {
             emptyArray(),
             listOf(clause(pos(0))) + List(16) { positive } + List(16) { negative },
         )
-        val setup = PresolveBudget(Long.MAX_VALUE)
-        assertNotNull(PresolveMatrixCodec.load(problem, control = setup.orSpent(ExecutionControl.Never),
-            foldSingleVar = false))
-        val preparation = setup.spent() + 600L
+        val matrix = assertNotNull(
+            PresolveMatrixCodec.load(problem, foldSingleVar = false, seedUnitClauses = false),
+        )
+        val limit = 2_600L
         var charged = 0L
         val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = charged >= preparation + 2_000L
+            override fun isCancelled(): Boolean = charged >= limit
             override val accounting: WorkMeter get() = WorkMeter { charged += it }
         }
 
-        val delta = BoundedVariableElimination.eliminateSource(problem, (2..5).toSet(), stop)
+        val result = BoundedVariableElimination.eliminateOnMatrix(matrix, matrix.newCursor(), (2..5).toSet(), stop)
 
-        assertContentEquals(intArrayOf(0), delta.droppedIndices)
-        assertTrue(delta.addedFactors.isEmpty())
-        assertTrue(charged >= preparation + 2_000L)
-        val reduced = assertNotNull(problem.withSourcePassDelta(delta))
+        assertTrue(result.changed)
+        assertTrue(result.interrupted)
+        assertFalse(matrix.isLive(0))
+        assertEquals(32, matrix.liveSlotCount)
+        assertTrue(charged >= limit)
+        val reduced = assertNotNull(PresolveMatrixCodec.materialize(matrix))
+        val rebuild = matrix.composedRebuilds()
         for (mask in 0 until 64) {
             val solved = BooleanArray(6) { (mask shr it) and 1 == 1 }
             if (!sat(reduced.factors, solved)) continue
-            delta.rebuild.rebuildInto(solved)
+            rebuild.rebuildInto(solved)
             assertTrue(sat(problem.factors, solved))
         }
     }
@@ -367,19 +406,21 @@ class BoundedVariableEliminationTest {
     @Test
     fun `cancellation after pivot analysis should decline the complete uncommitted pivot`() {
         val problem = Problem(2, 0, emptyArray(), listOf(clause(pos(0), pos(1))))
-        val setup = PresolveBudget(Long.MAX_VALUE)
-        assertNotNull(PresolveMatrixCodec.load(problem, control = setup.orSpent(ExecutionControl.Never),
-            foldSingleVar = false))
-        val preparation = setup.spent() + 30L
+        val matrix = assertNotNull(
+            PresolveMatrixCodec.load(problem, foldSingleVar = false, seedUnitClauses = false),
+        )
+        val preparation = 30L
         var charged = 0L
         val stop = object : ExecutionControl() {
             override fun isCancelled(): Boolean = charged > preparation
             override val accounting: WorkMeter get() = WorkMeter { charged += it }
         }
 
-        val delta = BoundedVariableElimination.eliminateSource(problem, setOf(1), stop)
+        val result = BoundedVariableElimination.eliminateOnMatrix(matrix, matrix.newCursor(), setOf(1), stop)
 
-        assertTrue(delta.isEmpty)
+        assertFalse(result.changed)
+        assertTrue(result.interrupted)
+        assertTrue(matrix.isLive(0))
         assertTrue(charged > preparation)
     }
 
@@ -409,14 +450,14 @@ class BoundedVariableEliminationTest {
             ),
         )
 
-        val delta = Presolve.eliminateSourceBoolVars(problem, emptySet(), ExecutionControl.Never)
+        val presolved = Presolver.runSource(problem, PresolveConfig.parse("off,+bve").withEffort(maxRounds = 1))
 
-        val reduced = assertNotNull(problem.withSourcePassDelta(delta))
-        assertTrue(!delta.rebuild.isEmpty)
+        val reduced = presolved.problem
+        assertTrue(!presolved.rebuild.isEmpty)
         for (mask in 0 until (1 shl problem.numBoolVars)) {
             val solved = BooleanArray(problem.numBoolVars) { ((mask shr it) and 1) == 1 }
             if (!sat(reduced.factors, solved)) continue
-            val lifted = solved.copyOf().also { delta.rebuild.rebuildInto(it) }
+            val lifted = solved.copyOf().also { presolved.rebuild.rebuildInto(it) }
             assertTrue(sat(problem.factors, lifted), "rebuild produced ${lifted.toList()}, not a solution")
         }
     }
@@ -433,9 +474,8 @@ class BoundedVariableEliminationTest {
             ),
         )
 
-        val delta = Presolve.eliminateSourceBoolVars(problem, emptySet(), ExecutionControl.Never)
+        val reduced = Presolver.runSource(problem, PresolveConfig.parse("off,+bve").withEffort(maxRounds = 1)).problem
 
-        val reduced = assertNotNull(problem.withSourcePassDelta(delta))
         assertTrue(reduced.factors.any { f -> f.boolVars.any { it == 0 } })
     }
 }

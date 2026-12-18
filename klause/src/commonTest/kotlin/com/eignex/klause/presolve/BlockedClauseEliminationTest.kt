@@ -8,15 +8,13 @@ import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.presolve.PresolveShared.withPassDelta
-import com.eignex.klause.presolve.PresolveShared.withSourcePassDelta
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
 import kotlin.test.Test
-import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -30,8 +28,12 @@ class BlockedClauseEliminationTest {
 
     private fun checkBce(numBool: Int, clauses: List<Clause>, objectiveBoolVars: Set<Int> = emptySet()): Problem {
         val problem = Problem(numBool, 0, emptyArray(), clauses).bake()
-        val delta = Presolve.eliminateBlockedClauses(problem, objectiveBoolVars)
-        val reduced = problem.withPassDelta(delta, BakeConfig.NONE)
+        val presolved = Presolver.run(
+            problem,
+            PresolveConfig.parse("off,+bce").withEffort(maxRounds = 1),
+            PresolveContext(objectiveBoolCoeffs = objectiveBoolVars.associateWith { 1L }),
+        )
+        val reduced = presolved.problem
         var origSat = false
         var reducedSat = false
         for (mask in 0 until (1 shl numBool)) {
@@ -44,7 +46,7 @@ class BlockedClauseEliminationTest {
             }
             if (red) {
                 reducedSat = true
-                val recon = delta.reconstruct?.invoke(Sample(a.copyOf(), LongArray(0)))?.bools ?: a
+                val recon = presolved.reconstruct(Sample(a.copyOf(), LongArray(0))).bools
                 assertTrue(
                     sat(problem.factors, recon),
                     "reconstruct produced an invalid original solution (mask $mask)",
@@ -68,28 +70,29 @@ class BlockedClauseEliminationTest {
         )
         for ((clauses, protected) in scans) {
             val problem = Problem(302, 0, emptyArray(), listOf(clause(pos(301))) + clauses)
-            val setup = PresolveBudget(Long.MAX_VALUE)
-            assertNotNull(PresolveMatrixCodec.load(problem, control = setup.orSpent(ExecutionControl.Never),
-                foldSingleVar = false))
             for (finite in listOf(false, true)) {
-                val budget = PresolveBudget(setup.spent() + problem.factors.size * 10L + 500L)
+                val matrix = assertNotNull(
+                    if (finite) {
+                        PresolveMatrixCodec.loadFinite(problem.bake(), foldSingleVar = false)
+                    } else {
+                        PresolveMatrixCodec.load(problem, foldSingleVar = false)
+                    },
+                )
+                val budget = PresolveBudget(problem.factors.size * 10L + 500L)
                 val token = budget.orSpent(ExecutionControl.Never)
-                val delta = if (finite) {
-                    BlockedClauseElimination.eliminate(problem, protected, token).let {
-                        SourceDelta(it.droppedIndices, it.addedFactors, rebuild = it.rebuild)
-                    }
-                } else {
-                    BlockedClauseElimination.eliminateSource(problem, protected, token)
-                }
 
-                assertContentEquals(intArrayOf(0), delta.droppedIndices)
-                assertTrue(delta.addedFactors.isEmpty())
+                val result = BlockedClauseElimination.eliminateOnMatrix(matrix, matrix.newCursor(), protected, token)
+
+                assertTrue(result.changed)
+                assertTrue(result.interrupted)
+                assertFalse(matrix.isLive(0))
+                assertEquals(problem.factors.size - 1, matrix.liveSlotCount)
                 assertTrue(token())
                 assertTrue(budget.spent() >= budget.allowance)
                 val solved = BooleanArray(302) { it == 1 || it == 300 }
-                val reduced = assertNotNull(problem.withSourcePassDelta(delta))
+                val reduced = assertNotNull(PresolveMatrixCodec.materialize(matrix))
                 assertTrue(sat(reduced.factors, solved))
-                delta.rebuild.rebuildInto(solved)
+                matrix.composedRebuilds().rebuildInto(solved)
                 assertTrue(sat(problem.factors, solved))
             }
         }
@@ -101,21 +104,19 @@ class BlockedClauseEliminationTest {
             val clauses = listOf(Clause((0..width).map(::pos).toIntArray())) +
                 List(width) { clause(neg(it)) }
             val problem = Problem(width + 1, 0, emptyArray(), clauses)
+            val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
             val budget = PresolveBudget(Long.MAX_VALUE)
-            val setup = PresolveBudget(Long.MAX_VALUE)
-            assertNotNull(PresolveMatrixCodec.load(problem, control = setup.orSpent(ExecutionControl.Never),
-                foldSingleVar = false))
 
-            val delta = BlockedClauseElimination.eliminateSource(
-                problem, cancellation = budget.orSpent(ExecutionControl.Never),
+            val result = BlockedClauseElimination.eliminateOnMatrix(
+                matrix, matrix.newCursor(), control = budget.orSpent(ExecutionControl.Never),
             )
 
-            assertEquals(width == 257, delta.isEmpty)
-            assertTrue(budget.spent() <= setup.spent() + 1_000_000L + width * (width + 5L) * 20L)
-            val reduced = assertNotNull(problem.withSourcePassDelta(delta))
+            assertEquals(width == 257, !result.changed)
+            assertTrue(budget.spent() <= 1_000_000L + width * (width + 5L) * 20L)
+            val reduced = assertNotNull(PresolveMatrixCodec.materialize(matrix))
             val solved = BooleanArray(width + 1) { it == width }
             assertTrue(sat(reduced.factors, solved))
-            delta.rebuild.rebuildInto(solved)
+            matrix.composedRebuilds().rebuildInto(solved)
             assertTrue(sat(problem.factors, solved))
         }
     }
@@ -150,14 +151,14 @@ class BlockedClauseEliminationTest {
             ),
         )
 
-        val delta = Presolve.eliminateSourceBlockedClauses(problem, emptySet(), ExecutionControl.Never)
+        val presolved = Presolver.runSource(problem, PresolveConfig.parse("off,+bce").withEffort(maxRounds = 1))
 
-        val reduced = assertNotNull(problem.withSourcePassDelta(delta))
+        val reduced = presolved.problem
         assertTrue(clauseCount(reduced) < clauseCount(problem))
         for (mask in 0 until (1 shl problem.numBoolVars)) {
             val solved = BooleanArray(problem.numBoolVars) { ((mask shr it) and 1) == 1 }
             if (!sat(reduced.factors, solved)) continue
-            val lifted = solved.copyOf().also { delta.rebuild.rebuildInto(it) }
+            val lifted = solved.copyOf().also { presolved.rebuild.rebuildInto(it) }
             assertTrue(sat(problem.factors, lifted), "rebuild produced ${lifted.toList()}, not a solution")
         }
     }
@@ -175,8 +176,8 @@ class BlockedClauseEliminationTest {
             ),
         )
 
-        val delta = Presolve.eliminateSourceBlockedClauses(problem, emptySet(), ExecutionControl.Never)
+        val presolved = Presolver.runSource(problem, PresolveConfig.parse("off,+bce").withEffort(maxRounds = 1))
 
-        assertTrue(delta.isEmpty)
+        assertTrue(presolved.passesFired.isEmpty())
     }
 }
