@@ -9,8 +9,6 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.model.PbOp
-import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
@@ -43,50 +41,6 @@ internal class MatrixBinarySubResult(
 // The substituted column is pinned to 0 so search never branches on it; that keeps the transform a
 // bijection on solutions, so it needs no solution-set-sensitivity gate.
 internal object BinaryColumnSubstitution {
-
-    class Substitution(
-        val problem: BakedProblem,
-        val rebuild: SourceRebuilds,
-        val columns: Int,
-        val objective: LinearObjective? = null,
-    ) {
-        val reconstruct: (Sample) -> Sample = checkNotNull(rebuild.asSampleLift())
-    }
-
-    // Standalone entry point delegating to PresolveMatrix. Null when no column qualifies.
-    fun substitute(
-        problem: BakedProblem,
-        objectiveIntVars: Set<Int>,
-        bakeConfig: BakeConfig,
-        objective: LinearObjective? = null,
-        allowMixedObjective: Boolean = false,
-    ): Substitution? {
-        val matrix = PresolveMatrixCodec.loadFinite(
-            problem,
-            objective = objective,
-            control = problem.cancellation,
-            foldSingleVar = false,
-        ) ?: return null
-        val res = substituteOnMatrix(matrix, objectiveIntVars, allowMixedObjective, problem.cancellation)
-        if (!res.changed) return null
-        val materialized = PresolveMatrixCodec.materialize(matrix) ?: return null
-        val domains = Array(matrix.numIntVars) { v ->
-            matrix.columns.closedIntDomainOrNull(v) ?: problem.rootIntDomain(v)
-        }
-        val rebuilt = PresolveShared.rebuildProblem(
-            problem = problem,
-            factors = materialized.factors.asList(),
-            intDomains = domains,
-            bakeConfig = bakeConfig,
-            numBoolVars = matrix.numBoolVars,
-            seedDeductions = matrix.columns.boolFixings(),
-            realLower = materialized.realLower,
-            realUpper = materialized.realUpper,
-        )
-        val rebuild = matrix.composedRebuilds()
-        val nextObj = matrix.objective.takeIf { it !== objective }
-        return Substitution(rebuilt, rebuild, res.substitutedColumns, nextObj)
-    }
 
     // Substitutes eligible {0, 1} integer columns into Boolean literals directly on PresolveMatrix,
     // growing Boolean columns in place, pinning substituted integer columns to 0, updating matrix.objective

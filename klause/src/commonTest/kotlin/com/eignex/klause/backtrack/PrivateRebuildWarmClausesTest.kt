@@ -4,6 +4,7 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.BoundedVariableElimination
+import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.RebuildStep
 import com.eignex.klause.presolve.SourceRebuilds
 import com.eignex.klause.propagation.PropagationSession
@@ -150,6 +151,14 @@ class PrivateRebuildWarmClausesTest {
         }
     }
 
+    private fun bveRebuild(source: Problem, protected: Set<Int>): SourceRebuilds {
+        val matrix = assertNotNull(
+            PresolveMatrixCodec.load(source, foldSingleVar = false, seedUnitClauses = false),
+        )
+        BoundedVariableElimination.eliminateOnMatrix(matrix, matrix.newCursor(), protected)
+        return matrix.composedRebuilds()
+    }
+
     @Test
     fun `learned clauses should project through either pivot polarity without excluding source points`() {
         for (native in listOf(false, true)) {
@@ -158,11 +167,11 @@ class PrivateRebuildWarmClausesTest {
                     Clause(intArrayOf(pivot, 2)), Clause(intArrayOf(Lit.negate(pivot), 4)),
                     Clause(intArrayOf(5, 6)),
                 )).bake()
-                val delta = BoundedVariableElimination.eliminateSource(source, setOf(1, 2, 3))
+                val rebuild = bveRebuild(source, setOf(1, 2, 3))
                 val session = PropagationSession(source, nativeSat = native)
                 session.addLearnedClause(Clause(intArrayOf(Lit.negate(pivot), 6)), 2)
 
-                val warm = assertNotNull(PrivateRebuildWarmClauses.capture(session, delta.rebuild,
+                val warm = assertNotNull(PrivateRebuildWarmClauses.capture(session, rebuild,
                     arrayOfNulls(4), 1_048_576L, 65_536L, ExecutionControl.Never))
 
                 assertContentEquals(intArrayOf(6, 2), (warm.clauses.single() as Clause).literals)
@@ -188,12 +197,12 @@ class PrivateRebuildWarmClausesTest {
                 val source = Problem(3, 0, emptyArray(), arrayOf(
                     Clause(intArrayOf(pivot, 2)), Clause(intArrayOf(3, 4)),
                 )).bake()
-                val delta = BoundedVariableElimination.eliminateSource(source, setOf(1, 2))
+                val rebuild = bveRebuild(source, setOf(1, 2))
                 val session = PropagationSession(source, nativeSat = native)
                 session.addLearnedClause(Clause(intArrayOf(Lit.negate(pivot), 3, 4)), 2)
                 session.addLearnedClause(Clause(intArrayOf(pivot, 2, 4)), 2)
 
-                val warm = assertNotNull(PrivateRebuildWarmClauses.capture(session, delta.rebuild,
+                val warm = assertNotNull(PrivateRebuildWarmClauses.capture(session, rebuild,
                     arrayOfNulls(3), 1_048_576L, 65_536L, ExecutionControl.Never))
 
                 assertContentEquals(intArrayOf(3, 4), (warm.clauses.single() as Clause).literals)
@@ -208,14 +217,14 @@ class PrivateRebuildWarmClausesTest {
             Clause(intArrayOf(0, 2)), Clause(intArrayOf(1, 4)),
             Clause(intArrayOf(3, 6)), Clause(intArrayOf(5, 6)),
         )).bake()
-        val delta = BoundedVariableElimination.eliminateSource(source, setOf(2, 3))
+        val rebuild = bveRebuild(source, setOf(2, 3))
         val session = PropagationSession(source)
         session.addLearnedClause(Clause(intArrayOf(1, 6)), 2)
 
-        val warm = assertNotNull(PrivateRebuildWarmClauses.capture(session, delta.rebuild,
+        val warm = assertNotNull(PrivateRebuildWarmClauses.capture(session, rebuild,
             arrayOfNulls(4), 1_048_576L, 65_536L, ExecutionControl.Never))
 
-        assertEquals(2, delta.rebuild.steps.size)
+        assertEquals(2, rebuild.steps.size)
         assertContentEquals(intArrayOf(6), (warm.clauses.single() as Clause).literals)
         for (mask in 0 until 16) {
             val point = Sample(BooleanArray(4) { mask and (1 shl it) != 0 }, longArrayOf())
@@ -234,11 +243,11 @@ class PrivateRebuildWarmClausesTest {
         val source = Problem(3, 0, emptyArray(), arrayOf(
             Clause(intArrayOf(0, 2)), Clause(intArrayOf(1, 4)),
         )).bake()
-        val delta = BoundedVariableElimination.eliminateSource(source, setOf(1, 2))
+        val rebuild = bveRebuild(source, setOf(1, 2))
         val session = PropagationSession(source)
         session.addLearnedClause(Clause(intArrayOf(0, 2, 5)), 2)
 
-        val warm = assertNotNull(PrivateRebuildWarmClauses.capture(session, delta.rebuild,
+        val warm = assertNotNull(PrivateRebuildWarmClauses.capture(session, rebuild,
             arrayOfNulls(3), 1_048_576L, 65_536L, ExecutionControl.Never))
 
         assertTrue(warm.clauses.isEmpty())
@@ -250,12 +259,12 @@ class PrivateRebuildWarmClausesTest {
         val source = Problem(4, 0, emptyArray(), arrayOf(
             Clause(intArrayOf(0, 2)), Clause(intArrayOf(1, 4)), Clause(intArrayOf(5, 6)),
         )).bake()
-        val delta = BoundedVariableElimination.eliminateSource(source, setOf(1, 2, 3))
+        val rebuild = bveRebuild(source, setOf(1, 2, 3))
         val session = PropagationSession(source)
         session.addLearnedClause(Clause(intArrayOf(1, 6)), 2)
         session.addLearnedClause(Clause(intArrayOf(2, 6)), 2)
 
-        val warm = assertNotNull(PrivateRebuildWarmClauses.capture(session, delta.rebuild,
+        val warm = assertNotNull(PrivateRebuildWarmClauses.capture(session, rebuild,
             arrayOfNulls(4), 2048L, 65_536L, ExecutionControl.Never))
 
         assertContentEquals(intArrayOf(2, 6), (warm.clauses.single() as Clause).literals)
@@ -268,13 +277,13 @@ class PrivateRebuildWarmClausesTest {
         val source = Problem(66, 0, emptyArray(), arrayOf(
             Clause(intArrayOf(0, 2)), Clause(intArrayOf(1) + (2 until 34).map { it * 2 }.toIntArray()),
         )).bake()
-        val delta = BoundedVariableElimination.eliminateSource(source, (1 until 66).toSet())
+        val rebuild = bveRebuild(source, (1 until 66).toSet())
         val session = PropagationSession(source)
         val retained = intArrayOf(2) + (2 until 34).map { it * 2 }.toIntArray()
         session.addLearnedClause(Clause(intArrayOf(0, 2) + (34 until 66).map { it * 2 }.toIntArray()), 2)
         session.addLearnedClause(Clause(retained), 2)
 
-        val warm = assertNotNull(PrivateRebuildWarmClauses.capture(session, delta.rebuild,
+        val warm = assertNotNull(PrivateRebuildWarmClauses.capture(session, rebuild,
             arrayOfNulls(66), 1_048_576L, 65_536L, ExecutionControl.Never))
 
         assertContentEquals(retained, (warm.clauses.single() as Clause).literals)
@@ -286,7 +295,7 @@ class PrivateRebuildWarmClausesTest {
         val source = Problem(4, 0, emptyArray(), arrayOf(
             Clause(intArrayOf(0, 2)), Clause(intArrayOf(1, 4)), Clause(intArrayOf(5, 6)),
         )).bake()
-        val delta = BoundedVariableElimination.eliminateSource(source, setOf(1, 2, 3))
+        val rebuild = bveRebuild(source, setOf(1, 2, 3))
         val session = PropagationSession(source)
         session.addLearnedClause(Clause(intArrayOf(1, 6)), 2)
         var spent = 0L
@@ -296,7 +305,7 @@ class PrivateRebuildWarmClausesTest {
             override val accounting: WorkMeter get() = meter
         }
 
-        val warm = PrivateRebuildWarmClauses.capture(session, delta.rebuild, arrayOfNulls(4),
+        val warm = PrivateRebuildWarmClauses.capture(session, rebuild, arrayOfNulls(4),
             1_048_576L, 65_536L, token)
 
         assertNull(warm)

@@ -3,7 +3,6 @@ package com.eignex.klause.presolve
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
@@ -293,40 +292,6 @@ internal object BoundedVariableElimination {
         matrix.markBoolEliminated(v)
         eliminations.add(VarElim(v, clauses))
         return 1
-    }
-
-    fun eliminate(
-        problem: Problem,
-        objectiveBoolVars: Set<Int> = emptySet(),
-        cancellation: ExecutionControl = ExecutionControl.Never,
-    ): PassDelta {
-        val delta = eliminateSource(problem, objectiveBoolVars, cancellation)
-        if (delta.infeasible) return PassDelta(infeasible = true)
-        if (delta.isEmpty) return PassDelta()
-        return PassDelta(
-            droppedIndices = delta.droppedIndices,
-            addedFactors = delta.addedFactors,
-            reconstruct = delta.rebuild.asSampleLift(),
-        ).also { it.rebuild = delta.rebuild }
-    }
-
-    // Resolution reads only the clause slots on PresolveMatrix, so it holds before a finite projection exists.
-    fun eliminateSource(
-        problem: Problem,
-        objectiveBoolVars: Set<Int> = emptySet(),
-        cancellation: ExecutionControl = ExecutionControl.Never,
-    ): SourceDelta {
-        if (problem.numBoolVars == 0 || cancellation()) return SourceDelta()
-        val matrix = PresolveMatrixCodec.load(
-            problem,
-            control = cancellation,
-            foldSingleVar = false,
-            seedUnitClauses = false,
-        ) ?: return SourceDelta()
-        val result = eliminateOnMatrix(matrix, matrix.newCursor(), objectiveBoolVars, cancellation)
-        if (result.infeasible) return SourceDelta(infeasible = true)
-        if (!result.changed) return SourceDelta()
-        return PresolveMatrixCodec.extractSourceDelta(problem, matrix)
     }
 
     // Null for a tautology.

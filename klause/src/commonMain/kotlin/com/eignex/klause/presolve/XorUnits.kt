@@ -2,9 +2,7 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
-import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
 import com.eignex.util.collections.IntArrayList
@@ -278,20 +276,6 @@ internal object XorUnits {
         private fun boolColumn(v: Int): Long = v.toLong() shl 1
 
         private fun intColumn(v: Int): Long = (v.toLong() shl 1) or 1L
-    }
-
-    // One-shot GF(2) elimination over the root parity system delegating to the matrix pass.
-    fun deriveXorUnits(problem: Problem, cancellation: ExecutionControl = ExecutionControl.Never): SourceDelta {
-        if (cancellation()) return SourceDelta()
-        val matrix = if (problem is BakedProblem) {
-            PresolveMatrixCodec.loadFinite(problem, control = cancellation, foldSingleVar = false)
-        } else {
-            PresolveMatrixCodec.load(problem, control = cancellation, foldSingleVar = false)
-        } ?: return SourceDelta()
-        val result = deriveOnMatrix(matrix, matrix.newCursor(), cancellation)
-        if (result.infeasible) return SourceDelta(infeasible = true)
-        if (!result.changed) return SourceDelta()
-        return PresolveMatrixCodec.extractSourceDelta(problem, matrix)
     }
 }
 

@@ -19,13 +19,11 @@ import com.eignex.klause.ir.linearRows
 import com.eignex.klause.lp.ExactWitness
 import com.eignex.klause.lp.exactComparison
 import com.eignex.klause.model.PbOp
-import com.eignex.klause.presolve.BakeConfig
 import com.eignex.klause.presolve.MatrixParallelRows
-import com.eignex.klause.presolve.Presolve
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveMatrixCodec
-import com.eignex.klause.presolve.PresolveShared.withPassDelta
 import com.eignex.klause.presolve.Presolver
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
@@ -38,7 +36,6 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
-import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -46,6 +43,35 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class RedundantConstraintsTest {
+    private class SubsumeOutcome(
+        val matrix: PresolveMatrix,
+        val changed: Boolean,
+        val infeasible: Boolean,
+    ) {
+        val isEmpty: Boolean get() = !changed && !infeasible
+        fun materialize(): Problem = assertNotNull(PresolveMatrixCodec.materialize(matrix))
+    }
+
+    private fun runSubsume(
+        problem: Problem,
+        finite: Boolean = false,
+        control: ExecutionControl = ExecutionControl.Never,
+    ): SubsumeOutcome {
+        val matrix = assertNotNull(
+            if (finite) {
+                PresolveMatrixCodec.loadFinite(problem.bake(), foldSingleVar = false)
+            } else {
+                PresolveMatrixCodec.load(problem, foldSingleVar = false)
+            },
+        )
+        val p12 = MatrixParallelRows().reconcile(matrix, control)
+        if (p12.infeasible) return SubsumeOutcome(matrix, changed = true, infeasible = true)
+        if (p12.interrupted) return SubsumeOutcome(matrix, changed = p12.changed, infeasible = false)
+        val p35 = RedundantConstraints.applyPhases3To5OnMatrix(
+            matrix, SubsetDomination(), matrix.newCursor(), matrix.newCursor(), control,
+        )
+        return SubsumeOutcome(matrix, changed = p12.changed || p35, infeasible = matrix.infeasible)
+    }
     private fun isFeasible(problem: Problem, ints: LongArray, boolMask: Int = 0): Boolean {
         var a = Assumptions.None
         for (v in 0 until problem.numIntVars) a = a.withInt(v, ints[v])
@@ -72,14 +98,13 @@ class RedundantConstraintsTest {
     }
 
     private fun checkPreserved(name: String, problem: Problem, expectDrop: Boolean): Problem {
-        val baked = problem.bake()
-        val delta = Presolve.removeRedundantConstraints(baked)
-        val out = baked.withPassDelta(delta, BakeConfig.NONE)
+        val res = runSubsume(problem, finite = true)
+        val out = res.materialize()
         assertEquals(feasibleCount(problem), feasibleCount(out), "$name: feasible set changed")
         if (expectDrop) {
             assertTrue(out.factors.size < problem.factors.size, "$name: expected a constraint to be dropped")
         } else {
-            assertTrue(delta.isEmpty, "$name: expected no change")
+            assertTrue(res.isEmpty, "$name: expected no change")
         }
         return out
     }
@@ -189,7 +214,7 @@ class RedundantConstraintsTest {
                 Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),
             ),
         )
-        val out = p.bake().withPassDelta(Presolve.removeRedundantConstraints(p.bake()), BakeConfig.NONE)
+        val out = runSubsume(p, finite = true).materialize()
         val eqs = out.factors.filterIsInstance<Linear>().filter { it.op == LinearOp.EQ }
         assertEquals(1, eqs.size)
         assertEquals(5L, checkNotNull(eqs.single().integerConstants).bound)
@@ -206,7 +231,7 @@ class RedundantConstraintsTest {
                 Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),
             ),
         )
-        assertTrue(Presolve.removeRedundantSourceConstraints(p, ExecutionControl.Never).infeasible)
+        assertTrue(runSubsume(p).infeasible)
     }
 
     @Test
@@ -232,7 +257,7 @@ class RedundantConstraintsTest {
                 Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3),
             ),
         )
-        assertTrue(Presolve.removeRedundantSourceConstraints(p, ExecutionControl.Never).infeasible)
+        assertTrue(runSubsume(p).infeasible)
     }
 
     @Test
@@ -246,10 +271,12 @@ class RedundantConstraintsTest {
             ),
         )
 
-        val delta = Presolve.removeRedundantSourceConstraints(model, ExecutionControl.Never)
+        val res = runSubsume(model)
+        val out = res.materialize()
 
-        assertEquals(3L, delta.addedFactors.single().linearRows.single().bound)
-        assertContentEquals(intArrayOf(0, 1), delta.droppedIndices)
+        assertTrue(res.changed)
+        assertEquals(1, out.factors.size)
+        assertEquals(3L, out.factors.single().linearRows.single().bound)
     }
 
     @Test
@@ -263,11 +290,13 @@ class RedundantConstraintsTest {
             listOf(relaxation, Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5)),
         )
 
-        val delta = Presolve.removeRedundantSourceConstraints(model, ExecutionControl.Never)
+        val res = runSubsume(model)
+        val out = res.materialize()
 
-        assertContentEquals(intArrayOf(1), delta.droppedIndices)
-        assertEquals(1, delta.addedFactors.size)
-        assertEquals(LinearOp.EQ, delta.addedFactors.single().linearRows.single().relation)
+        assertTrue(res.changed)
+        assertTrue(res.matrix.isLive(0))
+        assertEquals(2, out.factors.size)
+        assertEquals(LinearOp.EQ, out.factors[1].linearRows.single().relation)
     }
 
     @Test
@@ -279,7 +308,7 @@ class RedundantConstraintsTest {
             ),
         )
 
-        assertTrue(Presolve.removeRedundantSourceConstraints(model, ExecutionControl.Never).isEmpty)
+        assertTrue(runSubsume(model).isEmpty)
     }
 
     @Test
@@ -295,10 +324,12 @@ class RedundantConstraintsTest {
             listOf(upper, Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0)),
         )
 
-        val delta = Presolve.removeRedundantSourceConstraints(model, ExecutionControl.Never)
+        val res = runSubsume(model)
+        val out = res.materialize()
 
-        assertEquals(0L, delta.addedFactors.single().linearRows.single().bound)
-        assertContentEquals(intArrayOf(0, 1), delta.droppedIndices)
+        assertTrue(res.changed)
+        assertEquals(1, out.factors.size)
+        assertEquals(0L, out.factors.single().linearRows.single().bound)
     }
 
     @Test
@@ -311,7 +342,7 @@ class RedundantConstraintsTest {
             ),
         )
 
-        assertTrue(Presolve.removeRedundantSourceConstraints(model, ExecutionControl.Never).infeasible)
+        assertTrue(runSubsume(model).infeasible)
     }
 
     private fun dom(n: Int, hi: Int) = Array(n) { IntDomain(0, hi.toLong()) }
@@ -337,9 +368,9 @@ class RedundantConstraintsTest {
             val model = Problem(3, 2, dom(2, 1), exclusions + listOfNotNull(extra))
             val budget = PresolveBudget(1_000_000)
 
-            val delta = Presolve.removeRedundantSourceConstraints(model, budget.orSpent(ExecutionControl.Never))
+            val res = runSubsume(model, control = budget.orSpent(ExecutionControl.Never))
 
-            assertTrue(delta.isEmpty, "unexpected reduction with $extra")
+            assertTrue(res.isEmpty, "unexpected reduction with $extra")
             assertEquals(PresolveInvocationOutcome.ELIGIBILITY_SKIP, budget.invocations.single().outcome)
             assertTrue(budget.spent() < 2_000L, "unexpected analysis work with $extra")
         }
@@ -360,9 +391,11 @@ class RedundantConstraintsTest {
         )
         val budget = PresolveBudget(1_000_000)
 
-        val delta = Presolve.removeRedundantSourceConstraints(model, budget.orSpent(ExecutionControl.Never))
+        val res = runSubsume(model, control = budget.orSpent(ExecutionControl.Never))
 
-        assertEquals(listOf(3), delta.droppedIndices.toList())
+        assertTrue(res.changed)
+        assertFalse(res.matrix.isLive(3))
+        assertEquals(3, res.matrix.liveSlotCount)
         assertTrue(budget.spent() > 0L)
     }
 
@@ -376,9 +409,11 @@ class RedundantConstraintsTest {
             listOf(Cardinality(intArrayOf(pos(1), pos(2)), 0, 1), object : Factor by source {}),
         )
 
-        val delta = Presolve.removeRedundantSourceConstraints(model, ExecutionControl.Never)
+        val res = runSubsume(model)
 
-        assertEquals(listOf(1), delta.droppedIndices.toList())
+        assertTrue(res.changed)
+        assertFalse(res.matrix.isLive(1))
+        assertEquals(1, res.matrix.liveSlotCount)
     }
 
     @Test
@@ -393,9 +428,9 @@ class RedundantConstraintsTest {
             ),
         )
 
-        val delta = Presolve.removeRedundantSourceConstraints(model, ExecutionControl.Never)
+        val res = runSubsume(model)
 
-        assertTrue(1 !in delta.droppedIndices)
+        assertTrue(res.matrix.isLive(1))
     }
 
     @Test
@@ -426,9 +461,11 @@ class RedundantConstraintsTest {
     fun `a subset-dominated source row should be dropped`() {
         val problem = Problem(0, 3, dom(3, 3), listOf(le(2, 0, 1, 1, 1), le(5, 0, 1, 1, 1, 2, 1)))
 
-        val delta = Presolve.removeRedundantSourceConstraints(problem, ExecutionControl.Never)
+        val res = runSubsume(problem)
 
-        assertEquals(listOf(1), delta.droppedIndices.toList())
+        assertTrue(res.changed)
+        assertFalse(res.matrix.isLive(1))
+        assertEquals(1, res.matrix.liveSlotCount)
     }
 
     @Test
@@ -463,10 +500,10 @@ class RedundantConstraintsTest {
         for ((domains, factors, expectedCount) in cases) {
             val problem = Problem(0, domains.size, domains, factors)
 
-            val delta = Presolve.removeRedundantSourceConstraints(problem, ExecutionControl.Never)
+            val res = runSubsume(problem)
             val reduced = Presolver.runSource(problem, PresolveConfig.parse("off,+subsume")).problem
 
-            assertTrue(delta.isEmpty)
+            assertTrue(res.isEmpty)
             assertEquals(expectedCount, checkExactSubsetAssignments(problem, reduced))
         }
     }
@@ -481,10 +518,12 @@ class RedundantConstraintsTest {
                 Linear(longArrayOf(1, coefficient), intArrayOf(0, 1), LinearOp.LE, 0L),
             ))
 
-            val delta = Presolve.removeRedundantSourceConstraints(problem, ExecutionControl.Never)
+            val res = runSubsume(problem)
             val reduced = Presolver.runSource(problem, PresolveConfig.parse("off,+subsume")).problem
 
-            assertEquals(listOf(1), delta.droppedIndices.toList())
+            assertTrue(res.changed)
+            assertFalse(res.matrix.isLive(1))
+            assertEquals(1, res.matrix.liveSlotCount)
             assertEquals(2, checkExactSubsetAssignments(problem, reduced))
         }
     }
@@ -529,9 +568,9 @@ class RedundantConstraintsTest {
             factors = arrayOf(le(2, 0, 1, 1, 1), le(5, 0, 1, 1, 1, 2, 1)),
         )
 
-        val delta = Presolve.removeRedundantSourceConstraints(problem, ExecutionControl.Never)
+        val res = runSubsume(problem)
 
-        assertTrue(delta.droppedIndices.isEmpty())
+        assertTrue(res.isEmpty)
     }
 
     @Test
@@ -562,14 +601,13 @@ class RedundantConstraintsTest {
     }
 
     private fun checkPbPreserved(name: String, problem: Problem, expectDrop: Boolean): Problem {
-        val baked = problem.bake()
-        val delta = Presolve.removeRedundantConstraints(baked)
-        val out = baked.withPassDelta(delta, BakeConfig.NONE)
+        val res = runSubsume(problem, finite = true)
+        val out = res.materialize()
         assertEquals(feasibleCountBools(problem), feasibleCountBools(out), "$name: feasible set changed")
         if (expectDrop) {
             assertTrue(out.factors.size < problem.factors.size, "$name: expected a constraint to be dropped")
         } else {
-            assertTrue(delta.isEmpty, "$name: expected no change")
+            assertTrue(res.isEmpty, "$name: expected no change")
         }
         return out
     }

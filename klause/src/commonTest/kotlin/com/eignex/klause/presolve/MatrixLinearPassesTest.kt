@@ -243,11 +243,14 @@ class MatrixLinearPassesTest {
                 Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 20),
             ),
         )
-        val delta = SingletonInequalityProjection.projectSource(problem, objectiveIntVars = setOf(2))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val result = SingletonInequalityProjection.projectOnMatrix(
+            matrix, matrix.newCursor(), objectiveIntVars = setOf(2),
+        )
 
-        assertFalse(delta.isEmpty)
+        assertTrue(result.changed)
         val ints = longArrayOf(0L, 0L, 3L)
-        delta.rebuild.rebuildInto(BooleanArray(0), ints)
+        matrix.composedRebuilds().rebuildInto(BooleanArray(0), ints)
         assertEquals(10L, ints[1])
         assertTrue(ints[0] + ints[1] <= 6L, "expected x0 + x1 <= 6, got ${ints[0]} + ${ints[1]}")
         assertTrue(ints[1] + ints[2] <= 20L)

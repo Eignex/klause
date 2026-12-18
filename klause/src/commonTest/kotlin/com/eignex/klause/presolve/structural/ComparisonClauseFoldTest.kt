@@ -12,10 +12,12 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.presolve.BakeConfig
-import com.eignex.klause.presolve.Presolve
-import com.eignex.klause.presolve.PresolveShared.withPassDelta
+import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.presolve.PresolveMatrix
+import com.eignex.klause.presolve.PresolveMatrixCodec
+import com.eignex.klause.presolve.Presolver
 import com.eignex.klause.presolve.asSampleLift
+import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.propagatorProjection
@@ -23,11 +25,44 @@ import com.eignex.klause.solver.Sample
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class ComparisonClauseFoldTest {
+    private class FoldOutcome(
+        val matrix: PresolveMatrix,
+        val changed: Boolean,
+    ) {
+        val problem: Problem get() = assertNotNull(PresolveMatrixCodec.materialize(matrix))
+        val reconstruct: ((Sample) -> Sample)? get() = matrix.composedRebuilds().asSampleLift()
+    }
+
+    private fun foldSource(
+        problem: Problem,
+        objectiveBoolVars: Set<Int> = emptySet(),
+        keepBinary: Boolean = false,
+    ): FoldOutcome {
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val res = ComparisonClauseFold.foldOnMatrix(
+            matrix, matrix.newCursor(), objectiveBoolVars = objectiveBoolVars, keepBinary = keepBinary,
+        )
+        return FoldOutcome(matrix, res.changed)
+    }
+
+    private fun foldFinite(
+        problem: BakedProblem,
+        objectiveBoolVars: Set<Int> = emptySet(),
+        keepBinary: Boolean = false,
+    ): FoldOutcome {
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        val res = ComparisonClauseFold.foldOnMatrix(
+            matrix, matrix.newCursor(), objectiveBoolVars = objectiveBoolVars, keepBinary = keepBinary,
+        )
+        return FoldOutcome(matrix, res.changed)
+    }
+
     @Test
     fun `source and finite folding should restore every original comparison independently of clause polarity`() {
         for (op in LinearOp.entries) {
@@ -41,8 +76,8 @@ class ComparisonClauseFoldTest {
                         Clause(intArrayOf(Lit.make(0, positive), Lit.make(1, true))),
                     ),
                 )
-                val source = ComparisonClauseFold.foldSource(model)
-                val finite = ComparisonClauseFold.fold(model.bake())
+                val source = foldSource(model)
+                val finite = foldFinite(model.bake())
                 for (x in 0L..2L) {
                     val expected = when (op) {
                         LinearOp.LE -> x <= 1L
@@ -52,7 +87,7 @@ class ComparisonClauseFoldTest {
                     }
                     val sample = Sample(booleanArrayOf(!expected, false), longArrayOf(x, 1))
                     val restored = listOf(
-                        assertNotNull(source.rebuild.asSampleLift())(sample),
+                        assertNotNull(source.reconstruct)(sample),
                         assertNotNull(finite.reconstruct)(sample),
                     )
 
@@ -81,11 +116,11 @@ class ComparisonClauseFoldTest {
             ),
         )
         val sample = Sample(booleanArrayOf(true, false, false, true), longArrayOf(0, 1, 1))
-        val source = ComparisonClauseFold.foldSource(model)
-        val finite = ComparisonClauseFold.fold(model.bake())
+        val source = foldSource(model)
+        val finite = foldFinite(model.bake())
 
         val restored = listOf(
-            assertNotNull(source.rebuild.asSampleLift())(sample),
+            assertNotNull(source.reconstruct)(sample),
             assertNotNull(finite.reconstruct)(sample),
         )
 
@@ -108,10 +143,10 @@ class ComparisonClauseFoldTest {
             ),
         )
         val sample = Sample(booleanArrayOf(false, true), longArrayOf(0, 2, 1, 1))
-        assertTrue(ComparisonClauseFold.foldSource(unfixed).isEmpty)
+        assertFalse(foldSource(unfixed).changed)
 
-        val delta = ComparisonClauseFold.fold(unfixed.bake())
-        val restored = assertNotNull(delta.reconstruct)(sample)
+        val folded = foldFinite(unfixed.bake())
+        val restored = assertNotNull(folded.reconstruct)(sample)
 
         assertContentEquals(booleanArrayOf(true, false), restored.bools)
         assertContentEquals(sample.ints, restored.ints)
@@ -132,10 +167,11 @@ class ComparisonClauseFoldTest {
         )
         val baked = model.bake()
 
-        val delta = Presolve.foldComparisonClauses(baked)
+        val res = Presolver.run(baked, PresolveConfig.parse("off,+comparison-clause").withEffort(maxRounds = 1))
 
-        assertEquals(3, delta.droppedIndices.size)
-        assertEquals(intSolutions(model), intSolutions(baked.withPassDelta(delta, BakeConfig.NONE)))
+        assertTrue(res.passesFired.isNotEmpty())
+        assertIs<ComparisonClause>(res.problem.factors.single())
+        assertEquals(intSolutions(model), intSolutions(res.problem))
     }
 
     @Test
@@ -150,11 +186,11 @@ class ComparisonClauseFoldTest {
             ),
         )
 
-        val source = ComparisonClauseFold.foldSource(model, keepBinary = true)
-        val finite = ComparisonClauseFold.fold(model.bake(), keepBinary = true)
+        val source = foldSource(model, keepBinary = true)
+        val finite = foldFinite(model.bake(), keepBinary = true)
 
-        assertTrue(source.isEmpty)
-        assertTrue(finite.isEmpty)
+        assertFalse(source.changed)
+        assertFalse(finite.changed)
     }
 
     @Test
@@ -170,11 +206,12 @@ class ComparisonClauseFoldTest {
             ),
         )
 
-        val source = ComparisonClauseFold.foldSource(model, keepBinary = true)
-        val finite = ComparisonClauseFold.fold(model.bake(), keepBinary = true)
+        val source = foldSource(model, keepBinary = true)
+        val finite = foldFinite(model.bake(), keepBinary = true)
 
-        for (folded in listOf(source.addedFactors, finite.addedFactors)) {
-            val clause = assertIs<ComparisonClause>(folded.single())
+        for (outcome in listOf(source, finite)) {
+            assertTrue(outcome.changed)
+            val clause = outcome.problem.factors.filterIsInstance<ComparisonClause>().single()
             assertContentEquals(intArrayOf(0, 1), clause.vars)
         }
     }
@@ -191,11 +228,12 @@ class ComparisonClauseFoldTest {
             ),
         )
 
-        val source = ComparisonClauseFold.foldSource(model, keepBinary = true)
-        val finite = ComparisonClauseFold.fold(model.bake(), keepBinary = true)
+        val source = foldSource(model, keepBinary = true)
+        val finite = foldFinite(model.bake(), keepBinary = true)
 
-        for (folded in listOf(source.addedFactors, finite.addedFactors)) {
-            val clause = assertIs<ComparisonClause>(folded.single())
+        for (outcome in listOf(source, finite)) {
+            assertTrue(outcome.changed)
+            val clause = assertIs<ComparisonClause>(outcome.problem.factors.single())
             assertContentEquals(intArrayOf(0, 1), clause.vars)
         }
     }
@@ -234,10 +272,10 @@ class ComparisonClauseFoldTest {
             openHi = booleanArrayOf(true, true),
         )
 
-        val delta = ComparisonClauseFold.foldSource(problem)
+        val outcome = foldSource(problem)
 
-        assertEquals(setOf(0, 1, 2), delta.droppedIndices.toSet())
-        val folded = assertIs<ComparisonClause>(delta.addedFactors.single())
+        assertTrue(outcome.changed)
+        val folded = assertIs<ComparisonClause>(outcome.problem.factors.single())
         assertContentEquals(intArrayOf(0, 1), folded.vars)
         assertContentEquals(arrayOf(LinearOp.LE, LinearOp.LE), folded.ops)
         assertContentEquals(longArrayOf(1, 1), folded.consts)
@@ -245,18 +283,14 @@ class ComparisonClauseFoldTest {
 
     @Test
     fun `source folding should keep a term over an open column out of the bound`() {
-        val delta = ComparisonClauseFold.foldSource(constantShifted(openConstants = true))
-
-        assertTrue(delta.isEmpty)
+        assertFalse(foldSource(constantShifted(openConstants = true)).changed)
     }
 
     @Test
     fun `an indicator the objective weighs should keep its reified definition`() {
         val problem = constantShifted(openConstants = false)
 
-        val delta = ComparisonClauseFold.foldSource(problem, objectiveBoolVars = setOf(1))
-
-        assertTrue(delta.isEmpty)
+        assertFalse(foldSource(problem, objectiveBoolVars = setOf(1)).changed)
     }
 
     private fun intSolutions(problem: Problem): HashSet<List<Long>> = BacktrackSolver(problem.bake())
@@ -275,12 +309,11 @@ class ComparisonClauseFoldTest {
             ),
         )
         val baked = problem.bake()
-        val delta = Presolve.foldComparisonClauses(baked)
-        assertTrue(delta.addedFactors.single() is ComparisonClause)
-        val reduced = baked.withPassDelta(delta, BakeConfig.NONE)
+        val res = Presolver.run(baked, PresolveConfig.parse("off,+comparison-clause").withEffort(maxRounds = 1))
+        assertTrue(res.problem.factors.single() is ComparisonClause)
         val brute = HashSet<List<Long>>()
         for (a in 0..3) for (b in 0..3) if (a >= 2 || b <= 1) brute.add(listOf(a.toLong(), b.toLong()))
-        assertEquals(brute, intSolutions(reduced))
+        assertEquals(brute, intSolutions(res.problem))
     }
 
     @Test
@@ -296,9 +329,7 @@ class ComparisonClauseFoldTest {
                 Clause(intArrayOf(Lit.make(0, true))),
             ),
         )
-        val baked = problem.bake()
-        val delta = Presolve.foldComparisonClauses(baked)
-        assertTrue(delta.isEmpty)
+        assertFalse(foldFinite(problem.bake()).changed)
     }
 
     @Test
@@ -317,9 +348,7 @@ class ComparisonClauseFoldTest {
             ),
         )
 
-        val delta = ComparisonClauseFold.fold(problem.bake())
-
-        assertTrue(delta.isEmpty)
+        assertFalse(foldFinite(problem.bake()).changed)
     }
 
     @Test
@@ -334,8 +363,6 @@ class ComparisonClauseFoldTest {
                 Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
             ),
         )
-        val baked = problem.bake()
-        val delta = Presolve.foldComparisonClauses(baked)
-        assertTrue(delta.isEmpty)
+        assertFalse(foldFinite(problem.bake()).changed)
     }
 }

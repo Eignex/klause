@@ -7,6 +7,7 @@ import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.presolve.linear.AffineMatrixOptions
 import com.eignex.klause.presolve.linear.AffineSingletons
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
@@ -140,13 +141,17 @@ class PresolveStructuralImpactTest {
     fun `interrupted protection discovery should publish no affine elimination`() {
         val source = Problem(0, 2, arrayOf(IntDomain(1, 3), IntDomain(0, 2)),
             listOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1)))
+        val matrix = checkNotNull(PresolveMatrixCodec.load(source, foldSingleVar = false))
         val budget = PresolveBudget(1)
 
-        val delta = AffineSingletons.eliminateSourceAffineSingletons(
-            source, cancellation = budget.orSpent(ExecutionControl.Never), preserveStructure = true,
+        val result = AffineSingletons.eliminateOnMatrix(
+            matrix,
+            matrix.newCursor(),
+            AffineMatrixOptions(isFinite = false, preserveStructure = true),
+            budget.orSpent(ExecutionControl.Never),
         )
 
-        assertTrue(delta.isEmpty)
+        assertTrue(!result.changed)
         assertTrue(budget.spent() >= 1L)
     }
 

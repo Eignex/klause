@@ -26,16 +26,39 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class CoverColumnDominanceTest {
+    private fun pins(
+        problem: Problem,
+        costs: Map<Int, Long>,
+        control: ExecutionControl = ExecutionControl.Never,
+    ): List<Clause> {
+        val matrix = assertNotNull(
+            PresolveMatrixCodec.load(problem, control = ExecutionControl.Never, foldSingleVar = false),
+        )
+        val result = CoverColumnDominance.pinOnMatrix(matrix, costs, control)
+        if (!result.changed) return emptyList()
+        val out = ArrayList<Clause>()
+        for (b in 0 until matrix.numBoolVars) {
+            if (matrix.columns.isNewlyPinnedBool(b)) {
+                out.add(Clause(intArrayOf(Lit.make(b, false))))
+            }
+        }
+        return out
+    }
+
     @Test
     fun `a strictly cheaper covering column should replace the expensive column in both lanes`() {
         val problem = Problem(2, 0, emptyArray(), listOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))))
-        val costs = mapOf(0 to 2L, 1 to 1L)
+        val context = PresolveContext(objectiveBoolCoeffs = mapOf(0 to 2L, 1 to 1L))
+        val config = PresolveConfig.parse("off,+dual-fix").withEffort(maxRounds = 1)
 
-        val source = Presolve.fixDominatedSourceVariables(problem, emptyMap(), costs)
-        val finite = Presolve.fixDominatedVariables(problem.bake(), emptyMap(), costs)
+        val source = Presolver.runSource(problem, config, context)
+        val finite = Presolver.run(problem.bake(), config, context)
 
-        assertEquals(listOf(Lit.make(0, false)), source.addedFactors.map { (it as Clause).literals.single() })
-        assertEquals(listOf(Lit.make(0, false)), finite.addedFactors.map { (it as Clause).literals.single() })
+        assertTrue(source.problem.factors.any {
+            it is Clause &&
+                it.literals.contentEquals(intArrayOf(Lit.make(0, false)))
+        })
+        assertEquals(false, (finite.problem.rootDeductions as? PropagationResult.Implied)?.boolValueOrNull(0))
     }
 
     @Test
@@ -51,11 +74,25 @@ class CoverColumnDominanceTest {
         val context = PresolveContext.of(LinearObjective(boolWeights = weights))
         val budget = PresolveBudget(2300)
 
-        val pins = CoverColumnDominance.pins(
-            problem, context.objectiveBoolCoeffs, budget.orSpent(ExecutionControl.Never),
-        )
+        val pins = pins(problem, context.objectiveBoolCoeffs, budget.orSpent(ExecutionControl.Never))
 
-        assertEquals(listOf(Lit.make(expensive, false)), pins.map { (it as Clause).literals.single() })
+        assertEquals(listOf(Lit.make(expensive, false)), pins.map { it.literals.single() })
+    }
+
+    @Test
+    fun `a tight budget slice should interrupt before upfront column buffer allocation`() {
+        val numBools = 512
+        val clause = Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))
+        val problem = Problem(numBools, 0, emptyArray(), listOf(clause))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val costs = mapOf(0 to 2L, 1 to 1L)
+        val budget = PresolveBudget(64)
+
+        val result = CoverColumnDominance.pinOnMatrix(matrix, costs, budget.orSpent(ExecutionControl.Never))
+
+        assertFalse(result.changed)
+        assertTrue(result.interrupted)
+        assertTrue(budget.spent() <= 2L)
     }
 
     @Test
@@ -70,11 +107,11 @@ class CoverColumnDominanceTest {
         weights[cheapest] = 1
         val context = PresolveContext.of(LinearObjective(boolWeights = weights))
 
-        val pins = CoverColumnDominance.pins(problem, context.objectiveBoolCoeffs, ExecutionControl.Never)
+        val pins = pins(problem, context.objectiveBoolCoeffs, ExecutionControl.Never)
 
         assertEquals(
             (negativeCount until cheapest).map { Lit.make(it, false) },
-            pins.map { (it as Clause).literals.single() },
+            pins.map { it.literals.single() },
         )
     }
 
@@ -102,9 +139,14 @@ class CoverColumnDominanceTest {
         val problem = Problem(2, 0, emptyArray(), listOf(row))
         val context = PresolveContext(objectiveBoolCoeffs = mapOf(0 to -1L, 1 to 0L))
 
-        val delta = PresolvePass.DUAL_FIX.applySource(problem, context)
+        val reduced = Presolver.runSource(
+            problem, PresolveConfig.parse("off,+dual-fix").withEffort(maxRounds = 1), context,
+        )
 
-        assertTrue(delta.addedFactors.any { it is Clause && it.literals.contentEquals(intArrayOf(Lit.make(0, true))) })
+        assertTrue(reduced.problem.factors.any {
+            it is Clause &&
+                it.literals.contentEquals(intArrayOf(Lit.make(0, true)))
+        })
     }
 
     @Test
@@ -113,10 +155,10 @@ class CoverColumnDominanceTest {
             val clause = Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)))
             val problem = Problem(3, 0, emptyArray(), listOf(clause))
 
-            val pins = CoverColumnDominance.pins(problem, costs, ExecutionControl.Never)
+            val pins = pins(problem, costs, ExecutionControl.Never)
 
             assertEquals(2, pins.size)
-            val remaining = (0 until 8).filter { mask -> holds(clause, mask) && pins.all { holds(it as Clause, mask) } }
+            val remaining = (0 until 8).filter { mask -> holds(clause, mask) && pins.all { holds(it, mask) } }
             assertEquals(1, remaining.size)
             assertEquals(1L, costs.entries.sumOf { (v, c) -> if (remaining.single() and (1 shl v) != 0) c else 0L })
         }
@@ -132,7 +174,7 @@ class CoverColumnDominanceTest {
         )) {
             val context = PresolveContext.of(objective)
 
-            val pins = CoverColumnDominance.pins(problem, context.objectiveBoolCoeffs, ExecutionControl.Never)
+            val pins = pins(problem, context.objectiveBoolCoeffs, ExecutionControl.Never)
 
             assertTrue(pins.isEmpty())
         }
@@ -142,9 +184,9 @@ class CoverColumnDominanceTest {
     fun `an absent replacement cost should mean zero`() {
         val problem = Problem(2, 0, emptyArray(), listOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))))
 
-        val pins = CoverColumnDominance.pins(problem, mapOf(0 to 2L), ExecutionControl.Never)
+        val pins = pins(problem, mapOf(0 to 2L), ExecutionControl.Never)
 
-        assertEquals(listOf(Lit.make(0, false)), pins.map { (it as Clause).literals.single() })
+        assertEquals(listOf(Lit.make(0, false)), pins.map { it.literals.single() })
     }
 
     @Test
@@ -167,8 +209,7 @@ class CoverColumnDominanceTest {
                     )
                 )
 
-                assertTrue(CoverColumnDominance.pins(problem, mapOf(0 to 2L, 1 to 1L),
-                    ExecutionControl.Never).isEmpty())
+                assertTrue(pins(problem, mapOf(0 to 2L, 1 to 1L), ExecutionControl.Never).isEmpty())
             }
         }
     }
@@ -182,7 +223,7 @@ class CoverColumnDominanceTest {
         factors.add(Clause(intArrayOf(Lit.make(1, true), Lit.make(3, true))))
         val problem = Problem(4, 0, emptyArray(), factors)
 
-        val pins = CoverColumnDominance.pins(problem, mapOf(0 to 2L, 1 to 1L, 2 to 3L, 3 to 3L), ExecutionControl.Never)
+        val pins = pins(problem, mapOf(0 to 2L, 1 to 1L, 2 to 3L, 3 to 3L), ExecutionControl.Never)
 
         assertTrue(pins.isEmpty())
     }
@@ -199,11 +240,11 @@ class CoverColumnDominanceTest {
         for (limit in 0L..100L) {
             val budget = PresolveBudget(limit)
 
-            val pins = CoverColumnDominance.pins(problem, costs, budget.orSpent(ExecutionControl.Never))
+            val pins = pins(problem, costs, budget.orSpent(ExecutionControl.Never))
 
             assertTrue(budget.spent() <= limit)
             val feasible = (0 until 16).filter { mask -> clauses.all { holds(it, mask) } }
-            val reduced = feasible.filter { mask -> pins.all { holds(it as Clause, mask) } }
+            val reduced = feasible.filter { mask -> pins.all { holds(it, mask) } }
             fun cost(mask: Int) = costs.entries.sumOf { (v, c) -> if (mask and (1 shl v) != 0) c else 0L }
             assertEquals(feasible.minOf(::cost), reduced.minOf(::cost))
             if (budget.spent() < limit) completePins = pins.isNotEmpty()
@@ -223,7 +264,7 @@ class CoverColumnDominanceTest {
         for (limit in 0L..40L) {
             val budget = PresolveBudget(limit)
 
-            val pins = CoverColumnDominance.pins(
+            val pins = pins(
                 problem,
                 mapOf(0 to 2L, 1 to 1L),
                 budget.orSpent(ExecutionControl.Never),
@@ -241,13 +282,12 @@ class CoverColumnDominanceTest {
                 Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
             )
         )
-        val context = PresolveContext(
-            objectiveBoolCoeffs = mapOf(0 to 2L, 1 to 1L),
-            cancellation = ExecutionControl { true },
-        )
+        val cancel = ExecutionControl { true }
+        val context = PresolveContext(objectiveBoolCoeffs = mapOf(0 to 2L, 1 to 1L), cancellation = cancel)
+        val config = PresolveConfig.parse("off,+dual-fix").withEffort(maxRounds = 1)
 
-        assertTrue(PresolvePass.DUAL_FIX.applySource(problem, context).isEmpty)
-        assertTrue(PresolvePass.DUAL_FIX.applyFinite(problem.bake(), context).isEmpty)
+        assertTrue(Presolver.runSource(problem, config, context, cancel).passesFired.isEmpty())
+        assertTrue(Presolver.run(problem.bake(), config, context, cancel).passesFired.isEmpty())
     }
 
     @Test
@@ -260,7 +300,7 @@ class CoverColumnDominanceTest {
         val budget = PresolveBudget(Long.MAX_VALUE)
         val costs = (0 until width).associateWith { it.toLong() + 1L }
 
-        val pins = CoverColumnDominance.pins(problem, costs, budget.orSpent(ExecutionControl.Never))
+        val pins = pins(problem, costs, budget.orSpent(ExecutionControl.Never))
 
         assertTrue(pins.isEmpty())
         val indexEntries = 1L + width + width + 2L * width * (width - 1)

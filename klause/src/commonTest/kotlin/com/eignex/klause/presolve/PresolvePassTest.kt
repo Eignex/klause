@@ -6,6 +6,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.result.PresolveInvocationOutcome
 import com.eignex.klause.util.ExecutionControl
@@ -15,6 +16,34 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class PresolvePassTest {
+    private fun applyFiniteMatrix(
+        pass: PresolvePass,
+        problem: BakedProblem,
+        context: PresolveContext = PresolveContext.EMPTY,
+    ): Pair<MatrixPassResult, PresolveMatrix?> {
+        val control = context.cancellation
+        if (control()) return MatrixPassResult(changed = false, infeasible = false, interrupted = true) to null
+        val matrix = PresolveMatrixCodec.loadFinite(
+            problem, objective = context.linearObjective, control = control, foldSingleVar = false,
+        ) ?: return MatrixPassResult(changed = false, infeasible = false, interrupted = true) to null
+        val state = MatrixPassState(isFinite = true, passes = listOf(pass), finiteBase = problem)
+        return pass.applyMatrix(matrix, state, context, control) to matrix
+    }
+
+    private fun applySourceMatrix(
+        pass: PresolvePass,
+        problem: Problem,
+        context: PresolveContext = PresolveContext.EMPTY,
+    ): Pair<MatrixPassResult, PresolveMatrix?> {
+        val control = context.cancellation
+        if (control()) return MatrixPassResult(changed = false, infeasible = false, interrupted = true) to null
+        val matrix = PresolveMatrixCodec.load(
+            problem, objective = context.linearObjective, control = control, foldSingleVar = false,
+        ) ?: return MatrixPassResult(changed = false, infeasible = false, interrupted = true) to null
+        val state = MatrixPassState(isFinite = false, passes = listOf(pass))
+        return pass.applyMatrix(matrix, state, context, control) to matrix
+    }
+
     @Test
     fun `finite passes should poll the supplied cancellation before making reductions`() {
         val probing = Problem(
@@ -35,16 +64,16 @@ class PresolvePassTest {
             PresolvePass.PROBE to probing,
             PresolvePass.IMPLICATION_GRAPH to implications,
         )) {
-            assertFalse(pass.applyFinite(problem, PresolveContext.EMPTY).isEmpty, pass.id)
+            assertTrue(applyFiniteMatrix(pass, problem).first.changed, pass.id)
             var polls = 0
             val context = PresolveContext(cancellation = ExecutionControl {
                 polls++
                 true
             })
 
-            val delta = pass.applyFinite(problem, context)
+            val (result, _) = applyFiniteMatrix(pass, problem, context)
 
-            assertTrue(delta.isEmpty, pass.id)
+            assertFalse(result.changed, pass.id)
             assertTrue(polls > 0, pass.id)
         }
     }
@@ -63,7 +92,7 @@ class PresolvePassTest {
             val budget = PresolveBudget(Long.MAX_VALUE)
             val context = PresolveContext(cancellation = budget.orSpent(ExecutionControl.Never))
 
-            pass.applyFinite(problem, context)
+            applyFiniteMatrix(pass, problem, context)
 
             assertTrue(budget.rootConstructionEntries > 0, pass.id)
             assertTrue(budget.rootPropagationWork > 0, pass.id)
@@ -82,8 +111,8 @@ class PresolvePassTest {
             val limited = PresolveBudget(1)
             val unlimited = PresolveBudget(Long.MAX_VALUE)
 
-            pass.applyFinite(problem, PresolveContext(cancellation = limited.orSpent(ExecutionControl.Never)))
-            pass.applyFinite(problem, PresolveContext(cancellation = unlimited.orSpent(ExecutionControl.Never)))
+            applyFiniteMatrix(pass, problem, PresolveContext(cancellation = limited.orSpent(ExecutionControl.Never)))
+            applyFiniteMatrix(pass, problem, PresolveContext(cancellation = unlimited.orSpent(ExecutionControl.Never)))
 
             assertTrue(limited.remaining() == 0L, pass.id)
             assertEquals(0L, limited.rootConstructionEntries, pass.id)
@@ -103,22 +132,24 @@ class PresolvePassTest {
             val sourceBudget = PresolveBudget(10_000L)
             val finiteBudget = PresolveBudget(10_000L)
 
-            val sourceDelta = pass.applySource(
-                source, PresolveContext(cancellation = sourceBudget.orSpent(ExecutionControl.Never)),
+            val (sourceRes, sourceMatrix) = applySourceMatrix(
+                pass, source, PresolveContext(cancellation = sourceBudget.orSpent(ExecutionControl.Never)),
             )
-            val finiteDelta = pass.applyFinite(
-                finite, PresolveContext(cancellation = finiteBudget.orSpent(ExecutionControl.Never)),
+            val (finiteRes, finiteMatrix) = applyFiniteMatrix(
+                pass, finite, PresolveContext(cancellation = finiteBudget.orSpent(ExecutionControl.Never)),
             )
 
-            assertFalse(sourceDelta.isEmpty)
-            assertFalse(sourceDelta.rebuild.isEmpty)
-            assertFalse(finiteDelta.isEmpty)
-            assertFalse(finiteDelta.rebuild.isEmpty)
+            assertTrue(sourceRes.changed)
+            val sourceRebuild = checkNotNull(sourceMatrix).composedRebuilds()
+            assertFalse(sourceRebuild.isEmpty)
+            assertTrue(finiteRes.changed)
+            val finiteRebuild = checkNotNull(finiteMatrix).composedRebuilds()
+            assertFalse(finiteRebuild.isEmpty)
             assertEquals(sourceBudget.spent(), finiteBudget.spent())
             assertTrue(sourceBudget.spent() in 1L..999L)
             for (mask in 0 until 4) {
                 val point = BooleanArray(2) { mask and (1 shl it) != 0 }
-                for (rebuild in listOf(sourceDelta.rebuild, finiteDelta.rebuild)) {
+                for (rebuild in listOf(sourceRebuild, finiteRebuild)) {
                     val lifted = point.copyOf()
                     rebuild.rebuildInto(lifted)
                     assertTrue(source.factors.filterIsInstance<Clause>().all { clause ->

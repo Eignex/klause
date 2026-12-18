@@ -13,7 +13,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.RootDomains
-import com.eignex.klause.presolve.PresolveShared.withPassDelta
+import com.eignex.klause.presolve.linear.AffineMatrixOptions
 import com.eignex.klause.presolve.linear.AffineSingletons
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
@@ -58,9 +58,15 @@ class AffinePivotOrderTest {
         """.trimIndent())
         val objective = assertNotNull(parsed.objective).toLinearObjective()
 
-        val delta = AffineSingletons.eliminateSourceAffineSingletons(parsed.problem, objective = objective,
-            pivotOrder = AffinePivotOrder.REWRITE_COST)
-        val lift = assertNotNull(delta.rebuild.asSampleLift(),
+        val matrix = assertNotNull(
+            PresolveMatrixCodec.load(parsed.problem, objective = objective, foldSingleVar = false),
+        )
+        AffineSingletons.eliminateOnMatrix(
+            matrix,
+            matrix.newCursor(),
+            AffineMatrixOptions(objective = objective, isFinite = false, pivotOrder = AffinePivotOrder.REWRITE_COST),
+        )
+        val lift = assertNotNull(matrix.composedRebuilds().asSampleLift(),
             "${parsed.problem.factors.map { it::class.simpleName }} $objective")
         val rebuilt = lift(Sample(
             BooleanArray(parsed.problem.numBoolVars) { true },
@@ -120,10 +126,15 @@ class AffinePivotOrderTest {
             Linear(intArrayOf(1, -1), intArrayOf(3, 6), LinearOp.GE, -2),
         ))
 
-        val delta = AffineSingletons.eliminateSourceAffineSingletons(source,
-            cancellation = ExecutionControl { stopped }, pivotOrder = AffinePivotOrder.REWRITE_COST)
+        val matrix = assertNotNull(PresolveMatrixCodec.load(source, foldSingleVar = false))
+        val result = AffineSingletons.eliminateOnMatrix(
+            matrix,
+            matrix.newCursor(),
+            AffineMatrixOptions(isFinite = false, pivotOrder = AffinePivotOrder.REWRITE_COST),
+            ExecutionControl { stopped },
+        )
 
-        assertFalse(delta.isEmpty)
+        assertTrue(result.changed)
     }
 
     @Test
@@ -140,11 +151,16 @@ class AffinePivotOrderTest {
             Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.EQ, 4), consumer,
         ))
 
-        val delta = AffineSingletons.eliminateSourceAffineSingletons(source,
-            cancellation = ExecutionControl { stopped }, pivotOrder = AffinePivotOrder.REWRITE_COST,
-            objective = LinearObjective(intCoefficients = longArrayOf(1, 0, 0, 0)))
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 0, 0, 0))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(source, objective = objective, foldSingleVar = false))
+        val result = AffineSingletons.eliminateOnMatrix(
+            matrix,
+            matrix.newCursor(),
+            AffineMatrixOptions(objective = objective, isFinite = false, pivotOrder = AffinePivotOrder.REWRITE_COST),
+            ExecutionControl { stopped },
+        )
 
-        assertFalse(delta.isEmpty)
+        assertTrue(result.changed)
     }
 
     @Test
@@ -201,10 +217,15 @@ class AffinePivotOrderTest {
             Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1), consumer,
         ))
 
-        val delta = AffineSingletons.eliminateSourceAffineSingletons(source,
-            cancellation = ExecutionControl { stopped }, pivotOrder = AffinePivotOrder.REWRITE_COST)
+        val matrix = assertNotNull(PresolveMatrixCodec.load(source, foldSingleVar = false))
+        val result = AffineSingletons.eliminateOnMatrix(
+            matrix,
+            matrix.newCursor(),
+            AffineMatrixOptions(isFinite = false, pivotOrder = AffinePivotOrder.REWRITE_COST),
+            ExecutionControl { stopped },
+        )
 
-        assertTrue(delta.isEmpty)
+        assertFalse(result.changed)
     }
 
     @Test
@@ -296,7 +317,10 @@ class AffinePivotOrderTest {
 
     private fun reduce(problem: Problem, order: AffinePivotOrder): Problem {
         val baked = problem.bake()
-        return baked.withPassDelta(Presolve.eliminateAffineSingletons(baked, pivotOrder = order), BakeConfig.NONE)
+        return Presolver.run(
+            baked,
+            PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1).withAffinePivotOrder(order),
+        ).problem
     }
 
     private fun totalTerms(problem: Problem): Int = problem.factors.filterIsInstance<Linear>().sumOf { it.vars.size }

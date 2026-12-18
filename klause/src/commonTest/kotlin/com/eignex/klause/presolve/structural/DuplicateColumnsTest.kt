@@ -10,13 +10,10 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.presolve.BakeConfig
-import com.eignex.klause.presolve.Presolve
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveContext
 import com.eignex.klause.presolve.PresolveMatrixCodec
-import com.eignex.klause.presolve.PresolveShared.withPassDelta
 import com.eignex.klause.presolve.Presolver
 import com.eignex.klause.presolve.retainedCoordinates
 import com.eignex.klause.propagation.Assumptions
@@ -63,24 +60,44 @@ class DuplicateColumnsTest {
             // Interrupt during matrix load.
             forms = 0
             val loadToken = ExecutionControl { forms >= 3 }
-            val loadEmpty = if (source) {
-                DuplicateColumns.mergeSourceDuplicateColumns(problem, emptySet(), loadToken).isEmpty
+            val loaded = if (source) {
+                PresolveMatrixCodec.load(problem, control = loadToken, foldSingleVar = false)
             } else {
-                DuplicateColumns.mergeDuplicateColumns(problem, cancellation = loadToken).isEmpty
+                PresolveMatrixCodec.loadFinite(problem, control = loadToken, foldSingleVar = false)
             }
-            assertTrue(loadEmpty, "load $source")
-            assertEquals(2L, problem.rootIntDomain(0).max)
+            if (loaded != null) {
+                val loadRes = DuplicateColumns.mergeOnMatrix(
+                    loaded, loaded.newCursor(), emptySet(), isFinite = !source, control = loadToken,
+                )
+                assertFalse(loadRes.changed, "load $source")
+                assertTrue(loadRes.interrupted, "load $source")
+                if (source) {
+                    assertFalse(loaded.columns.hasIntUpper(0))
+                } else {
+                    assertEquals(2L, loaded.columns.intUpper(0))
+                }
+            }
 
             // Interrupt during merge scan / rewrite transaction.
+            val mergeMatrix = assertNotNull(
+                if (source) {
+                    PresolveMatrixCodec.load(problem, foldSingleVar = false)
+                } else {
+                    PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false)
+                },
+            )
             val mergeBudget = PresolveBudget(60L)
             val mergeToken = mergeBudget.orSpent(ExecutionControl.Never)
-            val mergeEmpty = if (source) {
-                DuplicateColumns.mergeSourceDuplicateColumns(problem, emptySet(), mergeToken).isEmpty
+            val mergeRes = DuplicateColumns.mergeOnMatrix(
+                mergeMatrix, mergeMatrix.newCursor(), emptySet(), isFinite = !source, control = mergeToken,
+            )
+            assertFalse(mergeRes.changed, "merge $source")
+            assertTrue(mergeRes.interrupted, "merge $source")
+            if (source) {
+                assertFalse(mergeMatrix.columns.hasIntUpper(0))
             } else {
-                DuplicateColumns.mergeDuplicateColumns(problem, cancellation = mergeToken).isEmpty
+                assertEquals(2L, mergeMatrix.columns.intUpper(0))
             }
-            assertTrue(mergeEmpty, "merge $source")
-            assertEquals(2L, problem.rootIntDomain(0).max)
         }
     }
 
@@ -110,12 +127,17 @@ class DuplicateColumnsTest {
         val domains = arrayOf(IntDomain(0, top), IntDomain(0, top), IntDomain(0, 5), IntDomain(0, 5))
         val problem = BakedProblem(0, 4, domains, listOf(wide, narrow), alreadyFolded = true)
 
-        val delta = DuplicateColumns.mergeDuplicateColumns(problem)
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        val res = DuplicateColumns.mergeOnMatrix(matrix, matrix.newCursor(), emptySet(), isFinite = true)
 
-        assertEquals(listOf(1), delta.droppedIndices.toList())
-        assertEquals(listOf(2), assertIs<Linear>(delta.addedFactors.single()).vars.toList())
-        assertEquals(listOf(top, top, 10L, 5L), checkNotNull(delta.domains).map { it.max })
-        val point = checkNotNull(delta.reconstruct)(Sample(BooleanArray(0), longArrayOf(top, 0, 7, 0)))
+        assertTrue(res.changed)
+        val materialized = assertNotNull(PresolveMatrixCodec.materialize(matrix))
+        assertEquals(2, materialized.factors.size)
+        assertEquals(listOf(2), assertIs<Linear>(materialized.factors[1]).vars.toList())
+        assertEquals(listOf(top, top, 10L, 5L), List(4) { matrix.columns.intUpper(it) })
+        val point = DuplicateColumnMerges(res.finiteBatches).reconstruct(
+            Sample(BooleanArray(0), longArrayOf(top, 0, 7, 0)),
+        )
         assertEquals(listOf(top, 0L, 2L, 5L), point.ints.toList())
     }
 
@@ -134,10 +156,11 @@ class DuplicateColumnsTest {
             alreadyFolded = true,
         )
 
-        val delta = DuplicateColumns.mergeDuplicateColumns(problem)
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        val res = DuplicateColumns.mergeOnMatrix(matrix, matrix.newCursor(), emptySet(), isFinite = true)
 
-        assertTrue(!delta.isEmpty)
-        val reconstruct = checkNotNull(delta.reconstruct)
+        assertTrue(res.changed)
+        val reconstruct = DuplicateColumnMerges(res.finiteBatches)::reconstruct
         for (z in -25L..25L) {
             val result = reconstruct(Sample(BooleanArray(0), longArrayOf(z, 0, 0))).ints
             for (v in domains.indices) assertTrue(result[v] in domains[v].min..domains[v].max)
@@ -166,10 +189,10 @@ class DuplicateColumnsTest {
 
     private fun checkRoundTrip(name: String, original: Problem, expectMerged: Boolean, expectSat: Boolean) {
         val baked = original.bake()
-        val delta = Presolve.mergeDuplicateColumns(baked)
-        assertEquals(expectMerged, !delta.isEmpty, "$name: merge expectation wrong")
-        val reduced = baked.withPassDelta(delta, BakeConfig.NONE)
-        val reconstruct = delta.reconstruct ?: { it }
+        val res = Presolver.run(baked, PresolveConfig.parse("off,+dup-columns").withEffort(maxRounds = 1))
+        assertEquals(expectMerged, res.passesFired.isNotEmpty(), "$name: merge expectation wrong")
+        val reduced = res.problem
+        val reconstruct = res.reconstruct
         assertEquals(expectSat, verdictSat(original), "$name: original verdict unexpected")
         assertEquals(verdictSat(original), verdictSat(reduced), "$name: verdict changed by merge")
         if (verdictSat(reduced)) {
@@ -196,12 +219,13 @@ class DuplicateColumnsTest {
     @Test
     fun `source merging should fold a column closed at zero into a representative open above`() {
         val model = sourceModel(IntDomain(0, 100), IntDomain(0, 5), openHi = booleanArrayOf(true, false, false))
-        val delta = Presolve.mergeSourceDuplicateColumns(model, emptySet(), ExecutionControl.Never)
+        val res = Presolver.runSource(model, PresolveConfig.parse("off,+dup-columns").withEffort(maxRounds = 1))
         val ints = longArrayOf(12, 0, 3)
 
-        delta.rebuild.rebuildInto(BooleanArray(0), ints)
+        res.rebuild.rebuildInto(BooleanArray(0), ints)
 
-        assertTrue(delta.addedFactors.none { 1 in it.intVars })
+        assertTrue(res.passesFired.isNotEmpty())
+        assertTrue(res.problem.factors.none { 1 in it.intVars })
         assertEquals(listOf(7L, 5L), ints.take(2), "y takes all it can of 12, x the rest")
     }
 
@@ -209,11 +233,12 @@ class DuplicateColumnsTest {
     fun `source merging should split an aggregate of two free columns`() {
         val free = booleanArrayOf(true, true, false)
         val model = sourceModel(IntDomain(0, 9), IntDomain(0, 9), openLo = free, openHi = free)
-        val delta = Presolve.mergeSourceDuplicateColumns(model, emptySet(), ExecutionControl.Never)
+        val res = Presolver.runSource(model, PresolveConfig.parse("off,+dup-columns").withEffort(maxRounds = 1))
         val ints = arrayOf(bigIntOf(-3), BIG_ZERO, BIG_ZERO)
 
-        delta.rebuild.rebuildInto(BooleanArray(0), ints)
+        res.rebuild.rebuildInto(BooleanArray(0), ints)
 
+        assertTrue(res.passesFired.isNotEmpty())
         assertEquals(listOf(bigIntOf(-3), BIG_ZERO), ints.take(2))
     }
 
@@ -221,9 +246,9 @@ class DuplicateColumnsTest {
     fun `source merging should leave closed columns whose aggregate would need a wider range`() {
         val model = sourceModel(IntDomain(0, 9), IntDomain(1, 5))
 
-        val delta = Presolve.mergeSourceDuplicateColumns(model, emptySet(), ExecutionControl.Never)
+        val res = Presolver.runSource(model, PresolveConfig.parse("off,+dup-columns").withEffort(maxRounds = 1))
 
-        assertTrue(delta.isEmpty)
+        assertTrue(res.passesFired.isEmpty())
     }
 
     @Test
@@ -239,9 +264,9 @@ class DuplicateColumnsTest {
                 ),
             )
 
-            val delta = DuplicateColumns.mergeSourceDuplicateColumns(problem, emptySet())
+            val res = Presolver.runSource(problem, PresolveConfig.parse("off,+dup-columns").withEffort(maxRounds = 1))
 
-            assertTrue(delta.isEmpty)
+            assertTrue(res.passesFired.isEmpty())
         }
     }
 
@@ -253,9 +278,9 @@ class DuplicateColumnsTest {
             openHi = booleanArrayOf(true, false, false),
         )
 
-        val delta = Presolve.mergeSourceDuplicateColumns(model, emptySet(), ExecutionControl.Never)
+        val res = Presolver.runSource(model, PresolveConfig.parse("off,+dup-columns").withEffort(maxRounds = 1))
 
-        assertTrue(delta.isEmpty)
+        assertTrue(res.passesFired.isEmpty())
     }
 
     @Test
@@ -298,11 +323,11 @@ class DuplicateColumnsTest {
                 Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
             ),
         )
-        val full = Presolve.mergeDuplicateColumns(problem.bake())
+        val full = Presolver.run(problem.bake(), PresolveConfig.parse("off,+dup-columns").withEffort(maxRounds = 1))
         val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem.bake(), foldSingleVar = false))
         val incremental = DuplicateColumns.mergeOnMatrix(matrix, matrix.newCursor(), emptySet(), isFinite = true)
         assertTrue(incremental.changed)
-        assertTrue(!full.isEmpty)
+        assertTrue(full.passesFired.isNotEmpty())
     }
 
     @Test
@@ -330,12 +355,18 @@ class DuplicateColumnsTest {
         val shared = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10)
         val unequal = Linear(intArrayOf(1, 2), intArrayOf(0, 1), LinearOp.LE, 10)
         val first = Problem(0, 2, Array(2) { IntDomain(0, 5) }, listOf(shared)).bake()
-        val second = Problem(0, 2, Array(2) { IntDomain(0, 5) }, listOf(unequal)).bake()
-        assertTrue(!DuplicateColumns.mergeDuplicateColumns(first).isEmpty)
+        val firstMatrix = assertNotNull(PresolveMatrixCodec.loadFinite(first, foldSingleVar = false))
+        val firstRes = DuplicateColumns.mergeOnMatrix(
+            firstMatrix, firstMatrix.newCursor(), emptySet(), isFinite = true,
+        )
+        assertTrue(firstRes.changed)
 
-        val delta = DuplicateColumns.mergeDuplicateColumns(second)
-
-        assertTrue(delta.isEmpty)
+        val replaced = assertNotNull(PresolveMatrixCodec.loadFinite(first, foldSingleVar = false))
+        replaced.replaceRow(0, PresolveMatrixCodec.rowFromLinear(unequal), foldSingleVar = false)
+        val replacedRes = DuplicateColumns.mergeOnMatrix(
+            replaced, replaced.newCursor(), emptySet(), isFinite = true,
+        )
+        assertFalse(replacedRes.changed)
     }
 
     @Test

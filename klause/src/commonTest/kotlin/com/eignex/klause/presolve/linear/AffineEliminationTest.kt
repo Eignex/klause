@@ -13,10 +13,9 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.AffinePivotOrder
-import com.eignex.klause.presolve.BakeConfig
-import com.eignex.klause.presolve.Presolve
-import com.eignex.klause.presolve.PresolveShared.withPassDelta
-import com.eignex.klause.presolve.PresolveShared.withSourcePassDelta
+import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.presolve.PresolveContext
+import com.eignex.klause.presolve.Presolver
 import com.eignex.klause.presolve.asSampleLift
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
@@ -26,11 +25,9 @@ import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -45,10 +42,15 @@ class AffineEliminationTest {
             modelBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(4, 4), openLo = null, openHi = null),
         )
 
-        val delta = AffineSingletons.eliminateSourceAffineSingletons(source, objectiveIntVars = setOf(1))
-        val reduced = assertNotNull(source.withSourcePassDelta(delta)).bake()
+        val res = Presolver.runSource(
+            source,
+            PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
+            PresolveContext(objectiveIntCoeffs = mapOf(1 to 1L)),
+        )
+        val reduced = res.problem.bake()
 
-        assertTrue(delta.droppedIndices.contentEquals(intArrayOf(0)))
+        assertTrue(res.passesFired.isNotEmpty())
+        assertTrue(res.problem.factors.none { it is Linear && it.op == LinearOp.EQ })
         assertEquals(IntDomain(1, 3), reduced.rootIntDomain(1))
     }
 
@@ -62,20 +64,19 @@ class AffineEliminationTest {
                         ComparisonClause(intArrayOf(0, 0, 2), arrayOf(op, LinearOp.EQ, LinearOp.EQ),
                             longArrayOf(2, 0, 1)),
                     ))
+                    val config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1)
+                        .withAffinePivotOrder(AffinePivotOrder.REWRITE_COST)
+                    val ctx = PresolveContext(objectiveIntCoeffs = mapOf(1 to 1L, 2 to 1L))
                     val reduced: Problem
                     val reconstruct: (Sample) -> Sample
                     if (finite) {
-                        val baked = source.bake()
-                        val delta = AffineSingletons.eliminateAffineSingletons(baked, objectiveIntVars = setOf(1, 2),
-                            pivotOrder = AffinePivotOrder.REWRITE_COST)
-                        reduced = baked.withPassDelta(delta, BakeConfig.NONE)
-                        reconstruct = assertNotNull(delta.reconstruct)
+                        val res = Presolver.run(source.bake(), config, ctx)
+                        reduced = res.problem
+                        reconstruct = res.reconstruct
                     } else {
-                        val delta = AffineSingletons.eliminateSourceAffineSingletons(source,
-                            objectiveIntVars = setOf(1, 2),
-                            pivotOrder = AffinePivotOrder.REWRITE_COST)
-                        reduced = assertNotNull(source.withSourcePassDelta(delta))
-                        reconstruct = assertNotNull(delta.rebuild.asSampleLift())
+                        val res = Presolver.runSource(source, config, ctx)
+                        reduced = res.problem
+                        reconstruct = assertNotNull(res.rebuild.asSampleLift())
                     }
 
                     assertEquals(1, reduced.factors.count { it is ComparisonClause })
@@ -102,10 +103,13 @@ class AffineEliminationTest {
         ))
 
         for (order in listOf(AffinePivotOrder.MARKOWITZ, AffinePivotOrder.STABLE_ID)) {
-            val delta = AffineSingletons.eliminateSourceAffineSingletons(source, objectiveIntVars = setOf(1),
-                pivotOrder = order)
+            val res = Presolver.runSource(
+                source,
+                PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1).withAffinePivotOrder(order),
+                PresolveContext(objectiveIntCoeffs = mapOf(1 to 1L)),
+            )
 
-            assertTrue(delta.isEmpty)
+            assertTrue(res.passesFired.isEmpty())
         }
     }
 
@@ -117,21 +121,21 @@ class AffineEliminationTest {
                     Linear(intArrayOf(1, -1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
                     ReifiedLinear(0, intArrayOf(2, -1), intArrayOf(0, 1), op, 2),
                 ))
+                val config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1)
+                    .withAffinePivotOrder(AffinePivotOrder.REWRITE_COST)
+                val ctx = PresolveContext(objectiveIntCoeffs = mapOf(1 to 1L, 2 to 1L))
                 val reduced: Problem
                 val reconstruct: (Sample) -> Sample
                 if (finite) {
-                    val baked = source.bake()
-                    val delta = AffineSingletons.eliminateAffineSingletons(baked, objectiveIntVars = setOf(1, 2),
-                        pivotOrder = AffinePivotOrder.REWRITE_COST)
-                    assertFalse(delta.isEmpty)
-                    reduced = baked.withPassDelta(delta, BakeConfig.NONE)
-                    reconstruct = assertNotNull(delta.reconstruct)
+                    val res = Presolver.run(source.bake(), config, ctx)
+                    assertTrue(res.passesFired.isNotEmpty())
+                    reduced = res.problem
+                    reconstruct = res.reconstruct
                 } else {
-                    val delta = AffineSingletons.eliminateSourceAffineSingletons(source, objectiveIntVars = setOf(1, 2),
-                        pivotOrder = AffinePivotOrder.REWRITE_COST)
-                    assertFalse(delta.isEmpty)
-                    reduced = assertNotNull(source.withSourcePassDelta(delta))
-                    reconstruct = assertNotNull(delta.rebuild.asSampleLift())
+                    val res = Presolver.runSource(source, config, ctx)
+                    assertTrue(res.passesFired.isNotEmpty())
+                    reduced = res.problem
+                    reconstruct = assertNotNull(res.rebuild.asSampleLift())
                 }
 
                 for ((a, b) in listOf(0L to 0L, 0L to 1L, 1L to 1L)) {
@@ -158,10 +162,13 @@ class AffineEliminationTest {
         val source = Problem(1, 2, Array(2) { IntDomain(0, 4) },
             listOf(ReifiedLinear(0, intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1)))
 
-        val delta = AffineSingletons.eliminateSourceAffineSingletons(source,
-            pivotOrder = AffinePivotOrder.REWRITE_COST)
+        val res = Presolver.runSource(
+            source,
+            PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1)
+                .withAffinePivotOrder(AffinePivotOrder.REWRITE_COST),
+        )
 
-        assertTrue(delta.isEmpty)
+        assertTrue(res.passesFired.isEmpty())
     }
 
     @Test
@@ -171,10 +178,14 @@ class AffineEliminationTest {
             ReifiedLinear(0, longArrayOf(Long.MAX_VALUE), intArrayOf(0), LinearOp.LE, 1),
         ))
 
-        val delta = AffineSingletons.eliminateSourceAffineSingletons(source, objectiveIntVars = setOf(1, 2),
-            pivotOrder = AffinePivotOrder.REWRITE_COST)
+        val res = Presolver.runSource(
+            source,
+            PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1)
+                .withAffinePivotOrder(AffinePivotOrder.REWRITE_COST),
+            PresolveContext(objectiveIntCoeffs = mapOf(1 to 1L, 2 to 1L)),
+        )
 
-        assertTrue(delta.isEmpty)
+        assertTrue(res.passesFired.isEmpty())
     }
 
     @Test
@@ -186,10 +197,13 @@ class AffineEliminationTest {
             val source = Problem(0, 2, arrayOf(IntDomain(Long.MIN_VALUE, Long.MIN_VALUE + 1), IntDomain(0, 1)),
                 listOf(Linear(coefficients, intArrayOf(0, 1), LinearOp.EQ, bound)))
 
-            val delta = AffineSingletons.eliminateSourceAffineSingletons(source,
-                pivotOrder = AffinePivotOrder.REWRITE_COST)
+            val res = Presolver.runSource(
+                source,
+                PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1)
+                    .withAffinePivotOrder(AffinePivotOrder.REWRITE_COST),
+            )
 
-            assertTrue(delta.isEmpty)
+            assertTrue(res.passesFired.isEmpty())
         }
     }
 
@@ -198,10 +212,14 @@ class AffineEliminationTest {
         val source = Problem(0, 2, arrayOf(IntDomain(-2, 0), IntDomain(Long.MIN_VALUE, -Long.MAX_VALUE)),
             listOf(Linear(longArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, Long.MAX_VALUE)))
 
-        val delta = AffineSingletons.eliminateSourceAffineSingletons(source, objectiveIntVars = setOf(1),
-            pivotOrder = AffinePivotOrder.REWRITE_COST)
+        val res = Presolver.runSource(
+            source,
+            PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1)
+                .withAffinePivotOrder(AffinePivotOrder.REWRITE_COST),
+            PresolveContext(objectiveIntCoeffs = mapOf(1 to 1L)),
+        )
 
-        assertTrue(delta.isEmpty)
+        assertTrue(res.passesFired.isEmpty())
     }
 
     @Test
@@ -209,10 +227,13 @@ class AffineEliminationTest {
         val source = Problem(0, 2, arrayOf(IntDomain(0, Long.MAX_VALUE), IntDomain(-1, 1)),
             listOf(Linear(longArrayOf(2, Long.MAX_VALUE), intArrayOf(0, 1), LinearOp.EQ, Long.MAX_VALUE)))
 
-        val delta = AffineSingletons.eliminateAffineSingletons(source.bake(),
-            pivotOrder = AffinePivotOrder.REWRITE_COST)
+        val res = Presolver.run(
+            source.bake(),
+            PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1)
+                .withAffinePivotOrder(AffinePivotOrder.REWRITE_COST),
+        )
 
-        assertTrue(delta.isEmpty)
+        assertTrue(res.passesFired.isEmpty())
     }
 
     @Test
@@ -239,10 +260,10 @@ class AffineEliminationTest {
 
     private fun checkRoundTrip(name: String, original: Problem, expectEliminated: Boolean, expectSat: Boolean) {
         val baked = original.bake()
-        val delta = Presolve.eliminateAffineSingletons(baked)
-        assertEquals(expectEliminated, !delta.isEmpty, "$name: elimination expectation wrong")
-        val reduced = baked.withPassDelta(delta, BakeConfig.NONE)
-        val reconstruct = delta.reconstruct ?: { it }
+        val res = Presolver.run(baked, PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1))
+        assertEquals(expectEliminated, res.passesFired.isNotEmpty(), "$name: elimination expectation wrong")
+        val reduced = res.problem
+        val reconstruct = res.reconstruct
         assertEquals(expectSat, verdictSat(original), "$name: original verdict unexpected")
         assertEquals(verdictSat(original), verdictSat(reduced), "$name: verdict changed by elimination")
         if (verdictSat(reduced)) {
@@ -255,10 +276,10 @@ class AffineEliminationTest {
 
     private fun checkFeasibleSetPreserved(name: String, original: Problem) {
         val baked = original.bake()
-        val delta = Presolve.eliminateAffineSingletons(baked)
-        assertTrue(!delta.isEmpty, "$name: expected an elimination")
-        val reduced = baked.withPassDelta(delta, BakeConfig.NONE)
-        val reconstruct = delta.reconstruct ?: { it }
+        val res = Presolver.run(baked, PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1))
+        assertTrue(res.passesFired.isNotEmpty(), "$name: expected an elimination")
+        val reduced = res.problem
+        val reconstruct = res.reconstruct
         val origFeasible = feasibleSet(original)
         val reconstructed = HashSet<List<Long>>()
         enumerate(reduced.rootIntDomains()) { assign ->
@@ -395,13 +416,14 @@ class AffineEliminationTest {
         ))
         val expected = ReifiedLinear(1, intArrayOf(3), intArrayOf(2), LinearOp.LE, 6)
 
-        val delta = Presolve.eliminateAffineSingletons(
+        val res = Presolver.run(
             source.bake(),
-            objectiveIntVars = setOf(2),
-            pivotOrder = AffinePivotOrder.STABLE_ID,
+            PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1)
+                .withAffinePivotOrder(AffinePivotOrder.STABLE_ID),
+            PresolveContext(objectiveIntCoeffs = mapOf(2 to 1L)),
         )
 
-        assertEquals(expected.structuralKey(), delta.addedFactors.single().structuralKey())
+        assertEquals(expected.structuralKey(), res.problem.factors.single().structuralKey())
     }
 
     @Test
@@ -416,7 +438,10 @@ class AffineEliminationTest {
             ),
         )
 
-        assertTrue(Presolve.eliminateAffineSingletons(problem.bake()).isEmpty)
+        assertTrue(
+            Presolver.run(problem.bake(), PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1))
+                .passesFired.isEmpty(),
+        )
     }
 
     @Test
@@ -503,8 +528,12 @@ class AffineEliminationTest {
             intDomains = arrayOf(IntDomain(0, 20), IntDomain(0, 3), IntDomain(0, 3)),
             factors = listOf(Linear(intArrayOf(2, -4, -6), intArrayOf(0, 1, 2), LinearOp.EQ, 8)),
         )
-        val delta = Presolve.eliminateAffineSingletons(problem.bake(), objectiveIntVars = setOf(0))
-        assertTrue(delta.isEmpty)
+        val res = Presolver.run(
+            problem.bake(),
+            PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
+            PresolveContext(objectiveIntCoeffs = mapOf(0 to 1L)),
+        )
+        assertTrue(res.passesFired.isEmpty())
     }
 
     @Test
@@ -558,19 +587,17 @@ class AffineEliminationTest {
             row(0 to 1L, op = LinearOp.LE, bound = 4L),
         )
 
-        val delta = Presolve.eliminateSourceAffineSingletons(
+        val res = Presolver.runSource(
             problem,
-            emptySet(),
-            ExecutionControl.Never,
-            AffinePivotOrder.MARKOWITZ,
+            PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1)
+                .withAffinePivotOrder(AffinePivotOrder.MARKOWITZ),
         )
 
-        assertFalse(delta.isEmpty)
-        val reduced = assertNotNull(problem.withSourcePassDelta(delta))
+        assertTrue(res.passesFired.isNotEmpty())
         val ints = longArrayOf(0L, 3L)
-        delta.rebuild.rebuildInto(booleanArrayOf(), ints)
+        res.rebuild.rebuildInto(booleanArrayOf(), ints)
         assertEquals(3L, ints[0])
-        assertTrue(reduced.factors.none { f -> f.intVars.any { it == 0 } })
+        assertTrue(res.problem.factors.none { f -> f.intVars.any { it == 0 } })
     }
 
     @Test
@@ -583,15 +610,13 @@ class AffineEliminationTest {
             row(0 to 1L, op = LinearOp.LE, bound = 4L),
         )
 
-        val delta = Presolve.eliminateSourceAffineSingletons(
+        val res = Presolver.runSource(
             problem,
-            emptySet(),
-            ExecutionControl.Never,
-            AffinePivotOrder.MARKOWITZ,
+            PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1)
+                .withAffinePivotOrder(AffinePivotOrder.MARKOWITZ),
         )
 
-        val reduced = assertNotNull(problem.withSourcePassDelta(delta))
-        assertTrue(reduced.factors.any { f -> f.intVars.any { it == 0 } })
+        assertTrue(res.problem.factors.any { f -> f.intVars.any { it == 0 } })
     }
 
     @Test
@@ -607,13 +632,13 @@ class AffineEliminationTest {
             ),
         )
 
-        val delta = Presolve.eliminateSourceAffineSingletons(
+        val res = Presolver.runSource(
             problem,
-            setOf(1),
-            ExecutionControl.Never,
-            AffinePivotOrder.MARKOWITZ,
+            PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1)
+                .withAffinePivotOrder(AffinePivotOrder.MARKOWITZ),
+            PresolveContext(objectiveIntCoeffs = mapOf(1 to 1L)),
         )
 
-        assertTrue(delta.isEmpty)
+        assertTrue(res.passesFired.isEmpty())
     }
 }

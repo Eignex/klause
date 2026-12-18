@@ -216,8 +216,6 @@ private class MatrixRoundHost(
         return PresolveSizeStats(m.liveSlotCount, m.numBoolVars, m.numIntVars, reals = m.numRealVars)
     }
 
-    private fun liveFactorCount(): Int = matrix?.liveSlotCount ?: problem.factors.size
-
     // Runs SUBSTITUTE_BINARY_COLUMNS directly on the session matrix ahead of round 1.
     fun runBinarySubstitution(allowMixedObjective: Boolean): Boolean {
         val base = finiteBase ?: return false
@@ -430,7 +428,7 @@ private class MatrixRoundHost(
             token,
             ::currentSize,
             {
-                pass.namespaceEligible(problem, liveFactorCount()) &&
+                pass.namespaceEligible(problem) &&
                     (isFinite || pass.sourceEligible(problem)) &&
                     (pass != PresolvePass.ELIMINATE_AFFINE_SINGLETONS || state.hasAffineWork(matrix, token))
             },

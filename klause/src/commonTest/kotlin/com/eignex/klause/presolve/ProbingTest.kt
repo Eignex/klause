@@ -7,7 +7,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.presolve.PresolveShared.withPassDelta
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
@@ -25,9 +24,25 @@ class ProbingTest {
     private fun units(problem: Problem): List<Int> =
         problem.factors.filterIsInstance<Clause>().filter { it.literals.size == 1 }.map { it.literals[0] }
 
-    private fun probed(problem: Problem): Problem {
-        val baked = problem.bake()
-        return baked.withPassDelta(Presolve.probe(baked, cap, ExecutionControl.Never), BakeConfig.NONE)
+    private fun probed(problem: Problem): Problem =
+        Presolver.run(problem.bake(), PresolveConfig.parse("off,+probe").withEffort(maxRounds = 1)).problem
+
+    private fun probeSource(
+        problem: Problem,
+        maxCandidates: Int = cap,
+        control: ExecutionControl = ExecutionControl.Never,
+    ): Pair<PresolveMatrix, ProbeResult> {
+        val matrix = checkNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val result = Probing.probeIntervalOnMatrix(matrix, matrix.newCursor(), maxCandidates, control)
+        return matrix to result
+    }
+
+    private fun pinnedUnits(matrix: PresolveMatrix): Set<Int> = buildSet {
+        for (b in 0 until matrix.numBoolVars) {
+            if (matrix.columns.isNewlyPinnedBool(b)) {
+                add(Lit.make(b, checkNotNull(matrix.columns.boolValueOrNull(b))))
+            }
+        }
     }
 
     private fun isFeasible(problem: Problem, ints: LongArray, bools: BooleanArray): Boolean {
@@ -117,9 +132,10 @@ class ProbingTest {
             ),
         )
         assertTrue(Lit.make(1, false) in units(probed(problem)))
-        val delta = Presolve.probe(problem.bake(), 1, ExecutionControl.Never)
-        val forced = delta.addedFactors.filterIsInstance<Clause>().map { it.literals.single() }
-        assertEquals(listOf(Lit.make(1, false)), forced)
+        val baked = problem.bake()
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(baked, foldSingleVar = false))
+        Probing.probeFiniteOnMatrix(matrix, matrix.newCursor(), baked, 1, ExecutionControl.Never)
+        assertEquals(setOf(Lit.make(1, false)), pinnedUnits(matrix))
     }
 
     @Test
@@ -145,9 +161,6 @@ class ProbingTest {
         assertEquals(feasibleAssignments(problem), feasibleAssignments(out))
     }
 
-    private fun sourceUnits(delta: SourceDelta): Set<Int> =
-        delta.addedFactors.filterIsInstance<Clause>().map { it.literals.single() }.toSet()
-
     @Test
     fun `source probing should fix the activator of a row the declared range rules out`() {
         val problem = Problem(
@@ -160,9 +173,10 @@ class ProbingTest {
             openIntHi = booleanArrayOf(true),
         )
 
-        val delta = Presolve.probeSource(problem, cap, ExecutionControl.Never)
+        val (matrix, result) = probeSource(problem)
 
-        assertEquals(setOf(Lit.make(0, false)), sourceUnits(delta))
+        assertTrue(result.changed)
+        assertEquals(setOf(Lit.make(0, false)), pinnedUnits(matrix))
     }
 
     @Test
@@ -180,9 +194,10 @@ class ProbingTest {
             openIntHi = booleanArrayOf(true),
         )
 
-        val delta = Presolve.probeSource(problem, cap, ExecutionControl.Never)
+        val (matrix, result) = probeSource(problem)
 
-        assertTrue(Lit.make(0, false) in sourceUnits(delta))
+        assertTrue(result.changed)
+        assertTrue(Lit.make(0, false) in pinnedUnits(matrix))
     }
 
     @Test
@@ -199,10 +214,11 @@ class ProbingTest {
             openIntHi = booleanArrayOf(true),
         )
 
-        val bounds = Presolve.probeSource(problem, cap, ExecutionControl.Never).bounds!!
+        val (matrix, result) = probeSource(problem)
 
-        assertFalse(bounds.isOpenUpper(0))
-        assertEquals(7L, bounds.upper(0))
+        assertTrue(result.changed)
+        assertTrue(matrix.columns.hasIntUpper(0))
+        assertEquals(7L, matrix.columns.intUpper(0))
     }
 
     @Test
@@ -217,7 +233,7 @@ class ProbingTest {
             openIntHi = booleanArrayOf(true),
         )
 
-        assertTrue(Presolve.probeSource(problem, cap, ExecutionControl.Never).isEmpty)
+        assertFalse(probeSource(problem).second.changed)
     }
 
     @Test
@@ -231,21 +247,24 @@ class ProbingTest {
                 Clause(intArrayOf(Lit.make(2, true), Lit.make(3, false))),
             ),
         ).bake()
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
 
-        val delta = Presolve.probe(problem, 1, ExecutionControl.Never)
+        Probing.probeFiniteOnMatrix(matrix, matrix.newCursor(), problem, 1, ExecutionControl.Never)
 
-        val forced = delta.addedFactors.filterIsInstance<Clause>().map { it.literals.single() }
-        assertEquals(listOf(Lit.make(2, true)), forced)
+        assertEquals(setOf(Lit.make(2, true)), pinnedUnits(matrix))
     }
 
     @Test
     fun `unused columns should cause no finite probe construction`() {
         val problem = Problem(16, 0, emptyArray(), emptyList()).bake()
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
         val budget = PresolveBudget(Long.MAX_VALUE)
 
-        val delta = Presolve.probe(problem, 4, budget.orSpent(ExecutionControl.Never))
+        val result = Probing.probeFiniteOnMatrix(
+            matrix, matrix.newCursor(), problem, 4, budget.orSpent(ExecutionControl.Never),
+        )
 
-        assertTrue(delta.isEmpty)
+        assertFalse(result.changed)
         assertEquals(0L, budget.rootConstructionEntries)
     }
 
@@ -259,8 +278,9 @@ class ProbingTest {
                 Clause(intArrayOf(Lit.make(2, true), Lit.make(3, false))),
             ),
         ).bake()
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
 
-        assertTrue(Presolve.probe(problem, 1, ExecutionControl.Never).isEmpty)
+        assertFalse(Probing.probeFiniteOnMatrix(matrix, matrix.newCursor(), problem, 1, ExecutionControl.Never).changed)
     }
 
     @Test
@@ -269,13 +289,14 @@ class ProbingTest {
             0, 8, Array(8) { IntDomain(0, 1) },
             List(8) { Linear(intArrayOf(1), intArrayOf(it), LinearOp.LE, 1) },
         )
-        for (allowance in listOf(1L, 81L, 331L, 481L, 561L, 721L, 801L)) {
+        for (allowance in listOf(1L, 81L, 201L, 331L, 451L, 581L, 721L)) {
             val budget = PresolveBudget(allowance)
 
-            val delta = Presolve.probeSource(problem, cap, budget.orSpent(ExecutionControl.Never))
+            val (_, result) = probeSource(problem, cap, budget.orSpent(ExecutionControl.Never))
 
-            assertTrue(delta.isEmpty, "allowance=$allowance")
-            assertFalse(delta.infeasible)
+            assertFalse(result.changed, "allowance=$allowance")
+            assertFalse(result.infeasible)
+            assertTrue(result.interrupted, "allowance=$allowance")
             assertTrue(budget.spent() in allowance..allowance + 639, "spent=${budget.spent()}")
         }
     }
@@ -289,14 +310,16 @@ class ProbingTest {
                 Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 5),
             ),
         )
-        val budget = PresolveBudget(210)
+        val budget = PresolveBudget(170L)
 
-        val delta = Presolve.probeSource(problem, cap, budget.orSpent(ExecutionControl.Never))
+        val (matrix, result) = probeSource(problem, cap, budget.orSpent(ExecutionControl.Never))
 
-        assertFalse(delta.infeasible)
-        assertEquals(5L, delta.bounds!!.upper(0))
-        assertEquals(10L, delta.bounds.upper(1))
-        assertEquals(210L, budget.spent())
+        assertTrue(result.changed)
+        assertFalse(result.infeasible)
+        assertTrue(result.interrupted)
+        assertEquals(5L, matrix.columns.intUpper(0))
+        assertEquals(10L, matrix.columns.intUpper(1))
+        assertTrue(budget.spent() >= 170L)
     }
 
     @Test
@@ -309,13 +332,14 @@ class ProbingTest {
                 Clause(intArrayOf(Lit.make(0, false), Lit.make(3, true))),
             ),
         )
-        for (allowance in listOf(451L, 491L, 531L, 581L, 631L, 681L, 701L, 781L, 851L)) {
+        for (allowance in listOf(451L, 491L, 531L, 581L, 631L, 681L, 701L, 781L, 811L)) {
             val budget = PresolveBudget(allowance)
 
-            val delta = Presolve.probeSource(problem, 1, budget.orSpent(ExecutionControl.Never))
+            val (_, result) = probeSource(problem, 1, budget.orSpent(ExecutionControl.Never))
 
-            assertTrue(delta.isEmpty, "allowance=$allowance")
-            assertFalse(delta.infeasible)
+            assertFalse(result.changed, "allowance=$allowance")
+            assertFalse(result.infeasible)
+            assertTrue(result.interrupted, "allowance=$allowance")
             assertTrue(budget.spent() in allowance..allowance + 639, "spent=${budget.spent()}")
         }
     }
@@ -341,12 +365,13 @@ class ProbingTest {
             }
         }
 
-        val delta = Presolve.probeSource(problem, cap, token)
+        val matrix = checkNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val result = Probing.probeIntervalOnMatrix(matrix, matrix.newCursor(), cap, token)
 
-        assertTrue(delta.isEmpty)
-        assertEquals(15_360L, work)
+        assertFalse(result.changed)
+        assertEquals(13_056L, work)
         assertTrue(polls in 1..200, "polls=$polls")
-        assertEquals(1, meterReads)
+        assertEquals(385, meterReads)
     }
 
     @Test
@@ -357,13 +382,15 @@ class ProbingTest {
         )
         val budget = PresolveBudget(Long.MAX_VALUE)
 
-        val metered = Presolve.probeSource(problem, cap, budget.orSpent(ExecutionControl.Never))
-        val unmetered = Presolve.probeSource(problem, cap, ExecutionControl.Never)
+        val (meteredMatrix, meteredResult) = probeSource(problem, cap, budget.orSpent(ExecutionControl.Never))
+        val (unmeteredMatrix, unmeteredResult) = probeSource(problem, cap, ExecutionControl.Never)
 
-        assertEquals(5L, metered.bounds!!.upper(0))
-        assertEquals(unmetered.bounds!!.upper(0), metered.bounds.upper(0))
-        assertEquals(sourceUnits(unmetered), sourceUnits(metered))
-        assertEquals(160L, budget.spent())
+        assertTrue(meteredResult.changed)
+        assertTrue(unmeteredResult.changed)
+        assertEquals(5L, meteredMatrix.columns.intUpper(0))
+        assertEquals(unmeteredMatrix.columns.intUpper(0), meteredMatrix.columns.intUpper(0))
+        assertEquals(pinnedUnits(unmeteredMatrix), pinnedUnits(meteredMatrix))
+        assertEquals(142L, budget.spent())
     }
 
     @Test
@@ -383,10 +410,11 @@ class ProbingTest {
             override val accounting: WorkMeter get() = meter
         }
 
-        val delta = Presolve.probeSource(problem, cap, token)
+        val (_, result) = probeSource(problem, cap, token)
 
-        assertTrue(delta.isEmpty)
-        assertFalse(delta.infeasible)
+        assertFalse(result.changed)
+        assertFalse(result.infeasible)
+        assertTrue(result.interrupted)
         assertTrue(work in 451L..1_090L, "work=$work")
         assertTrue(polls in 1..4, "polls=$polls")
     }
@@ -400,11 +428,12 @@ class ProbingTest {
         var polls = 0
         val token = ExecutionControl { ++polls == 3 }
 
-        val delta = Presolve.probeSource(problem, cap, token)
+        val (_, result) = probeSource(problem, cap, token)
 
         assertEquals(3, polls)
-        assertTrue(delta.isEmpty)
-        assertFalse(delta.infeasible)
+        assertFalse(result.changed)
+        assertFalse(result.infeasible)
+        assertTrue(result.interrupted)
     }
 
     @Test
@@ -413,13 +442,14 @@ class ProbingTest {
             0, 16, Array(16) { IntDomain(0, 1) },
             listOf(Linear(IntArray(16) { 1 }, IntArray(16) { it }, LinearOp.LE, 16)),
         )
-        for (allowance in listOf(181L, 851L, 1011L)) {
+        for (allowance in listOf(181L, 701L, 851L)) {
             val budget = PresolveBudget(allowance)
 
-            val delta = Presolve.probeSource(problem, cap, budget.orSpent(ExecutionControl.Never))
+            val (_, result) = probeSource(problem, cap, budget.orSpent(ExecutionControl.Never))
 
-            assertTrue(delta.isEmpty)
-            assertFalse(delta.infeasible)
+            assertFalse(result.changed)
+            assertFalse(result.infeasible)
+            assertTrue(result.interrupted)
             assertTrue(budget.spent() in allowance..allowance + 639, "spent=${budget.spent()}")
         }
     }
@@ -433,10 +463,11 @@ class ProbingTest {
         for (allowance in listOf(21801L, 22441L, 23081L)) {
             val budget = PresolveBudget(allowance)
 
-            val delta = Presolve.probeSource(problem, 1, budget.orSpent(ExecutionControl.Never))
+            val (_, result) = probeSource(problem, 1, budget.orSpent(ExecutionControl.Never))
 
-            assertTrue(delta.isEmpty)
-            assertFalse(delta.infeasible)
+            assertFalse(result.changed)
+            assertFalse(result.infeasible)
+            assertTrue(result.interrupted)
             assertTrue(budget.spent() in allowance..allowance + 639, "spent=${budget.spent()}")
         }
     }

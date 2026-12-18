@@ -3,7 +3,6 @@ package com.eignex.klause.backtrack
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.presolve.PresolveShared.withSourcePassDelta
 import com.eignex.klause.presolve.asSampleLift
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.util.ExecutionControl
@@ -24,9 +23,9 @@ class PrivateRebuildAliasTest {
                 Clause(intArrayOf(0, 4)), Clause(intArrayOf(2, 6)), premises[0], premises[1],
             ))
 
-            val delta = PrivateRebuildAlias.reduce(source, premises, ExecutionControl.Never)
-            val reduced = assertNotNull(source.withSourcePassDelta(delta))
-            val lift = assertNotNull(delta.rebuild.asSampleLift())
+            val result = PrivateRebuildAlias.reduce(source, premises, ExecutionControl.Never)
+            val reduced = assertNotNull(result.materialize(ExecutionControl.Never))
+            val lift = assertNotNull(result.rebuild.asSampleLift())
 
             assertTrue(reduced.factors.all { (it as Clause).literals.none { literal -> Lit.variable(literal) == 1 } })
             for (mask in 0 until 16) {
@@ -49,9 +48,9 @@ class PrivateRebuildAliasTest {
         val premises = arrayOf(Clause(intArrayOf(1, 2)), Clause(intArrayOf(0, 3)))
         val source = Problem(4, 0, emptyArray(), arrayOf(unchanged, premises[0], premises[1]))
 
-        val reduced = assertNotNull(source.withSourcePassDelta(
-            PrivateRebuildAlias.reduce(source, premises, ExecutionControl.Never),
-        ))
+        val reduced = assertNotNull(
+            PrivateRebuildAlias.reduce(source, premises, ExecutionControl.Never).materialize(ExecutionControl.Never),
+        )
 
         assertSame(unchanged, reduced.factors.single())
     }

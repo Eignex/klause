@@ -1,6 +1,5 @@
 package com.eignex.klause.presolve
 
-import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.linear.AffineMatrixOptions
 import com.eignex.klause.presolve.linear.AffineSingletons
@@ -63,10 +62,6 @@ internal class MatrixPassState(
 
     // Non-rebuild sample lifts (finite duplicate-column aggregate splits) composed with matrix rebuilds.
     val finiteReconstructs = ArrayList<(Sample) -> Sample>()
-
-    // Tracked for one-shot SourceDelta extraction when structural/symmetry passes consume clipped declarations.
-    var clippedDeclarations = false
-    var clippedValueSets: Map<Int, IntDomain> = emptyMap()
 
     fun hasPendingSweepWork(matrix: PresolveMatrix): Boolean =
         matrix.changeLog.hasPendingSlots(sweepCursor) ||
@@ -460,14 +455,13 @@ enum class PresolvePass(
         else -> true
     }
 
-    internal fun namespaceEligible(problem: Problem, factorCount: Int = problem.factors.size): Boolean = when (this) {
-        SUBSUME_CLAUSES -> OriginalClauseSubsumption.eligible(problem.numBoolVars, factorCount)
+    internal fun namespaceEligible(problem: Problem): Boolean = when (this) {
         PROBE_OPEN_RANGES -> problem.numRealVars > 0 || problem.intBounds.hasOpenSides
         AGGREGATE_SUB_SUMS -> problem.numIntVars >= 3
-        SPARSIFY_LINEAR_ROWS -> problem.numIntVars > 0 && LinearSubSumAggregation.sparsificationEligible(factorCount)
+        SPARSIFY_LINEAR_ROWS -> problem.numIntVars > 0
         FOLD_COMPARISON_CLAUSES -> problem.numBoolVars > 0 && problem.numIntVars > 0
         DROP_DEPENDENT_EQUALITIES -> problem.numIntVars > 0 || problem.numRealVars > 0
-        ELIMINATE_BOOL_VARS, ELIMINATE_BLOCKED_CLAUSES, IMPLICATION_GRAPH,
+        SUBSUME_CLAUSES, ELIMINATE_BOOL_VARS, ELIMINATE_BLOCKED_CLAUSES, IMPLICATION_GRAPH,
         PROBE_FAILED_LITERALS, -> problem.numBoolVars > 0
         ELIMINATE_AFFINE_SINGLETONS, REDUCE_DIOPHANTINE, PROJECT_SINGLETON_INEQUALITIES,
         PROBE_INT_BOUNDS, PROBE_INT_HOLES, SUBSTITUTE_BINARY_COLUMNS, -> problem.numIntVars > 0
@@ -594,7 +588,6 @@ enum class PresolvePass(
             )
             if (!state.isFinite && r.changed && r.clippedDeclarations) {
                 matrix.columns.markIntColumnsModified()
-                state.clippedDeclarations = true
             }
             MatrixPassResult(r.changed, r.infeasible, r.interrupted)
         }
@@ -661,11 +654,6 @@ enum class PresolvePass(
             )
             if (!state.isFinite && r.changed && r.clippedValueSets.isNotEmpty()) {
                 for ((v, dom) in r.clippedValueSets) matrix.restrictIntDomain(v, dom, control)
-                state.clippedValueSets = if (state.clippedValueSets.isEmpty()) {
-                    r.clippedValueSets
-                } else {
-                    state.clippedValueSets + r.clippedValueSets
-                }
             }
             MatrixPassResult(r.changed, r.infeasible, r.interrupted)
         }
@@ -730,61 +718,6 @@ enum class PresolvePass(
         }
 
         else -> error("$name is a $stage pass and has no Stage.PROBLEM matrix hook")
-    }
-
-    // One-shot source convenience helper delegating to the single matrix hook.
-    internal fun applySource(problem: Problem, ctx: PresolveContext): SourceDelta {
-        if (stage != Stage.PROBLEM || capability != Capability.SOURCE) {
-            error("$name has no source form: it is a $stage pass needing $capability")
-        }
-        if (this == PROBE_OPEN_RANGES && !namespaceEligible(problem)) return SourceDelta()
-        if (ctx.cancellation()) return SourceDelta()
-        val matrix = PresolveMatrixCodec.load(
-            problem,
-            objective = ctx.linearObjective,
-            control = ctx.cancellation,
-            foldSingleVar = false,
-        ) ?: return SourceDelta()
-        val state = MatrixPassState(isFinite = false, passes = listOf(this))
-        val res = applyMatrix(matrix, state, ctx, ctx.cancellation)
-        if (res.infeasible) return SourceDelta(infeasible = true)
-        if (!res.changed) return SourceDelta()
-        return PresolveMatrixCodec.extractSourceDelta(
-            problem = problem,
-            matrix = matrix,
-            initialObjective = ctx.linearObjective,
-            extraClippedValueSets = state.clippedValueSets,
-            preserveClippedBounds = state.clippedDeclarations,
-        )
-    }
-
-    // One-shot finite convenience helper delegating to the single matrix hook.
-    internal fun applyFinite(problem: BakedProblem, ctx: PresolveContext): PassDelta {
-        if (stage != Stage.PROBLEM) {
-            error("PresolvePass.applyFinite is defined only for Stage.PROBLEM passes; $name is a $stage pass")
-        }
-        if (ctx.cancellation()) return PassDelta()
-        val matrix = PresolveMatrixCodec.loadFinite(
-            problem,
-            objective = ctx.linearObjective,
-            control = ctx.cancellation,
-            foldSingleVar = false,
-        ) ?: return PassDelta()
-        val state = MatrixPassState(isFinite = true, passes = listOf(this), finiteBase = problem)
-        val res = applyMatrix(matrix, state, ctx, ctx.cancellation)
-        if (res.infeasible) return PassDelta(infeasible = true)
-        if (!res.changed) return PassDelta()
-        val extraLift = if (state.finiteReconstructs.isEmpty()) {
-            null
-        } else {
-            PresolveRoundEngine.compose(state.finiteReconstructs)
-        }
-        return PresolveMatrixCodec.extractFiniteDelta(
-            problem = problem,
-            matrix = matrix,
-            initialObjective = ctx.linearObjective,
-            extraReconstruct = extraLift,
-        )
     }
 
     /** Where a pass runs. */

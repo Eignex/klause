@@ -8,7 +8,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.presolve.PresolveShared.withSourcePassDelta
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -27,15 +26,39 @@ class OriginalClauseSubsumptionTest {
         }
     }.toSet()
 
-    private fun checkModels(problem: Problem, delta: SourceDelta) {
+    private class SimplifyRun(
+        val problem: Problem,
+        val changed: Boolean,
+        val infeasible: Boolean,
+        val interrupted: Boolean,
+    )
+
+    private fun simplify(
+        problem: Problem,
+        control: ExecutionControl = ExecutionControl.Never,
+        limits: OriginalClauseSubsumption.Limits = OriginalClauseSubsumption.Limits(),
+    ): SimplifyRun {
+        val matrix = PresolveMatrixCodec.load(problem, control = control, foldSingleVar = false)
+            ?: return SimplifyRun(problem, changed = false, infeasible = false, interrupted = true)
+        val result = OriginalClauseSubsumption.simplifyOnMatrix(matrix, matrix.newCursor(), control, limits)
+        if (result.infeasible || matrix.infeasible) {
+            return SimplifyRun(problem, changed = result.changed, infeasible = true, interrupted = result.interrupted)
+        }
+        val materialized = if (result.changed) {
+            assertNotNull(PresolveMatrixCodec.materialize(matrix))
+        } else {
+            problem
+        }
+        return SimplifyRun(materialized, result.changed, infeasible = false, interrupted = result.interrupted)
+    }
+
+    private fun checkModels(problem: Problem, run: SimplifyRun) {
         val expected = models(problem.factors.toList(), problem.numBoolVars)
-        val reduced = if (delta.infeasible) {
+        val reduced = if (run.infeasible) {
             emptySet()
         } else {
-            val result = assertNotNull(problem.withSourcePassDelta(delta))
-            assertEquals(problem.numBoolVars, result.numBoolVars)
-            assertTrue(delta.rebuild.isEmpty)
-            models(result.factors.toList(), result.numBoolVars)
+            assertEquals(problem.numBoolVars, run.problem.numBoolVars)
+            models(run.problem.factors.toList(), run.problem.numBoolVars)
         }
         assertEquals(expected, reduced)
     }
@@ -45,41 +68,42 @@ class OriginalClauseSubsumptionTest {
         val premise = clause(0, 2)
         val problem = problem(premise, clause(1, 2, 4))
 
-        val delta = OriginalClauseSubsumption.simplify(problem)
+        val run = simplify(problem)
 
-        assertEquals(listOf(1), delta.droppedIndices.toList())
-        assertEquals(setOf(2, 4), (delta.addedFactors.single() as Clause).literals.toSet())
-        assertSame(premise, assertNotNull(problem.withSourcePassDelta(delta)).factors.first())
-        checkModels(problem, delta)
+        assertTrue(run.changed)
+        assertEquals(2, run.problem.factors.size)
+        assertSame(premise, run.problem.factors.first())
+        assertEquals(setOf(2, 4), (run.problem.factors[1] as Clause).literals.toSet())
+        checkModels(problem, run)
     }
 
     @Test
     fun `duplicate premises should keep one live clause across batched deletion`() {
         val problem = problem(clause(0, 2), clause(2, 0), clause(0, 2, 4), clause(1, 2, 4))
 
-        val delta = OriginalClauseSubsumption.simplify(problem)
+        val run = simplify(problem)
 
-        val reduced = assertNotNull(problem.withSourcePassDelta(delta))
-        assertEquals(1, reduced.factors.filterIsInstance<Clause>().count { it.literals.toSet() == setOf(0, 2) })
-        checkModels(problem, delta)
+        assertTrue(run.changed)
+        assertEquals(1, run.problem.factors.filterIsInstance<Clause>().count { it.literals.toSet() == setOf(0, 2) })
+        checkModels(problem, run)
     }
 
     @Test
     fun `a shortened clause should revisit earlier clauses as a live premise`() {
         val problem = problem(clause(0, 2, 4), clause(1, 2), clause(0, 2))
 
-        val delta = OriginalClauseSubsumption.simplify(problem)
+        val run = simplify(problem)
 
-        val reduced = assertNotNull(problem.withSourcePassDelta(delta))
-        assertEquals(listOf(setOf(2)), reduced.factors.filterIsInstance<Clause>().map { it.literals.toSet() })
-        checkModels(problem, delta)
+        assertTrue(run.changed)
+        assertEquals(listOf(setOf(2)), run.problem.factors.filterIsInstance<Clause>().map { it.literals.toSet() })
+        checkModels(problem, run)
     }
 
     @Test
     fun `two polarity flips and tautological premises should not strengthen a clause`() {
         for (premise in listOf(clause(0, 2), clause(0, 1))) {
             val problem = problem(premise, clause(1, 3, 4))
-            assertTrue(OriginalClauseSubsumption.simplify(problem).isEmpty)
+            assertFalse(simplify(problem).changed)
         }
     }
 
@@ -87,17 +111,17 @@ class OriginalClauseSubsumptionTest {
     fun `a unit conflict should refute without constructing an empty clause`() {
         val problem = problem(clause(0), clause(1))
 
-        val delta = OriginalClauseSubsumption.simplify(problem)
+        val run = simplify(problem)
 
-        assertTrue(delta.infeasible)
-        checkModels(problem, delta)
+        assertTrue(run.infeasible)
+        checkModels(problem, run)
     }
 
     @Test
     fun `clauses outside the width envelope should remain untouched`() {
         val problem = Problem(9, 0, emptyArray(), listOf(clause(0, 2), Clause(IntArray(9) { 2 * it })))
 
-        assertTrue(OriginalClauseSubsumption.simplify(problem).isEmpty)
+        assertFalse(simplify(problem).changed)
     }
 
     @Test
@@ -142,9 +166,10 @@ class OriginalClauseSubsumptionTest {
         )) {
             val budget = PresolveBudget(Long.MAX_VALUE)
 
-            val delta = OriginalClauseSubsumption.simplify(problem, budget.orSpent(ExecutionControl.Never), limits)
+            val run = simplify(problem, budget.orSpent(ExecutionControl.Never), limits)
 
-            assertTrue(delta.isEmpty)
+            assertFalse(run.changed)
+            assertTrue(run.interrupted)
             assertTrue(budget.spent() in 1L..40L)
         }
     }
@@ -154,30 +179,48 @@ class OriginalClauseSubsumptionTest {
         val problem = Problem(66, 0, emptyArray(), List(64) { clause(0, 2 * (it + 1), 2 * (it + 2)) })
         val budget = PresolveBudget(Long.MAX_VALUE)
 
-        val delta = OriginalClauseSubsumption.simplify(
+        val run = simplify(
             problem,
             budget.orSpent(ExecutionControl.Never),
             OriginalClauseSubsumption.Limits(candidates = 32),
         )
 
-        assertTrue(delta.isEmpty)
+        assertFalse(run.changed)
+        assertTrue(run.interrupted)
         assertTrue(budget.spent() in 1L..1000L)
+    }
+
+    @Test
+    fun `a tight budget slice should interrupt before upfront slot buffer allocation`() {
+        val clauses = List(256) { i -> clause(2 * (i % 64), 2 * ((i + 1) % 64), 2 * ((i + 2) % 64)) }
+        val problem = Problem(64, 0, emptyArray(), clauses)
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val cursor = matrix.newCursor()
+        val budget = PresolveBudget(64)
+
+        val result = OriginalClauseSubsumption.simplifyOnMatrix(matrix, cursor, budget.orSpent(ExecutionControl.Never))
+
+        assertFalse(result.changed)
+        assertFalse(result.infeasible)
+        assertTrue(result.interrupted)
+        assertFalse(cursor.hasVisitedSlots)
+        assertEquals(0L, budget.spent())
     }
 
     @Test
     fun `cancellation should retain only completed equivalent transformations`() {
         val problem = problem(clause(0, 2), clause(1, 2, 4), clause(2, 4), clause(0, 2, 4))
         val full = PresolveBudget(Long.MAX_VALUE)
-        OriginalClauseSubsumption.simplify(problem, full.orSpent(ExecutionControl.Never))
+        simplify(problem, full.orSpent(ExecutionControl.Never))
         var partial = false
         for (allowance in 0L..full.spent()) {
             val budget = PresolveBudget(allowance)
 
-            val delta = OriginalClauseSubsumption.simplify(problem, budget.orSpent(ExecutionControl.Never))
+            val run = simplify(problem, budget.orSpent(ExecutionControl.Never))
 
             assertTrue(budget.spent() <= allowance)
-            checkModels(problem, delta)
-            if (!delta.isEmpty && budget.spent() == allowance) partial = true
+            checkModels(problem, run)
+            if (run.changed && budget.spent() == allowance) partial = true
         }
         assertTrue(partial)
     }

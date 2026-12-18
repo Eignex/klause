@@ -1,11 +1,9 @@
 package com.eignex.klause.presolve.structural
 
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.ir.linearRows
@@ -42,8 +40,6 @@ internal class SubsetDomination(private val visitCap: Int = SUBSET_VISIT_CAP) {
         val anchor get() = signature.columnAt(0)
     }
 
-    // A factor is immutable, so its rows normalize once and the same occurrence reuses them in every later call.
-    private class Normalized(val rows: List<Normal>, var call: Long)
     private data class Activity(val row: SparseLongRow, val endpoints: List<Long?>)
     private class Progress {
         var version = -1L
@@ -58,8 +54,6 @@ internal class SubsetDomination(private val visitCap: Int = SUBSET_VISIT_CAP) {
     private var version = 0L
     private val progress = HashMap<Activity, Progress>()
     private var rememberedPairs = 0
-    private val normalized = HashMap<Factor, Normalized>()
-    private var calls = 0L
 
     // Incremental per-slot normalization cache for PresolveMatrix sessions.
     private val slotNormals = MutableIntObjectMap<List<Normal>>()
@@ -310,110 +304,6 @@ internal class SubsetDomination(private val visitCap: Int = SUBSET_VISIT_CAP) {
         return Normal(SparseLongRow.takeSorted(cols, coeffs, upper = (sign * bound).floorDiv(gcd)), droppable)
     }
 
-    // Standalone list-based entry point retained for direct unit tests.
-    fun removeDominated(
-        problem: Problem,
-        ranges: ColumnRanges,
-        factors: List<Factor>,
-        cancellation: ExecutionControl,
-    ): List<Factor> {
-        val budget = cancellation.presolveBudget()
-        val lane = budget?.activeInvocation?.lane ?: PresolveLane.SOURCE
-        var output = factors
-        return budget.observe("subsume-subset", lane, {
-            PresolveSizeStats(output.size, problem.numBoolVars, problem.numIntVars, reals = problem.numRealVars)
-        }, null) { invocation ->
-            val scan = Scan(cancellation, visitCap)
-            invocation?.outcome = PresolveInvocationOutcome.ELIGIBILITY_SKIP
-            if (problem.numIntVars == 0) return@observe factors
-            try {
-                output = if (scan.check()) analyze(ranges, factors, scan, invocation) else factors
-            } finally {
-                scan.flush()
-            }
-            if (scan.stopped) invocation?.outcome = PresolveInvocationOutcome.INTERRUPTED
-            output
-        }
-    }
-
-    private fun analyze(
-        ranges: ColumnRanges,
-        factors: List<Factor>,
-        scan: Scan,
-        invocation: PresolveInvocation?,
-    ): List<Factor> {
-        val rows = rows(factors, scan) ?: return factors
-        val minimum = rows.minOfOrNull { it.width } ?: return factors
-        val candidates = rows.filter { it.droppable && it.width > minimum }
-        if (candidates.isEmpty()) return factors
-
-        val byAnchor = HashMap<Int, MutableList<Row>>()
-        val current = rows.mapTo(HashSet()) { it.signature }
-        val changed = (current - previous) + (previous - current)
-        version++
-        for (signature in changed) {
-            if (!scan.track()) return factors
-            anchorVersions.getOrPut(signature.columnAt(0)) { HashMap() }[signature.size] = version
-        }
-        previous = current
-        for (row in rows.sortedBy { it.width }) {
-            if (!scan.track()) return factors
-            byAnchor.getOrPut(row.anchor) { ArrayList() }.add(row)
-        }
-        val active = HashSet<Activity>()
-        val activities = ArrayList<Pair<Row, Activity>>(candidates.size)
-        for (candidate in candidates) {
-            if (!scan.track(candidate.width)) return factors
-            val signature = candidate.signature
-            val activity = Activity(signature, List(signature.size) { index ->
-                val v = signature.columnAt(index)
-                if (!ranges.isClosed(v)) null else if (signature.coefficientAt(index) >= 0L) {
-                    ranges.max(v)
-                } else {
-                    ranges.min(v)
-                }
-            })
-            active.add(activity)
-            activities.add(candidate to activity)
-        }
-        val iterator = progress.iterator()
-        while (iterator.hasNext()) {
-            if (!scan.track()) return factors
-            val entry = iterator.next()
-            if (entry.key !in active) {
-                rememberedPairs -= entry.value.tested.size
-                iterator.remove()
-            }
-        }
-
-        val dropped = IntHashSet()
-        for ((candidate, activity) in activities) {
-            if (!scan.track(candidate.width)) break
-            var stamp = 0L
-            for (index in 0 until candidate.width) {
-                val v = candidate.signature.columnAt(index)
-                for ((width, changedAt) in anchorVersions[v].orEmpty()) {
-                    if (!scan.track()) break
-                    if (width < candidate.width) stamp = maxOf(stamp, changedAt)
-                }
-            }
-            if (scan.stopped) break
-            val state = progress.getOrPut(activity) { Progress() }
-            if (state.version != stamp) {
-                state.version = stamp
-                state.variable = 0
-                state.row = 0
-                state.complete = false
-            }
-            if (state.complete) continue
-            compare(candidate, ranges, byAnchor, state, dropped, scan, invocation)
-            if (scan.stopped) break
-        }
-        if (dropped.isEmpty()) return factors
-        invocation?.outcome = PresolveInvocationOutcome.CHANGED
-        return factors.filterIndexed { i, _ -> i !in dropped }
-    }
-
     private fun compare(
         candidate: Row,
         ranges: ColumnRanges,
@@ -454,33 +344,6 @@ internal class SubsetDomination(private val visitCap: Int = SUBSET_VISIT_CAP) {
             state.row = 0
         }
         state.complete = true
-    }
-
-    private fun rows(factors: List<Factor>, scan: Scan): List<Row>? {
-        val call = ++calls
-        val rows = ArrayList<Row>()
-        var live = 0
-        for ((i, factor) in factors.withIndex()) {
-            if (!scan.track()) return null
-            if (factor is Clause) continue
-            val entry = normalized[factor] ?: normalize(factor, scan) ?: return null
-            if (entry.call != call) live++
-            entry.call = call
-            for (normal in entry.rows) rows.add(Row(i, normal))
-        }
-        if (normalized.size > live) normalized.values.removeAll { it.call != call }
-        return rows
-    }
-
-    private fun normalize(factor: Factor, scan: Scan): Normalized? {
-        val droppable = factor.linearForm is LinearForm.Conjunction && factor.linearRows.size == 1
-        val rows = ArrayList<Normal>()
-        for (row in factor.impliedLinearRows) {
-            if (row.size > SUBSET_WIDTH_CAP) continue
-            if (!scan.visit(1 + 4 * row.size)) return null
-            normalized(row, droppable)?.let(rows::add)
-        }
-        return Normalized(rows, 0L).also { normalized[factor] = it }
     }
 
     private fun normalized(row: LinearRow, droppable: Boolean): Normal? {

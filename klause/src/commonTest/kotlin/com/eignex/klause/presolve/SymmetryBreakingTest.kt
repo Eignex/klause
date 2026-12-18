@@ -19,8 +19,6 @@ import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.localsearch.NoInvariant
 import com.eignex.klause.localsearch.invariantProjection
 import com.eignex.klause.model.PbOp
-import com.eignex.klause.presolve.PresolveShared.withPassDelta
-import com.eignex.klause.presolve.PresolveShared.withSourcePassDelta
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
@@ -34,7 +32,6 @@ import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -68,11 +65,15 @@ class SymmetryBreakingTest {
         return count
     }
 
+    private val symConfig = PresolveConfig.parse("off,+symmetry").withEffort(maxRounds = 1)
+    private val objSymConfig = PresolveConfig.parse("off,+objective-symmetry").withEffort(maxRounds = 1)
+
     private fun broken(problem: Problem): Problem =
-        problem.bake().let { it.withPassDelta(Presolve.breakSymmetries(it), BakeConfig.NONE) }
+        Presolver.run(problem.bake(), symConfig).problem
 
     private fun checkSound(name: String, problem: Problem, expectReduced: Boolean) {
-        val broken = broken(problem)
+        val presolved = Presolver.run(problem.bake(), symConfig)
+        val broken = presolved.problem
         val orig = countFeasible(problem)
         val after = countFeasible(broken)
         assertTrue(after <= orig, "$name: breaking ADDED solutions ($orig -> $after)")
@@ -80,7 +81,7 @@ class SymmetryBreakingTest {
         if (expectReduced) {
             assertTrue(after < orig, "$name: expected fewer solutions but $orig -> $after")
         } else {
-            assertTrue(Presolve.breakSymmetries(problem.bake()).isEmpty, "$name: expected no symmetry detected")
+            assertTrue(presolved.passesFired.isEmpty(), "$name: expected no symmetry detected")
         }
     }
 
@@ -90,17 +91,21 @@ class SymmetryBreakingTest {
     fun `unread finite columns should receive no symmetry factors`() {
         val problem = Problem(3, 3, Array(3) { IntDomain(0, 2) }, emptyList()).bake()
 
-        assertTrue(Presolve.breakSymmetries(problem).isEmpty)
+        assertTrue(Presolver.run(problem, symConfig).passesFired.isEmpty())
     }
 
     @Test
     fun `an interrupted active column scan should post no symmetry break`() {
         val problem = Problem(0, 4, Array(4) { IntDomain(0, 2) }, listOf(AllDifferent(intArrayOf(1, 3)))).bake()
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        val budget = PresolveBudget(4)
 
-        val budget = PresolveBudget(6)
-        val context = PresolveContext(cancellation = budget.orSpent(ExecutionControl.Never))
+        val result = SymmetryBreaking.breakOnMatrix(
+            matrix, matrix.newCursor(), isFinite = true, control = budget.orSpent(ExecutionControl.Never),
+        )
 
-        assertTrue(PresolvePass.BREAK_SYMMETRIES.applyFinite(problem, context).isEmpty)
+        assertFalse(result.changed)
+        assertTrue(result.interrupted)
     }
 
     @Test
@@ -127,12 +132,13 @@ class SymmetryBreakingTest {
             ),
         ).bake()
 
-        val delta = Presolve.breakSymmetries(problem)
+        val presolved = Presolver.run(problem, symConfig)
+        val added = presolved.problem.factors.drop(problem.factors.size)
 
-        assertTrue(delta.addedFactors.any { it is SymmetryHandling })
-        assertTrue(delta.addedFactors.any { it is Linear })
-        assertTrue(delta.addedFactors.any { it is Clause })
-        assertTrue(delta.addedFactors.all { factor ->
+        assertTrue(added.any { it is SymmetryHandling })
+        assertTrue(added.any { it is Linear })
+        assertTrue(added.any { it is Clause })
+        assertTrue(added.all { factor ->
             factor.intVars.all { it == 1 || it == 3 } && factor.boolVars.all { it == 1 || it == 3 }
         })
     }
@@ -149,9 +155,13 @@ class SymmetryBreakingTest {
             ),
         ).bake()
 
-        val delta = Presolve.breakSymmetries(problem, objectiveIntVars = setOf(1), objectiveBoolVars = setOf(1))
+        val presolved = Presolver.run(
+            problem,
+            symConfig,
+            PresolveContext(objectiveIntCoeffs = mapOf(1 to 1L), objectiveBoolCoeffs = mapOf(1 to 1L)),
+        )
 
-        assertTrue(delta.isEmpty)
+        assertTrue(presolved.passesFired.isEmpty())
     }
 
     @Test
@@ -160,8 +170,7 @@ class SymmetryBreakingTest {
         for (weight in listOf(-2L, 2L)) {
             val objective = LinearObjective(intCoefficients = LongArray(3) { weight }, constant = 7)
             val context = PresolveContext.of(objective, transformObjective = true)
-            val delta = PresolvePass.BREAK_OBJECTIVE_SYMMETRIES.applyFinite(problem, context)
-            val reduced = problem.withPassDelta(delta, BakeConfig.NONE)
+            val reduced = Presolver.run(problem, objSymConfig, context).problem
 
             val original = BacktrackSolver(problem).enumerate().toList()
             val representatives = BacktrackSolver(reduced).enumerate().toList()
@@ -171,7 +180,7 @@ class SymmetryBreakingTest {
             assertEquals(
                 original.map(objective::evaluateLong).toSet(), representatives.map(objective::evaluateLong).toSet(),
             )
-            assertTrue(delta.addedFactors.none { it is ValuePrecede })
+            assertTrue(reduced.factors.none { it is ValuePrecede })
         }
     }
 
@@ -187,12 +196,13 @@ class SymmetryBreakingTest {
         val objective = LinearObjective(intCoefficients = longArrayOf(8, 1, 1, 1, 1, 4, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1))
         val context = PresolveContext.of(objective, transformObjective = true)
 
-        val delta = PresolvePass.BREAK_OBJECTIVE_SYMMETRIES.applyFinite(problem, context)
+        val reduced = Presolver.run(problem, objSymConfig, context).problem
+        val added = reduced.factors.drop(problem.factors.size)
 
-        val symmetry = delta.addedFactors.filterIsInstance<SymmetryHandling>().single()
+        val symmetry = added.filterIsInstance<SymmetryHandling>().single()
         val transpose = IntArray(16) { i -> 4 * (i % 4) + i / 4 }
         assertTrue(symmetry.generators.any { it.first.contentEquals(transpose) })
-        assertEquals(1, delta.addedFactors.size)
+        assertEquals(1, added.size)
         val point = longArrayOf(0, 1, 2, 3, 2, 3, 0, 1, 1, 2, 3, 0, 3, 0, 1, 2)
         val image = LongArray(16) { point[transpose[it]] }
         val singlePair = point.copyOf().apply {
@@ -201,7 +211,6 @@ class SymmetryBreakingTest {
         }
         assertFalse(isFeasible(problem, BooleanArray(0), singlePair))
         assertTrue(isFeasible(problem, BooleanArray(0), image))
-        val reduced = problem.withPassDelta(delta, BakeConfig.NONE)
         assertTrue(isFeasible(reduced, BooleanArray(0), point))
         assertFalse(isFeasible(reduced, BooleanArray(0), image))
     }
@@ -211,11 +220,11 @@ class SymmetryBreakingTest {
         val problem = Problem(3, 0, emptyArray(), listOf(Clause(intArrayOf(pos(0), pos(1), pos(2))))).bake()
         for (weight in listOf(-3L, 3L)) {
             val objective = LinearObjective(boolWeights = LongArray(3) { weight }, constant = -5)
-            val delta = PresolvePass.BREAK_OBJECTIVE_SYMMETRIES.applyFinite(
-                problem, PresolveContext.of(objective, transformObjective = true),
-            )
+            val reduced = Presolver.run(
+                problem, objSymConfig, PresolveContext.of(objective, transformObjective = true),
+            ).problem
             val original = BacktrackSolver(problem).enumerate().toList()
-            val representatives = BacktrackSolver(problem.withPassDelta(delta, BakeConfig.NONE)).enumerate().toList()
+            val representatives = BacktrackSolver(reduced).enumerate().toList()
 
             assertEquals(7, original.size)
             assertEquals(3, representatives.size)
@@ -231,7 +240,7 @@ class SymmetryBreakingTest {
         for (coefficients in listOf(longArrayOf(-1, 1), longArrayOf(1, 2), longArrayOf(0, 1))) {
             val context = PresolveContext.of(LinearObjective(intCoefficients = coefficients), transformObjective = true)
 
-            assertTrue(PresolvePass.BREAK_OBJECTIVE_SYMMETRIES.applyFinite(problem, context).isEmpty)
+            assertTrue(Presolver.run(problem, objSymConfig, context).passesFired.isEmpty())
         }
     }
 
@@ -247,7 +256,7 @@ class SymmetryBreakingTest {
             exact.copy(solutionSetSensitive = true),
             exact.copy(modelBreaksSymmetry = true),
         )) {
-            assertTrue(pass.applyFinite(problem, context).isEmpty)
+            assertTrue(Presolver.run(problem, objSymConfig, context).passesFired.isEmpty())
         }
         assertTrue(PresolveConfig.DEFAULT.resolved(pass, exact))
         assertFalse(PresolveConfig.parse("default,+objective-symmetry").forLocalSearch().resolved(pass, exact))
@@ -283,7 +292,7 @@ class SymmetryBreakingTest {
         val holes = Problem(0, 2, arrayOf(IntDomain(0, 3).excludeValue(1), IntDomain(0, 3)), factors).bake()
 
         for (problem in listOf(pinned, holes)) {
-            assertTrue(PresolvePass.BREAK_OBJECTIVE_SYMMETRIES.applyFinite(problem, context).isEmpty)
+            assertTrue(Presolver.run(problem, objSymConfig, context).passesFired.isEmpty())
         }
     }
 
@@ -298,8 +307,7 @@ class SymmetryBreakingTest {
             linearObjective = LinearObjective(intCoefficients = longArrayOf(0, 0, -1)),
         )
 
-        val delta = PresolvePass.BREAK_OBJECTIVE_SYMMETRIES.applyFinite(problem, context)
-        val reduced = problem.withPassDelta(delta, BakeConfig.NONE)
+        val reduced = Presolver.run(problem, objSymConfig, context).problem
 
         assertTrue(isFeasible(reduced, BooleanArray(0), longArrayOf(0, 1, 7)))
     }
@@ -311,22 +319,31 @@ class SymmetryBreakingTest {
             LinearObjective(intCoefficients = longArrayOf(1, 1, 1)), transformObjective = true,
         )
 
-        val delta = PresolvePass.BREAK_OBJECTIVE_SYMMETRIES.applyFinite(problem, context)
+        val reduced = Presolver.run(problem, objSymConfig, context).problem
+        val added = reduced.factors.drop(problem.factors.size)
 
-        assertTrue(delta.addedFactors.any { it is SymmetryHandling })
-        assertTrue(delta.addedFactors.all { 1 !in it.intVars })
+        assertTrue(added.any { it is SymmetryHandling })
+        assertTrue(added.all { 1 !in it.intVars })
     }
 
     @Test
     fun `an interrupted objective symmetry scan should post no break`() {
         val problem = Problem(0, 3, Array(3) { IntDomain(0, 3) }, listOf(AllDifferent(intArrayOf(0, 1, 2)))).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 1))
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, objective = objective, foldSingleVar = false))
         val budget = PresolveBudget(1)
-        val context = PresolveContext.of(
-            LinearObjective(intCoefficients = longArrayOf(1, 1, 1)), transformObjective = true,
-        )
-            .withCancellation(budget.orSpent(ExecutionControl.Never))
 
-        assertTrue(PresolvePass.BREAK_OBJECTIVE_SYMMETRIES.applyFinite(problem, context).isEmpty)
+        val result = SymmetryBreaking.breakOnMatrix(
+            matrix = matrix,
+            cursor = matrix.newCursor(),
+            isFinite = true,
+            objective = objective,
+            useObjectiveSymmetry = true,
+            control = budget.orSpent(ExecutionControl.Never),
+        )
+
+        assertFalse(result.changed)
+        assertTrue(result.interrupted)
         assertTrue(budget.spent() > 0)
     }
 
@@ -340,8 +357,7 @@ class SymmetryBreakingTest {
         ).bake()
         val optimal = longArrayOf(1, 0, 1, 2)
 
-        val delta = Presolve.breakSymmetries(problem, objectiveIntVars = setOf(1))
-        val reduced = problem.withPassDelta(delta, BakeConfig.NONE)
+        val reduced = Presolver.run(problem, symConfig, PresolveContext(objectiveIntCoeffs = mapOf(1 to 1L))).problem
 
         assertTrue(isFeasible(reduced, BooleanArray(0), optimal))
     }
@@ -355,7 +371,7 @@ class SymmetryBreakingTest {
             listOf(AllDifferent(intArrayOf(0, 2))),
         ).bake()
 
-        val chains = Presolve.breakSymmetries(problem).addedFactors.filterIsInstance<ValuePrecede>()
+        val chains = Presolver.run(problem, symConfig).problem.factors.filterIsInstance<ValuePrecede>()
 
         assertEquals(setOf(0L to 1L, 1L to 2L), chains.map { it.s to it.t }.toSet())
         assertTrue(chains.all { it.xs.contentEquals(intArrayOf(0, 2)) })
@@ -371,7 +387,7 @@ class SymmetryBreakingTest {
             listOf(AllDifferent(intArrayOf(0, 1, 2))),
         ).bake()
 
-        val chains = Presolve.breakSymmetries(problem).addedFactors.filterIsInstance<ValuePrecede>()
+        val chains = Presolver.run(problem, symConfig).problem.factors.filterIsInstance<ValuePrecede>()
 
         assertEquals(setOf(0L to 2L, 2L to 4L), chains.map { it.s to it.t }.toSet())
         assertTrue(chains.all { it.xs.contentEquals(intArrayOf(0, 1)) })
@@ -383,10 +399,10 @@ class SymmetryBreakingTest {
             0, 2, Array(2) { IntDomain(0, 2) }, listOf(Table(intArrayOf(1), longArrayOf(0, 1, 2))),
         ).bake()
 
-        val delta = Presolve.breakSymmetries(problem)
+        val added = Presolver.run(problem, symConfig).problem.factors.drop(problem.factors.size)
 
-        assertEquals(1, delta.addedFactors.size)
-        assertTrue(delta.addedFactors.single().intVars.contentEquals(intArrayOf(1)))
+        assertEquals(1, added.size)
+        assertTrue(added.single().intVars.contentEquals(intArrayOf(1)))
     }
 
     @Test
@@ -401,15 +417,17 @@ class SymmetryBreakingTest {
                 Linear(intArrayOf(1), intArrayOf(2), LinearOp.LE, 2),
             ),
         ).bake()
-        val affine = Presolve.eliminateAffineSingletons(problem)
-        val residual = problem.withPassDelta(affine, BakeConfig.NONE).bake()
+        val affine = Presolver.run(problem, PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1))
+        val residual = affine.problem
 
-        val symmetry = Presolve.breakSymmetries(residual)
+        val symmetry = Presolver.run(residual, symConfig)
 
-        val rebuilt = affine.rebuild.steps.filterIsInstance<RebuildStep.AffineValue>().map { it.variable }.toSet()
+        val rebuilt = affine.mapping.rebuild.steps.filterIsInstance<RebuildStep.AffineValue>()
+            .map { it.variable }.toSet()
         assertEquals(setOf(0, 1), rebuilt)
         assertTrue(residual.factors.all { factor -> factor.intVars.all { it == 2 } })
-        assertTrue(symmetry.addedFactors.all { factor -> factor.intVars.all { it == 2 } })
+        val added = symmetry.problem.factors.drop(residual.factors.size)
+        assertTrue(added.all { factor -> factor.intVars.all { it == 2 } })
     }
 
     @Test
@@ -594,7 +612,7 @@ class SymmetryBreakingTest {
     }
 
     private fun sourceBroken(problem: Problem): Problem =
-        assertNotNull(problem.withSourcePassDelta(Presolve.breakSourceSymmetries(problem)))
+        Presolver.runSource(problem, symConfig).problem
 
     private fun openSum(openX: Boolean, openY: Boolean, yLow: Long = 0) = Problem(
         numBoolVars = 0,
@@ -631,7 +649,7 @@ class SymmetryBreakingTest {
             openSum(openX = true, openY = false),
             openSum(openX = true, openY = true, yLow = 1),
         ).forEach { problem ->
-            assertTrue(Presolve.breakSourceSymmetries(problem).isEmpty)
+            assertTrue(Presolver.runSource(problem, symConfig).passesFired.isEmpty())
         }
     }
 
@@ -647,9 +665,7 @@ class SymmetryBreakingTest {
             ),
         )
 
-        val delta = Presolve.breakSourceSymmetries(problem)
-
-        assertTrue(delta.isEmpty)
+        assertTrue(Presolver.runSource(problem, symConfig).passesFired.isEmpty())
     }
 
     @Test
@@ -683,13 +699,13 @@ class SymmetryBreakingTest {
             openIntHi = booleanArrayOf(true, true),
         )
 
-        val delta = Presolve.breakSourceSymmetries(problem)
+        val reduced = sourceBroken(problem)
 
-        assertTrue(delta.addedFactors.none { it is SymmetryHandling })
+        assertTrue(reduced.factors.none { it is SymmetryHandling })
     }
 
     @Test
     fun `an open column admitting part of the values should split their orbit`() {
-        assertTrue(Presolve.breakSourceSymmetries(openColoring(zLow = 1)).isEmpty)
+        assertTrue(Presolver.runSource(openColoring(zLow = 1), symConfig).passesFired.isEmpty())
     }
 }

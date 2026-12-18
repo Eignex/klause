@@ -1,13 +1,9 @@
 package com.eignex.klause.presolve.linear
 
-import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.presolve.MatrixChangeCursor
 import com.eignex.klause.presolve.MatrixRow
-import com.eignex.klause.presolve.PassDelta
 import com.eignex.klause.presolve.PresolveMatrix
-import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SparseLongRow
 import com.eignex.util.arrays.emptyIntArray
@@ -34,8 +30,6 @@ internal class SubSumMatrixResult(
 // The definition is retained, so the rewrite is solution-set preserving and needs no reconstruction.
 internal object LinearSubSumAggregation {
 
-    // A density optimization only, so skipping it on giant models is sound.
-    private const val MAX_FACTORS = 200_000
     private const val MAX_SCAN_WORK = 1_000_000L
     private const val SCAN_WORK_PER_TERM = 8L
     private const val CANCEL_POLL_MASK = 63L
@@ -80,8 +74,6 @@ internal object LinearSubSumAggregation {
         val partnerOrder: IntArray,
     )
 
-    fun sparsificationEligible(factorCount: Int): Boolean = factorCount <= MAX_FACTORS
-
     // --- Matrix-native sub-sum aggregation ---
 
     fun aggregateOnMatrix(
@@ -91,7 +83,7 @@ internal object LinearSubSumAggregation {
     ): SubSumMatrixResult {
         if (matrix.infeasible) return SubSumMatrixResult(changed = false, infeasible = true, interrupted = false)
         // Independent tolerance bands do not admit exact substitution through an equality.
-        if (matrix.columns.semantics.relaxesRows(0) || matrix.numIntVars < 3 || matrix.liveSlotCount > MAX_FACTORS) {
+        if (matrix.columns.semantics.relaxesRows(0) || matrix.numIntVars < 3) {
             matrix.syncCursor(cursor)
             return SubSumMatrixResult(changed = false, infeasible = false, interrupted = false)
         }
@@ -152,7 +144,7 @@ internal object LinearSubSumAggregation {
         control: ExecutionControl = ExecutionControl.Never,
     ): SubSumMatrixResult {
         if (matrix.infeasible) return SubSumMatrixResult(changed = false, infeasible = true, interrupted = false)
-        if (matrix.columns.semantics.relaxesRows(0) || !sparsificationEligible(matrix.liveSlotCount)) {
+        if (matrix.columns.semantics.relaxesRows(0) || matrix.numIntVars == 0) {
             matrix.syncCursor(cursor)
             return SubSumMatrixResult(changed = false, infeasible = false, interrupted = false)
         }
@@ -231,54 +223,6 @@ internal object LinearSubSumAggregation {
             infeasible = matrix.infeasible,
             interrupted = interrupted,
         )
-    }
-
-    // --- Standalone entry points delegating to PresolveMatrix ---
-
-    fun aggregateSubSums(problem: Problem, cancellation: ExecutionControl = ExecutionControl.Never): PassDelta {
-        if (problem.semantics.relaxesRows(0) || problem.numIntVars < 3 ||
-            problem.factors.size > MAX_FACTORS || cancellation()
-        ) {
-            return PassDelta()
-        }
-        val matrix = PresolveMatrixCodec.load(problem, control = ExecutionControl.Never, foldSingleVar = false)
-            ?: return PassDelta()
-        val result = aggregateOnMatrix(matrix, matrix.newCursor(), cancellation)
-        if (result.infeasible) return PassDelta(infeasible = true)
-        if (!result.changed) return PassDelta()
-        return extractMatrixFactorDelta(problem, matrix)
-    }
-
-    fun sparsifyRows(problem: Problem, cancellation: ExecutionControl = ExecutionControl.Never): PassDelta {
-        if (problem.semantics.relaxesRows(0) || !sparsificationEligible(problem.factors.size) || cancellation()) {
-            return PassDelta()
-        }
-        val matrix = PresolveMatrixCodec.load(problem, control = ExecutionControl.Never, foldSingleVar = false)
-            ?: return PassDelta()
-        val result = sparsifyOnMatrix(matrix, matrix.newCursor(), cancellation)
-        if (result.infeasible) return PassDelta(infeasible = true)
-        if (!result.changed) return PassDelta()
-        return extractMatrixFactorDelta(problem, matrix)
-    }
-
-    private fun extractMatrixFactorDelta(problem: Problem, matrix: PresolveMatrix): PassDelta {
-        val dropped = IntArrayList()
-        val added = ArrayList<Factor>()
-        val origCount = problem.factors.size
-        for (slot in 0 until origCount) {
-            if (!matrix.isLive(slot)) {
-                dropped.add(slot)
-                continue
-            }
-            val origin = matrix.originOrNull(slot)
-            if (origin === problem.factors[slot]) continue
-            if (matrix.factorOrNull(slot) === problem.factors[slot]) continue
-            val row = matrix.rowOrNull(slot) ?: continue
-            dropped.add(slot)
-            added.addAll(PresolveMatrixCodec.materializeRow(row))
-        }
-        if (dropped.isEmpty() && added.isEmpty()) return PassDelta()
-        return PassDelta(droppedIndices = dropped.toIntArray(), addedFactors = added)
     }
 
     // --- Helpers ---

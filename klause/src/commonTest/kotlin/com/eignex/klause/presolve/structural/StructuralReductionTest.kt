@@ -17,11 +17,11 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.model.PbOp
-import com.eignex.klause.presolve.BakeConfig
-import com.eignex.klause.presolve.Presolve
 import com.eignex.klause.presolve.PresolveBudget
-import com.eignex.klause.presolve.PresolveShared.withPassDelta
-import com.eignex.klause.presolve.PresolveShared.withSourcePassDelta
+import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.presolve.PresolveMatrix
+import com.eignex.klause.presolve.PresolveMatrixCodec
+import com.eignex.klause.presolve.Presolver
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
@@ -30,9 +30,29 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class StructuralReductionTest {
+    private fun runStructural(
+        problem: Problem,
+        finite: Boolean,
+        control: ExecutionControl = ExecutionControl.Never,
+    ): Pair<PresolveMatrix, StructuralReductionResult> {
+        val matrix = assertNotNull(
+            if (finite) {
+                val baked = problem as? BakedProblem ?: problem.bake()
+                PresolveMatrixCodec.loadFinite(baked, foldSingleVar = false)
+            } else {
+                PresolveMatrixCodec.load(problem, foldSingleVar = false)
+            },
+        )
+        val result = StructuralReduction.reduceOnMatrix(
+            matrix, matrix.newCursor(), isFinite = finite, control = control,
+        )
+        return matrix to result
+    }
+
     @Test
     fun `clause scan work should be independent of literal count`() {
         for (source in listOf(true, false)) {
@@ -42,10 +62,9 @@ class StructuralReductionTest {
                 val budget = PresolveBudget(10_000L)
                 val token = budget.orSpent(ExecutionControl.Never)
 
-                val empty = if (source) StructuralReduction.reduceSource(problem, token).isEmpty
-                else StructuralReduction.reduce(problem, token).isEmpty
+                val (_, result) = runStructural(problem, finite = !source, control = token)
 
-                assertTrue(empty)
+                assertFalse(result.changed)
                 assertEquals(30L, budget.spent())
             }
         }
@@ -66,10 +85,10 @@ class StructuralReductionTest {
             val budget = PresolveBudget(80L)
             val token = budget.orSpent(ExecutionControl.Never)
 
-            val empty = if (source) StructuralReduction.reduceSource(problem, token).isEmpty
-            else StructuralReduction.reduce(problem, token).isEmpty
+            val (_, result) = runStructural(problem, finite = !source, control = token)
 
-            assertTrue(empty)
+            assertFalse(result.changed)
+            assertTrue(result.interrupted)
             assertFalse(called)
             assertEquals(80L, budget.spent())
         }
@@ -96,20 +115,16 @@ class StructuralReductionTest {
                 2, 2, arrayOf(IntDomain(2, 2), IntDomain(0, 100)), factors, alreadyFolded = true,
             )
 
-            val (dropped, added) = if (source) {
-                val delta = StructuralReduction.reduceSource(problem)
-                delta.droppedIndices to delta.addedFactors
-            } else {
-                val delta = StructuralReduction.reduce(problem)
-                delta.droppedIndices to delta.addedFactors
-            }
+            val (matrix, result) = runStructural(problem, finite = !source)
 
-            assertEquals(listOf(1, 2, 3, 4), dropped.toList())
-            assertEquals(2, added.size)
-            val cardinality = added.filterIsInstance<Cardinality>().single()
+            assertTrue(result.changed)
+            val out = assertNotNull(PresolveMatrixCodec.materialize(matrix))
+            assertEquals(4, out.factors.size)
+            assertEquals(2, out.factors.count { it is Clause })
+            val cardinality = out.factors.filterIsInstance<Cardinality>().single()
             assertEquals(0, cardinality.min)
             assertEquals(1, cardinality.max)
-            val linear = added.filterIsInstance<Linear>().single()
+            val linear = out.factors.filterIsInstance<Linear>().single()
             assertEquals(20L, checkNotNull(linear.integerConstants).bound)
         }
     }
@@ -135,24 +150,21 @@ class StructuralReductionTest {
             val problem = BakedProblem(0, 2, Array(2) { IntDomain(0, 3) }, factors, alreadyFolded = true)
             val token = ExecutionControl { stopped }
 
+            val (matrix, result) = runStructural(problem, finite = !source, control = token)
+
+            assertTrue(result.changed)
+            assertTrue(result.interrupted)
+            assertFalse(matrix.isLive(0))
+            assertTrue(matrix.isLive(1))
+            assertEquals(1, matrix.liveSlotCount)
             if (source) {
-                val delta = StructuralReduction.reduceSource(problem, token)
-
-                assertEquals(listOf(0), delta.droppedIndices.toList())
-                assertTrue(delta.addedFactors.isEmpty())
-                val bounds = checkNotNull(delta.bounds)
-                assertEquals(1L, bounds.lower(0))
-                assertEquals(1L, bounds.upper(0))
-                assertEquals(0L, bounds.lower(1))
-                assertEquals(3L, bounds.upper(1))
+                assertEquals(1L, matrix.columns.intLower(0))
+                assertEquals(1L, matrix.columns.intUpper(0))
+                assertEquals(0L, matrix.columns.intLower(1))
+                assertEquals(3L, matrix.columns.intUpper(1))
             } else {
-                val delta = StructuralReduction.reduce(problem, token)
-
-                assertEquals(listOf(0), delta.droppedIndices.toList())
-                assertTrue(delta.addedFactors.isEmpty())
-                val domains = checkNotNull(delta.domains)
-                assertEquals(IntDomain(1, 1), domains[0])
-                assertEquals(IntDomain(0, 3), domains[1])
+                assertEquals(IntDomain(1, 1), matrix.columns.closedIntDomainOrNull(0))
+                assertEquals(IntDomain(0, 3), matrix.columns.closedIntDomainOrNull(1))
             }
         }
     }
@@ -164,9 +176,9 @@ class StructuralReductionTest {
             0, 2, arrayOf(IntDomain(0, 2).excludeValue(1), IntDomain(40, 45)), listOf(factor), alreadyFolded = true,
         )
 
-        val delta = StructuralReduction.reduce(problem)
+        val (_, result) = runStructural(problem, finite = true)
 
-        assertTrue(delta.infeasible)
+        assertTrue(result.infeasible)
     }
 
     @Test
@@ -179,10 +191,11 @@ class StructuralReductionTest {
             modelBounds = IntBounds.fromModelBounds(longArrayOf(1, 1), longArrayOf(1, 1), null, null),
         )
 
-        val delta = StructuralReduction.reduceSource(problem)
+        val res = Presolver.runSource(problem, PresolveConfig.parse("off,+structural").withEffort(maxRounds = 1))
 
-        assertEquals(listOf(0), delta.droppedIndices.toList())
-        val baked = checkNotNull(problem.withSourcePassDelta(delta)).bake()
+        assertTrue(res.passesFired.isNotEmpty())
+        assertTrue(res.problem.factors.none { it is Element })
+        val baked = res.problem.bake()
         assertEquals(IntDomain(1, 1), baked.rootIntDomain(0))
     }
 
@@ -206,10 +219,10 @@ class StructuralReductionTest {
             val budget = PresolveBudget(200L)
             val token = budget.orSpent(ExecutionControl.Never)
 
-            val empty = if (source) StructuralReduction.reduceSource(problem, token).isEmpty
-            else StructuralReduction.reduce(problem, token).isEmpty
+            val (_, result) = runStructural(problem, finite = !source, control = token)
 
-            assertTrue(empty)
+            assertFalse(result.changed)
+            assertTrue(result.interrupted)
             assertTrue(reads in 1..10)
             assertEquals(200L, budget.spent())
         }
@@ -217,8 +230,10 @@ class StructuralReductionTest {
 
     private fun theLinear(problem: Problem): Linear = problem.factors.filterIsInstance<Linear>().single()
 
-    private fun reduced(problem: Problem): Problem =
-        problem.bake().let { it.withPassDelta(Presolve.reduceStructural(it), BakeConfig.NONE) }
+    private fun reduced(problem: Problem): Problem {
+        val (matrix, _) = runStructural(problem.bake(), finite = true)
+        return assertNotNull(PresolveMatrixCodec.materialize(matrix))
+    }
 
     private fun fixedElement(openResult: Boolean) = Problem(
         numBoolVars = 0,
@@ -230,17 +245,19 @@ class StructuralReductionTest {
 
     @Test
     fun `source reduction should rewrite a global whose columns are all closed`() {
-        val delta = StructuralReduction.reduceSource(fixedElement(openResult = false))
+        val (matrix, result) = runStructural(fixedElement(openResult = false), finite = false)
 
-        assertEquals(listOf(0), delta.droppedIndices.toList())
-        assertTrue(delta.addedFactors.single() is Linear)
+        assertTrue(result.changed)
+        assertFalse(matrix.isLive(0))
+        val out = assertNotNull(PresolveMatrixCodec.materialize(matrix))
+        assertTrue(out.factors.single() is Linear)
     }
 
     @Test
     fun `source reduction should leave a global over an open column alone`() {
-        val delta = StructuralReduction.reduceSource(fixedElement(openResult = true))
+        val (_, result) = runStructural(fixedElement(openResult = true), finite = false)
 
-        assertTrue(delta.isEmpty)
+        assertFalse(result.changed)
     }
 
     @Test

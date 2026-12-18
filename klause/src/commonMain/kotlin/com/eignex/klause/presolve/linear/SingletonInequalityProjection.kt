@@ -1,20 +1,13 @@
 package com.eignex.klause.presolve.linear
 
-import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.presolve.MatrixChangeCursor
 import com.eignex.klause.presolve.MatrixRow
-import com.eignex.klause.presolve.PassDelta
 import com.eignex.klause.presolve.PresolveMatrix
-import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.PresolveScan
 import com.eignex.klause.presolve.RebuildStep
-import com.eignex.klause.presolve.SourceDelta
 import com.eignex.klause.presolve.SourceRebuilds
-import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BIG_ONE
 
@@ -157,50 +150,5 @@ internal object SingletonInequalityProjection {
             !row.excluded && !row.lowerStrict && !row.upperStrict &&
             row.lowerDivisor == BIG_ONE && row.upperDivisor == BIG_ONE &&
             (row.hasLower xor row.hasUpper)
-    }
-
-    // Standalone finite entry point delegating to PresolveMatrix.
-    fun project(
-        problem: BakedProblem,
-        objectiveIntVars: Set<Int>,
-        cancellation: ExecutionControl = ExecutionControl.Never,
-    ): PassDelta {
-        if (problem.numIntVars == 0 || cancellation()) return PassDelta()
-        val matrix = PresolveMatrixCodec.loadFinite(problem, control = cancellation, foldSingleVar = false)
-            ?: return PassDelta()
-        val result = projectOnMatrix(matrix, matrix.newCursor(), objectiveIntVars, cancellation)
-        if (!result.changed) return PassDelta()
-        return extractSourceDelta(problem, matrix).asPassDelta(problem.rootIntDomainsInPlace)
-    }
-
-    // Standalone source entry point delegating to PresolveMatrix.
-    fun projectSource(
-        problem: Problem,
-        objectiveIntVars: Set<Int>,
-        cancellation: ExecutionControl = ExecutionControl.Never,
-    ): SourceDelta {
-        if (problem.numIntVars == 0 || cancellation()) return SourceDelta()
-        val matrix = PresolveMatrixCodec.load(problem, control = cancellation, foldSingleVar = false)
-            ?: return SourceDelta()
-        val result = projectOnMatrix(matrix, matrix.newCursor(), objectiveIntVars, cancellation)
-        if (!result.changed) return SourceDelta()
-        return extractSourceDelta(problem, matrix)
-    }
-
-    private fun extractSourceDelta(problem: Problem, matrix: PresolveMatrix): SourceDelta {
-        val dropped = IntArrayList()
-        val added = ArrayList<Factor>()
-        for (slot in 0 until problem.factors.size) {
-            if (!matrix.isLive(slot)) {
-                dropped.add(slot)
-                continue
-            }
-            val origin = matrix.originOrNull(slot)
-            if (origin === problem.factors[slot] || matrix.factorOrNull(slot) === problem.factors[slot]) continue
-            val row = matrix.rowOrNull(slot) ?: continue
-            dropped.add(slot)
-            added.addAll(PresolveMatrixCodec.materializeRow(row))
-        }
-        return SourceDelta(dropped.toIntArray(), added, rebuild = matrix.composedRebuilds())
     }
 }

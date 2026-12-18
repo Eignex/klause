@@ -1,10 +1,8 @@
 package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.ir.Term
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
 
@@ -14,7 +12,6 @@ internal class CoverDominanceResult(
 )
 
 internal object CoverColumnDominance {
-    private const val MAX_COLUMNS = 200_000
     private const val MAX_INDEX_WORK = 1_000_000L
     private const val MAX_COMPARE_WORK = 1_000_000L
     private const val COMPARE_WORK_PER_ENTRY = 16L
@@ -46,6 +43,8 @@ internal object CoverColumnDominance {
             return false
         }
 
+        fun flush() = scan.flush()
+
         fun beginComparisons(): Boolean {
             remaining = minOf(MAX_COMPARE_WORK, comparisonCredit * COMPARE_WORK_PER_ENTRY)
             return scan.check()
@@ -71,21 +70,27 @@ internal object CoverColumnDominance {
         costs: Map<Int, Long>,
         control: ExecutionControl = ExecutionControl.Never,
     ): CoverDominanceResult {
-        if (costs.isEmpty() || matrix.numBoolVars > MAX_COLUMNS || control()) {
-            return CoverDominanceResult(changed = false, interrupted = control())
+        if (costs.isEmpty() || matrix.numBoolVars == 0) {
+            return CoverDominanceResult(changed = false, interrupted = false)
         }
-        return Work(control).use { work -> pinOnMatrixWithin(matrix, costs, work) }
+        if (control()) return CoverDominanceResult(changed = false, interrupted = true)
+        return Work(control).use { work -> pinOnMatrixWithin(matrix, costs, work, control) }
     }
 
     private fun pinOnMatrixWithin(
         matrix: PresolveMatrix,
         costs: Map<Int, Long>,
         work: Work,
+        control: ExecutionControl,
     ): CoverDominanceResult {
         if (!work.admitCosts(costs)) {
             return CoverDominanceResult(changed = false, interrupted = work.stopped)
         }
+        work.flush()
         val numBools = matrix.numBoolVars
+        if (!control.fitsPresolveEntry(numBools.toLong() + matrix.slotCount)) {
+            return CoverDominanceResult(changed = false, interrupted = true)
+        }
         val columns = matrix.columns
         val eligible = BooleanArray(numBools) { true }
         val colMeta = arrayOfNulls<Column>(numBools)
@@ -102,9 +107,9 @@ internal object CoverColumnDominance {
                 // Any MatrixRow (Cardinality, PseudoBoolean, ReifiedLinear, etc.) excludes its Boolean columns.
                 for (k in 0 until row.size) {
                     val ref = row.refs[k]
-                    if (com.eignex.klause.ir.Term.isBool(ref)) {
+                    if (Term.isBool(ref)) {
                         if (!work.visit()) return CoverDominanceResult(changed = false, interrupted = true)
-                        eligible[Lit.variable(com.eignex.klause.ir.Term.lit(ref))] = false
+                        eligible[Lit.variable(Term.lit(ref))] = false
                     }
                 }
                 if (!row.isUnconditional) {
@@ -197,28 +202,5 @@ internal object CoverColumnDominance {
             if (stamp[slot] != gen) return false
         }
         return true
-    }
-
-    // Standalone entry point delegating to PresolveMatrix.
-    fun pins(
-        problem: Problem,
-        costs: Map<Int, Long>,
-        cancellation: ExecutionControl,
-    ): List<Factor> {
-        if (costs.isEmpty() || problem.numBoolVars > MAX_COLUMNS || cancellation()) return emptyList()
-        val matrix = if (problem is BakedProblem) {
-            PresolveMatrixCodec.loadFinite(problem, control = ExecutionControl.Never, foldSingleVar = false)
-        } else {
-            PresolveMatrixCodec.load(problem, control = ExecutionControl.Never, foldSingleVar = false)
-        } ?: return emptyList()
-        val res = pinOnMatrix(matrix, costs, cancellation)
-        if (!res.changed) return emptyList()
-        val pins = ArrayList<Factor>()
-        for (b in 0 until matrix.numBoolVars) {
-            if (matrix.columns.isNewlyPinnedBool(b)) {
-                pins.add(Clause(intArrayOf(Lit.make(b, false))))
-            }
-        }
-        return pins
     }
 }

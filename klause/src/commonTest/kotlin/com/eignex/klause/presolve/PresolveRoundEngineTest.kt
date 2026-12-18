@@ -10,25 +10,33 @@ import kotlin.test.assertEquals
 
 class PresolveRoundEngineTest {
     @Test
-    fun `a skipped clause pass should become eligible when live dimensions cross its cap`() {
+    fun `a skipped clause pass should run in the next round once eligible`() {
         val problem = Problem(3, 0, emptyArray(), listOf(Clause(intArrayOf(0, 2)), Clause(intArrayOf(0, 2, 4))))
         val outcomes = ArrayList<PassOutcome>()
         val host = object : PresolveRoundEngine.RoundHost {
-            var liveFactors = 200_001
+            var eligible = false
+            var liveFactors = 2
             var changed = 0L
 
             override fun runPass(pass: PresolvePass, slice: ExecutionControl?): PassOutcome {
                 if (pass == PresolvePass.REMOVE_REDUNDANT) {
-                    if (liveFactors <= 2) return PassOutcome.UNCHANGED
-                    changed += liveFactors - 2
-                    liveFactors = 2
+                    if (eligible) return PassOutcome.UNCHANGED
+                    eligible = true
+                    changed += 1
                     return PassOutcome.CHANGED
                 }
-                val outcome = if (pass.namespaceEligible(problem, liveFactors)) {
-                    val delta = pass.applySource(problem, PresolveContext.EMPTY)
-                    changed += delta.droppedIndices.size
-                    liveFactors -= delta.droppedIndices.size
-                    PassOutcome.CHANGED
+                val outcome = if (eligible && pass.namespaceEligible(problem)) {
+                    val matrix = checkNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+                    val state = MatrixPassState(isFinite = false, passes = listOf(pass))
+                    val res = pass.applyMatrix(matrix, state, PresolveContext.EMPTY, ExecutionControl.Never)
+                    if (res.changed) {
+                        val dropped = liveFactors - matrix.liveSlotCount
+                        changed += dropped
+                        liveFactors = matrix.liveSlotCount
+                        PassOutcome.CHANGED
+                    } else {
+                        PassOutcome.UNCHANGED
+                    }
                 } else PassOutcome.SKIPPED
                 outcomes.add(outcome)
                 return outcome
