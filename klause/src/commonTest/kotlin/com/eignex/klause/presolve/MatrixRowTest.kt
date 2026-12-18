@@ -245,4 +245,69 @@ class MatrixRowTest {
         assertTrue(matrix.columns.isIntFixed(1))
         assertEquals(5L, matrix.columns.intFixedValue(1))
     }
+
+    @Test
+    fun `zero variable reified rows pin their activator and tombstone during fixed column propagation`() {
+        val problem = Problem.of(
+            numBoolVars = 2,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(4L), longArrayOf(4L), null, null),
+            factors = emptyArray(),
+        )
+        val matrix = PresolveMatrix(problem, MatrixColumns.fromProblem(problem))
+        // b0 <-> (x0 == 4) and b1 <-> (x0 == 5) with x0 fixed to 4
+        matrix.addRow(
+            MatrixRow.ofLong(intArrayOf(Term.ofIntVar(0)), longArrayOf(1L), true, 4L, true, 4L, activator = 0),
+        )
+        matrix.addRow(
+            MatrixRow.ofLong(intArrayOf(Term.ofIntVar(0)), longArrayOf(1L), true, 5L, true, 5L, activator = 1),
+        )
+
+        assertTrue(matrix.propagateFixedColumns())
+
+        assertFalse(matrix.infeasible)
+        assertEquals(0, matrix.liveRowCount)
+        assertEquals(true, matrix.columns.boolValueOrNull(0))
+        assertEquals(false, matrix.columns.boolValueOrNull(1))
+    }
+
+    @Test
+    fun `numerical zero variable reified row pins outside slack band and retains inside slack band`() {
+        val numSemantics = SourceSemantics(
+            format = SourceFormat.MPS,
+            feasibilityTolerance = SourceTolerance(
+                absolute = SemanticRational.of(BIG_ONE, bigIntOf(10_000_000L)),
+            ),
+        ).resolve()
+        val problem = Problem.of(
+            numBoolVars = 3,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
+            factors = emptyArray(),
+            numRealVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(10.0),
+            semantics = numSemantics,
+        )
+        val matrix = PresolveMatrix(problem, MatrixColumns.fromProblem(problem))
+
+        // Nominal satisfied (0 <= 0): b0 pinned true and tombstoned.
+        val s0 = matrix.addRow(
+            MatrixRow.ofDouble(intArrayOf(), doubleArrayOf(), Double.NEGATIVE_INFINITY, 0.0, activator = 0),
+        )
+        // Violated beyond slack (0 <= -1e-5): b1 pinned false and tombstoned.
+        val s1 = matrix.addRow(
+            MatrixRow.ofDouble(intArrayOf(), doubleArrayOf(), Double.NEGATIVE_INFINITY, -1e-5, activator = 1),
+        )
+        // Inside slack band (0 <= -1e-9): b2 unpinned and row retained.
+        val s2 = matrix.addRow(
+            MatrixRow.ofDouble(intArrayOf(), doubleArrayOf(), Double.NEGATIVE_INFINITY, -1e-9, activator = 2),
+        )
+
+        assertEquals(-1, s0)
+        assertEquals(-1, s1)
+        assertTrue(s2 >= 0)
+        assertEquals(true, matrix.columns.boolValueOrNull(0))
+        assertEquals(false, matrix.columns.boolValueOrNull(1))
+        assertFalse(matrix.columns.isBoolPinned(2))
+        assertEquals(1, matrix.liveRowCount)
+    }
 }

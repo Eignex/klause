@@ -156,10 +156,69 @@ class MatrixColumnsTest {
         assertTrue(numCols.tightenRealLower(0, 1.0))
         assertTrue(numCols.tightenRealUpper(0, 1.0 - 1e-9))
         assertFalse(numCols.infeasible)
-        assertEquals(1.0, numCols.realLower(0))
-        assertEquals(1.0, numCols.realUpper(0))
+        assertEquals(numCols.realLower(0), numCols.realUpper(0))
+        assertTrue(1.0 - numCols.realLower(0) <= numCols.boundSlack(1.0))
+        assertTrue(numCols.realUpper(0) - (1.0 - 1e-9) <= numCols.boundSlack(1.0 - 1e-9))
 
         assertTrue(numCols.tightenRealUpper(0, 0.5))
         assertTrue(numCols.infeasible)
+    }
+
+    @Test
+    fun `crossing real bounds intersect tolerance bands soundly for absolute and asymmetric relative slacks`() {
+        val absSemantics = SourceSemantics(
+            format = SourceFormat.MPS,
+            feasibilityTolerance = SourceTolerance(
+                absolute = SemanticRational.of(BIG_ONE, bigIntOf(10_000_000L)),
+            ),
+        ).resolve(SemanticOverrides())
+        val absProblem = Problem.of(
+            numBoolVars = 0,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
+            factors = emptyArray(),
+            numRealVars = 1,
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
+            semantics = absSemantics,
+        )
+        val absCols = MatrixColumns.fromProblem(absProblem)
+        assertTrue(absCols.tightenRealLower(0, 1.0))
+        assertTrue(absCols.tightenRealUpper(0, 1.0 - 1.5e-7))
+        assertFalse(absCols.infeasible)
+        val absPoint = absCols.realLower(0)
+        assertEquals(absPoint, absCols.realUpper(0))
+        assertTrue(1.0 - absPoint <= absCols.boundSlack(1.0))
+        assertTrue(absPoint - (1.0 - 1.5e-7) <= absCols.boundSlack(1.0 - 1.5e-7))
+
+        val relSemantics = SourceSemantics(
+            format = SourceFormat.MPS,
+            feasibilityTolerance = SourceTolerance(
+                absolute = SemanticRational.ZERO,
+                relative = SemanticRational.of(BIG_ONE, bigIntOf(10L)),
+            ),
+        ).resolve(SemanticOverrides())
+        val relProblem = Problem.of(
+            numBoolVars = 0,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
+            factors = emptyArray(),
+            numRealVars = 2,
+            realLower = doubleArrayOf(100.0, Double.NEGATIVE_INFINITY),
+            realUpper = doubleArrayOf(82.0, Double.POSITIVE_INFINITY),
+            semantics = relSemantics,
+        )
+        val relCols = MatrixColumns.fromProblem(relProblem)
+        assertFalse(relCols.infeasible)
+        val loadPoint = relCols.realLower(0)
+        assertEquals(loadPoint, relCols.realUpper(0))
+        assertTrue(100.0 - loadPoint <= relCols.boundSlack(100.0))
+        assertTrue(loadPoint - 82.0 <= relCols.boundSlack(82.0))
+
+        assertTrue(relCols.tightenRealUpper(1, 82.0))
+        assertTrue(relCols.tightenRealLower(1, 100.0))
+        assertFalse(relCols.infeasible)
+        val tightenedPoint = relCols.realLower(1)
+        assertEquals(tightenedPoint, relCols.realUpper(1))
+        assertTrue(100.0 - tightenedPoint <= relCols.boundSlack(100.0))
+        assertTrue(tightenedPoint - 82.0 <= relCols.boundSlack(82.0))
     }
 }

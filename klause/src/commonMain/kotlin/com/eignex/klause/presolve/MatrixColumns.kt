@@ -307,11 +307,22 @@ internal class MatrixColumns private constructor(
             return true
         }
         if (normalized > currentUpper) {
-            if (relaxesRows && normalized - currentUpper <= boundSlack(normalized) + boundSlack(currentUpper)) {
-                if (currentLower == currentUpper) return false
-                realLower[r] = currentUpper
-                realColumnsModified = true
-                return true
+            if (relaxesRows) {
+                val prevFeasLo = if (currentLower.isFinite()) {
+                    currentLower - boundSlack(currentLower)
+                } else {
+                    Double.NEGATIVE_INFINITY
+                }
+                val feasLo = maxOf(prevFeasLo, normalized - boundSlack(normalized))
+                val feasHi = currentUpper + boundSlack(currentUpper)
+                if (feasLo <= feasHi) {
+                    val mid = normalizeZero((0.5 * feasLo + 0.5 * feasHi).coerceIn(feasLo, feasHi))
+                    if (currentLower == mid && currentUpper == mid) return false
+                    realLower[r] = mid
+                    realUpper[r] = mid
+                    realColumnsModified = true
+                    return true
+                }
             }
             realLower[r] = normalized
             infeasible = true
@@ -336,11 +347,22 @@ internal class MatrixColumns private constructor(
             return true
         }
         if (normalized < currentLower) {
-            if (relaxesRows && currentLower - normalized <= boundSlack(currentLower) + boundSlack(normalized)) {
-                if (currentUpper == currentLower) return false
-                realUpper[r] = currentLower
-                realColumnsModified = true
-                return true
+            if (relaxesRows) {
+                val feasLo = currentLower - boundSlack(currentLower)
+                val prevFeasHi = if (currentUpper.isFinite()) {
+                    currentUpper + boundSlack(currentUpper)
+                } else {
+                    Double.POSITIVE_INFINITY
+                }
+                val feasHi = minOf(prevFeasHi, normalized + boundSlack(normalized))
+                if (feasLo <= feasHi) {
+                    val mid = normalizeZero((0.5 * feasLo + 0.5 * feasHi).coerceIn(feasLo, feasHi))
+                    if (currentLower == mid && currentUpper == mid) return false
+                    realLower[r] = mid
+                    realUpper[r] = mid
+                    realColumnsModified = true
+                    return true
+                }
             }
             realUpper[r] = normalized
             infeasible = true
@@ -502,17 +524,18 @@ internal class MatrixColumns private constructor(
                 if (lo.isNaN() || hi.isNaN() || lo == Double.POSITIVE_INFINITY || hi == Double.NEGATIVE_INFINITY) {
                     infeasible = true
                 } else if (lo > hi) {
-                    val slack = if (relaxes) {
+                    if (relaxes) {
                         val sLo = if (lo.isFinite()) maxOf(absTol, relTol * abs(lo)) else 0.0
                         val sHi = if (hi.isFinite()) maxOf(absTol, relTol * abs(hi)) else 0.0
-                        sLo + sHi
-                    } else {
-                        0.0
-                    }
-                    if (relaxes && lo - hi <= slack) {
-                        val mid = normalizeZero(0.5 * (lo + hi))
-                        rLo[r] = mid
-                        rHi[r] = mid
+                        val feasLo = lo - sLo
+                        val feasHi = hi + sHi
+                        if (feasLo <= feasHi) {
+                            val mid = normalizeZero((0.5 * feasLo + 0.5 * feasHi).coerceIn(feasLo, feasHi))
+                            rLo[r] = mid
+                            rHi[r] = mid
+                        } else {
+                            infeasible = true
+                        }
                     } else {
                         infeasible = true
                     }
