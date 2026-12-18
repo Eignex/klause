@@ -706,8 +706,8 @@ class LpExplanationTest {
         assertTrue(trail.push())
         session.implyIntAtLeast(0, 5L)
         session.implyIntAtMost(0, 7L)
-        assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(2L)), 7L))
-        assertTrue(trail.assertBound(0, true, ExactLpSide(ExactLpNumber.of(4L)), 8L))
+        assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(5L)), 7L))
+        assertTrue(trail.assertBound(0, true, ExactLpSide(ExactLpNumber.of(7L)), 8L))
         val retained = relaxation.withModel(assertNotNull(trail.state.toWorkingModel()))
         val certificate = assertNotNull(integerCertify(retained.model, doubleArrayOf()))
 
@@ -731,8 +731,8 @@ class LpExplanationTest {
             val hi = if (strict) 6L else 7L
             session.implyIntAtLeast(0, lo)
             session.implyIntAtMost(0, hi)
-            val lower = if (strict) BigFraction.ofLong(2L) else assertNotNull(BigFraction.ofDouble(1.5))
-            val upper = if (strict) BigFraction.ofLong(4L) else assertNotNull(BigFraction.ofDouble(4.5))
+            val lower = if (strict) BigFraction.ofLong(5L) else assertNotNull(BigFraction.ofDouble(4.5))
+            val upper = if (strict) BigFraction.ofLong(7L) else assertNotNull(BigFraction.ofDouble(7.5))
             assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(lower), strict), 7L))
             assertTrue(trail.assertBound(0, true, ExactLpSide(ExactLpNumber.of(upper), strict), 8L))
             val retained = relaxation.withModel(assertNotNull(trail.state.toWorkingModel()))
@@ -789,7 +789,7 @@ class LpExplanationTest {
         val cert = assertNotNull(integerCertify(relaxation.model, result.duals))
         val reason = LpExplanation.objectiveBoundReason(relaxation, cert, session)
         assertNotNull(reason)
-        val lo = relaxation.model.loShift[0]
+        val lo = relaxation.model.lower[0]
         assertTrue(
             session.boundGeLit(0, lo, positive = false) in reason.toList(),
             "reason ${reason.toList()} must cite the negated lower-bound premise of x (lo=$lo)",

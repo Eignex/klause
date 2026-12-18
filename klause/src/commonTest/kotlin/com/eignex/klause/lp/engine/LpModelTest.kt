@@ -37,7 +37,10 @@ class LpModelTest {
 
         val model = builder.build(Sense.MINIMIZE)
 
-        assertEquals(BigFraction.ofLong(Long.MAX_VALUE), assertNotNull(model.doubleView).exactRhs(0))
+        assertEquals(
+            BigFraction.of(bigIntOf(Long.MAX_VALUE) + BIG_ONE, BIG_ONE),
+            assertNotNull(model.doubleView).exactRhs(0),
+        )
         val column = ArrayList<Pair<Int, Double>>()
         model.forEachInColumnD(0) { row, value -> column.add(row to value) }
         assertEquals(listOf(0 to -1.0, 1 to -Long.MIN_VALUE.toDouble()), column)
@@ -97,7 +100,7 @@ class LpModelTest {
     }
 
     @Test
-    fun `mixed rows should preserve coalescing shifts and maximizing costs`() {
+    fun `mixed rows should preserve coalescing native bounds and maximizing costs`() {
         val model = LpBuilder().apply {
             val x = addVar(2L, 7L, cost = 3L)
             val y = addRealVar(-1.0, 2.5, cost = -0.5)
@@ -110,11 +113,12 @@ class LpModelTest {
         assertContentEquals(intArrayOf(0, 2, 3), view.colPtr)
         assertContentEquals(intArrayOf(0, 1, 0), view.rowIdx)
         assertContentEquals(doubleArrayOf(-1.0, 2.0, -0.5), view.colVal)
-        assertContentEquals(doubleArrayOf(-2.5, 2.0), view.rhs)
+        assertContentEquals(doubleArrayOf(-4.0, 6.0), view.rhs)
         assertContentEquals(doubleArrayOf(-3.0, 0.5, 0.0, 0.0), view.cost)
-        assertContentEquals(doubleArrayOf(5.0, 3.5, 0.0, 0.0), view.upper)
-        assertContentEquals(doubleArrayOf(2.0, -1.0), view.loShift)
-        assertEquals(-6.5, view.objConstant)
+        assertContentEquals(doubleArrayOf(2.0, -1.0, 0.0, 0.0), view.lower)
+        assertContentEquals(doubleArrayOf(7.0, 2.5, 0.0, 0.0), view.upper)
+        assertContentEquals(doubleArrayOf(0.0, 0.0), view.loShift)
+        assertEquals(0.0, view.objConstant)
     }
 
     @Test
@@ -126,7 +130,7 @@ class LpModelTest {
         val model = builder.build(Sense.MINIMIZE)
 
         assertEquals(1, model.m)
-        assertEquals(3L, model.rhs.single())
+        assertEquals(5L, model.rhs.single())
         assertEquals(BigFraction.ofLong(2L), model.exactBounds(model.slackCol(0)).upper?.number?.value)
     }
 
@@ -204,7 +208,7 @@ class LpModelTest {
     }
 
     @Test
-    fun `installed cuts should shift the floating right side in canonical column order`() {
+    fun `installed cuts should retain exact unshifted right side in canonical column order`() {
         val model = LpBuilder().apply {
             val x = addRealVar(1.0, 2.0)
             val y = addRealVar(1.0, 2.0)
@@ -213,7 +217,7 @@ class LpModelTest {
             addRow(Cut(intArrayOf(y, z, x), longArrayOf(large, 1L, -large), Relation.LE, 0L))
         }.build(Sense.MINIMIZE)
 
-        assertEquals(-1.0, assertNotNull(model.doubleView).rhs.single())
+        assertEquals(0.0, assertNotNull(model.doubleView).rhs.single())
     }
 
     @Test
@@ -501,5 +505,36 @@ class LpModelTest {
 
             assertEquals(infeasible, sourceFarkasValid(model, longArrayOf(-1L)), "V <= $vUpper")
         }
+    }
+
+    @Test
+    fun `native column bounds should solve free and open below columns without splitting`() {
+        val bounded = LpBuilder().apply {
+            val x = addFreeVar(null, -2L, cost = 1L)
+            val y = addRealVar(null, null, cost = 2.0)
+            addRealRow(intArrayOf(x, y), doubleArrayOf(1.0, 1.0), Relation.GE, -10.0)
+            addRealRow(intArrayOf(x, y), doubleArrayOf(-1.0, 1.0), Relation.GE, -4.0)
+        }.build(Sense.MINIMIZE)
+
+        assertEquals(2, bounded.n)
+        assertEquals(2, bounded.m)
+        val result = assertNotNull(RevisedSimplex(bounded).solve())
+        assertEquals(-3.0, result.primal[0], 1e-7)
+        assertEquals(-7.0, result.primal[1], 1e-7)
+        assertEquals(-17.0, result.objective, 1e-7)
+
+        val unbounded = LpBuilder().apply {
+            val x = addFreeVar(null, 5L, cost = 1L)
+            addRow(intArrayOf(x), longArrayOf(1L), Relation.LE, 3L)
+        }.build(Sense.MINIMIZE)
+        val solver = RevisedSimplex(unbounded)
+        assertNull(solver.solve())
+        assertEquals(LpFloatTermination.UNBOUNDED_CANDIDATE, solver.lastTermination)
+
+        val infeasible = LpBuilder().apply {
+            val x = addFreeVar(null, -2L)
+            addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, -1L)
+        }.build(Sense.MINIMIZE)
+        assertNotNull(integerFarkasRay(infeasible, doubleArrayOf(-1.0)))
     }
 }

@@ -65,7 +65,7 @@ internal object CoverColumnDominance {
     }
 
     // Pins dominated positive-cost Boolean cover columns directly into matrix.columns using the shared
-    // MatrixOccurrenceIndex with zero private BooleanPresolveReaders.
+    // MatrixOccurrenceIndex with zero private reader tables.
     fun pinOnMatrix(
         matrix: PresolveMatrix,
         costs: Map<Int, Long>,
@@ -200,12 +200,10 @@ internal object CoverColumnDominance {
     }
 
     // Standalone entry point delegating to PresolveMatrix.
-    @Suppress("UnusedParameter")
     fun pins(
         problem: Problem,
         costs: Map<Int, Long>,
         cancellation: ExecutionControl,
-        occurrenceIndex: (() -> PresolveOccurrenceIndex?)? = null,
     ): List<Factor> {
         if (costs.isEmpty() || problem.numBoolVars > MAX_COLUMNS || cancellation()) return emptyList()
         val matrix = if (problem is BakedProblem) {

@@ -430,12 +430,12 @@ class LpPreparationTemplatesTest {
     }
 
     @Test
-    fun `alternating probe upper sides should preserve current exact authority`() {
+    fun `alternating open upper sides should preserve current exact authority`() {
         val consumer = CpToLpRelaxation(source, objective, projections = selection, reuseTemplateMetadata = true)
         val relaxation = consumer.build(RootDomains(source))
 
-        for (clamped in listOf(false, true, false)) {
-            relaxation.model.probeClampedHi[0] = clamped
+        for (open in listOf(false, true, false)) {
+            relaxation.model.hasUpper[0] = !open
 
             val imported = assertNotNull(relaxation.authoritativeWithTemplates(ExecutionControl.Never))
             val ordinary = assertNotNull(relaxation.model.authoritativeModel())

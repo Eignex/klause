@@ -66,6 +66,8 @@ internal class LpCapturedDoubleView(
     val loShiftBits: LongArray,
     val inexactCoefficients: Boolean = false,
     val shifts: Lazy<LpExactShifts> = lazyOf(LpExactShifts.NONE),
+    val lowerBits: LongArray = LongArray(upperBits.size),
+    val hasLower: BooleanArray = BooleanArray(upperBits.size) { true },
 ) {
     fun copy(): LpCapturedDoubleView = LpCapturedDoubleView(
         colPtr.copyOf(),
@@ -79,6 +81,8 @@ internal class LpCapturedDoubleView(
         loShiftBits.copyOf(),
         inexactCoefficients,
         shifts,
+        lowerBits.copyOf(),
+        hasLower.copyOf(),
     )
 }
 
@@ -100,15 +104,15 @@ internal class LpCapturedModel(
     val rowStrict: BooleanArray,
     val rowPremises: Array<LpCapturedPremises?>,
     val flippedRhs: LongArray,
-    val probeClampedLo: BooleanArray,
-    val probeClampedHi: BooleanArray,
     val colContinuous: BooleanArray,
     val numericAuthority: LpNumericAuthority,
     val doubleView: LpCapturedDoubleView?,
+    val lower: LongArray = LongArray(upper.size),
+    val hasLower: BooleanArray = BooleanArray(upper.size) { true },
 ) {
     val integerAuthorityUnits: Long = colPtr.size.toLong() + rowIdx.size + colVal.size + rhs.size + cost.size +
-        upper.size + hasUpper.size + loShift.size + tag.size + rowGlobal.size + rowStrict.size + rowPremises.size +
-        flippedRhs.size + probeClampedLo.size + probeClampedHi.size + colContinuous.size + 2L +
+        lower.size + hasLower.size + upper.size + hasUpper.size + loShift.size + tag.size + rowGlobal.size +
+        rowStrict.size + rowPremises.size + flippedRhs.size + colContinuous.size + 2L +
         rowPremises.sumOf { (it?.vars?.size ?: 0).toLong() * 3L + (it?.boolLits?.size ?: 0) }
 
     // Integer Lagrangian data remains valid after an integrality flag changes; deductions check their own lattice.
@@ -121,10 +125,10 @@ internal class LpCapturedModel(
 
     private fun matchesIntegerVectors(model: LpModel): Boolean =
         rhs.contentEquals(model.rhs) && cost.contentEquals(model.cost) &&
+            lower.contentEquals(model.lower) && hasLower.contentEquals(model.hasLower) &&
             upper.contentEquals(model.upper) && hasUpper.contentEquals(model.hasUpper) &&
             loShift.contentEquals(model.loShift) && objConstant == model.objConstant && sense == model.sense &&
-            flippedRhs.contentEquals(model.flippedRhs) && probeClampedLo.contentEquals(model.probeClampedLo) &&
-            probeClampedHi.contentEquals(model.probeClampedHi)
+            flippedRhs.contentEquals(model.flippedRhs)
 
     private fun matchesIntegerSources(model: LpModel): Boolean =
         tag.contentEquals(model.tag) && rowGlobal.contentEquals(model.rowGlobal) &&
@@ -153,11 +157,11 @@ internal class LpCapturedModel(
         rowStrict.copyOf(),
         Array(rowPremises.size) { rowPremises[it]?.copy() },
         flippedRhs.copyOf(),
-        probeClampedLo.copyOf(),
-        probeClampedHi.copyOf(),
         colContinuous.copyOf(),
         numericAuthority,
         doubleView?.copy(),
+        lower.copyOf(),
+        hasLower.copyOf(),
     )
 
     fun toModel(): LpModel {
@@ -175,6 +179,8 @@ internal class LpCapturedModel(
                 it.loShiftBits.toDoubleArray(),
                 it.inexactCoefficients,
                 it.shifts,
+                lower = it.lowerBits.toDoubleArray(),
+                hasLower = it.hasLower.copyOf(),
             )
         }
         return LpModel(
@@ -189,6 +195,8 @@ internal class LpCapturedModel(
             objConstant = objConstant,
             sense = sense,
             tag = tag.copyOf(),
+            lower = lower.copyOf(),
+            hasLower = hasLower.copyOf(),
             rowGlobal = rowGlobal.copyOf(),
             rowStrict = rowStrict.copyOf(),
             rowPremises = Array(rowPremises.size) { i ->
@@ -202,8 +210,6 @@ internal class LpCapturedModel(
                 }
             },
             flippedRhs = flippedRhs.copyOf(),
-            probeClampedLo = probeClampedLo.copyOf(),
-            probeClampedHi = probeClampedHi.copyOf(),
             colContinuous = colContinuous.copyOf(),
             doubleView = dv,
         )
@@ -222,15 +228,18 @@ internal class LpCapturedModel(
         requireStrictlyAscendingRows(colPtr, rowIdx, "Long")
         val numVars = checkedNumVars()
         require(rhs.size == m && flippedRhs.size == m) { "right-hand side length differs from $m" }
-        require(cost.size == numVars && upper.size == numVars && hasUpper.size == numVars) {
+        require(
+            cost.size == numVars && lower.size == numVars && hasLower.size == numVars &&
+                upper.size == numVars && hasUpper.size == numVars,
+        ) {
             "column data length differs from $numVars"
         }
         require(loShift.size == n && tag.size == n) { "structural column metadata length differs from $n" }
         require(rowGlobal.size == m && rowStrict.size == m && rowPremises.size == m) {
             "row metadata length differs from $m"
         }
-        require(probeClampedLo.size == n && probeClampedHi.size == n && colContinuous.size == n) {
-            "bound/source metadata length differs from $n"
+        require(colContinuous.size == n) {
+            "source metadata length differs from $n"
         }
         rowPremises.forEachIndexed { row, premise ->
             if (premise != null) {
@@ -293,6 +302,8 @@ internal class LpCapturedModel(
                     it.loShift.toRawBitsArray(),
                     it.inexactCoefficients,
                     it.shifts,
+                    it.lower.toRawBitsArray(),
+                    it.hasLower.copyOf(),
                 )
             }
             val authority = if (dv == null) {
@@ -327,11 +338,11 @@ internal class LpCapturedModel(
                     }
                 },
                 model.flippedRhs.copyOf(),
-                model.probeClampedLo.copyOf(),
-                model.probeClampedHi.copyOf(),
                 model.colContinuous.copyOf(),
                 authority,
                 dv,
+                model.lower.copyOf(),
+                model.hasLower.copyOf(),
             )
         }
     }
@@ -350,13 +361,20 @@ private fun LpCapturedDoubleView.validate(n: Int, m: Int, numVars: Int) {
     require(rowIdx.all { it in 0 until m }) { "double sparse row index outside 0 until $m" }
     requireStrictlyAscendingRows(colPtr, rowIdx, "double")
     require(rhsBits.size == m) { "double right-hand side length differs from $m" }
-    require(costBits.size == numVars && upperBits.size == numVars && hasUpper.size == numVars) {
+    require(
+        costBits.size == numVars && lowerBits.size == numVars && hasLower.size == numVars &&
+            upperBits.size == numVars && hasUpper.size == numVars,
+    ) {
         "double column data length differs from $numVars"
     }
     require(loShiftBits.size == n) { "double shift length differs from $n" }
     if (shifts.isInitialized()) {
         val exact = shifts.value
-        require(exact.rows.all { it in 0 until m } && exact.columns.all { it in 0 until n }) {
+        require(
+            exact.rows.all { it in 0 until m } &&
+                exact.columns.all { it in 0 until numVars } &&
+                exact.lowerColumns.all { it in 0 until numVars },
+        ) {
             "exact shift index outside the model"
         }
     }

@@ -179,21 +179,22 @@ class LpReplayReferenceTest {
     }
 
     @Test
-    fun `rebound probe source optima outside the box should decline unsupported objective comparison`() {
-        for (lowerClamped in listOf(false, true)) {
-            val point = if (lowerClamped) -5L else 5L
+    fun `rebound open columns should validate against the rebound finite box`() {
+        for (lowerOpen in listOf(false, true)) {
+            val rowLimit = if (lowerOpen) -5L else 5L
+            val reboundOptimum = if (lowerOpen) -3L else 3L
             val model = LpBuilder().apply {
                 val x = addFreeVar(
-                    if (lowerClamped) null else 0L,
-                    if (lowerClamped) 0L else null,
-                    cost = if (lowerClamped) 1L else -1L,
+                    if (lowerOpen) null else 0L,
+                    if (lowerOpen) 0L else null,
+                    cost = if (lowerOpen) 1L else -1L,
                 )
-                addRow(intArrayOf(x), longArrayOf(1L), if (lowerClamped) Relation.GE else Relation.LE, point)
+                addRow(intArrayOf(x), longArrayOf(1L), if (lowerOpen) Relation.GE else Relation.LE, rowLimit)
             }.build(Sense.MINIMIZE)
             val capture = LpCapture.capture(
                 model,
                 LpReplaySettings(
-                    "probe-source-witness",
+                    "open-source-witness",
                     76L,
                     LpReplaySolverKind.PERSISTENT,
                     componentSplit = false,
@@ -203,8 +204,8 @@ class LpReplayReferenceTest {
                 ),
                 listOf(
                     LpReplayEvent.Rebind(
-                        longArrayOf(if (lowerClamped) -3L else 0L),
-                        longArrayOf(if (lowerClamped) 0L else 3L),
+                        longArrayOf(if (lowerOpen) -3L else 0L),
+                        longArrayOf(if (lowerOpen) 0L else 3L),
                     ),
                     LpReplayEvent.ResolveBounds(),
                 ),
@@ -213,9 +214,9 @@ class LpReplayReferenceTest {
             val step = LpReplay.replay(capture, IndependentExactValidator).steps.last()
 
             assertEquals(LpVerdict.ATTAINED_OPTIMUM, step.productionVerdict)
-            assertEquals(listOf(BigFraction.ofLong(point)), step.exactWitness)
-            assertEquals(BigFraction.ofLong(-5L), step.rationalLowerBound)
-            assertEquals(LpIndependentValidation.DECLINED, step.independentCheck.validation)
+            assertEquals(listOf(BigFraction.ofLong(reboundOptimum)), step.exactWitness)
+            assertEquals(BigFraction.ofLong(-3L), step.rationalLowerBound)
+            assertEquals(LpIndependentValidation.VALIDATED, step.independentCheck.validation)
         }
     }
 

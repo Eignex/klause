@@ -88,20 +88,18 @@ internal fun certifiedTightObjectiveLowerBound(
 
 internal fun LpModel.certifiedTightVariableBound(
     result: FloatLpResult,
-    objectiveCol: Int,
     maximize: Boolean,
-    clamped: Boolean?,
     observer: LpCertificationObserver?,
     policy: LpCertificationPolicy,
 ): Long? {
     return observeLpClaim(LpClaim.BOUND, observer) { observation ->
         val safe = policy.acceptNullable(
             LpCertifier.SAFE_OBJECTIVE,
-            safeVariableBound(result, objectiveCol, maximize, clamped, observation),
+            safeVariableBound(result, maximize, observation),
         )
         val exact = policy.acceptNullable(
             LpCertifier.INTEGER,
-            exactVariableBound(result, objectiveCol, maximize, clamped, observation),
+            exactVariableBound(result, maximize, observation),
         )
         return@observeLpClaim when {
             safe == null -> exact

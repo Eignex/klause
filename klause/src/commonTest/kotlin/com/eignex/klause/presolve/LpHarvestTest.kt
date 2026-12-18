@@ -85,10 +85,12 @@ class LpHarvestTest {
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 1, 1))
         val plan = LpPlan(bounding = true, componentOwnership = true)
         val first = lpHarvestReporting(problem, objective, plan)
-        val session = PresolveSession(first.problem)
-        session.apply(PresolveDelta(domains = arrayOf(IntDomain(1, 10), IntDomain(0, 10),
-            IntDomain(0, 10), IntDomain(0, 10))))
-        val prepared = session.materialize()
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(first.problem, foldSingleVar = false))
+        matrix.tightenIntLower(0, 1L)
+        val domains = Array(matrix.numIntVars) { v ->
+            matrix.columns.closedIntDomainOrNull(v) ?: first.problem.rootIntDomain(v)
+        }
+        val prepared = PresolveShared.rebuildProblem(first.problem, first.problem.factors.asList(), domains)
         val second = lpHarvestReporting(prepared, objective, plan)
         val sink = SolveStatsSink("template-consumer")
 

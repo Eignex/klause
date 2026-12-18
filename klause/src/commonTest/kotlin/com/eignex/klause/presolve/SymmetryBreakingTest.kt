@@ -542,10 +542,13 @@ class SymmetryBreakingTest {
     @Test
     fun `booleans fixed apart by dropped factors should not be ordered against each other`() {
         val units = listOf(Clause(intArrayOf(Lit.make(0, true))), Clause(intArrayOf(Lit.make(1, false))))
-        val session = PresolveSession(Problem(2, 0, emptyArray(), units).bake())
-        assertTrue(session.apply(PresolveDelta(droppedIds = intArrayOf(0, 1))))
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(Problem(2, 0, emptyArray(), units).bake()))
+        matrix.tombstone(0)
+        matrix.tombstone(1)
 
-        assertTrue(session.applyDelta(Presolve.breakSymmetries(session.passInput())))
+        val result = SymmetryBreaking.breakOnMatrix(matrix, matrix.newCursor(), isFinite = true)
+        assertFalse(result.infeasible)
+        assertFalse(result.changed)
     }
 
     @Test

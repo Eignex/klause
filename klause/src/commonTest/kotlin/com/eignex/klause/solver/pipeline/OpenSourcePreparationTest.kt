@@ -299,7 +299,9 @@ class OpenSourcePreparationTest {
         val declared = model.componentPlan()
 
         val planned = assertIs<OpenSourcePreparation.Planned>(model.prepareOpenSource(
-            config = aggregateOnly, projections = declared.factorProjections, capturedPlan = declared,
+            config = PresolveConfig.parse("off,+aggregate,+strengthen"),
+            projections = declared.factorProjections,
+            capturedPlan = declared,
         ))
 
         assertNotSame(declared, planned.plan)

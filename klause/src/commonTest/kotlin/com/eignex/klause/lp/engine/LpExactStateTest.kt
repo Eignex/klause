@@ -118,12 +118,12 @@ class LpExactStateTest {
                 assertEquals(childSides[j], listOf(child.activeSide(j, false), child.activeSide(j, true)))
                 assertEquals(siblingSides[j], listOf(sibling.activeSide(j, false), sibling.activeSide(j, true)))
             }
-            assertEquals(0.0, parentView.lowerD(0))
-            assertEquals(6.0, parentView.upperD(0))
-            assertEquals(if (upper) 0.0 else 3.0, childView.lowerD(0))
-            assertEquals(if (upper) 3.0 else 6.0, childView.upperD(0))
-            assertEquals(if (upper) 3.0 else 0.0, siblingView.lowerD(0))
-            assertEquals(if (upper) 6.0 else 3.0, siblingView.upperD(0))
+            assertEquals(3.0, parentView.lowerD(0))
+            assertEquals(9.0, parentView.upperD(0))
+            assertEquals(if (upper) 3.0 else 6.0, childView.lowerD(0))
+            assertEquals(if (upper) 6.0 else 9.0, childView.upperD(0))
+            assertEquals(if (upper) 6.0 else 3.0, siblingView.lowerD(0))
+            assertEquals(if (upper) 9.0 else 6.0, siblingView.upperD(0))
         }
     }
 
@@ -163,7 +163,7 @@ class LpExactStateTest {
         val repeated = assertNotNull(state.ownerWorkingModel(meter))
 
         assertSame(owner, repeated)
-        assertEquals(6.0, repeated.upperD(0))
+        assertEquals(9.0, repeated.upperD(0))
         assertEquals(1L, meter.work)
         assertEquals(0L, meter.allocation)
         assertNull(state.ownerWorkingModel(LpProjectionMeter(cancellation = ExecutionControl { true })))

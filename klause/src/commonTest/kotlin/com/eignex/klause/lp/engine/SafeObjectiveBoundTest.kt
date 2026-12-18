@@ -44,18 +44,18 @@ class SafeObjectiveBoundTest {
                 .build(Sense.MINIMIZE)
             val trail = LpBoundTrail(assertNotNull(source.authoritativeModel()))
             assertTrue(trail.push())
-            assertTrue(trail.assertBound(0, maximize, ExactLpSide(ExactLpNumber.of(if (maximize) 4L else 2L)), 7L))
+            assertTrue(trail.assertBound(0, maximize, ExactLpSide(ExactLpNumber.of(if (maximize) 7L else 5L)), 7L))
             assertTrue(trail.push())
-            assertTrue(trail.assertBound(0, maximize, ExactLpSide(ExactLpNumber.of(3L)), 8L))
+            assertTrue(trail.assertBound(0, maximize, ExactLpSide(ExactLpNumber.of(6L)), 8L))
 
             for ((depth, expected) in listOf(2 to 6L, 1 to if (maximize) 7L else 5L, 0 to if (maximize) 9L else 3L)) {
                 assertTrue(trail.pop(depth))
                 val model = assertNotNull(trail.state.toWorkingModel())
                 val result = assertNotNull(RevisedSimplex(model).solvePrimal())
 
-                assertEquals(expected, model.safeVariableBound(result, 0, maximize))
-                assertEquals(expected, model.exactVariableBound(result, 0, maximize))
-                assertEquals(expected, model.tightVariableBound(result, 0, maximize))
+                assertEquals(expected, model.safeVariableBound(result, maximize))
+                assertEquals(expected, model.exactVariableBound(result, maximize))
+                assertEquals(expected, model.tightVariableBound(result, maximize))
             }
         }
     }
@@ -76,7 +76,7 @@ class SafeObjectiveBoundTest {
             trail.assertBound(
                 0,
                 false,
-                ExactLpSide(ExactLpNumber.of(assertNotNull(BigFraction.ofDouble(1.5))), true),
+                ExactLpSide(ExactLpNumber.of(assertNotNull(BigFraction.ofDouble(4.5))), true),
                 7L,
             ),
         )
@@ -84,22 +84,22 @@ class SafeObjectiveBoundTest {
         val result = assertNotNull(RevisedSimplex(model).solvePrimal())
 
         assertEquals(null, integerCertify(model, result.duals))
-        assertEquals(5L, model.exactVariableBound(result, 0, maximize = false))
-        assertEquals(5L, model.safeVariableBound(result, 0, maximize = false))
+        assertEquals(5L, model.exactVariableBound(result, maximize = false))
+        assertEquals(5L, model.safeVariableBound(result, maximize = false))
     }
 
     @Test
     fun `exact and projected variable bounds should retain finite support on an open column`() {
-        // maximize x subject to x <= 5, x open above (a free column at the ±∞ probe upper).
+        // maximize x subject to x <= 5, x open above.
         val b = LpBuilder()
         val x = b.addFreeVar(0L, null, cost = -1L)
         b.addRow(intArrayOf(x), longArrayOf(1L), Relation.LE, 5L)
         val model = b.build(Sense.MINIMIZE)
         val result = assertNotNull(RevisedSimplex(model).solvePrimal())
 
-        val exact = model.exactVariableBound(result, x, maximize = true)
-        val safe = assertNotNull(model.safeVariableBound(result, x, maximize = true))
-        val tight = assertNotNull(model.tightVariableBound(result, x, maximize = true))
+        val exact = model.exactVariableBound(result, maximize = true)
+        val safe = assertNotNull(model.safeVariableBound(result, maximize = true))
+        val tight = assertNotNull(model.tightVariableBound(result, maximize = true))
 
         assertEquals(5L, exact)
         assertEquals(5L, tight)

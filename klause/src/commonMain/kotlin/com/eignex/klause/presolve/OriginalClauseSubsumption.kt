@@ -6,7 +6,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
-import com.eignex.util.collections.LongArrayList
 
 internal class ClauseSubsumptionResult(
     val changed: Boolean,
@@ -125,7 +124,7 @@ internal object OriginalClauseSubsumption {
             val seen = IntHashSet()
             scan@ for (literal in clause) {
                 val v = Lit.variable(literal)
-                val peers = matrix.liveBoolSlots(v, control)
+                val peers = matrix.liveBoolSlots(v, ExecutionControl.Never)
                 for (i in peers.indices) {
                     if (!work.candidate()) {
                         cursor.restoreFrom(savedCursor)
@@ -144,7 +143,7 @@ internal object OriginalClauseSubsumption {
                             matrix.syncCursor(cursor)
                             return ClauseSubsumptionResult(changed = true, infeasible = true, interrupted = false)
                         }
-                        if (!applyMatrixReplacement(matrix, other, peer, forward, queue, sigs, checked, control)) {
+                        if (!applyMatrixReplacement(matrix, other, peer, forward, queue, sigs, checked)) {
                             matrix.syncCursor(cursor)
                             return ClauseSubsumptionResult(changed = true, infeasible = true, interrupted = false)
                         }
@@ -159,7 +158,7 @@ internal object OriginalClauseSubsumption {
                             matrix.syncCursor(cursor)
                             return ClauseSubsumptionResult(changed = true, infeasible = true, interrupted = false)
                         }
-                        if (!applyMatrixReplacement(matrix, slot, clause, reverse, queue, sigs, checked, control)) {
+                        if (!applyMatrixReplacement(matrix, slot, clause, reverse, queue, sigs, checked)) {
                             matrix.syncCursor(cursor)
                             return ClauseSubsumptionResult(changed = true, infeasible = true, interrupted = false)
                         }
@@ -187,10 +186,9 @@ internal object OriginalClauseSubsumption {
         queue: IntArrayList,
         sigs: LongArray,
         checked: ByteArray,
-        control: ExecutionControl,
     ): Boolean {
         if (flipped == NO_FLIP) {
-            matrix.tombstone(slot, control)
+            matrix.tombstone(slot, ExecutionControl.Never)
             if (slot < checked.size) checked[slot] = 2
             return true
         }
@@ -203,11 +201,11 @@ internal object OriginalClauseSubsumption {
         }
         if (shortened.size == 1) {
             val unitLit = shortened[0]
-            matrix.pinBool(Lit.variable(unitLit), Lit.isPositive(unitLit), control)
+            matrix.pinBool(Lit.variable(unitLit), Lit.isPositive(unitLit), ExecutionControl.Never)
             if (matrix.infeasible) return false
         }
         val nextClause = Clause(shortened)
-        matrix.replaceFactor(slot, nextClause, control)
+        matrix.replaceFactor(slot, nextClause, ExecutionControl.Never)
         if (slot < sigs.size) {
             sigs[slot] = signature(shortened)
             checked[slot] = 1
@@ -270,48 +268,12 @@ internal object OriginalClauseSubsumption {
         if (cancellation() || !eligible(problem.numBoolVars, problem.factors.size)) {
             return SourceDelta()
         }
-        val work = Work(cancellation, limits)
-        val db = SatClauseDb.buildShortClauses(problem, MAX_WIDTH, work::visit) ?: return SourceDelta()
-        val queue = IntArrayList()
-        val signatures = LongArrayList()
-        for (slot in 0 until db.slotCount) {
-            if (!work.visit()) return SourceDelta()
-            queue.add(slot)
-            signatures.add(signature(db.clause(slot)!!))
-        }
-        var cursor = 0
-        while (cursor < queue.size && work.active()) {
-            if (!work.visit()) break
-            val slot = queue[cursor++]
-            val clause = db.clause(slot) ?: continue
-            val seen = IntHashSet()
-            scan@ for (literal in clause) {
-                for (polarity in 0..1) {
-                    val occurrences = db.occ(literal xor polarity)
-                    // Appended replacements have their own queue entry.
-                    val size = occurrences.size
-                    for (i in 0 until size) {
-                        if (!work.candidate()) return db.toSourceDelta(SourceRebuilds.NONE)
-                        val other = occurrences[i]
-                        if (other == slot || !seen.add(other)) continue
-                        val peer = db.clause(other) ?: continue
-                        val forward = match(clause, peer, signatures[slot], signatures[other], work)
-                        if (forward != null && work.active()) {
-                            if (peer.size == 1 && forward != NO_FLIP) return SourceDelta(infeasible = true)
-                            replace(other, peer, forward, db, queue, signatures)
-                            continue
-                        }
-                        val reverse = match(peer, clause, signatures[other], signatures[slot], work)
-                        if (reverse != null && work.active()) {
-                            if (clause.size == 1 && reverse != NO_FLIP) return SourceDelta(infeasible = true)
-                            replace(slot, clause, reverse, db, queue, signatures)
-                            break@scan
-                        }
-                    }
-                }
-            }
-        }
-        return db.toSourceDelta(SourceRebuilds.NONE)
+        val matrix = PresolveMatrixCodec.load(problem, control = cancellation, foldSingleVar = false)
+            ?: return SourceDelta()
+        val result = simplifyOnMatrix(matrix, matrix.newCursor(), cancellation, limits)
+        if (result.infeasible) return SourceDelta(infeasible = true)
+        if (!result.changed) return SourceDelta()
+        return PresolveMatrixCodec.extractSourceDelta(problem, matrix)
     }
 
     private fun match(premise: IntArray, target: IntArray, premiseSig: Long, targetSig: Long, work: Work): Int? {
@@ -334,26 +296,6 @@ internal object OriginalClauseSubsumption {
             if (!found) return null
         }
         return flipped
-    }
-
-    private fun replace(
-        slot: Int,
-        target: IntArray,
-        flipped: Int,
-        db: SatClauseDb,
-        queue: IntArrayList,
-        signatures: LongArrayList,
-    ) {
-        // Every edit is equivalent against the live database. Publishing its replacement before
-        // retiring the target keeps earlier premises implied, even when they are rewritten later.
-        if (flipped != NO_FLIP) {
-            val shortened = IntArray(target.size - 1)
-            var next = 0
-            for (literal in target) if (literal != flipped) shortened[next++] = literal
-            queue.add(db.add(shortened))
-            signatures.add(signature(shortened))
-        }
-        db.remove(slot)
     }
 
     private fun signature(literals: IntArray): Long {

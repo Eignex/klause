@@ -2,9 +2,12 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.Term
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
@@ -19,6 +22,7 @@ internal class MatrixUndoJournal(
     val savedLiveRowCount: Int,
     val savedLiveNonLinearCount: Int,
     val savedLiveTermCount: Long,
+    val savedLiveClauseTermCount: Long,
     val savedModified: Boolean,
     val savedMatrixInfeasible: Boolean,
     val savedObjective: LinearObjective?,
@@ -83,6 +87,12 @@ internal class MatrixUndoJournal(
             val newFactor: Factor,
         ) : Entry
 
+        class BoolPinFlags(
+            val v: Int,
+            val consumed: Boolean,
+            val eliminated: Boolean,
+        ) : Entry
+
         data object InfeasibleLatch : Entry
     }
 
@@ -133,6 +143,10 @@ internal class MatrixUndoJournal(
         entries.add(Entry.ReplacedFactor(slot, oldFactor, newFactor))
     }
 
+    fun recordBoolPinFlags(v: Int, consumed: Boolean, eliminated: Boolean) {
+        entries.add(Entry.BoolPinFlags(v, consumed, eliminated))
+    }
+
     fun recordMatrixInfeasible() {
         entries.add(Entry.InfeasibleLatch)
     }
@@ -179,6 +193,9 @@ internal class PresolveMatrix internal constructor(
     var liveTermCount: Long = 0L
         private set
 
+    var liveClauseTermCount: Long = 0L
+        private set
+
     var modified: Boolean = false
         private set
 
@@ -208,8 +225,40 @@ internal class PresolveMatrix internal constructor(
 
     fun pushRebuild(rebuilds: SourceRebuilds) {
         if (rebuilds.isEmpty) return
+        for (step in rebuilds.steps) {
+            when (step) {
+                is RebuildStep.SatisfyClauses -> markBoolEliminated(step.variable)
+                is RebuildStep.CopyLiteral -> markBoolEliminated(step.variable)
+                is RebuildStep.ComparisonValue -> markBoolEliminated(step.variable)
+                is RebuildStep.RepairClause -> if (step.clause.size == 1) markBoolEliminated(Lit.variable(step.literal))
+                else -> Unit
+            }
+        }
         rebuildStack.add(rebuilds)
         modified = true
+    }
+
+    fun markInitialBoolPinConsumed(v: Int) {
+        columns.markInitialBoolPinConsumed(v, activeTransaction)
+    }
+
+    fun markBoolEliminated(v: Int) {
+        columns.markBoolEliminated(v, activeTransaction)
+    }
+
+    private fun markRowInitialBoolPinsConsumed(row: MatrixRow) {
+        if (!row.isUnconditional) columns.markInitialBoolPinConsumed(row.activator, activeTransaction)
+        val refs = row.refs
+        for (k in 0 until row.size) {
+            val ref = refs[k]
+            if (Term.isBool(ref)) {
+                columns.markInitialBoolPinConsumed(Lit.variable(Term.lit(ref)), activeTransaction)
+            }
+        }
+    }
+
+    private fun markFactorInitialBoolPinsConsumed(factor: Factor) {
+        for (v in factor.boolVars) columns.markInitialBoolPinConsumed(v, activeTransaction)
     }
 
     val rebuildCount: Int get() = rebuildStack.size
@@ -452,6 +501,7 @@ internal class PresolveMatrix internal constructor(
         liveSlotCount++
         liveNonLinearCount++
         liveTermCount += indexedVars.toLong()
+        if (factor is Clause) liveClauseTermCount += indexedVars.toLong()
         changeLog.recordSlot(slot)
         activeTransaction?.recordAddedSlot(slot, null, factor)
         if (markAsModified) modified = true
@@ -468,6 +518,7 @@ internal class PresolveMatrix internal constructor(
     ): Boolean {
         val oldRow = rowOrNull(slot) ?: return false
         control.charge(1L + newRow.size)
+        markRowInitialBoolPinsConsumed(oldRow)
         var toStore = newRow
         var nextOrigin = origin
         if (foldSingleVar && (newRow.size == 0 || (newRow.isUnconditional && newRow.size == 1))) {
@@ -503,10 +554,13 @@ internal class PresolveMatrix internal constructor(
     ): Boolean {
         val oldFactor = factorOrNull(slot) ?: return false
         if (oldFactor === newFactor) return true
+        markFactorInitialBoolPinsConsumed(oldFactor)
         activeTransaction?.recordReplacedFactor(slot, oldFactor, newFactor)
         val delta = occurrences.updateFactor(slot, oldFactor, newFactor)
         factors[slot] = newFactor
         liveTermCount += delta.toLong()
+        if (oldFactor is Clause) liveClauseTermCount -= oldFactor.boolVars.size.toLong()
+        if (newFactor is Clause) liveClauseTermCount += newFactor.boolVars.size.toLong()
         control.charge(1L + oldFactor.intVars.size + newFactor.intVars.size)
         changeLog.recordSlot(slot)
         modified = true
@@ -525,15 +579,18 @@ internal class PresolveMatrix internal constructor(
         origins[slot] = null
         liveSlotCount--
         if (row != null) {
+            markRowInitialBoolPinsConsumed(row)
             control.charge(1L + row.size)
             occurrences.unindexRow(row)
             liveRowCount--
             liveTermCount -= row.size.toLong()
         } else if (factor != null) {
+            markFactorInitialBoolPinsConsumed(factor)
             val weight = occurrences.unindexFactor(factor)
             control.charge(1L + weight)
             liveNonLinearCount--
             liveTermCount -= weight.toLong()
+            if (factor is Clause) liveClauseTermCount -= weight.toLong()
         }
         changeLog.recordSlot(slot)
         modified = true
@@ -738,6 +795,26 @@ internal class PresolveMatrix internal constructor(
         }
     }
 
+    // Folds all remaining unconditional 0- and 1-variable linear rows into column bounds,
+    // cascading any newly fixed columns so no unconditional single-variable linear row survives.
+    fun foldAllSingleVarRows(control: ExecutionControl = ExecutionControl.Never): Boolean {
+        if (infeasible) return false
+        var changed = false
+        PresolveScan(control).use { scan ->
+            for (slot in 0 until slotCount) {
+                if (infeasible || scan.poll()) break
+                val row = rowOrNull(slot) ?: continue
+                if (row.size == 0 || (row.isUnconditional && row.size == 1)) {
+                    if (foldSlot(slot, scan)) changed = true
+                }
+            }
+            if (changed && !infeasible && !scan.poll()) {
+                propagateFixedColumns(scan)
+            }
+        }
+        return changed
+    }
+
     fun newCursor(): MatrixChangeCursor = MatrixChangeCursor()
 
     fun syncCursor(cursor: MatrixChangeCursor) {
@@ -797,6 +874,7 @@ internal class PresolveMatrix internal constructor(
             savedLiveRowCount = liveRowCount,
             savedLiveNonLinearCount = liveNonLinearCount,
             savedLiveTermCount = liveTermCount,
+            savedLiveClauseTermCount = liveClauseTermCount,
             savedModified = modified,
             savedMatrixInfeasible = matrixInfeasible,
             savedObjective = objective,
@@ -823,6 +901,9 @@ internal class PresolveMatrix internal constructor(
             when (val entry = journal.entries[i]) {
                 is MatrixUndoJournal.Entry.BoolCol -> columns.restoreBool(
                     entry.v, entry.state, entry.wasInitial, entry.newBoolPinCount, entry.modified, entry.infeasible,
+                )
+                is MatrixUndoJournal.Entry.BoolPinFlags -> columns.restoreBoolPinFlags(
+                    entry.v, entry.consumed, entry.eliminated,
                 )
                 is MatrixUndoJournal.Entry.IntCol -> columns.restoreInt(
                     entry.v, entry.lo, entry.hi, entry.openLo, entry.openHi,
@@ -886,6 +967,7 @@ internal class PresolveMatrix internal constructor(
         liveRowCount = journal.savedLiveRowCount
         liveNonLinearCount = journal.savedLiveNonLinearCount
         liveTermCount = journal.savedLiveTermCount
+        liveClauseTermCount = journal.savedLiveClauseTermCount
         modified = journal.savedModified
         matrixInfeasible = journal.savedMatrixInfeasible
         objective = journal.savedObjective

@@ -19,25 +19,32 @@ the optimizing tier for long runs.
 
 ### JVM startup cache
 
-`:klause-cli:installJvm` trains an ahead-of-time cache (`klause.aot`) automatically on a small
-mixed-engine optimization solve beside the installed distribution and attaches it in
-`~/.local/bin/klause`. For a standalone `klause-cli` distribution on `PATH`, you can also train
-one manually on HotSpot JDK 25:
+Loading and linking classes takes a large share of a short JVM solve. The JVM distribution ships
+an ahead-of-time cache, `lib/klause-cli.aot`, along with the `release` file of the JDK that
+recorded it. `recordAotCache` builds the cache from a training run of
+[AotTraining](../klause-cli/src/jvmMain/kotlin/com/eignex/klause/cli/AotTraining.kt). That run solves
+smoke-corpus inputs for every frontend in one JVM, with the launcher's JVM options. It runs on
+`JAVA_HOME` when that holds JDK 25 or newer, and otherwise on the Gradle toolchain. The training
+classpath is a staged copy of `lib/` in launcher order.
 
-```sh
-aot_options="-XX:-AOTClassLinking"
-KLAUSE_CLI_OPTS="$aot_options -XX:AOTCacheOutput=klause.aot" klause-cli -e mixed -s model.fzn > /dev/null
-KLAUSE_CLI_OPTS="$aot_options -XX:AOTCache=klause.aot -Xlog:aot*=off:stdout -Xlog:aot*=warning:stderr" \
-  klause-cli input.cnf
-```
+HotSpot maps a cache only under the JDK build that recorded it, and only over jars with the
+recorded sizes and modification times. A JVM that rejects a cache also drops its default class data
+archive. So the staged and installed `lib/` files share one fixed modification time, and the
+[launcher snippets](../klause-cli/launcher) pass `-XX:AOTCache` only when both of these hold:
 
-HotSpot builds the cache when the training command exits. Keep the cache outside the installation and
-use the same installed distribution, JDK build, platform and JVM runtime settings for training
-and reuse. Rebuild the cache when any of those change.
+- The running JDK's `release` file is identical to the recorded one.
+- Every jar still carries that modification time.
 
-The reuse command sends AOT diagnostics to stderr. HotSpot can fall back to a normal run if the
-cache is missing or incompatible. For troubleshooting, add `-XX:AOTMode=on` to fail if the JVM
-cannot load the cache.
+`:klause-cli:installJvm` copies the distribution into `~/.local/share/klause` with those fixed
+modification times preserved and writes a `~/.local/bin/klause` launcher pointing at the recording
+JDK.
+
+A relocated copy that keeps file times maps the cache. An unpacked archive or a plain copy starts
+with the default archive. The POSIX launcher finds the JDK through `JAVA_HOME` or by resolving `java`
+on `PATH`. The Windows launcher only uses `JAVA_HOME`. A rejected cache would log to stdout, where
+solver output goes, so the launcher turns the `aot` and `cds` log tags off. For troubleshooting, add
+`-Xlog:aot*=info:stderr -XX:AOTMode=on` to `KLAUSE_CLI_OPTS`; the JVM then fails when it cannot load
+the cache.
 See the [Java launcher reference](https://docs.oracle.com/en/java/javase/25/docs/specs/man/java.html#ahead-of-time-cache).
 
 ## Commands, formats and dispatch
@@ -266,7 +273,7 @@ has its own work currency, separate from `node-limit`:
 |---|---|---|
 | Open linear | `open-work-limit`, `open-branching`, `open-linear-incremental`, `source-cuts`, `open-hint-flips`, `open-hint-min-splits` | [Linear arithmetic](18-linear-arithmetic.md) |
 | Polynomial real | `nra-work-limit`, `nra-dense-coefficients`, `nra-matrix-cells` | [Polynomial completion](19-nonlinear-arithmetic.md#polynomial-real-arithmetic) |
-| Nonlinear integer | `nia-candidates`, `nia-moves`, `nia-cell-refinement`, `nia-cell-reuse`, `nia-cell-steering`, `nia-integer-roots`, plus the polynomial limits | [Integer candidates](19-nonlinear-arithmetic.md#nonlinear-integer-arithmetic) |
+| Nonlinear integer | `nia-candidates`, `nia-moves`, plus the polynomial limits | [Integer candidates](19-nonlinear-arithmetic.md#nonlinear-integer-arithmetic) |
 | Quadratic optimization | the polynomial limits; open integers also use `nia-*` | [Quadratic execution](19-nonlinear-arithmetic.md#quadratic-strategy-execution) |
 | Transcendental | `nra-*` limits and shared traversal controls | [Function checks and objective descent](19-nonlinear-arithmetic.md#transcendental-real-arithmetic) |
 
@@ -316,30 +323,6 @@ stages use `learningSourceRefutation{Stage}` in complete-search observations.
 Only observed nonzero counters are emitted. The
 [learning lifecycle](10-learning.md#learned-object-authority-and-lifetime) defines
 construction, admission, assertion, consumption and retirement.
-
-For controlled nonlinear integer comparisons, `nia-cell-refinement=true` enables
-checked univariate production and `nia-cell-reuse=true` filters fixed tuples with
-source-scoped cells. Both default to false; reuse requires the producer. With the
-producer enabled, statistics include `niaCellProducer`, `niaCellReuse`,
-`niaCellObserved`, `niaCellRetained`, `niaCellDeclined`, `niaExcludedTuples`,
-`niaRepeatedSupports` and `niaCompletionChecks`. Excluded tuples were unvisited and
-inside the current numeric window; each avoids one fixed completion. Completion
-checks also include initial relaxations and real repair queries. Counts sum across
-private cursors and do not establish cross-cursor support identity.
-
-`nia-cell-steering=true` additionally alternates ordinary proposals with nearest
-unvisited tuples in the exact retained-cell complement. It requires reuse and
-defaults to false. `niaCellSteering`, `niaCellSelections`, `niaSteeredTuples`,
-`niaAllowedTuples` and `niaDuplicateTuples` distinguish policy entry, selection
-work, changed proposals, distinct tuples reaching completion per cursor and
-already-visited candidate attempts. Empty complements retain ordinary traversal
-and supply no refutation.
-
-`nia-integer-roots=true` admits the complete integer roots of mandatory unary
-polynomial equalities and defaults to false. Statistics then include
-`niaRootEquations`, `niaRootDeclines`, `niaRootReuses`, `niaRootRefutedScopes`,
-`niaRootExcludedTuples` and `niaRootCompletionChecks`. A refuted scope is a cursor
-whose admitted roots miss its integer window; skipped tuples avoid fixed completions.
 
 Complete-search value guidance reports `valueSupportOrders`, `valueProbeOrders`,
 `valueProbes`, `valueProbeRefutations`, `valueProbeWork` and `valueProbeCappedOrders`

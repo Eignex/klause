@@ -58,8 +58,25 @@ internal object ImplicationGraph {
         val work = GraphWork(control)
         if (!work.check()) return ImplicationGraphResult(changed = false, infeasible = false, interrupted = true)
 
-        val implications = if (isFinite && finiteProblem != null) {
-            harvestImplications(finiteProblem, maxCandidates, control)
+        val implications = if (isFinite && finiteProblem != null && hasLiveUnfixedBool(matrix) &&
+            (!matrix.modified || hasNonBinaryBoolFactor(matrix))
+        ) {
+            val probeProblem = when (val view = buildLocalProbeProblem(finiteProblem, matrix, control)) {
+                is LocalProbeView.Ready -> view.problem
+                LocalProbeView.Refuted -> {
+                    matrix.syncCursor(cursor)
+                    return ImplicationGraphResult(changed = true, infeasible = true, interrupted = false)
+                }
+                LocalProbeView.Interrupted -> {
+                    return ImplicationGraphResult(changed = false, infeasible = false, interrupted = true)
+                }
+            }
+            val budget = control.presolveBudget()
+            if (budget != null && !budget.admitsRootConstruction(probeProblem, control)) {
+                budget.activeInvocation?.interrupted = true
+                return ImplicationGraphResult(changed = false, infeasible = false, interrupted = true)
+            }
+            harvestImplications(probeProblem, maxCandidates, control)
         } else {
             binaryMatrixImplications(matrix, work)
                 ?: return ImplicationGraphResult(changed = false, infeasible = false, interrupted = true)
@@ -89,6 +106,21 @@ internal object ImplicationGraph {
         val interrupted = !work.check()
         if (!interrupted) matrix.syncCursor(cursor)
         return ImplicationGraphResult(changed = changed, infeasible = matrix.infeasible, interrupted = interrupted)
+    }
+
+    private fun hasNonBinaryBoolFactor(matrix: PresolveMatrix): Boolean {
+        val nb = matrix.numBoolVars
+        for (slot in 0 until matrix.slotCount) {
+            if (!matrix.isLive(slot)) continue
+            val row = matrix.rowOrNull(slot)
+            if (row != null) {
+                if (row.hasBools || row.activator != LinearRow.ALWAYS) return true
+                continue
+            }
+            val f = matrix.factorOrNull(slot) ?: continue
+            if (!isCleanBinary(f, nb) && f.boolVars.isNotEmpty()) return true
+        }
+        return false
     }
 
     private fun binaryMatrixImplications(matrix: PresolveMatrix, work: GraphWork): Adjacency? {

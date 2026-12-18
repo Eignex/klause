@@ -449,20 +449,21 @@ private const val NONE_CITED: Int = -1
 private const val MAX_EXACT_FOLDS: Int = 8
 private const val CITED_ALL: Int = -2
 
-// An unshifted, unclamped source projection has the same numeric data as its exact working model. Rounded shifts
-// and probe endpoints require importing authority before solving; their projected feasible regions can differ.
+// An unrounded source projection has the same numeric data as its exact working model. Rounded bounds or shifts
+// require importing authority before solving; their projected feasible regions can differ.
 internal fun LpModel.floatProjectionAuthoritative(): Boolean {
     if (exactState != null) return true
-    if (!finiteExactInput() || probeClampedLo.any { it } || probeClampedHi.any { it }) return false
+    if (!finiteExactInput()) return false
     val view = doubleView
     if (view != null) {
         val shifts = view.shifts.value
-        return shifts.rows.isEmpty() && shifts.columns.isEmpty() &&
+        return shifts.rows.isEmpty() && shifts.columns.isEmpty() && shifts.lowerColumns.isEmpty() &&
             view.exactObjConstant() == exactDouble(view.objConstant)
     }
     val exactRange = -(1L shl 53)..(1L shl 53)
     return csc.colVal.all { it in exactRange } && rhs.all { it in exactRange } &&
         cost.all { it in exactRange } && loShift.all { it in exactRange } &&
+        lower.indices.all { !hasLower[it] || lower[it] in exactRange } &&
         upper.indices.all { !hasUpper[it] || upper[it] in exactRange } && objConstant in exactRange
 }
 
@@ -504,29 +505,19 @@ internal class FloatEvidenceModel(val model: LpModel, private val child: FloatCh
     fun rowCitable(i: Int): Boolean = source?.row(i)?.let { it.global || it.premises != null }
         ?: (model.rowGlobal.getOrElse(i) { false } || model.rowPremises.getOrNull(i) != null)
 
-    // A probe endpoint stands in for an open side.
     fun lower(column: Int): Double {
-        val sourceLower = if (model.hasFiniteLower(column) && !probeClamped(column, model.probeClampedLo)) {
-            model.lowerD(column)
-        } else Double.NEGATIVE_INFINITY
+        val sourceLower = if (model.hasFiniteLower(column)) model.lowerD(column) else Double.NEGATIVE_INFINITY
         val side = child
         return if (side != null && side.column == column && !side.upper) maxOf(sourceLower, side.side)
         else sourceLower
     }
 
     fun upper(column: Int): Double {
-        val sourceUpper = source?.let {
-            it.column(column).bounds.upper?.number?.approximation ?: Double.POSITIVE_INFINITY
-        } ?: if (model.hasFiniteUpper(column) && !probeClamped(column, model.probeClampedHi)) {
-            model.upperD(column)
-        } else Double.POSITIVE_INFINITY
+        val sourceUpper = if (model.hasFiniteUpper(column)) model.upperD(column) else Double.POSITIVE_INFINITY
         val side = child
         return if (side != null && side.column == column && side.upper) minOf(sourceUpper, side.side)
         else sourceUpper
     }
-
-    private fun probeClamped(column: Int, clamped: BooleanArray): Boolean =
-        source == null && column < n && clamped[column]
 
     inline fun forEachInColumn(column: Int, action: (Int, Double) -> Unit) {
         val exact = model.exactState?.model

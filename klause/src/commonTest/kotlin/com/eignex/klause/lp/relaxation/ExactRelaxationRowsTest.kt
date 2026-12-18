@@ -108,7 +108,7 @@ class ExactRelaxationRowsTest {
     }
 
     @Test
-    fun `split free real columns should preserve opposite exact wide coefficients`() {
+    fun `free real columns should preserve exact wide coefficients without splitting`() {
         val tiny = BigFraction.of(BIG_ONE, parseBigInt("100000000000000000000"))
         val row = ExactLinear.of(
             intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
@@ -130,8 +130,11 @@ class ExactRelaxationRowsTest {
 
         val exact = assertNotNull(relaxation.model.authoritativeModel())
         val reals = relaxation.colRealId.indices.filter { relaxation.colRealId[it] == 0 }
-        assertEquals(2, reals.size)
-        assertTrue(reals.map { exact.entries(it).single().number.value }.containsAll(listOf(tiny, tiny.negated())))
-        assertEquals(BigFraction.ofLong(3), exact.rhs(0).value)
+        assertEquals(1, reals.size)
+        val realCol = reals.single()
+        assertEquals(tiny, exact.entries(realCol).single().number.value)
+        assertEquals(null, exact.column(realCol).bounds.lower)
+        assertEquals(null, exact.column(realCol).bounds.upper)
+        assertEquals(BigFraction.ONE, exact.rhs(0).value)
     }
 }

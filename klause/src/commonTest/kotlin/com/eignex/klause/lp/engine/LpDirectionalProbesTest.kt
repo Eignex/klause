@@ -308,6 +308,7 @@ class LpDirectionalProbesTest {
                                 if (negative) Relation.LE else Relation.GE, 2L * origin + 1L)
                         }
                         val trail = LpBoundTrail(assertNotNull(builder.build(sense).authoritativeModel()))
+                        if (origin != 0L) assertTrue(trail.recenter(List(3) { ExactLpNumber.of(origin) }))
                         val objective = trail.state.model.objective
                         assertTrue(trail.replaceObjective(ExactLpObjective(List(objective.size) { objective.cost(it) },
                             scale = ExactLpNumber.of(scale), externalConstant = ExactLpNumber.of(1L shl 60))))

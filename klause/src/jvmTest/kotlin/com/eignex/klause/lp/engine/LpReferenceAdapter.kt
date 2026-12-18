@@ -42,13 +42,7 @@ internal class LpReferenceAdapter(
         val referenceModel = ExactRationalFeasibilityModel(model.n, data.rows, data.upper)
         val feasibility = bigRationalOutcome(referenceModel, cancellation, maxPivots)
         when (feasibility.feasibility) {
-            RationalFeasibility.INFEASIBLE -> {
-                return if (model.hasProbeBounds()) {
-                    LpReferenceResult.Declined(LpReferenceDecline.PROBE_BOUND_FEASIBILITY)
-                } else {
-                    LpReferenceResult.Infeasible
-                }
-            }
+            RationalFeasibility.INFEASIBLE -> return LpReferenceResult.Infeasible
 
             RationalFeasibility.UNKNOWN -> return interrupted()
 
@@ -56,12 +50,6 @@ internal class LpReferenceAdapter(
         }
         val feasibleShifted = checkNotNull(feasibility.witness)
         check(data.accepts(feasibleShifted)) { "exact feasibility returned an infeasible witness" }
-        if (model.hasProbeBounds()) {
-            return LpReferenceResult.Feasible(
-                data.unshift(feasibleShifted),
-                LpReferenceObjective.ProbeBoundDecline,
-            )
-        }
 
         val optimum = bigRationalMinimum(referenceModel, data.costs, cancellation, maxPivots)
         when (optimum.feasibility) {
@@ -106,7 +94,7 @@ internal class LpReferenceAdapter(
             val value = BigFraction.ofDouble(Double.fromBits(primalBits[column])) ?: return null
             value - data.shifts[column]
         }
-        return data.accepts(shifted, model.probeClampedLo, model.probeClampedHi)
+        return data.accepts(shifted)
     }
 
     fun objective(model: LpModel, primalBits: LongArray?, enforcedRows: BooleanArray? = null): BigFraction? {
@@ -124,8 +112,6 @@ internal class LpReferenceAdapter(
         val data = exactData(model, enforcedRows) ?: return null
         return data.accepts(
             witness.mapIndexed { column, value -> value - data.shifts[column] },
-            model.probeClampedLo,
-            model.probeClampedHi,
         )
     }
 
@@ -151,15 +137,11 @@ private class ExactModelData(
     fun unshift(witness: List<BigFraction>): List<BigFraction> =
         witness.mapIndexed { column, value -> value + shifts[column] }
 
-    fun accepts(
-        witness: List<BigFraction>,
-        probeClampedLo: BooleanArray? = null,
-        probeClampedHi: BooleanArray? = null,
-    ): Boolean {
+    fun accepts(witness: List<BigFraction>): Boolean {
         if (witness.size != costs.size) return false
         for (column in witness.indices) {
-            if (probeClampedLo?.get(column) != true && witness[column] < BigFraction.ZERO) return false
-            if (probeClampedHi?.get(column) != true && upper[column]?.let { witness[column] > it } == true) {
+            if (witness[column] < BigFraction.ZERO) return false
+            if (upper[column]?.let { witness[column] > it } == true) {
                 return false
             }
         }
@@ -211,11 +193,23 @@ private fun exactData(model: LpModel, enforcedRows: BooleanArray?): ExactModelDa
     } else {
         view.rhs.toList().exact() ?: return null
     }
+    val allLower = if (view == null) {
+        List(model.numVars) { BigFraction.ofLong(model.lower[it]) }
+    } else {
+        view.lower.toList().exact() ?: return null
+    }
     val allUpper = if (view == null) {
         List(model.numVars) { BigFraction.ofLong(model.upper[it]) }
     } else {
         view.upper.toList().exact() ?: return null
     }
+    if ((0 until model.n).any { !model.hasFiniteLower(it) }) return null
+    val effectiveShifts = List(model.n) { column -> shifts[column] + allLower[column] }
+    var effectiveConstant = objectiveConstant
+    for (column in 0 until model.n) {
+        effectiveConstant += costs[column] * allLower[column]
+    }
+    val shiftedRhs = rhs.toMutableList()
     val rowColumns = Array(model.m) { ArrayList<Int>() }
     val rowCoefficients = Array(model.m) { ArrayList<BigFraction>() }
     for (column in 0 until model.n) {
@@ -231,6 +225,7 @@ private fun exactData(model: LpModel, enforcedRows: BooleanArray?): ExactModelDa
             if (!coefficient.isZero) {
                 rowColumns[row].add(column)
                 rowCoefficients[row].add(coefficient)
+                shiftedRhs[row] -= coefficient * allLower[column]
             }
         }
     }
@@ -239,22 +234,22 @@ private fun exactData(model: LpModel, enforcedRows: BooleanArray?): ExactModelDa
         if (enforcedRows?.get(row) == false) continue
         val columns = rowColumns[row].toIntArray()
         val coefficients = rowCoefficients[row].toList()
-        rows.add(ExactRationalInequality(columns, coefficients, rhs[row], model.rowStrict[row]))
+        rows.add(ExactRationalInequality(columns, coefficients, shiftedRhs[row], model.rowStrict[row]))
         val slack = model.n + row
-        if (model.hasUpper[slack]) {
+        if (model.hasFiniteUpper(slack)) {
             rows.add(
                 ExactRationalInequality(
                     columns,
                     coefficients.map(BigFraction::negated),
-                    allUpper[slack] - rhs[row],
+                    allUpper[slack] - shiftedRhs[row],
                 ),
             )
         }
     }
     val structuralUpper = List(model.n) { column ->
-        if (model.hasUpper[column]) allUpper[column] else null
+        if (model.hasFiniteUpper(column)) allUpper[column] - allLower[column] else null
     }
-    return ExactModelData(costs, shifts, objectiveConstant, rows, structuralUpper)
+    return ExactModelData(costs, effectiveShifts, effectiveConstant, rows, structuralUpper)
 }
 
 private fun List<Double>.exact(): List<BigFraction>? {
@@ -262,5 +257,3 @@ private fun List<Double>.exact(): List<BigFraction>? {
     for (value in this) values.add(BigFraction.ofDouble(value) ?: return null)
     return values
 }
-
-private fun LpModel.hasProbeBounds(): Boolean = probeClampedLo.any { it } || probeClampedHi.any { it }

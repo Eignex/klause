@@ -304,7 +304,7 @@ class LpCaptureTest {
     }
 
     @Test
-    fun `integer model capture should reject exact projection and native status`() {
+    fun `integer model capture should reject exact projection and round trip native status`() {
         val zero = ExactLpNumber.of(0L)
         val model = ExactLpModel(
             listOf(emptyList()),
@@ -317,12 +317,16 @@ class LpCaptureTest {
 
         assertFailsWith<IllegalArgumentException> { LpCapturedModel.capture(working) }
         assertNull(LpCapturedModel.captureOrNull(working))
-        assertFailsWith<IllegalArgumentException> {
-            LpCapturedBasis.capture(Basis(intArrayOf(), arrayOf(VarStatus.FREE)))
-        }
-        assertFailsWith<IllegalArgumentException> {
-            LpCapturedBasis.capture(Basis(intArrayOf(), arrayOf(VarStatus.FIXED)))
-        }
+        val freeBasis = Basis(intArrayOf(), arrayOf(VarStatus.FREE))
+        val fixedBasis = Basis(intArrayOf(), arrayOf(VarStatus.FIXED))
+        assertEquals(
+            VarStatus.FREE,
+            LpCapturedBasis.capture(freeBasis).toBasis(booleanArrayOf(false), 0).status.single(),
+        )
+        assertEquals(
+            VarStatus.FIXED,
+            LpCapturedBasis.capture(fixedBasis).toBasis(booleanArrayOf(true), 0).status.single(),
+        )
     }
 
     @Test
@@ -353,8 +357,8 @@ class LpCaptureTest {
                 null,
             ),
             flippedRhs = longArrayOf(large + 6L, -23L),
-            probeClampedLo = booleanArrayOf(true, false),
-            probeClampedHi = booleanArrayOf(false, true),
+            lower = longArrayOf(-large, 1L, 0L, 0L),
+            hasLower = booleanArrayOf(false, true, true, true),
             colContinuous = booleanArrayOf(true, false),
             doubleView = LpDoubleView(
                 intArrayOf(0, 1, 3),
@@ -366,6 +370,8 @@ class LpCaptureTest {
                 booleanArrayOf(false, true, false, true),
                 Double.fromBits(nanBits),
                 doubleArrayOf(-0.0, Double.NEGATIVE_INFINITY),
+                lower = doubleArrayOf(Double.NEGATIVE_INFINITY, -0.0, 0.0, Double.POSITIVE_INFINITY),
+                hasLower = booleanArrayOf(false, true, true, true),
             ),
         )
         val settings = LpReplaySettings(
@@ -455,6 +461,8 @@ class LpCaptureTest {
         assertContentEquals(expected.csc.colVal, actual.csc.colVal)
         assertContentEquals(expected.rhs, actual.rhs)
         assertContentEquals(expected.cost, actual.cost)
+        assertContentEquals(expected.lower, actual.lower)
+        assertContentEquals(expected.hasLower, actual.hasLower)
         assertContentEquals(expected.upper, actual.upper)
         assertContentEquals(expected.hasUpper, actual.hasUpper)
         assertContentEquals(expected.loShift, actual.loShift)
@@ -464,8 +472,6 @@ class LpCaptureTest {
         assertContentEquals(expected.rowGlobal, actual.rowGlobal)
         assertContentEquals(expected.rowStrict, actual.rowStrict)
         assertContentEquals(expected.flippedRhs, actual.flippedRhs)
-        assertContentEquals(expected.probeClampedLo, actual.probeClampedLo)
-        assertContentEquals(expected.probeClampedHi, actual.probeClampedHi)
         assertContentEquals(expected.colContinuous, actual.colContinuous)
         val expectedDouble = assertNotNull(expected.doubleView)
         val actualDouble = assertNotNull(actual.doubleView)
@@ -474,6 +480,8 @@ class LpCaptureTest {
         assertContentEquals(expectedDouble.colVal.map(Double::toRawBits), actualDouble.colVal.map(Double::toRawBits))
         assertContentEquals(expectedDouble.rhs.map(Double::toRawBits), actualDouble.rhs.map(Double::toRawBits))
         assertContentEquals(expectedDouble.cost.map(Double::toRawBits), actualDouble.cost.map(Double::toRawBits))
+        assertContentEquals(expectedDouble.lower.map(Double::toRawBits), actualDouble.lower.map(Double::toRawBits))
+        assertContentEquals(expectedDouble.hasLower, actualDouble.hasLower)
         assertContentEquals(expectedDouble.upper.map(Double::toRawBits), actualDouble.upper.map(Double::toRawBits))
         assertContentEquals(expectedDouble.hasUpper, actualDouble.hasUpper)
         assertEquals(expectedDouble.objConstant.toRawBits(), actualDouble.objConstant.toRawBits())

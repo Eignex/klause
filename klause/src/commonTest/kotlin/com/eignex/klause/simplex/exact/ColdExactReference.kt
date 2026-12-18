@@ -46,11 +46,11 @@ internal class ExactRationalFeasibilityModel(
     override val m: Int = rows.size
     override val numVars: Int = n + m
     override val rhs: LongArray = LongArray(m)
+    override val lower: LongArray = LongArray(numVars)
+    override val hasLower: BooleanArray = BooleanArray(numVars) { true }
     override val upper: LongArray = LongArray(numVars)
     override val hasUpper: BooleanArray = BooleanArray(numVars)
     override val rowStrict: BooleanArray = BooleanArray(m) { rows[it].strict }
-    override val probeClampedLo: BooleanArray = BooleanArray(n)
-    override val probeClampedHi: BooleanArray = BooleanArray(n)
     override val doubleView: ExactSimplexDoubleView? = null
 
     override val bigView: ExactSimplexBigView
@@ -81,6 +81,7 @@ internal class ExactRationalFeasibilityModel(
             rowIdx,
             colVal,
             rows.map(ExactRationalInequality::rhs),
+            List(numVars) { BigFraction.ZERO },
             structuralUpper + List(m) { null },
         )
     }
@@ -229,12 +230,26 @@ private fun <F> buildState(ops: FracOps<F>, model: ExactSimplexModel): SimplexSt
         if (bv != null) {
             if (ops !== BigFracOps) return null
             @Suppress("UNCHECKED_CAST")
+            val lower = bv.lower[j] as F?
+            if (lower == null || !ops.isZero(lower)) return null
+            @Suppress("UNCHECKED_CAST")
             val upper = bv.upper[j] as F?
             uppers[j] = upper
             continue
         }
-        if (!model.hasUpper[j]) continue
-        uppers[j] = if (dv != null) ops.ofDouble(dv.upper[j]) ?: return null else ops.ofLong(model.upper[j])
+        val hasLo = dv?.hasLower?.get(j) ?: model.hasLower[j]
+        if (!hasLo) return null
+        val lo = if (dv != null) ops.ofDouble(dv.lower[j]) ?: return null else ops.ofLong(model.lower[j])
+        if (!ops.isZero(lo)) {
+            for (r in tab.columnRows(j)) {
+                val c = tab.get(r, j)
+                if (!ops.isZero(c)) rhsA[r] = ops.minus(rhsA[r], ops.times(c, lo))
+            }
+        }
+        val hasHi = dv?.hasUpper?.get(j) ?: model.hasUpper[j]
+        if (!hasHi) continue
+        val hi = if (dv != null) ops.ofDouble(dv.upper[j]) ?: return null else ops.ofLong(model.upper[j])
+        uppers[j] = if (ops.isZero(lo)) hi else ops.minus(hi, lo)
     }
     return SimplexState(ops, model, tab, rhsA, rhsD, uppers)
 }
@@ -316,8 +331,8 @@ private class SimplexState<F>(
         val leaving = basis[row]
         for (bound in blockingBounds(row)) {
             if (bound.column >= model.n) continue
-            val clamped = if (bound.upper) model.probeClampedHi else model.probeClampedLo
-            if (clamped[bound.column]) return RationalOutcome(RationalFeasibility.UNKNOWN)
+            val hasSide = if (bound.upper) model.hasUpper else model.hasLower
+            if (!hasSide[bound.column]) return RationalOutcome(RationalFeasibility.UNKNOWN)
         }
         val certRows = ArrayList<Int>()
         if (leaving >= model.n) certRows.add(leaving - model.n)

@@ -145,20 +145,31 @@ internal class LpRetainedSources(
         // Live values key the last immutable pair, so a pop requires no cache trail or assertion authority.
         private var lastLower = 0L
         private var lastUpper = 0L
+        private var lastOpenLower = false
         private var lastOpenUpper = false
         private var lastBounds: ExactLpBounds? = null
         val storageUnits: Long = 16L + (required?.size ?: 0) + (definition?.storageUnits ?: 0L)
 
-        fun bounds(lower: Long, upper: Long, openUpper: Boolean = false): ExactLpBounds {
+        fun bounds(
+            lower: Long,
+            upper: Long,
+            openLower: Boolean = false,
+            openUpper: Boolean = false,
+        ): ExactLpBounds {
+            val finiteLower = if (openLower) 0L else lower
             val finiteUpper = if (openUpper) 0L else upper
             val previous = lastBounds
-            if (previous != null && lastLower == lower && lastUpper == finiteUpper && lastOpenUpper == openUpper) {
+            if (previous != null && lastLower == finiteLower && lastUpper == finiteUpper &&
+                lastOpenLower == openLower && lastOpenUpper == openUpper
+            ) {
                 return previous
             }
             val origin = if (variable >= 0) source.origin.value else BigFraction.ZERO
             val next = ExactLpBounds(
-                if (previous != null && lastLower == lower) previous.lower else {
-                    ExactLpSide(ExactLpNumber.of(BigFraction.ofLong(lower) - origin))
+                when {
+                    openLower -> null
+                    previous != null && !lastOpenLower && lastLower == finiteLower -> previous.lower
+                    else -> ExactLpSide(ExactLpNumber.of(BigFraction.ofLong(lower) - origin))
                 },
                 when {
                     openUpper -> null
@@ -166,8 +177,9 @@ internal class LpRetainedSources(
                     else -> ExactLpSide(ExactLpNumber.of(BigFraction.ofLong(upper) - origin))
                 },
             )
-            lastLower = lower
+            lastLower = finiteLower
             lastUpper = finiteUpper
+            lastOpenLower = openLower
             lastOpenUpper = openUpper
             lastBounds = next
             return next
@@ -570,7 +582,12 @@ internal class LpRetainedSources(
             }
             column.variable >= 0 -> {
                 val domain = domains.intDomain(column.variable)
-                column.bounds(domain.min, domain.max, domains.honorsOpenSides && column.source.bounds.upper == null)
+                column.bounds(
+                    domain.min,
+                    domain.max,
+                    openLower = domains.honorsOpenSides && column.source.bounds.lower == null,
+                    openUpper = domains.honorsOpenSides && column.source.bounds.upper == null,
+                )
             }
             column.required != null -> {
                 val present = column.required.indices.step(2).all {

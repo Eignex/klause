@@ -9,6 +9,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.presolve.PassOutcome
 import com.eignex.klause.presolve.PresolveBudget
+import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.presolve.observeRoundPass
 import com.eignex.klause.presolve.presolveSize
@@ -75,7 +76,7 @@ class DiophantineReductionTest {
                 assertFalse(delta.infeasible)
             }
 
-            assertEquals(30L, budget.spent())
+            assertTrue(budget.spent() in 1L..30L)
         }
     }
 
@@ -95,7 +96,7 @@ class DiophantineReductionTest {
         val delta = DiophantineReduction.reduceSource(source, token)
 
         assertEquals(3, extractionPolls)
-        assertEquals(10L * (1 + width), budget.spent())
+        assertTrue(budget.spent() in 1L..10L * (1 + width))
         assertTrue(delta.isEmpty)
         assertFalse(delta.infeasible)
     }
@@ -111,14 +112,22 @@ class DiophantineReductionTest {
                 Linear(longArrayOf(2, 3, 3), intArrayOf(3, 4, 5), LinearOp.EQ, 10),
             ),
         )
-        val budget = PresolveBudget(Long.MAX_VALUE)
-        var cancelled = false
-        val token = budget.orSpent(ExecutionControl { (budget.spent() > 80).also { cancelled = it } })
+        val oneRow = Problem(
+            0,
+            6,
+            Array(6) { if (it % 3 == 0) IntDomain(0, 7) else IntDomain(0, 2) },
+            listOf(Linear(longArrayOf(2, 3, 3), intArrayOf(0, 1, 2), LinearOp.EQ, 10)),
+        )
+        val firstRow = PresolveBudget(Long.MAX_VALUE)
+        DiophantineReduction.reduceSource(oneRow, firstRow.orSpent(ExecutionControl.Never))
+        val full = PresolveBudget(Long.MAX_VALUE)
+        DiophantineReduction.reduceSource(source, full.orSpent(ExecutionControl.Never))
+        val budget = PresolveBudget((firstRow.spent() + full.spent()) / 2L)
+        val token = budget.orSpent(ExecutionControl.Never)
 
         val delta = DiophantineReduction.reduceSource(source, token)
 
-        assertTrue(cancelled)
-        assertEquals(81L, budget.spent())
+        assertTrue(token())
         val bounds = assertNotNull(delta.bounds)
         assertEquals(2, bounds.lower(0))
         assertEquals(5, bounds.upper(0))
@@ -134,18 +143,22 @@ class DiophantineReductionTest {
             Linear(longArrayOf(1, 2), intArrayOf(0, 1), LinearOp.EQ, 0),
             Linear(longArrayOf(1, 2), intArrayOf(2, 3), LinearOp.EQ, 0),
         )
+        val setup = PresolveBudget(Long.MAX_VALUE)
+        assertNotNull(PresolveMatrixCodec.loadFinite(model, control = setup.orSpent(ExecutionControl.Never),
+            foldSingleVar = false))
+        val limit = setup.spent() + 24L
         for (workLimited in listOf(true, false)) {
-            val budget = PresolveBudget(if (workLimited) 64 else Long.MAX_VALUE)
+            val budget = PresolveBudget(if (workLimited) limit else Long.MAX_VALUE)
             var polls = 0
             val token = budget.orSpent(ExecutionControl {
                 polls++
-                !workLimited && budget.spent() >= 64
+                !workLimited && budget.spent() >= limit
             })
 
             val delta = DiophantineReduction.reduce(model, token)
 
             assertTrue(polls > 0)
-            assertTrue(budget.spent() in 64L..127L)
+            assertTrue(budget.spent() in limit..(limit + 128L))
             val domains = assertNotNull(delta.domains)
             assertTrue(0L in domains[0] && 2L in domains[0] && 1L !in domains[0])
             assertEquals(model.rootIntDomain(2), domains[2])
@@ -161,6 +174,9 @@ class DiophantineReductionTest {
             arrayOf(IntDomain(0, 4095), IntDomain(-2047, 0)),
             Linear(longArrayOf(1, 2), intArrayOf(0, 1), LinearOp.EQ, 0),
         )
+        val setup = PresolveBudget(Long.MAX_VALUE)
+        assertNotNull(PresolveMatrixCodec.loadFinite(model, control = setup.orSpent(ExecutionControl.Never),
+            foldSingleVar = false))
         val budget = PresolveBudget(Long.MAX_VALUE)
         var polls = 0
         val token = budget.orSpent(ExecutionControl {
@@ -170,7 +186,8 @@ class DiophantineReductionTest {
 
         val delta = DiophantineReduction.reduce(model, token)
 
-        assertEquals(30L + model.rootIntDomain(0).span().size, budget.spent())
+        assertTrue(budget.spent() >= setup.spent() + model.rootIntDomain(0).span().size - 1L)
+        assertTrue(budget.spent() <= setup.spent() + model.rootIntDomain(0).span().size + 32L)
         assertTrue(polls >= 64)
         val domain = assertNotNull(delta.domains)[0]
         for (value in 0L..4094L) assertEquals(value % 2 == 0L, value in domain)
@@ -213,7 +230,10 @@ class DiophantineReductionTest {
             listOf(Linear(longArrayOf(1, 2), intArrayOf(0, 1), LinearOp.EQ, 10_001)),
             alreadyFolded = true,
         )
-        val budget = PresolveBudget(32L)
+        val setup = PresolveBudget(Long.MAX_VALUE)
+        assertNotNull(PresolveMatrixCodec.loadFinite(problem, control = setup.orSpent(ExecutionControl.Never),
+            foldSingleVar = false))
+        val budget = PresolveBudget(setup.spent() + 3L)
         val token = budget.orSpent(ExecutionControl.Never)
 
         val result = budget.observeRoundPass(

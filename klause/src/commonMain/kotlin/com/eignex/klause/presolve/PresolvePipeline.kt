@@ -289,43 +289,22 @@ object PresolvePipeline {
         val firedPasses = LinkedHashSet<String>() // pass ids that fired, across all rounds, in first-fire order
         prepared.passesFired.forEach { firedPasses.add(it.id) }
         if (componentRefuted) firedPasses.add(COMPONENT_PROOF_PASS)
-        // Runs on the bake's committed domains, which expose the `{0, 1}` columns, and ahead of the round
-        // engine so every round pass reads the model in the lane it will be solved in. It must also precede
-        // symmetry breaking, whose handling factor reads columns value-wise and would pin them as integers.
-        val substitution = if (seeded.baked is PropagationResult.Unsat ||
-            !config.resolved(PresolvePass.SUBSTITUTE_BINARY_COLUMNS, context)
-        ) {
-            null
-        } else {
-            presolveBudget.observeTransform(
-                PresolvePass.SUBSTITUTE_BINARY_COLUMNS, seeded, cancellation,
-                eligible = { hasBinaryCandidate(seeded, emptySet(), cancellation) },
-                unchanged = { null },
-                output = { it?.problem ?: seeded },
-            ) {
-                BinaryColumnSubstitution.substitute(
-                    seeded, context.objectiveIntVars, bakeConfig, context.linearObjective,
-                    allowMixedObjective = config.affinePivotOrder == AffinePivotOrder.REWRITE_COST,
-                ).also { result ->
-                    presolveBudget?.activeInvocation?.fixedColumns = result?.columns ?: 0
-                }
-            }
-        }
-        var current = substitution?.problem ?: seeded
-        currentObjective = refit(substitution?.objective ?: currentObjective, current)
-        context = context.withObjective(currentObjective)
-        substitution?.let {
-            mappings.add(SourceMapping(seeded, it.problem, TransformationGuarantees.IDENTITY, it.rebuild))
-            firedPasses.add(PresolvePass.SUBSTITUTE_BINARY_COLUMNS.id)
-        }
+        val runBinarySub = config.resolved(PresolvePass.SUBSTITUTE_BINARY_COLUMNS, context)
+        var current = seeded
         var harvest = LpHarvestReport() // the LP harvest's own contribution, summed over rounds
         var harvestStats = prebakeLpStats
         componentProofStats?.let { harvestStats = harvestStats.mergedWith(it.snapshot()) }
         var infeasible = current.baked is PropagationResult.Unsat
         var round = 0
         while (!infeasible && round++ < MAX_PRESOLVE_HARVEST_ROUNDS && !cancellation()) {
-            val pre = Presolver.run(current, config, context, cancellation)
-            currentObjective = pre.objective ?: currentObjective
+            val pre = Presolver.runInternal(
+                current,
+                config,
+                context,
+                cancellation,
+                runBinarySubstitution = round == 1 && runBinarySub,
+            )
+            currentObjective = refit(pre.objective ?: currentObjective, pre.problem)
             context = context.withObjective(currentObjective)
             infeasible = infeasible || pre.infeasible
             val harvestResult = if (infeasible) null else harvestPlan?.let {
@@ -474,13 +453,3 @@ private fun needsWideDomainLp(problem: Problem): Boolean {
 private fun preBakeSlice(cancellation: ExecutionControl, budget: PresolveBudget?): ExecutionControl = budget?.let {
     it.slice(it.remaining() / 2) or cancellation
 } ?: cancellation
-
-private fun hasBinaryCandidate(problem: BakedProblem, objective: Set<Int>, cancellation: ExecutionControl): Boolean {
-    for (v in 0 until problem.numIntVars) {
-        cancellation.charge(1L)
-        if (cancellation()) return false
-        val domain = problem.rootIntDomain(v)
-        if (domain.min == 0L && domain.max == 1L && v !in objective) return true
-    }
-    return false
-}

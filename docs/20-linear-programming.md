@@ -252,12 +252,13 @@ Projection to Double must not infer fixedness from equal rounded endpoints. The
 engine supports missing bound sides and FREE statuses. MPS decimal authority is
 separate; see [MPS semantics](05-arithmetic-formats.md).
 
-`LpModel` is the normalized form the floating simplex consumes: lower bounds shifted
-to zero, `>=` rows negated and logical columns appended over a Long core, with an
-optional binary64 view for real data and an optional exact working state.
+`LpModel` is the normalized form the floating simplex consumes: each structural column
+carries its native lower and upper bounds directly (with absent sides open at `±∞` and
+free columns unsplit), `>=` rows are negated and logical columns are appended over a Long
+core, with an optional binary64 view for real data and an optional exact working state.
 `authoritativeModel` imports it into `ExactLpModel`, keeping IEEE input bits.
 `ExactLpModel.toIntegerModel` goes the other way only for consistent, integral,
-non-strict data with zero lower sides, unit objective scale, no external objective
+non-strict data with zero-lower logicals, unit objective scale, no external objective
 constant and Long values carrying no IEEE provenance; LP capture uses that integer
 form.
 

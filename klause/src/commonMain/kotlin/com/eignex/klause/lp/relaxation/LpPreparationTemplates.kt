@@ -35,7 +35,6 @@ import com.eignex.klause.util.ArithmeticWorkSource
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.reserveWork
-import com.eignex.util.numbers.BigFraction
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
@@ -194,20 +193,23 @@ internal data class LpIntegerBoundTemplate(
     val statedUpper: Boolean,
 ) {
     private val completedColumn = AtomicReference<ExactLpColumn?>(null)
-    val column: ExactLpColumn get() = requireNotNull(column(false, ExecutionControl.Never))
+    val column: ExactLpColumn get() = requireNotNull(column(false, false, ExecutionControl.Never))
 
-    private fun column(open: Boolean, cancellation: ExecutionControl): ExactLpColumn? {
+    private fun column(openLower: Boolean, openUpper: Boolean, cancellation: ExecutionControl): ExactLpColumn? {
         val previous = completedColumn.load()
-        if (previous != null && (previous.bounds.upper == null) == open) return previous
+        if (previous != null && (previous.bounds.lower == null) == openLower &&
+            (previous.bounds.upper == null) == openUpper
+        ) return previous
         cancellation.charge(COLUMN_WORK)
         if (cancellation()) return null
-        val width = upper - lower
         val current = ExactLpColumn(
-            ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)), if (open) null else ExactLpSide(
-                if (width >= 0L) ExactLpNumber.of(width)
-                else ExactLpNumber.of(BigFraction.ofLong(upper) - BigFraction.ofLong(lower)),
-            )),
-            origin = ExactLpNumber.of(lower), integral = true, tag = variable,
+            ExactLpBounds(
+                if (openLower) null else ExactLpSide(ExactLpNumber.of(lower)),
+                if (openUpper) null else ExactLpSide(ExactLpNumber.of(upper)),
+            ),
+            origin = ExactLpNumber.of(0L),
+            integral = true,
+            tag = variable,
         )
         completedColumn.compareAndSet(previous, current)
         return current
@@ -217,36 +219,30 @@ internal data class LpIntegerBoundTemplate(
         ExecutionControl.Never): ExactLpColumn? {
         val previous = completedColumn.load()
         if (previous == current) return previous
-        if (!matchesColumn(current, cancellation) || cancellation()) return null
+        if (!matchesColumn(current) || cancellation()) return null
         completedColumn.compareAndSet(previous, current)
         return current
     }
 
-    private fun matchesColumn(current: ExactLpColumn, cancellation: ExecutionControl): Boolean =
-        current.integral && current.tag == variable && current.origin.integerModelLong() == lower &&
-            matchesLower(current.bounds.lower) && matchesUpper(current.bounds.upper, cancellation)
+    private fun matchesColumn(current: ExactLpColumn): Boolean =
+        current.integral && current.tag == variable && current.origin.integerModelLong() == 0L &&
+            matchesSide(current.bounds.lower, lower) && matchesSide(current.bounds.upper, upper)
 
-    private fun matchesLower(side: ExactLpSide?): Boolean = side != null &&
-        !side.strict && side.premises == null && side.number.integerModelLong() == 0L
-
-    private fun matchesUpper(side: ExactLpSide?, cancellation: ExecutionControl): Boolean {
+    private fun matchesSide(side: ExactLpSide?, expected: Long): Boolean {
         if (side == null) return true
-        if (side.strict || side.premises != null || side.number.ieeeBits != null) return false
-        val width = upper - lower
-        if (width >= 0L) return side.number.integerModelLong() == width
-        cancellation.charge(COLUMN_WORK)
-        if (cancellation()) return false
-        return side.number.value == BigFraction.ofLong(upper) - BigFraction.ofLong(lower)
+        return !side.strict && side.premises == null && side.number.ieeeBits == null &&
+            side.number.integerModelLong() == expected
     }
 
     fun compatibleColumn(model: LpModel, index: Int, cancellation: ExecutionControl): ExactLpColumn? {
-        val width = upper - lower
         if (model.doubleView != null || model.exactState != null || model.colContinuous[index] ||
-            model.probeClampedLo[index] || model.tag[index] != variable || model.loShift[index] != lower || width < 0L
+            model.tag[index] != variable || model.loShift[index] != 0L
         ) return null
-        val open = !model.hasFiniteUpper(index) || model.probeClampedHi[index]
-        if (!open && model.upper[index] != width) return null
-        return column(open, cancellation)
+        val openLower = !model.hasFiniteLower(index)
+        val openUpper = !model.hasFiniteUpper(index)
+        if (!openLower && model.lower[index] != lower) return null
+        if (!openUpper && model.upper[index] != upper) return null
+        return column(openLower, openUpper, cancellation)
     }
 
     companion object {

@@ -125,15 +125,17 @@ private fun LpModel.logicalIntegrality(cancellation: ExecutionControl): BooleanA
 }
 
 private fun LpModel.authoritativeBounds(column: Int): ExactLpBounds = ExactLpBounds(
-    if (column < n && probeClampedLo[column]) {
-        null
-    } else {
+    if (hasFiniteLower(column)) {
         ExactLpSide(
-            ExactLpNumber.of(0L),
+            doubleView?.let { view ->
+                view.shifts.value.lower(column)?.let(ExactLpNumber::of) ?: ExactLpNumber.ofIeee(view.lower[column])
+            } ?: ExactLpNumber.of(lower[column]),
             strict = column >= n && rowStrict[column - n],
         )
+    } else {
+        null
     },
-    if (hasFiniteUpper(column) && (column >= n || !probeClampedHi[column])) {
+    if (hasFiniteUpper(column)) {
         ExactLpSide(
             doubleView?.let { view ->
                 view.shifts.value.upper(column)?.let(ExactLpNumber::of) ?: ExactLpNumber.ofIeee(view.upper[column])

@@ -187,22 +187,22 @@ internal fun LpModel.restrictTo(
     }
     val subVars = subN + subM
     val cost = LongArray(subVars)
+    val lowerOut = LongArray(subVars)
+    val hasLowerOut = BooleanArray(subVars)
     val upperOut = LongArray(subVars)
     val hasUpperOut = BooleanArray(subVars)
     val loShiftOut = LongArray(subN)
     val tagOut = IntArray(subN)
-    val clampLo = BooleanArray(subN)
-    val clampHi = BooleanArray(subN)
     val continuous = BooleanArray(subN)
     var subObjConstant = 0L
     for (c in 0 until subN) {
         val j = takenCols[c]
+        lowerOut[c] = lower[j]
+        hasLowerOut[c] = hasLower[j]
         upperOut[c] = upper[j]
         hasUpperOut[c] = hasUpper[j]
         loShiftOut[c] = loShift[j]
         tagOut[c] = tag[j]
-        clampLo[c] = probeClampedLo[j]
-        clampHi[c] = probeClampedHi[j]
         continuous[c] = colContinuous[j]
         if (copyCosts) {
             cost[c] = this.cost[j]
@@ -223,6 +223,8 @@ internal fun LpModel.restrictTo(
         premisesOut[r] = rowPremises[i]
         val slack = slackCol(i)
         if (copyCosts) cost[subN + r] = this.cost[slack]
+        lowerOut[subN + r] = lower[slack]
+        hasLowerOut[subN + r] = hasLower[slack]
         upperOut[subN + r] = upper[slack]
         hasUpperOut[subN + r] = hasUpper[slack]
     }
@@ -249,6 +251,8 @@ internal fun LpModel.restrictTo(
                 w++
             }
         }
+        val dLower = DoubleArray(subVars)
+        val dHasLower = BooleanArray(subVars)
         val dUpper = DoubleArray(subVars)
         val dHasUpper = BooleanArray(subVars)
         val dLoShift = DoubleArray(subN)
@@ -256,6 +260,8 @@ internal fun LpModel.restrictTo(
         var dObjConstant = 0.0
         for (c in 0 until subN) {
             val j = takenCols[c]
+            dLower[c] = view.lower[j]
+            dHasLower[c] = view.hasLower[j]
             dUpper[c] = view.upper[j]
             dHasUpper[c] = view.hasUpper[j]
             dLoShift[c] = view.loShift[j]
@@ -269,6 +275,8 @@ internal fun LpModel.restrictTo(
             val i = takenRows[r]
             dRhs[r] = view.rhs[i]
             if (copyCosts) dCost[subN + r] = view.cost[n + i]
+            dLower[subN + r] = view.lower[n + i]
+            dHasLower[subN + r] = view.hasLower[n + i]
             dUpper[subN + r] = view.upper[n + i]
             dHasUpper[subN + r] = view.hasUpper[n + i]
         }
@@ -277,6 +285,7 @@ internal fun LpModel.restrictTo(
             rhs = dRhs, cost = dCost, upper = dUpper, hasUpper = dHasUpper,
             objConstant = dObjConstant, loShift = dLoShift, inexactCoefficients = view.inexactCoefficients,
             shifts = restrictedShifts(view.shifts, takenRows, takenCols, n),
+            lower = dLower, hasLower = dHasLower,
         )
     }
     val model = LpModel(
@@ -284,8 +293,9 @@ internal fun LpModel.restrictTo(
         csc = Csc(colPtr, rowIdxOut, colVal),
         rhs = rhsOut, cost = cost, upper = upperOut, hasUpper = hasUpperOut,
         loShift = loShiftOut, objConstant = subObjConstant, sense = sense, tag = tagOut,
+        lower = lowerOut, hasLower = hasLowerOut,
         rowGlobal = globalOut, rowStrict = strictOut, rowPremises = premisesOut,
-        flippedRhs = flippedOut, probeClampedLo = clampLo, probeClampedHi = clampHi,
+        flippedRhs = flippedOut,
         colContinuous = continuous, doubleView = dv,
     )
     // Hand a borrowed buffer back in the state it arrived in.

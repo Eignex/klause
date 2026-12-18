@@ -31,10 +31,6 @@ internal fun prepareCellSearch(
     work: QfNraWork,
     fixed: Map<Int, BigFraction>,
     family: Set<Polynomial>? = null,
-    capture: PolynomialFailureCapture? = null,
-    snapshot: Long = 0,
-    refinement: PolynomialCellRefinement.PolynomialCellRegion? = null,
-    feedback: ((PolynomialAtom, Map<Int, AlgebraicReal>) -> Boolean)? = null,
 ): Iterator<PolynomialCellSearchResult?> = sequence {
     val coordinates = HashMap<Int, AlgebraicReal>()
     if (projection.variableCount == 0) {
@@ -43,10 +39,6 @@ internal fun prepareCellSearch(
     }
     val independent = if (family == null) emptySet()
     else independentRegionAtoms(formula, region, family, fixed, arithmetic)
-    val projectedVariables = family?.takeIf { refinement != null }?.flatMap { polynomial ->
-        arithmetic.step()
-        polynomial.variables
-    }?.toSet()
     val atomLevels = region.atoms.keys.associateWith { index ->
         var level = -1
         for (variable in formula.atoms[index].polynomial.variables) {
@@ -72,18 +64,14 @@ internal fun prepareCellSearch(
         }
         val cell = frame.nextCell++
         val root = (cell / 2).toInt()
-        var coordinate = frame.point ?: if (frame.rootsOnly) frame.roots[cell.toInt()]
+        val coordinate = frame.point ?: if (frame.rootsOnly) frame.roots[cell.toInt()]
         else if (cell and 1L != 0L) frame.roots[root] else {
             algebraic.rational(algebraic.sampleBetween(frame.roots.getOrNull(root - 1), frame.roots.getOrNull(root)))
         }
-        if (refinement != null && projectedVariables != null &&
-            frame.variable !in projectedVariables && frame.variable !in fixed
-        ) coordinate = refinement.repair(frame.variable, coordinate) ?: coordinate
         coordinates[frame.variable] = coordinate
         if (work.liftedCells < Long.MAX_VALUE) work.liftedCells++
-        val rejected = rejectedRegionAtom(formula, region, coordinates, arithmetic, algebraic, atomLevels, feedback)
+        val rejected = rejectedRegionAtom(formula, region, coordinates, arithmetic, algebraic, atomLevels)
         if (rejected != null) {
-            capture?.rejected(formula, region, coordinates, rejected, snapshot, work.spentWork, arithmetic)
             // Unprojected coordinates have one fixed sector sample throughout this family's CAD.
             if (rejected in independent) break
             continue
@@ -188,7 +176,6 @@ private fun rejectedRegionAtom(
     arithmetic: PolynomialArithmetic,
     algebraic: AlgebraicArithmetic,
     atomLevels: Map<Int, Int>? = null,
-    feedback: ((PolynomialAtom, Map<Int, AlgebraicReal>) -> Boolean)? = null,
 ): Int? {
     for ((index, required) in region.atoms) {
         arithmetic.step()
@@ -206,7 +193,6 @@ private fun rejectedRegionAtom(
             }
             continue
         }
-        if (required && feedback?.invoke(atom, coordinates) == true) return index
         val sign = algebraic.signAt(atom.polynomial, coordinates)
         if (atom.holds(sign) != required) return index
     }

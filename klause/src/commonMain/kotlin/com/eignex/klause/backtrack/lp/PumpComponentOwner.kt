@@ -89,8 +89,7 @@ internal class PumpComponentOwner(private val engine: LpEngine) : AutoCloseable 
         val bytes = 64L * model.numVars + 24L * model.csc.rowIdx.size + 32L * source.declared.size +
             8L * (source.baked?.size ?: 0) + 128L
         if (model.exactState != null || model.doubleView != null || !engine.rootGuidanceFits(bytes) ||
-            componentReuseInspection(model.n, model.m, model.csc.rowIdx.size) != null ||
-            model.probeClampedLo.any { it } || model.probeClampedHi.any { it }
+            componentReuseInspection(model.n, model.m, model.csc.rowIdx.size) != null
         ) return decline("SOURCE_LAYOUT")
         sourceDecline(source, token)?.let { return decline(it) }
         val allowance = preparationAllowance()

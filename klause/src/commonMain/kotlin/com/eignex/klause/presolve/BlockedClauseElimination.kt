@@ -17,7 +17,7 @@ internal class BceResult(
 // Blocked-clause elimination over the pure-SAT part of the model. A clause `C` is blocked on its literal `ℓ`
 // when every resolvent of `C` on `var(ℓ)` is a tautology. A blocked clause is satisfiability-redundant;
 // if a reduced solution falsifies `C`, setting `ℓ` true repairs it without breaking any clause containing
-// `¬ℓ`. The blocking variable must be [SatClauseDb.eligible] (objective-free, only in clean all-Boolean
+// `¬ℓ`. The blocking variable must be objective-free and occur only in clean all-Boolean clauses.
 // clauses), so the repair affects nothing else. Satisfiability-preserving, not solution-set preserving.
 // M. Järvisalo, A. Biere, M. Heule, "Blocked clause elimination", TACAS 2010,
 // https://doi.org/10.1007/978-3-642-12002-2_10.
@@ -138,6 +138,7 @@ internal object BlockedClauseElimination {
                 blockingLiteralOnMatrix(matrix, slot, clause.literals, eligible, AttemptWork(control), control)
                     ?: continue
             matrix.tombstone(slot, control)
+            if (clause.literals.size == 1) matrix.markBoolEliminated(Lit.variable(blocking))
             removed.add(Blocked(clause.literals, blocking))
             changed = true
         }
@@ -215,68 +216,28 @@ internal object BlockedClauseElimination {
         problem: Problem,
         objectiveBoolVars: Set<Int> = emptySet(),
         cancellation: ExecutionControl = ExecutionControl.Never,
-    ): PassDelta = run(problem, objectiveBoolVars, cancellation) { db, rebuild ->
-        db.toDelta(rebuild)
-    } ?: PassDelta()
+    ): PassDelta {
+        val delta = eliminateSource(problem, objectiveBoolVars, cancellation)
+        if (delta.isEmpty) return PassDelta()
+        return PassDelta(
+            droppedIndices = delta.droppedIndices,
+            addedFactors = delta.addedFactors,
+            reconstruct = delta.rebuild.asSampleLift(),
+        ).also { it.rebuild = delta.rebuild }
+    }
 
-    // The blocked check reads only the clause database, so it holds before a finite projection exists.
+    // The blocked check reads only the clause slots on PresolveMatrix, so it holds before a finite projection exists.
     fun eliminateSource(
         problem: Problem,
         objectiveBoolVars: Set<Int> = emptySet(),
         cancellation: ExecutionControl = ExecutionControl.Never,
-    ): SourceDelta = run(problem, objectiveBoolVars, cancellation) { db, rebuild ->
-        db.toSourceDelta(rebuild)
-    } ?: SourceDelta()
-
-    private fun <T> run(
-        problem: Problem,
-        objectiveBoolVars: Set<Int>,
-        cancellation: ExecutionControl,
-        delta: (SatClauseDb, SourceRebuilds) -> T,
-    ): T? {
-        if (problem.numBoolVars == 0) return null
-        val db = SatClauseDb.build(problem, objectiveBoolVars, cancellation) ?: return null
-
-        val removed = ArrayList<Blocked>()
-        // BCE is confluent (removing a blocked clause keeps the rest blocked), so one retiring sweep is sound.
-        for (s in 0 until db.slotCount) {
-            if (cancellation()) break
-            val c = db.clause(s) ?: continue
-            val blocking = blockingLiteral(db, c, AttemptWork(cancellation)) ?: continue
-            db.remove(s)
-            removed.add(Blocked(c, blocking))
-        }
-
-        return delta(db, removed.asRebuilds())
-    }
-
-    private fun blockingLiteral(db: SatClauseDb, c: IntArray, work: AttemptWork): Int? {
-        if (!work.visit()) return null
-        for (l in c) {
-            if (!work.visit()) return null
-            if (!db.eligible[Lit.variable(l)]) continue
-            if (blockedOn(db, c, l, work)) return l
-            if (work.stopped) return null
-        }
-        return null
-    }
-
-    private fun blockedOn(db: SatClauseDb, c: IntArray, l: Int, work: AttemptWork): Boolean {
-        val opposite = db.occ(Lit.negate(l))
-        if (opposite.size > OCCURRENCE_CAP) return false
-        if (opposite.size == 0) return true
-        val v = Lit.variable(l)
-        val cLits = IntHashSet()
-        for (k in c) {
-            if (!work.visit()) return false
-            if (Lit.variable(k) != v) cLits.add(k)
-        }
-        for (i in 0 until opposite.size) {
-            if (!work.visit()) return false
-            val d = db.clause(opposite[i]) ?: continue
-            if (!clashesElsewhere(cLits, d, v, work)) return false
-        }
-        return true
+    ): SourceDelta {
+        if (problem.numBoolVars == 0 || cancellation()) return SourceDelta()
+        val matrix = PresolveMatrixCodec.load(problem, control = cancellation, foldSingleVar = false)
+            ?: return SourceDelta()
+        val result = eliminateOnMatrix(matrix, matrix.newCursor(), objectiveBoolVars, cancellation)
+        if (!result.changed) return SourceDelta()
+        return PresolveMatrixCodec.extractSourceDelta(problem, matrix)
     }
 
     private fun clashesElsewhere(cLits: IntHashSet, d: IntArray, v: Int, work: AttemptWork): Boolean {

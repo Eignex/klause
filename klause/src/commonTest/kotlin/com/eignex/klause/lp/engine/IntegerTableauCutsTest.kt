@@ -23,9 +23,9 @@ class IntegerTableauCutsTest {
             )
             val trail = LpBoundTrail(source)
             assertTrue(trail.push())
-            assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(1L)), 7L))
+            assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(4L)), 7L))
             assertTrue(trail.push())
-            assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(2L)), 8L))
+            assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(5L)), 8L))
             for ((depth, lower) in listOf(2 to 5L, 1 to 4L, 0 to 3L)) {
                 assertTrue(trail.pop(depth))
                 val model = assertNotNull(trail.state.toWorkingModel())
@@ -41,7 +41,7 @@ class IntegerTableauCutsTest {
 
                     assertTrue(cuts.isNotEmpty())
                     assertEquals(expected.map { it.key() }, cuts.map { it.key() })
-                    assertEquals(BigFraction.ofLong(3L), model.exactShift(0))
+                    assertEquals(BigFraction.ZERO, model.exactShift(0))
                     for (cut in cuts) {
                         val proof = assertNotNull(cut.tableau)
                         assertEquals(lower, proof.columns.single().lower)

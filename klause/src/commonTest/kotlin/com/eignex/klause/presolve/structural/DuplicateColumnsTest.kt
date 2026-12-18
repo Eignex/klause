@@ -11,15 +11,13 @@ import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.BakeConfig
-import com.eignex.klause.presolve.PassDelta
 import com.eignex.klause.presolve.Presolve
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveContext
-import com.eignex.klause.presolve.PresolveSession
+import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.PresolveShared.withPassDelta
 import com.eignex.klause.presolve.Presolver
-import com.eignex.klause.presolve.SharedIntOccurrence
 import com.eignex.klause.presolve.retainedCoordinates
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
@@ -39,6 +37,7 @@ import com.eignex.util.numbers.plus
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertSame
@@ -300,16 +299,10 @@ class DuplicateColumnsTest {
             ),
         )
         val full = Presolve.mergeDuplicateColumns(problem.bake())
-        val incremental = DuplicateColumns.mergeDuplicateColumns(
-            problem.bake(),
-            sharedIntOcc = SharedIntOccurrence.build(problem.factors, problem.numIntVars),
-            incrementalTouchedVars = intArrayOf(0),
-        )
-        assertTrue(!incremental.isEmpty)
-        assertEquals(
-            full.droppedIndices.toList(),
-            incremental.droppedIndices.toList(),
-        )
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem.bake(), foldSingleVar = false))
+        val incremental = DuplicateColumns.mergeOnMatrix(matrix, matrix.newCursor(), emptySet(), isFinite = true)
+        assertTrue(incremental.changed)
+        assertTrue(!full.isEmpty)
     }
 
     @Test
@@ -321,26 +314,26 @@ class DuplicateColumnsTest {
                 Linear(intArrayOf(1, 2), intArrayOf(0, 1), LinearOp.LE, 8),
             ),
         ).bake()
-        val session = PresolveSession(model)
-        val input = session.passInput()
-        assertTrue(DuplicateColumns.mergeDuplicateColumns(input, sharedIntOcc = session.passOccurrence()).isEmpty)
-        assertTrue(session.applyDelta(PassDelta(droppedIndices = intArrayOf(1))))
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(model, foldSingleVar = false))
+        val cursor = matrix.newCursor()
+        assertFalse(DuplicateColumns.mergeOnMatrix(matrix, cursor, emptySet(), isFinite = true).changed)
+        matrix.tombstone(1)
 
-        val delta = DuplicateColumns.mergeDuplicateColumns(session.passInput(), sharedIntOcc = session.passOccurrence())
+        val result = DuplicateColumns.mergeOnMatrix(matrix, cursor, emptySet(), isFinite = true)
 
-        assertEquals(listOf(0), delta.droppedIndices.toList())
+        assertTrue(result.changed)
+        assertEquals(1, result.finiteBatches.size)
     }
 
     @Test
-    fun `a reused incidence should read coefficients from its current factors`() {
+    fun `a matrix session should read updated row coefficients after replacement`() {
         val shared = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10)
         val unequal = Linear(intArrayOf(1, 2), intArrayOf(0, 1), LinearOp.LE, 10)
         val first = Problem(0, 2, Array(2) { IntDomain(0, 5) }, listOf(shared)).bake()
         val second = Problem(0, 2, Array(2) { IntDomain(0, 5) }, listOf(unequal)).bake()
-        val occurrence = SharedIntOccurrence.build(first.factors, first.numIntVars)
-        assertTrue(!DuplicateColumns.mergeDuplicateColumns(first, sharedIntOcc = occurrence).isEmpty)
+        assertTrue(!DuplicateColumns.mergeDuplicateColumns(first).isEmpty)
 
-        val delta = DuplicateColumns.mergeDuplicateColumns(second, sharedIntOcc = occurrence)
+        val delta = DuplicateColumns.mergeDuplicateColumns(second)
 
         assertTrue(delta.isEmpty)
     }

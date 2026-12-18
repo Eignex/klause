@@ -79,11 +79,11 @@ internal interface ExactSimplexModel {
     val m: Int
     val numVars: Int
     val rhs: LongArray
+    val lower: LongArray
+    val hasLower: BooleanArray
     val upper: LongArray
     val hasUpper: BooleanArray
     val rowStrict: BooleanArray
-    val probeClampedLo: BooleanArray
-    val probeClampedHi: BooleanArray
     val doubleView: ExactSimplexDoubleView?
 
     // For coefficients or bounds that fit neither the compact integer columns nor the double view.
@@ -100,6 +100,8 @@ internal interface ExactSimplexDoubleView {
     val rowIdx: IntArray
     val colVal: DoubleArray
     val rhs: DoubleArray
+    val lower: DoubleArray
+    val hasLower: BooleanArray
     val upper: DoubleArray
     val hasUpper: BooleanArray
 }
@@ -109,6 +111,7 @@ internal class ExactSimplexBigView(
     val rowIdx: IntArray,
     val colVal: List<BigFraction>,
     val rhs: List<BigFraction>,
+    val lower: List<BigFraction?>,
     val upper: List<BigFraction?>,
 )
 
