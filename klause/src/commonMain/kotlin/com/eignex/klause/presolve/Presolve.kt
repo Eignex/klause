@@ -7,7 +7,6 @@ import com.eignex.klause.presolve.linear.AffineSingletons
 import com.eignex.klause.presolve.linear.CoefficientStrengthening
 import com.eignex.klause.presolve.linear.DependentEqualities
 import com.eignex.klause.presolve.linear.DiophantineReduction
-import com.eignex.klause.presolve.linear.LinearBoundFusion
 import com.eignex.klause.presolve.linear.LinearSubSumAggregation
 import com.eignex.klause.presolve.linear.SingletonInequalityProjection
 import com.eignex.klause.presolve.structural.ComparisonClauseFold
@@ -116,13 +115,6 @@ object Presolve {
     // Or refutes an inconsistent block.
     internal fun dropSourceDependentEqualities(problem: Problem, cancellation: ExecutionControl): SourceDelta =
         DependentEqualities.dropImplied(problem, cancellation)
-
-    /** Cross-direction linear bound fusion (`≤`/`≥` over one vector → `=`, or infeasible when they
-     *  cross). See [LinearBoundFusion]. */
-    fun fuseLinearBounds(problem: Problem): PassDelta = LinearBoundFusion.fuseLinearBounds(problem)
-
-    internal fun fuseSourceLinearBounds(problem: Problem, cancellation: ExecutionControl): SourceDelta =
-        LinearBoundFusion.fuseLinearBounds(problem, cancellation).asSourceDelta()
 
     /** Common linear sub-sum extraction — fold a sub-sum an equality defines as one variable back into
      *  the rows that contain it. See [LinearSubSumAggregation]. */

@@ -1,5 +1,7 @@
 package com.eignex.klause.presolve.structural
 
+import com.eignex.klause.factor.arithmetic.ComparisonClause
+import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
@@ -8,7 +10,9 @@ import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.linearRows
@@ -16,17 +20,13 @@ import com.eignex.klause.lp.ExactWitness
 import com.eignex.klause.lp.exactComparison
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.presolve.BakeConfig
-import com.eignex.klause.presolve.ColumnRanges
+import com.eignex.klause.presolve.MatrixParallelRows
 import com.eignex.klause.presolve.Presolve
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.PresolveShared.withPassDelta
-import com.eignex.klause.presolve.PresolveShared.withSourcePassDelta
 import com.eignex.klause.presolve.Presolver
-import com.eignex.klause.presolve.asSourceDelta
-import com.eignex.klause.presolve.structural.RedundantConstraints.SubsumeFactor
-import com.eignex.klause.presolve.structural.RedundantConstraints.SubsumeIncremental
-import com.eignex.klause.presolve.structural.RedundantConstraints.SubsumeMemo
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
@@ -34,9 +34,14 @@ import com.eignex.klause.propagation.propagate
 import com.eignex.klause.solver.result.PresolveInvocationOutcome
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -100,66 +105,42 @@ class RedundantConstraintsTest {
         }
     }
 
-    private fun checkIncrementalAssignments(problem: Problem, incremental: SubsumeIncremental): Problem {
-        val ranges = ColumnRanges.of(problem.intBounds)
-        val full = RedundantConstraints.removeRedundantConstraints(problem, ranges)
-        val delta = RedundantConstraints.removeRedundantConstraints(problem, ranges, incremental)
-        val reduced = assertNotNull(problem.withSourcePassDelta(delta.asSourceDelta()))
-        assertEquals(full.droppedIndices.toList(), delta.droppedIndices.toList())
-        val values = if (problem.numIntVars == 0) 0..0L else 0..2L
-        for (mask in 0 until (1 shl problem.numBoolVars)) {
-            for (x in values) {
-                for (y in values) {
-                    val ints = longArrayOf(x, y)
-                    assertEquals(
-                        isFeasible(problem, ints, mask), isFeasible(reduced, ints, mask),
-                        "mask=$mask ints=${ints.toList()}",
-                    )
-                }
-            }
-        }
-        return reduced
-    }
-
     @Test
-    fun `mixed duplicate rows should preserve every assignment across retractions and readditions`() {
+    fun `mixed duplicate rows should preserve every assignment across incremental matrix updates`() {
         for (shared in listOf(true, false)) {
             val clause = Clause(intArrayOf(pos(0), pos(1)))
             val loose = le(2, 0, 1, 1, 1)
             val tight = le(1, 0, 1, 1, 1)
-            val memo = SubsumeMemo()
             val original = Problem(2, 2, dom(2, 2), listOf(
                 clause, loose,
                 if (shared) clause else Clause(intArrayOf(pos(0), pos(1))),
                 if (shared) loose else le(2, 0, 1, 1, 1),
                 tight,
             ))
-            checkIncrementalAssignments(
-                original, SubsumeIncremental(true, intArrayOf(0, 1, 2, 3, 4), emptyList(), intArrayOf(), memo),
-            )
-            val replaced = Problem(2, 2, dom(2, 2), listOf(clause, loose))
-            checkIncrementalAssignments(
-                replaced,
-                SubsumeIncremental(false, intArrayOf(0, 5), listOf(SubsumeFactor(5, loose)), intArrayOf(4), memo),
-            )
-            checkIncrementalAssignments(
-                replaced, SubsumeIncremental(false, intArrayOf(0, 5), emptyList(), intArrayOf(6), memo),
-            )
-            val added = Problem(2, 2, dom(2, 2), listOf(clause, loose, loose, tight))
-            checkIncrementalAssignments(
-                added,
-                SubsumeIncremental(
-                    false, intArrayOf(0, 5, 7, 8), listOf(SubsumeFactor(7, loose), SubsumeFactor(8, tight)),
-                    intArrayOf(), memo,
-                ),
-            )
-            val restored = Problem(2, 2, dom(2, 2), listOf(clause, loose))
-            checkIncrementalAssignments(
-                restored,
-                SubsumeIncremental(
-                    false, intArrayOf(0, 9), listOf(SubsumeFactor(9, loose)), intArrayOf(8), memo,
-                ),
-            )
+            val matrix = assertNotNull(PresolveMatrixCodec.load(original, foldSingleVar = false))
+            val parallel = MatrixParallelRows()
+
+            val r1 = parallel.reconcile(matrix)
+            assertTrue(r1.changed)
+            assertFalse(r1.infeasible)
+            val mat1 = assertNotNull(PresolveMatrixCodec.materialize(matrix))
+            assertEquals(2, mat1.factors.size)
+            for (mask in 0 until 4) {
+                for (x in 0..2L) {
+                    for (y in 0..2L) {
+                        assertEquals(
+                            isFeasible(original, longArrayOf(x, y), mask),
+                            isFeasible(mat1, longArrayOf(x, y), mask),
+                        )
+                    }
+                }
+            }
+
+            // Adding a duplicate loose row later drops only the newly added slot on incremental re-run.
+            val newSlot = matrix.addRow(PresolveMatrixCodec.rowFromLinear(loose), foldSingleVar = false)
+            val r2 = parallel.reconcile(matrix)
+            assertTrue(r2.changed)
+            assertFalse(matrix.isLive(newSlot))
         }
     }
 
@@ -167,42 +148,170 @@ class RedundantConstraintsTest {
     fun `an interrupted duplicate rebuild should recover its occurrence index`() {
         val clause = Clause(intArrayOf(pos(0), pos(1)))
         val problem = Problem(2, 0, emptyArray(), listOf(clause, clause))
-        val memo = SubsumeMemo()
-        val incremental = SubsumeIncremental(true, intArrayOf(0, 1), emptyList(), intArrayOf(), memo)
-        val ranges = ColumnRanges.of(problem.intBounds)
-        val stopped = RedundantConstraints.removeRedundantConstraints(
-            problem, ranges, incremental, ExecutionControl { true },
-        )
-        assertTrue(stopped.isEmpty)
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val parallel = MatrixParallelRows()
 
-        val recovered = checkIncrementalAssignments(
-            problem, SubsumeIncremental(false, intArrayOf(0, 1), emptyList(), intArrayOf(), memo),
-        )
+        val stopped = parallel.reconcile(matrix, ExecutionControl { true })
+        assertTrue(stopped.interrupted)
+        assertEquals(2, matrix.liveSlotCount)
 
-        assertEquals(1, recovered.factors.size)
+        val recovered = parallel.reconcile(matrix)
+        assertTrue(recovered.changed)
+        assertFalse(recovered.interrupted)
+        assertEquals(1, matrix.liveSlotCount)
     }
 
     @Test
-    fun `an unchanged duplicate memo should charge no repeated registration work`() {
+    fun `an unchanged matrix parallel index should charge minimal work on repeat calls`() {
         val clause = Clause(intArrayOf(pos(0), pos(1)))
         val problem = Problem(2, 0, emptyArray(), listOf(clause, clause))
-        val memo = SubsumeMemo()
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val parallel = MatrixParallelRows()
         val budget = PresolveBudget(Long.MAX_VALUE)
         val token = budget.orSpent(ExecutionControl.Never)
-        val ranges = ColumnRanges.of(problem.intBounds)
-        RedundantConstraints.removeRedundantConstraints(
-            problem, ranges, SubsumeIncremental(true, intArrayOf(0, 1), emptyList(), intArrayOf(), memo), token,
-        )
+
+        val r1 = parallel.reconcile(matrix, token)
+        assertTrue(r1.changed)
         val firstWork = budget.spent()
-        val reduced = Problem(2, 0, emptyArray(), listOf(clause))
+        assertTrue(firstWork > 0L)
 
-        val delta = RedundantConstraints.removeRedundantConstraints(
-            reduced, ranges, SubsumeIncremental(false, intArrayOf(0), emptyList(), intArrayOf(), memo), token,
+        val r2 = parallel.reconcile(matrix, token)
+        assertFalse(r2.changed)
+        assertTrue(budget.spent() - firstWork <= 2L)
+    }
+
+    @Test
+    fun `an upper and lower bound that meet should fuse into an equality`() {
+        val p = Problem(
+            0, 3, Array(3) { IntDomain(0, 10) },
+            listOf(
+                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 5),
+                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),
+            ),
+        )
+        val out = p.bake().withPassDelta(Presolve.removeRedundantConstraints(p.bake()), BakeConfig.NONE)
+        val eqs = out.factors.filterIsInstance<Linear>().filter { it.op == LinearOp.EQ }
+        assertEquals(1, eqs.size)
+        assertEquals(5L, checkNotNull(eqs.single().integerConstants).bound)
+        assertEquals(setOf(0, 1), eqs.single().vars.toSet())
+        assertTrue(out.factors.none { it is Linear && it.op == LinearOp.LE })
+    }
+
+    @Test
+    fun `crossing parallel bounds should prove infeasibility`() {
+        val p = Problem(
+            0, 3, Array(3) { IntDomain(0, 10) },
+            listOf(
+                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3),
+                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),
+            ),
+        )
+        assertTrue(Presolve.removeRedundantSourceConstraints(p, ExecutionControl.Never).infeasible)
+    }
+
+    @Test
+    fun `a proper parallel interval should merge into one two-sided interval row`() {
+        val p = Problem(
+            0, 3, Array(3) { IntDomain(0, 10) },
+            listOf(
+                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 5),
+                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 3),
+            ),
+        )
+        val out = checkPreserved("proper-interval", p, expectDrop = true)
+        assertEquals(1, out.factors.size)
+        assertIs<ExactLinearInterval>(out.factors.single())
+    }
+
+    @Test
+    fun `an equality contradicted by a tighter inequality should be infeasible`() {
+        val p = Problem(
+            0, 3, Array(3) { IntDomain(0, 10) },
+            listOf(
+                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 5),
+                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3),
+            ),
+        )
+        assertTrue(Presolve.removeRedundantSourceConstraints(p, ExecutionControl.Never).infeasible)
+    }
+
+    @Test
+    fun `wide proportional bounds should fuse without narrowing their constants`() {
+        val huge = BIG_ONE shl 100
+        val model = Problem(
+            0, 3, Array(3) { IntDomain(0, 10) },
+            listOf(
+                Linear(intArrayOf(0, 1), arrayOf(huge, huge), LinearOp.LE, huge * bigIntOf(3)),
+                Linear(intArrayOf(0, 1), arrayOf(huge, huge), LinearOp.GE, huge * bigIntOf(3)),
+            ),
         )
 
-        assertTrue(delta.isEmpty)
-        assertEquals(60L, firstWork)
-        assertEquals(firstWork, budget.spent())
+        val delta = Presolve.removeRedundantSourceConstraints(model, ExecutionControl.Never)
+
+        assertEquals(3L, delta.addedFactors.single().linearRows.single().bound)
+        assertContentEquals(intArrayOf(0, 1), delta.droppedIndices)
+    }
+
+    @Test
+    fun `relaxation rows should support fusion without authorizing factor removal`() {
+        val source = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 5)
+        val relaxation = object : Factor by source {
+            override val linearForm: LinearForm = LinearForm.Relaxation(source.linearRows)
+        }
+        val model = Problem(
+            0, 3, Array(3) { IntDomain(0, 10) },
+            listOf(relaxation, Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5)),
+        )
+
+        val delta = Presolve.removeRedundantSourceConstraints(model, ExecutionControl.Never)
+
+        assertContentEquals(intArrayOf(1), delta.droppedIndices)
+        assertEquals(1, delta.addedFactors.size)
+        assertEquals(LinearOp.EQ, delta.addedFactors.single().linearRows.single().relation)
+    }
+
+    @Test
+    fun `comparison alternatives should not be used as simultaneous bounds`() {
+        val model = Problem(
+            0, 3, Array(3) { IntDomain(0, 10) },
+            listOf(
+                ComparisonClause(intArrayOf(0, 0), arrayOf(LinearOp.LE, LinearOp.GE), longArrayOf(0, 2)),
+            ),
+        )
+
+        assertTrue(Presolve.removeRedundantSourceConstraints(model, ExecutionControl.Never).isEmpty)
+    }
+
+    @Test
+    fun `coalescing duplicate long terms should widen before fusion`() {
+        val source = Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 0)
+        val upper = object : Factor by source {
+            override val linearForm: LinearForm = LinearForm.Conjunction(
+                listOf(LinearRow.ofInts(intArrayOf(0, 0), longArrayOf(Long.MAX_VALUE, Long.MAX_VALUE), LinearOp.LE, 0)),
+            )
+        }
+        val model = Problem(
+            0, 3, Array(3) { IntDomain(0, 10) },
+            listOf(upper, Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0)),
+        )
+
+        val delta = Presolve.removeRedundantSourceConstraints(model, ExecutionControl.Never)
+
+        assertEquals(0L, delta.addedFactors.single().linearRows.single().bound)
+        assertContentEquals(intArrayOf(0, 1), delta.droppedIndices)
+    }
+
+    @Test
+    fun `orienting a minimum long bound should preserve an exact contradiction`() {
+        val model = Problem(
+            0, 3, Array(3) { IntDomain(0, 10) },
+            listOf(
+                Linear(longArrayOf(-1), intArrayOf(0), LinearOp.LE, Long.MIN_VALUE),
+                Linear(longArrayOf(1), intArrayOf(0), LinearOp.LE, Long.MAX_VALUE),
+            ),
+        )
+
+        assertTrue(Presolve.removeRedundantSourceConstraints(model, ExecutionControl.Never).infeasible)
     }
 
     private fun dom(n: Int, hi: Int) = Array(n) { IntDomain(0, hi.toLong()) }

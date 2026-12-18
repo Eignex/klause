@@ -76,6 +76,8 @@ internal class PresolveSession(
     // rebuild, which does not fold an Unsat bake. Snapshotted at each mutation entry (before its
     // narrowings) and initialised to the base.
     private var lastFeasibleDomains: Array<IntDomain> = base.rootIntDomains()
+    private var realLower: DoubleArray = base.realLower
+    private var realUpper: DoubleArray = base.realUpper
 
     // Stable ids of the live factors [passInput] last returned, parallel to that view's factor list, so
     // a [PassDelta]'s droppedIndices (into that list) map back to the stable ids [apply] tombstones.
@@ -326,6 +328,8 @@ internal class PresolveSession(
             factors = live,
             deductions = if (infeasible) PropagationResult.Unsat() else boolFixings(),
             cancellation = cancellation,
+            realLower = realLower,
+            realUpper = realUpper,
         )
         cachedInput = input
         inputDirty = false
@@ -336,6 +340,14 @@ internal class PresolveSession(
 
     // Returns false iff this proved infeasibility.
     fun applyDelta(delta: PassDelta): Boolean {
+        if (delta.realLower != null) {
+            realLower = delta.realLower!!
+            inputDirty = true
+        }
+        if (delta.realUpper != null) {
+            realUpper = delta.realUpper!!
+            inputDirty = true
+        }
         val stableDropped = IntArray(delta.droppedIndices.size) { liveIds[delta.droppedIndices[it]] }
         // A domain *widen* (dup-columns' aggregate variable) can't be reached by monotone re-propagation,
         // so it triggers a from-scratch reseed — but only while feasible; on an already-infeasible problem
@@ -376,7 +388,9 @@ internal class PresolveSession(
         out.addAll(added)
         val fixings = boolFixings()
         val root = if (interrupted) {
-            BakedProblem.fromPresolvedRoot(base, domains.copyOf(), out, fixings, cancellation)
+            BakedProblem.fromPresolvedRoot(
+                base, domains.copyOf(), out, fixings, cancellation, realLower = realLower, realUpper = realUpper,
+            )
         } else {
             PresolveShared.rebuildProblem(
                 base,
@@ -385,6 +399,8 @@ internal class PresolveSession(
                 bakeConfig,
                 seedDeductions = fixings,
                 cancellation = cancellation,
+                realLower = realLower,
+                realUpper = realUpper,
             )
         }
         // Probing-enabled materialization needs an ordinary bake, even after an interrupted installation
@@ -431,6 +447,8 @@ internal class PresolveSession(
                 bakeConfig,
                 seedDeductions = boolFixings(),
                 cancellation = cancellation,
+                realLower = realLower,
+                realUpper = realUpper,
             )
         }
         return BakedProblem.fromPresolvedRoot(
@@ -439,6 +457,8 @@ internal class PresolveSession(
             factors = liveFactors(),
             deductions = if (infeasible) PropagationResult.Unsat() else boolFixings(),
             cancellation = cancellation,
+            realLower = realLower,
+            realUpper = realUpper,
         )
     }
 }

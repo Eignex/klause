@@ -62,7 +62,11 @@ class OpenPresolveResultTest {
 
     @Test
     fun `dual fixing should close an open side before the tightening runs`() {
-        val spec = openAbove(1, row(0 to 1L, op = LinearOp.LE, bound = 7L))
+        val spec = openAbove(
+            2,
+            row(0 to 1L, 1 to -1L, op = LinearOp.LE, bound = 7L),
+            row(0 to 1L, 1 to -2L, op = LinearOp.LE, bound = 5L),
+        )
 
         val result = assertIs<OpenPresolveResult.Tightened>(spec.presolveOpen())
 
@@ -111,10 +115,8 @@ class OpenPresolveResultTest {
         val result = assertIs<OpenPresolveResult.Tightened>(spec.presolveOpen(aggregateOnly))
 
         assertEquals(1, result.closedSides)
-        val aggregate = assertIs<Linear>(result.spec.factors.last())
-        assertTrue(aggregate.vars.contentEquals(intArrayOf(0)))
-        assertEquals(4L, aggregate.integerConstants!!.bound)
         assertEquals(4L, result.spec.intBounds.upper(0))
+        assertTrue(result.spec.factors.none { it is Linear && it.size == 1 })
     }
 
     @Test

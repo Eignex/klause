@@ -9,9 +9,6 @@ import com.eignex.klause.presolve.PresolveShared.problemComplexity
 import com.eignex.klause.presolve.PresolveShared.withPassDelta
 import com.eignex.klause.presolve.PresolveShared.withSourcePassDelta
 import com.eignex.klause.presolve.linear.CoefficientStrengthening
-import com.eignex.klause.presolve.structural.RedundantConstraints.SubsumeFactor
-import com.eignex.klause.presolve.structural.RedundantConstraints.SubsumeIncremental
-import com.eignex.klause.presolve.structural.RedundantConstraints.SubsumeMemo
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.baked
@@ -59,9 +56,8 @@ internal fun passBaseUnits(factors: Array<Factor>): Long =
 // Per [passBaseUnits] unit, relative to one simplex operation, on top of the pass's own charges.
 internal val PresolvePass.baseWorkWeight: Long
     get() = when (this) {
-        PresolvePass.REMOVE_REDUNDANT -> 63L
+        PresolvePass.REMOVE_REDUNDANT -> 10L
         PresolvePass.FOLD_COMPARISON_CLAUSES -> 18L
-        PresolvePass.FUSE_LINEAR_BOUNDS -> 16L
         PresolvePass.BREAK_SYMMETRIES, PresolvePass.BREAK_OBJECTIVE_SYMMETRIES -> 16L
         PresolvePass.AGGREGATE_SUB_SUMS -> 11L
         PresolvePass.REDUCE_DIOPHANTINE, PresolvePass.DUAL_FIX -> 10L
@@ -77,7 +73,13 @@ private const val DEFAULT_PASS_BASE_WORK_WEIGHT = 10L
 private fun modelSizeOf(liveFactors: Int, problem: Problem): Long =
     liveFactors.toLong() + problem.numIntVars + problem.numBoolVars
 
-private fun changedUnitsOf(delta: PassDelta, domains: Array<IntDomain>, invocation: PresolveInvocation?): Long {
+private fun changedUnitsOf(
+    delta: PassDelta,
+    domains: Array<IntDomain>,
+    realLower: DoubleArray,
+    realUpper: DoubleArray,
+    invocation: PresolveInvocation?,
+): Long {
     var units = (delta.droppedIndices.size + delta.addedFactors.size).toLong()
     delta.domains?.let { next ->
         for (v in next.indices) {
@@ -90,7 +92,33 @@ private fun changedUnitsOf(delta: PassDelta, domains: Array<IntDomain>, invocati
             if (next[v].isFixed && !previous.isFixed) invocation.fixedColumns++
         }
     }
+    units += narrowedRealColumns(realLower, realUpper, delta.realLower, delta.realUpper, invocation)
     return units
+}
+
+private fun narrowedRealColumns(
+    prevLo: DoubleArray,
+    prevHi: DoubleArray,
+    nextLo: DoubleArray?,
+    nextHi: DoubleArray?,
+    invocation: PresolveInvocation?,
+): Int {
+    if (nextLo == null && nextHi == null) return 0
+    var n = 0
+    for (r in prevLo.indices) {
+        val lo = nextLo?.get(r) ?: prevLo[r]
+        val hi = nextHi?.get(r) ?: prevHi[r]
+        if (lo != prevLo[r] || hi != prevHi[r]) {
+            n++
+            invocation?.let {
+                it.narrowedColumns++
+                if (lo.isFinite() && lo == hi && !(prevLo[r].isFinite() && prevLo[r] == prevHi[r])) {
+                    it.fixedColumns++
+                }
+            }
+        }
+    }
+    return n
 }
 
 private fun narrowedColumns(current: IntBounds, proved: IntBounds, invocation: PresolveInvocation?): Int {
@@ -125,7 +153,6 @@ object Presolver {
         val stop = if (cancellation.stopPolling == null) cancellation.bindStopControl() else cancellation
         var ctx = context.copy(preserveStructure = config.preserveStructure).withCancellation(stop)
             .withPresolveBudget(context.presolveBudget)
-            .withSubsumeIncremental(SubsumeMemo())
             .withAffinePivotOrder(config.affinePivotOrder)
         val host = object : PresolveRoundEngine.RoundHost {
             var current = problem
@@ -135,6 +162,7 @@ object Presolver {
             var changed = 0L
             val entrySize = PresolveEntrySize(ctx.presolveBudget)
             val booleanPins = PresolveBooleanPins()
+            val matrixBridge = MatrixSessionBridge(isFinite = false, passes = passes)
             var sourceOccurrences: SourcePresolveOccurrences? = null
             var parityInputs: ParityInputRevision? = null
             val linearInputs = LinkedHashMap<PresolvePass, LinearInputRevision>()
@@ -176,8 +204,11 @@ object Presolver {
                     invocation.recordDelta(current.factors, delta.droppedIndices, delta.addedFactors)
                     invocation.recordStructuralImpact(current, delta.droppedIndices, delta.addedFactors,
                         delta.rebuild, config.structuralImpactLimit, token)
-                    val narrowed = delta.bounds?.let { narrowedColumns(current.intBounds, it, invocation) } ?: 0
-                    invocation?.narrowedColumns = narrowed
+                    val narrowedInts = delta.bounds?.let { narrowedColumns(current.intBounds, it, invocation) } ?: 0
+                    invocation?.let { it.narrowedColumns += narrowedInts }
+                    val narrowedReals = narrowedRealColumns(
+                        current.realLower, current.realUpper, delta.realLower, delta.realUpper, invocation,
+                    )
                     // A proved range can empty a column whose declaration it intersects, which refutes the
                     // model even though the pass itself only claimed a bound.
                     parityInputs?.recordDelta(
@@ -192,21 +223,27 @@ object Presolver {
                             deductionsChanged = delta.changesDeclarations,
                         )
                     }
+                    if (!isMatrixPass(pass)) matrixBridge.syncExternalSourceDelta(delta, token)
                     current = current.withSourcePassDelta(delta) ?: return@observeRoundPass PassOutcome.INFEASIBLE
                     if (sourceOccurrences?.apply(delta, token) == false) sourceOccurrences = null
                     ctx = ctx.withObjective(delta.objective)
                     booleanPins.record(invocation, delta.addedFactors, entrySize::isBooleanPinned)
                     if (!delta.rebuild.isEmpty) rebuilds.add(delta.rebuild)
-                    changed += delta.droppedIndices.size + delta.addedFactors.size + narrowed
+                    changed += delta.droppedIndices.size + delta.addedFactors.size + narrowedInts + narrowedReals
                     PassOutcome.CHANGED
                 }
             }
 
-            fun applySource(pass: PresolvePass, token: ExecutionControl): SourceDelta {
-                val context = ctx.withCancellation(token)
-                return pass.applyIndexedSource(current, context) {
-                    (sourceOccurrences ?: SourcePresolveOccurrences.build(current, token)
-                        ?.also { sourceOccurrences = it })?.index
+            fun applySource(pass: PresolvePass, token: ExecutionControl): SourceDelta = when (pass) {
+                PresolvePass.STRENGTHEN_COEFFICIENTS -> matrixBridge.runStrengthenSource(current, token)
+                PresolvePass.REDUCE_DIOPHANTINE -> matrixBridge.runDiophantineSource(current, token)
+                PresolvePass.REMOVE_REDUNDANT -> matrixBridge.runSubsumeSource(current, token)
+                else -> {
+                    val context = ctx.withCancellation(token)
+                    pass.applyIndexedSource(current, context) {
+                        (sourceOccurrences ?: SourcePresolveOccurrences.build(current, token)
+                            ?.also { sourceOccurrences = it })?.index
+                    }
                 }
             }
 
@@ -332,6 +369,7 @@ object Presolver {
             var changed = 0L
             val entrySize = PresolveEntrySize(ctx.presolveBudget)
             val booleanPins = PresolveBooleanPins()
+            val matrixBridge = MatrixSessionBridge(isFinite = true, passes = passes)
             var parityInputs: ParityInputRevision? = null
             val linearInputs = LinkedHashMap<PresolvePass, LinearInputRevision>()
 
@@ -362,7 +400,12 @@ object Presolver {
                     if (ctx.presolveBudget.repeatsSource(pass, invocation)) return@observeRoundPass PassOutcome.SKIPPED
                     if (!token.payPresolveEntry(pass, units)) return@observeRoundPass PassOutcome.UNFUNDED
                     if (token.presolveStopped()) return@observeRoundPass PassOutcome.UNCHANGED
-                    val delta = pass.applyFinite(current, ctx.withCancellation(token))
+                    val delta = when (pass) {
+                        PresolvePass.STRENGTHEN_COEFFICIENTS -> matrixBridge.runStrengthenFinite(current, token)
+                        PresolvePass.REDUCE_DIOPHANTINE -> matrixBridge.runDiophantineFinite(current, token)
+                        PresolvePass.REMOVE_REDUNDANT -> matrixBridge.runSubsumeFinite(current, token)
+                        else -> pass.applyFinite(current, ctx.withCancellation(token))
+                    }
                     if (delta.infeasible) return@observeRoundPass PassOutcome.INFEASIBLE
                     if (delta.isEmpty) {
                         trackAfterCompletedMiss(pass, invocation) { inputRevision(pass) }
@@ -374,13 +417,16 @@ object Presolver {
                     delta.reconstruct?.let(reconstructs::add)
                     if (delta.reconstruct != null && delta.rebuild.isEmpty) liftDescribedByRebuild = false
                     if (!delta.rebuild.isEmpty) rebuilds.add(delta.rebuild)
-                    changed += changedUnitsOf(delta, current.rootIntDomainsInPlace, invocation)
+                    changed += changedUnitsOf(
+                        delta, current.rootIntDomainsInPlace, current.realLower, current.realUpper, invocation,
+                    )
                     val root = current.rootDeductions as? PropagationResult.Implied
                     booleanPins.record(invocation, delta.addedFactors) { root?.boolValueOrNull(it) != null }
                     parityInputs?.recordDelta(current.factors, delta.droppedIndices, delta.addedFactors)
                     for (inputs in linearInputs.values) {
                         inputs.recordDelta(current.factors, delta.droppedIndices, delta.addedFactors)
                     }
+                    if (!isMatrixPass(pass)) matrixBridge.syncExternalFiniteDelta(delta, token)
                     current = current.withPassDelta(delta, ctx.bakeConfig)
                     ctx = ctx.withObjective(delta.objective)
                     PassOutcome.CHANGED
@@ -439,16 +485,10 @@ object Presolver {
         } ?: return Presolved(problem, { it }, infeasible = problem.baked is PropagationResult.Unsat).also {
             it.mapping = SourceMapping(problem, problem, TransformationGuarantees.IDENTITY)
         }
-        // Persistent subsume indices + the change-mark at subsume's last firing, so each re-run reprocesses
-        // only the factors other passes changed in between instead of rescanning the whole live set.
-        val subsumeMemo = SubsumeMemo()
-        // Infeasibility does not stop the loop, mirroring the fresh path: a pass still fires and records
-        // its factors on an already-infeasible problem (e.g. xor-units emitting contradictory units).
-        // [PresolveSession.applyDelta] tracks those factor changes but skips re-propagating a conflicted
-        // state, and the final materialized problem's bake surfaces the infeasibility.
         val host = object : PresolveRoundEngine.RoundHost {
-            var subsumeMark: PresolveSession.ChangeMark? = null
             val booleanPins = PresolveBooleanPins()
+            val matrixBridge = MatrixSessionBridge(isFinite = true, passes = passes)
+            var matrixSyncMark: PresolveSession.ChangeMark? = null
             var parityInputs: ParityInputRevision? = null
             val linearInputs = LinkedHashMap<PresolvePass, LinearInputRevision>()
 
@@ -507,7 +547,16 @@ object Presolver {
                     if (!token.payPresolveEntry(pass, units)) return@observeRoundPass PassOutcome.UNFUNDED
                     if (token()) return@observeRoundPass PassOutcome.UNCHANGED
                     val base = passContext(pass)
-                    val delta = pass.applyIncremental(input, base.withCancellation(token), session.occurrences)
+                    if (matrixSyncMark != null && session.markStale(matrixSyncMark!!)) {
+                        matrixBridge.invalidate()
+                        matrixSyncMark = null
+                    }
+                    val delta = when (pass) {
+                        PresolvePass.STRENGTHEN_COEFFICIENTS -> matrixBridge.runStrengthenFinite(input, token)
+                        PresolvePass.REDUCE_DIOPHANTINE -> matrixBridge.runDiophantineFinite(input, token)
+                        PresolvePass.REMOVE_REDUNDANT -> matrixBridge.runSubsumeFinite(input, token)
+                        else -> pass.applyIncremental(input, base.withCancellation(token), session.occurrences)
+                    }
                     if (delta.infeasible) return@observeRoundPass PassOutcome.INFEASIBLE
                     if (delta.isEmpty) {
                         trackAfterCompletedMiss(pass, invocation) { inputRevision(pass) }
@@ -519,13 +568,17 @@ object Presolver {
                     delta.reconstruct?.let(reconstructs::add)
                     if (delta.reconstruct != null && delta.rebuild.isEmpty) liftDescribedByRebuild = false
                     if (!delta.rebuild.isEmpty) rebuilds.add(delta.rebuild)
-                    changed += changedUnitsOf(delta, input.rootIntDomainsInPlace, invocation)
+                    changed += changedUnitsOf(
+                        delta, input.rootIntDomainsInPlace, input.realLower, input.realUpper, invocation,
+                    )
                     booleanPins.record(invocation, delta.addedFactors) { session.boolValueOf(it) != null }
                     parityInputs?.recordDelta(input.factors, delta.droppedIndices, delta.addedFactors)
                     for (inputs in linearInputs.values) {
                         inputs.recordDelta(input.factors, delta.droppedIndices, delta.addedFactors)
                     }
+                    if (!isMatrixPass(pass)) matrixBridge.syncExternalFiniteDelta(delta, token)
                     session.applyDelta(delta)
+                    matrixSyncMark = session.changeMark()
                     ctx = ctx.withObjective(delta.objective)
                     PassOutcome.CHANGED
                 }
@@ -549,9 +602,6 @@ object Presolver {
             // consumer. The view matches the pass input's factor order exactly, so decisions are unchanged.
             fun passContext(pass: PresolvePass): PresolveContext {
                 var passCtx = ctx
-                if (pass == PresolvePass.REMOVE_REDUNDANT) {
-                    passCtx = passCtx.withSubsumeIncremental(subsumeIncremental(session, subsumeMark, subsumeMemo))
-                }
                 if (pass == PresolvePass.ELIMINATE_AFFINE_SINGLETONS) {
                     passCtx = passCtx.withSharedIntOcc(session.passOccurrence())
                         .withAffineTouchedVars(touchedSince(affineMark))
@@ -566,7 +616,6 @@ object Presolver {
             // Advance each incremental pass's mark past its own delta so the next firing sees only what
             // other passes changed since (a pass's own output is folded into its persistent index/scan).
             override fun afterPass(pass: PresolvePass) {
-                if (pass == PresolvePass.REMOVE_REDUNDANT) subsumeMark = session.changeMark()
                 if (pass == PresolvePass.ELIMINATE_AFFINE_SINGLETONS) affineMark = session.changeMark()
                 if (pass == PresolvePass.MERGE_DUPLICATE_COLUMNS) dupMark = session.changeMark()
             }
@@ -614,21 +663,11 @@ object Presolver {
         }
     }
 
+    private fun isMatrixPass(pass: PresolvePass): Boolean =
+        pass == PresolvePass.STRENGTHEN_COEFFICIENTS ||
+            pass == PresolvePass.REDUCE_DIOPHANTINE ||
+            pass == PresolvePass.REMOVE_REDUNDANT
+
     private fun composeReconstructs(reconstructs: List<(Sample) -> Sample>): (Sample) -> Sample =
         PresolveRoundEngine.compose(reconstructs)
-
-    // A factor added then dropped between firings has a null slot, so it never entered the memo and needs
-    // no retraction.
-    private fun subsumeIncremental(
-        session: PresolveSession,
-        mark: PresolveSession.ChangeMark?,
-        memo: SubsumeMemo,
-    ): SubsumeIncremental = if (mark == null || session.markStale(mark)) {
-        SubsumeIncremental(rebuild = true, session.passFactorIds(), emptyList(), IntArray(0), memo)
-    } else {
-        val ids = session.addedIdsSince(mark)
-        val added = ArrayList<SubsumeFactor>(ids.size)
-        for (id in ids) session.factorAt(id)?.let { added.add(SubsumeFactor(id, it)) }
-        SubsumeIncremental(rebuild = false, session.passFactorIds(), added, session.droppedIdsSince(mark), memo)
-    }
 }

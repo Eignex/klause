@@ -27,8 +27,6 @@ data class PresolveContext(
     val affinePivotOrder: AffinePivotOrder = AffinePivotOrder.MARKOWITZ,
     /** The presolve phase's shared work allowance. */
     val presolveBudget: PresolveBudget? = null,
-    /** Incremental subsumption state. */
-    val subsumeIncremental: SubsumeState? = null,
     /** Integer variables changed since affine elimination last ran. */
     val affineTouchedVars: IntArray? = null,
     /** Integer variables changed since duplicate-column merging last ran. */
@@ -74,10 +72,6 @@ data class PresolveContext(
 
     /** This context with [sharedIntOcc] set. */
     fun withSharedIntOcc(sharedIntOcc: SharedIntOccurrence?): PresolveContext = copy(sharedIntOcc = sharedIntOcc)
-
-    /** This context with [subsumeIncremental] set. */
-    fun withSubsumeIncremental(subsumeIncremental: SubsumeState?): PresolveContext =
-        copy(subsumeIncremental = subsumeIncremental)
 
     /** This context with [affineTouchedVars] set. */
     fun withAffineTouchedVars(affineTouchedVars: IntArray?): PresolveContext =

@@ -53,10 +53,13 @@ internal class SourceDelta(
     val rebuild: SourceRebuilds = SourceRebuilds.NONE,
     // Closed declared value sets intersected with their existing model bounds.
     val clippedValueSets: Map<Int, IntDomain> = emptyMap(),
+    val realLower: DoubleArray? = null,
+    val realUpper: DoubleArray? = null,
 ) {
     var objective: LinearObjective? = null
 
-    val changesDeclarations: Boolean get() = bounds != null || clippedValueSets.isNotEmpty()
+    val changesDeclarations: Boolean
+        get() = bounds != null || clippedValueSets.isNotEmpty() || realLower != null || realUpper != null
 
     // [rebuild] counts: an empty delta is never applied, so a pass that only eliminated a column would
     // otherwise lose its reconstruction.
@@ -72,6 +75,8 @@ internal class SourceDelta(
             PassDelta(droppedIndices, addedFactors, domains, lift, infeasible = refuted).also {
                 it.rebuild = rebuild
                 it.objective = objective
+                it.realLower = realLower
+                it.realUpper = realUpper
             }
         var narrowed: Array<IntDomain>? = null
         if (proved != null) {
@@ -127,9 +132,12 @@ class PassDelta(
     // Nonempty steps describe the entire finite reconstruction, including every written column.
     internal var rebuild: SourceRebuilds = SourceRebuilds.NONE
 
+    internal var realLower: DoubleArray? = null
+    internal var realUpper: DoubleArray? = null
+
     /** Whether the pass left factors, domains and reconstruction unchanged. */
     val isEmpty: Boolean get() = droppedIndices.isEmpty() && addedFactors.isEmpty() &&
-        domains == null && reconstruct == null && rebuild.isEmpty
+        domains == null && reconstruct == null && rebuild.isEmpty && realLower == null && realUpper == null
 }
 
 // A transform offered to the source lane may only rewrite factors and refute; a domain or sample lift is
@@ -137,5 +145,7 @@ class PassDelta(
 // a bound the pass never proved, and its holes would be lost.
 internal fun PassDelta.asSourceDelta(): SourceDelta {
     require(domains == null && reconstruct == null) { "source presolve may only rewrite factors" }
-    return SourceDelta(droppedIndices, addedFactors, infeasible = infeasible)
+    return SourceDelta(
+        droppedIndices, addedFactors, infeasible = infeasible, realLower = realLower, realUpper = realUpper,
+    )
 }

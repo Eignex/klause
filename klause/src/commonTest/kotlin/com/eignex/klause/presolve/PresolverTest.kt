@@ -119,9 +119,9 @@ class PresolverTest {
                 Presolver.runSource(problem, config, context).problem
             } else Presolver.run(problem.bake(), config, context).problem
 
-            val row = reduced.factors.filterIsInstance<Linear>().single()
-            assertEquals(listOf(-1L), (0 until row.size).map { row.coeff(it) })
-            assertEquals(0L, row.bound)
+            assertTrue(reduced.factors.isEmpty())
+            assertEquals(0L, reduced.intBounds.lower(1))
+            assertEquals(0L, reduced.intBounds.upper(1))
             assertTrue(budget.invocations.filter { it.pass == "strengthen" }.any {
                 it.outcome == PresolveInvocationOutcome.CHANGED
             })
@@ -572,7 +572,7 @@ class PresolverTest {
 
         Presolver.run(
             reducibleChain().bake(),
-            PresolveConfig.parse(PresolvePass.FUSE_LINEAR_BOUNDS.id),
+            PresolveConfig.parse(PresolvePass.REMOVE_REDUNDANT.id),
             PresolveContext.EMPTY.withPresolveBudget(budget),
             budget.orSpent(ExecutionControl.Never),
         )

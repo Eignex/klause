@@ -207,6 +207,11 @@ internal class PresolveMatrix internal constructor(
 
     fun isNonLinear(slot: Int): Boolean = isLive(slot) && factors[slot] != null
 
+    fun isIndicatorSlot(slot: Int): Boolean {
+        val factor = factorOrNull(slot) ?: return false
+        return factor is LinearIndicator || factor is LinearIntervalIndicator
+    }
+
     fun isImplied(slot: Int): Boolean = slot in 0 until slotCount && impliedFlags[slot]
 
     fun rowOrNull(slot: Int): MatrixRow? = if (isLive(slot)) rows[slot] else null
@@ -280,6 +285,31 @@ internal class PresolveMatrix internal constructor(
             modified = true
         }
         return result
+    }
+
+    fun excludeIntValues(
+        v: Int,
+        values: LongArray,
+        control: ExecutionControl = ExecutionControl.Never,
+    ): IntExcludeResult {
+        control.charge(1L)
+        val result = columns.excludeIntValues(v, values, activeTransaction)
+        if (result == IntExcludeResult.EXCLUDED || result == IntExcludeResult.INFEASIBLE) {
+            changeLog.recordIntCol(v)
+            modified = true
+        }
+        return result
+    }
+
+    internal fun syncFiniteIntDomain(
+        v: Int,
+        domain: IntDomain,
+        control: ExecutionControl = ExecutionControl.Never,
+    ): Boolean {
+        control.charge(1L)
+        if (!columns.syncFiniteIntDomain(v, domain, activeTransaction)) return false
+        changeLog.recordIntCol(v)
+        return true
     }
 
     fun tightenRealLower(r: Int, newLower: Double, control: ExecutionControl = ExecutionControl.Never): Boolean {
@@ -431,6 +461,32 @@ internal class PresolveMatrix internal constructor(
         if (changedBool >= 0) changeLog.recordBoolCol(changedBool)
         if (changedInt >= 0) changeLog.recordIntCol(changedInt)
         if (changedReal >= 0) changeLog.recordRealCol(changedReal)
+    }
+
+    // Folds a 0/1-variable unconditional row in place, updating column bounds and changeLog consistently.
+    // Returns true if the slot was modified or tombstoned.
+    fun foldSlot(slot: Int, control: ExecutionControl = ExecutionControl.Never): Boolean {
+        val row = rowOrNull(slot) ?: return false
+        if (row.size != 0 && !(row.isUnconditional && row.size == 1)) return false
+        control.charge(1L + row.size)
+        return when (val folded = row.foldUnconditional(columns, activeTransaction)) {
+            is RowFoldResult.Tombstone -> {
+                recordFoldColumnChange(folded.changedBool, folded.changedInt, folded.changedReal)
+                tombstone(slot, control)
+                true
+            }
+            is RowFoldResult.Retain -> {
+                val colChanged = folded.changedBool >= 0 || folded.changedInt >= 0 || folded.changedReal >= 0
+                recordFoldColumnChange(folded.changedBool, folded.changedInt, folded.changedReal)
+                if (folded.row !== row) {
+                    replaceRow(slot, folded.row, foldSingleVar = false, control = control)
+                    true
+                } else {
+                    if (colChanged) modified = true
+                    colChanged
+                }
+            }
+        }
     }
 
     // Substitutes fixed columns into a single live slot (or specializes a LinearIndicator/LinearIntervalIndicator).
@@ -614,6 +670,12 @@ internal class PresolveMatrix internal constructor(
 
     fun drainChangedSlots(cursor: MatrixChangeCursor, control: ExecutionControl = ExecutionControl.Never): IntArray {
         val result = changeLog.drainSlots(cursor, slotCount) { isLive(it) }
+        control.charge(1L + result.size)
+        return result
+    }
+
+    fun drainChangedSlotIds(cursor: MatrixChangeCursor, control: ExecutionControl = ExecutionControl.Never): IntArray {
+        val result = changeLog.drainSlotIds(cursor, slotCount) { isLive(it) }
         control.charge(1L + result.size)
         return result
     }

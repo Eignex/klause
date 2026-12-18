@@ -99,10 +99,10 @@ class PreparedSourceTest {
         val open = Bits(3).also { bits -> repeat(3) { bits.set(it) } }
         return Problem(
             numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(LongArray(3), LongArray(3), null, open),
+            intBounds = IntBounds.fromModelBounds(LongArray(3), LongArray(3), open, open),
             factors = arrayOf<Factor>(
-                Linear(longArrayOf(1, -1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0L),
-                Linear(longArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 4L),
+                Linear(longArrayOf(1, -1, -2), intArrayOf(0, 1, 2), LinearOp.EQ, 0L),
+                Linear(longArrayOf(1, 2), intArrayOf(1, 2), LinearOp.LE, 4L),
             ),
         )
     }

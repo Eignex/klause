@@ -38,7 +38,12 @@ internal object PresolveShared {
             declared.rebounded(it) ?: return null
         } ?: declared
         val spec = if (rebounded === declaredIntDomains) this else withDeclaredIntDomains(rebounded)
-        return spec.withFactorPassDelta(delta)
+        val realUpdated = if (delta.realLower != null || delta.realUpper != null) {
+            spec.withRealBounds(delta.realLower ?: spec.realLower, delta.realUpper ?: spec.realUpper)
+        } else {
+            spec
+        }
+        return realUpdated.withFactorPassDelta(delta)
     }
 
     private fun Problem.withFactorPassDelta(delta: SourceDelta): Problem {
@@ -74,7 +79,11 @@ internal object PresolveShared {
         }
         for (i in factors.indices) if (dropped == null || i !in dropped) kept.add(factors[i])
         kept.addAll(delta.addedFactors)
-        return rebuildProblem(this, kept, delta.domains ?: rootIntDomains(), bakeConfig)
+        return rebuildProblem(
+            this, kept, delta.domains ?: rootIntDomains(), bakeConfig,
+            realLower = delta.realLower ?: realLower,
+            realUpper = delta.realUpper ?: realUpper,
+        )
     }
 
     // For passes that rebuild their whole factor list. Survivors are matched by identity (`Factor` uses
@@ -114,6 +123,8 @@ internal object PresolveShared {
         // Root deductions the [factors] alone do not imply, carried into the rebuild's own bake.
         seedDeductions: PropagationResult = PropagationResult.Implied.EMPTY,
         cancellation: ExecutionControl = problem.cancellation,
+        realLower: DoubleArray = problem.realLower,
+        realUpper: DoubleArray = problem.realUpper,
     ): BakedProblem {
         // Inherit the pass-view mode: an already-folded input yields an already-folded output (the session
         // re-folds via incremental propagation); an eager input yields an eager rebuild.
@@ -127,11 +138,9 @@ internal object PresolveShared {
             seedDeductions = seedDeductions,
             cancellation = cancellation,
             alreadyFolded = problem.alreadyFolded,
-            // Presolve never touches the LP-only real namespace; dropping it would lose the reals and silently
-            // disable the leaf verdict.
             numRealVars = problem.numRealVars,
-            realLower = problem.realLower,
-            realUpper = problem.realUpper,
+            realLower = realLower,
+            realUpper = realUpper,
             // No pass renumbers the integer namespace, so the open-side marks still address the same columns.
             // A side a pass tightened only leaves the LP column wider than needed, which stays sound;
             // dropping the marks would cost the LP its open-range reasoning and the search its cutoff bound.

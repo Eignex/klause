@@ -10252,7 +10252,6 @@ public final class com/eignex/klause/presolve/Presolve {
 	public final fun fixDominatedVariables (Lcom/eignex/klause/propagation/BakedProblem;Ljava/util/Map;Ljava/util/Map;)Lcom/eignex/klause/presolve/PassDelta;
 	public static synthetic fun fixDominatedVariables$default (Lcom/eignex/klause/presolve/Presolve;Lcom/eignex/klause/propagation/BakedProblem;Ljava/util/Map;Ljava/util/Map;ILjava/lang/Object;)Lcom/eignex/klause/presolve/PassDelta;
 	public final fun foldComparisonClauses (Lcom/eignex/klause/propagation/BakedProblem;)Lcom/eignex/klause/presolve/PassDelta;
-	public final fun fuseLinearBounds (Lcom/eignex/klause/ir/Problem;)Lcom/eignex/klause/presolve/PassDelta;
 	public final fun implicationGraph (Lcom/eignex/klause/ir/Problem;ILcom/eignex/klause/util/ExecutionControl;)[[I
 	public static synthetic fun implicationGraph$default (Lcom/eignex/klause/presolve/Presolve;Lcom/eignex/klause/ir/Problem;ILcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)[[I
 	public final fun maxIntSpan (Lcom/eignex/klause/ir/Problem;)J
@@ -10324,16 +10323,15 @@ public final class com/eignex/klause/presolve/PresolveConfig$Companion {
 public final class com/eignex/klause/presolve/PresolveContext {
 	public static final field Companion Lcom/eignex/klause/presolve/PresolveContext$Companion;
 	public fun <init> ()V
-	public fun <init> (ZLjava/util/Map;Ljava/util/Map;ZLcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/presolve/BakeConfig;Lcom/eignex/klause/presolve/SharedIntOccurrence;ZLcom/eignex/klause/presolve/AffinePivotOrder;Lcom/eignex/klause/presolve/PresolveBudget;Lcom/eignex/klause/presolve/SubsumeState;[I[IZLcom/eignex/klause/solver/objective/LinearObjective;Z)V
-	public synthetic fun <init> (ZLjava/util/Map;Ljava/util/Map;ZLcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/presolve/BakeConfig;Lcom/eignex/klause/presolve/SharedIntOccurrence;ZLcom/eignex/klause/presolve/AffinePivotOrder;Lcom/eignex/klause/presolve/PresolveBudget;Lcom/eignex/klause/presolve/SubsumeState;[I[IZLcom/eignex/klause/solver/objective/LinearObjective;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (ZLjava/util/Map;Ljava/util/Map;ZLcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/presolve/BakeConfig;Lcom/eignex/klause/presolve/SharedIntOccurrence;ZLcom/eignex/klause/presolve/AffinePivotOrder;Lcom/eignex/klause/presolve/PresolveBudget;[I[IZLcom/eignex/klause/solver/objective/LinearObjective;Z)V
+	public synthetic fun <init> (ZLjava/util/Map;Ljava/util/Map;ZLcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/presolve/BakeConfig;Lcom/eignex/klause/presolve/SharedIntOccurrence;ZLcom/eignex/klause/presolve/AffinePivotOrder;Lcom/eignex/klause/presolve/PresolveBudget;[I[IZLcom/eignex/klause/solver/objective/LinearObjective;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Z
 	public final fun component10 ()Lcom/eignex/klause/presolve/PresolveBudget;
-	public final fun component11 ()Lcom/eignex/klause/presolve/SubsumeState;
+	public final fun component11 ()[I
 	public final fun component12 ()[I
-	public final fun component13 ()[I
-	public final fun component14 ()Z
-	public final fun component15 ()Lcom/eignex/klause/solver/objective/LinearObjective;
-	public final fun component16 ()Z
+	public final fun component13 ()Z
+	public final fun component14 ()Lcom/eignex/klause/solver/objective/LinearObjective;
+	public final fun component15 ()Z
 	public final fun component2 ()Ljava/util/Map;
 	public final fun component3 ()Ljava/util/Map;
 	public final fun component4 ()Z
@@ -10342,8 +10340,8 @@ public final class com/eignex/klause/presolve/PresolveContext {
 	public final fun component7 ()Lcom/eignex/klause/presolve/SharedIntOccurrence;
 	public final fun component8 ()Z
 	public final fun component9 ()Lcom/eignex/klause/presolve/AffinePivotOrder;
-	public final fun copy (ZLjava/util/Map;Ljava/util/Map;ZLcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/presolve/BakeConfig;Lcom/eignex/klause/presolve/SharedIntOccurrence;ZLcom/eignex/klause/presolve/AffinePivotOrder;Lcom/eignex/klause/presolve/PresolveBudget;Lcom/eignex/klause/presolve/SubsumeState;[I[IZLcom/eignex/klause/solver/objective/LinearObjective;Z)Lcom/eignex/klause/presolve/PresolveContext;
-	public static synthetic fun copy$default (Lcom/eignex/klause/presolve/PresolveContext;ZLjava/util/Map;Ljava/util/Map;ZLcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/presolve/BakeConfig;Lcom/eignex/klause/presolve/SharedIntOccurrence;ZLcom/eignex/klause/presolve/AffinePivotOrder;Lcom/eignex/klause/presolve/PresolveBudget;Lcom/eignex/klause/presolve/SubsumeState;[I[IZLcom/eignex/klause/solver/objective/LinearObjective;ZILjava/lang/Object;)Lcom/eignex/klause/presolve/PresolveContext;
+	public final fun copy (ZLjava/util/Map;Ljava/util/Map;ZLcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/presolve/BakeConfig;Lcom/eignex/klause/presolve/SharedIntOccurrence;ZLcom/eignex/klause/presolve/AffinePivotOrder;Lcom/eignex/klause/presolve/PresolveBudget;[I[IZLcom/eignex/klause/solver/objective/LinearObjective;Z)Lcom/eignex/klause/presolve/PresolveContext;
+	public static synthetic fun copy$default (Lcom/eignex/klause/presolve/PresolveContext;ZLjava/util/Map;Ljava/util/Map;ZLcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/presolve/BakeConfig;Lcom/eignex/klause/presolve/SharedIntOccurrence;ZLcom/eignex/klause/presolve/AffinePivotOrder;Lcom/eignex/klause/presolve/PresolveBudget;[I[IZLcom/eignex/klause/solver/objective/LinearObjective;ZILjava/lang/Object;)Lcom/eignex/klause/presolve/PresolveContext;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAffinePivotOrder ()Lcom/eignex/klause/presolve/AffinePivotOrder;
 	public final fun getAffineTouchedVars ()[I
@@ -10362,7 +10360,6 @@ public final class com/eignex/klause/presolve/PresolveContext {
 	public final fun getPresolveBudget ()Lcom/eignex/klause/presolve/PresolveBudget;
 	public final fun getSharedIntOcc ()Lcom/eignex/klause/presolve/SharedIntOccurrence;
 	public final fun getSolutionSetSensitive ()Z
-	public final fun getSubsumeIncremental ()Lcom/eignex/klause/presolve/SubsumeState;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 	public final fun withAffinePivotOrder (Lcom/eignex/klause/presolve/AffinePivotOrder;)Lcom/eignex/klause/presolve/PresolveContext;
@@ -10374,7 +10371,6 @@ public final class com/eignex/klause/presolve/PresolveContext {
 	public final fun withKeepBinaryComparisons (Z)Lcom/eignex/klause/presolve/PresolveContext;
 	public final fun withPresolveBudget (Lcom/eignex/klause/presolve/PresolveBudget;)Lcom/eignex/klause/presolve/PresolveContext;
 	public final fun withSharedIntOcc (Lcom/eignex/klause/presolve/SharedIntOccurrence;)Lcom/eignex/klause/presolve/PresolveContext;
-	public final fun withSubsumeIncremental (Lcom/eignex/klause/presolve/SubsumeState;)Lcom/eignex/klause/presolve/PresolveContext;
 }
 
 public final class com/eignex/klause/presolve/PresolveContext$Companion {
@@ -10430,7 +10426,6 @@ public class com/eignex/klause/presolve/PresolvePass : java/lang/Enum {
 	public static final field ELIMINATE_BLOCKED_CLAUSES Lcom/eignex/klause/presolve/PresolvePass;
 	public static final field ELIMINATE_BOOL_VARS Lcom/eignex/klause/presolve/PresolvePass;
 	public static final field FOLD_COMPARISON_CLAUSES Lcom/eignex/klause/presolve/PresolvePass;
-	public static final field FUSE_LINEAR_BOUNDS Lcom/eignex/klause/presolve/PresolvePass;
 	public static final field IMPLICATION_GRAPH Lcom/eignex/klause/presolve/PresolvePass;
 	public static final field LP_HARVEST Lcom/eignex/klause/presolve/PresolvePass;
 	public static final field MERGE_AMO_CLIQUES Lcom/eignex/klause/presolve/PresolvePass;
@@ -10514,9 +10509,6 @@ public final class com/eignex/klause/presolve/RootBaker {
 }
 
 public final class com/eignex/klause/presolve/SharedIntOccurrence {
-}
-
-public abstract interface class com/eignex/klause/presolve/SubsumeState {
 }
 
 public final class com/eignex/klause/presolve/TransformationGuarantees {

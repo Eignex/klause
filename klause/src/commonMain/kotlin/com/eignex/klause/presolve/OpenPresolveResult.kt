@@ -105,9 +105,21 @@ fun Problem.presolveOpen(
     return when (val closed = source.problem.closeOpenBounds(preparationCancellation)) {
         OpenPresolveResult.Refuted -> closed
 
-        is OpenPresolveResult.Tightened ->
-            OpenPresolveResult.Tightened(closed.spec, closed.closedSides, source.rebuild)
+        is OpenPresolveResult.Tightened -> {
+            val totalClosedSides = countClosedOpenSides(this.intBounds, closed.spec.intBounds)
+            OpenPresolveResult.Tightened(closed.spec, totalClosedSides, source.rebuild)
+        }
     }
+}
+
+private fun countClosedOpenSides(before: IntBounds, after: IntBounds): Int {
+    val count = minOf(before.size, after.size)
+    var closed = 0
+    for (v in 0 until count) {
+        if (before.isOpenLower(v) && !after.isOpenLower(v)) closed++
+        if (before.isOpenUpper(v) && !after.isOpenUpper(v)) closed++
+    }
+    return closed
 }
 
 // Closes what the model's own rows prove about its open integer sides, only ever narrowing bounds, so the
