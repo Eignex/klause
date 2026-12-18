@@ -1556,63 +1556,10 @@ private fun foldSingleReal(
     journal: MatrixUndoJournal?,
 ): RowFoldResult {
     if (row.excluded || row.lowerStrict || row.upperStrict) return RowFoldResult.Retain(row)
-    return if (columns.relaxesRows) {
-        foldSingleRealNumerical(row, r, columns, journal)
-    } else {
-        foldSingleRealExact(row, r, columns, journal)
-    }
-}
-
-// Numerical mode: pure binary64 outward rounding, zero exact fallback.
-private fun foldSingleRealNumerical(
-    row: MatrixRow,
-    r: Int,
-    columns: MatrixColumns,
-    journal: MatrixUndoJournal?,
-): RowFoldResult {
-    val a: Double
-    val lower: Double
-    val upper: Double
-    when (row) {
-        is MatrixRow.DoubleRow -> {
-            a = row.coeffs[0]
-            lower = row.lower
-            upper = row.upper
-        }
-        is MatrixRow.LongRow -> {
-            a = row.coeffs[0].toDouble()
-            lower = if (row.hasLower) row.lower.toDouble() else Double.NEGATIVE_INFINITY
-            upper = if (row.hasUpper) row.upper.toDouble() else Double.POSITIVE_INFINITY
-        }
-        is MatrixRow.WideRow -> {
-            a = row.coeffs[0].toDouble()
-            lower = row.lower?.toDouble() ?: Double.NEGATIVE_INFINITY
-            upper = row.upper?.toDouble() ?: Double.POSITIVE_INFINITY
-        }
-    }
-    if (!a.isFinite() || a == 0.0) return RowFoldResult.Retain(row)
-    var changed = false
-    if (lower.isFinite()) {
-        val raw = lower / a
-        if (a > 0.0) {
-            val cand = if (isExactDoubleDivision(lower, a, raw)) raw else raw.nextDown()
-            if (columns.tightenRealLower(r, cand, journal)) changed = true
-        } else {
-            val cand = if (isExactDoubleDivision(lower, a, raw)) raw else raw.nextUp()
-            if (columns.tightenRealUpper(r, cand, journal)) changed = true
-        }
-    }
-    if (!columns.infeasible && upper.isFinite()) {
-        val raw = upper / a
-        if (a > 0.0) {
-            val cand = if (isExactDoubleDivision(upper, a, raw)) raw else raw.nextUp()
-            if (columns.tightenRealUpper(r, cand, journal)) changed = true
-        } else {
-            val cand = if (isExactDoubleDivision(upper, a, raw)) raw else raw.nextDown()
-            if (columns.tightenRealLower(r, cand, journal)) changed = true
-        }
-    }
-    return RowFoldResult.Tombstone(changedReal = if (changed) r else -1)
+    // Numerical mode retains 1-variable real rows: variable bounds and scaled rows carry distinct
+    // feasibility tolerances, and outward binary64 widening shifts optima when a row is tombstoned.
+    if (columns.relaxesRows) return RowFoldResult.Retain(row)
+    return foldSingleRealExact(row, r, columns, journal)
 }
 
 // Exact mode: fold only sides whose quotient bound/a is exact in binary64; retain non-dyadic exact sides.

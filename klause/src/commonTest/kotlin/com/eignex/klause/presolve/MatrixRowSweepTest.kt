@@ -220,6 +220,49 @@ class MatrixRowSweepTest {
         val m2 = assertNotNull(PresolveMatrixCodec.load(violated, foldSingleVar = false))
         val r2 = MatrixRowSweep.sweep(m2, m2.newCursor())
         assertTrue(r2.infeasible)
+
+        // Large-coefficient MPS row whose violation is within equilibrated row scale is NOT refuted.
+        val scaledRow = Problem(
+            numBoolVars = 0,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(0L), longArrayOf(1L), null, null),
+            factors = arrayOf(
+                Linear(
+                    intVars = intArrayOf(0), intCoeffs = doubleArrayOf(1.0),
+                    realVars = intArrayOf(0), realCoeffs = doubleArrayOf(3e10),
+                    op = LinearOp.GE, bound = 10_000_001_000.0,
+                ),
+            ),
+            numRealVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(0.3333333333333333),
+            semantics = semantics,
+        )
+        val m3 = assertNotNull(PresolveMatrixCodec.load(scaledRow, foldSingleVar = false))
+        val r3 = MatrixRowSweep.sweep(m3, m3.newCursor())
+        assertFalse(r3.infeasible)
+    }
+
+    @Test
+    fun `source presolve preserves interior holes carved when folding negated reified equalities`() {
+        // eq <-> (x == 2), eq <-> (ind == 1), ind == 0 forces eq = false and x != 2.
+        // Source presolve must retain the hole x != 2 in x's declared value set rather than dropping it.
+        val problem = Problem(
+            numBoolVars = 1,
+            numIntVars = 2,
+            intDomains = arrayOf(IntDomain(0, 4), IntDomain(0, 1)),
+            factors = listOf(
+                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 2),
+                ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+                Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
+            ),
+        )
+        val reduced = Presolver.runSource(problem, PresolveConfig.parse("off,+strengthen"))
+
+        assertFalse(reduced.infeasible)
+        val xDom = assertNotNull(reduced.problem.intDomainOrNull(0))
+        assertFalse(2L in xDom, "carved interior hole x != 2 must survive source delta extraction")
+        assertEquals(0L, reduced.problem.intBounds.lower(1))
+        assertEquals(0L, reduced.problem.intBounds.upper(1))
     }
 
     @Test

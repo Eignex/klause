@@ -339,7 +339,7 @@ internal object MatrixRowSweep {
 
         // (b) Row activity computation and interval bound tightening across Bool, Int, and Real.
         if (options.tightenActivity && curRow.size >= 1) {
-            when (val activityOutcome = applyActivityPass(matrix, curRow, scan)) {
+            when (val activityOutcome = applyActivityPass(matrix, slot, curRow, scan)) {
                 ActivityOutcome.Infeasible -> {
                     matrix.markInfeasible()
                     return true
@@ -477,6 +477,7 @@ internal object MatrixRowSweep {
 
     private fun applyActivityPass(
         matrix: PresolveMatrix,
+        slot: Int,
         row: MatrixRow,
         scan: PresolveScan,
     ): ActivityOutcome {
@@ -486,7 +487,7 @@ internal object MatrixRowSweep {
             return applyNumericalActivity(matrix, row, scan)
         }
         return when {
-            !row.hasReals && row is MatrixRow.LongRow -> applyExactLongActivity(matrix, row, scan)
+            !row.hasReals && row is MatrixRow.LongRow -> applyExactLongActivity(matrix, slot, row, scan)
             !row.hasReals && row is MatrixRow.WideRow -> applyExactWideActivity(matrix, row, scan)
             else -> applyExactFractionActivity(matrix, row, scan)
         }
@@ -494,6 +495,7 @@ internal object MatrixRowSweep {
 
     private fun applyExactLongActivity(
         matrix: PresolveMatrix,
+        slot: Int,
         row: MatrixRow.LongRow,
         scan: PresolveScan,
     ): ActivityOutcome {
@@ -604,7 +606,9 @@ internal object MatrixRowSweep {
         if (!row.isUnconditional) return ActivityOutcome.Keep(row)
 
         var outRow = row
-        if (row.hasLower && row.hasUpper) {
+        val isCardinalityOrigin = row.isBoolOnly &&
+            matrix.originOrNull(slot) is com.eignex.klause.factor.bool.Cardinality
+        if (row.hasLower && row.hasUpper && !isCardinalityOrigin) {
             if (lowerVacuous) {
                 outRow = MatrixRow.LongRow(
                     refs = row.refs, coeffs = row.coeffs,
@@ -1180,9 +1184,17 @@ internal object MatrixRowSweep {
         if (!lowerDivScale.isFinite() || lowerDivScale <= 0.0 || !upperDivScale.isFinite() || upperDivScale <= 0.0) {
             return ActivityOutcome.Keep(row)
         }
+        var maxAbsCoeff = 0.0
         for (k in 0 until n) {
-            if (!coeffs[k].isFinite() || coeffs[k] == 0.0) return ActivityOutcome.Keep(row)
+            val ac = abs(coeffs[k])
+            if (!ac.isFinite() || ac == 0.0) return ActivityOutcome.Keep(row)
+            if (ac > maxAbsCoeff) maxAbsCoeff = ac
         }
+        // Source row equilibration scales a(i)·x by a power of two 2^p(i) with 2^-p(i) up to 2 * max |c_k|.
+        val equilScale = maxOf(1.0, 2.0 * maxAbsCoeff)
+        val effLowerScale = maxOf(lowerDivScale, equilScale)
+        val effUpperScale = maxOf(upperDivScale, equilScale)
+        if (!effLowerScale.isFinite() || !effUpperScale.isFinite()) return ActivityOutcome.Keep(row)
 
         var minSum = 0.0
         var maxSum = 0.0
@@ -1281,13 +1293,13 @@ internal object MatrixRowSweep {
         val lowerSlack = if (!hasLo || row.lowerStrict) {
             0.0
         } else {
-            val baseSlack = maxOf(absTol * lowerDivScale, relTol * abs(lo))
+            val baseSlack = maxOf(absTol * effLowerScale, relTol * abs(lo))
             baseSlack + relTol * maxAbsSum
         }
         val upperSlack = if (!hasHi || row.upperStrict) {
             0.0
         } else {
-            val baseSlack = maxOf(absTol * upperDivScale, relTol * abs(hi))
+            val baseSlack = maxOf(absTol * effUpperScale, relTol * abs(hi))
             baseSlack + relTol * minAbsSum
         }
 
@@ -1313,7 +1325,7 @@ internal object MatrixRowSweep {
         }
 
         if (hasHi && !upperVacuous && !row.upperStrict && infMinCount <= 1) {
-            val baseSlack = maxOf(absTol * upperDivScale, relTol * abs(hi))
+            val baseSlack = maxOf(absTol * effUpperScale, relTol * abs(hi))
             val start = if (infMinCount == 1) infMinIdx else 0
             val end = if (infMinCount == 1) infMinIdx + 1 else n
             for (k in start until end) {
@@ -1332,7 +1344,7 @@ internal object MatrixRowSweep {
         }
 
         if (!matrix.infeasible && hasLo && !lowerVacuous && !row.lowerStrict && infMaxCount <= 1) {
-            val baseSlack = maxOf(absTol * lowerDivScale, relTol * abs(lo))
+            val baseSlack = maxOf(absTol * effLowerScale, relTol * abs(lo))
             val start = if (infMaxCount == 1) infMaxIdx else 0
             val end = if (infMaxCount == 1) infMaxIdx + 1 else n
             for (k in start until end) {
@@ -1397,17 +1409,10 @@ internal object MatrixRowSweep {
             }
             return !matrix.infeasible
         }
-        val r = Term.realVar(ref)
-        if (tightenUpperSide) {
-            if (isMeaningfulRealUpper(matrix.columns.realUpper(r), safe)) {
-                matrix.tightenRealUpper(r, safe, scan)
-            }
-        } else {
-            if (isMeaningfulRealLower(matrix.columns.realLower(r), safe)) {
-                matrix.tightenRealLower(r, safe, scan)
-            }
-        }
-        return !matrix.infeasible
+        // Numerical mode leaves real column boxes untouched during activity tightening: rows stay live
+        // for the LP engine, and outward-rounded binary64 endpoints inject 53-bit denominators that can
+        // trigger scalar representation declines without shrinking the LP relaxation.
+        return true
     }
 
     private fun isMeaningfulRealUpper(current: Double, candidate: Double): Boolean {

@@ -203,12 +203,11 @@ class MatrixRowTest {
         )
         val cols = MatrixColumns.fromProblem(problem)
 
-        // 3.0 * r0 == 1.0 in numerical mode folds with outward binary64 rounding and tombstones.
+        // 3.0 * r0 == 1.0 in numerical mode is retained so row tolerances and optima stay intact.
         val realEq = MatrixRow.ofDouble(intArrayOf(Term.ofRealVar(0)), doubleArrayOf(3.0), 1.0, 1.0)
-        assertIs<RowFoldResult.Tombstone>(realEq.foldUnconditional(cols))
-        assertTrue(cols.realLower(0) <= 1.0 / 3.0)
-        assertTrue(cols.realUpper(0) >= 1.0 / 3.0)
-        assertTrue(cols.realUpper(0) - cols.realLower(0) < 1e-14)
+        assertIs<RowFoldResult.Retain>(realEq.foldUnconditional(cols))
+        assertEquals(Double.NEGATIVE_INFINITY, cols.realLower(0))
+        assertEquals(Double.POSITIVE_INFINITY, cols.realUpper(0))
 
         // 1.0 * x0 <= 2.0 - 5e-8 keeps x0 == 2 feasible within 1e-7 tolerance.
         val intFloat = MatrixRow.ofDouble(

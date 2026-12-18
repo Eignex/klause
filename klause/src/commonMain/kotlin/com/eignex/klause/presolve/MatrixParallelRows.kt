@@ -1504,21 +1504,26 @@ internal class MatrixParallelRows {
         val relTolZero = columns.relTolerance == 0.0
 
         // Step 1: Check refutation across all live entries when relative tolerance is zero.
+        // Account for source row equilibration (2^-p(i) up to 2 * absScale) and denominator clearing
+        // so rows overlapping within their equilibrated tolerance bands are never falsely refuted.
         if (relTolZero) {
             var maxFeasLo = Double.NEGATIVE_INFINITY
             var maxFeasLoStrict = false
             var minFeasHi = Double.POSITIVE_INFINITY
             var minFeasHiStrict = false
             for (e in entries) {
+                val eqSlack = columns.absTolerance * maxOf(1.0, 2.0 * e.absScale)
                 if (e.hasLower) {
-                    val eff = divDown(e.lower - e.lowerSlack, e.absScale)
+                    val slack = if (e.lowerStrict) 0.0 else maxOf(e.lowerSlack, eqSlack)
+                    val eff = divDown(e.lower - slack, e.absScale)
                     if (eff > maxFeasLo || (eff == maxFeasLo && e.lowerStrict && !maxFeasLoStrict)) {
                         maxFeasLo = eff
                         maxFeasLoStrict = e.lowerStrict
                     }
                 }
                 if (e.hasUpper) {
-                    val eff = divUp(e.upper + e.upperSlack, e.absScale)
+                    val slack = if (e.upperStrict) 0.0 else maxOf(e.upperSlack, eqSlack)
+                    val eff = divUp(e.upper + slack, e.absScale)
                     if (eff < minFeasHi || (eff == minFeasHi && e.upperStrict && !minFeasHiStrict)) {
                         minFeasHi = eff
                         minFeasHiStrict = e.upperStrict

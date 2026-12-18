@@ -63,7 +63,10 @@ class SourceIntDomains internal constructor(
     // Install intersections already computed against this declaration's bounds.
     internal fun withClippedValueSets(clips: Map<Int, IntDomain>): SourceIntDomains {
         if (clips.isEmpty()) return this
-        val values = checkNotNull(stated).copyOf()
+        val values = stated?.copyOf() ?: run {
+            check(!bounds.hasOpenSides)
+            Array(size) { v -> IntDomain(bounds.lower(v), bounds.upper(v)) }
+        }
         for ((v, domain) in clips) {
             check(isClosed(v))
             values[v] = domain

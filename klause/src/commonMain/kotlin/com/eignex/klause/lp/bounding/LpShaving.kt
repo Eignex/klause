@@ -1,10 +1,13 @@
 package com.eignex.klause.lp.bounding
 
+import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.engine.LpCertifier
-import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.acceptNullable
 import com.eignex.klause.lp.engine.integerFarkasRay
 import com.eignex.klause.lp.engine.newTableauCutSolver
@@ -22,6 +25,8 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.numbers.CheckedLongOverflowException
+import com.eignex.util.numbers.fitsLong
+import com.eignex.util.numbers.toLongExact
 import kotlin.math.ceil
 import kotlin.math.floor
 
@@ -76,46 +81,114 @@ internal fun LpEngine.shaveVariableBounds(token: ExecutionControl): List<ShavedB
     return out
 }
 
-/**
- * A candidate `a·x ≤ b` is redundant when a safe upper bound on `a·x` over the constraints still kept is at
- * most `b` (Neumaier and Shcherbina, "Safe bounds in linear and mixed-integer linear programming", Math.
- * Program. 2004, https://doi.org/10.1007/s10107-003-0433-3); `≥` uses the safe minimum and `=` needs both.
- * Judging each drop against the kept constraints means two mutually implied rows are never both removed.
- * The maximisation needs the primal pass ([LpSolver.solvePrimal]); the dual simplex cannot optimise it.
- */
-internal fun LpEngine.redundantConstraints(token: ExecutionControl): List<Int> {
-    if (lpRelaxer == null) return emptyList()
+internal class RedundantReduction(
+    val droppedIndices: IntHashSet,
+    val replacements: List<Factor>,
+    val removedCount: Int,
+) {
+    val isEmpty: Boolean get() = removedCount == 0
+}
+
+// A candidate `a·x <= b` is redundant when a safe upper bound on `a·x` over the constraints still kept is at
+// most `b` (Neumaier and Shcherbina, "Safe bounds in linear and mixed-integer linear programming", Math.
+// Program. 2004, https://doi.org/10.1007/s10107-003-0433-3); `>=` uses the safe minimum and `=` needs both.
+// Two-sided integer [ExactLinearInterval] rows test each finite side independently so a redundant side can
+// drop cleanly while keeping the tight side. Judging each drop against the kept constraints means two
+// mutually implied rows are never both removed. The maximisation needs the primal pass ([LpSolver.solvePrimal]);
+// the dual simplex cannot optimise it.
+internal fun LpEngine.redundantConstraintReductions(token: ExecutionControl): RedundantReduction {
+    if (lpRelaxer == null) return RedundantReduction(IntHashSet(), emptyList(), 0)
     val removed = IntHashSet()
+    val replacements = ArrayList<Factor>()
+    var removedCount = 0
     var probes = 0
     for (i in problem.factors.indices) {
         if (probes >= SHAVE_MAX_ITERS || token()) break
         val f = problem.factors[i]
-        if (f !is Linear) continue
-        val relation = f.op
-        if (relation == LinearOp.NE) continue
-        val row = f.integerConstants ?: continue
-        probes++
-        val kept = problem.factors.filterIndexed { idx, _ -> idx != i && !removed.contains(idx) }
-        // The source rewrite keeps the real columns, declared value sets and open-side marks that a kept
-        // row may address; restating the integer boxes alone would drop them.
-        val others = problem.withFactors(kept.toTypedArray())
-        val a = LongArray(problem.numIntVars)
-        for (k in f.vars.indices) a[f.vars[k]] += row.coeff(k)
-        val b = row.bound.toDouble()
-        val redundant = when (relation) {
-            LinearOp.LE -> safeMax(others, a, token)?.let { it <= b } ?: false
-
-            LinearOp.GE -> safeMin(others, a, token)?.let { it >= b } ?: false
-
-            LinearOp.EQ -> {
-                val mx = safeMax(others, a, token)
-                mx != null && mx <= b && (safeMin(others, a, token)?.let { it >= b } ?: false)
+        when (f) {
+            is Linear -> {
+                val relation = f.op
+                if (relation == LinearOp.NE) continue
+                val row = f.integerConstants ?: continue
+                probes++
+                val kept = ArrayList<Factor>(problem.factors.size + replacements.size)
+                for (idx in problem.factors.indices) {
+                    if (idx != i && !removed.contains(idx)) kept.add(problem.factors[idx])
+                }
+                kept.addAll(replacements)
+                // The source rewrite keeps the real columns, declared value sets and open-side marks that a kept
+                // row may address; restating the integer boxes alone would drop them.
+                val others = problem.withFactors(kept.toTypedArray())
+                val a = LongArray(problem.numIntVars)
+                for (k in f.vars.indices) a[f.vars[k]] += row.coeff(k)
+                val b = row.bound.toDouble()
+                val redundant = when (relation) {
+                    LinearOp.LE -> safeMax(others, a, token)?.let { it <= b } ?: false
+                    LinearOp.GE -> safeMin(others, a, token)?.let { it >= b } ?: false
+                    LinearOp.EQ -> {
+                        val mx = safeMax(others, a, token)
+                        mx != null && mx <= b && (safeMin(others, a, token)?.let { it >= b } ?: false)
+                    }
+                }
+                if (redundant) {
+                    removed.add(i)
+                    removedCount++
+                }
             }
+            is ExactLinearInterval -> {
+                if (f.variables.reals.isNotEmpty()) continue
+                val storage = f.coefficientStorage as? IntegerConstants ?: continue
+                val loBig = f.interval.lower
+                val hiBig = f.interval.upper
+                if (loBig != null && !loBig.fitsLong()) continue
+                if (hiBig != null && !hiBig.fitsLong()) continue
+                if (loBig == null && hiBig == null) continue
+                val vars = IntArray(f.size)
+                var allInt = true
+                for (k in 0 until f.size) {
+                    val ref = f.ref(k)
+                    if (!Term.isInt(ref)) {
+                        allInt = false
+                        break
+                    }
+                    vars[k] = Term.intVar(ref)
+                }
+                if (!allInt) continue
+                probes++
+                val kept = ArrayList<Factor>(problem.factors.size + replacements.size)
+                for (idx in problem.factors.indices) {
+                    if (idx != i && !removed.contains(idx)) kept.add(problem.factors[idx])
+                }
+                kept.addAll(replacements)
+                val others = problem.withFactors(kept.toTypedArray())
+                val a = LongArray(problem.numIntVars)
+                val coeffs = LongArray(f.size) { k -> storage.coeff(k) }
+                for (k in vars.indices) a[vars[k]] += coeffs[k]
+                val hiBound = hiBig?.toLongExact()?.toDouble()
+                val loBound = loBig?.toLongExact()?.toDouble()
+                val hiRedundant = hiBound != null && (safeMax(others, a, token)?.let { it <= hiBound } ?: false)
+                val loRedundant = loBound != null && (safeMin(others, a, token)?.let { it >= loBound } ?: false)
+                if (!hiRedundant && !loRedundant) continue
+                removed.add(i)
+                val dropAll = (loBig == null || loRedundant) && (hiBig == null || hiRedundant)
+                if (dropAll) {
+                    removedCount += (if (loBig != null && hiBig != null && loBig != hiBig) 2 else 1)
+                } else if (hiRedundant && loBig != null) {
+                    replacements.add(Linear(coeffs, vars, LinearOp.GE, loBig.toLongExact()))
+                    removedCount++
+                } else if (loRedundant && hiBig != null) {
+                    replacements.add(Linear(coeffs, vars, LinearOp.LE, hiBig.toLongExact()))
+                    removedCount++
+                }
+            }
+            else -> continue
         }
-        if (redundant) removed.add(i)
     }
-    return removed.toIntArray().also(IntArray::sort).toList()
+    return RedundantReduction(removed, replacements, removedCount)
 }
+
+internal fun LpEngine.redundantConstraints(token: ExecutionControl): List<Int> =
+    redundantConstraintReductions(token).droppedIndices.toIntArray().also(IntArray::sort).toList()
 
 // Two-term unit differences `±(x − y)` whose safe min/max bracket holds exactly one integer `c`, returned as
 // `= c` rows for affine elimination. Candidates are existing unit-difference rows, avoiding an O(n²) pair
