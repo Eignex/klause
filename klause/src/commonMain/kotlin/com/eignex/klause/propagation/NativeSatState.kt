@@ -1235,7 +1235,9 @@ internal class NativeSatState(
             val otherTruth = watchTruth(otherLit, truthPage)
             work++
             if (otherTruth == 2 - (otherLit and 1)) {
-                if (blocker != otherLit) work += watches.refreshBlocker(falseLit, wi, packNativeWatch(h, otherLit))
+                if (blocker != otherLit && (flat != null || watches.prefixWriteScratchBytes(falseLit, wi) == 0L)) {
+                    work += watches.refreshBlocker(falseLit, wi, packNativeWatch(h, otherLit))
+                }
                 wi++
                 continue
             }
