@@ -1703,29 +1703,31 @@ internal class RevisedSimplex(
         }
         val sameObjective = before?.model?.objective == after?.model?.objective
         val sameSeats = basicValueCache.status?.contentEquals(status) == true
-        val dualRepair = (observations.warmStarted || after != null || !coldDualFeasible || !reset) &&
+        var dualRepair = (observations.warmStarted || after != null || !coldDualFeasible || !reset) &&
             (!kept || !sameObjective || !sameSeats) && !dualFeasible()
-        // A zero objective keeps the real bounds and lets the dual phase prove infeasibility before primal pricing.
-        val feasibilityOnly = dualRepair && after == null && enforced == null
-        if (dualRepair && !feasibilityOnly) {
+        if (dualRepair && enforced == null) {
             val pivotsBeforeOpening = observations.pivots
             when (trySingletonStart(kept, progress)) {
                 IterationResult.CONTINUE -> Unit
                 IterationResult.BASIS_CHANGED, IterationResult.RESTART -> return restartDual(enforced, progress)
                 IterationResult.FAILED -> return null
             }
-            val changedOpening = observations.pivots > pivotsBeforeOpening
-            if (!changedOpening || !dualFeasible()) {
-                // Only the slack start is boxed: a warm or kept basis carries a pivot path the primal can
-                // continue, and boxing it would trade that for a cold dual.
-                val slackStart = !kept && !observations.warmStarted && after != null
-                if (!slackStart || !installArtificialBounds()) {
-                    if (kept && before != null && after != null && before.model.objective != after.model.objective) {
-                        observations.objectiveWarmAttempts++
-                        observations.objectiveWarmRepairs++
-                    }
-                    return solvePrimalCore(null, reuse = true, reset = false, progress = progress)
+            if (observations.pivots > pivotsBeforeOpening) {
+                dualRepair = !dualFeasible()
+            }
+        }
+        // A zero objective keeps the real bounds and lets the dual phase prove infeasibility before primal pricing.
+        val feasibilityOnly = dualRepair && after == null && enforced == null
+        if (dualRepair && !feasibilityOnly) {
+            // Only the slack start is boxed: a warm or kept basis carries a pivot path the primal can
+            // continue, and boxing it would trade that for a cold dual.
+            val slackStart = !kept && !observations.warmStarted && after != null
+            if (!slackStart || !installArtificialBounds()) {
+                if (kept && before != null && after != null && before.model.objective != after.model.objective) {
+                    observations.objectiveWarmAttempts++
+                    observations.objectiveWarmRepairs++
                 }
+                return solvePrimalCore(null, reuse = true, reset = false, progress = progress)
             }
         }
         resetGamma()
@@ -1992,54 +1994,70 @@ internal class RevisedSimplex(
 
     @Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod")
     private fun trySingletonStart(kept: Boolean, progress: SolveProgress): IterationResult {
-        if (!singletonStart || !kept || model.exactState == null ||
-            basicValueCache.model != null || progress.iterations != 0L
-        ) {
+        val eligibleBasis = if (model.exactState != null) kept else !kept && !observations.warmStarted
+        if (!singletonStart || !eligibleBasis || basicValueCache.model != null || progress.iterations != 0L) {
             return IterationResult.CONTINUE
         }
-        val q = dualFailureColumn
-        if (q !in 0 until n || status[q] != VarStatus.FREE || columnNnz(q) != 1) {
-            return IterationResult.CONTINUE
-        }
-        val entry = colPtr[q]
-        val row = rowIdx[entry]
-        val leaving = n + row
-        if (!model.fixed(leaving) || !colVal[entry].isFinite() || abs(colVal[entry]) < tolerance) {
-            return IterationResult.CONTINUE
-        }
+        val first = dualFailureColumn
+        if (first !in 0 until n || status[first] != VarStatus.FREE) return IterationResult.CONTINUE
         for (i in 0 until m) {
             work.add(1)
             if (basicVar[i] != n + i) return IterationResult.CONTINUE
         }
-        if (!resourcesRemain(progress)) return IterationResult.FAILED
-        // The singleton is a scalar multiple of the fixed logical, preserving nonsingularity.
-        spike(q)
-        if (!resourcesRemain(progress)) return IterationResult.FAILED
-        if (abs(spikeVec[row]) < tolerance) return IterationResult.CONTINUE
-        status[leaving] = sideStatus(leaving, upper = false)
-        basicVar[row] = q
-        status[q] = VarStatus.BASIC
-        observations.pivots++
-        progress.dualIterations++
-        observations.numericalMetrics.singletonStarts++
-        when (foldPivot(row, q, leaving, withPivotEta = false)) {
-            PivotFold.UPDATED, PivotFold.REBUILT -> Unit
-            PivotFold.BASIS_CHANGED -> return IterationResult.BASIS_CHANGED
-            PivotFold.FAILED -> return IterationResult.FAILED
-        }
-        val products = columnProducts(duals())
-        for (j in 0 until numVars) {
-            if (j % CANCEL_POLL == 0 && !resourcesRemain(progress)) return IterationResult.FAILED
-            work.add(1)
-            if (status[j] == VarStatus.BASIC || model.fixed(j)) continue
-            chargeColumn(j)
-            val reduced = cost(j) - products[j]
-            when {
-                reduced > tolerance && model.hasFiniteLower(j) -> status[j] = VarStatus.AT_LOWER
-                reduced < -tolerance && model.hasFiniteUpper(j) -> status[j] = VarStatus.AT_UPPER
+        // Each seated free column has one nonzero in the remaining logical rows and zeros below it, so the
+        // structural block stays upper-triangular and nonsingular across chained equality definitions.
+        while (true) {
+            val q = dualFailureColumn
+            if (q !in 0 until n || status[q] != VarStatus.FREE) return IterationResult.CONTINUE
+            var row = -1
+            var pivotVal = 0.0
+            for (entry in colPtr[q] until colPtr[q + 1]) {
+                work.add(1)
+                val value = colVal[entry]
+                if (value == 0.0) continue
+                val candidate = rowIdx[entry]
+                if (basicVar[candidate] == n + candidate) {
+                    if (row != -1) return IterationResult.CONTINUE
+                    row = candidate
+                    pivotVal = value
+                }
+            }
+            if (row == -1) return IterationResult.CONTINUE
+            val leaving = n + row
+            if (!model.fixed(leaving) || !pivotVal.isFinite() || abs(pivotVal) < tolerance) {
+                return IterationResult.CONTINUE
+            }
+            if (!resourcesRemain(progress)) return IterationResult.FAILED
+            spike(q)
+            if (!resourcesRemain(progress)) return IterationResult.FAILED
+            if (abs(spikeVec[row]) < tolerance) return IterationResult.CONTINUE
+            status[leaving] = sideStatus(leaving, upper = false)
+            basicVar[row] = q
+            status[q] = VarStatus.BASIC
+            observations.pivots++
+            progress.dualIterations++
+            observations.numericalMetrics.singletonStarts++
+            when (foldPivot(row, q, leaving, withPivotEta = false)) {
+                PivotFold.UPDATED, PivotFold.REBUILT -> Unit
+                PivotFold.BASIS_CHANGED -> return IterationResult.BASIS_CHANGED
+                PivotFold.FAILED -> return IterationResult.FAILED
+            }
+            val products = columnProducts(duals())
+            for (j in 0 until numVars) {
+                if (j % CANCEL_POLL == 0 && !resourcesRemain(progress)) return IterationResult.FAILED
+                work.add(1)
+                if (status[j] == VarStatus.BASIC || model.fixed(j)) continue
+                chargeColumn(j)
+                val reduced = cost(j) - products[j]
+                when {
+                    reduced > tolerance && model.hasFiniteLower(j) -> status[j] = VarStatus.AT_LOWER
+                    reduced < -tolerance && model.hasFiniteUpper(j) -> status[j] = VarStatus.AT_UPPER
+                }
+            }
+            if (checkDualFeasibility(products, 0, numVars, terminalPricing = false)) {
+                return IterationResult.CONTINUE
             }
         }
-        return IterationResult.CONTINUE
     }
 
     private fun finiteLowerAt(column: Int): Boolean = artificialBounds.finiteLowerAt(model, column)

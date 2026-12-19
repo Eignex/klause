@@ -104,11 +104,12 @@ Pricing, sorting and bound checks share one positive work allowance. An
 allowance stop can preserve a completed side while the retained point still
 matches the parent scope.
 
-A prepared all-logical native basis can seat a dual-infeasible free singleton
-in place of its fixed logical column. The columns are scalar multiples, so the
-opening preserves nonsingularity and the exact region. Repricing seats the other
-nonbasics on their available minimizing sides; unresolved dual infeasibility
-continues through primal repair.
+An all-logical native basis can seat a triangular chain of dual-infeasible free
+columns in place of their fixed logical columns. Each seated column has one
+nonzero in the remaining logical rows, so the structural block stays
+upper-triangular and preserves nonsingularity and the exact region. Repricing
+seats the other nonbasics on their available minimizing sides; unresolved dual
+infeasibility continues through primal repair.
 
 A root query can propose a triangular basis from a prepared logical basis with
 one structural objective column. A feasible start or a violation set that fits
