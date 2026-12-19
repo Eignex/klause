@@ -1,33 +1,46 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.DynamicBits
+import com.eignex.util.collections.IntArrayDeque
 import kotlin.random.Random
 
 internal class ClausePrimalWalk(
     sample: Sample,
-    private val clauses: List<Clause>,
+    private val factors: Array<out Factor>,
     private val costs: List<Int>,
     private val pins: Assumptions,
     seed: Long?,
     private val nodeBudget: NodeBudget?,
     cancellation: ExecutionControl = ExecutionControl.Never,
 ) {
+    constructor(
+        sample: Sample,
+        clauses: List<Clause>,
+        costs: List<Int>,
+        pins: Assumptions,
+        seed: Long?,
+        nodeBudget: NodeBudget?,
+        cancellation: ExecutionControl = ExecutionControl.Never,
+    ) : this(sample, clauses.toTypedArray(), costs, pins, seed, nodeBudget, cancellation)
+
     private val values = sample.bools
-    private val occurrences = Array(values.size) { mutableSetOf<Int>() }
-    private val counts = IntArray(clauses.size)
-    private val weights = LongArray(clauses.size) { 1L }
-    private val unsatisfied = IntArray(clauses.size)
-    private val positions = IntArray(clauses.size) { -1 }
+    private val occurrenceStarts: IntArray
+    private val occurrenceClauses: IntArray
+    private val counts = IntArray(factors.size)
+    private val weights = LongArray(factors.size) { 1L }
+    private val unsatisfied = IntArray(factors.size)
+    private val positions = IntArray(factors.size) { -1 }
     private var unsatisfiedSize = 0
     private val random = Random(seed ?: 0L)
     private var saved: BooleanArray? = null
     private val fixed = DynamicBits(values.size).apply { reserve(values.size) }
-    private val satisfied = DynamicBits(clauses.size).apply { reserve(clauses.size) }
+    private val satisfied = DynamicBits(factors.size).apply { reserve(factors.size) }
     private var visits = 0L
     private var trialMoves = 0
     private var contradiction = false
@@ -36,14 +49,43 @@ internal class ClausePrimalWalk(
     val work: Long get() = visits / PROPAGATION_WORK_PER_NODE
 
     init {
-        visits += 2L * values.size + 4L * clauses.size
-        for ((index, clause) in clauses.withIndex()) {
+        visits += 2L * values.size + 4L * factors.size
+        val degree = IntArray(values.size)
+        val seenClause = IntArray(values.size) { -1 }
+        var totalOccurrences = 0
+        for (index in factors.indices) {
+            val clause = factors[index] as Clause
             for (literal in clause.literals) {
                 visits++
-                occurrences[Lit.variable(literal)].add(index)
-                if (Lit.evaluate(literal, values[Lit.variable(literal)])) counts[index]++
+                val variable = Lit.variable(literal)
+                if (seenClause[variable] != index) {
+                    seenClause[variable] = index
+                    degree[variable]++
+                    totalOccurrences++
+                }
+                if (Lit.evaluate(literal, values[variable])) counts[index]++
             }
             require(counts[index] > 0)
+        }
+        occurrenceStarts = IntArray(values.size + 1)
+        var offset = 0
+        for (variable in values.indices) {
+            occurrenceStarts[variable] = offset
+            offset += degree[variable]
+            degree[variable] = occurrenceStarts[variable]
+        }
+        occurrenceStarts[values.size] = offset
+        occurrenceClauses = IntArray(totalOccurrences)
+        seenClause.fill(-1)
+        for (index in factors.indices) {
+            val clause = factors[index] as Clause
+            for (literal in clause.literals) {
+                val variable = Lit.variable(literal)
+                if (seenClause[variable] != index) {
+                    seenClause[variable] = index
+                    occurrenceClauses[degree[variable]++] = index
+                }
+            }
         }
         val costly = BooleanArray(values.size)
         for (variable in costs) {
@@ -76,7 +118,7 @@ internal class ClausePrimalWalk(
         while (!contradiction && unsatisfiedSize > 0 && trialMoves < values.size) {
             if (cancellation() || (workLimit >= 0L && work - startWork >= workLimit)) return null
             if (nodeBudget?.allowance?.movesLeft() == 0L) return null
-            val clause = clauses[unsatisfied[random.nextInt(unsatisfiedSize)]]
+            val clause = factors[unsatisfied[random.nextInt(unsatisfiedSize)]] as Clause
             visits += clause.literals.size
             val candidates = clause.literals.map { Lit.variable(it) }.distinct().filter { !fixed[it] }
             if (candidates.isEmpty()) {
@@ -125,8 +167,9 @@ internal class ClausePrimalWalk(
 
     private fun score(variable: Int): Long {
         var score = 0L
-        for (index in occurrences[variable]) {
-            val clause = clauses[index]
+        for (pos in occurrenceStarts[variable] until occurrenceStarts[variable + 1]) {
+            val index = occurrenceClauses[pos]
+            val clause = factors[index] as Clause
             visits += clause.literals.size
             val before = counts[index]
             var after = before
@@ -143,9 +186,10 @@ internal class ClausePrimalWalk(
 
     private fun flip(variable: Int) {
         values[variable] = !values[variable]
-        for (index in occurrences[variable]) {
+        for (pos in occurrenceStarts[variable] until occurrenceStarts[variable + 1]) {
+            val index = occurrenceClauses[pos]
             val before = counts[index]
-            val clause = clauses[index]
+            val clause = factors[index] as Clause
             visits += clause.literals.size
             for (literal in clause.literals) {
                 if (Lit.variable(literal) == variable) {
@@ -166,20 +210,22 @@ internal class ClausePrimalWalk(
     }
 
     private fun deriveUnits(cancellation: ExecutionControl) {
-        visits += 2L * values.size + 2L * clauses.size + costs.size + pins.bools.size
+        visits += 2L * values.size + 2L * factors.size + costs.size + pins.bools.size
         val assignments = IntArray(values.size) { -1 }
-        val remaining = IntArray(clauses.size) { clauses[it].literals.size }
+        val remaining = IntArray(factors.size) { (factors[it] as Clause).literals.size }
         satisfied.clear()
-        val queue = ArrayDeque<Pair<Int, Boolean>>()
-        for (variable in costs) queue.addLast(variable to values[variable])
-        for ((variable, value) in pins.bools) queue.addLast(variable to value)
+        val queue = IntArrayDeque()
+        for (variable in costs) queue.addLast(Lit.make(variable, values[variable]))
+        for ((variable, value) in pins.bools) queue.addLast(Lit.make(variable, value))
         fixed.clear()
         while (queue.isNotEmpty()) {
             if (cancellation()) {
                 contradiction = true
                 return
             }
-            val (variable, value) = queue.removeFirst()
+            val queued = queue.removeFirst()
+            val variable = Lit.variable(queued)
+            val value = Lit.isPositive(queued)
             if (assignments[variable] >= 0) {
                 if ((assignments[variable] == 1) != value) contradiction = true
                 if (contradiction) return
@@ -188,8 +234,9 @@ internal class ClausePrimalWalk(
             assignments[variable] = if (value) 1 else 0
             fixed[variable] = true
             if (values[variable] != value) flip(variable)
-            for (index in occurrences[variable]) {
-                val clause = clauses[index]
+            for (pos in occurrenceStarts[variable] until occurrenceStarts[variable + 1]) {
+                val index = occurrenceClauses[pos]
+                val clause = factors[index] as Clause
                 visits += 3L * clause.literals.size
                 remaining[index] -= clause.literals.count { Lit.variable(it) == variable }
                 if (clause.literals.any { Lit.variable(it) == variable && Lit.evaluate(it, value) }) {
@@ -202,7 +249,7 @@ internal class ClausePrimalWalk(
                 }
                 if (remaining[index] == 1) {
                     val literal = clause.literals.first { assignments[Lit.variable(it)] < 0 }
-                    queue.addLast(Lit.variable(literal) to Lit.isPositive(literal))
+                    queue.addLast(literal)
                 }
             }
         }
