@@ -389,6 +389,7 @@ internal object ModelCutSeparator {
             // Shift variables to nonnegative z_j >= 0 using declared/live bounds.
             val shiftUpper = BooleanArray(k)
             val boundVal = DoubleArray(k)
+            val colSpan = DoubleArray(k)
             val shiftedCoeff = DoubleArray(k)
             var shiftedRhs = row.rhs
             var validShift = true
@@ -408,6 +409,7 @@ internal object ModelCutSeparator {
                     validShift = false
                     break
                 }
+                colSpan[i] = if (lo.isFinite() && hi.isFinite()) (hi - lo).nextUp() else Double.POSITIVE_INFINITY
                 val xVal = if (col in primal.indices) primal[col] else 0.0
                 val useUpper = when {
                     lo.isFinite() && hi.isFinite() -> abs(hi - xVal) < abs(xVal - lo)
@@ -423,15 +425,19 @@ internal object ModelCutSeparator {
                     boundVal[i] = hi
                     // x_j = hi - z_j => a_j x_j = a_j hi - a_j z_j
                     shiftedCoeff[i] = -row.coeffs[i]
-                    val prodLo = (row.coeffs[i] * hi).nextDown()
-                    shiftedRhs = (shiftedRhs - prodLo).nextUp()
+                    if (hi != 0.0) {
+                        val prodLo = (row.coeffs[i] * hi).nextDown()
+                        shiftedRhs = (shiftedRhs - prodLo).nextUp()
+                    }
                 } else {
                     shiftUpper[i] = false
                     boundVal[i] = lo
                     // x_j = lo + z_j => a_j x_j = a_j lo + a_j z_j
                     shiftedCoeff[i] = row.coeffs[i]
-                    val prodLo = (row.coeffs[i] * lo).nextDown()
-                    shiftedRhs = (shiftedRhs - prodLo).nextUp()
+                    if (lo != 0.0) {
+                        val prodLo = (row.coeffs[i] * lo).nextDown()
+                        shiftedRhs = (shiftedRhs - prodLo).nextUp()
+                    }
                 }
                 if (!shiftedRhs.isFinite()) {
                     validShift = false
@@ -471,10 +477,17 @@ internal object ModelCutSeparator {
                 var unshiftedRhs = floorB
                 var lhs = 0.0
                 var normSq = 0.0
+                var maxAbs = 0.0
+                var minAbs = Double.POSITIVE_INFINITY
                 var ok = true
                 for (i in 0 until k) {
                     val col = row.cols[i]
-                    val scaled = (shiftedCoeff[i] / d).nextDown()
+                    val rawA = shiftedCoeff[i]
+                    val scaled = when {
+                        rawA == d -> 1.0
+                        rawA == -d -> -1.0
+                        else -> (rawA / d).nextDown()
+                    }
                     if (!scaled.isFinite()) {
                         ok = false
                         break
@@ -482,10 +495,12 @@ internal object ModelCutSeparator {
                     val alphaZ = if (model.column(col).integral) {
                         val fl = floor(scaled)
                         val frac = scaled - fl
-                        val extra = if (frac > f0) {
-                            ((frac - f0).nextDown().coerceAtLeast(0.0) / oneMinusF0Up).nextDown()
-                        } else 0.0
-                        (fl + extra).nextDown()
+                        if (frac > f0) {
+                            val extra = ((frac - f0).nextDown().coerceAtLeast(0.0) / oneMinusF0Up).nextDown()
+                            if (extra > 0.0) (fl + extra).nextDown() else fl
+                        } else {
+                            fl
+                        }
                     } else {
                         if (scaled < 0.0) (scaled / oneMinusF0Down).nextDown() else 0.0
                     }
@@ -493,27 +508,50 @@ internal object ModelCutSeparator {
                         ok = false
                         break
                     }
-                    // For z_j >= 0, only tiny nonnegative coefficients may be dropped (weakening <=).
-                    if (alphaZ >= 0.0 && alphaZ <= 1e-12) continue
+                    // For z_j >= 0, tiny nonnegative coefficients may be dropped (weakening <=).
+                    if (alphaZ >= 0.0 && alphaZ <= MIN_MATRIX_COEFF) continue
+                    // Tiny negative coefficients must never be dropped directly (which strengthens <=) nor
+                    // injected into the LP matrix as ill-conditioned subnormals; relax into rhs using U_j.
+                    if (alphaZ < 0.0 && alphaZ > -MIN_MATRIX_COEFF) {
+                        val span = colSpan[i]
+                        if (!span.isFinite()) {
+                            ok = false
+                            break
+                        }
+                        unshiftedRhs = (unshiftedRhs - (alphaZ * span).nextDown()).nextUp()
+                        if (!unshiftedRhs.isFinite()) {
+                            ok = false
+                            break
+                        }
+                        continue
+                    }
                     // Unshift back to x:
                     // if shiftUpper: z_j = hi - x_j => alphaZ * z_j = alphaZ * hi - alphaZ * x_j
                     // else:          z_j = x_j - lo => alphaZ * z_j = alphaZ * x_j - alphaZ * lo
                     val coeffX = if (shiftUpper[i]) -alphaZ else alphaZ
-                    unshiftedRhs = if (shiftUpper[i]) {
-                        (unshiftedRhs - (alphaZ * boundVal[i]).nextDown()).nextUp()
-                    } else {
-                        (unshiftedRhs + (alphaZ * boundVal[i]).nextUp()).nextUp()
+                    if (boundVal[i] != 0.0) {
+                        unshiftedRhs = if (shiftUpper[i]) {
+                            (unshiftedRhs - (alphaZ * boundVal[i]).nextDown()).nextUp()
+                        } else {
+                            (unshiftedRhs + (alphaZ * boundVal[i]).nextUp()).nextUp()
+                        }
                     }
                     if (!coeffX.isFinite() || !unshiftedRhs.isFinite()) {
                         ok = false
                         break
                     }
+                    val absC = abs(coeffX)
+                    if (absC > maxAbs) maxAbs = absC
+                    if (absC < minAbs) minAbs = absC
                     outCols.add(col)
                     outCoeffs.add(coeffX)
                     if (col in primal.indices) lhs += coeffX * primal[col]
                     normSq += coeffX * coeffX
                 }
                 if (!ok || outCols.isEmpty()) continue
+                if (maxAbs > MAX_MATRIX_COEFF || minAbs < MIN_MATRIX_COEFF || maxAbs / minAbs > MAX_CUT_DYNAMISM) {
+                    continue
+                }
                 val norm = sqrt(normSq)
                 if (norm <= 0.0) continue
                 val efficacy = (lhs - unshiftedRhs) / norm
@@ -846,6 +884,9 @@ internal object ModelCutSeparator {
     private const val MAX_EXACT_INT_COEFF = 1_000_000_000L
     private const val MAX_EXACT_INT_RHS = 1_000_000_000_000L
     private const val MAX_EXACT_CUT_BITS = 128
+    private const val MIN_MATRIX_COEFF = 1e-9
+    private const val MAX_MATRIX_COEFF = 1e9
+    private const val MAX_CUT_DYNAMISM = 1e8
 
     private fun cutCosine(a: ModelCut, b: ModelCut): Double {
         var i = 0

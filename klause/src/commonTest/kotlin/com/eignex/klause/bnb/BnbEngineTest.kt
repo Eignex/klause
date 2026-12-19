@@ -668,10 +668,60 @@ class BnbEngineTest {
         for (cut in mirCuts) {
             var lhs = 0.0
             for (i in cut.columns.indices) {
+                assertTrue(abs(cut.coefficients[i]) >= 1e-9, "Cut emitted subnormal/tiny coeff ${cut.coefficients[i]}")
                 val xVal = if (cut.columns[i] == 0) 1.0 else 1e12
                 lhs += cut.coefficients[i] * xVal
             }
             assertTrue(lhs <= cut.rhs + 1e-6, "MIR cut violated by valid point (1, 1e12): $lhs > ${cut.rhs}")
+        }
+
+        // 1b. Row 4 x0 + x1 + 4 x2 <= 5 with x0,x1,x2 in {0,1} and primal (0.75, 0, 0.5).
+        // With d=4, scaled(x1)=0.25 <= f0=0.25 -> fl=0, extra=0: must NOT emit -4.9E-324 on x1.
+        val zeroCoeffModel = ExactLpModel(
+            matrix = listOf(
+                listOf(ExactLpEntry(0, ExactLpNumber.of(4L))),
+                listOf(ExactLpEntry(0, ExactLpNumber.of(1L))),
+                listOf(ExactLpEntry(0, ExactLpNumber.of(4L))),
+            ),
+            rhs = listOf(ExactLpNumber.of(5L)),
+            columns = listOf(
+                ExactLpColumn(
+                    ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)), ExactLpSide(ExactLpNumber.of(1L))),
+                    integral = true,
+                ),
+                ExactLpColumn(
+                    ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)), ExactLpSide(ExactLpNumber.of(1L))),
+                    integral = true,
+                ),
+                ExactLpColumn(
+                    ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)), ExactLpSide(ExactLpNumber.of(1L))),
+                    integral = true,
+                ),
+                ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L))), integral = false),
+            ),
+            rows = listOf(ExactLpRow()),
+            objective = ExactLpObjective(
+                listOf(
+                    ExactLpNumber.of(-1L),
+                    ExactLpNumber.of(0L),
+                    ExactLpNumber.of(-1L),
+                    ExactLpNumber.of(0L),
+                ),
+            ),
+        )
+        val zeroCuts = ModelCutSeparator.separate(
+            exactModel = zeroCoeffModel,
+            lpModel = null,
+            basis = null,
+            primal = doubleArrayOf(0.75, 0.0, 0.5),
+            numericalMode = true,
+            globalBoundsOnly = true,
+        )
+        assertTrue(zeroCuts.isNotEmpty())
+        for (cut in zeroCuts) {
+            for (c in cut.coefficients) {
+                assertTrue(abs(c) >= 1e-9, "MIR cut emitted subnormal/tiny coeff $c")
+            }
         }
 
         // 2. Two near-integer rows: 0.99999996 x0 + x1 <= 100_000_000 and 0.99999996 x0 + x1 <= 100_000_001.
