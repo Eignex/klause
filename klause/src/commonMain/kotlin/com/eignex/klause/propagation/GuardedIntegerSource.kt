@@ -9,12 +9,8 @@ import com.eignex.klause.factor.arithmetic.WideLinearPropagator
 import com.eignex.klause.factor.arithmetic.WideReifiedLinearPropagator
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.factor.table.ElementPropagator
-import com.eignex.klause.ir.IntegerConstants
-import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Term
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.minus

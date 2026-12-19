@@ -110,7 +110,7 @@ internal fun Linear.scoringView(domains: Array<IntDomain>? = null): Invariant {
             }
             val integral = constants as IntegralConstants
             val integer = integerConstants
-            val compact = integer != null && domains != null && !needsExactSum(integer, vars, domains)
+            val compact = integer != null && (domains == null || !needsExactSum(integer, vars, domains))
             return if (isEquivalent) {
                 if (compact) {
                     ReifiedLinearInvariant(activatorBoolVar, integer.coeffs, vars, op, integer.bound)
