@@ -1,6 +1,5 @@
 package com.eignex.klause.formats.flatzinc
 
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.trueLit
@@ -21,7 +20,7 @@ internal fun FlatZincCompiler.emitSetSelection(constraint: FznConstraint, variab
     }
     val count = variableRows?.size ?: checkNotNull(constantRows).size
     if (count == 0) {
-        factors.add(Clause(intArrayOf()))
+        postFalseFactor()
         return
     }
     val universe = (result.elements.toList() + (variableRows?.flatMap { it.elements.toList() }

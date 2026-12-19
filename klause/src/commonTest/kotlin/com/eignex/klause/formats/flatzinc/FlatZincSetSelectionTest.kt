@@ -79,4 +79,23 @@ class FlatZincSetSelectionTest {
         assertEquals(1, program.problem.factors.filterIsInstance<Element>().size)
         assertIs<SolveResult.Unsat>(result)
     }
+
+    @Test
+    fun `empty set selection arrays should be unsatisfiable`() {
+        for (operation in listOf("array_set_element", "array_var_set_element")) {
+            val program =
+                parseFlatZinc(
+                    """
+                var 1..1: i;
+                var set of 1..2: r;
+                constraint $operation(i, [], r);
+                solve satisfy;
+                    """.trimIndent(),
+                )
+
+            val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0))
+
+            assertIs<SolveResult.Unsat>(result)
+        }
+    }
 }
