@@ -1,6 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
@@ -156,8 +156,15 @@ private fun Compiler.Builder.selectionIndex(conditions: List<Int>): Int {
     val start = factors.size
     for ((position, condition) in conditions.withIndex()) {
         val relation = if (Lit.isPositive(condition)) LinearOp.EQ else LinearOp.NE
-        factors.add(ReifiedLinear(Lit.variable(condition), longArrayOf(1), intArrayOf(index),
-            relation, position.toLong() + 1))
+        factors.add(
+            Linear.reified(
+                Lit.make(Lit.variable(condition), true),
+                longArrayOf(1),
+                intArrayOf(index),
+                relation,
+                position.toLong() + 1,
+            ),
+        )
     }
     conditionalEqualities.define(index, conditions, List(conditions.size) { LinComb(emptyMap(), it.toLong() + 1) },
         LinComb(emptyMap(), 0), factors.subList(start, factors.size), conditions.map(iteChains::guardEquality))

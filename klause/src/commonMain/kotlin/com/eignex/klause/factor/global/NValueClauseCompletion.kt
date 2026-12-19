@@ -1,6 +1,6 @@
 package com.eignex.klause.factor.global
 
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.factor.table.Element
@@ -45,7 +45,7 @@ internal class NValueClauseCompletion(
     private val parts = ArrayList<Move>()
     private var foldVisits = 0
     private data class Predicate(val variable: Int, val value: Long)
-    private val predicates = HashMap<ReifiedLinear, Predicate?>()
+    private val predicates = HashMap<Linear, Predicate?>()
 
     fun complete(move: Move): Move {
         pinnedInts.clear()
@@ -76,7 +76,7 @@ internal class NValueClauseCompletion(
                     factor.literals.map(::repair).filterNotNull().distinct()
                 }
 
-                is ReifiedLinear -> channelRepairs(factor)
+                is Linear -> if (factor.isReifiedIntegerRow) channelRepairs(factor) else emptyList()
 
                 is Xor -> xorRepairs(factor)
 
@@ -107,8 +107,8 @@ internal class NValueClauseCompletion(
         if (state.assumptions.isFrozenBool(b) || b in pinnedBools) return null
         if (!network.isDefinedBool(b)) return if (sink.allowsBool(b)) Move.BoolFlip(b) else null
         for (fid in state.projection.boolOccurrences[b]) {
-            val row = state.problem.factors[fid] as? ReifiedLinear ?: continue
-            if (row.auxBoolVar == b) predicateRepair(row, desired)?.let { return it }
+            val row = (state.problem.factors[fid] as? Linear)?.takeIf { it.isReifiedIntegerRow } ?: continue
+            if (row.activatorBoolVar == b) predicateRepair(row, desired)?.let { return it }
         }
         if (depth >= MAX_FOLD_DEPTH || foldVisits >= MAX_FOLD_VISITS) return null
         val fold = folds[b] ?: return null
@@ -128,15 +128,16 @@ internal class NValueClauseCompletion(
         return if (distinct.size == 1) distinct[0] else Move.Compound(distinct)
     }
 
-    private fun channelRepairs(row: ReifiedLinear): List<Move> {
+    private fun channelRepairs(row: Linear): List<Move> {
         val predicate = predicate(row) ?: return emptyList()
         val equal = assignment.intValue(predicate.variable) == predicate.value
         val actual = if (row.op == LinearOp.EQ) equal else !equal
-        val desired = assignment.boolValue(row.auxBoolVar)
+        val aux = row.activatorBoolVar
+        val desired = assignment.boolValue(aux)
         if (actual == desired) return emptyList()
         val integer = predicateRepair(row, desired)
-        val indicator = if (row.auxBoolVar !in pinnedBools && sink.allowsBool(row.auxBoolVar)) {
-            Move.BoolFlip(row.auxBoolVar)
+        val indicator = if (aux !in pinnedBools && sink.allowsBool(aux)) {
+            Move.BoolFlip(aux)
         } else {
             null
         }
@@ -218,7 +219,7 @@ internal class NValueClauseCompletion(
         return maintained || value == assignment.intValue(element.result)
     }
 
-    private fun predicateRepair(row: ReifiedLinear, desired: Boolean): Move.IntSet? {
+    private fun predicateRepair(row: Linear, desired: Boolean): Move.IntSet? {
         if (!((row.op == LinearOp.EQ && desired) || (row.op == LinearOp.NE && !desired))) return null
         val predicate = predicate(row) ?: return null
         val value = predicate.value
@@ -231,12 +232,12 @@ internal class NValueClauseCompletion(
         return Move.IntSet(variable, value)
     }
 
-    private fun predicate(row: ReifiedLinear): Predicate? {
+    private fun predicate(row: Linear): Predicate? {
         if (predicates.containsKey(row)) return predicates[row]
         return normalize(row).also { predicates[row] = it }
     }
 
-    private fun normalize(row: ReifiedLinear): Predicate? {
+    private fun normalize(row: Linear): Predicate? {
         if (row.vars.size > MAX_PREDICATE_TERMS || (row.op != LinearOp.EQ && row.op != LinearOp.NE)) return null
         val constants = row.integerConstants ?: return null
         var variable = -1
@@ -321,7 +322,7 @@ internal class NValueClauseCompletion(
         if (pending.size >= MAX_FACTOR_VISITS) return
         val factor = state.problem.factors[fid]
         if (factor is Clause || factor is Xor || (factor is Element && !factor.isReal) ||
-            (factor is ReifiedLinear && predicate(factor) != null)
+            (factor is Linear && factor.isReifiedIntegerRow && predicate(factor) != null)
         ) {
             pending.add(fid)
         }

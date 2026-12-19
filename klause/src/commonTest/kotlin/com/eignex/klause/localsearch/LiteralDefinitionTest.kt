@@ -1,7 +1,7 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -44,7 +44,7 @@ class LiteralDefinitionTest {
                 1,
                 1,
                 arrayOf(IntDomain(0, 1)),
-                arrayOf<Factor>(ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, bound)),
+                arrayOf<Factor>(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, bound)),
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(0))).network(1, 1)
@@ -70,8 +70,8 @@ class LiteralDefinitionTest {
             2,
             arrayOf(IntDomain(0, 2), IntDomain(1, 1)),
             arrayOf<Factor>(
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
             ),
         )
         val sweep = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1)))
@@ -96,8 +96,8 @@ class LiteralDefinitionTest {
             2,
             arrayOf(IntDomain(0, 2), IntDomain(0, 1)),
             arrayOf<Factor>(
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
                 Clause(intArrayOf(Lit.make(0, true))),
             ),
         )
@@ -130,7 +130,7 @@ class LiteralDefinitionTest {
                 1,
                 1,
                 arrayOf(IntDomain(0, if (hinted) 2L else 1L)),
-                arrayOf<Factor>(ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1)),
+                arrayOf<Factor>(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1)),
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             val hints = if (hinted) intArrayOf(0) else intArrayOf()
@@ -149,8 +149,8 @@ class LiteralDefinitionTest {
             1,
             arrayOf(IntDomain(0, 1)),
             arrayOf<Factor>(
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
             ),
         )
 
@@ -166,8 +166,8 @@ class LiteralDefinitionTest {
             3,
             arrayOf(IntDomain(0, 1), IntDomain(1, 1), IntDomain(0, 1)),
             arrayOf<Factor>(
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(2), LinearOp.EQ, 1),
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
                 Product(0, 1, 2),
             ),
         )
@@ -185,7 +185,7 @@ class LiteralDefinitionTest {
                 3,
                 arrayOf(IntDomain(0, 1), IntDomain(3, 3), IntDomain(0, 3)),
                 arrayOf<Factor>(
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, bound),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, bound),
                     Product(0, 1, 2),
                 ),
             )
@@ -222,8 +222,8 @@ class LiteralDefinitionTest {
                         4,
                         arrayOf(IntDomain(-2, 2), IntDomain(0, 1), IntDomain(3, 3), IntDomain(0, 3)),
                         arrayOf<Factor>(
-                            ReifiedLinear(0, intArrayOf(coefficient), intArrayOf(0), op, 0),
-                            ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, bound),
+                            Linear.reified(Lit.make(0, true), intArrayOf(coefficient), intArrayOf(0), op, 0),
+                            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, bound),
                             Product(1, 2, 3),
                         ),
                     )
@@ -278,8 +278,8 @@ class LiteralDefinitionTest {
                 2,
                 arrayOf(IntDomain(-2, 2), IntDomain(0, 1)),
                 arrayOf<Factor>(
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(0), op, 0),
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), op, 0),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
                     Clause(intArrayOf(Lit.make(0, true))),
                 ),
             )

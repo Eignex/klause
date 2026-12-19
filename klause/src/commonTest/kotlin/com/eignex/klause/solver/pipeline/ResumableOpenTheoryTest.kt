@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.Factor
@@ -180,7 +179,7 @@ class ResumableOpenTheoryTest {
     private fun chain(n: Int, total: Int): Problem {
         val open = Bits(n).also { bits -> for (v in 0 until n) bits.set(v) }
         val factors = ArrayList<Factor>()
-        for (i in 0 until n) factors += ReifiedLinear(i, intArrayOf(1), intArrayOf(i), LinearOp.GE, 5)
+        for (i in 0 until n) factors += Linear.reified(Lit.make(i, true), intArrayOf(1), intArrayOf(i), LinearOp.GE, 5)
         for (i in 0 until n - 1) {
             factors += Clause(intArrayOf(Lit.make(i, true), Lit.make(i + 1, true)))
             factors += Clause(intArrayOf(Lit.make(i, false), Lit.make(i + 1, false)))
@@ -223,7 +222,7 @@ class ResumableOpenTheoryTest {
         val n = 4
         val open = Bits(n).also { bits -> for (v in 0 until n) bits.set(v) }
         val factors = ArrayList<Factor>()
-        for (i in 0 until n) factors += ReifiedLinear(i, intArrayOf(1), intArrayOf(i), LinearOp.GE, 5)
+        for (i in 0 until n) factors += Linear.reified(Lit.make(i, true), intArrayOf(1), intArrayOf(i), LinearOp.GE, 5)
         for (i in 0 until n) factors += Linear(intArrayOf(1), intArrayOf(i), LinearOp.GE, 0)
         for (i in 0 until n) {
             for (j in i + 1 until n) factors += Linear(intArrayOf(1, 1), intArrayOf(i, j), LinearOp.LE, 9)

@@ -1,7 +1,7 @@
 package com.eignex.klause.localsearch.movesource
 
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -62,7 +62,10 @@ class ObjectiveSeedTest {
             1,
             3,
             arrayOf(IntDomain(0, 2), IntDomain(3, 3), IntDomain(0, 6)),
-            arrayOf<Factor>(ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1), Product(0, 1, 2)),
+            arrayOf<Factor>(
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+                Product(0, 1, 2),
+            ),
         )
         val sweep = assertNotNull(DefinitionalSweep.infer(problem))
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))

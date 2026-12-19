@@ -1,7 +1,6 @@
 package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
@@ -469,7 +468,7 @@ class BoundedVariableEliminationTest {
             numBoolVars = 2,
             intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), null, open),
             factors = arrayOf<Factor>(
-                ReifiedLinear(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 3),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 3),
                 clause(pos(0), pos(1)),
             ),
         )

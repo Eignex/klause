@@ -40,7 +40,7 @@ class ReifiedLinearPropagatorTest {
                 1,
                 1,
                 arrayOf(domain),
-                arrayOf(ReifiedLinear(0, longArrayOf(2L), intArrayOf(0), op, bound)),
+                arrayOf(Linear.reified(Lit.make(0, true), longArrayOf(2L), intArrayOf(0), op, bound)),
             )
 
             val session = PropagationSession(problem)
@@ -58,7 +58,7 @@ class ReifiedLinearPropagatorTest {
                         1,
                         1,
                         arrayOf(IntDomain(0L, 1L)),
-                        arrayOf(ReifiedLinear(0, longArrayOf(1L), intArrayOf(0), op, target)),
+                        arrayOf(Linear.reified(Lit.make(0, true), longArrayOf(1L), intArrayOf(0), op, target)),
                     )
 
                     PropagationReasonOracle.assertReasonsImply(problem, "$op fixed binary $target $value") { state ->
@@ -78,7 +78,7 @@ class ReifiedLinearPropagatorTest {
                         1,
                         1,
                         arrayOf(IntDomain(0L, 1L)),
-                        arrayOf(ReifiedLinear(0, longArrayOf(-2L), intArrayOf(0), op, -2L * target)),
+                        arrayOf(Linear.reified(Lit.make(0, true), longArrayOf(-2L), intArrayOf(0), op, -2L * target)),
                     )
 
                     PropagationReasonOracle.assertReasonsImply(problem, "$op binary $target $indicator") { state ->
@@ -95,7 +95,7 @@ class ReifiedLinearPropagatorTest {
             1,
             1,
             arrayOf(IntDomain(0L, 2L)),
-            arrayOf(ReifiedLinear(0, longArrayOf(1L), intArrayOf(0), LinearOp.EQ, 1L)),
+            arrayOf(Linear.reified(Lit.make(0, true), longArrayOf(1L), intArrayOf(0), LinearOp.EQ, 1L)),
         )
         val state = PropagationState(problem, Assumptions.None)
         assertTrue(state.pinBool(0, false))
@@ -114,8 +114,8 @@ class ReifiedLinearPropagatorTest {
                     2,
                     arrayOf(IntDomain(0L, 3L), IntDomain(0L, 3L)),
                     arrayOf(
-                        ReifiedLinear(
-                            0,
+                        Linear.reified(
+                            Lit.make(0, true),
                             longArrayOf(coefficient, coefficient),
                             intArrayOf(0, 1),
                             op,
@@ -138,7 +138,7 @@ class ReifiedLinearPropagatorTest {
                 1,
                 1,
                 arrayOf(IntDomain(0L, 10L)),
-                arrayOf(ReifiedLinear(0, longArrayOf(1L), intArrayOf(0), LinearOp.LE, 5L)),
+                arrayOf(Linear.reified(Lit.make(0, true), longArrayOf(1L), intArrayOf(0), LinearOp.LE, 5L)),
             )
             val state = PropagationState(problem, Assumptions.None)
             state.undoLogging = true
@@ -175,7 +175,7 @@ class ReifiedLinearPropagatorTest {
                     1,
                     1,
                     arrayOf(IntDomain(target - 2L, target + 2L)),
-                    arrayOf(ReifiedLinear(0, longArrayOf(1L), intArrayOf(0), op, target)),
+                    arrayOf(Linear.reified(Lit.make(0, true), longArrayOf(1L), intArrayOf(0), op, target)),
                 )
                 val state = PropagationState(problem, Assumptions.None)
                 state.undoLogging = true
@@ -215,7 +215,7 @@ class ReifiedLinearPropagatorTest {
                         1,
                         1,
                         arrayOf(IntDomain(0L, 2L)),
-                        arrayOf(ReifiedLinear(0, longArrayOf(coefficient), intArrayOf(0), op, bound)),
+                        arrayOf(Linear.reified(Lit.make(0, true), longArrayOf(coefficient), intArrayOf(0), op, bound)),
                     ),
                 )
 
@@ -231,7 +231,7 @@ class ReifiedLinearPropagatorTest {
                 1,
                 1,
                 arrayOf(IntDomain(target - 1L, target + 1L)),
-                arrayOf(ReifiedLinear(0, longArrayOf(1L), intArrayOf(0), LinearOp.EQ, target)),
+                arrayOf(Linear.reified(Lit.make(0, true), longArrayOf(1L), intArrayOf(0), LinearOp.EQ, target)),
             )
 
             PropagationReasonOracle.assertReasonsImply(problem, "64 bit equality hole $target") { state ->
@@ -242,7 +242,7 @@ class ReifiedLinearPropagatorTest {
 
     @Test
     fun `an extremal reified bound should bake as a fixed true indicator`() {
-        val factor = ReifiedLinear(0, longArrayOf(1L), intArrayOf(0), LinearOp.LE, Long.MAX_VALUE)
+        val factor = Linear.reified(Lit.make(0, true), longArrayOf(1L), intArrayOf(0), LinearOp.LE, Long.MAX_VALUE)
         val problem = Problem(1, 1, arrayOf(IntDomain(0, 1)), listOf(factor))
         val session = PropagationSession(problem.bake())
 
@@ -261,8 +261,8 @@ class ReifiedLinearPropagatorTest {
                     numIntVars = n,
                     intDomains = Array(n) { IntDomain(0, 3) },
                     factors = arrayOf<Factor>(
-                        ReifiedLinear(
-                            0,
+                        Linear.reified(
+                            Lit.make(0, true),
                             IntArray(n) { (1 + rng.nextInt(3)) * (if (rng.nextBoolean()) 1 else -1) },
                             IntArray(n) { it },
                             op,
@@ -291,7 +291,7 @@ class ReifiedLinearPropagatorTest {
             numBoolVars = 1,
             numIntVars = 1,
             intDomains = arrayOf(IntDomain(0, 9)),
-            factors = arrayOf<Factor>(ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.GE, 5)),
+            factors = arrayOf<Factor>(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 5)),
         )
         val state = PropagationState(problem, Assumptions.None)
         state.undoLogging = true
@@ -315,7 +315,7 @@ class ReifiedLinearPropagatorTest {
         check(state.pinBool(0, true))
         state.currentLevel = 2
         check(state.excludeIntValue(0, 2, null))
-        val reif = ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 2)
+        val reif = Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 2)
 
         val reason = assertNotNull(reif.propagatorProjection().conflictReason(state, 0))
 

@@ -5,8 +5,8 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.PROPAGATION_WORK_PER_NODE
 import com.eignex.klause.backtrack.PreparingSatisfaction
 import com.eignex.klause.backtrack.ResumableSatisfaction
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
@@ -546,8 +546,8 @@ internal class CoreGuidedSearch(
         val next = if (ascending) domain.higher(reached) else domain.lower(reached)
         val selector = nextBool++
         val op = if (ascending) LinearOp.GE else LinearOp.LE
-        factors.add(ReifiedLinear(selector, longArrayOf(1), intArrayOf(variable), op, next))
         val literal = Lit.make(selector, true)
+        factors.add(Linear.reified(literal, longArrayOf(1), intArrayOf(variable), op, next))
         addWeight(literal, bigIntOf(coefficient).abs() * (bigIntOf(next) - bigIntOf(reached)).abs())
         tails[literal] = FrontierTail(variable, coefficient, next)
         recordPreparation(3L)

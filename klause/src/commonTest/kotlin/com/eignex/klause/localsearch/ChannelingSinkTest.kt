@@ -1,9 +1,10 @@
 package com.eignex.klause.localsearch
 
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import kotlin.random.Random
 import kotlin.test.Test
@@ -17,7 +18,7 @@ class ChannelingSinkTest {
                 1,
                 2,
                 arrayOf(IntDomain(0, 2), IntDomain(0, 1)),
-                arrayOf<Factor>(ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1)),
+                arrayOf<Factor>(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1)),
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             state.assignment.setInt(1, 0)

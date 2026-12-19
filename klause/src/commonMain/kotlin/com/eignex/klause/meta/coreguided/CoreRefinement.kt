@@ -2,7 +2,6 @@ package com.eignex.klause.meta.coreguided
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
@@ -70,8 +69,6 @@ internal object CoreRefinement {
                 } else {
                     return literals
                 }
-                is ReifiedLinear ->
-                    if (factor.integerConstants != null) factor.vars.size.toLong() + 1L else return literals
                 else -> return literals
             }
             if (size > workLimit - buildEntries - used || cancellation()) return literals

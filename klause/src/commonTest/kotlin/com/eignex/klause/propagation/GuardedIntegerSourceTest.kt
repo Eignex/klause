@@ -2,7 +2,6 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearPropagator
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -35,8 +34,13 @@ class GuardedIntegerSourceTest {
         val width = 32
         for (wide in listOf(false, true)) {
             val variables = IntArray(width) { it }
-            val factor = if (wide) ReifiedLinear(0, variables, Array(width) { bigIntOf(1) shl 64 },
-                LinearOp.LE, bigIntOf(0)) else ReifiedLinear(0, IntArray(width) { 1 }, variables, LinearOp.LE, 0)
+            val factor = if (wide) {
+                Linear.reified(
+                    Lit.make(0, true), variables, Array(width) { bigIntOf(1) shl 64 }, LinearOp.LE, bigIntOf(0),
+                )
+            } else {
+                Linear.reified(Lit.make(0, true), IntArray(width) { 1 }, variables, LinearOp.LE, 0)
+            }
             val state = PropagationState(Problem(1, width, Array(width) { IntDomain(0, 1) }, arrayOf(factor)),
                 Assumptions.None)
             assertTrue(state.pinBool(0, true))
@@ -49,7 +53,7 @@ class GuardedIntegerSourceTest {
     @Test
     fun `wide source complementation should observe cancellation before exact arithmetic`() {
         val state = PropagationState(Problem(1, 1, arrayOf(IntDomain(0, 1)), arrayOf(
-            ReifiedLinear(0, intArrayOf(0), arrayOf(bigIntOf(1)), LinearOp.LE, bigIntOf(1) shl 8192),
+            Linear.reified(Lit.make(0, true), intArrayOf(0), arrayOf(bigIntOf(1)), LinearOp.LE, bigIntOf(1) shl 8192),
         )), Assumptions.None)
         assertTrue(state.pinBool(0, false))
         state.finiteWork.cancellation = ExecutionControl { true }
@@ -151,7 +155,7 @@ class GuardedIntegerSourceTest {
     @Test
     fun `a guard pinned after the historical boundary should withhold the source row`() {
         val state = PropagationState(Problem(1, 1, arrayOf(IntDomain(0, 6)), arrayOf(
-            ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.LE, 3),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 3),
         )), Assumptions.None)
         state.undoLogging = true
         val before = state.undo.size
@@ -180,7 +184,7 @@ class GuardedIntegerSourceTest {
             Triple(LinearOp.NE, false, 1), Triple(LinearOp.EQ, true, -1), Triple(LinearOp.NE, false, -1))) {
             val native = PropagationSession(Problem(1, 3,
                 arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)), arrayOf(
-                    ReifiedLinear(0, intArrayOf(2 * sign, sign, -sign), intArrayOf(0, 1, 2),
+                    Linear.reified(Lit.make(0, true), intArrayOf(2 * sign, sign, -sign), intArrayOf(0, 1, 2),
                         op, if (truth || op == LinearOp.NE) 0 else if (op == LinearOp.GE) 1 else -1),
                     Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
                 )), pbLearning = false).apply { enableIntegerRowLearning() }

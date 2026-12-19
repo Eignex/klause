@@ -1,7 +1,6 @@
 package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.circuit.Circuit
@@ -67,7 +66,7 @@ internal fun FlatZincCompiler.emitMember(c: FznConstraint) {
     val y = resolveIntVar(c.args[1])
     val eqLits = IntArray(xs.size) {
         val aux = allocBool("__member_eq_$numBoolVars")
-        factors.add(ReifiedLinear(aux, intArrayOf(1, -1), intArrayOf(xs[it], y), LinearOp.EQ, 0))
+        factors.add(Linear.reified(Lit.make(aux, true), intArrayOf(1, -1), intArrayOf(xs[it], y), LinearOp.EQ, 0))
         Lit.make(aux, true)
     }
     factors.add(Cardinality(eqLits, min = 1, max = xs.size))
@@ -367,7 +366,7 @@ private fun FlatZincCompiler.emitCountComparison(
     }
     val lits = IntArray(xs.size) { i ->
         val aux = allocBool("__${tag}_${xs[i]}_eq_$v")
-        factors.add(ReifiedLinear(aux, longArrayOf(1), intArrayOf(xs[i]), LinearOp.EQ, v))
+        factors.add(Linear.reified(Lit.make(aux, true), longArrayOf(1), intArrayOf(xs[i]), LinearOp.EQ, v))
         Lit.make(aux, true)
     }
     factors.add(Cardinality(lits, min = min.toInt(), max = max.toInt()))

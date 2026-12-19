@@ -1,7 +1,6 @@
 package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -98,15 +97,15 @@ class ProbingTest {
             numIntVars = 1,
             intDomains = arrayOf(IntDomain(0, 10)),
             factors = listOf(
-                ReifiedLinear(
-                    auxBoolVar = 0,
+                Linear.reified(
+                    activatorLit = Lit.make(0, true),
                     coeffs = intArrayOf(1),
                     vars = intArrayOf(0),
                     op = LinearOp.GE,
                     bound = 2,
                 ),
-                ReifiedLinear(
-                    auxBoolVar = 1,
+                Linear.reified(
+                    activatorLit = Lit.make(1, true),
                     coeffs = intArrayOf(1),
                     vars = intArrayOf(0),
                     op = LinearOp.GE,
@@ -146,8 +145,8 @@ class ProbingTest {
             numIntVars = 1,
             intDomains = arrayOf(IntDomain(0, 10)),
             factors = listOf(
-                ReifiedLinear(
-                    auxBoolVar = 0,
+                Linear.reified(
+                    activatorLit = Lit.make(0, true),
                     coeffs = intArrayOf(1),
                     vars = intArrayOf(0),
                     op = LinearOp.GE,
@@ -168,7 +167,7 @@ class ProbingTest {
             numIntVars = 1,
             intDomains = arrayOf(IntDomain(0, 100)),
             factors = listOf(
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.LE, -1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, -1),
             ),
             openIntHi = booleanArrayOf(true),
         )
@@ -186,8 +185,8 @@ class ProbingTest {
             numIntVars = 1,
             intDomains = arrayOf(IntDomain(0, 0)),
             factors = listOf(
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.LE, 3),
-                ReifiedLinear(1, intArrayOf(1), intArrayOf(0), LinearOp.GE, 10),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 3),
+                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 10),
                 Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
             ),
             openIntLo = booleanArrayOf(true),
@@ -207,8 +206,8 @@ class ProbingTest {
             numIntVars = 1,
             intDomains = arrayOf(IntDomain(0, 100)),
             factors = listOf(
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.LE, 5),
-                ReifiedLinear(1, intArrayOf(1), intArrayOf(0), LinearOp.LE, 7),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 5),
+                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 7),
                 Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
             ),
             openIntHi = booleanArrayOf(true),
@@ -228,7 +227,7 @@ class ProbingTest {
             numIntVars = 1,
             intDomains = arrayOf(IntDomain(0, 100)),
             factors = listOf(
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.GE, 6),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 6),
             ),
             openIntHi = booleanArrayOf(true),
         )

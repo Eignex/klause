@@ -1,7 +1,6 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.formats.flatzinc.linearObjective
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
@@ -185,7 +184,7 @@ class SourceDefinitionProjectionTest {
     fun `Boolean literal polarity should survive native objective materialization`() {
         val problem = Problem(
             1, 1, arrayOf(IntDomain(0, 1)),
-            arrayOf(ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0)),
+            arrayOf(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0)),
         )
         val hint = DefinitionHint.BooleanValue(0, Lit.make(0, false))
         val sweep = assertNotNull(DefinitionalSweep.fromSource(problem, listOf(hint)))

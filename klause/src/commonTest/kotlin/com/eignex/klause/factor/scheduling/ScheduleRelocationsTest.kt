@@ -1,11 +1,11 @@
 package com.eignex.klause.factor.scheduling
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.scheduling.internals.CumulativeLsState
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchModel
@@ -163,10 +163,10 @@ class ScheduleRelocationsTest {
     // and on a unary resource it shares with a fixed task D.
     private fun machineState(assumptions: Assumptions = Assumptions.None): LocalSearchState {
         val factors = arrayOf<Factor>(
-            ReifiedLinear(0, intArrayOf(1), intArrayOf(CHOICE), LinearOp.EQ, 0),
-            ReifiedLinear(1, intArrayOf(1), intArrayOf(CHOICE), LinearOp.EQ, 1),
-            ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-            ReifiedLinear(1, intArrayOf(1), intArrayOf(2), LinearOp.EQ, 1),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(CHOICE), LinearOp.EQ, 0),
+            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(CHOICE), LinearOp.EQ, 1),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 1),
             Cumulative(intArrayOf(START, 4), longArrayOf(2, 4), longArrayOf(1, 1), 1, resourceVars = intArrayOf(1, 6)),
             Cumulative(intArrayOf(START, 5), longArrayOf(2, 1), longArrayOf(1, 1), 1, resourceVars = intArrayOf(2, 6)),
             Cumulative.unary(intArrayOf(START, 7), longArrayOf(2, 2)),

@@ -6,7 +6,6 @@ import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.backtrack.toBacktrackParams
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearPropagator
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.formats.flatzinc.linearObjective
@@ -109,9 +108,9 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     fun `a Boolean fallback should keep analysis available after blocking a model`() {
         val native = PropagationSession(Problem(1, 3,
             arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 7)), arrayOf(
-                ReifiedLinear(0, intArrayOf(-1), intArrayOf(0), LinearOp.LE, -2),
+                Linear.reified(Lit.make(0, true), intArrayOf(-1), intArrayOf(0), LinearOp.LE, -2),
                 Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-                ReifiedLinear(0, intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
             )), pbLearning = true).apply {
             enableIntegerRowLearning()
             configureMixedIntegerBlockFastPath(true)
@@ -418,8 +417,8 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
         val native = PropagationSession(Problem(2, 4,
             arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24), IntDomain(0, 36)), arrayOf(
                 Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-                ReifiedLinear(0, intArrayOf(2, 1, -1), intArrayOf(0, 2, 3), LinearOp.LE, 0),
-                ReifiedLinear(1, intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(2, 1, -1), intArrayOf(0, 2, 3), LinearOp.LE, 0),
+                Linear.reified(Lit.make(1, true), intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
             )), pbLearning = false).apply { enableIntegerRowLearning() }
         val trace = ArithmeticLearningTrace(1024, 65536)
         native.explanationState.arithmeticLearningTrace = trace
@@ -555,8 +554,8 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
         val native = PropagationSession(Problem(2, 4,
             arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24), IntDomain(0, 36)), arrayOf(
                 Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-                ReifiedLinear(0, intArrayOf(2, 1, -1), intArrayOf(0, 2, 3), LinearOp.LE, 0),
-                ReifiedLinear(1, intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(2, 1, -1), intArrayOf(0, 2, 3), LinearOp.LE, 0),
+                Linear.reified(Lit.make(1, true), intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
             )), pbLearning = false).apply { enableIntegerRowLearning() }
         val peer = object : SearchComponent {
             override fun initialize(context: SearchContext): ComponentResult =
@@ -583,8 +582,8 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
         val native = PropagationSession(Problem(2, 4,
             arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24), IntDomain(0, 36)), arrayOf(
                 Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-                ReifiedLinear(0, intArrayOf(2, 1, -1), intArrayOf(0, 2, 3), LinearOp.LE, 0),
-                ReifiedLinear(1, intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(2, 1, -1), intArrayOf(0, 2, 3), LinearOp.LE, 0),
+                Linear.reified(Lit.make(1, true), intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
             )), pbLearning = false).apply { enableIntegerRowLearning() }
         assertIs<PropagationResult.Implied>(native.pinBool(0, true))
         assertIs<PropagationResult.Implied>(native.pinBool(1, true))
@@ -803,7 +802,7 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     fun `a consumed guarded row should retire after its historical reason retracts`() {
         val native = PropagationSession(Problem(2, 3,
             arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)), arrayOf(
-                ReifiedLinear(0, intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
                 Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
             )), pbLearning = false).apply { enableIntegerRowLearning() }
         assertIs<PropagationResult.Implied>(native.pinBool(0, true))
@@ -834,7 +833,7 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     fun `an incidental hole should preserve a learned row guard`() {
         val native = PropagationSession(Problem(1, 3,
             arrayOf(IntDomain(0, 6), IntDomain(0, 12).excludeValue(2), IntDomain(0, 24)), arrayOf(
-                ReifiedLinear(0, intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
                 Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
             ))).apply { enableIntegerRowLearning() }
         assertIs<PropagationResult.Implied>(native.pinBool(0, true))
@@ -1240,7 +1239,7 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     fun `a reified source reason should retain its Boolean condition in the row and fallback`() {
         val native = PropagationSession(Problem(1, 3,
             arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)), arrayOf(
-                ReifiedLinear(0, intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
                 Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
             ))).apply { enableIntegerRowLearning() }
         assertIs<PropagationResult.Implied>(native.pinBool(0, true))

@@ -1,13 +1,13 @@
 package com.eignex.klause.lp
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.floorBigInt
@@ -103,7 +103,7 @@ class LinearRowLpProjectionTest {
     fun `reified integer row should keep its big M relaxation`() {
         val builder = RecordingBuilder()
 
-        ReifiedLinear(1, longArrayOf(2), intArrayOf(0), LinearOp.LE, 5).emitLpRelaxation(builder)
+        Linear.reified(Lit.make(1, true), longArrayOf(2), intArrayOf(0), LinearOp.LE, 5).emitLpRelaxation(builder)
 
         assertEquals(2, builder.bigMRows)
     }

@@ -104,7 +104,7 @@ internal object CoverColumnDominance {
             if (!work.visit()) return CoverDominanceResult(changed = false, interrupted = true)
             val row = matrix.rowOrNull(slot)
             if (row != null) {
-                // Any MatrixRow (Cardinality, PseudoBoolean, ReifiedLinear, etc.) excludes its Boolean columns.
+                // Any MatrixRow (Cardinality, PseudoBoolean, reified Linear, etc.) excludes its Boolean columns.
                 for (k in 0 until row.size) {
                     val ref = row.refs[k]
                     if (Term.isBool(ref)) {

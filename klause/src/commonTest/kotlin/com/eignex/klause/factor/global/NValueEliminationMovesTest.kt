@@ -2,7 +2,6 @@ package com.eignex.klause.factor.global
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
@@ -38,7 +37,7 @@ class NValueEliminationMovesTest {
                 arrayOf<Factor>(
                     NValue(0, xs),
                     Linear(intArrayOf(1, -1), intArrayOf(0, 5), LinearOp.EQ, 0),
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
                 ),
             )
             val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
@@ -388,10 +387,10 @@ class NValueEliminationMovesTest {
             arrayOf(IntDomain(0, 2), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 2), IntDomain(0, 2)),
             arrayOf<Factor>(
                 NValue(0, intArrayOf(1, 1, 2, 2)),
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(3), LinearOp.EQ, 0),
-                ReifiedLinear(1, intArrayOf(1), intArrayOf(2), LinearOp.EQ, 1),
-                ReifiedLinear(1, intArrayOf(1), intArrayOf(4), LinearOp.EQ, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(3), LinearOp.EQ, 0),
+                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(4), LinearOp.EQ, 0),
             ),
         )
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
@@ -465,7 +464,7 @@ class NValueEliminationMovesTest {
             arrayOf(IntDomain(1, 2), IntDomain(0, 1), IntDomain(0, 1)),
             arrayOf<Factor>(
                 NValue(0, intArrayOf(1, 1, 2, 2)),
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
             ),
         )
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
@@ -621,9 +620,9 @@ class NValueEliminationMovesTest {
                 ),
                 arrayOf<Factor>(
                     NValue(0, intArrayOf(1, 2, 3, 4)),
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(3), LinearOp.EQ, 1),
-                    ReifiedLinear(1, intArrayOf(1), intArrayOf(4), LinearOp.EQ, 1),
-                    ReifiedLinear(2, intArrayOf(1), intArrayOf(5), LinearOp.EQ, 0),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(3), LinearOp.EQ, 1),
+                    Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(4), LinearOp.EQ, 1),
+                    Linear.reified(Lit.make(2, true), intArrayOf(1), intArrayOf(5), LinearOp.EQ, 0),
                     Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true))),
                 ),
             )
@@ -674,17 +673,17 @@ class NValueEliminationMovesTest {
                 ),
                 arrayOf<Factor>(
                     NValue(0, intArrayOf(1, 2, 3, 4)),
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(3), LinearOp.EQ, 1),
-                    ReifiedLinear(1, intArrayOf(1), intArrayOf(4), LinearOp.EQ, 1),
-                    ReifiedLinear(
-                        2,
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(3), LinearOp.EQ, 1),
+                    Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(4), LinearOp.EQ, 1),
+                    Linear.reified(
+                        Lit.make(2, true),
                         intArrayOf(1, -1),
                         if (constantFirst) intArrayOf(7, 5) else intArrayOf(5, 7),
                         LinearOp.NE,
                         0,
                     ),
-                    ReifiedLinear(
-                        2,
+                    Linear.reified(
+                        Lit.make(2, true),
                         intArrayOf(1, -1),
                         if (constantFirst) intArrayOf(7, 6) else intArrayOf(6, 7),
                         LinearOp.NE,
@@ -742,11 +741,11 @@ class NValueEliminationMovesTest {
             ),
             arrayOf<Factor>(
                 NValue(0, intArrayOf(1, 2, 3)),
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(3), LinearOp.EQ, 0),
-                ReifiedLinear(1, intArrayOf(1), intArrayOf(4), LinearOp.EQ, 0),
-                ReifiedLinear(2, intArrayOf(1), intArrayOf(3), LinearOp.EQ, 1),
-                ReifiedLinear(3, intArrayOf(1), intArrayOf(5), LinearOp.EQ, 0),
-                ReifiedLinear(4, intArrayOf(1), intArrayOf(6), LinearOp.EQ, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(3), LinearOp.EQ, 0),
+                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(4), LinearOp.EQ, 0),
+                Linear.reified(Lit.make(2, true), intArrayOf(1), intArrayOf(3), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(3, true), intArrayOf(1), intArrayOf(5), LinearOp.EQ, 0),
+                Linear.reified(Lit.make(4, true), intArrayOf(1), intArrayOf(6), LinearOp.EQ, 0),
                 Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
                 Clause(intArrayOf(Lit.make(2, false), Lit.make(3, true))),
                 Clause(intArrayOf(Lit.make(2, false), Lit.make(4, true))),

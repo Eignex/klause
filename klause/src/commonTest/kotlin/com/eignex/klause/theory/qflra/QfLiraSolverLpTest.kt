@@ -1,7 +1,6 @@
 package com.eignex.klause.theory.qflra
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearForm
@@ -114,7 +113,7 @@ class QfLiraSolverLpTest {
                     Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
                     LinearOp.LE, 4.0,
                 ),
-                ReifiedLinear(1, intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
+                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
             ),
         )
         ExactLiraSearchComponent(source).use { component ->
@@ -313,7 +312,7 @@ class QfLiraSolverLpTest {
             1,
             intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(0, 0), open, open),
             factors = arrayOf(
-                ReifiedLinear(0, intArrayOf(2, -2), intArrayOf(0, 1), LinearOp.GE, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(2, -2), intArrayOf(0, 1), LinearOp.GE, 1),
                 Linear(intArrayOf(2, -2), intArrayOf(0, 1), LinearOp.LE, 3),
                 Linear(intArrayOf(2, 2), intArrayOf(0, 1), LinearOp.GE, 1),
             ),
@@ -437,7 +436,7 @@ class QfLiraSolverLpTest {
         val source = Problem(
             1,
             intBounds = IntBounds.fromModelBounds(longArrayOf(-1), longArrayOf(0), null, null),
-            factors = arrayOf(ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0)),
+            factors = arrayOf(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0)),
         )
         ExactLiraSearchComponent(source).use { component ->
             val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(1))
@@ -760,7 +759,7 @@ class QfLiraSolverLpTest {
             1,
             intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(0, 0), open, open),
             factors = arrayOf(
-                ReifiedLinear(0, intArrayOf(2, -2), intArrayOf(0, 1), LinearOp.GE, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(2, -2), intArrayOf(0, 1), LinearOp.GE, 1),
                 Linear(intArrayOf(2, -2), intArrayOf(0, 1), LinearOp.LE, 3),
                 Linear(intArrayOf(2, 2), intArrayOf(0, 1), LinearOp.GE, 1),
             ),

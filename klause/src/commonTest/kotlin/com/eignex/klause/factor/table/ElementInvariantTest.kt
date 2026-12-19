@@ -3,10 +3,10 @@ package com.eignex.klause.factor.table
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchModel
@@ -170,8 +170,8 @@ class ElementInvariantTest {
             val factors = arrayOf<Factor>(
                 Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
                 Element(2, 3, longArrayOf(1, 1, 1, 9), arrIsVars = false, indexOffset = 0),
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(4), LinearOp.EQ, bound),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(4), LinearOp.EQ, bound),
                 Product(4, 6, 5),
             )
             val problem = Problem(
@@ -221,8 +221,8 @@ class ElementInvariantTest {
             val factors = arrayOf<Factor>(
                 Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
                 Element(2, 3, cells, arrIsVars = false, indexOffset = 0),
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, bound),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, bound),
             )
             val problem = Problem(
                 1,
@@ -279,7 +279,7 @@ class ElementInvariantTest {
             val factors = arrayOf<Factor>(
                 Linear(longArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 2 * rowOffset + colOffset),
                 Element(2, 3, longArrayOf(1, 1, 1, 9), arrIsVars = false, indexOffset = 0),
-                ReifiedLinear(0, longArrayOf(1), intArrayOf(0), LinearOp.EQ, rowOffset + 1),
+                Linear.reified(Lit.make(0, true), longArrayOf(1), intArrayOf(0), LinearOp.EQ, rowOffset + 1),
             )
             val problem = Problem(
                 1,

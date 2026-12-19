@@ -4,7 +4,6 @@ import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -54,8 +53,10 @@ internal inline fun ProblemBuilder.newBooleanInt(
     freshInt: (IntDomain) -> Int = { newInt(it) },
 ): Int {
     val result = freshInt(IntDomain(0, 1))
-    factors += ReifiedLinear(Lit.variable(literal), intArrayOf(1), intArrayOf(result), LinearOp.EQ,
-        if (Lit.isPositive(literal)) 1 else 0)
+    factors += Linear.reified(
+        Lit.make(Lit.variable(literal), true), intArrayOf(1), intArrayOf(result), LinearOp.EQ,
+        if (Lit.isPositive(literal)) 1 else 0,
+    )
     return result
 }
 

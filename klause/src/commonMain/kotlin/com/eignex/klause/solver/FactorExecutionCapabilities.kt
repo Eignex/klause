@@ -167,7 +167,7 @@ private fun Factor.generalExecutionCapabilities(): FactorExecutionCapabilities? 
         Product.Kind.REAL -> if (finiteChoices?.hasGuards == true || finiteChoices?.size == 1) realArithmetic else
             realArithmetic.copy(relaxation = RelaxationCapability.NONE)
     }
-    is Increasing, is ReifiedLinear -> boundRelaxation
+    is Increasing -> boundRelaxation
     is LinearIndicator, is LinearIntervalIndicator ->
         if (variables.reals.isNotEmpty()) realArithmetic else filteringRelaxation
     is Linear -> when {

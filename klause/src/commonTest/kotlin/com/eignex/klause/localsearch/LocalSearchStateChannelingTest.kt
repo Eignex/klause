@@ -2,11 +2,11 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorReduction
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
@@ -29,8 +29,8 @@ class LocalSearchStateChannelingTest {
                 4,
                 domains,
                 arrayOf<Factor>(
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, bound),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, bound),
                     rewrite.replacement.single(),
                 ),
             )
@@ -94,8 +94,8 @@ class LocalSearchStateChannelingTest {
                 4,
                 domains,
                 arrayOf<Factor>(
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
                     Linear(intArrayOf(1, -3), intArrayOf(3, 1), LinearOp.EQ, 0),
                 ),
             )
@@ -151,9 +151,9 @@ class LocalSearchStateChannelingTest {
             2,
             arrayOf(IntDomain(0, 2), IntDomain(0, 1)),
             arrayOf<Factor>(
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
             ),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
@@ -184,10 +184,10 @@ class LocalSearchStateChannelingTest {
                     IntDomain(0, 3),
                 ),
                 arrayOf<Factor>(
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, bound),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, bound),
                     Product(1, 2, 3),
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(4), LinearOp.EQ, 1 - bound),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(4), LinearOp.EQ, 1 - bound),
                     Product(4, 2, 5),
                 ),
             )
@@ -229,8 +229,8 @@ class LocalSearchStateChannelingTest {
                 3,
                 arrayOf(IntDomain(0, 2), IntDomain(0, 1), IntDomain(0, 0)),
                 arrayOf<Factor>(
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
                     Product(2, 2, 1),
                 ),
             )
@@ -260,8 +260,8 @@ class LocalSearchStateChannelingTest {
             2,
             arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
             arrayOf<Factor>(
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
             ),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
@@ -283,8 +283,8 @@ class LocalSearchStateChannelingTest {
             2,
             arrayOf(IntDomain(0, 2), IntDomain(0, 0)),
             arrayOf<Factor>(
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
             ),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))

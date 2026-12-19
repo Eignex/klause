@@ -1,6 +1,6 @@
 package com.eignex.klause.presolve
 
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
@@ -108,7 +108,7 @@ class ImplicationGraphTest {
             factors = arrayOf<Factor>(
                 Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
                 Clause(intArrayOf(Lit.make(1, false), Lit.make(0, true))),
-                ReifiedLinear(1, intArrayOf(1), intArrayOf(0), LinearOp.LE, 3),
+                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 3),
             ),
         )
 

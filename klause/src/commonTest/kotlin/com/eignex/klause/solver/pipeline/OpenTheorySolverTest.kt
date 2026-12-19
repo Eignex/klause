@@ -5,7 +5,6 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.formats.smtlib.SmtLib
@@ -178,7 +177,7 @@ class OpenTheorySolverTest {
             factors = arrayOf(
                 Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 1),
                 Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 0),
-                ReifiedLinear(0, intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
             ),
         )
         model.componentPlan().search(model, emptyMap()).use { planned ->
@@ -197,9 +196,9 @@ class OpenTheorySolverTest {
             numBoolVars = 3,
             intBounds = IntBounds.fromModelBounds(LongArray(3), LongArray(3), open, open),
             factors = arrayOf(
-                ReifiedLinear(0, intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
                 Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.LE, 0),
-                ReifiedLinear(1, intArrayOf(1, -1), intArrayOf(0, 2), LinearOp.GE, 1),
+                Linear.reified(Lit.make(1, true), intArrayOf(1, -1), intArrayOf(0, 2), LinearOp.GE, 1),
             ),
         )
 
@@ -254,7 +253,7 @@ class OpenTheorySolverTest {
             factors = arrayOf(
                 Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
                 Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.LE, 0),
-                ReifiedLinear(0, intArrayOf(1, -1), intArrayOf(0, 2), LinearOp.GE, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1, -1), intArrayOf(0, 2), LinearOp.GE, 1),
             ),
         )
         val plan = model.componentPlan()
@@ -271,7 +270,7 @@ class OpenTheorySolverTest {
         val model = Problem(
             numBoolVars = 1,
             intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), open, open),
-            factors = arrayOf(ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.LE, 0)),
+            factors = arrayOf(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 0)),
         )
         model.componentPlan().search(model, emptyMap()).use { planned ->
             val session = planned.session

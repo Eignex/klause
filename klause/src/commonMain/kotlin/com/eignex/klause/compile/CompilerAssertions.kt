@@ -1,7 +1,6 @@
 package com.eignex.klause.compile
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
@@ -506,7 +505,7 @@ internal fun Lowering.emitTopLevelCmp(coeffs: Map<String, Int>, op: IntCmpOp, bo
         IntCmpOp.NE -> {
             // aux ↔ Σ = bound; assert ¬aux.
             val aux = newBoolVar()
-            factors += ReifiedLinear(aux, coeffArr, varIds, LinearOp.EQ, bound)
+            factors += Linear.reified(Lit.make(aux, true), coeffArr, varIds, LinearOp.EQ, bound)
             factors += Clause(intArrayOf(Lit.make(aux, positive = false)))
         }
 

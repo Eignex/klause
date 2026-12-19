@@ -1,7 +1,6 @@
 package com.eignex.klause.lp.bounding
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -701,7 +700,7 @@ class LpPropagatorTest {
             1,
             1,
             arrayOf(IntDomain(3, 10)),
-            arrayOf(ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.GE, 8)),
+            arrayOf(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 8)),
         )
         var live = problem.finiteIntDomain(0).withMinAtLeast(4L)
         val domains = object : RelaxationDomains {

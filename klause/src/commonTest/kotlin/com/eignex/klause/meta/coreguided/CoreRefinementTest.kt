@@ -1,7 +1,7 @@
 package com.eignex.klause.meta.coreguided
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -83,7 +83,7 @@ class CoreRefinementTest {
     @Test
     fun `oll probes a seed refuted by a caller integer pin`() {
         val problem = Problem(3, 1, arrayOf(IntDomain(0, 2)), arrayOf(
-            ReifiedLinear(2, longArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
+            Linear.reified(Lit.make(2, true), longArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
         )).bake()
         val params = BacktrackParams(assumptions = Assumptions(ints = mapOf(0 to 1L)))
         val search = CoreGuidedSearch(problem, LinearObjective(longArrayOf(1, 100, 100)), params,

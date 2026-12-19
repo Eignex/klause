@@ -75,8 +75,8 @@ class ComparisonClauseTest {
                         IntDomain(0, 3),
                     ),
                     arrayOf<Factor>(
-                        ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                        ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, bound),
+                        Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
+                        Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, bound),
                         Product(1, 2, 3),
                         ComparisonClause(intArrayOf(3), arrayOf(op), longArrayOf(constant)),
                     ),
@@ -119,8 +119,8 @@ class ComparisonClauseTest {
             "output owner",
         )) {
             val factors = arrayOf<Factor>(
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
                 Product(1, 2, 3),
                 ComparisonClause(intArrayOf(3), arrayOf(LinearOp.EQ), longArrayOf(0)),
             ) + if (protection == "choice definition") arrayOf<Factor>(Product(4, 4, 0)) else emptyArray()
@@ -173,12 +173,12 @@ class ComparisonClauseTest {
                 IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 1),
             ),
             arrayOf<Factor>(
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(3), LinearOp.EQ, 1),
-                ReifiedLinear(1, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
-                ReifiedLinear(1, intArrayOf(1), intArrayOf(4), LinearOp.EQ, 1),
-                ReifiedLinear(2, intArrayOf(1), intArrayOf(2), LinearOp.EQ, 0),
-                ReifiedLinear(2, intArrayOf(1), intArrayOf(5), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(3), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
+                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(4), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(2, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 0),
+                Linear.reified(Lit.make(2, true), intArrayOf(1), intArrayOf(5), LinearOp.EQ, 1),
                 Product(3, 6, 7), Product(4, 6, 8), Product(5, 6, 9),
                 ComparisonClause(intArrayOf(7, 8, 9, 10), Array(4) { LinearOp.EQ }, LongArray(4)),
             ),
@@ -217,8 +217,8 @@ class ComparisonClauseTest {
                     IntDomain(if (restriction == "output domain") 1 else 0, 3),
                 ),
                 arrayOf<Factor>(
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
                     Product(1, 2, 3),
                     ComparisonClause(
                         intArrayOf(3),
@@ -246,8 +246,8 @@ class ComparisonClauseTest {
             4,
             arrayOf(IntDomain(0, 2), IntDomain(0, 1), IntDomain(3, 3), IntDomain(0, 3)),
             arrayOf<Factor>(
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
                 Product(1, 2, 3),
                 ComparisonClause(intArrayOf(3), arrayOf(LinearOp.EQ), longArrayOf(0)),
                 Clause(intArrayOf(Lit.make(0, true))),
@@ -355,8 +355,8 @@ class ComparisonClauseTest {
                 arrayOf(IntDomain(0, 10), IntDomain(0, 1), IntDomain(3, 3), IntDomain(0, 3)),
                 arrayOf<Factor>(
                     ComparisonClause(intArrayOf(0), arrayOf(LinearOp.EQ), longArrayOf(8)),
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 8),
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, bound),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 8),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, bound),
                     Product(1, 2, 3),
                 ),
             )
@@ -397,7 +397,7 @@ class ComparisonClauseTest {
                 arrayOf(IntDomain(0, 10)),
                 arrayOf<Factor>(
                     ComparisonClause(intArrayOf(0), arrayOf(LinearOp.EQ), longArrayOf(8)),
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 8),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 8),
                 ),
             )
             val assumptions = if (protection == "pin") Assumptions.None.withInt(0, 0) else Assumptions.None

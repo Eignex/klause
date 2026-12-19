@@ -2,7 +2,6 @@ package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
@@ -149,8 +148,8 @@ class CpToLpRelaxationTest {
             numIntVars = 1,
             intDomains = arrayOf(IntDomain(0, 10)),
             factors = arrayOf<Factor>(
-                ReifiedLinear(
-                    auxBoolVar = 0,
+                Linear.reified(
+                    activatorLit = Lit.make(0, true),
                     coeffs = intArrayOf(1),
                     vars = intArrayOf(0),
                     op = LinearOp.GE,
@@ -172,8 +171,8 @@ class CpToLpRelaxationTest {
             intDomains = arrayOf(IntDomain(0, 10)),
             factors = arrayOf<Factor>(
                 Clause(intArrayOf(Lit.make(0, true))),
-                ReifiedLinear(
-                    auxBoolVar = 0,
+                Linear.reified(
+                    activatorLit = Lit.make(0, true),
                     coeffs = intArrayOf(1),
                     vars = intArrayOf(0),
                     op = LinearOp.GE,
@@ -194,8 +193,8 @@ class CpToLpRelaxationTest {
             numIntVars = 1,
             intDomains = arrayOf(IntDomain(0, 1)),
             factors = arrayOf<Factor>(
-                ReifiedLinear(
-                    auxBoolVar = 0,
+                Linear.reified(
+                    activatorLit = Lit.make(0, true),
                     coeffs = intArrayOf(1),
                     vars = intArrayOf(0),
                     op = LinearOp.EQ,

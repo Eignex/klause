@@ -3,7 +3,6 @@ package com.eignex.klause.presolve
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.formats.mps.mpsSemantics
 import com.eignex.klause.ir.Factor
@@ -116,9 +115,9 @@ class MatrixRowSweepTest {
             intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
             factors = listOf(
                 // Always true over [0..2, 0..2]: x0 + x1 <= 10 -> pin b0 = true.
-                ReifiedLinear(0, intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10),
+                Linear.reified(Lit.make(0, true), intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10),
                 // Always false over [0..2, 0..2]: x0 + x1 >= 10 -> pin b1 = false.
-                ReifiedLinear(1, intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 10),
+                Linear.reified(Lit.make(1, true), intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 10),
                 // Lower side >= -5 is vacuous; upper side <= 2 survives.
                 Linear.exactInterval(
                     intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
@@ -293,8 +292,8 @@ class MatrixRowSweepTest {
             numIntVars = 2,
             intDomains = arrayOf(IntDomain(0, 4), IntDomain(0, 1)),
             factors = listOf(
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 2),
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 2),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
                 Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
             ),
         )

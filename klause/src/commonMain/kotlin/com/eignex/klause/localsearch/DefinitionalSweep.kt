@@ -5,7 +5,6 @@ import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.Factor
@@ -27,6 +26,11 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntObjectMap
+import com.eignex.util.numbers.BIG_ZERO
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.compareTo
+import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.times
 
 /**
  * Topologically ordered functional definitions over integer, Boolean, set-membership and element outputs. Sweeping
@@ -861,19 +865,32 @@ class DefinitionalSweep internal constructor(
         for (i in factors.indices) {
             if (i % INITIALIZATION_BATCH == 0) yield(Unit)
             val f = factors[i]
-            if (f !is ReifiedLinear) continue
-            if (maintainedBools(f.auxBoolVar)) continue
-            if (frozenBool(f.auxBoolVar)) continue
-            val row = f.integerConstants ?: continue
-            var sum = 0L
-            for (k in f.vars.indices) sum += row.coeff(k) * assignment.intValue(f.vars[k])
-            val holds = when (f.op) {
-                LinearOp.LE -> sum <= row.bound
-                LinearOp.GE -> sum >= row.bound
-                LinearOp.EQ -> sum == row.bound
-                LinearOp.NE -> sum != row.bound
+            if (f !is Linear || !f.isReifiedIntegerRow) continue
+            val aux = f.activatorBoolVar
+            if (maintainedBools(aux)) continue
+            if (frozenBool(aux)) continue
+            val row = f.integerConstants
+            val holds = if (row != null) {
+                var sum = 0L
+                for (k in f.vars.indices) sum += row.coeff(k) * assignment.intValue(f.vars[k])
+                when (f.op) {
+                    LinearOp.LE -> sum <= row.bound
+                    LinearOp.GE -> sum >= row.bound
+                    LinearOp.EQ -> sum == row.bound
+                    LinearOp.NE -> sum != row.bound
+                }
+            } else {
+                val wide = f.wideConstants ?: continue
+                var sum = BIG_ZERO
+                for (k in f.vars.indices) sum += wide.exactCoeff(k) * bigIntOf(assignment.intValue(f.vars[k]))
+                when (f.op) {
+                    LinearOp.LE -> sum <= wide.bound
+                    LinearOp.GE -> sum >= wide.bound
+                    LinearOp.EQ -> sum == wide.bound
+                    LinearOp.NE -> sum != wide.bound
+                }
             }
-            assignment.setBool(f.auxBoolVar, holds)
+            assignment.setBool(aux, holds)
         }
     }
 }

@@ -4,7 +4,6 @@ import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
@@ -65,7 +64,7 @@ class FactorRemapTest {
             "Cardinality" to Cardinality(intArrayOf(pos(0), pos(1)), 1, 2),
             "Xor" to Xor(intArrayOf(pos(0), pos(1)), 1),
             "PseudoBoolean" to PseudoBoolean(longArrayOf(1, 2), intArrayOf(pos(0), pos(1)), PbOp.LE, 2L),
-            "ReifiedLinear" to ReifiedLinear(2, intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3),
+            "ReifiedLinear" to Linear.reified(Lit.make(2, true), intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3),
             "ReifiedCardinality" to ReifiedCardinality(2, intArrayOf(pos(0), pos(1)), 1, 2),
             "ReifiedPseudoBoolean" to
                 ReifiedPseudoBoolean(2, longArrayOf(1, 1), intArrayOf(pos(0), pos(1)), PbOp.LE, 2L),
@@ -186,7 +185,8 @@ class FactorRemapTest {
         "AllDifferent(opt)" to AllDifferent(intArrayOf(6, 2), 0, 10, intArrayOf(pos(4), neg(1))),
         "ArrayMinMax" to ArrayMinMax(0, intArrayOf(7, 2, 5), max = true),
         "Product" to Product(8, 1, 4),
-        "ReifiedLinear" to ReifiedLinear(2, intArrayOf(3, -1, 2), intArrayOf(5, 0, 7), LinearOp.LE, 3),
+        "ReifiedLinear" to
+            Linear.reified(Lit.make(2, true), intArrayOf(3, -1, 2), intArrayOf(5, 0, 7), LinearOp.LE, 3),
         "Linear" to Linear(intArrayOf(3, -1, 2), intArrayOf(5, 0, 7), LinearOp.LE, 3),
         "Linear(wide)" to Linear(
             intArrayOf(5, 0, 7),

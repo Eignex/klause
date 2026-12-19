@@ -63,7 +63,6 @@ internal enum class FactorKind {
     PSEUDO_BOOLEAN,
     XOR,
     LINEAR,
-    REIFIED_LINEAR,
     REIFIED_PSEUDO_BOOLEAN,
     REIFIED_CARDINALITY,
     ALL_DIFFERENT,

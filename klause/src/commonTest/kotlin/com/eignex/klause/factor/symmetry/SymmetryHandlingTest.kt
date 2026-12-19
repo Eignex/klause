@@ -1,10 +1,11 @@
 package com.eignex.klause.factor.symmetry
 
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.codec.FactorCodecs
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.propagation.bake
@@ -22,8 +23,8 @@ class SymmetryHandlingTest {
 
         for (factor in listOf(symmetry, decoded)) {
             val problem = Problem(2, 2, Array(2) { IntDomain(0, 1) }, listOf(
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                ReifiedLinear(1, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
+                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
                 factor,
             ))
 
@@ -40,8 +41,8 @@ class SymmetryHandlingTest {
             listOf(intArrayOf(1, 0) to intArrayOf(1, 0)), intArrayOf(2, 3, 0, 1),
         )
         val problem = Problem(2, 2, Array(2) { IntDomain(0, 1) }, listOf(
-            ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0).remap(mapping),
-            ReifiedLinear(1, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0).remap(mapping),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0).remap(mapping),
+            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0).remap(mapping),
             symmetry.remap(mapping),
         ))
 

@@ -3,7 +3,6 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.Factor
@@ -80,8 +79,8 @@ class LiteralChannelRepairTest {
                 2,
                 arrayOf(IntDomain(0, 89), IntDomain(0, 1)),
                 arrayOf<Factor>(
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 42),
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 42),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
                 ),
             )
             val lowered = Problem(
@@ -116,8 +115,8 @@ class LiteralChannelRepairTest {
                 2,
                 arrayOf(IntDomain(0, 89), IntDomain(0, 1)),
                 arrayOf<Factor>(
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 42),
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 42),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
                 ),
             )
             val lowered = Problem(
@@ -154,8 +153,8 @@ class LiteralChannelRepairTest {
                 arrayOf(IntDomain(0, 1), IntDomain(0, 2), IntDomain(0, 8), IntDomain(0, 1)),
                 arrayOf<Factor>(
                     Linear(intArrayOf(6, 1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(2), LinearOp.EQ, 8),
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(3), LinearOp.EQ, 1),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 8),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(3), LinearOp.EQ, 1),
                 ),
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
@@ -186,8 +185,8 @@ class LiteralChannelRepairTest {
                 arrayOf(IntDomain(0, 1), IntDomain(0, 2), IntDomain(0, 8), IntDomain(0, 1)),
                 arrayOf<Factor>(
                     Linear(intArrayOf(6, 1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(2), LinearOp.EQ, 8),
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(3), LinearOp.EQ, 1),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 8),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(3), LinearOp.EQ, 1),
                 ),
             )
             val assumptions = when (protection) {
@@ -217,7 +216,7 @@ class LiteralChannelRepairTest {
             arrayOf(IntDomain(0, 1), IntDomain(0, 2), IntDomain(0, 8)),
             arrayOf<Factor>(
                 Linear(intArrayOf(6, 1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(2), LinearOp.EQ, 8),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 8),
             ),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
@@ -239,8 +238,8 @@ class LiteralChannelRepairTest {
                 2,
                 arrayOf(IntDomain(0, 2), IntDomain(0, 1)),
                 arrayOf<Factor>(
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
                     Clause(intArrayOf(Lit.make(0, true))),
                 ),
             )
@@ -280,8 +279,8 @@ class LiteralChannelRepairTest {
                 2,
                 arrayOf(IntDomain(0, 8), IntDomain(0, 1)),
                 arrayOf<Factor>(
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, bound),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, bound),
                     Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
                     Clause(intArrayOf(Lit.make(0, bound == 1))),
                 ),
@@ -314,9 +313,9 @@ class LiteralChannelRepairTest {
             3,
             arrayOf(IntDomain(0, 2), IntDomain(0, 1), IntDomain(0, 1)),
             arrayOf<Factor>(
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(2), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 1),
             ),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
@@ -347,8 +346,8 @@ class LiteralChannelRepairTest {
                 2,
                 arrayOf(IntDomain(0, 2), IntDomain(0, 1)),
                 arrayOf<Factor>(
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
                 ),
             )
             val assumptions = when (protection) {
@@ -383,8 +382,8 @@ class LiteralChannelRepairTest {
                     IntDomain(if (missing == "channel") 1L else 0L, 1L),
                 ),
                 arrayOf<Factor>(
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
                 ),
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
@@ -408,8 +407,8 @@ class LiteralChannelRepairTest {
             arrayOf(IntDomain(0, 2), IntDomain(2, 2), IntDomain(0, 2), IntDomain(0, 1)),
             arrayOf<Factor>(
                 ArrayMinMax(2, intArrayOf(0, 1), false),
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(2), LinearOp.EQ, 0),
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(3), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(3), LinearOp.EQ, 1),
                 Linear(intArrayOf(1), intArrayOf(3), LinearOp.EQ, 0),
             ),
         )
@@ -444,14 +443,14 @@ class LiteralChannelRepairTest {
                     2,
                     arrayOf(domain, IntDomain(0, 1)),
                     arrayOf<Factor>(
-                        ReifiedLinear(
-                            0,
+                        Linear.reified(
+                            Lit.make(0, true),
                             intArrayOf(1),
                             intArrayOf(0),
                             op,
                             if (op == LinearOp.LE || op == LinearOp.GE) 0 else 1,
                         ),
-                        ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+                        Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
                     ),
                 )
                 val sweep = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1)))
@@ -489,8 +488,8 @@ class LiteralChannelRepairTest {
                 4,
                 arrayOf(IntDomain(0, 2), IntDomain(0, 1), IntDomain(3, 3), IntDomain(0, 3)),
                 arrayOf<Factor>(
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(0), op, 1),
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), op, 1),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
                     Product(1, 2, 3),
                     Linear(intArrayOf(1), intArrayOf(3), LinearOp.EQ, 0),
                 ),
@@ -533,8 +532,8 @@ class LiteralChannelRepairTest {
                 2,
                 arrayOf(IntDomain(-1, 1), IntDomain(0, 1)),
                 arrayOf<Factor>(
-                    ReifiedLinear(0, longArrayOf(1), intArrayOf(0), op, bound),
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+                    Linear.reified(Lit.make(0, true), longArrayOf(1), intArrayOf(0), op, bound),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
                 ),
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))

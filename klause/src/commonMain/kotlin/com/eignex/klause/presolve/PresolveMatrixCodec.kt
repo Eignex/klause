@@ -5,7 +5,6 @@ import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.factor.arithmetic.LinearStorage
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
@@ -255,15 +254,6 @@ internal object PresolveMatrixCodec {
                 )
             }
 
-            is ReifiedLinear -> matrix.addRow(
-                row = rowFromReifiedLinear(factor),
-                implied = isImplied,
-                origin = factor,
-                foldSingleVar = foldSingleVar,
-                markAsModified = markAsModified,
-                control = scan,
-            )
-
             is PseudoBoolean -> matrix.addRow(
                 row = rowFromPseudoBoolean(factor),
                 implied = isImplied,
@@ -446,11 +436,6 @@ internal object PresolveMatrixCodec {
                 }
             }
         }
-    }
-
-    internal fun rowFromReifiedLinear(factor: ReifiedLinear): MatrixRow {
-        val refs = IntArray(factor.vars.size) { Term.ofIntVar(factor.vars[it]) }
-        return rowFromConstants(refs, factor.constants, factor.op, strict = false, activator = factor.auxBoolVar)
     }
 
     internal fun rowFromPseudoBoolean(factor: PseudoBoolean): MatrixRow = rowFromLinearRow(factor)
@@ -906,7 +891,7 @@ internal object PresolveMatrixCodec {
             val coeffs = row.coeffs
             if (row.activator != LinearRow.ALWAYS) {
                 val (op, bound) = singleOpLong(row)
-                listOf(ReifiedLinear(row.activator, coeffs, vars, op, bound))
+                listOf(Linear.reified(Lit.make(row.activator, true), coeffs, vars, op, bound))
             } else if (row.excluded) {
                 listOf(Linear(coeffs, vars, LinearOp.NE, row.lower))
             } else if ((row.hasLower && row.hasUpper && row.lower != row.upper) ||
@@ -935,7 +920,7 @@ internal object PresolveMatrixCodec {
             val coeffs = row.coeffs
             if (row.activator != LinearRow.ALWAYS) {
                 val (op, bound) = singleOpWide(row)
-                listOf(ReifiedLinear(row.activator, vars, coeffs, op, bound))
+                listOf(Linear.reified(Lit.make(row.activator, true), vars, coeffs, op, bound))
             } else if (row.excluded) {
                 listOf(Linear(vars, coeffs, LinearOp.NE, checkNotNull(row.lower)))
             } else if ((row.hasLower && row.hasUpper && row.lower != row.upper) ||

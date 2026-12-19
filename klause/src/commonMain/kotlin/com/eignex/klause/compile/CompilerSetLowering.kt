@@ -1,7 +1,6 @@
 package com.eignex.klause.compile
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -312,8 +311,8 @@ internal fun Lowering.liftSetCard(expr: SetCard): IntRef {
         val id = intVarOf(intName)
         val boolId = layout.indicatorBoolIds[i]
         val auxBool = newBoolVar()
-        factors += ReifiedLinear(
-            auxBool,
+        factors += Linear.reified(
+            Lit.make(auxBool, true),
             intArrayOf(1),
             intArrayOf(id),
             LinearOp.EQ,

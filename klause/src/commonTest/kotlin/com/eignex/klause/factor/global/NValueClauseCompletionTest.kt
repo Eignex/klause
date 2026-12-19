@@ -1,6 +1,6 @@
 package com.eignex.klause.factor.global
 
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
@@ -28,8 +28,8 @@ class NValueClauseCompletionTest {
             2,
             Array(2) { IntDomain(0, 1) },
             arrayOf<Factor>(
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                ReifiedLinear(1, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
                 Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
             ),
         )
@@ -63,8 +63,8 @@ class NValueClauseCompletionTest {
             arrayOf<Factor>(
                 NValue(0, intArrayOf(1, 1, 3, 3)),
                 Element(1, 2, longArrayOf(0, 1), false, 0),
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(2), LinearOp.EQ, 0),
-                ReifiedLinear(1, intArrayOf(1), intArrayOf(2), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 0),
+                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 1),
             ),
         )
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))

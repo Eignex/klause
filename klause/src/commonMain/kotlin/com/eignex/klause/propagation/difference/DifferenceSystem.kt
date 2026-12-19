@@ -14,7 +14,7 @@ import com.eignex.klause.ir.VarRemap
 // rows are unsatisfiable exactly when the graph holds a negative cycle, a test over all of ℤ that needs no
 // variable bounds. A cycle is explained by the guards of its edges.
 //
-// Propagation-only: it is redundant with the Linear and ReifiedLinear rows posted alongside it, which
+// Propagation-only: it is redundant with the Linear rows posted alongside it, which
 // enforce each row for local search.
 internal class DifferenceSystem(
     // Endpoints are integer columns or private graph vertices; DifferenceFragment.ZERO is the constant.

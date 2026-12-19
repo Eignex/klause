@@ -153,8 +153,6 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
 
     is ReifiedCardinality -> ReifiedCardinalityPropagator(auxBoolVar, literals, min, max, boolVars, intVars)
 
-    is ReifiedLinear -> propagationView()
-
     is ReifiedPseudoBoolean -> {
         val words = integerConstants?.takeIf(::permitsLongPseudoBoolean)
         if (words != null) {

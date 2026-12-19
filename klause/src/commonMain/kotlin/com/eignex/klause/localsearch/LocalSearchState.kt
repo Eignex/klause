@@ -2,7 +2,6 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.DEFAULT_VIOLATION_SOFT_CAP
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.ir.IntDomain
@@ -97,7 +96,7 @@ class LocalSearchState private constructor(
     val factorDegree: IntArray = buffers.factorDegree
     val intPayload: IntArray = buffers.intPayload
 
-    /** Per-factor `Long` scratch: running sums of the weighted-sum family ([Linear], [ReifiedLinear]) that a 32-bit
+    /** Per-factor `Long` scratch: running sums of weighted-sum [Linear] rows that a 32-bit
      *  accumulator could wrap, and the two watched-literal indices of a clause. */
     val longPayload: LongArray = buffers.longPayload
     val refPayload: Array<Any?> = buffers.refPayload

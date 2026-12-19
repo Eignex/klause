@@ -2,7 +2,6 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.Factor
@@ -59,8 +58,8 @@ class LocalSearchStateOverflowTest {
 
     @Test
     fun `ReifiedLinear body sum should not overflow Int`() {
-        val factor = ReifiedLinear(
-            auxBoolVar = 0,
+        val factor = Linear.reified(
+            activatorLit = Lit.make(0, true),
             coeffs = intArrayOf(BIG),
             vars = intArrayOf(0),
             op = LinearOp.LE,

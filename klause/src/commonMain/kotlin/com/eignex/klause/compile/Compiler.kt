@@ -1,8 +1,8 @@
 package com.eignex.klause.compile
 
 import com.eignex.klause.config.KlauseConfig
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
@@ -346,18 +346,18 @@ internal class Lowering(
             IntCmpOp.EQ -> LinearOp.EQ
 
             IntCmpOp.NE -> {
-                factors += ReifiedLinear(aux, coeffArr, varIds, LinearOp.EQ, bound)
+                factors += Linear.reified(Lit.make(aux, true), coeffArr, varIds, LinearOp.EQ, bound)
                 return Lit.make(aux, positive = false)
             }
 
             IntCmpOp.LT, IntCmpOp.GT -> error("normalized away")
         }
-        factors += ReifiedLinear(aux, coeffArr, varIds, linOp, bound)
+        factors += Linear.reified(Lit.make(aux, true), coeffArr, varIds, linOp, bound)
         return Lit.make(aux, positive = true)
     }
 
     internal fun reifySingleVar(name: String, coeff: Int, op: IntCmpOp, bound: Int): Int {
-        // Normalize so the var has unit coefficient when possible; else fall back to ReifiedLinear.
+        // Normalize so the var has unit coefficient when possible; else fall back to a reified Linear.
         val (effectiveOp, effectiveBound) = when (coeff) {
             1 -> op to bound
 
@@ -383,13 +383,15 @@ internal class Lowering(
                     IntCmpOp.EQ -> LinearOp.EQ
 
                     IntCmpOp.NE -> {
-                        factors += ReifiedLinear(aux, intArrayOf(coeff), intArrayOf(varId), LinearOp.EQ, bound)
+                        factors += Linear.reified(
+                            Lit.make(aux, true), intArrayOf(coeff), intArrayOf(varId), LinearOp.EQ, bound,
+                        )
                         return Lit.make(aux, positive = false)
                     }
 
                     IntCmpOp.LT, IntCmpOp.GT -> error("normalized away")
                 }
-                factors += ReifiedLinear(aux, intArrayOf(coeff), intArrayOf(varId), linOp, bound)
+                factors += Linear.reified(Lit.make(aux, true), intArrayOf(coeff), intArrayOf(varId), linOp, bound)
                 return Lit.make(aux, positive = true)
             }
         }
@@ -402,7 +404,7 @@ internal class Lowering(
             IntCmpOp.NE -> LinearOp.NE
             IntCmpOp.LT, IntCmpOp.GT -> error("normalized away")
         }
-        factors += ReifiedLinear(aux, intArrayOf(1), intArrayOf(v), linOp, effectiveBound)
+        factors += Linear.reified(Lit.make(aux, true), intArrayOf(1), intArrayOf(v), linOp, effectiveBound)
         return Lit.make(aux, positive = true)
     }
 
@@ -537,7 +539,9 @@ private fun Lowering.emitOptVarPins(def: SchemaDef<SchemaEntry>) {
                 val d = intDomains[id]
                 val default = d.ceilingOrNull(0L) ?: d.max
                 val equality = newBoolVar()
-                factors += ReifiedLinear(equality, longArrayOf(1L), intArrayOf(id), LinearOp.EQ, default)
+                factors += Linear.reified(
+                    Lit.make(equality, true), longArrayOf(1L), intArrayOf(id), LinearOp.EQ, default,
+                )
                 factors += Clause(intArrayOf(Lit.make(boolVarIdByName.getValue(name), true), Lit.make(equality, true)))
             }
 

@@ -3,7 +3,6 @@ package com.eignex.klause.formats.flatzinc
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.LinearOp
@@ -101,8 +100,8 @@ private fun FlatZincCompiler.emitSetInLiteral(elem: FznExpr, values: IntArray, r
         if (v.toLong() !in dom) continue
         val chan = allocBool("__set_in_lit_chan_${xVar}_$v")
         factors.add(
-            ReifiedLinear(
-                auxBoolVar = chan,
+            Linear.reified(
+                activatorLit = Lit.make(chan, true),
                 coeffs = intArrayOf(1),
                 vars = intArrayOf(xVar),
                 op = LinearOp.EQ,
@@ -178,8 +177,8 @@ private fun FlatZincCompiler.emitSetInVarInt(xVar: Int, layout: SetVarLayout, rE
         if (v.toLong() !in domain) continue
         val chan = allocBool("__set_in_chan_${layout.name}_$v")
         factors.add(
-            ReifiedLinear(
-                auxBoolVar = chan,
+            Linear.reified(
+                activatorLit = Lit.make(chan, true),
                 coeffs = intArrayOf(1),
                 vars = intArrayOf(xVar),
                 op = LinearOp.EQ,
@@ -340,8 +339,8 @@ internal fun FlatZincCompiler.emitSetLex(c: FznConstraint, strict: Boolean, reif
             val ch = allocInt("__setlex_${label}_${set.name}_$elem", lo.toLong(), hi.toLong())
             channels[i] = ch
             factors.add(
-                ReifiedLinear(
-                    ind,
+                Linear.reified(
+                    Lit.make(ind, true),
                     coeffs = intArrayOf(1),
                     vars = intArrayOf(ch),
                     op = LinearOp.EQ,
@@ -366,8 +365,8 @@ internal fun FlatZincCompiler.emitSetLex(c: FznConstraint, strict: Boolean, reif
                 ),
             )
             factors.add(
-                ReifiedLinear(
-                    negInd,
+                Linear.reified(
+                    Lit.make(negInd, true),
                     coeffs = intArrayOf(1),
                     vars = intArrayOf(ch),
                     op = LinearOp.EQ,
@@ -437,12 +436,14 @@ internal fun FlatZincCompiler.emitSetLex(c: FznConstraint, strict: Boolean, reif
         val tLit = indicator(t, elem)
         val xmaxLessLit: Int by lazy {
             val aux = allocBool("__setlex_xmaxlt_${elem}_${factors.size}")
-            factors.add(ReifiedLinear(aux, intArrayOf(1), intArrayOf(xmax), LinearOp.LE, elem - 1))
+            factors.add(Linear.reified(Lit.make(aux, true), intArrayOf(1), intArrayOf(xmax), LinearOp.LE, elem - 1))
             emptyLit.make(aux, true)
         }
         val ymaxGreaterLit: Int by lazy {
             val aux = allocBool("__setlex_ymaxgt_${elem}_${factors.size}")
-            factors.add(ReifiedLinear(aux, intArrayOf(-1), intArrayOf(ymax), LinearOp.LE, -(elem + 1)))
+            factors.add(
+                Linear.reified(Lit.make(aux, true), intArrayOf(-1), intArrayOf(ymax), LinearOp.LE, -(elem + 1)),
+            )
             emptyLit.make(aux, true)
         }
         val bi = emptyLit.make(b[i], true)

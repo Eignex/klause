@@ -1,6 +1,6 @@
 package com.eignex.klause.lowering
 
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
@@ -58,15 +58,17 @@ internal fun CnfLowering.tseitinIff(x: Int, y: Int): Int {
 internal fun CnfLowering.reifyLinear(coeffs: IntArray, vars: IntArray, op: LinearOp, bound: Int): Int {
     if (vars.isEmpty()) return if (constRelationHolds(op, bound)) trueLit() else Lit.negate(trueLit())
     val aux = newBool()
-    factors.add(ReifiedLinear(auxBoolVar = aux, coeffs = coeffs, vars = vars, op = op, bound = bound))
-    return Lit.make(aux, true)
+    val lit = Lit.make(aux, true)
+    factors.add(Linear.reified(lit, coeffs, vars, op, bound))
+    return lit
 }
 
 internal fun CnfLowering.reifyLinear(coeffs: LongArray, vars: IntArray, op: LinearOp, bound: Long): Int {
     if (vars.isEmpty()) return if (constRelationHolds(op, bound)) trueLit() else Lit.negate(trueLit())
     val aux = newBool()
-    factors.add(ReifiedLinear(auxBoolVar = aux, coeffs = coeffs, vars = vars, op = op, bound = bound))
-    return Lit.make(aux, true)
+    val lit = Lit.make(aux, true)
+    factors.add(Linear.reified(lit, coeffs, vars, op, bound))
+    return lit
 }
 
 internal fun CnfLowering.reifyLinear(coeffs: Array<BigInt>, vars: IntArray, op: LinearOp, bound: BigInt): Int {
@@ -80,13 +82,14 @@ internal fun CnfLowering.reifyLinear(coeffs: Array<BigInt>, vars: IntArray, op: 
         return if (holds) trueLit() else Lit.negate(trueLit())
     }
     val aux = newBool()
-    factors.add(ReifiedLinear(auxBoolVar = aux, vars = vars, wideCoeffs = coeffs, op = op, wideBound = bound))
-    return Lit.make(aux, true)
+    val lit = Lit.make(aux, true)
+    factors.add(Linear.reified(lit, vars, coeffs, op, bound))
+    return lit
 }
 
 internal fun CnfLowering.reifyDifferenceLinear(coeffs: LongArray, vars: IntArray, op: LinearOp, bound: Long): Int {
-    val factor = ReifiedLinear(newBool(), coeffs, vars, op, bound)
-    val literal = Lit.make(factor.auxBoolVar, true)
+    val literal = Lit.make(newBool(), true)
+    val factor = Linear.reified(literal, coeffs, vars, op, bound)
     val constants = factor.integerConstants
     val difference = constants != null && factor.vars.size == 2 &&
         (constants.coeff(0) == 1L || constants.coeff(0) == -1L) &&
@@ -110,8 +113,8 @@ internal fun CnfLowering.reifyDifferenceLinear(coeffs: LongArray, vars: IntArray
 // The caller allocates `intVar` with domain `{0, 1}`.
 internal fun channelBoolTo01(factors: MutableList<Factor>, auxBoolVar: Int, intVar: Int, whenTrue: Boolean = true) {
     factors.add(
-        ReifiedLinear(
-            auxBoolVar = auxBoolVar,
+        Linear.reified(
+            activatorLit = Lit.make(auxBoolVar, true),
             coeffs = intArrayOf(1),
             vars = intArrayOf(intVar),
             op = LinearOp.EQ,

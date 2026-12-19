@@ -1,7 +1,7 @@
 package com.eignex.klause.formats.xcsp3
 
 import com.eignex.klause.factor.arithmetic.DivMod
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.symmetry.SymmetryHandling
@@ -132,7 +132,9 @@ class Xcsp3ConstraintClassesTest {
 
     @Test
     fun `a shared definition should stay implied only while every reader is classified`() {
-        val indicator = { factor: Factor -> factor is ReifiedLinear && factor.vars.contentEquals(intArrayOf(0)) }
+        val indicator = { factor: Factor ->
+            factor is Linear && factor.isEquivalent && factor.vars.contentEquals(intArrayOf(0))
+        }
         val division = { factor: Factor -> factor is DivMod }
         for ((readers, owned) in listOf(
             listOf(

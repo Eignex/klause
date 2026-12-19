@@ -1,6 +1,6 @@
 package com.eignex.klause.presolve
 
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
@@ -100,7 +100,9 @@ internal class BinaryObjectiveView(
                     // Mixed objectives reuse existing channels without adding another representation.
                     if (hasNonbinaryCost) continue
                     // A fresh positive channel retains the source coefficient when signed reuse would overflow.
-                    factors.add(ReifiedLinear(weights.size, longArrayOf(1), intArrayOf(v), LinearOp.EQ, 1))
+                    factors.add(
+                        Linear.reified(Lit.make(weights.size, true), longArrayOf(1), intArrayOf(v), LinearOp.EQ, 1),
+                    )
                     weights.add(coefficient)
                 }
                 retainedCosts[v] = 0L
@@ -122,7 +124,7 @@ internal class BinaryObjectiveView(
 }
 
 internal fun Factor.binaryChannelLiteral(): Int {
-    val channel = this as? ReifiedLinear ?: return Lit.NONE
+    val channel = (this as? Linear)?.takeIf { it.isReifiedIntegerRow } ?: return Lit.NONE
     val row = channel.integerConstants ?: return Lit.NONE
     if (channel.vars.size != 1) return Lit.NONE
     fun holds(value: Long): Boolean = when (channel.op) {
@@ -133,5 +135,5 @@ internal fun Factor.binaryChannelLiteral(): Int {
     }
     val atZero = holds(0L)
     val atOne = holds(row.coeff(0))
-    return if (atZero == atOne) Lit.NONE else Lit.make(channel.auxBoolVar, atOne)
+    return if (atZero == atOne) Lit.NONE else Lit.make(channel.activatorBoolVar, atOne)
 }

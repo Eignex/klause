@@ -1,7 +1,6 @@
 package com.eignex.klause.propagation.difference
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.formats.flatzinc.FlatZincProgram
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.ir.Factor
@@ -194,12 +193,12 @@ class DifferenceSystemPropagatorTest {
     }
 
     private fun row(aux: Int, hi: Int, lo: Int, bound: Long) =
-        ReifiedLinear(aux, longArrayOf(1, -1), intArrayOf(hi, lo), LinearOp.LE, bound)
+        Linear.reified(Lit.make(aux, true), longArrayOf(1, -1), intArrayOf(hi, lo), LinearOp.LE, bound)
 
     private fun problemOf(
         numBools: Int,
         numInts: Int,
-        rows: List<ReifiedLinear>,
+        rows: List<Linear>,
         domains: Array<IntDomain> = Array(numInts) { IntDomain(Long.MIN_VALUE, Long.MAX_VALUE) },
     ): Problem {
         val bounds = IntBounds.fromFiniteBounds(
@@ -418,8 +417,9 @@ class DifferenceSystemPropagatorTest {
     @Test
     fun `a route through a model row to the constant node should refute citing both segments`() {
         val rows = listOf(
-            ReifiedLinear(1, longArrayOf(1, -1), intArrayOf(2, 0), LinearOp.LE, 0L), // aux1: a - y <= 0
-            ReifiedLinear(2, longArrayOf(1, -1), intArrayOf(1, 3), LinearOp.LE, 0L), // aux2: x - b <= 0
+            // aux1: a - y <= 0, aux2: x - b <= 0
+            Linear.reified(Lit.make(1, true), longArrayOf(1, -1), intArrayOf(2, 0), LinearOp.LE, 0L),
+            Linear.reified(Lit.make(2, true), longArrayOf(1, -1), intArrayOf(1, 3), LinearOp.LE, 0L),
             row(0, 0, 1, 4L), // aux0: y - x <= 4
         )
         val domains = arrayOf(

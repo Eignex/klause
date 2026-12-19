@@ -139,14 +139,6 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
 
     is ReifiedCardinality -> ReifiedCardinalityInvariant(auxBoolVar, literals, min, max, boolVars)
 
-    is ReifiedLinear -> integerConstants.let { integer ->
-        if (integer != null && (domains == null || !needsExactSum(integer, vars, domains))) {
-            ReifiedLinearInvariant(auxBoolVar, integer.coeffs, vars, op, integer.bound)
-        } else {
-            ExactLinearInvariant(constants, vars, op, auxBoolVar)
-        }
-    }
-
     is ReifiedPseudoBoolean -> if (permitsLongPseudoBoolean(constants)) {
         ReifiedPseudoBooleanInvariant(auxBoolVar, weights, literals, op, bound, boolVars)
     } else {

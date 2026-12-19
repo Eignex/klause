@@ -1,7 +1,6 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.IntDomain
@@ -110,7 +109,7 @@ class CpSearchComponentTest {
     fun `known shared equalities should avoid reconstructing native proofs`() {
         val native = PropagationSession(Problem(1, 8, Array(8) { IntDomain(0, 10) },
             List(7) { Linear(intArrayOf(1, -1), intArrayOf(it, it + 1), LinearOp.EQ, 0) } +
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 3)))
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 3)))
         val cp = CpSearchComponent(native)
         var observed: PropagationResult.Implied? = null
         cp.propagationObserver = { if (it.intKeys.isNotEmpty()) observed = it }
@@ -277,7 +276,7 @@ class CpSearchComponentTest {
                     Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.LE, 0),
                     Linear(intArrayOf(1, -1), intArrayOf(2, 3), LinearOp.LE, 0),
                     Linear(intArrayOf(1, -1), intArrayOf(3, 4), LinearOp.LE, 0),
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(4), LinearOp.LE, 3),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(4), LinearOp.LE, 3),
                 ),
             ),
         )
@@ -309,8 +308,8 @@ class CpSearchComponentTest {
                         Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
                         Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.LE, 0),
                         Linear(intArrayOf(1, -1), intArrayOf(1, 3), LinearOp.LE, 0),
-                        ReifiedLinear(0, intArrayOf(1), intArrayOf(2), LinearOp.LE, 5),
-                        ReifiedLinear(1, intArrayOf(1), intArrayOf(3), LinearOp.LE, 5),
+                        Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.LE, 5),
+                        Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(3), LinearOp.LE, 5),
                     ),
                 ),
             ),
@@ -432,7 +431,7 @@ class CpSearchComponentTest {
                         1,
                         1,
                         arrayOf(IntDomain(0, 10)),
-                        arrayOf(ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.LE, 5)),
+                        arrayOf(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 5)),
                     ),
                 ),
             )

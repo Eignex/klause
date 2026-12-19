@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.IntBounds
@@ -677,8 +676,8 @@ class OpenBooleanCandidateTest {
             intBounds = IntBounds.fromModelBounds(LongArray(4), longArrayOf(3, 3, 0, 0), null, openUpper),
             factors = arrayOf(
                 AllDifferent(vars = intArrayOf(0, 1), domainMin = 0, domainSize = 4),
-                ReifiedLinear(
-                    auxBoolVar = 3,
+                Linear.reified(
+                    activatorLit = Lit.make(3, true),
                     coeffs = intArrayOf(1, -1),
                     vars = intArrayOf(2, 3),
                     op = LinearOp.LE,

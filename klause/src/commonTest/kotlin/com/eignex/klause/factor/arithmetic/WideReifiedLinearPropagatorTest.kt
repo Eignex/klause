@@ -36,8 +36,8 @@ class WideReifiedLinearPropagatorTest {
         for (op in listOf(LinearOp.EQ, LinearOp.NE)) {
             for (coefficient in listOf(w, -w)) {
                 val problem = problem(
-                    ReifiedLinear(
-                        0,
+                    Linear.reified(
+                        Lit.make(0, true),
                         intArrayOf(0),
                         arrayOf(coefficient),
                         op,
@@ -77,7 +77,7 @@ class WideReifiedLinearPropagatorTest {
     @Test
     fun `nonintegral wide single term targets should decide both reification polarities`() {
         for (op in listOf(LinearOp.EQ, LinearOp.NE)) {
-            val factor = ReifiedLinear(0, intArrayOf(0), arrayOf(w), op, w * bigIntOf(2L) + BIG_ONE)
+            val factor = Linear.reified(Lit.make(0, true), intArrayOf(0), arrayOf(w), op, w * bigIntOf(2L) + BIG_ONE)
             val session = PropagationSession(problem(factor, xHi = 4L, yHi = 0L))
 
             assertEquals(op == LinearOp.NE, session.boolValue(0))
@@ -95,8 +95,8 @@ class WideReifiedLinearPropagatorTest {
                     numIntVars = n,
                     intDomains = Array(n) { IntDomain(0, 3) },
                     factors = arrayOf<Factor>(
-                        ReifiedLinear(
-                            0,
+                        Linear.reified(
+                            Lit.make(0, true),
                             IntArray(n) { it },
                             Array(n) { w * bigIntOf(listOf(-3, -2, -1, 1, 2, 3).random(rng).toLong()) },
                             op,

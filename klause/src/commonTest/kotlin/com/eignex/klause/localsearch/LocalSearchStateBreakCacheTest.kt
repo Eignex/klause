@@ -1,5 +1,5 @@
 package com.eignex.klause.localsearch
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
@@ -50,8 +50,8 @@ class LocalSearchStateBreakCacheTest {
                 min = 1,
                 max = 2,
             ),
-            ReifiedLinear(
-                auxBoolVar = 1,
+            Linear.reified(
+                activatorLit = Lit.make(1, true),
                 coeffs = intArrayOf(1, 2),
                 vars = intArrayOf(0, 1),
                 op = LinearOp.LE,

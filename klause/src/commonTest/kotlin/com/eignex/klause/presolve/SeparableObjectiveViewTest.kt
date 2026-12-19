@@ -4,10 +4,10 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.booleanObjectiveCutoff
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
@@ -94,7 +94,7 @@ class SeparableObjectiveViewTest {
                 Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
                 Linear(longArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
                 Linear(longArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
-            ) + List(3) { ReifiedLinear(it, longArrayOf(1), intArrayOf(it), LinearOp.EQ, 1) },
+            ) + List(3) { Linear.reified(Lit.make(it, true), longArrayOf(1), intArrayOf(it), LinearOp.EQ, 1) },
         )
         val original = LinearObjective(boolWeights = LongArray(3), intCoefficients = longArrayOf(0, 0, 0, 1))
         val prepared = PresolvePipeline.run(source, original, PresolveConfig.DEFAULT, false)
@@ -215,7 +215,7 @@ class SeparableObjectiveViewTest {
         for (factor in listOf(
             Linear(longArrayOf(1, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
             Linear(longArrayOf(1, 1, -2), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
-            ReifiedLinear(0, longArrayOf(1, 1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
+            Linear.reified(Lit.make(0, true), longArrayOf(1, 1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
         )) {
             val problem = Problem(1, 3, Array(3) { IntDomain(0, 2) }, listOf(factor)).bake()
 

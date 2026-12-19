@@ -2,7 +2,6 @@ package com.eignex.klause.solver
 import com.eignex.klause.arithmetic.difference.DifferenceEdge
 import com.eignex.klause.arithmetic.difference.DifferenceFragment
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
@@ -56,7 +55,7 @@ class DifferenceFragmentsTest {
 
     @Test
     fun `reified difference row should become an edge guarded by its aux`() {
-        val r = ReifiedLinear(7, intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 3)
+        val r = Linear.reified(Lit.make(7, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 3)
         val f = assertNotNull(frag(listOf(r), 2))
         val guarded = f.edges.single { it.guard == Lit.make(7, true) }
         assertEquals(3L, guarded.bound)
@@ -64,7 +63,7 @@ class DifferenceFragmentsTest {
 
     @Test
     fun `reified difference row should add the negated edge under a false aux`() {
-        val r = ReifiedLinear(7, intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 3)
+        val r = Linear.reified(Lit.make(7, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 3)
         val f = assertNotNull(frag(listOf(r), 2))
         val negated = f.edges.single { it.guard == Lit.make(7, false) }
         assertEquals(-4L, negated.bound)
@@ -72,7 +71,7 @@ class DifferenceFragmentsTest {
 
     @Test
     fun `reified equality should add no edge under a false aux`() {
-        val r = ReifiedLinear(7, intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 3)
+        val r = Linear.reified(Lit.make(7, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 3)
         val f = assertNotNull(frag(listOf(r), 2))
         assertTrue(f.edges.none { it.guard == Lit.make(7, false) })
     }
@@ -136,7 +135,9 @@ class DifferenceFragmentsTest {
         val cases = listOf(
             arrayOf<Factor>(diff(0, 1, LinearOp.LE, 3), Clause(intArrayOf(Lit.make(0, true)))) to true,
             arrayOf<Factor>(Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 3)) to false,
-            arrayOf<Factor>(ReifiedLinear(0, intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 3)) to false,
+            arrayOf<Factor>(
+                Linear.reified(Lit.make(0, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 3),
+            ) to false,
         )
         for ((factors, expected) in cases) {
             assertEquals(expected, hasCompleteDifferenceCoverage(factors), factors.toList().toString())

@@ -3,7 +3,6 @@ package com.eignex.klause.lp
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -455,7 +454,7 @@ class LpLifecycleTest {
         1,
         1,
         arrayOf(IntDomain(0, 2)),
-        arrayOf<Factor>(ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.GE, 1)),
+        arrayOf<Factor>(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 1)),
     )
 
     private fun reifiedEngine(factory: LifecycleFactory): LpEngine {

@@ -1,7 +1,6 @@
 package com.eignex.klause.lowering
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.LinearOp
@@ -28,7 +27,7 @@ internal fun CnfLowering.reifyAllDifferentWitness(
     factors.add(Element(p, witness, cells, arrIsVars = true, indexOffset = 0))
     factors.add(Element(q, witness, cells, arrIsVars = true, indexOffset = 0))
     factors.add(Linear(intArrayOf(1, -1), intArrayOf(p, q), LinearOp.LE, 0))
-    factors.add(ReifiedLinear(d, intArrayOf(1, -1), intArrayOf(q, p), LinearOp.LE, 0))
+    factors.add(Linear.reified(dLit, intArrayOf(1, -1), intArrayOf(q, p), LinearOp.LE, 0))
     return dLit
 }
 

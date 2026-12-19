@@ -1,7 +1,6 @@
 package com.eignex.klause.factor.circuit
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -201,7 +200,7 @@ private class Schedule(unreadColumns: Int = 0) {
         val coeffs = if (vars.size == 1) intArrayOf(1) else intArrayOf(1, -1)
         val value = vars.indices.sumOf { i -> coeffs[i] * ints[vars[i]] }
         bools += if (op == LinearOp.EQ) value == bound.toLong() else value >= bound
-        factors += ReifiedLinear(it, coeffs, vars, op, bound)
+        factors += Linear.reified(Lit.make(it, true), coeffs, vars, op, bound)
     }
 
     private fun guarded(guard: Int?, result: Int, input: Int?, op: LinearOp, bound: Int) {

@@ -2,7 +2,6 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.global.AllDifferent
@@ -457,15 +456,15 @@ class SymmetryBreakingTest {
             numIntVars = 2,
             intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
             factors = listOf(
-                ReifiedLinear(
-                    auxBoolVar = 0,
+                Linear.reified(
+                    activatorLit = Lit.make(0, true),
                     coeffs = intArrayOf(1),
                     vars = intArrayOf(0),
                     op = LinearOp.EQ,
                     bound = 1,
                 ),
-                ReifiedLinear(
-                    auxBoolVar = 1,
+                Linear.reified(
+                    activatorLit = Lit.make(1, true),
                     coeffs = intArrayOf(1),
                     vars = intArrayOf(1),
                     op = LinearOp.EQ,
@@ -603,7 +602,9 @@ class SymmetryBreakingTest {
     @Test
     fun `a wide row remap hash should match its remapped structural key`() {
         val wide = parseBigInt("18446744073709551616")
-        val row = ReifiedLinear(0, intArrayOf(0, 1, 2), arrayOf(wide, -wide, BIG_ONE), LinearOp.LE, wide)
+        val row = Linear.reified(
+            Lit.make(0, true), intArrayOf(0, 1, 2), arrayOf(wide, -wide, BIG_ONE), LinearOp.LE, wide,
+        )
         val mapping = VarRemap(intArrayOf(1, 0), intArrayOf(2, 0, 1))
 
         val hashes = List(3) { row.remapStructuralHash(mapping) }
@@ -693,8 +694,8 @@ class SymmetryBreakingTest {
             numIntVars = 2,
             intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
             factors = listOf(
-                ReifiedLinear(auxBoolVar = 0, coeffs = intArrayOf(1), vars = intArrayOf(0), LinearOp.EQ, bound = 1),
-                ReifiedLinear(auxBoolVar = 1, coeffs = intArrayOf(1), vars = intArrayOf(1), LinearOp.EQ, bound = 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
             ),
             openIntHi = booleanArrayOf(true, true),
         )

@@ -2,7 +2,6 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.circuit.FixedTourCompletion
 import com.eignex.klause.factor.circuit.SuccessorRelocation
@@ -186,8 +185,10 @@ private class SuccessorGuardSearch(
                     if (cancellation()) return null
                     if (!spend(1)) return false
                     when (val factor = state.problem.factors[id]) {
-                        is Linear -> if (factor.isPlainIntegerRow) affineAlias(variable, factor)?.let(::enqueue)
-                        is ReifiedLinear -> if (guardedPredicate(variable, factor)) return true
+                        is Linear -> when {
+                            factor.isPlainIntegerRow -> affineAlias(variable, factor)?.let(::enqueue)
+                            factor.isReifiedIntegerRow -> if (guardedPredicate(variable, factor)) return true
+                        }
                         is ComparisonClause -> if (comparesAsGuard(variable, factor)) return true
                     }
                 }
@@ -209,10 +210,10 @@ private class SuccessorGuardSearch(
         return if (row.vars[0] == variable) row.vars[1] else row.vars[0]
     }
 
-    private fun guardedPredicate(variable: Int, row: ReifiedLinear): Boolean {
+    private fun guardedPredicate(variable: Int, row: Linear): Boolean {
         if ((row.op != LinearOp.EQ && row.op != LinearOp.NE) || !spend(row.vars.size)) return false
         if (row.vars.any { it != variable && !state.rootDomains[it].isFixed }) return false
-        for (id in state.projection.boolOccurrences[row.auxBoolVar]) {
+        for (id in state.projection.boolOccurrences[row.activatorBoolVar]) {
             if (!spend(1)) return false
             val factor = state.problem.factors[id]
             if (factor is Clause && factor.literals.size > 1) return true

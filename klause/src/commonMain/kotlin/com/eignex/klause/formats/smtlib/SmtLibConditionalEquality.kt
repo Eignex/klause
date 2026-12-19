@@ -1,6 +1,7 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.factor.ReifiedFactor
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearObjectiveSpec
@@ -150,8 +151,8 @@ internal class SmtLibConditionalEquality(private val workLimit: Int = 65_536) {
             ownedFactors[owner] = parts
             for (factor in parts) {
                 owners[factor] = owner
-                (factor as? ReifiedFactor)?.let {
-                    if (it.auxBoolVar !in inputBooleans) booleanOwners[it.auxBoolVar] = owner
+                reifiedBoolVar(factor)?.let { aux ->
+                    if (aux !in inputBooleans) booleanOwners[aux] = owner
                 }
             }
         }
@@ -165,8 +166,9 @@ internal class SmtLibConditionalEquality(private val workLimit: Int = 65_536) {
             own(owner, parts)
         }
         for (factor in factors) {
-            if (factor is ReifiedFactor && factor !in owners && factor.auxBoolVar !in booleanOwners) {
-                val owner = Owner(factor.auxBoolVar, integer = false)
+            val aux = reifiedBoolVar(factor)
+            if (aux != null && factor !in owners && aux !in booleanOwners) {
+                val owner = Owner(aux, integer = false)
                 own(owner, listOf(factor))
             }
         }
@@ -442,4 +444,10 @@ private fun Compiler.Builder.foldConditionalOr(literals: List<Int>): Int {
         1 -> retained.first()
         else -> reifyOr(retained.toList())
     }
+}
+
+private fun reifiedBoolVar(factor: Factor): Int? = when {
+    factor is ReifiedFactor -> factor.auxBoolVar
+    factor is Linear && factor.isEquivalent -> factor.activatorBoolVar
+    else -> null
 }

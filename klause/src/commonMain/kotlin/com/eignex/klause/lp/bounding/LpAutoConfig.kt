@@ -8,7 +8,6 @@ import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.arithmetic.estimatedLpRows
 import com.eignex.klause.factor.bool.Cardinality
@@ -62,7 +61,7 @@ internal data class LpAdmission(
  * Structural auto-configuration of the LP-relaxation family. Each technique is enabled only when the
  * problem contains the structure it targets and the [LpConfig] emphasis permits its cost tier:
  *
- *  - **[LpPlan.bounding]**: LP-emittable rows ([Linear], [ReifiedLinear], ...) or a global whose
+ *  - **[LpPlan.bounding]**: LP-emittable rows ([Linear], ...) or a global whose
  *    relaxation or cuts need the LP. With it come objective propagation, Farkas learning
  *    ([LpPlan.learn]) and the LP-rounding probe ([LpPlan.probe]).
  *  - **[LpPlan.cuts]**: LP bounding is active and the cost tier permits separation.
@@ -179,11 +178,6 @@ object LpAutoConfig {
                 is LinearIntervalIndicator -> {
                     lpEmittable = true
                     rows += f.guardedRows.size
-                }
-
-                is ReifiedLinear -> {
-                    lpEmittable = true
-                    rows += 2
                 }
 
                 is ReifiedPseudoBoolean -> {

@@ -2,7 +2,6 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.table.Element
@@ -440,7 +439,13 @@ class LocalSearchStateRepairTest {
                         1,
                         arrayOf(IntDomain(0, 3).excludeValue(1).excludeValue(2)),
                         arrayOf<Factor>(
-                            ReifiedLinear(0, intArrayOf(coefficient), intArrayOf(0), op, coefficient * threshold),
+                            Linear.reified(
+                                Lit.make(0, true),
+                                intArrayOf(coefficient),
+                                intArrayOf(0),
+                                op,
+                                coefficient * threshold,
+                            ),
                         ),
                     )
                     val assumptions = Assumptions.None.withBool(0, indicator)
@@ -485,7 +490,13 @@ class LocalSearchStateRepairTest {
                         1,
                         arrayOf(domain),
                         arrayOf<Factor>(
-                            ReifiedLinear(0, intArrayOf(coefficient), intArrayOf(0), op, coefficient * threshold),
+                            Linear.reified(
+                                Lit.make(0, true),
+                                intArrayOf(coefficient),
+                                intArrayOf(0),
+                                op,
+                                coefficient * threshold,
+                            ),
                         ),
                     )
                     val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
@@ -520,7 +531,7 @@ class LocalSearchStateRepairTest {
             1,
             2,
             arrayOf(domain, domain),
-            arrayOf<Factor>(ReifiedLinear(0, intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 19)),
+            arrayOf<Factor>(Linear.reified(Lit.make(0, true), intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 19)),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
         state.assignment.setInt(0, 12L)
@@ -562,7 +573,7 @@ class LocalSearchStateRepairTest {
                 1,
                 1,
                 arrayOf(IntDomain(0, 10)),
-                arrayOf<Factor>(ReifiedLinear(0, intArrayOf(2), intArrayOf(0), op, 6)),
+                arrayOf<Factor>(Linear.reified(Lit.make(0, true), intArrayOf(2), intArrayOf(0), op, 6)),
             )
             val state = LocalSearchState(problem.bake(), Random(1))
             state.violationSoftCap = 4
