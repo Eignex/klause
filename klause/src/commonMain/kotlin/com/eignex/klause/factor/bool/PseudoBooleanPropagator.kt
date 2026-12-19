@@ -1,6 +1,6 @@
 package com.eignex.klause.factor.bool
 
-import com.eignex.klause.factor.bool.internals.pbFalseFormAntecedents
+import com.eignex.klause.factor.bool.internals.pbConflictAntecedents
 import com.eignex.klause.factor.bool.internals.propagatePbBounds
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.LongConstList
@@ -27,7 +27,7 @@ internal open class PseudoBooleanPropagator(
         propagatePbBounds(state, coefficients, literals, op, bound)
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
-        pbFalseFormAntecedents(state, literals, excludeVar = -1, extraLit = Lit.NONE)
+        pbConflictAntecedents(state, coefficients, literals, op, bound)
 
     fun loadReason(acc: PbAccumulator, forcedLit: Int, state: PropagationState): Boolean =
         loadPseudoBooleanReason(acc, forcedLit, state, coefficients, literals, op, bound)
@@ -43,7 +43,8 @@ internal object IndexedPseudoBooleanPropagator : Propagator {
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? {
         val source = state.problem.factors[factorId] as PseudoBoolean
-        return pbFalseFormAntecedents(state, source.literals, excludeVar = -1, extraLit = Lit.NONE)
+        val words = checkNotNull(source.integerConstants)
+        return pbConflictAntecedents(state, words.coefficients, source.literals, source.op, words.bound)
     }
 }
 

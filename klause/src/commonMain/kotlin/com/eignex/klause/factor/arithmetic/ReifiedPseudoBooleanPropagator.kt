@@ -1,8 +1,10 @@
 package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.arithmetic.internals.reifiedAuxTail
+import com.eignex.klause.factor.bool.internals.pbConflictAntecedents
 import com.eignex.klause.factor.bool.internals.pbFalseFormAntecedents
 import com.eignex.klause.factor.bool.internals.pbPinAntecedents
+import com.eignex.klause.factor.bool.internals.pbReifiedPinAntecedents
 import com.eignex.klause.factor.bool.internals.pbSumRange
 import com.eignex.klause.factor.bool.internals.propagatePbBounds
 import com.eignex.klause.ir.Lit
@@ -20,8 +22,16 @@ internal class ReifiedPseudoBooleanPropagator(
 ) : Propagator {
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? {
-        val auxLit = state.boolValues[auxBoolVar]?.let { Lit.make(auxBoolVar, !it) } ?: Lit.NONE
-        return pbFalseFormAntecedents(state, literals, excludeVar = -1, extraLit = auxLit)
+        val auxVal = state.boolValues[auxBoolVar]
+        val auxLit = auxVal?.let { Lit.make(auxBoolVar, !it) } ?: Lit.NONE
+        val falseIneq = if (auxVal == false) falseForm(op, bound) as? FalseForm.Inequality else null
+        return when {
+            auxVal == true -> pbConflictAntecedents(state, coefficients, literals, op, bound, extraLit = auxLit)
+            falseIneq != null -> pbConflictAntecedents(
+                state, coefficients, literals, falseIneq.op, falseIneq.bound, extraLit = auxLit,
+            )
+            else -> pbFalseFormAntecedents(state, literals, excludeVar = -1, extraLit = auxLit)
+        }
     }
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
@@ -43,7 +53,11 @@ internal class ReifiedPseudoBooleanPropagator(
             auxBoolVar,
             alwaysHolds,
             neverHolds,
-            pinAntecedent = { pbPinAntecedents(state, literals, excludeVar = auxBoolVar, extraLit = Lit.NONE) },
+            pinAntecedent = {
+                pbReifiedPinAntecedents(
+                    state, coefficients, literals, op, bnd, sumLo, sumHi, alwaysHolds, excludeVar = auxBoolVar,
+                )
+            },
             propagateTrue = { a -> propagatePbBounds(state, coefficients, literals, op, bnd, extraLit = a) },
             propagateFalse = { a ->
                 when (val falseForm = falseForm(op, bnd)) {
