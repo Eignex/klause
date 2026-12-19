@@ -10,6 +10,7 @@ import com.eignex.klause.factor.bool.IndexedPseudoBooleanPropagator
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.factor.scheduling.DiffnPropagator
 import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.difference.DifferenceSystem
 import com.eignex.klause.solver.PreparedFactorProjections
@@ -156,7 +157,12 @@ class PropagationProblem private constructor(
             val allIncluded = isNativeSatEligible
             for (fid in problem.factors.indices) {
                 if (!allIncluded && enginePropagators[fid] === NoPropagator) continue
-                for (v in problem.factors[fid].boolVars) counts[v]++
+                val factor = problem.factors[fid]
+                if (factor is Clause && !factor.tautological) {
+                    for (lit in factor.literals) counts[Lit.variable(lit)]++
+                } else {
+                    for (v in factor.boolVars) counts[v]++
+                }
             }
             counts
         }
