@@ -2,9 +2,11 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationProblem
@@ -17,6 +19,8 @@ import com.eignex.klause.solver.result.PresolveLane
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.binarySearchInt
+import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongHashSet
 import kotlin.random.Random
@@ -423,8 +427,9 @@ object RootBaker {
 
     /**
      * [problem] with an explicit contradiction appended, for a caller whose oracle certified infeasibility
-     * but needs a concrete infeasible model. Two equalities pinning one variable to consecutive values (or a
-     * Boolean forced both ways) conflict regardless of domains.
+     * but needs a concrete infeasible model. Two equalities pinning one variable to consecutive values, a
+     * Boolean forced both ways, or a vacuous infeasible pseudo-Boolean row (`0 >= 1`) when no discrete
+     * variable exists conflicts regardless of domains.
      *
      * The open-side marks are carried through, so the refutation is not read as one derived inside a box
      * the model never stated, which is the difference between `unsat` and `unknown`.
@@ -445,7 +450,7 @@ object RootBaker {
                 factors.add(Clause(intArrayOf(Lit.make(0, false))))
             }
 
-            else -> return problem // no variable to pin a contradiction on
+            else -> factors.add(PseudoBoolean(emptyLongArray(), emptyIntArray(), PbOp.GE, 1L))
         }
         return reseed(
             BakedProblem(

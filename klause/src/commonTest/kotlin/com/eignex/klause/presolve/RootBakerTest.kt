@@ -560,4 +560,43 @@ class RootBakerTest {
         assertIs<PropagationResult.Unsat>(refuted.baked)
         assertFalse(refuted.intBounds.hasUpper(0))
     }
+
+    @Test
+    fun `a certified refutation should make models without discrete variables infeasible`() {
+        val cases = listOf(
+            Problem(numBoolVars = 0, numIntVars = 0, intDomains = emptyArray(), factors = emptyList()),
+            Problem(
+                numBoolVars = 0,
+                numIntVars = 0,
+                intDomains = emptyArray(),
+                factors = listOf(
+                    Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0),
+                ),
+                numRealVars = 1,
+                realLower = doubleArrayOf(0.0),
+                realUpper = doubleArrayOf(10.0),
+            ),
+        )
+        for (source in cases) {
+            val baked = source.bake()
+            assertIs<PropagationResult.Implied>(baked.baked)
+
+            val refuted = RootBaker.provenInfeasible(baked, BakeConfig.NONE)
+
+            assertIs<PropagationResult.Unsat>(refuted.baked)
+            assertEquals(source.numBoolVars, refuted.numBoolVars)
+            assertEquals(source.numIntVars, refuted.numIntVars)
+            assertEquals(source.numRealVars, refuted.numRealVars)
+            val rebaked = Problem(
+                numBoolVars = refuted.numBoolVars,
+                numIntVars = refuted.numIntVars,
+                intDomains = emptyArray(),
+                factors = refuted.factors,
+                numRealVars = refuted.numRealVars,
+                realLower = refuted.realLower,
+                realUpper = refuted.realUpper,
+            ).bake()
+            assertIs<PropagationResult.Unsat>(rebaked.baked)
+        }
+    }
 }
