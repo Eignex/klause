@@ -638,13 +638,11 @@ feasible activity lies strictly between adjacent integers. The two aggregate spl
 restrictions stay in the coverage tree and the original-source checker; neither
 policy supplies pruning or proof authority.
 
-Joint repair binds separation, point selection and aggregation to its shared
+Joint repair binds separation and point selection to its shared
 numerical owner for root preparation and retained neighborhood queries. Before its
 first checked incumbent, it can seed a neighborhood with integer pins cited by refuted
-root queries, and `source-refutation-center-step=true`, which requires
-`source-incumbent-completion=true`, lets a compatible root
-refutation move its center one legal integer step away from a cited bound side.
-These seeds and centers are advisory: the refutation keeps its complete scope and
+root queries.
+These seeds are advisory: the refutation keeps its complete scope and
 every discovered point needs full source checking. Each owner also keeps at most four
 completed pre-incumbent regional refutations keyed by every Boolean pin, numeric
 bound and cutoff; reusing one opens no query and neither reduces proof scope nor

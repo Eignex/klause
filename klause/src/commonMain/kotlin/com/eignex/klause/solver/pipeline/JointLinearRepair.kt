@@ -8,7 +8,6 @@ import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.SparseSourceLpPolicy
 import com.eignex.klause.lp.optimization.LinearAuthority
-import com.eignex.klause.lp.optimization.LinearAuthorityFeedbackRequest
 import com.eignex.klause.lp.optimization.atScope
 import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.solver.Sample
@@ -68,8 +67,6 @@ internal class JointLinearRepair(
     private val onIncumbentImport: (() -> Unit)? = null,
     private val onIncumbentUse: (() -> Unit)? = null,
     private val observeExternalIncumbents: Boolean = false,
-    sharedCompletions: LinearIncumbentSharing? = null,
-    private val incumbentCompletionCheck: ((Sample, BigFraction, ExecutionControl) -> Boolean)? = null,
     private val onComparison: ((JointRepairComparison) -> Unit)? = null,
     private val repairGuidance: LinearRepairGuidance? = null,
     onObservation: ((JointRepairObservation) -> Unit)? = null,
@@ -84,21 +81,13 @@ internal class JointLinearRepair(
     private val budget = SourceLpBudget(maxOperations = params.sourceLpOperations,
         onWork = state.smt::observeSourceLp, funding = funding)
     private val stages = linkedMapOf<String, Long>()
-    private val centerProgress = if (params.sourceRefutationCenterStep)
-        JointRepairCenter(model, budget, stop) { selection?.eligibleInteger(it) == true } else null
     private var queryOriginalCondition: ExactNeighborhoodCondition? = null
-    private var queryCenterStep: JointRepairCenter.Step? = null
-    private var readyCenterStep: JointRepairCenter.Step? = null
-    private var proposalHasCheckedCenter = false
     private val observation = onObservation?.let { JointRepairObservationCapture(budget, stop, it) }
     private var proposalSequence = 0L
     private var observationQuery = 0L
     private var observedOperator = 0
     private var observedSchedulingRound = 0L
     private var observedRoots: List<Int> = emptyList()
-    private val completion = if (params.sourceIncumbentCompletion)
-        LinearIncumbentCompletion(budget, incumbentCompletionCheck, sharedCompletions,
-            observe = ::observeCompletion) else null
     private var comparisonCount = 0
     private var conditionSequence = 0L
     private var importedCenter: Sample? = null
@@ -116,8 +105,7 @@ internal class JointLinearRepair(
         if (!shape.admitted) observe("jointRepairLpDeclinedAttempts")
         stages["jointRepairLpMaxRows"] = maxOf(stages["jointRepairLpMaxRows"] ?: 0, shape.rows.toLong())
         stages["jointRepairLpMaxColumns"] = maxOf(stages["jointRepairLpMaxColumns"] ?: 0, shape.columns.toLong())
-    }, retainLp = true, guidancePolicy = guidancePolicy,
-        aggregateCuts = boundOrdered && params.sourceAggregateCuts)
+    }, retainLp = true, guidancePolicy = guidancePolicy)
     private var selection: JointRepairNeighborhood? = null
     private var rootPoint: Map<SourceCoordinate, Double>? = null
     private var rootStarted = false
@@ -182,7 +170,7 @@ internal class JointLinearRepair(
                 (0 until model.numRealVars).any { !sample.approximateRealValue(it).isFinite() })
         ) return null
         budget.observe(boundCertification = 1L + model.numBoolVars + model.numIntVars + model.numRealVars)
-        if (funding.exhausted || completion?.checking(stop)?.invoke() == true) return null
+        if (funding.exhausted) return null
         return objective?.evaluateExact(sample)
     }
 
@@ -195,27 +183,15 @@ internal class JointLinearRepair(
             phase, raw, completed, cutoff, candidate, disposition, seedVersion))
     }
 
-    private fun externalIncumbent(cutoff: BigFraction? = pending?.cutoff, allowEqual: Boolean = false): Sample? {
+    private fun externalIncumbent(cutoff: BigFraction? = pending?.cutoff): Sample? {
         val offered = external() ?: return null
-        val raw = if (completion != null && offered.exactReals != null && cutoff != null)
-            objectiveValue(offered) else comparisonValue(offered)
-        val declined = cutoff != null && raw != null && (if (allowEqual) raw > cutoff else raw >= cutoff)
-        if (completion != null && offered.exactReals != null && declined) {
-            compare("external", "not-improving", raw = raw, cutoff = cutoff)
-            return null
-        }
-        val completed = if (completion == null) offered else completion.complete(source, offered, stop)
-        compare("external", if (completed == null) "completion-unavailable" else "available",
-            raw = raw, completed = completed?.let(::comparisonValue), cutoff = cutoff)
-        return completed
+        val raw = comparisonValue(offered)
+        compare("external", "available", raw = raw, completed = raw, cutoff = cutoff)
+        return offered
     }
 
     private fun checkedExternalCenter(cutoff: BigFraction? = null, allowEqual: Boolean = false): CheckedCenter? {
-        val sample = externalIncumbent(cutoff, allowEqual) ?: return null
-        if (completion != null) {
-            budget.observe(boundCertification = 1L + model.numBoolVars + model.numIntVars + model.numRealVars)
-            if (completion.checking(stop)()) return null
-        }
+        val sample = externalIncumbent(cutoff) ?: return null
         val value = objective?.evaluateExact(sample)
         if (model.numRealVars != 0 && sample.exactReals?.size != model.numRealVars) {
             observeExternal("MissingExactReals")
@@ -226,9 +202,8 @@ internal class JointLinearRepair(
             compare("center", "not-improving", completed = value, cutoff = cutoff)
             return null
         }
-        val checking = completion?.checking(stop) ?: stop
         val checked = SourceEvidenceVerifier(source.withLinearAuthority()).verify(
-            SourceEvidence(source.scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness), checking)
+            SourceEvidence(source.scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness), stop)
         if (checked != SourceEvidenceCheck.Checked) {
             observeExternal(if (checked is SourceEvidenceCheck.Rejected) "PointRejected" else "PointUnavailable")
             return null
@@ -236,30 +211,6 @@ internal class JointLinearRepair(
         compare("center", "checked", completed = value, cutoff = cutoff)
         selection?.clearRefutation()
         refutedConditions.clear()
-        return CheckedCenter(sample, value)
-    }
-
-    private fun refreshedCenter(center: CheckedCenter): CheckedCenter {
-        val cutoff = center.value ?: return center
-        if (completion == null || stop()) return center
-        val sample = external() ?: return center
-        if (sample.algebraicReals != null || sample.symbolicReals != null ||
-            (model.numRealVars != 0 && sample.exactReals?.size != model.numRealVars)
-        ) return center
-        budget.observe(boundCertification = 1L + model.numBoolVars + model.numIntVars + model.numRealVars)
-        val checking = completion.checking(stop)
-        if (checking()) return center
-        val evidence = SourceEvidence(source.scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness)
-        if (SourceEvidenceVerifier(source.withLinearAuthority()).verify(evidence, checking) !=
-            SourceEvidenceCheck.Checked
-        ) return center
-        val value = objective?.evaluateExact(sample) ?: return center
-        if (value >= cutoff) return center
-        if (incumbentCompletionCheck?.invoke(sample, value, checking) == false || checking()) return center
-        observe("jointRepairCheckedCutoffRefreshes")
-        compare("cutoff", "refreshed", completed = value, cutoff = cutoff)
-        observe("jointRepairCheckedCenterRefreshes")
-        compare("center", "refreshed", completed = value, cutoff = cutoff)
         return CheckedCenter(sample, value)
     }
 
@@ -310,7 +261,6 @@ internal class JointLinearRepair(
                 if (carries) observe("jointRepairGrantedQueryResumeRequests")
                 carries
             },
-            reviseRefutedCenter = centerProgress?.let { ::reviseRefutedCenter },
             onProposalOperator = observation?.let {
                 { operator, round ->
                     observedOperator = operator
@@ -331,8 +281,7 @@ internal class JointLinearRepair(
                         onIncumbentImport?.invoke()
                     }
                 }
-                val current = if (round == 0L && checked != null && checked === preparedCenter)
-                    refreshedCenter(checked) else checked
+                val current = checked
                 val pooled = current?.sample
                 if (bootstrap && current != null && dominatedBootstrap(current)) {
                     bootstrap = false
@@ -341,7 +290,6 @@ internal class JointLinearRepair(
                     bootstrapHint = null
                     observe("jointRepairDominatedBootstrapsSkipped")
                 }
-                if (centerProgress != null) proposalHasCheckedCenter = pooled != null
                 pooled?.let { sample ->
                     if (sample !== importedCenter) {
                         importedCenter = sample
@@ -358,12 +306,8 @@ internal class JointLinearRepair(
                     focusedRemaining = sourceIntegers?.size ?: model.numIntVars
                     observe("jointRepairSourceInputPasses")
                 }
-                val checkedStart = pooled != null && completion != null && !bootstrap &&
-                    (round == 0L || (bootstrapTried && !relaxationAttempted))
-                if (round == 0L && completion != null) incumbentTrialPending = pooled != null
-                val width = if (enlargedTrialAfterWitness) checkedTrialWidth + 1 else if (checkedStart) {
-                    observe("jointRepairCheckedCenterStarts")
-                    minOf(count, 2)
+                val width = if (enlargedTrialAfterWitness) {
+                    checkedTrialWidth + 1
                 } else if (sourceInputPass && !adaptive && round > 0L && focusedRemaining > 0) {
                     focusedRemaining--
                     observe("jointRepairSourceInputProposals")
@@ -373,23 +317,12 @@ internal class JointLinearRepair(
                     selection?.clearRefutation()
                     onIncumbentUse?.invoke()
                 }
-                // A checked center needs no all-pinned rounded-root bootstrap.
-                val proposalRound = if (bootstrap) 0L else if (pooled != null && completion != null)
-                    round.coerceAtMost(Long.MAX_VALUE - 1) + 1 else round
+                val proposalRound = if (bootstrap) 0L else round
                 val size = if (enlargedTrialPending && width > checkedTrialWidth)
                     minOf(width, checkedTrialWidth + 1) else width
-                val hint = if (pooled != null && completion != null) repairGuidance?.find(source) else null
-                val guided = requireNotNull(selection).guide(hint, from, budget, stop)
-                val binary = if (!adaptive && pooled != null && completion != null && !bootstrap)
-                    requireNotNull(selection).binaryNeighborhood(hint, from, model.intBounds,
-                        pooled.bools, limit, budget, stop) else null
-                val relaxation = if (checkedStart && binary == null) requireNotNull(selection).relaxationNeighborhood(
-                    hint, from, requireNotNull(pooled).bools, limit, budget, stop) else null
-                if (checkedStart && hint != null) relaxationAttempted = true
-                if (relaxation != null) observe("jointRepairRelaxationNeighborhoods")
-                if (binary != null) observe("jointRepairBinarySupportNeighborhoods")
-                (binary ?: relaxation ?: requireNotNull(selection).propose(
-                    from, pooled?.bools ?: bools, size, proposalRound, radius, limit))
+                val guided = requireNotNull(selection).guide(null, from, budget, stop)
+                requireNotNull(selection).propose(
+                    from, pooled?.bools ?: bools, size, proposalRound, radius, limit)
                     .also { condition ->
                         if (bootstrap) {
                             bootstrapPending = false
@@ -397,9 +330,8 @@ internal class JointLinearRepair(
                             bootstrapHint = null
                             observe("jointRepairPaidRootBootstraps")
                         }
-                        relaxationProposal = condition.takeIf { relaxation != null || binary != null }
-                        checkedProposal = pooled?.takeIf { completion != null && !bootstrap }
-                            ?.let { CheckedProposal(condition, it) }
+                        relaxationProposal = null
+                        checkedProposal = null
                         if (observation != null) {
                             proposalSequence++
                             observationQuery = 0L
@@ -412,28 +344,10 @@ internal class JointLinearRepair(
                                 from, model.numIntVars, sourceIntegers, observedRoots, condition)
                         }
                         guidedProposal = condition.takeIf { guided }
-                        if (checkedStart) {
-                            checkedTrialCenter = pooled
-                            checkedTrialWidth = (sourceIntegers?.size ?: model.numIntVars) - condition.lower.size
-                            enlargedTrialPending = adaptive &&
-                                (sourceIntegers?.size ?: model.numIntVars) > checkedTrialWidth
-                        }
                         if (enlargedTrialPending && width > checkedTrialWidth) enlargedTrialProposal = condition
                     }
             },
         )
-    }
-
-    private fun requestIncumbentPreparation() {
-        if (completion == null || incumbentTrialPending) return
-        budget.observe(preparation = 1L)
-        val seed = external() ?: return
-        if (seed.numBoolVars == model.numBoolVars && seed.numIntVars == model.numIntVars &&
-            seed.numRealVars == model.numRealVars && seed.algebraicReals == null && seed.symbolicReals == null
-        ) {
-            incumbentTrialPending = true
-            observe("jointRepairIncumbentPreparationStarts")
-        }
     }
 
     private fun prepare(cancellation: ExecutionControl, bootstrap: Boolean): Boolean {
@@ -459,26 +373,12 @@ internal class JointLinearRepair(
         }
         if (rootPoint == null) {
             funding.grant(SOURCE_LP_WORK_QUANTUM)
-            requestIncumbentPreparation()
-            if (!rootStarted && completion != null) {
-                preparedCenter = preparedCenter ?: checkedExternalCenter()
-                if (stop() || exhausted || cancellation()) return false
-                if (preparedCenter != null) {
-                    bootstrapHint = repairGuidance?.find(source)?.takeIf { bootstrap }
-                    bootstrapPending = bootstrapHint != null
-                    rootPoint = emptyMap()
-                    observe("jointRepairCheckedCenterPreparations")
-                    return true
-                }
-            }
             if (!rootStarted) {
                 if (!state.work.theoryCheck()) return false
                 rootStarted = true
                 observe("jointRepairRootQueries")
             }
-            val result = if (boundOrdered && params.sourceCuts && params.sourcePointCuts)
-                authority.advanceWithPointCuts(source, stop, retainBasePoint = true)
-            else authority.advance(source, stop, cuts = boundOrdered && params.sourceCuts)
+            val result = authority.advance(source, stop, cuts = boundOrdered && params.sourceCuts)
             for ((stage, count) in result.primalStages) {
                 val key = "jointRepairRoot$stage"
                 stages[key] = combine(key, stages[key] ?: 0L, count)
@@ -547,7 +447,6 @@ internal class JointLinearRepair(
         attempt(condition, cancellation).result
 
     fun attempt(condition: ExactNeighborhoodCondition, cancellation: ExecutionControl): JointRepairAttempt {
-        readyCenterStep = null
         val result = advanceAttempt(condition, cancellation)
         if (result.result != ExactNeighborhoodResult.Paused) {
             observation?.event(proposalSequence, observationQuery, "result", when (result.result) {
@@ -627,11 +526,9 @@ internal class JointLinearRepair(
             queryRefutationScope = querySource.scope
             querySawExternal = false
             queryOriginalCondition = condition
-            val refutationGuidance = completion != null && anchor == null && preparedCenter == null &&
-                condition.cutoff == null
             val seed = checkedProposal?.takeIf { it.condition === condition }?.sample
             query = LinearAuthorityInvocation(querySource,
-                params.copy(sourceIncumbentCompletion = false, sourceRefutationCenterStep = false),
+                params,
                 external = {
                     (if (seed != null && query?.hasIncumbent != true) seed
                     else externalIncumbent() ?: seed ?: anchor).also { sample ->
@@ -642,11 +539,7 @@ internal class JointLinearRepair(
                     }
                 }, state = state, borrowedAuthority = authority,
                 boundOrdered = boundOrdered, guidance = true, funding = funding,
-                onNumericalFeedback = if (refutationGuidance) { feedback ->
-                    guideRefutation(captured, querySource, feedback)
-                } else null,
-                feedbackRequest = if (refutationGuidance) LinearAuthorityFeedbackRequest(refutation = true) else null,
-                useSourceGap = false, guideIncumbent = seed != null,
+                useSourceGap = false,
                 observeExternalIncumbents = observeExternalIncumbents)
             val freed = (sourceIntegers?.size ?: model.numIntVars) - pinnedIntegers
             queryFreedIntegers = freed
@@ -664,9 +557,7 @@ internal class JointLinearRepair(
         }
         val result = active.runSlice(ExecutionControl.Never, millis, QUERY_SLICE_WORK) { _, _ -> }
         val snapshot = result ?: active.snapshot(TerminationReason.BudgetExhausted)
-        val imported = completion != null && active.incumbentIsImported
-        if (imported && snapshot.incumbent != null) observe("jointRepairImportedPointWithheld")
-        val sample = snapshot.incumbent?.takeUnless { imported || it === publishedQueryIncumbent }?.takeIf {
+        val sample = snapshot.incumbent?.takeUnless { it === publishedQueryIncumbent }?.takeIf {
             condition.cutoff == null || requireNotNull(objective).evaluateExact(it) < condition.cutoff
         }
         if (sample != null) {
@@ -676,21 +567,8 @@ internal class JointLinearRepair(
             val mark = TimeSource.Monotonic.markNow()
             observe("jointRepairPublicationChecks")
             val checked = SourceEvidenceVerifier(source.withLinearAuthority()).verify(evidence, verification)
-            var originalChecked = true
-            if (checked == SourceEvidenceCheck.Checked && incumbentCompletionCheck != null) {
-                val checking = publicationChecking(verification)
-                observe("jointRepairOriginalPublicationChecks")
-                val value = objective?.evaluateExact(sample)
-                originalChecked = value != null && incumbentCompletionCheck.invoke(sample, value, checking)
-                if (checking()) {
-                    originalChecked = false
-                    observe("jointRepairOriginalPublicationUnavailable")
-                } else observe(if (originalChecked) "jointRepairOriginalPublicationChecked"
-                else "jointRepairOriginalPublicationRejected")
-            }
             observation?.event(proposalSequence, observationQuery, "publication", when {
                 checked != SourceEvidenceCheck.Checked -> "source-unchecked"
-                !originalChecked -> "original-unchecked"
                 else -> "checked"
             })
             stages["jointRepairPublicationNs"] = (stages["jointRepairPublicationNs"] ?: 0L) +
@@ -700,7 +578,7 @@ internal class JointLinearRepair(
                 return JointRepairAttempt(ExactNeighborhoodResult.Paused, feasiblePoint = sample,
                     bound = snapshot.bound)
             }
-            val accepted = checked == SourceEvidenceCheck.Checked && originalChecked
+            val accepted = checked == SourceEvidenceCheck.Checked
             if (accepted) {
                 compare("discovery", "checked", cutoff = condition.cutoff, candidate = comparisonValue(sample))
             }
@@ -745,13 +623,8 @@ internal class JointLinearRepair(
             refuted && !querySawExternal &&
                 result.terminal?.scope == queryRefutationScope
         }
-        val completedStep = queryCenterStep.takeIf {
-            refuted && !querySawExternal &&
-                result.terminal?.scope == queryRefutationScope && anchor == null && preparedCenter == null
-        }
         retire()
         if (completedKey != null) rememberRefutation(completedKey, cancellation)
-        readyCenterStep = completedStep
         return JointRepairAttempt(
             if (refuted) ExactNeighborhoodResult.Refuted
             else ExactNeighborhoodResult.Undecided,
@@ -872,12 +745,6 @@ internal class JointLinearRepair(
                     else -> "jointRepairRefutationSeedDeclined"
                 }
                 observe(disposition)
-                if (queryCenterStep == null && centerProgress != null && !proposalHasCheckedCenter) {
-                    queryOriginalCondition?.let { original ->
-                        queryCenterStep = centerProgress.suggest(support.assumptions, condition, original)
-                        if (queryCenterStep != null) observe("jointRepairAdvisoryCenterProposals")
-                    }
-                }
                 observation?.feedback(proposalSequence, observationQuery, disposition, support.assumptions,
                     condition, model.numIntVars)
             }
@@ -894,26 +761,6 @@ internal class JointLinearRepair(
         }
     }
 
-    private fun reviseRefutedCenter(centers: MutableList<BigFraction>, bools: BooleanArray,
-        condition: ExactNeighborhoodCondition, cancellation: ExecutionControl) {
-        val step = readyCenterStep
-        readyCenterStep = null
-        if (step == null || anchor != null || preparedCenter != null || completion == null ||
-            proposalHasCheckedCenter) return
-        if (centerProgress?.apply(step, centers, bools, condition, cancellation) != true) {
-            observe("jointRepairAdvisoryCenterDeclined")
-            return
-        }
-        selection?.clearRefutation()
-        observe("jointRepairAdvisoryCenterMoves")
-        observation?.event(proposalSequence, observationQuery, "center", "advisory-step")
-    }
-
-    private fun observeCompletion(stage: String, count: Long) {
-        val key = "jointRepairExternalCompletion$stage"
-        stages[key] = combine(key, stages[key] ?: 0L, count)
-    }
-
     private fun retire() {
         val observations = queryObservations(authority.cutObservations().keys)
         for ((key, value) in observations) stages[key] = combine(key, stages[key] ?: 0, value)
@@ -923,22 +770,10 @@ internal class JointLinearRepair(
         queryRefutationKey = null
         queryRefutationScope = null
         queryOriginalCondition = null
-        queryCenterStep = null
         querySawExternal = false
         retainedProposal = null
         publishedQueryIncumbent = null
         active?.close()
-    }
-
-    private fun publicationChecking(cancellation: ExecutionControl): ExecutionControl = object : ExecutionControl() {
-        private val meter = WorkMeter { units -> budget.observe(boundCertification = units) }
-        override fun isCancelled(): Boolean {
-            charge(1L)
-            // Atomic publication spends the containing funding after the query's slice grant ends.
-            return closed || cancellation() || funding.exhausted
-        }
-        override fun deadline() = cancellation.deadline()
-        override val accounting: WorkMeter get() = meter
     }
 
     override fun close() {
@@ -953,13 +788,11 @@ internal class JointLinearRepair(
         relaxationProposal = null
         bootstrapHint = null
         guidedProposal = null
-        readyCenterStep = null
         selection?.clearRefutation()
         refutedConditions.clear()
         queryFreedIntegers = 0
         val resources = SearchInvocationResources()
         resources.own(authority)
-        completion?.let(resources::own)
         resources.own(AutoCloseable { retire() })
         resources.close()
     }

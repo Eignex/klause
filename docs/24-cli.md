@@ -173,9 +173,9 @@ Solver-control flags apply to `solve` (and direct shorthand); `--help` lists roo
 `solve --help` lists every flag. Unknown flags exit with status 2. Verbose `-v` diagnostics on
 stderr use the active format's comment prefix (`%` for MiniZinc, `;` for SMT-LIB, `c` for others).
 
-The `source-cuts`, `source-point-cuts` and `source-aggregate-cuts` Boolean parameters
-configure [source cut selection](20-linear-programming.md#cuts) in admitted numerical
-companions of linear sources. `source-cuts` also enables checked tableau trials in
+The `source-cuts` Boolean parameter configures
+[source cut selection](20-linear-programming.md#cuts) in admitted numerical
+companions of linear sources and enables checked tableau trials in
 [open integer feasibility](18-linear-arithmetic.md#linear-integer-arithmetic).
 Finite worker recipes have their own cut controls.
 

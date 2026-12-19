@@ -208,7 +208,7 @@ class BacktrackWorkerConfigTest {
     fun `an arm should earn cut uses only when it runs a cut separator`() {
         val cases = listOf(
             "lp-aggressive" to true,
-            "lp-default" to false,
+            "lp-default" to true,
             "conflictDriven" to false,
             "lp-aggressive capped without separators" to false,
         )

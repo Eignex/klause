@@ -584,6 +584,7 @@ internal class FloatDeductionCertificate private constructor(
     private val integralRows: Lazy<IntArray?>,
 ) : LpDeductionCertificate {
     fun multiplier(row: Int): Double = duals[row]
+    fun reducedCost(col: Int): Double = reduced[col]
     fun isIntegralObjective(): Boolean = integralRows.value != null
     val roundedLowerBound: Double
         get() = if (isIntegralObjective()) ceil(lowerBound).let { if (it == 0.0) 0.0 else it } else lowerBound

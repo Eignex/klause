@@ -467,11 +467,16 @@ class SourceNumericalFeedbackTest {
         }
     }
 
+    private val supportRequest = LinearAuthorityFeedbackRequest(
+        point = true,
+        cuts = LinearAuthorityFeedbackRequest.Cuts.Installed,
+    )
+
     @Test
     fun `feedback traversal should keep delivering queries after the archive fills`() {
         val records = arrayListOf<SourceNumericalFeedbackResult>()
         val result = LinearAuthorityInvocation(source, TheoryParams(sourceCuts = false), boundOrdered = true,
-            supportBranching = true, onNumericalFeedback = records::add).use {
+            onNumericalFeedback = records::add).use {
             it.captureTo(LinearAuthorityCapture(1, 1_000_000L, 16_000_000L, ExecutionControl.Never))
             it.run { _, _ -> }
         }
@@ -486,7 +491,7 @@ class SourceNumericalFeedbackTest {
     fun `prefix feedback traversal should report retention after the archive fills`() {
         val records = arrayListOf<SourceNumericalFeedbackResult>()
         val result = LinearAuthorityInvocation(source, TheoryParams(sourceCuts = false), boundOrdered = true,
-            supportBranching = true, onNumericalFeedback = records::add, latestFeedback = false).use {
+            onNumericalFeedback = records::add, latestFeedback = false).use {
             it.captureTo(LinearAuthorityCapture(1, 1_000_000L, 16_000_000L, ExecutionControl.Never))
             it.run { _, _ -> }
         }
@@ -501,8 +506,7 @@ class SourceNumericalFeedbackTest {
     @Test
     fun `an archival observer should keep full records while later deliveries hold the requested projection`() {
         val funding = SourceLpFunding(1_000_000L, 4_000_000L).apply { grant(1_000_000L) }
-        val feedback = SourceNumericalFeedback(funding, ExecutionControl.Never, request =
-            LinearSupportBranching.REQUEST)
+        val feedback = SourceNumericalFeedback(funding, ExecutionControl.Never, request = supportRequest)
         val journal = LinearAuthorityCapture(1, 1_000_000L, 16_000_000L, ExecutionControl.Never)
         val bool = SourceCoordinate(SourceCoordinate.Kind.Boolean, 0)
         val guarded = SourceProofContext(scope.copy(condition = SourceCondition(bools = mapOf(0 to true))),
@@ -520,63 +524,21 @@ class SourceNumericalFeedbackTest {
         val (archived, late) = delivered.map { assertIs<SourceNumericalFeedbackResult.Available>(it).query }
         assertEquals(LinearAuthorityFeedbackRequest.Full, journal.records.single().projection)
         assertEquals(LinearAuthorityFeedbackRequest.Full, archived.projection)
-        assertEquals(LinearSupportBranching.REQUEST, late.projection)
+        assertEquals(supportRequest, late.projection)
         assertEquals(BigFraction.ZERO, late.point?.get(x))
         assertTrue(late.cited.isEmpty())
         assertTrue(assertIs<SourceNumericalFeedbackResult.Available>(delivered.last()).compatible(retracted, null))
     }
 
     @Test
-    fun `requested support feedback should reproduce full feedback decisions at lower cost`() {
-        fun run(request: LinearAuthorityFeedbackRequest?) = LinearAuthorityInvocation(source,
-            TheoryParams(sourceCuts = false),
-            boundOrdered = true, supportBranching = true, feedbackRequest = request).use {
-            it.captureTo(LinearAuthorityCapture(1, 1_000_000L, 16_000_000L, ExecutionControl.Never))
-            it.run { _, _ -> }
-        }
-
-        val full = run(LinearAuthorityFeedbackRequest.Full)
-        val requested = run(null)
-
-        assertEquals(full.value, requested.value)
-        assertEquals(full.terminal?.claim, requested.terminal?.claim)
-        val expected = assertNotNull(full.stats.smt.completeSearchStages)
-        val actual = assertNotNull(requested.stats.smt.completeSearchStages)
-        for (decision in listOf("numericalSupportConsultations", "numericalSupportSelections",
-            "numericalSupportFallbacks", "numericalFeedbackCollections", "numericalFeedbackLateCollections",
-            "numericalFractionalSplits")) {
-            assertEquals(expected[decision], actual[decision], decision)
-        }
-        assertTrue(actual.getValue("numericalFeedbackLateCollections") > 0L)
-        assertTrue(actual.getValue("numericalFeedbackArithmeticTerms") <=
-            expected.getValue("numericalFeedbackArithmeticTerms"))
-        assertTrue(actual.getValue("numericalFundedAllocation") < expected.getValue("numericalFundedAllocation"))
-    }
-
-    @Test
-    fun `cut branching control should preserve complementary checked coverage`() {
-        val records = arrayListOf<SourceNumericalFeedbackResult>()
-        val result = LinearAuthorityInvocation(source, TheoryParams(sourceCuts = false, sourceCutBranching = true),
-            boundOrdered = true, onNumericalFeedback = records::add).use {
-            it.run { _, _ -> }
-        }
-
-        assertEquals(BigFraction.ONE, result.value)
-        assertNotNull(result.terminal)
-        assertTrue(records.any { (it as? SourceNumericalFeedbackResult.Available)?.query?.refutation != null })
-        assertTrue(assertNotNull(result.stats.smt.completeSearchStages).getValue("numericalSupportFallbacks") > 0L)
-    }
-
-    @Test
     fun `owned latest feedback should project installed cuts from its first query`() {
         val funding = SourceLpFunding(1_000_000L, 4_000_000L).apply { grant(1_000_000L) }
-        val feedback = SourceNumericalFeedback(funding, ExecutionControl.Never, request =
-            LinearSupportBranching.REQUEST)
+        val feedback = SourceNumericalFeedback(funding, ExecutionControl.Never, request = supportRequest)
         LinearAuthority(SourceLpBudget(funding = funding), retainLp = true).use { authority ->
             val acquired = feedback.acquire(authority, source)
 
             val available = assertIs<SourceNumericalFeedbackResult.Available>(acquired.feedback)
-            assertEquals(LinearSupportBranching.REQUEST, available.query.projection)
+            assertEquals(supportRequest, available.query.projection)
             assertTrue(available.query.cited.isEmpty())
             assertTrue(assertNotNull(authority.capture).records.isEmpty())
             val cut = assertNotNull(available.query.cuts.firstOrNull())
@@ -596,7 +558,7 @@ class SourceNumericalFeedbackTest {
         fun acquire(archive: Boolean): Pair<SourceNumericalAcquisition, Long> {
             val funding = SourceLpFunding(1_000_000L, 4_000_000L).apply { grant(1_000_000L) }
             val feedback = SourceNumericalFeedback(funding, ExecutionControl.Never,
-                request = LinearSupportBranching.REQUEST)
+                request = supportRequest)
             val acquired = LinearAuthority(SourceLpBudget(funding = funding), retainLp = true).use { authority ->
                 if (archive) authority.capture = LinearAuthorityCapture(64, 250_000L, 8L * 1024 * 1024,
                     ExecutionControl.Never)
@@ -620,8 +582,7 @@ class SourceNumericalFeedbackTest {
     @Test
     fun `owned latest feedback should remain available beyond the inspection prefix limit`() {
         val funding = SourceLpFunding(1_000_000L, 4_000_000L).apply { grant(1_000_000L) }
-        val feedback = SourceNumericalFeedback(funding, ExecutionControl.Never, request =
-            LinearSupportBranching.REQUEST)
+        val feedback = SourceNumericalFeedback(funding, ExecutionControl.Never, request = supportRequest)
         LinearAuthority(SourceLpBudget(funding = funding), retainLp = true).use { authority ->
             feedback.attach(authority)
             val journal = assertNotNull(authority.capture)
@@ -642,8 +603,7 @@ class SourceNumericalFeedbackTest {
     @Test
     fun `detach should release an owned latest query without refunding its allocation`() {
         val funding = SourceLpFunding(1_000_000L, 4_000_000L).apply { grant(1_000_000L) }
-        val feedback = SourceNumericalFeedback(funding, ExecutionControl.Never, request =
-            LinearSupportBranching.REQUEST)
+        val feedback = SourceNumericalFeedback(funding, ExecutionControl.Never, request = supportRequest)
         LinearAuthority(SourceLpBudget(funding = funding), retainLp = true).use { authority ->
             val available = assertIs<SourceNumericalFeedbackResult.Available>(
                 feedback.acquire(authority, source).feedback)

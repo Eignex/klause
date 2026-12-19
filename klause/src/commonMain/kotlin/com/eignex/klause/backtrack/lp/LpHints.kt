@@ -452,21 +452,12 @@ internal class LpHints(
                 intVal[v] = primal[col]
                 intStamp[v] = solveStamp
             }
-            // dⱼ = cⱼ − yᵀAⱼ, read through the double view: the integer store holds a real row's coefficients as zeros.
+            // Track fractional LP primal values for value ordering; branching uses PseudocostStore in bnb.
             if (col >= model.n) continue
-            var dot = 0.0
-            model.forEachInColumnD(col) { i, a -> dot += duals[i] * a }
-            val rc = abs(model.costD(col) - dot)
-            if (rc <= RC_TOL) continue
-            if (relaxation.colIsBool[col]) {
-                boolRc[v] = if (boolRc[v].isNaN()) rc else RC_DECAY * boolRc[v] + (1.0 - RC_DECAY) * rc
-            } else {
-                intRc[v] = if (intRc[v].isNaN()) rc else RC_DECAY * intRc[v] + (1.0 - RC_DECAY) * rc
-            }
         }
     }
 
-    // Pseudo-cost × distance of the fresh LP value to the nearest integer; NaN without a fresh LP value.
+    // Fractionality score (symmetric in [0, 0.5]); route-specific reduced-cost scoring retired by #4652.
     fun branchScore(varRef: VarRef): Double = branchScore(varRef.varId, varRef is VarRef.Bool)
 
     fun branchScore(id: Int, isBool: Boolean): Double {
@@ -477,10 +468,7 @@ internal class LpHints(
         val lpVal = vals[id]
         if (lpVal.isNaN()) return Double.NaN
         val frac = lpVal - floor(lpVal)
-        val fractionality = min(frac, 1.0 - frac)
-        val rc = (if (isBool) boolRc else intRc)[id]
-        val weight = if (rc.isNaN()) 1.0 else rc + RC_EPS // unseen variables get the bare fractionality
-        return weight * fractionality
+        return min(frac, 1.0 - frac)
     }
 
     // A fractional integer LP value puts floor(lp) first: the int decision splits x ≤ head / x ≥ head + 1, and

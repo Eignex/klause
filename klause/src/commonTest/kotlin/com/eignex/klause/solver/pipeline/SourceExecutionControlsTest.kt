@@ -99,14 +99,10 @@ class SourceExecutionControlsTest {
             LinearSourceVariable("r", false, SemanticRational.ZERO, SemanticRational.ONE),
         ), emptyList(), LinearSourceObjective(listOf(LinearSourceTerm(1, SemanticRational.ONE))))
         for ((supplied, options, expected) in listOf(
-            Triple(false, emptyList<String>(), listOf(true, false, false, false)),
-            Triple(true, emptyList<String>(), listOf(true, false, false, false)),
-            Triple(false, listOf("source-cuts=false", "source-point-cuts=true", "source-aggregate-cuts=true",
-                "source-cut-branching=true"),
-                listOf(false, true, true, true)),
-            Triple(true, listOf("source-cuts=false", "source-point-cuts=true", "source-aggregate-cuts=true",
-                "source-cut-branching=true"),
-                listOf(false, true, true, true)),
+            Triple(false, emptyList<String>(), true),
+            Triple(true, emptyList<String>(), true),
+            Triple(false, listOf("source-cuts=false"), false),
+            Triple(true, listOf("source-cuts=false"), false),
         )) {
             val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
                 ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED))
@@ -123,8 +119,7 @@ class SourceExecutionControlsTest {
                 finite.cores, Kind.COP, EngineMix.MIXED, finite.defaultArms)
 
             assertTrue(invocation.requestsFiniteNumericalCompanions)
-            assertEquals(expected, listOf(request.theory.sourceCuts, request.theory.sourcePointCuts,
-                request.theory.sourceAggregateCuts, request.theory.sourceCutBranching))
+            assertEquals(expected, request.theory.sourceCuts)
             assertFalse(scenario.explicitArms)
             assertEquals(4_000L, scenario.companionActiveMillis)
         }
@@ -167,59 +162,6 @@ class SourceExecutionControlsTest {
     }
 
     @Test
-    fun `advisory center progress should require explicit source opt in`() {
-        val source = LinearSourceProblem(listOf(
-            LinearSourceVariable("i", true, SemanticRational.ZERO, SemanticRational.ONE),
-            LinearSourceVariable("r", false, SemanticRational.ZERO, SemanticRational.ONE),
-        ), emptyList(), LinearSourceObjective(listOf(LinearSourceTerm(1, SemanticRational.ONE))))
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED))
-
-        for (enabled in listOf(false, true)) {
-            val options = ExecutionOptions.parse(listOf("source-incumbent-completion=true",
-                "source-refutation-center-step=$enabled"))
-            val request = SourceExecutionRequest(invocation, options)
-            assertEquals(enabled, request.theory.sourceRefutationCenterStep)
-        }
-        assertFalse(SourceExecutionRequest(invocation).theory.sourceRefutationCenterStep)
-    }
-
-    @Test
-    fun `advisory center progress should require incumbent completion`() {
-        assertFailsWith<IllegalArgumentException> { TheoryParams(sourceRefutationCenterStep = true) }
-    }
-
-    @Test
-    fun `ordinary finite source execution should bind advisory completion to its companions`() {
-        val source = LinearSourceProblem(listOf(
-            LinearSourceVariable("i", true, SemanticRational.ZERO, SemanticRational.ONE),
-            LinearSourceVariable("r", false, SemanticRational.ZERO, SemanticRational.ONE),
-        ), emptyList(), LinearSourceObjective(listOf(LinearSourceTerm(1, SemanticRational.ONE))))
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED))
-
-        val request = SourceExecutionRequest(invocation,
-            ExecutionOptions.parse(listOf("source-incumbent-completion=true")))
-
-        assertTrue(invocation.requestsFiniteNumericalCompanions)
-        assertTrue(request.theory.sourceIncumbentCompletion)
-    }
-
-    @Test
-    fun `advisory incumbent completion should require explicit opt in`() {
-        val source = SourceAttachment(
-            LinearSourceProblem(listOf(LinearSourceVariable("x", false)), emptyList()), ProblemSettings(),
-        )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(source, ExecutionOperation.SATISFY, FiniteEngine.FIXED))
-        for ((options, expected) in listOf(emptyList<String>() to false,
-            listOf("source-incumbent-completion=true") to true)) {
-            val request = SourceExecutionRequest(invocation, ExecutionOptions.parse(options))
-
-            assertEquals(expected, request.theory.sourceIncumbentCompletion)
-        }
-    }
-
-    @Test
     fun `retired numerical resolution settings should be rejected during source setup`() {
         val source = SourceAttachment(
             LinearSourceProblem(listOf(LinearSourceVariable("x", true)), emptyList()), ProblemSettings(),
@@ -235,66 +177,6 @@ class SourceExecutionControlsTest {
             val failure = assertFailsWith<PipelineConfigException> { SourceExecutionRequest(invocation, options) }
 
             assertTrue("source-refutation-resolution" in assertNotNull(failure.message))
-        }
-    }
-
-    @Test
-    fun `numerical unit refutations should require explicit opt in`() {
-        val source = SourceAttachment(
-            LinearSourceProblem(listOf(LinearSourceVariable("x", true)), emptyList()), ProblemSettings(),
-        )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            source, ExecutionOperation.SATISFY, FiniteEngine.FIXED,
-        ))
-        for ((options, expected) in listOf(emptyList<String>() to false,
-            listOf("source-refutation-propagation=true") to true)) {
-            val request = SourceExecutionRequest(invocation, ExecutionOptions.parse(options))
-
-            assertEquals(expected, request.theory.sourceRefutationPropagation)
-        }
-    }
-
-    @Test
-    fun `point cut selection should bind to open linear execution`() {
-        val source = SourceAttachment(
-            LinearSourceProblem(listOf(LinearSourceVariable("x", false)), emptyList()), ProblemSettings(),
-        )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(source, ExecutionOperation.SATISFY, FiniteEngine.FIXED))
-
-        val request = SourceExecutionRequest(invocation, ExecutionOptions.parse(listOf("source-point-cuts=true")))
-
-        assertTrue(request.theory.sourcePointCuts)
-    }
-
-    @Test
-    fun `cut support branching should bind to open linear execution only when enabled`() {
-        val source = SourceAttachment(
-            LinearSourceProblem(listOf(LinearSourceVariable("x", false)), emptyList()), ProblemSettings(),
-        )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            source, ExecutionOperation.SATISFY, FiniteEngine.FIXED,
-        ))
-        for ((options, expected) in listOf(emptyList<String>() to false,
-            listOf("source-cut-branching=true") to true, listOf("source-cut-branching=false") to false)) {
-            val request = SourceExecutionRequest(invocation, ExecutionOptions.parse(options))
-
-            assertEquals(expected, request.theory.sourceCutBranching)
-        }
-    }
-
-    @Test
-    fun `bounded source aggregation should require explicit opt in`() {
-        val source = SourceAttachment(
-            LinearSourceProblem(listOf(LinearSourceVariable("x", false)), emptyList()), ProblemSettings(),
-        )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            source, ExecutionOperation.SATISFY, FiniteEngine.FIXED,
-        ))
-        for ((options, expected) in listOf(emptyList<String>() to false,
-            listOf("source-aggregate-cuts=true") to true)) {
-            val request = SourceExecutionRequest(invocation, ExecutionOptions.parse(options))
-
-            assertEquals(expected, request.theory.sourceAggregateCuts)
         }
     }
 

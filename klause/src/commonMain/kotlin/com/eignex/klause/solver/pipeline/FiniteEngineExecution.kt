@@ -92,7 +92,6 @@ internal class FiniteExecutionRequest(
     val numericalCompanionParams: TheoryParams? = null,
     val numericalRepairCheck: ((Sample, ExecutionControl) -> Boolean)? = null,
     val frontierProofLearning: SourceProofLearning = SourceProofLearning.Automatic,
-    val frontierBranching: SourceReliabilityBranching = SourceReliabilityBranching.Automatic,
     val objectiveCoordinates: ObjectiveCoordinateView? = null,
     val onPortfolioLpQuery: ((String, Double?, LpQueryObservation) -> Unit)? = null,
     val onPortfolioGuidance: ((String, PooledGuidanceObservation) -> Unit)? = null,
@@ -538,6 +537,9 @@ private fun executePortfolio(
         "adaptive" -> true
         else -> pipelineConfigError("companion-repair expects fixed|adaptive, got `$repair`")
     }
+    if (adaptiveCompanionRepair && request.numericalCompanionParams == null) {
+        pipelineConfigError("companion-repair=adaptive requires numerical companion execution")
+    }
     val bufferedPublications = when (val publications =
         request.executionOptions.reader()[ExecutionOption.portfolioPublications]) {
         null, "immediate" -> false
@@ -697,7 +699,7 @@ private fun executePortfolio(
         onSession = request.onPortfolioSession,
         onRootPoint = request.onPortfolioRootPoint,
         numericalCompanions = request.numericalCompanionParams?.let {
-            FiniteNumericalOptions(it, request.frontierProofLearning, request.frontierBranching,
+            FiniteNumericalOptions(it, request.frontierProofLearning,
                 numericalRepairCheck = request.numericalRepairCheck?.let { check ->
                     NumericalRepairValidation(check, (request.toleranceCheck as? FiniteSourceAcceptance)
                         ?.leafToleranceModel)
@@ -717,7 +719,6 @@ private fun executePortfolio(
             }
         },
         objectiveCoordinates = request.objectiveCoordinates,
-        incumbentCompletionCheck = request.incumbentCompletionCheck(),
         improvementProofShare = proofShare ?: 0.5,
         deferLpProbes = deferLpProbes,
         includeRestartingProof = includeRestartingProof,

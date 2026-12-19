@@ -1,9 +1,11 @@
 package com.eignex.klause.lp.optimization
 
+import com.eignex.klause.bnb.BnbProbeResult
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.SparseSourceLpPolicy
+import com.eignex.klause.lp.cut.SourceModelCut
 import com.eignex.klause.lp.engine.CertifiedLpBound
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.LpCertificationGrant
@@ -26,7 +28,6 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.fitsLong
-import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 
@@ -67,18 +68,17 @@ internal class LinearAuthority(
     onLpShape: (LinearAuthorityLpShape) -> Unit = {},
     private val retainLp: Boolean = false,
     guidancePolicy: SparseSourceLpPolicy = SparseSourceLpPolicy(),
-    additionalCuts: List<LinearAuthorityCut> = emptyList(),
-    private val aggregateCuts: Boolean = false,
+    additionalCuts: List<SourceModelCut> = emptyList(),
     private val establishRefutation: ((SourceEvidence) -> SourceEvidence?)? = null,
 ) : AutoCloseable {
     init {
         require(additionalCuts.size <= 64)
     }
     private val additionalCuts = additionalCuts.toList()
-    private var replayCuts: List<LinearAuthorityCut>? = null
+    private var replayCuts: List<SourceModelCut>? = null
 
-    fun useReplayCuts(rows: List<LinearAuthorityCut>) {
-        require(rows.size <= 64 && additionalCuts.isEmpty() && !aggregateCuts)
+    fun useReplayCuts(rows: List<SourceModelCut>) {
+        require(rows.size <= 64 && additionalCuts.isEmpty())
         check(replayCuts == null && template == null && query == null)
         replayCuts = rows.toList()
     }
@@ -115,6 +115,24 @@ internal class LinearAuthority(
     private var capturedQuery: LinearAuthorityQuery? = null
     private var capturedTemplate: LinearAuthorityTemplate? = null
     private var pointListener: ((LinearAuthorityQuery, List<BigFraction>) -> Unit)? = null
+
+    /**
+     * Warm-started float strong-branching probe of `coordinate <= split` and `coordinate >= split + 1`
+     * capped at [iterationLimit] iterations per side, without exact certification.
+     */
+    fun probeFloatDirectional(
+        source: SourceProofContext,
+        cuts: Boolean,
+        coordinate: SourceCoordinate,
+        split: Long,
+        iterationLimit: Int,
+        cancellation: ExecutionControl,
+    ): BnbProbeResult? {
+        val parent = query?.takeIf { it.matches(source, cuts = cuts) } ?: return null
+        val column = parent.coordinates.indexOf(coordinate)
+        if (column < 0 || iterationLimit <= 0 || cancellation()) return null
+        return lp.probeFloatDirectional(parent, column, split, iterationLimit, cancellation)
+    }
 
     fun checkDirectionalBounds(
         source: SourceProofContext, cuts: Boolean, candidate: Pair<SourceCoordinate, BigFraction>, allowance: Long,
@@ -199,19 +217,6 @@ internal class LinearAuthority(
             }
         }
     }
-    private var pointPolicy: LinearAuthorityPointCuts? = null
-    private var pointFamily: LinearAuthorityTemplate? = null
-    private var pointFallback: LinearAuthorityTemplate? = null
-    private var directedFamily: LinearAuthorityTemplate? = null
-    private var pointMask: Set<Int>? = null
-    private var deferAggregatePreparation = false
-    private class PointRound(
-        val query: LinearAuthorityQuery, val base: LinearAuthorityResult, val mask: Set<Int>,
-        val rows: List<LinearAuthorityCut>,
-    ) {
-        var reported = false
-    }
-    private var pointRound: PointRound? = null
     private var cutPreparationWork = 0L
     private var cutVerificationWork = 0L
     private var retainedCutPeak = 0L
@@ -226,7 +231,7 @@ internal class LinearAuthority(
         "numericalMaxActiveCuts" to activeCutPeak,
         "numericalMaxRetainedMixedCuts" to retainedMixedCutPeak,
         "numericalMaxActiveMixedCuts" to activeMixedCutPeak,
-    ) + cutEligibility + pointPolicy?.observations.orEmpty() + cutLifecycle.snapshot()
+    ) + cutEligibility + cutLifecycle.snapshot()
     private class PrimalAttempt(
         val query: LinearAuthorityQuery, val point: List<BigFraction>,
     ) {
@@ -239,7 +244,6 @@ internal class LinearAuthority(
     private var primalAttempt: PrimalAttempt? = null
 
     fun invalidateGuidance() {
-        pointRound = null
         lp.invalidateGuidance()
     }
 
@@ -251,241 +255,8 @@ internal class LinearAuthority(
         capturedTemplate = null
         capturedPoint = null
         pointListener = null
-        pointRound = null
-        pointPolicy?.releaseCandidates()
-        pointFamily = null
-        pointFallback = null
-        directedFamily = null
-        pointMask = null
-        deferAggregatePreparation = false
         primalAttempt = null
         cutLifecycle.containing("RETIREMENT") { lp.close() }
-    }
-
-    fun advanceWithPointCuts(source: SourceProofContext, cancellation: ExecutionControl,
-        retainBasePoint: Boolean = false): LinearAuthorityResult {
-        val policy = pointPolicy ?: LinearAuthorityPointCuts(budget, onCut = cutLifecycle::observe)
-            .also { pointPolicy = it }
-        if (pointFallback === template && template?.matches(source) == true) {
-            policy.observe("CurrentFallbackQueries")
-            return advance(source, cancellation, cuts = true)
-        }
-        if (pointFamily !== template || template?.matches(source) != true || template?.cuts == null) {
-            pointMask = null
-            pointFallback = null
-            pointRound = null
-            pointFamily = template
-        }
-        var pending = pointRound?.takeIf {
-            it.query.matches(source, cuts = true, cutMask = it.query.cutMask,
-                checkUnselectedCuts = it.query.checkUnselectedCuts,
-                retainMaskedCuts = it.query.retainMaskedCuts)
-        }
-        if (pending == null) {
-            pointRound = null
-            var point: Pair<LinearAuthorityQuery, List<BigFraction>>? = null
-            pointListener = { query, values -> if (point == null) point = query to values }
-            val baselineMask = pointMask
-            policy.observe("BaseQueries")
-            deferAggregatePreparation = baselineMask == null
-            val base = try {
-                advance(source, cancellation, cuts = true, cutMask = baselineMask)
-            } finally {
-                deferAggregatePreparation = false
-                pointListener = null
-            }
-            if (base.paused || base.evidence != null || base.incumbent != null || cancellation()) return base
-            val observed = point ?: run {
-                policy.observe("PointUnavailable")
-                return base
-            }
-            var prepared = observed.first
-            var family = template ?: run {
-                policy.observe("PointUnavailable")
-                return base
-            }
-            pointFamily = family
-            if (family.cuts == null ||
-                !prepared.matches(source, cuts = true, cutMask = baselineMask,
-                    checkUnselectedCuts = checkUnselectedCuts(baselineMask),
-                    retainMaskedCuts = retainMaskedCuts(baselineMask))) {
-                policy.observe("PointUnavailable")
-                return base
-            }
-            val baselineFamily = family
-            val baselineQuery = prepared
-            val currentRows = checkNotNull(family.cuts).rows
-            val generatedRecipe = currentRows.isNotEmpty() && currentRows.size <= 64 &&
-                currentRows.all { it.family.isSourceAggregate }
-            if (!generatedRecipe && !checkNotNull(family.cuts).pointDirected && directedFamily !== family &&
-                pointMask == null &&
-                (aggregateCuts || checkNotNull(family.cuts).rows.any { it.mixed })) {
-                directedFamily = family
-                cutLifecycle.families = checkNotNull(family.cuts).rows.mapTo(HashSet()) { it.family }
-                val refined = cutLifecycle.containing("POINT_SELECTION") {
-                    preparePointFamily(source, family, prepared, observed.second, cancellation)
-                }
-                if (refined != null) {
-                    if (refined.first === baselineFamily && refined.second === baselineQuery) {
-                        pointFallback = baselineFamily
-                        directedFamily = null
-                        policy.releaseCandidates()
-                        policy.observe("UnchangedPreparations")
-                        policy.observe("CurrentFallback")
-                        cutLifecycle.families = baselineQuery.cutFamilies.values.toSet()
-                        return base.copy(paused = base.paused || budget.funding?.paused == true)
-                    }
-                    family = refined.first
-                    prepared = refined.second
-                    directedFamily = family
-                    pointFamily = family
-                    policy.observe("PointPrepared")
-                } else policy.observe("PointPreparationUnavailable")
-            }
-            val selected = cutLifecycle.containing("POINT_SELECTION") {
-                policy.select(checkNotNull(family.cuts).rows, prepared.coordinates, prepared.costs,
-                    prepared.checkedCuts, observed.second, pointMask.orEmpty().intersect(prepared.checkedCuts),
-                    cancellation, adoptCurrent = baselineMask == null && family === baselineFamily &&
-                        prepared.activeCuts == checkNotNull(family.cuts).rows.size)
-            }
-            if (budget.funding?.exhausted == true || cancellation()) return base
-            if (policy.adoptedCurrent) {
-                pointMask = selected
-                return base.copy(paused = base.paused || budget.funding?.paused == true)
-            }
-            if (baselineMask == null && selected.isEmpty()) {
-                template = baselineFamily
-                query = baselineQuery
-                pointFamily = baselineFamily
-                pointFallback = baselineFamily
-                directedFamily = null
-                policy.releaseCandidates()
-                policy.observe("CurrentFallback")
-                cutLifecycle.families = baselineQuery.cutFamilies.values.toSet()
-                return base.copy(paused = base.paused || budget.funding?.paused == true)
-            }
-            if (selected == pointMask) return base
-            pointMask = selected
-            pending = PointRound(prepared, base, selected, checkNotNull(family.cuts).rows)
-            pointRound = pending
-            policy.observe("Rounds")
-            budget.funding?.charge(0L, 1024L + 64L * (base.fractional.size + base.relaxedPoint.size))
-        }
-        if (budget.funding?.exhausted == true || cancellation()) {
-            pointRound = null
-            return pending.base.copy(primalStages = if (pending.reported) emptyMap() else pending.base.primalStages)
-        }
-        val result = advance(source, cancellation, cuts = true, cutMask = pending.mask)
-        if (!result.paused || result.callerAllocationDeclined || budget.funding?.exhausted == true || cancellation()) {
-            pointRound = null
-        }
-        val previousStages = if (pending.reported) emptyMap() else pending.base.primalStages
-        pending.reported = true
-        val stages = (previousStages.keys + result.primalStages.keys).associateWith { key ->
-            val before = previousStages[key] ?: 0L
-            val after = result.primalStages[key] ?: 0L
-            if ("Max" in key) maxOf(before, after) else before + after
-        }
-        val strongest = strongerLinearBound(pending.base.bound, result.bound)
-        val boundFamilies = if (strongest != null && strongest === pending.base.bound) {
-            pending.base.cutBoundFamilies
-        } else result.cutBoundFamilies
-        fun fallback() = pending.base.copy(bound = strongest, cutBoundFamilies = boundFamilies, primalStages = stages)
-        if (result.callerAllocationDeclined ||
-            (result.paused && (budget.funding?.exhausted == true || cancellation()))) return fallback()
-        val completed = !result.paused && budget.funding?.paused != true && !cancellation()
-        if (completed) {
-            policy.observeRound(pending.rows, result.evidence != null || result.incumbent != null ||
-                (strongest != null && strongest !== pending.base.bound))
-        }
-        if (!result.paused && result.evidence == null && result.incumbent == null && result.split == null) {
-            policy.observe("UnavailableRounds")
-            return fallback()
-        }
-        return result.copy(bound = strongest, cutBoundFamilies = boundFamilies, primalStages = stages,
-            advisoryPoint = pending.base.relaxedPoint.takeIf {
-                retainBasePoint && completed && result.incumbent == null && result.evidence == null
-            })
-    }
-
-    private fun preparePointFamily(
-        source: SourceProofContext, family: LinearAuthorityTemplate, prepared: LinearAuthorityQuery,
-        values: List<BigFraction>,
-        cancellation: ExecutionControl,
-    ): Pair<LinearAuthorityTemplate, LinearAuthorityQuery>? {
-        if (values.size != prepared.coordinates.size || values.size > 8192) return null
-        val funded = ExecutionControl { cancellation() || budget.funding?.paused == true }
-        var work = 0L
-        if (budget.funding?.remainingAllocation?.let { 128L + values.size * 96L > it } == true) return null
-        cutCost(0L, 128L)
-        val point = HashMap<SourceCoordinate, Double>()
-        for (index in values.indices) {
-            val value = values[index]
-            val words = (value.num.magnitudeBitLength().toLong() + value.den.magnitudeBitLength() + 63L) / 64L
-            val cost = 1L + words * words
-            if (funded() || cost > 65_536L - work ||
-                budget.funding?.availableWork?.let { cost > it } == true) return null
-            cutCost(cost, 96L)
-            work += cost
-            point[prepared.coordinates[index]] = value.toDouble().takeIf(Double::isFinite) ?: return null
-        }
-        val directed = family.atPoint(point, funded, { cutCost(it, 0L) }, ::cutCost) ?: return null
-        val refined = withAdditionalCuts(directed, funded, point, prepared) ?: return null
-        if (funded()) return null
-        if (sameCurrentCuts(family, prepared, refined, funded, 65_536L - work)) return family to prepared
-        if (funded()) return null
-        val previous = template
-        adoptTemplate(refined)
-        query = null
-        val checked = prepareQuery(source, funded, cuts = true, cutMask = emptySet())
-        if (checked == null || funded() || template !== refined) {
-            template = previous
-            return null
-        }
-        query = checked
-        return refined to checked
-    }
-
-    private fun sameCurrentCuts(
-        original: LinearAuthorityTemplate, query: LinearAuthorityQuery, refined: LinearAuthorityTemplate,
-        cancellation: ExecutionControl, maximumWork: Long,
-    ): Boolean {
-        val before = original.cuts?.rows ?: return false
-        val after = refined.cuts?.rows ?: return false
-        if (before.size > 64 || before.size != after.size || query.activeCuts != before.size ||
-            query.checkedCuts.size != before.size || cancellation()) return false
-        pointPolicy?.observe("PreparationReuseChecks")
-        var work = 0L
-        fun charge(amount: Long, allocation: Long = 0L): Boolean {
-            if (cancellation() || amount > maximumWork - work ||
-                budget.funding?.availableWork?.let { amount > it } == true ||
-                budget.funding?.remainingAllocation?.let { allocation > it } == true) return false
-            cutCost(amount, allocation)
-            work += amount
-            return !cancellation()
-        }
-        fun same(left: BigFraction, right: BigFraction): Boolean {
-            val bits = left.num.magnitudeBitLength().toLong() + left.den.magnitudeBitLength() +
-                right.num.magnitudeBitLength() + right.den.magnitudeBitLength()
-            return charge(1L + (bits + 63L) / 64L) && left == right
-        }
-        if (!charge(1L, 128L)) return false
-        for (index in before.indices) {
-            val left = before[index]
-            val right = after[index]
-            if (!charge(1L + left.owners.size + right.owners.size + left.inequality.supportSize, 64L)) return false
-            if (index !in query.checkedCuts || left.owner != right.owner || left.owners != right.owners ||
-                left.family != right.family || left.mixed != right.mixed ||
-                left.inequality.strict != right.inequality.strict) return false
-            val first = left.inequality.coefficients
-            val second = right.inequality.coefficients
-            if (first.size != second.size || !same(left.inequality.rhs, right.inequality.rhs)) return false
-            for ((coordinate, value) in first) {
-                val other = second[coordinate] ?: return false
-                if (!same(value, other)) return false
-            }
-        }
-        return !cancellation()
     }
 
     private fun adoptTemplate(prepared: LinearAuthorityTemplate) {
@@ -523,7 +294,7 @@ internal class LinearAuthority(
             !cuts -> emptySet()
             replay != null -> replay.mapTo(HashSet()) { it.family }
             else -> setOf(CutFamily.SOURCE_ROUNDING, CutFamily.SOURCE_MIXED_ROUNDING) +
-                (if (aggregateCuts || additionalCuts.isNotEmpty()) setOf(CutFamily.SOURCE_AGGREGATION) else emptySet())
+                (if (additionalCuts.isNotEmpty()) setOf(CutFamily.SOURCE_AGGREGATION) else emptySet())
         }
         val recipe = if (!cuts) "NO_CUT" else if (cutMask == null) "CURRENT" else "POINT_SELECTION"
         return cutLifecycle.containing(recipe) { advanceInternal(source, cancellation, cuts, cutMask, checkedChild) }
@@ -587,11 +358,9 @@ internal class LinearAuthority(
         return recovered
     }
 
-    private fun checkUnselectedCuts(mask: Set<Int>?): Boolean =
-        mask == null || pointPolicy?.candidatesRetired(template?.cuts?.rows) != true
+    private fun checkUnselectedCuts(mask: Set<Int>?): Boolean = true
 
-    private fun retainMaskedCuts(mask: Set<Int>?): Boolean =
-        mask != null && pointPolicy?.retainsCandidateLayout(template?.cuts?.rows) == true
+    private fun retainMaskedCuts(mask: Set<Int>?): Boolean = false
 
     private fun prepareQuery(
         source: SourceProofContext, cancellation: ExecutionControl, cuts: Boolean, cutMask: Set<Int>?,
@@ -627,14 +396,8 @@ internal class LinearAuthority(
         }
         val replay = replayCuts
         val prepared = if (retainLp || cuts) {
-            template?.takeIf {
-                it.matches(source) && (it.cuts != null) == cuts &&
-                    (!cuts || it.cuts?.complementary == (cutMask != null) ||
-                        pointPolicy?.managesCurrentRecipe(it.cuts?.rows) == true ||
-                        it.coordinates.all { coordinate -> coordinate.kind == SourceCoordinate.Kind.Integer })
-            }
-                ?: LinearAuthorityTemplate.prepare(source, cancellation, cuts && replay == null,
-                    cutMask != null) { work ->
+            template?.takeIf { it.matches(source) && (it.cuts != null) == cuts }
+                ?: LinearAuthorityTemplate.prepare(source, cancellation, cuts && replay == null) { work ->
                     cutPreparationWork += work
                     budget.observe(preparation = work)
                 }?.let { prepared ->
@@ -642,7 +405,10 @@ internal class LinearAuthority(
                         !cuts -> prepared
                         replay != null -> prepared.withReplayCuts(replay,
                             ExecutionControl { cancellation() || budget.funding?.exhausted == true }, ::cutCost)
-                        else -> withAdditionalCuts(prepared, cancellation)
+                        additionalCuts.isNotEmpty() -> prepared.withAdditional(additionalCuts,
+                            ExecutionControl { cancellation() || budget.funding?.paused == true },
+                            onCost = ::cutCost)
+                        else -> prepared
                     }
                 }?.also(::adoptTemplate) ?: return null
         } else null
@@ -659,76 +425,6 @@ internal class LinearAuthority(
             activeCutPeak = maxOf(activeCutPeak, it.activeCuts.toLong())
             activeMixedCutPeak = maxOf(activeMixedCutPeak, it.activeMixedCuts.toLong())
         }
-    }
-
-    private fun withAdditionalCuts(
-        prepared: LinearAuthorityTemplate, cancellation: ExecutionControl,
-        point: Map<SourceCoordinate, Double>? = null,
-        pointQuery: LinearAuthorityQuery? = null,
-    ): LinearAuthorityTemplate? {
-        val generateAggregates = aggregateCuts && !deferAggregatePreparation
-        if (!generateAggregates && additionalCuts.isEmpty() &&
-            (point == null || prepared.cuts?.rows.orEmpty().size <= 64)) return prepared
-        val funded = ExecutionControl { cancellation() || budget.funding?.paused == true }
-        val generated = if (generateAggregates) LinearAuthorityAggregateCuts.prepareSourcePairs(
-            prepared.numeric, funded, { name, count ->
-                when (name) {
-                    "AggregateWork" -> cutCost(count, 0L)
-                    "AggregateAllocation" -> cutCost(0L, count)
-                    else -> observeCutEligibility(name, count)
-                }
-            }, maximumCandidates = 64 - additionalCuts.size,
-            limits = if (point == null) LinearAuthorityAggregateCuts.sourcePairLimits
-            else LinearAuthorityAggregateCuts.pointSourcePairLimits,
-            point = point) else emptyList()
-        if (funded()) return null
-        val zeroHalfCapacity = 64 - generated.size - additionalCuts.size
-        val zeroHalf = if (generateAggregates && point != null && pointQuery != null && zeroHalfCapacity > 0 &&
-            pointQuery.coordinates.all { it.kind == SourceCoordinate.Kind.Integer }
-        ) {
-            discoverZeroHalf(prepared, point, pointQuery, funded, zeroHalfCapacity)
-        } else emptyList()
-        val baseline = if (generated.isEmpty()) additionalCuts else {
-            cutCost(1L, 64L + (generated.size + additionalCuts.size) * 8L)
-            if (funded()) return null
-            additionalCuts + generated
-        }
-        val additional = if (zeroHalf.isEmpty()) baseline else {
-            cutCost(1L, 64L + (baseline.size + zeroHalf.size) * 8L)
-            if (funded()) return null
-            baseline + zeroHalf
-        }
-        return prepared.withAdditional(additional, funded,
-            maximumCandidates = if (point == null) Int.MAX_VALUE else 64, onCost = ::cutCost)
-    }
-
-    private fun discoverZeroHalf(
-        prepared: LinearAuthorityTemplate, point: Map<SourceCoordinate, Double>, query: LinearAuthorityQuery,
-        cancellation: ExecutionControl, maximum: Int,
-    ): List<LinearAuthorityCut> {
-        val containing = budget.funding
-        val limits = LinearAuthorityAggregateLimits(
-            work = minOf(65_536L, containing?.availableWork?.div(4) ?: Long.MAX_VALUE),
-            allocation = minOf(1_048_576L, containing?.remainingAllocation?.div(4) ?: Long.MAX_VALUE),
-        )
-        return LinearAuthorityZeroHalfCuts(point, cancellation, limits) { name, count ->
-            when (name) {
-                "AggregateWork" -> {
-                    cutCost(count, 0L)
-                    observeCutEligibility("ZeroHalfWork", count)
-                }
-                "AggregateAllocation" -> {
-                    cutCost(0L, count)
-                    observeCutEligibility("ZeroHalfAllocation", count)
-                }
-                else -> observeCutEligibility(name, count)
-            }
-        }.discover(query, prepared.numeric.premiseCount, maximum)
-    }
-
-    private fun observeCutEligibility(name: String, count: Long) {
-        val key = "numericalCut$name"
-        cutEligibility[key] = (cutEligibility[key] ?: 0L) + count
     }
 
     private fun cutCost(work: Long, allocation: Long) {

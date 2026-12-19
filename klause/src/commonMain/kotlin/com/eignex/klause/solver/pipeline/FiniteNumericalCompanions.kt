@@ -102,12 +102,10 @@ internal class FiniteNumericalCompanions private constructor(
     private val params: TheoryParams,
     private val cancellation: ExecutionControl,
     private val cost: WorkerConstructionCost,
-    private val incumbentCompletionCheck: ((Sample, BigFraction, ExecutionControl) -> Boolean)?,
     private val adaptiveRepair: Boolean = false,
     private val onComparison: ((SearchEvent.CompanionComparison) -> Unit)? = null,
     private val onObservation: ((Long, JointRepairObservation) -> Unit)? = null,
     private val frontierProofLearning: SourceProofLearning,
-    private val frontierBranching: SourceReliabilityBranching,
     private val reproducible: Boolean = false,
 ) {
     class Preparation(val companions: FiniteNumericalCompanions?, val elapsedNanos: Long)
@@ -115,9 +113,7 @@ internal class FiniteNumericalCompanions private constructor(
     val incumbents = PortfolioIncumbents.exact(objective)
     var objectiveBound: SourceEvidence? = null
         private set
-    private val completionSharing = if (params.sourceIncumbentCompletion && incumbentCompletionCheck != null)
-        LinearIncumbentSharing() else null
-    private val repairGuidance = if (completionSharing != null) LinearRepairGuidance() else null
+    private val repairGuidance: LinearRepairGuidance? = null
 
     fun factories(plan: PreparedSourcePlan, firstArm: Int, sharePoints: Boolean = true,
         gap: OptimalityGap? = null,
@@ -188,9 +184,7 @@ internal class FiniteNumericalCompanions private constructor(
             }, onIncumbentUse = {
                 companion().observeLifecycle(PortfolioLifecycleKind.INCUMBENT_CONSUMED, importedVersion)
             }, publicationLifetime = limits.cancellation or limits.timeout, observeExternalIncumbents = true,
-            sharedCompletions = completionSharing,
             repairGuidance = guidance,
-            incumbentCompletionCheck = incumbentCompletionCheck.takeIf { limits.sourceIncumbentCompletion },
             onObservation = onObservation?.let { report -> { observation -> report(slot.seed, observation) } },
             onComparison = onComparison?.let { report ->
                 { comparison ->
@@ -237,10 +231,9 @@ internal class FiniteNumericalCompanions private constructor(
                     worker.observeLifecycle(PortfolioLifecycleKind.INCUMBENT_IMPORTED, importedVersion)
                 }, onIncumbentUse = {
                     worker.observeLifecycle(PortfolioLifecycleKind.INCUMBENT_CONSUMED, importedVersion)
-                }, observeExternalIncumbents = true, sharedCompletions = completionSharing,
-                incumbentCompletionCheck = incumbentCompletionCheck, repairGuidance = guidance,
+                }, observeExternalIncumbents = true, repairGuidance = guidance,
                 gap = gap, useSourceGap = false,
-                proofLearning = frontierProofLearning, frontierBranching = frontierBranching)
+                proofLearning = frontierProofLearning)
             private var result: MinimizeResult? = null
             private var closed = false
             override val isDone: Boolean get() = result != null
@@ -273,22 +266,20 @@ internal class FiniteNumericalCompanions private constructor(
     companion object {
         fun prepare(model: BakedProblem, objective: LinearObjective, params: TheoryParams,
             cancellation: ExecutionControl, cost: WorkerConstructionCost,
-            incumbentCompletionCheck: ((Sample, BigFraction, ExecutionControl) -> Boolean)? = null,
             clock: TimeSource = TimeSource.Monotonic,
             adaptiveRepair: Boolean = false,
             onComparison: ((SearchEvent.CompanionComparison) -> Unit)? = null,
             onObservation: ((Long, JointRepairObservation) -> Unit)? = null,
             frontierProofLearning: SourceProofLearning = SourceProofLearning.Automatic,
-            frontierBranching: SourceReliabilityBranching = SourceReliabilityBranching.Automatic,
             reproducible: Boolean = false,
         ): Preparation {
             val started = clock.markNow()
             val context = captureContext(model, objective, cancellation)
             val companions = context?.let {
                 FiniteNumericalCompanions(model, objective, it, params, cancellation, cost,
-                    incumbentCompletionCheck, adaptiveRepair = adaptiveRepair, onComparison = onComparison,
+                    adaptiveRepair = adaptiveRepair, onComparison = onComparison,
                     onObservation = onObservation, frontierProofLearning = frontierProofLearning,
-                    frontierBranching = frontierBranching, reproducible = reproducible)
+                    reproducible = reproducible)
             }
             return Preparation(companions, started.elapsedNow().inWholeNanoseconds)
         }

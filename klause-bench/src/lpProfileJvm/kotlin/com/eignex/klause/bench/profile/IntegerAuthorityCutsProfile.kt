@@ -70,8 +70,8 @@ object IntegerAuthorityCutsProfile {
 
     private fun root(source: SourceProofContext, aggregate: Boolean): JsonObject {
         val started = System.nanoTime()
-        val (root, stats) = LinearAuthority(SourceLpBudget(), retainLp = true, aggregateCuts = aggregate).use {
-            it.advanceWithPointCuts(source, ExecutionControl.Never) to it.cutObservations()
+        val (root, stats) = LinearAuthority(SourceLpBudget(), retainLp = true).use {
+            it.advance(source, ExecutionControl.Never, cuts = true) to it.cutObservations()
         }
         val elapsed = System.nanoTime() - started
         val checkStarted = System.nanoTime()
@@ -97,7 +97,7 @@ object IntegerAuthorityCutsProfile {
         check(witnessValue(document, sample) == optimum)
         val nodes = NodeBudget(limit)
         val params = TheoryParams(nodeBudget = nodes, maxDecisions = limit, randomSeed = seed,
-            sourcePointCuts = true, sourceAggregateCuts = aggregate, sourceLpWorkLimit = 100_000_000L)
+            sourceLpWorkLimit = 100_000_000L)
         val started = System.nanoTime()
         val result = LinearAuthorityInvocation(source, params, external = { sample.takeIf { supplied } },
             boundOrdered = true, observeExternalIncumbents = true).use { it.run { _, _ -> } }

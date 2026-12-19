@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.optimization
 
+import com.eignex.klause.bnb.BnbProbeResult
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SparseSourceLp
 import com.eignex.klause.lp.SparseSourceLpPolicy
@@ -87,6 +88,15 @@ internal class LinearAuthorityLp(
     val preparations: Long get() = session?.preparations ?: 0L
     val reuses: Long get() = session?.reuses ?: 0L
     val callerAllocationDeclined: Boolean get() = session?.callerAllocationDeclined == true
+
+    fun probeFloatDirectional(
+        query: LinearAuthorityQuery,
+        column: Int,
+        split: Long,
+        iterationLimit: Int,
+        cancellation: ExecutionControl,
+    ): BnbProbeResult? =
+        session?.probeFloatDirectional(query.context.scope, column, split, iterationLimit, cancellation)
 
     fun <T> withDirectionalBounds(
         parent: LinearAuthorityQuery, column: Int, split: Long, grant: LpCertificationGrant,

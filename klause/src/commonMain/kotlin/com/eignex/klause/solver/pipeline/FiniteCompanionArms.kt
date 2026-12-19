@@ -8,7 +8,6 @@ import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.portfolio.WorkerEligibility
 import com.eignex.klause.portfolio.WorkerProofAuthority
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceEvidence
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
@@ -23,17 +22,14 @@ import kotlin.time.Duration.Companion.milliseconds
 internal class FiniteNumericalOptions(
     val params: TheoryParams = TheoryParams(),
     val frontierProofLearning: SourceProofLearning = SourceProofLearning.Automatic,
-    val frontierBranching: SourceReliabilityBranching = SourceReliabilityBranching.Automatic,
     val numericalRepairCheck: NumericalRepairValidation? = null,
 )
 
 internal class FiniteCompanionControls(
     val params: TheoryParams? = null,
-    val incumbentCompletionCheck: ((Sample, BigFraction, ExecutionControl) -> Boolean)? = null,
     val adaptiveRepair: Boolean = false,
     val onJointRepair: ((String, Long, JointRepairObservation) -> Unit)? = null,
     val frontierProofLearning: SourceProofLearning = SourceProofLearning.Automatic,
-    val frontierBranching: SourceReliabilityBranching = SourceReliabilityBranching.Automatic,
     val numericalRepairCheck: NumericalRepairValidation? = null,
 )
 
@@ -68,11 +64,7 @@ internal class FiniteCompanionArms private constructor(
         return additional.take(1) + finite + additional.drop(1)
     }
 
-    fun bindWorkers(workers: List<PortfolioWorker>) {
-        if (companions != null && controls.params?.sourceIncumbentCompletion == true) {
-            for (worker in workers) if (worker.controlsObjectiveCutoff) worker.canonicalIncumbentIsCutoff = true
-        }
-    }
+    fun bindWorkers(workers: List<PortfolioWorker>) = Unit
 
     // Joint repair keeps 30% of scheduled search time before the first incumbent.
     fun reserve(workers: List<PortfolioWorker>, finite: DoubleArray): DoubleArray {
@@ -102,11 +94,6 @@ internal class FiniteCompanionArms private constructor(
             val repairCheck = controls.numericalRepairCheck
             val params = controls.params.takeIf { repairCheck == null }
             val eligibility = params?.let { finiteNumericalCompanionEligibility(problem, scenario, objective, it) }
-            if (controls.adaptiveRepair && repairCheck == null && params?.sourceIncumbentCompletion != true) {
-                pipelineConfigError(
-                    "companion-repair=adaptive requires source-incumbent-completion for numerical companions",
-                )
-            }
             val comparison: ((SearchEvent.CompanionComparison) -> Unit)? =
                 if (scenario.reportPortfolioProgress && onEvent != null) { event -> onEvent(JOINT_REPAIR, event) }
                 else null
@@ -117,9 +104,9 @@ internal class FiniteCompanionArms private constructor(
             val preparation = if (eligibility?.admitted == true) {
                 FiniteNumericalCompanions.prepare(problem, requireNotNull(objective), requireNotNull(params),
                     cancellation, eligibility.requirements.construction,
-                    controls.incumbentCompletionCheck, adaptiveRepair = adaptive, onComparison = comparison,
+                    adaptiveRepair = adaptive, onComparison = comparison,
                     onObservation = observation, frontierProofLearning = controls.frontierProofLearning,
-                    frontierBranching = controls.frontierBranching, reproducible = scenario.reproducible)
+                    reproducible = scenario.reproducible)
             } else null
             val companions = preparation?.companions
             eligibility?.let { reportAdmission(it, companions, onEvent) }

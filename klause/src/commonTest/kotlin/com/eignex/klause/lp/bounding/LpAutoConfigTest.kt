@@ -179,7 +179,8 @@ class LpAutoConfigTest {
     fun `ordinary linear cuts should respect emphasis and technique overrides`() {
         val p = problem(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2))
         for ((spec, expected) in listOf(
-            "default" to false,
+            "default" to true,
+            "default,-cuts" to false,
             "default,+cuts" to true,
             "aggressive" to true,
             "aggressive,-cuts" to false,
@@ -393,8 +394,7 @@ class LpAutoConfigTest {
         assertFalse(conservative.cuts)
 
         val default = LpAutoConfig.resolve(p, LpConfig(LpEmphasis.DEFAULT))
-        assertTrue(default.bounding && default.lagrangian)
-        assertFalse(default.cuts)
+        assertTrue(default.bounding && default.lagrangian && default.cuts)
 
         val aggressive = LpAutoConfig.resolve(p, LpConfig(LpEmphasis.AGGRESSIVE))
         assertTrue(aggressive.bounding && aggressive.cuts)

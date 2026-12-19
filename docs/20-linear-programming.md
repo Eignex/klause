@@ -602,16 +602,15 @@ reports preparation; incomplete reports keep the full reservation conservatively
 
 ### Cuts
 
-The internal `composeBooleanBranches` traversal option, disabled by default,
-augments partial-row feasibility queries with common real consequences of the two
-alternatives of one unresolved source Boolean, combining at most two rows per
-alternative with exact positive weights. Equal coefficient vectors keep the weaker
-right side, and strictness survives only when both alternatives establish it. Each
-consequence imports a `BooleanSplit` proof, so mutually exclusive guards are
-discharged by exhaustive coverage rather than activated together. The partial LP
-consumes only source-checked consequences, and its final refutation rechecks
-dormant premises with their original guards and pins. No consequence becomes an
-original premise or witness authority.
+All cut separation runs through `lp/cut`.
+[ModelCutSeparator](../klause/src/commonMain/kotlin/com/eignex/klause/lp/cut/ModelCutSeparator.kt)
+generates tableau Gomory and MIR cuts, single-row complemented MIR cuts, and
+pairwise `{0, 1/2}`-Chvátal-Gomory cuts directly over an `ExactLpModel` and its
+simplex tableau, shared by both finite branch-and-bound and open linear routes.
+Structural separators in `lp/cut` complement it with binary knapsack covers
+(over both `Knapsack` and binary `Linear` rows), aggregation MIR, cliques, flow
+covers, implied bounds, and global-constraint cuts. Bounded root cut rounds are
+enabled by default in `LpEmphasis.DEFAULT`.
 
 Cuts aggregate exact source rows and apply their rounding rule's bound and
 integrality checks. Local cuts keep their substitutions and premises and are
@@ -780,40 +779,9 @@ unselected and retired rows as inactive numerical rows with free logical columns
 and zero multipliers, so a compatible owner survives additions and retirement.
 Completed base bounds survive a paused or declined separation round. A stronger checked
 selected bound retains its cut-family attribution even when primal completion is unavailable
-or interrupted; the base point and split remain guidance for an unfinished node. A new template
-first runs the ordinary checked recipe; a completed point can add one selection
-round, and a successful round retains its checked mask. Scores combine normalized
-violation, inverse square-root support and objective parallelism and guide
-selection only. `source-point-cuts=true` opts the retained frontier into
-this point-based separation; the ordinary default activates all accepted source cuts.
-The containing source request owns these separation, selection and advisory
-branching settings, binds them to its admitted numerical companions and removes them
-from finite worker recipe options.
-
-Explicit aggregation combines two to four source rows with positive exact weights
-and normalizes the integer activity by its gcd; complete continuous cancellation
-permits integer rounding, otherwise mixed rounding cites an active bound for each
-remaining continuous coordinate. Cut mapping and aggregation share exact
-denominator clearing and coefficient divisors, with size and work admission at
-the caller. Cut mapping retains its denominator-cleared scale when it fits the
-target coefficients and bound. `source-aggregate-cuts=true`, disabled by default,
-adds a template policy that pairs rows of opposite sign on a shared continuous
-coordinate, with at least one integer-activity row, and retains at most 64
-proposals. A nonseparating mixed-row seed can continue greedily along one
-opposite-sign continuous incidence path through at most four original rows.
-Pure-integer points also try half rounding, two-row combinations and half scaling
-whose odd coefficients cite established endpoint premises. A funded sparse parity
-pass eliminates odd coefficients from nearly tight integral source sides and
-active integer bounds. An odd right side after cancellation proposes a multirow
-zero-half cut. Reconstruction uses positive exact weights on the oriented sides,
-checks coefficient parity again and rounds the integral activity. Source
-verification resolves each cited row and bound before the existing point selector
-can use the candidate. An established
-invocation bound can stand in for a missing stated endpoint only as a typed
-assumption that every cut verification resolves in the current scope; retracting it
-withholds the cut. Slack and scope ordering choose premises only. Every candidate
-keeps its owners and nested derivation and needs source verification before
-admission.
+or interrupted; the base point and split remain guidance for an unfinished node.
+The containing source request owns these separation settings, binds them to its admitted
+numerical companions and removes them from finite worker recipe options.
 
 ### Root preparation
 
@@ -931,19 +899,6 @@ infeasibility candidate enters bounded Farkas reconstruction the same way; the e
 ray check yields row multipliers and bound-side support, and source lifting restores
 extracted sides before checking.
 Only that checked derivation closes a traversal leaf or repair query.
-
-`source-refutation-reuse=true` enables a traversal-owned index of checked source
-refutations. Cited coordinate sides select candidates; full scope implication and a
-fresh source import check authorize closing a matching leaf before its numerical
-query. Only refutations enter the index, and the original source, objective,
-invocation window and Boolean substitution stay bound to each entry.
-`source-refutation-propagation=true` adds integral unit-prefix deductions: the only
-eligible case is a single missing inclusive bound on a source integer with an
-integral endpoint, and the augmented scope's import check proves the excluded
-sibling. The index bounds entries, proof storage and support traversal, evicts
-its oldest entry and charges cumulative source funding; reaching its separate
-allocation limit clears it and leaves ordinary traversal running. Unknown or
-cancelled checks close nothing.
 
 On a Boolean-free source with exact feasibility, funded numerical frontier
 learning can retain an affine refutation with two non-root bound sides.
@@ -1118,10 +1073,7 @@ projection it reads,
 so a withheld field is explicit rather than unavailable. Compatibility requires the
 same source premises, semantics, objective and query restrictions; a cutoff
 attribution requires its actual strict objective premise. Cancellation, pauses,
-missing or oversized queries and funding exhaustion stay explicit outcomes. The
-opt-in `source-cut-branching=true` consumer orders frontier integer splits by
-near-tight installed cut supports; both alternatives remain in coverage and feedback
-never prunes.
+missing or oversized queries and funding exhaustion stay explicit outcomes.
 
 ## Selected factor relaxation providers
 

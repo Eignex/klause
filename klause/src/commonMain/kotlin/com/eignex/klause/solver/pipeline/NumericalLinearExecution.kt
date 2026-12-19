@@ -85,10 +85,9 @@ internal fun executeNumericalOpenLinear(
     val publication = SourcePublicationObserver(onAccepted)
     fun originalSample(sample: Sample): Sample =
         (linear?.originalNumericalSample(sample) ?: sample).withSourceSemantics(semantics)
-    val controls = params.copy(cancellation = cancellation, timeout = timeout, sourceIncumbentCompletion = false,
-        sourceRefutationReuse = false, sourceRefutationPropagation = false)
+    val controls = params.copy(cancellation = cancellation, timeout = timeout)
     return publication.execute {
-        LinearAuthorityInvocation(source.context, controls, funding = funding, guideIncumbent = false,
+        LinearAuthorityInvocation(source.context, controls, funding = funding,
             gapTolerance = tolerance, useSourceGap = false, numerical = { budget, publish ->
                 NumericalLinearSearch(source, budget, tolerance, ::accepted, ::checkedRay, publish,
                     inwardPoint = projected?.let { it::inwardDeclarationPoint },
