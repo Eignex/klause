@@ -900,11 +900,10 @@ internal class ResumableMinimize(
             Sample.fromOwned(it.bools, it.ints)
         }
         val root = solver.problem.conditionedRoot(freshParams.assumptions, freshParams.cancellation)
-        val rootPins = (root.baked as? PropagationResult.Implied)?.toAssumptions() ?: Assumptions.None
         val replacement = ResumableMinimize(
             solver,
             next,
-            freshParams.copy(assumptions = rootPins.mergedWith(freshParams.assumptions)),
+            freshParams,
             pausable,
             ownsWorkDebt = ownsWorkDebt,
             initialCandidate = sample,

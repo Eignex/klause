@@ -39,7 +39,7 @@ internal class FixedTourCompletion(
         state.workLimit = PROPAGATION_WORK
         val problem = projection.problem
         try {
-            if (!state.seedAssumptions(assumptions)) return null
+            if (!state.seeded || !state.seedAssumptions(assumptions)) return null
             for (node in successorVariables.indices) {
                 if (!state.setInt(successorVariables[node], successors[node].toLong())) return null
             }

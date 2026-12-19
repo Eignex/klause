@@ -52,16 +52,31 @@ private fun collectRootPropagation(
     skipExpensiveBake: Boolean,
 ): RootPropagationCapture {
     if (!state.seeded) {
+        if (state.conflictLevels == null && state.bakedRootUnsat != null) {
+            return RootPropagationCapture.Conflict(state.bakedRootUnsat)
+        }
         val levels = state.conflictLevels ?: emptyIntArray()
         return RootPropagationCapture.Conflict(
             PropagationResult.Unsat(state.extractConflictBools(levels), state.extractConflictInts(levels), levels),
         )
     }
-    val conflict = state.runToFixpoint(
+    var conflict = state.runToFixpoint(
         allFactors = true,
         cancellation = cancellation,
         skipExpensiveBake = skipExpensiveBake,
     )
+    if (conflict == null && !state.runCancelled) {
+        val installed = state.installBakedRootBools()
+        if (installed < 0) {
+            conflict = state.conflictLevels ?: emptyIntArray()
+        } else if (installed > 0) {
+            conflict = state.runToFixpoint(
+                allFactors = false,
+                cancellation = cancellation,
+                skipExpensiveBake = skipExpensiveBake,
+            )
+        }
+    }
     if (conflict != null) {
         return RootPropagationCapture.Conflict(
             PropagationResult.Unsat(

@@ -914,4 +914,104 @@ class PropagationSessionTest {
         assertEquals(1, s.exportGlueClauses(maxLbd = 9, maxLen = 10).size)
         assertTrue(s.exportGlueClauses(maxLbd = 9, maxLen = 1).isEmpty())
     }
+
+    @Test
+    fun `a session over a baked root refutation should open unsat across native general and prepared modes`() {
+        val base = Problem(
+            numBoolVars = 2,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = listOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))),
+        ).bake()
+        val roots = listOf(
+            base.conditionedRoot(Assumptions(bools = mapOf(0 to false, 1 to false)), ExecutionControl.Never),
+            BakedProblem(
+                numBoolVars = base.numBoolVars,
+                numIntVars = 0,
+                intDomains = emptyArray(),
+                factors = base.factors.toList(),
+                seedDeductions = PropagationResult.Unsat(),
+            ),
+        )
+        for (root in roots) {
+            assertIs<PropagationResult.Unsat>(root.baked)
+            assertIs<PropagationResult.Unsat>(root.propagate())
+            for (nativeSat in listOf(false, true)) {
+                val session = PropagationSession(root, nativeSat = nativeSat)
+                assertTrue(session.isUnsatAtRoot)
+                assertIs<PropagationResult.Unsat>(session.seed(Assumptions.None))
+            }
+            val prep =
+                PropagationPreparation(root, ExecutionControl.Never, PROPAGATION_CANCEL_FLOOR, pbLearning = false)
+            var prepared: PropagationSession? = null
+            while (prepared == null) prepared = prep.advance()
+            assertTrue(prep.isUnsat)
+            assertTrue(prepared.isUnsatAtRoot)
+            assertIs<PropagationResult.Unsat>(prepared.seed(Assumptions.None))
+        }
+    }
+
+    @Test
+    fun `a session over a baked problem should install and propagate root Boolean pins at level zero`() {
+        val cases = listOf(
+            Problem(
+                numBoolVars = 3,
+                numIntVars = 0,
+                intDomains = emptyArray(),
+                factors = listOf(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true)))),
+            ).bake() to false,
+            Problem(
+                numBoolVars = 3,
+                numIntVars = 1,
+                intDomains = arrayOf(IntDomain(0, 1)),
+                factors = listOf(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true)))),
+            ).bake() to true,
+        )
+        for ((source, mixedWatches) in cases) {
+            val root = BakedProblem(
+                numBoolVars = source.numBoolVars,
+                numIntVars = source.numIntVars,
+                intDomains = source.rootIntDomains(),
+                factors = source.factors.toList(),
+                seedDeductions = PropagationResult.Implied(mapOf(0 to true), emptyMap()),
+            )
+            val sessions = buildList {
+                add(PropagationSession(root, nativeSat = false))
+                add(PropagationSession(root, nativeSat = true))
+                val prep = PropagationPreparation(
+                    root,
+                    ExecutionControl.Never,
+                    PROPAGATION_CANCEL_FLOOR,
+                    pbLearning = false,
+                    allowMixedClauseWatches = mixedWatches,
+                )
+                var prepared: PropagationSession? = null
+                while (prepared == null) prepared = prep.advance()
+                add(prepared)
+            }
+            for (session in sessions) {
+                assertFalse(session.isUnsatAtRoot)
+                assertEquals(0, session.decisionLevel)
+                assertEquals(true, session.boolValue(0))
+                assertEquals(true, session.boolValue(1))
+                assertNull(session.boolValue(2))
+                assertEquals(2, session.rootFixedVariableCount())
+                assertIs<PropagationResult.Implied>(session.pinBool(2, false))
+                session.popToLevel(0)
+                assertEquals(true, session.boolValue(0))
+                assertEquals(true, session.boolValue(1))
+                assertNull(session.boolValue(2))
+                assertIs<PropagationResult.Unsat>(session.pinBool(0, false))
+            }
+            val violated = PropagationSession.forPointCheck(
+                PropagationProblem(root),
+                Assumptions(
+                    bools = mapOf(0 to false, 1 to true, 2 to false),
+                    ints = if (root.numIntVars > 0) mapOf(0 to 0L) else emptyMap(),
+                ),
+                ExecutionControl.Never,
+            )
+            assertTrue(violated.isUnsatAtRoot)
+        }
+    }
 }
