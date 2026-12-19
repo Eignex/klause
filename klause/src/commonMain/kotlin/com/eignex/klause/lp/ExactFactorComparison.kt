@@ -15,6 +15,7 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.magnitudeBitLength
+import com.eignex.util.numbers.signum
 import kotlin.concurrent.Volatile
 
 internal interface ExactColumnValues {
