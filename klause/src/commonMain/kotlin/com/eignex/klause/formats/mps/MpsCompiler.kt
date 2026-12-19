@@ -147,11 +147,12 @@ internal fun MpsModel.compileMpsView(
             source, settings, allowProjection, ExecutionControl.Never, allowIntegralRealBounds,
             allowBooleanIndicators = allowBooleanIndicators,
         ) { index, upper ->
-        val declaration = declarations[index]
-        val literal = variables[index]
-        if (upper) declaration.upper == SemanticRational.ZERO && literal.upper?.toRawBits() == negativeZero
-        else declaration.lower == SemanticRational.ZERO && literal.lower?.toRawBits() == negativeZero
-    })
+            val declaration = declarations[index]
+            val literal = variables[index]
+            if (upper) declaration.upper == SemanticRational.ZERO && literal.upper?.toRawBits() == negativeZero
+            else declaration.lower == SemanticRational.ZERO && literal.lower?.toRawBits() == negativeZero
+        },
+    )
     check(view.objectiveScale.den == BIG_ONE && view.objectiveScale.num.fitsLong()) {
         "shared MPS objective multiplier does not fit a signed word"
     }
