@@ -12,6 +12,9 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.workScheduled
+import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.arrays.emptyLongArray
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntIntMap
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
@@ -30,7 +33,8 @@ internal class MonotoneClausePrimal private constructor(
     private var occurrenceSlots: MutableIntIntMap? = null
     private var occurrenceStarts: IntArray? = null
     private var occurrenceClauses: IntArray? = null
-    private var accepted = variables.fold(params.assumptions) { pins, variable -> pins.withBool(variable, true) }
+    private val sortedVariables = variables.toIntArray().apply { sort() }
+    private var accepted = withVariables(params.assumptions) { true }
     private var index = 0
     private var bootstrap = true
     private var walk: ClausePrimalWalk? = null
@@ -127,9 +131,7 @@ internal class MonotoneClausePrimal private constructor(
                 }
                 models++
                 val sample = walker.sample()
-                accepted = variables.fold(params.assumptions) { pins, variable ->
-                    pins.withBool(variable, sample.boolValue(variable))
-                }
+                accepted = withVariables(params.assumptions) { variable -> sample.boolValue(variable) }
                 preparePolishing(sample, emptyList())
                 finishPolishing()?.let { return it }
                 if (polishing != null) return null
@@ -242,32 +244,60 @@ internal class MonotoneClausePrimal private constructor(
         occurrenceClauses = null
     }
 
+    private fun withVariables(base: Assumptions, valueOf: (Int) -> Boolean): Assumptions =
+        base.mergedWith(Assumptions(
+            boolKeys = sortedVariables,
+            boolValues = BooleanArray(sortedVariables.size) { valueOf(sortedVariables[it]) },
+            intKeys = emptyIntArray(),
+            intValues = emptyLongArray(),
+        ))
+
     private fun purePins(trial: Assumptions): Pair<Assumptions, List<Int>> {
-        val pins = trial.bools.toMutableMap()
-        val pure = mutableListOf<Int>()
+        val pins = ByteArray(solver.problem.numBoolVars)
+        trial.forEachBool { variable, value ->
+            if (variable in pins.indices) pins[variable] = if (value) 2 else 1
+        }
+        val pure = IntArrayList()
         while (!params.cancellation() && !phaseToken()) {
             val polarity = residualPolarity(pins) ?: break
-            val next = polarity.indices.filter { polarity[it] == 1 || polarity[it] == 2 }
-            if (next.isEmpty()) break
-            for (variable in next) pins[variable] = polarity[variable] == 1
-            pure.addAll(next)
+            var added = false
+            for (variable in polarity.indices) {
+                val p = polarity[variable]
+                if (p == 1 || p == 2) {
+                    pins[variable] = if (p == 1) 2 else 1
+                    pure.add(variable)
+                    added = true
+                }
+            }
+            if (!added) break
         }
-        return trial.mergedWith(Assumptions(bools = pins)) to pure
+        if (pure.size == 0) return trial to emptyList()
+        val pureKeys = pure.toIntArray()
+        pureKeys.sort()
+        val pureBoolValues = BooleanArray(pureKeys.size) { pins[pureKeys[it]].toInt() == 2 }
+        val pureList = ArrayList<Int>(pure.size)
+        for (i in 0 until pure.size) pureList.add(pure[i])
+        return trial.mergedWith(Assumptions(pureKeys, pureBoolValues, emptyIntArray(), emptyLongArray())) to pureList
     }
 
-    private fun residualPolarity(pins: Map<Int, Boolean>): IntArray? {
+    private fun residualPolarity(pins: ByteArray): IntArray? {
         val polarity = IntArray(solver.problem.numBoolVars)
         for (factor in factors) {
             if (params.cancellation() || phaseToken()) return null
             val clause = factor as Clause
             literalWork += clause.literals.size
-            if (clause.literals.any { literal ->
-                    pins[Lit.variable(literal)]?.let { Lit.evaluate(literal, it) } == true
+            var satisfied = false
+            for (literal in clause.literals) {
+                val pin = pins[Lit.variable(literal)].toInt()
+                if (pin != 0 && Lit.evaluate(literal, pin == 2)) {
+                    satisfied = true
+                    break
                 }
-            ) continue
+            }
+            if (satisfied) continue
             for (literal in clause.literals) {
                 val variable = Lit.variable(literal)
-                if (variable !in pins) polarity[variable] = polarity[variable] or
+                if (pins[variable].toInt() == 0) polarity[variable] = polarity[variable] or
                     if (Lit.isPositive(literal)) 1 else 2
             }
         }
@@ -399,13 +429,12 @@ internal class MonotoneClausePrimal private constructor(
             }
             if (costVariables.isEmpty()) return null
             costVariables.sortWith(compareByDescending<Int> { objective.boolWeightValues[it] }.thenByDescending { it })
-            val rootPins = (problem.rootDeductions as? PropagationResult.Implied)?.toAssumptions() ?: Assumptions.None
-            val scopedParams = params.copy(assumptions = rootPins.mergedWith(params.assumptions))
+            val rootImplied = problem.rootDeductions as? PropagationResult.Implied
             if (costVariables.any { variable ->
                     variable >= problem.numBoolVars || params.assumptions.boolValueOrNull(variable) != null
                 }
             ) return null
-            val variables = costVariables.filter { rootPins.boolValueOrNull(it) == null }
+            val variables = costVariables.filter { rootImplied?.boolValueOrNull(it) == null }
             if (variables.isEmpty()) return null
             var literalWork = 0L
             for (factor in problem.factors) {
@@ -422,6 +451,8 @@ internal class MonotoneClausePrimal private constructor(
                     ) return null
                 }
             }
+            val rootPins = rootImplied?.toAssumptions() ?: Assumptions.None
+            val scopedParams = params.copy(assumptions = rootPins.mergedWith(params.assumptions))
             return MonotoneClausePrimal(
                 solver, objective, scopedParams, lifetime, variables,
                 problem.factors, literalWork,

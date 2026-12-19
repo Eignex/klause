@@ -90,9 +90,10 @@ class Assumptions internal constructor(
     fun mergedWith(other: Assumptions): Assumptions {
         if (other.isEmpty && other.deductions.isEmpty) return this
         if (this.isEmpty && deductions.isEmpty) return other
-        val mergedBoolKeys = IntArrayList(boolKeys.size + other.boolKeys.size)
-        val mergedBoolValues = ArrayList<Boolean>(boolKeys.size + other.boolKeys.size)
-        sortedMergeBools(
+        val maxBools = boolKeys.size + other.boolKeys.size
+        val mergedBoolKeys = IntArray(maxBools)
+        val mergedBoolValues = BooleanArray(maxBools)
+        val boolCount = sortedMergeBools(
             boolKeys,
             boolValues,
             other.boolKeys,
@@ -115,8 +116,8 @@ class Assumptions internal constructor(
         for (i in 0 until mergedIntKeys.size) pinned.add(mergedIntKeys[i])
         val mergedDeductions = deductions.mergedWith(other.deductions, pinned)
         return Assumptions(
-            boolKeys = mergedBoolKeys.toIntArray(),
-            boolValues = BooleanArray(mergedBoolValues.size) { mergedBoolValues[it] },
+            boolKeys = if (boolCount == maxBools) mergedBoolKeys else mergedBoolKeys.copyOf(boolCount),
+            boolValues = if (boolCount == maxBools) mergedBoolValues else mergedBoolValues.copyOf(boolCount),
             intKeys = mergedIntKeys.toIntArray(),
             intValues = mergedIntValues.toLongArray(),
             deductions = mergedDeductions,
@@ -266,43 +267,40 @@ class Assumptions internal constructor(
             av: BooleanArray,
             bk: IntArray,
             bv: BooleanArray,
-            outK: IntArrayList,
-            outV: ArrayList<Boolean>,
-        ) {
+            outK: IntArray,
+            outV: BooleanArray,
+        ): Int {
             var i = 0
             var j = 0
+            var out = 0
             while (i < ak.size && j < bk.size) {
                 when {
                     ak[i] < bk[j] -> {
-                        outK.add(ak[i])
-                        outV.add(av[i])
-                        i++
+                        outK[out] = ak[i]
+                        outV[out++] = av[i++]
                     }
 
                     ak[i] > bk[j] -> {
-                        outK.add(bk[j])
-                        outV.add(bv[j])
-                        j++
+                        outK[out] = bk[j]
+                        outV[out++] = bv[j++]
                     }
 
                     else -> {
-                        outK.add(bk[j])
-                        outV.add(bv[j])
+                        outK[out] = bk[j]
+                        outV[out++] = bv[j++]
                         i++
-                        j++
                     } // last-write wins → b
                 }
             }
             while (i < ak.size) {
-                outK.add(ak[i])
-                outV.add(av[i])
-                i++
+                outK[out] = ak[i]
+                outV[out++] = av[i++]
             }
             while (j < bk.size) {
-                outK.add(bk[j])
-                outV.add(bv[j])
-                j++
+                outK[out] = bk[j]
+                outV[out++] = bv[j++]
             }
+            return out
         }
 
         private fun sortedMergeInts(
