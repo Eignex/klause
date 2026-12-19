@@ -9,10 +9,13 @@ import com.eignex.util.collections.IntArrayList
 internal class PreparedBooleanRepairs(val closure: BooleanRepairClosure?)
 
 internal class BooleanRepairClosure private constructor(
-    private val edges: Array<IntArray>,
+    private val edgeStarts: IntArray,
+    private val edgeTargets: IntArray,
     private val units: IntArray,
-    private val clauses: Array<IntArray>,
-    private val occurrences: Array<IntArray>,
+    private val clauseStarts: IntArray,
+    private val clauseLiterals: IntArray,
+    private val occurrenceStarts: IntArray,
+    private val occurrenceClauses: IntArray,
     private val frozen: ByteArray,
     private val stamps: IntArray,
     private val values: BooleanArray,
@@ -59,24 +62,20 @@ internal class BooleanRepairClosure private constructor(
                 }
                 if ((variable + 1) % 256 == 0) yield(null)
             }
-            val edgeLists = arrayOfNulls<IntArrayList>(size * 2)
+            val literalCount = size * 2
+            val edgeCounts = IntArray(literalCount)
             yield(null)
-            for (literal in edgeLists.indices) {
-                edgeLists[literal] = IntArrayList()
-                if ((literal + 1) % 256 == 0) yield(null)
-            }
-            val occurrenceLists = arrayOfNulls<IntArrayList>(size * 2)
+            val occurrenceCounts = IntArray(literalCount)
             yield(null)
-            for (literal in occurrenceLists.indices) {
-                occurrenceLists[literal] = IntArrayList()
-                if ((literal + 1) % 256 == 0) yield(null)
-            }
             val units = IntArrayList()
-            val clauses = ArrayList<IntArray>()
+            val binaryPairs = IntArrayList()
+            val clauseStartsList = IntArrayList()
+            val clauseLiteralsList = IntArrayList()
+            val residual = IntArrayList()
             var inconsistent = false
             var visits = 0
             for ((index, factor) in problem.factors.withIndex()) {
-                val residual = IntArrayList()
+                residual.clear()
                 var satisfied = false
                 for (literal in (factor as Clause).literals) {
                     val pinned = frozen[Lit.variable(literal)].toInt()
@@ -90,32 +89,72 @@ internal class BooleanRepairClosure private constructor(
                     0 -> inconsistent = true
                     1 -> units.add(residual[0])
                     2 -> {
-                        checkNotNull(edgeLists[Lit.negate(residual[0])]).add(residual[1])
-                        checkNotNull(edgeLists[Lit.negate(residual[1])]).add(residual[0])
+                        val a = residual[0]
+                        val b = residual[1]
+                        edgeCounts[Lit.negate(a)]++
+                        edgeCounts[Lit.negate(b)]++
+                        binaryPairs.add(a)
+                        binaryPairs.add(b)
                     }
                     else -> {
-                        val row = clauses.size
-                        clauses.add(residual.toIntArray())
+                        clauseStartsList.add(clauseLiteralsList.size)
                         for (position in 0 until residual.size) {
                             val literal = residual[position]
-                            checkNotNull(occurrenceLists[Lit.negate(literal)]).add(row)
+                            clauseLiteralsList.add(literal)
+                            occurrenceCounts[Lit.negate(literal)]++
                             if (++visits % 256 == 0) yield(null)
                         }
                     }
                 }
                 if ((index + 1) % 256 == 0) yield(null)
             }
-            val edges = arrayOfNulls<IntArray>(edgeLists.size)
+            val clauseCount = clauseStartsList.size
+            clauseStartsList.add(clauseLiteralsList.size)
+            val clauseStarts = clauseStartsList.toIntArray()
             yield(null)
-            for (literal in edges.indices) {
-                edges[literal] = checkNotNull(edgeLists[literal]).toIntArray()
+            val clauseLiterals = clauseLiteralsList.toIntArray()
+            yield(null)
+            val edgeStarts = IntArray(literalCount + 1)
+            yield(null)
+            var edgeTotal = 0
+            for (literal in 0 until literalCount) {
+                edgeStarts[literal] = edgeTotal
+                edgeTotal += edgeCounts[literal]
+                edgeCounts[literal] = edgeStarts[literal]
                 if ((literal + 1) % 256 == 0) yield(null)
             }
-            val occurrences = arrayOfNulls<IntArray>(occurrenceLists.size)
+            edgeStarts[literalCount] = edgeTotal
+            val edgeTargets = IntArray(edgeTotal)
             yield(null)
-            for (literal in occurrences.indices) {
-                occurrences[literal] = checkNotNull(occurrenceLists[literal]).toIntArray()
+            var pairCursor = 0
+            while (pairCursor < binaryPairs.size) {
+                val a = binaryPairs[pairCursor]
+                val b = binaryPairs[pairCursor + 1]
+                edgeTargets[edgeCounts[Lit.negate(a)]++] = b
+                edgeTargets[edgeCounts[Lit.negate(b)]++] = a
+                pairCursor += 2
+                if (pairCursor % 512 == 0) yield(null)
+            }
+            val occurrenceStarts = IntArray(literalCount + 1)
+            yield(null)
+            var occurrenceTotal = 0
+            for (literal in 0 until literalCount) {
+                occurrenceStarts[literal] = occurrenceTotal
+                occurrenceTotal += occurrenceCounts[literal]
+                occurrenceCounts[literal] = occurrenceStarts[literal]
                 if ((literal + 1) % 256 == 0) yield(null)
+            }
+            occurrenceStarts[literalCount] = occurrenceTotal
+            val occurrenceClauses = IntArray(occurrenceTotal)
+            yield(null)
+            for (row in 0 until clauseCount) {
+                val from = clauseStarts[row]
+                val to = clauseStarts[row + 1]
+                for (pos in from until to) {
+                    val literal = clauseLiterals[pos]
+                    occurrenceClauses[occurrenceCounts[Lit.negate(literal)]++] = row
+                    if (++visits % 256 == 0) yield(null)
+                }
             }
             val stamps = IntArray(size)
             yield(null)
@@ -129,14 +168,14 @@ internal class BooleanRepairClosure private constructor(
             yield(null)
             val seeds = IntArray(size)
             yield(null)
-            val support = if (clauses.isNotEmpty()) {
-                val rows = IntArray(clauses.size + 1)
+            val support = if (clauseCount > 0) {
+                val rows = IntArray(clauseCount + 1)
                 yield(null)
-                val clauseStamps = IntArray(clauses.size)
+                val clauseStamps = IntArray(clauseCount)
                 yield(null)
-                val unitRows = IntArray(clauses.size + 1)
+                val unitRows = IntArray(clauseCount + 1)
                 yield(null)
-                val unitStamps = IntArray(clauses.size)
+                val unitStamps = IntArray(clauseCount)
                 yield(null)
                 val breakStamps = IntArray(size)
                 yield(null)
@@ -149,10 +188,9 @@ internal class BooleanRepairClosure private constructor(
                 BooleanSupportRepairs(rows, clauseStamps, unitRows, unitStamps,
                     breakStamps, breakScores, objectiveStamps, objectiveScores)
             } else null
-            @Suppress("UNCHECKED_CAST")
             yield(PreparedBooleanRepairs(BooleanRepairClosure(
-                edges as Array<IntArray>, units.toIntArray(), clauses.toTypedArray(),
-                occurrences as Array<IntArray>, frozen, stamps, values, queue,
+                edgeStarts, edgeTargets, units.toIntArray(), clauseStarts, clauseLiterals,
+                occurrenceStarts, occurrenceClauses, frozen, stamps, values, queue,
                 seedStamps, seedParity, seeds, inconsistent, support,
                 state.repairWork,
             )))
@@ -273,7 +311,7 @@ internal class BooleanRepairClosure private constructor(
                     unitHead++
                     if (unitHead == scratch.unitRows.size) unitHead = 0
                     scratch.unitStamps[row] = 0
-                    if (!expandClause(clauses[row], cancellation, null)) return false
+                    if (!expandClause(row, cancellation, null)) return false
                 }
             }
             if (supportHead != supportTail && scratch != null) {
@@ -282,22 +320,24 @@ internal class BooleanRepairClosure private constructor(
                 supportHead++
                 if (supportHead == scratch.rows.size) supportHead = 0
                 scratch.clauseStamps[row] = 0
-                if (!expandClause(clauses[row], cancellation, supportState)) return false
+                if (!expandClause(row, cancellation, supportState)) return false
             }
         }
         return !cancellation.isCancelled()
     }
 
     private fun expandLiteral(literal: Int, cancellation: ExecutionControl, withSupport: Boolean): Boolean {
-        for (forced in edges[literal]) {
+        for (pos in edgeStarts[literal] until edgeStarts[literal + 1]) {
             if (interrupted(cancellation)) return false
-            if (!force(forced)) return false
+            if (!force(edgeTargets[pos])) return false
         }
-        val rows = occurrences[literal]
-        if (rows.isEmpty()) return true
+        val from = occurrenceStarts[literal]
+        val to = occurrenceStarts[literal + 1]
+        if (from == to) return true
         val pending = checkNotNull(support)
-        for (row in rows) {
+        for (pos in from until to) {
             if (interrupted(cancellation)) return false
+            val row = occurrenceClauses[pos]
             if (pending.unitStamps[row] != epoch) {
                 pending.unitStamps[row] = epoch
                 pending.unitRows[unitTail] = row
@@ -316,13 +356,16 @@ internal class BooleanRepairClosure private constructor(
 
     // Unforced live values are not premises for a proposal's unit consequences.
     private fun expandClause(
-        literals: IntArray, cancellation: ExecutionControl, supportState: LocalSearchState?,
+        row: Int, cancellation: ExecutionControl, supportState: LocalSearchState?,
     ): Boolean {
+        val from = clauseStarts[row]
+        val to = clauseStarts[row + 1]
         var unknown = 0
         var last = Lit.NONE
         var supported = false
-        for (literal in literals) {
+        for (pos in from until to) {
             if (interrupted(cancellation)) return false
+            val literal = clauseLiterals[pos]
             val variable = Lit.variable(literal)
             val value = if (stamps[variable] == epoch) {
                 if (values[variable]) 2 else 1
@@ -342,8 +385,9 @@ internal class BooleanRepairClosure private constructor(
         var chosen = Lit.NONE
         var bestBreak = Int.MAX_VALUE
         var bestObjective = Double.POSITIVE_INFINITY
-        for (literal in literals) {
+        for (pos in from until to) {
             if (interrupted(cancellation)) return false
+            val literal = clauseLiterals[pos]
             val variable = Lit.variable(literal)
             if (stamps[variable] == epoch || frozen[variable].toInt() != 0 ||
                 supportState.invariants?.isDefinedBool(variable) == true
