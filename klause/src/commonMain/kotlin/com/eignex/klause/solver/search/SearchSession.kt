@@ -3,8 +3,6 @@ package com.eignex.klause.solver.search
 import com.eignex.klause.solver.result.OpenTheoryClauseStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SharingMemoryObservation
-import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.MutableIntIntMap
 
 /**
  * Shared trailed coordination for finite-domain and theory components. Finite CP participates through a
@@ -512,8 +510,6 @@ class SearchSession(
         if (clause.isEmpty()) return SearchConflictResolution.Exhausted
         if (!clause.all(::isFalseLiteral)) return null
         var remainingResolutions = trail.booleanCount
-        var indexedLevel = -1
-        var assignmentPositions: MutableIntIntMap? = null
         while (true) {
             val conflictLevel = clause.maxOf { literal -> levelOf(literal) }
             if (conflictLevel == 0) return SearchConflictResolution.Exhausted
@@ -529,21 +525,19 @@ class SearchSession(
                 )
             }
             if (remainingResolutions-- == 0) return retainUnasserting(clause)
-            val assignedAtLevel = trail.assignedAtLevel(conflictLevel)
-            val start = if (clause.size < assignedAtLevel.size) {
-                val positions = assignmentPositions ?: MutableIntIntMap(assignedAtLevel.size).also {
-                    assignmentPositions = it
+            val levelStart = trail.levelStart(conflictLevel)
+            val levelEnd = trail.levelEnd(conflictLevel)
+            val start = if (clause.size < levelEnd - levelStart) {
+                var latest = -1
+                for (literal in clause) {
+                    val position = trail.trailPosition(literal ushr 1)
+                    if (position in levelStart until levelEnd && position > latest) latest = position
                 }
-                if (indexedLevel != conflictLevel) {
-                    positions.clear()
-                    for (position in 0 until assignedAtLevel.size) positions.put(assignedAtLevel[position], position)
-                    indexedLevel = conflictLevel
-                }
-                clause.maxOf { positions.getOrDefault(it ushr 1, -1) }
+                latest
             } else {
-                assignedAtLevel.size - 1
+                levelEnd - 1
             }
-            val pivot = latestResolvableLiteral(clause, assignedAtLevel, start) ?: return retainUnasserting(clause)
+            val pivot = latestResolvableLiteral(clause, levelStart, start) ?: return retainUnasserting(clause)
             clause = resolve(clause, pivot.first, pivot.second) ?: return retainUnasserting(clause)
         }
     }
@@ -563,11 +557,12 @@ class SearchSession(
 
     private fun latestResolvableLiteral(
         clause: IntArray,
-        assignedAtLevel: IntArrayList,
+        levelStart: Int,
         start: Int,
     ): Pair<Int, SearchExplanation>? {
-        for (position in start downTo 0) {
-            val variable = assignedAtLevel[position]
+        val boolTrail = trail.boolTrail
+        for (position in start downTo levelStart) {
+            val variable = boolTrail[position] ushr 1
             val assigned = trail.rawBoolValue(variable).takeIf { it != UNASSIGNED } ?: continue
             val falsified = (variable shl 1) or assigned
             if (falsified !in clause) continue
