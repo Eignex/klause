@@ -732,9 +732,8 @@ internal class FiniteBnbAdapter(
         result: BnbNodeLpResult.Optimal,
         stop: ExecutionControl,
     ): BnbIncumbentCheck {
-        if (stop()) return BnbIncumbentCheck.Paused
-
         if (result.isFallback) {
+            if (stop()) return BnbIncumbentCheck.Paused
             findUnfixedCpBranch()?.let { return BnbIncumbentCheck.NeedsBranching(it) }
             return when (val outcome = completeAndScoreSample(stop)) {
                 is LeafOutcome.Feasible -> outcome.check
@@ -746,7 +745,8 @@ internal class FiniteBnbAdapter(
 
         val allLpDiscreteIntegral = isLpDiscreteIntegral(result.primal)
         if (allLpDiscreteIntegral) {
-            when (val outcome = tryVerifyRoundedPoint(result.primal, stop)) {
+            val verifyStop = if (hasReals) stop else params.cancellation
+            when (val outcome = tryVerifyRoundedPoint(result.primal, verifyStop)) {
                 is LeafOutcome.Feasible -> return outcome.check
                 LeafOutcome.Paused -> return BnbIncumbentCheck.Paused
                 is LeafOutcome.Indeterminate -> return BnbIncumbentCheck.Indeterminate(outcome.reason)
@@ -760,7 +760,7 @@ internal class FiniteBnbAdapter(
         }
 
         // Fractional LP point: periodically run a fast LP-guided rounding dive to find strong incumbents early.
-        if (node.depth <= 4 || (roundingAttempts++ % ROUNDING_CADENCE == 0L)) {
+        if (!stop() && (node.depth <= 4 || (roundingAttempts++ % ROUNDING_CADENCE == 0L))) {
             val rounded = tryRoundingHeuristic(result.primal, stop)
             if (rounded != null) {
                 return rounded
@@ -854,22 +854,19 @@ internal class FiniteBnbAdapter(
                 }
                 if (!fixed) cols.add(col)
             }
-            if (cols.size > MAX_ROUNDING_UNFIXED_VARS) return null
             val arr = cols.toIntArray()
             val dist = DoubleArray(arr.size) { i ->
                 val x = primal[arr[i]]
                 abs(x - round(x))
             }
             val order = com.eignex.util.arrays.argsortBy(arr.size) { a, b -> dist[a].compareTo(dist[b]) }
-            var pins = 0
             for (pos in order) {
-                if (stop() || pins >= MAX_ROUNDING_PINS) return null
+                if (stop()) return null
                 val col = arr[pos]
                 val v = relaxation.colVarId[col]
                 val x = primal[col]
                 if (relaxation.colIsBool[col]) {
                     if (session.boolValue(v) != null) continue
-                    pins++
                     val pref = x >= 0.5
                     var r = session.pinBool(v, pref)
                     if (r is PropagationResult.Unsat) {
@@ -879,7 +876,6 @@ internal class FiniteBnbAdapter(
                 } else {
                     val dom = session.intDomain(v)
                     if (dom.isFixed) continue
-                    pins++
                     val target = round(x).toLong().coerceIn(dom.min, dom.max)
                     val candidate = if (dom.contains(target)) target else dom.min
                     var r = session.pinInt(v, candidate)
@@ -1135,8 +1131,6 @@ internal class FiniteBnbAdapter(
         private const val RC_FIX_TOL = 1e-7
         private const val RC_FIX_SAFETY = 1e-6
         private const val ROUNDING_CADENCE = 8L
-        private const val MAX_ROUNDING_UNFIXED_VARS = 2048
-        private const val MAX_ROUNDING_PINS = 256
         private const val DEFAULT_ROOT_CUT_ROUNDS = 6
         private const val AGGRESSIVE_ROOT_CUT_ROUNDS = 10
         private const val MAX_CUTS_PER_ROUND = 24
