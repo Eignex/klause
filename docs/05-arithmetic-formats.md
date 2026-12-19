@@ -741,19 +741,26 @@ mathematical equality or disequality.
 ### Ground arrays
 
 After ground function exposure, arrays lower through read-over-write constraints,
-index congruence and reified extensional equality. A reified comparison carries a
-disequality witness that follows one index path through nested arrays to distinct
-scalar values. Positive equality, index congruence, stores and conditionals emit
-guarded read agreements. A guarded agreement on nested values carries the same
-guard to their reads without introducing a disequality witness. Closure propagates
-store indexes, source reads and witness indexes across store, conditional and
-agreement links between arrays. Reads of base arrays enforce index congruence,
-which pointwise store and conditional equations preserve. The
-encoding does not enumerate a bitvector address space or assume that a free sort
-is infinite. Scalar indexes and elements retain their source sorts and open bounds.
+index congruence and reified extensional equality. A reified comparison between arrays that share a DAG dominator reduces directly
+to pointwise equality at the store write indexes above that dominator without
+introducing a disequality witness. Other reified comparisons carry a disequality
+witness that follows one index path through nested arrays to distinct scalar
+values. Positive equality, index congruence and base-array reads emit guarded
+read agreements; reads that descend through nested store or conditional arrays
+become alias or conditional array terms rather than introducing agreements.
+Reads propagate downward through store, conditional and alias operands, skipping
+provably distinct literal, constant-offset, concatenation and extension index
+pairs; store write indexes and upward support links enter closure only for arrays
+participating in an extensional agreement. Reads of base arrays enforce index congruence, which pointwise store and
+conditional equations preserve; two-dimensional base arrays not participating in
+an extensional agreement emit direct pairwise outer-and-inner index congruence
+without cross-propagating unrelated inner reads. The encoding does not enumerate
+a bitvector address space or assume that a free sort is infinite. Scalar indexes
+and elements retain their source sorts and open bounds.
 
-Reconstruction gives every array a total finite-store interpretation, sharing one
-typed default coordinate per element sort. Nested defaults and private arrays
+Reconstruction gives every base array a total finite-store interpretation, sharing one
+typed default coordinate per element sort, and reconstructs store, conditional and
+alias arrays functionally from their operands. Nested defaults and private arrays
 introduced by other reductions participate in the same closure. Source checks
 validate reads, stores, conditionals and equality through certified semantic value
 comparison, including native algebraic real indexes. An unavailable comparison

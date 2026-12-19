@@ -236,7 +236,7 @@ class SmtGroundArraysTest {
     @Test
     fun `quoted numeral symbols should retain their values beside literal array stores`() {
         val source = source("(declare-const a (Array Int Bool)) (declare-const |0| Int) " +
-            "(assert (= |0| 1)) (assert (select (store a 0 true) 0))")
+            "(assert (= |0| 1)) (assert (not (select a 0))) (assert (select (store a 0 true) 0))")
 
         val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source.model).solve()).assignment
         val model = source.reconstructModel(assignment)
@@ -296,6 +296,171 @@ class SmtGroundArraysTest {
         assertEquals(setOf(SmtSort.Array(SmtSort.Bool, SmtSort.Bool), SmtSort.Array(SmtSort.Int, SmtSort.Int)),
             model.values.map { it.first.result }.toSet())
         assertTrue(model.values.all { it.first.name == "a" && it.second is SmtValue.Array })
+    }
+
+    @Test
+    fun `offset bitvector reads and store chains without equality should stay linear`() {
+        val script = buildString {
+            appendLine("(declare-const m (Array (_ BitVec 32) (_ BitVec 8)))")
+            appendLine("(declare-const p (_ BitVec 32))")
+            var current = "m"
+            repeat(64) { i ->
+                val hex = i.toString(16).padStart(8, '0')
+                current = "(store $current (bvadd p #x$hex) #x${(i and 0xff).toString(16).padStart(2, '0')})"
+            }
+            appendLine("(assert (= (select $current (bvadd p #x00000010)) #x10))")
+            appendLine("(assert (= (select m (bvadd p #x00000040)) #x00))")
+        }
+        val input = captureSmtSource(SExprReader(script).readAll(), ExecutionControl.Never)
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= 10_000 }, WorkMeter { work += it })
+
+        val reduced = reduceSmtGroundArrays(input, control)
+
+        assertTrue(work < 10_000)
+        assertTrue(reduced.commands.size < 400)
+    }
+
+    @Test
+    fun `extensional equality over stores should still enforce underlying base reads`() {
+        val source = source(
+            "(declare-const a (Array Int Int)) (declare-const b (Array Int Int)) " +
+                "(assert (= (store a 0 1) (store b 0 1))) " +
+                "(assert (= (select a 5) 10)) (assert (= (select b 5) 20))",
+        )
+
+        val result = BacktrackSolver.source(source.model).solve()
+
+        assertIs<OpenTheoryResult.Unsat>(result)
+    }
+
+    @Test
+    fun `nested store and select chains should stay bounded without agreement blowup`() {
+        val script = buildString {
+            appendLine("(declare-const m0 (Array Int (Array Int Int)))")
+            repeat(24) { i ->
+                appendLine("(declare-const b$i Int)")
+                appendLine("(declare-const o$i Int)")
+                appendLine("(declare-const v$i Int)")
+            }
+            append("(assert ")
+            repeat(24) { i ->
+                append("(let ((m${i + 1} (store m$i b$i (store (select m$i b$i) o$i v$i)))) ")
+            }
+            append("(= (select (select m24 b23) o23) v23)")
+            repeat(24) { append(")") }
+            appendLine(")")
+        }
+        val captured = captureSmtSource(SExprReader(script).readAll(), ExecutionControl.Never)
+        val exposed = exposeSmtGroundFunctions(captured, ExecutionControl.Never)
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= 100_000 }, WorkMeter { work += it })
+
+        val reduced = reduceSmtGroundArrays(exposed, control)
+
+        assertTrue(work < 100_000)
+        assertTrue(reduced.commands.size < 20_000)
+    }
+
+    @Test
+    fun `same root store equalities should avoid fresh base witnesses`() {
+        val script = buildString {
+            appendLine("(declare-const m0 (Array (_ BitVec 32) (_ BitVec 8)))")
+            appendLine("(declare-const p (_ BitVec 32))")
+            append("(assert ")
+            repeat(20) { i ->
+                val hex = i.toString(16).padStart(8, '0')
+                val v = (i and 0xff).toString(16).padStart(2, '0')
+                append("(let ((m${i + 1} (store m$i (bvadd p #x$hex) #x$v))) ")
+            }
+            append("(and")
+            for (i in 1..20) {
+                for (j in i + 1..20) {
+                    append(" (or (= m$i m$j) (not (= m$i m$j)))")
+                }
+            }
+            append(")")
+            repeat(20) { append(")") }
+            appendLine(")")
+        }
+        val captured = captureSmtSource(SExprReader(script).readAll(), ExecutionControl.Never)
+        val exposed = exposeSmtGroundFunctions(captured, ExecutionControl.Never)
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= 80_000 }, WorkMeter { work += it })
+
+        val reduced = reduceSmtGroundArrays(exposed, control)
+
+        assertTrue(work < 80_000)
+        assertTrue(reduced.commands.size < 20_000)
+    }
+
+    @Test
+    fun `conditional store equalities with shared subtrees should inspect branch writes`() {
+        val source = source(
+            "(declare-const m (Array Int Int)) (declare-const c1 Bool) (declare-const c2 Bool) " +
+                "(assert c1) (assert (not c2)) (assert (= (select m 0) 1)) " +
+                "(assert (= (ite c1 (store m 0 2) m) (ite c2 (store m 0 2) m)))",
+        )
+
+        val result = BacktrackSolver.source(source.model).solve()
+
+        assertIs<OpenTheoryResult.Unsat>(result)
+    }
+
+    @Test
+    fun `same root store disequality should reconstruct differing models`() {
+        val source = source(
+            "(declare-const m (Array Int Int)) (declare-const k Int) " +
+                "(assert (distinct m (store m k 7)))",
+        )
+
+        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source.model).solve()).assignment
+        val model = source.reconstructModel(assignment)
+
+        val m = assertIs<SmtValue.Array>(model.values.single { it.first.name == "m" }.second)
+        val k = assertIs<SmtValue.Integer>(model.values.single { it.first.name == "k" }.second)
+        val atK = m.entries.lastOrNull { it.first == k }?.second ?: m.default
+        assertTrue(atK != SmtValue.Integer("7"))
+    }
+
+    @Test
+    fun `nested base reads without extensional equality should avoid cubic read expansion`() {
+        val script = buildString {
+            appendLine("(declare-const m (Array Int (Array Int Int)))")
+            repeat(40) { i ->
+                appendLine("(declare-const b$i Int)")
+                appendLine("(declare-const o$i Int)")
+                appendLine("(assert (= (select (select m b$i) o$i) $i))")
+            }
+        }
+        val input = captureSmtSource(SExprReader(script).readAll(), ExecutionControl.Never)
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= 40_000 }, WorkMeter { work += it })
+
+        val reduced = reduceSmtGroundArrays(input, control)
+
+        assertTrue(work < 40_000)
+        assertTrue(reduced.commands.size < 4_000)
+    }
+
+    @Test
+    fun `nested base reads with equal outer indexes should reconstruct consistent inner arrays`() {
+        val source = source(
+            "(declare-const m (Array Int (Array Int Int))) " +
+                "(declare-const b1 Int) (declare-const b2 Int) " +
+                "(assert (= b1 b2)) " +
+                "(assert (= (select (select m b1) 0) 11)) " +
+                "(assert (= (select (select m b2) 1) 22))",
+        )
+
+        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source.model).solve()).assignment
+        val model = source.reconstructModel(assignment)
+
+        val m = assertIs<SmtValue.Array>(model.values.single { it.first.name == "m" }.second)
+        val b1 = assertIs<SmtValue.Integer>(model.values.single { it.first.name == "b1" }.second)
+        val inner = assertIs<SmtValue.Array>(m.entries.last { it.first == b1 }.second)
+        assertEquals(SmtValue.Integer("11"), inner.entries.last { it.first == SmtValue.Integer("0") }.second)
+        assertEquals(SmtValue.Integer("22"), inner.entries.last { it.first == SmtValue.Integer("1") }.second)
     }
 
     @Test
