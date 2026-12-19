@@ -424,6 +424,46 @@ class SmtGroundArraysTest {
     }
 
     @Test
+    fun `nested base reads without extensional equality should avoid cubic read expansion`() {
+        val script = buildString {
+            appendLine("(declare-const m (Array Int (Array Int Int)))")
+            repeat(40) { i ->
+                appendLine("(declare-const b$i Int)")
+                appendLine("(declare-const o$i Int)")
+                appendLine("(assert (= (select (select m b$i) o$i) $i))")
+            }
+        }
+        val input = captureSmtSource(SExprReader(script).readAll(), ExecutionControl.Never)
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= 40_000 }, WorkMeter { work += it })
+
+        val reduced = reduceSmtGroundArrays(input, control)
+
+        assertTrue(work < 40_000)
+        assertTrue(reduced.commands.size < 4_000)
+    }
+
+    @Test
+    fun `nested base reads with equal outer indexes should reconstruct consistent inner arrays`() {
+        val source = source(
+            "(declare-const m (Array Int (Array Int Int))) " +
+                "(declare-const b1 Int) (declare-const b2 Int) " +
+                "(assert (= b1 b2)) " +
+                "(assert (= (select (select m b1) 0) 11)) " +
+                "(assert (= (select (select m b2) 1) 22))",
+        )
+
+        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source.model).solve()).assignment
+        val model = source.reconstructModel(assignment)
+
+        val m = assertIs<SmtValue.Array>(model.values.single { it.first.name == "m" }.second)
+        val b1 = assertIs<SmtValue.Integer>(model.values.single { it.first.name == "b1" }.second)
+        val inner = assertIs<SmtValue.Array>(m.entries.last { it.first == b1 }.second)
+        assertEquals(SmtValue.Integer("11"), inner.entries.last { it.first == SmtValue.Integer("0") }.second)
+        assertEquals(SmtValue.Integer("22"), inner.entries.last { it.first == SmtValue.Integer("1") }.second)
+    }
+
+    @Test
     fun `cancellation should interrupt array closure before publication`() {
         val input = captureSmtSource(SExprReader("(declare-const a (Array Bool Bool))").readAll(),
             ExecutionControl.Never)

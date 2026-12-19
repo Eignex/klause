@@ -751,11 +751,12 @@ become alias or conditional array terms rather than introducing agreements.
 Reads propagate downward through store, conditional and alias operands, skipping
 provably distinct literal, constant-offset, concatenation and extension index
 pairs; store write indexes and upward support links enter closure only for arrays
-participating in an extensional agreement. Reads of base arrays enforce index
-congruence, which pointwise store and conditional equations preserve. The
-encoding does not enumerate a bitvector address space or assume that a free sort
-is infinite. Scalar indexes and elements retain their source sorts and open
-bounds.
+participating in an extensional agreement. Reads of base arrays enforce index congruence, which pointwise store and
+conditional equations preserve; two-dimensional base arrays not participating in
+an extensional agreement emit direct pairwise outer-and-inner index congruence
+without cross-propagating unrelated inner reads. The encoding does not enumerate
+a bitvector address space or assume that a free sort is infinite. Scalar indexes
+and elements retain their source sorts and open bounds.
 
 Reconstruction gives every base array a total finite-store interpretation, sharing one
 typed default coordinate per element sort, and reconstructs store, conditional and

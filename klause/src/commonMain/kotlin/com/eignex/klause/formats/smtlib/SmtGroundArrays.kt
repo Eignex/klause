@@ -52,7 +52,12 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
         val peers = LinkedHashSet<ArrayTerm>()
         val agreements = ArrayList<Agreement>()
         var extensional = false
+        var baseParent: ArrayTerm? = null
+        var baseParentIndex: Term? = null
+        var extensionalChildren = false
+        var nestedReads: ArrayList<NestedRead>? = null
     }
+    private class NestedRead(val child: ArrayTerm, val outerIndex: Term, val innerIndex: Term, val value: Term)
     private data class PairKey(val first: Int, val second: Int)
     private class Equality(val left: Term, val right: Term, val flag: Term)
     private data class Agreement(val left: ArrayTerm, val right: ArrayTerm, val guard: SExpr)
@@ -170,7 +175,32 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
                 array.arguments[2].expressionName(),
             )
             "alias" -> SmtAliasArrayReconstruction(array.arguments[0].expressionName())
-            else -> SmtArrayReconstruction(sort, defaults.getValue(sort.element).expressionName(), entries)
+            else -> {
+                val parent = array.baseParent
+                val parentIndex = array.baseParentIndex
+                if (parent != null && parentIndex != null && !parent.extensionalChildren) {
+                    SmtSelectArrayReconstruction(parent.term.expressionName(), parentIndex.expressionName())
+                } else if (isDirectNestedBase(array) && !array.extensionalChildren && array.reads.isNotEmpty()) {
+                    val innerSort = sort.element as SmtSort.Array
+                    val grouped = array.reads.values.map { read ->
+                        step()
+                        val child = arrays.getValue(read.value.id)
+                        val innerEntries = child.reads.values.map { inner ->
+                            step()
+                            inner.index.expressionName() to inner.value.expressionName()
+                        }
+                        read.index.expressionName() to innerEntries
+                    }
+                    SmtNestedBaseArrayReconstruction(
+                        sort,
+                        defaults.getValue(sort.element).expressionName(),
+                        defaults.getValue(innerSort.element).expressionName(),
+                        grouped,
+                    )
+                } else {
+                    SmtArrayReconstruction(sort, defaults.getValue(sort.element).expressionName(), entries)
+                }
+            }
         }
         privateBindings[name] = recipe
         val key = polynomialSymbol(name)
@@ -453,6 +483,8 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
             if (current.extensional) continue
             step()
             current.extensional = true
+            current.baseParent?.let(::promoteExtensionalChildren)
+            if (isDirectNestedBase(current)) promoteExtensionalChildren(current)
             when (current.operator) {
                 "store" -> {
                     val base = arrays.getValue(current.arguments[0].id)
@@ -472,6 +504,38 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
                     val target = arrays.getValue(current.arguments[0].id)
                     connect(current, target)
                     if (!target.extensional) work.addLast(target)
+                }
+            }
+        }
+    }
+
+    private fun isDirectNestedBase(array: ArrayTerm): Boolean {
+        if (array.operator != "base" || array.baseParent != null) return false
+        val element = (array.term.sort as SmtSort.Array).element
+        return element is SmtSort.Array && element.element !is SmtSort.Array
+    }
+
+    // Promotes a 2D base array from direct pairwise (outer, inner) congruence to full extensional agreements
+    // when an extensional equality touches the outer array or any of its read children.
+    private fun promoteExtensionalChildren(parent: ArrayTerm) {
+        if (parent.extensionalChildren) return
+        parent.extensionalChildren = true
+        parent.nestedReads = null
+        val processed = ArrayList<Read>()
+        for (read in parent.reads.values) {
+            if (!read.processed) break
+            processed.add(read)
+        }
+        for (i in processed.indices) {
+            val first = processed[i]
+            for (j in i + 1 until processed.size) {
+                val second = processed[j]
+                if (definitelyDistinct(first.index, second.index)) continue
+                step()
+                if (definitelyEqual(first.index, second.index)) {
+                    requireEqual(ATOM_TRUE, first.value, second.value)
+                } else {
+                    requireEqual(equal(first.index, second.index), first.value, second.value)
                 }
             }
         }
@@ -542,18 +606,69 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
             )
             "alias" -> assignRead(value, read(arrays.getValue(args[0].id), index))
             // Stores and conditionals inherit congruence from their operands via the pointwise equations.
-            "base" -> for (previous in array.reads.values) {
-                if (!previous.processed) break
-                if (definitelyDistinct(previous.index, index)) continue
-                step()
-                if (definitelyEqual(previous.index, index)) {
-                    requireEqual(ATOM_TRUE, previous.value, value)
+            "base" -> if (isDirectNestedBase(array) && !array.extensional && !array.extensionalChildren) {
+                val child = arrays.getValue(value.id)
+                if (!child.extensional) {
+                    child.baseParent = array
+                    child.baseParentIndex = index
                 } else {
-                    requireEqual(equal(previous.index, index), previous.value, value)
+                    promoteExtensionalChildren(array)
+                    emitBaseCongruence(array, index, value)
+                }
+            } else {
+                emitBaseCongruence(array, index, value)
+                val parent = array.baseParent
+                val outerIndex = array.baseParentIndex
+                if (parent != null && outerIndex != null && !parent.extensionalChildren) {
+                    emitNestedBaseCongruence(parent, array, outerIndex, index, value)
                 }
             }
         }
         read.processed = true
+    }
+
+    private fun emitBaseCongruence(array: ArrayTerm, index: Term, value: Term) {
+        for (previous in array.reads.values) {
+            if (!previous.processed) break
+            if (definitelyDistinct(previous.index, index)) continue
+            step()
+            if (definitelyEqual(previous.index, index)) {
+                requireEqual(ATOM_TRUE, previous.value, value)
+            } else {
+                requireEqual(equal(previous.index, index), previous.value, value)
+            }
+        }
+    }
+
+    // Direct 2D congruence avoids connecting sibling inner base arrays across unrelated inner indexes.
+    private fun emitNestedBaseCongruence(
+        parent: ArrayTerm,
+        child: ArrayTerm,
+        outerIndex: Term,
+        innerIndex: Term,
+        value: Term,
+    ) {
+        val reads = parent.nestedReads ?: ArrayList<NestedRead>().also { parent.nestedReads = it }
+        for (previous in reads) {
+            if (previous.child === child) continue
+            if (definitelyDistinct(previous.outerIndex, outerIndex) ||
+                definitelyDistinct(previous.innerIndex, innerIndex)
+            ) continue
+            step()
+            val outerEq = definitelyEqual(previous.outerIndex, outerIndex)
+            val innerEq = definitelyEqual(previous.innerIndex, innerIndex)
+            when {
+                outerEq && innerEq -> requireEqual(ATOM_TRUE, previous.value, value)
+                outerEq -> requireEqual(equal(previous.innerIndex, innerIndex), previous.value, value)
+                innerEq -> requireEqual(equal(previous.outerIndex, outerIndex), previous.value, value)
+                else -> requireEqual(
+                    form2(ATOM_AND, equal(previous.outerIndex, outerIndex), equal(previous.innerIndex, innerIndex)),
+                    previous.value,
+                    value,
+                )
+            }
+        }
+        reads.add(NestedRead(child, outerIndex, innerIndex, value))
     }
 
     private fun assignRead(value: Term, target: Term) {
@@ -689,22 +804,41 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
         }
     }
 
+    private fun naturalOffsetWidth(sort: SmtSort): Int = when (sort) {
+        SmtSort.Int -> 0
+        is SmtSort.BitVector -> if (sort.width <= MAX_OFFSET_WIDTH) sort.width else INVALID_WIDTH
+        else -> INVALID_WIDTH
+    }
+
     private fun definitelyEqual(left: Term, right: Term): Boolean {
         if (left.id == right.id) return true
-        val leftOffset = offsetOf(left) ?: return false
-        val rightOffset = offsetOf(right) ?: return false
-        return leftOffset == rightOffset
+        val leftOffset = offsets[left.id]
+        val rightOffset = offsets[right.id]
+        if (leftOffset == null && rightOffset == null) return false
+        val leftBase = leftOffset?.baseId ?: left.id
+        val rightBase = rightOffset?.baseId ?: right.id
+        if (leftBase != rightBase) return false
+        val leftWidth = leftOffset?.width ?: naturalOffsetWidth(left.sort)
+        val rightWidth = rightOffset?.width ?: naturalOffsetWidth(right.sort)
+        if (leftWidth == INVALID_WIDTH || leftWidth != rightWidth) return false
+        return (leftOffset?.offset ?: BIG_ZERO) == (rightOffset?.offset ?: BIG_ZERO)
     }
 
     private fun definitelyDistinct(left: Term, right: Term, depth: Int = 0): Boolean {
         if (left.id == right.id) return false
-        val leftOffset = offsetOf(left)
-        val rightOffset = offsetOf(right)
-        if (leftOffset != null && rightOffset != null &&
-            leftOffset.baseId == rightOffset.baseId &&
-            leftOffset.width == rightOffset.width &&
-            leftOffset.offset != rightOffset.offset
-        ) return true
+        val leftOffset = offsets[left.id]
+        val rightOffset = offsets[right.id]
+        if (leftOffset != null || rightOffset != null) {
+            val leftBase = leftOffset?.baseId ?: left.id
+            val rightBase = rightOffset?.baseId ?: right.id
+            if (leftBase == rightBase) {
+                val leftWidth = leftOffset?.width ?: naturalOffsetWidth(left.sort)
+                val rightWidth = rightOffset?.width ?: naturalOffsetWidth(right.sort)
+                if (leftWidth != INVALID_WIDTH && leftWidth == rightWidth &&
+                    (leftOffset?.offset ?: BIG_ZERO) != (rightOffset?.offset ?: BIG_ZERO)
+                ) return true
+            }
+        }
         if (depth >= MAX_DISTINCT_DEPTH) return false
         val leftConcat = concats[left.id]
         val rightConcat = concats[right.id]
@@ -913,6 +1047,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
     private companion object {
         const val CONSTANT_BASE = -1
         const val BOOL_WIDTH = -1
+        const val INVALID_WIDTH = -2
         const val MAX_OFFSET_WIDTH = 4096
         const val MAX_DISTINCT_DEPTH = 4
     }
@@ -956,6 +1091,56 @@ private data class SmtAliasArrayReconstruction(val target: String) : SmtReconstr
     override fun reconstruct(values: SmtModelValues): SmtValue {
         values.checkpoint()
         return values.value(target)
+    }
+}
+
+private data class SmtSelectArrayReconstruction(val array: String, val index: String) : SmtReconstruction {
+    override fun reconstruct(values: SmtModelValues): SmtValue {
+        values.checkpoint()
+        return smtArraySelect(values.value(array) as SmtValue.Array, values.value(index), values)
+            ?: throw SmtSourceCheckingUnavailable()
+    }
+}
+
+private data class SmtNestedBaseArrayReconstruction(
+    val sort: SmtSort.Array,
+    val default: String,
+    val innerDefault: String,
+    val groupedReads: List<Pair<String, List<Pair<String, String>>>>,
+) : SmtReconstruction {
+    override fun reconstruct(values: SmtModelValues): SmtValue {
+        values.checkpoint()
+        val innerSort = sort.element as SmtSort.Array
+        val outerDefault = values.value(default)
+        val elementDefault = values.value(innerDefault)
+        val groups = ArrayList<Pair<SmtValue, MutableList<Pair<SmtValue, SmtValue>>>>(groupedReads.size)
+        for ((outerIndexName, innerPairs) in groupedReads) {
+            values.checkpoint()
+            val outerKey = values.value(outerIndexName)
+            var bucket: MutableList<Pair<SmtValue, SmtValue>>? = null
+            for ((existingKey, existingEntries) in groups) {
+                val same = values.equal(existingKey, outerKey) ?: throw SmtSourceCheckingUnavailable()
+                if (same) {
+                    bucket = existingEntries
+                    break
+                }
+            }
+            if (bucket == null) {
+                bucket = ArrayList(innerPairs.size)
+                groups.add(outerKey to bucket)
+            }
+            for ((innerIndexName, innerValueName) in innerPairs) {
+                values.checkpoint()
+                bucket.add(values.value(innerIndexName) to values.value(innerValueName))
+            }
+        }
+        return SmtValue.Array(
+            sort,
+            outerDefault,
+            groups.map { (outerKey, innerEntries) ->
+                outerKey to SmtValue.Array(innerSort, elementDefault, innerEntries)
+            },
+        )
     }
 }
 
