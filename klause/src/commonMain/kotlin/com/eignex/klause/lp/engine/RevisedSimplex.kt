@@ -263,6 +263,7 @@ internal class RevisedSimplex(
     )
 
     private val artificialBounds = SimplexArtificialBounds(status, observations)
+    private val costPerturbation = SimplexCostPerturbation(status, observations, pricing.tieSeed)
     private val dualOperations = object : DualBasisOperations {
         override val updateCount: Int get() = solver().updateCount
         override fun basicValues(out: DoubleArray): DoubleArray = this@RevisedSimplex.basicValues(out)
@@ -287,7 +288,7 @@ internal class RevisedSimplex(
             probeTheorySupport(column, leavingRow, enforced)
     }
     private val dualPhase = DualSimplexPhase(
-        basisLifecycle, workspace, pricingState, artificialBounds, solveControl, observations,
+        basisLifecycle, workspace, pricingState, artificialBounds, costPerturbation, solveControl, observations,
         dualOperations, phaseMonitor, pricing,
     )
 
@@ -612,6 +613,8 @@ internal class RevisedSimplex(
         } catch (failure: Throwable) {
             cleanup = failure
         }
+        artificialBounds.clear()
+        costPerturbation.clear()
         continuationAvailable = false
         stoppedContinuationBasis = null
         exactBasisCache.clear()
@@ -986,6 +989,10 @@ internal class RevisedSimplex(
     }
 
     private fun duals(): DoubleArray {
+        if (costPerturbation.active) {
+            for (i in 0 until m) dualRhs[i] = costPerturbation.costAt(numerical, basicVar[i])
+            return btranDense(dualRhs, dualValues, dualVec, objective = true)
+        }
         val column = objectiveCostColumn()
         // Zero objective (the gated feasibility filter): the duals solve `Bᵀy = 0`, so the whole
         // BTRAN — a full pass over the factors, once per iteration — is a zero vector.
@@ -1314,8 +1321,9 @@ internal class RevisedSimplex(
                 syntheticWorkEnabled = syntheticWorkEnabled,
             ),
         )
-        // Artificial sides are scaled values of the retired view.
+        // Artificial sides and perturbed costs are scaled values of the retired view.
         artificialBounds.clear()
+        costPerturbation.clear()
         invalidateBasisDependentState()
         if (failure != null) throw failure
     }
@@ -1430,6 +1438,7 @@ internal class RevisedSimplex(
             artificialBounds.clear()
             repairNonbasicStatuses()
         }
+        costPerturbation.clear()
         observations.termination = reason
         return result
     }
@@ -1609,6 +1618,7 @@ internal class RevisedSimplex(
         progressTrace?.let { progressTrace = SimplexProgressTrace(it.profile) }
         solveStarted = true
         artificialBounds.clear()
+        costPerturbation.clear()
         repairStop = null
         repairCallbackFailure = null
         solvedExactState = null
@@ -1659,6 +1669,7 @@ internal class RevisedSimplex(
         var coldDualFeasible = true
         if (!kept) {
             artificialBounds.clear()
+            costPerturbation.clear()
             if (warm != null && tryWarmStart(warm)) {
                 observations.warmStarted = true
             } else {
@@ -1761,22 +1772,38 @@ internal class RevisedSimplex(
             zeroObjective = feasibilityOnly || objectiveCostColumn() == NO_OBJECTIVE_COST,
             feasibilityOnly = feasibilityOnly,
         )) {
-            DualPhaseResult.OPTIMAL -> when {
-                feasibilityOnly -> {
-                    pauseNumerical(progress.iterations)
-                    solvePrimalCore(null, reuse = true, reset = false, progress = progress)
+            DualPhaseResult.OPTIMAL -> {
+                val perturbed = costPerturbation.active
+                if (perturbed) costPerturbation.clear()
+                when {
+                    feasibilityOnly -> {
+                        pauseNumerical(progress.iterations)
+                        solvePrimalCore(null, reuse = true, reset = false, progress = progress)
+                    }
+                    perturbed || progress.dualCarriedPricingUsed ->
+                        finishCarriedDual(beta, progress, allowStoppedBound = !perturbed)
+                    else -> optimal(beta)
                 }
-                progress.dualCarriedPricingUsed -> finishCarriedDual(beta, progress)
-                else -> optimal(beta)
             }
-            DualPhaseResult.RESTART -> restartDual(enforced, progress)
-            DualPhaseResult.PRIMAL_HANDOFF -> handArtificialBasisToPrimal(progress)
+            DualPhaseResult.RESTART -> {
+                costPerturbation.clear()
+                restartDual(enforced, progress)
+            }
+            DualPhaseResult.PRIMAL_HANDOFF -> {
+                costPerturbation.clear()
+                handArtificialBasisToPrimal(progress)
+            }
             DualPhaseResult.NUMERICAL_FAILURE -> {
+                costPerturbation.clear()
                 numericalFailure = true
                 null
             }
-            DualPhaseResult.FAILED -> null
+            DualPhaseResult.FAILED -> {
+                costPerturbation.clear()
+                null
+            }
             DualPhaseResult.INFEASIBLE -> {
+                costPerturbation.clear()
                 infeasibleBasis = Basis(basicVar.copyOf(), status.copyOf(), captureEligible = basisCaptureEligible)
                 infeasibleRow = dualPhase.infeasibleRow
                 infeasibleRay = DoubleArray(m) { numerical.sourceDual(it, pivotEtaVec[it]) }
@@ -1842,10 +1869,14 @@ internal class RevisedSimplex(
     }
 
     @Suppress("ReturnCount")
-    private suspend fun finishCarriedDual(beta: DoubleArray, progress: SolveProgress): FloatLpResult? {
+    private suspend fun finishCarriedDual(
+        beta: DoubleArray,
+        progress: SolveProgress,
+        allowStoppedBound: Boolean = true,
+    ): FloatLpResult? {
         fun stoppedBound(reason: LpFloatTermination, duals: DoubleArray? = null): FloatLpResult? = stopped(
             reason,
-            if (reason == LpFloatTermination.WORK || model.exactState == null) {
+            if (allowStoppedBound && (reason == LpFloatTermination.WORK || model.exactState == null)) {
                 boundOnly(beta, checkedDuals = duals)
             } else {
                 null
@@ -2381,12 +2412,16 @@ internal class RevisedSimplex(
         return FloatLpRecession(point, direction)
     }
 
-    // A boxed iterate bounds only the boxed LP, a restriction of the real one, so it is withheld.
+    // A boxed or cost-perturbed iterate bounds only the modified LP, so it is withheld.
     private fun boundOnly(
         beta: DoubleArray,
         checkedDuals: DoubleArray? = null,
         refresh: Boolean = false,
-    ): FloatLpResult? = if (artificialBounds.active) null else truncated(beta, checkedDuals, refresh)
+    ): FloatLpResult? = if (artificialBounds.active || costPerturbation.active) {
+        null
+    } else {
+        truncated(beta, checkedDuals, refresh)
+    }
 
     private var optimalBasis: Basis? = null
 
@@ -2967,8 +3002,9 @@ internal class RevisedSimplex(
         progress: SolveProgress = SolveProgress(),
     ): FloatLpResult? {
         if (reset) resetSolveState(warm != null || reuse)
-        // The primal runs on the real bounds only; repairing the statuses below reseats any artificial seat.
+        // The primal runs on the real bounds and costs only; repairing the statuses below reseats any artificial seat.
         artificialBounds.clear()
+        costPerturbation.clear()
         if (!reset && !resourcesRemain(progress)) return null
         if (model.exactState != null && (cancellation() || model.exactState?.conflict != null)) {
             if (cancellation()) observations.termination = LpFloatTermination.CANCELLED
@@ -3156,4 +3192,6 @@ internal class SimplexNumericalMetrics {
     var artificialHandoffs = 0
 
     var artificialReleases = 0
+
+    var dualPerturbations = 0
 }

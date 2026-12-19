@@ -146,6 +146,7 @@ internal class SimplexArtificialBounds(
     fun releaseDegenerate(
         model: LpModel,
         numerical: LpScalingView,
+        costPerturbation: SimplexCostPerturbation,
         pricing: SimplexPhasePricing,
         tolerance: Double,
     ): Int {
@@ -162,7 +163,7 @@ internal class SimplexArtificialBounds(
             }
             if (!seated) continue
             pricing.chargeColumn(j)
-            if (abs(numerical.costD(j) - products[j]) > tolerance) continue
+            if (abs(costPerturbation.costAt(numerical, j) - products[j]) > tolerance) continue
             status[j] = when {
                 model.hasFiniteLower(j) -> VarStatus.AT_LOWER
                 model.hasFiniteUpper(j) -> VarStatus.AT_UPPER

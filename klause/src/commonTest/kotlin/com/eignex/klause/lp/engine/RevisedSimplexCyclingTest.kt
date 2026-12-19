@@ -2,8 +2,10 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -15,6 +17,54 @@ class RevisedSimplexCyclingTest {
         addRealRow(intArrayOf(0, 1, 2, 3), doubleArrayOf(0.5, -1.5, -0.5, 1.0), Relation.LE, 0.0)
         addRow(intArrayOf(0), longArrayOf(1), Relation.LE, 1L)
     }.build(Sense.MINIMIZE)
+
+    private fun degenerateSetPartitioning(
+        rows: Int = 36,
+        cols: Int = 160,
+        width: Int = 4,
+        seed: Long = 1L,
+        maxTotalSelected: Long? = null,
+    ): LpModel {
+        var state = seed
+        fun nextInt(bound: Int): Int {
+            state = state * 6364136223846793005L + 1442695040888963407L
+            return (((state ushr 33).toInt()) and Int.MAX_VALUE) % bound
+        }
+        val builder = LpBuilder()
+        val rowCols = Array(rows) { ArrayList<Int>() }
+        var col = 0
+        var r = 0
+        while (r < rows) {
+            builder.addVar(0L, 1L, cost = 1L)
+            for (k in 0 until minOf(width, rows - r)) rowCols[r + k].add(col)
+            r += width
+            col++
+        }
+        val picked = BooleanArray(rows)
+        while (col < cols) {
+            builder.addVar(0L, 1L, cost = 1L)
+            picked.fill(false)
+            var count = 0
+            while (count < width) {
+                val idx = nextInt(rows)
+                if (!picked[idx]) {
+                    picked[idx] = true
+                    rowCols[idx].add(col)
+                    count++
+                }
+            }
+            col++
+        }
+        for (i in 0 until rows) {
+            val indices = rowCols[i].toIntArray()
+            builder.addRow(indices, LongArray(indices.size) { 1L }, Relation.EQ, 1L)
+        }
+        if (maxTotalSelected != null) {
+            builder.addRow(IntArray(cols) { it }, LongArray(cols) { 1L }, Relation.LE, maxTotalSelected)
+        }
+        val authoritative = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
+        return assertNotNull(LpExactState(authoritative).toWorkingModel())
+    }
 
     @Test
     fun `stall recovery should reach the source optimum from cold and objective warm starts`() {
@@ -83,6 +133,97 @@ class RevisedSimplexCyclingTest {
             assertTrue(solver.lastPivots >= 6)
             assertNull(solver.solvedExactState)
             assertNull(solver.infeasibleRay)
+        }
+    }
+
+    @Test
+    fun `dual stall recovery should reach the certified optimum on a degenerate set partitioning lp`() {
+        val lp = degenerateSetPartitioning()
+        RevisedSimplex(lp, iterationLimit = 400).use { solver ->
+            val result = assertNotNull(solver.solve())
+            val certified = certifyLpResult(lp, solver, result)
+
+            assertTrue(solver.lastNumericalMetrics.dualPerturbations >= 1)
+            assertEquals(LpVerdict.ATTAINED_OPTIMUM, certified.verdict)
+            assertEquals(BigFraction.ofLong(9L), certified.lowerBound)
+        }
+    }
+
+    @Test
+    fun `suspending a perturbed dual solve should match the uninterrupted optimum`() {
+        val lp = degenerateSetPartitioning()
+        RevisedSimplex(lp).use { uninterrupted ->
+            val expected = assertNotNull(uninterrupted.solve())
+            RevisedSimplex(lp).use { sliced ->
+                sliced.openSolve().use { cursor ->
+                    var step = cursor.advance(10_000L)
+                    var pauses = 0
+                    while (step is LpSolveStep.Paused && pauses < 256) {
+                        pauses++
+                        assertNull(sliced.solvedExactState)
+                        assertNull(sliced.infeasibleRay)
+                        step = cursor.advance(10_000L)
+                    }
+                    val result = assertNotNull(assertIs<LpSolveStep.Completed<FloatLpResult?>>(step).value)
+
+                    assertTrue(pauses > 0)
+                    assertTrue(sliced.lastNumericalMetrics.dualPerturbations >= 1)
+                    assertEquals(expected.objective, result.objective)
+                    assertEquals(expected.primal.toList(), result.primal.toList())
+                    assertEquals(uninterrupted.lastMetrics.pivots, sliced.lastMetrics.pivots)
+                    assertEquals(uninterrupted.lastMetrics.workOps, sliced.lastMetrics.workOps)
+                    assertEquals(
+                        uninterrupted.lastNumericalMetrics.dualPerturbations,
+                        sliced.lastNumericalMetrics.dualPerturbations,
+                    )
+                    assertEquals(uninterrupted.lastTermination, sliced.lastTermination)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `stopping during dual cost perturbation should withhold the truncated bound`() {
+        val lp = degenerateSetPartitioning()
+        RevisedSimplex(lp, iterationLimit = 140).use { solver ->
+            val result = solver.solve()
+
+            assertNull(result)
+            assertEquals(LpFloatTermination.PIVOTS, solver.lastTermination)
+            assertTrue(solver.lastNumericalMetrics.dualPerturbations >= 1)
+            assertNull(solver.solvedExactState)
+        }
+    }
+
+    @Test
+    fun `dual stall recovery should certify infeasibility on an infeasible degenerate lp`() {
+        val lp = degenerateSetPartitioning(maxTotalSelected = 8L)
+        RevisedSimplex(lp, iterationLimit = 400).use { solver ->
+            val result = solver.solve()
+            val certified = certifyLpResult(lp, solver, result)
+
+            assertNull(result)
+            assertEquals(LpFloatTermination.INFEASIBLE_CANDIDATE, solver.lastTermination)
+            assertTrue(solver.lastNumericalMetrics.dualPerturbations >= 1)
+            assertNotNull(solver.infeasibleRay)
+            assertEquals(LpVerdict.INFEASIBLE, certified.verdict)
+        }
+    }
+
+    @Test
+    fun `dual ratio ordering should prioritize a slightly dual infeasible column over a positive ratio column`() {
+        val lp = LpBuilder().apply {
+            addRealVar(0.0, 2_000_000.0, cost = -8e-8)
+            addRealVar(0.0, 10.0, cost = 0.05)
+            addRealRow(intArrayOf(0, 1), doubleArrayOf(1e-6, 1.0), Relation.GE, 1.0)
+        }.build(Sense.MINIMIZE)
+        val warm = Basis(intArrayOf(2), arrayOf(VarStatus.AT_LOWER, VarStatus.AT_LOWER, VarStatus.BASIC))
+
+        RevisedSimplex(lp, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->
+            val result = assertNotNull(solver.solve(warm))
+
+            assertEquals(1, solver.lastPivots)
+            assertTrue(abs(result.objective - (-0.08)) <= 1e-6)
         }
     }
 }

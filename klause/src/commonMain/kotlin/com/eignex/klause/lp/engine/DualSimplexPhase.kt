@@ -12,6 +12,7 @@ internal class DualSimplexPhase(
     private val workspace: SimplexWorkspace,
     private val pricingState: SimplexPricingState,
     private val artificialBounds: SimplexArtificialBounds,
+    private val costPerturbation: SimplexCostPerturbation,
     private val control: SimplexSolveControl,
     private val observations: SimplexObservations,
     private val operations: DualBasisOperations,
@@ -36,7 +37,9 @@ internal class DualSimplexPhase(
     private val tolerance = 1e-7
     private val feasibilityTolerance = 1e-6
     private val leavingPricing = DualLeavingPricing(basicVar, gamma, artificialBounds, observations, tolerance)
-    private val reducedPricing = DualReducedCostPricing(basis, workspace, operations, observations, work, tolerance)
+    private val reducedPricing = DualReducedCostPricing(
+        basis, workspace, costPerturbation, operations, observations, work, tolerance,
+    )
     private val harrisTolerance: Double get() = 0.5 * tolerance
     private val minimumDelta: Double get() = 0.01 * tolerance
     private var smallFeasibilityPivot = false
@@ -170,7 +173,7 @@ internal class DualSimplexPhase(
 
                         // The dual never moves a dual-degenerate nonbasic, so widening could not clear such a seat.
                         artificialBounds.releaseDegenerate(
-                            model, numerical, operations, tolerance,
+                            model, numerical, costPerturbation, operations, tolerance,
                         ) > 0 -> continue@iterations
 
                         artificialBounds.widenings < MAX_ARTIFICIAL_WIDENINGS -> {
@@ -206,6 +209,17 @@ internal class DualSimplexPhase(
                 }
             }
 
+            if (!feasibilityOnly && !zeroObjective && enforced == null &&
+                progress.dualStallPressure >= DUAL_STALL_THRESHOLD
+            ) {
+                progress.dualStallPressure = 0
+                if (costPerturbation.install(model, numerical, operations, work)) {
+                    reducedPricing.clear()
+                    monitor.checkpoint(progress)
+                    if (cancellation()) return stop(LpFloatTermination.CANCELLED, false)
+                    if (control.workExhausted()) return stop(LpFloatTermination.WORK, false)
+                }
+            }
             if (!feasibilityOnly) reducedPricing.prepare(carryPricing && !artificialBounds.active)
             when (operations.refactorAtSafePoint()) {
                 null -> Unit
@@ -291,7 +305,7 @@ internal class DualSimplexPhase(
                     // real bounds, so the iteration is re-derived on them; otherwise the primal decides.
                     if (artificialBounds.seats() > 0) {
                         if (artificialBounds.releaseDegenerate(
-                                model, numerical, operations, tolerance,
+                                model, numerical, costPerturbation, operations, tolerance,
                             ) > 0
                         ) continue
                         return DualPhaseResult.PRIMAL_HANDOFF
@@ -332,8 +346,14 @@ internal class DualSimplexPhase(
             flipPassedBreakpoints(elig, choice.flipCount)
             if (choice.ministep) observations.lastHarrisMinistepSelections++
             pricingState.update(spike, r)
+            val dualStep = maxOf(0.0, ratioBuf[q])
             progressTrace?.step(if (!artificialBounds.active) SimplexPhase.DUAL else SimplexPhase.BOXED_DUAL,
-                ratioBuf[q], tolerance)
+                dualStep, tolerance)
+            if (dualStep <= tolerance) {
+                progress.dualStallPressure++
+            } else {
+                progress.dualStallPressure = maxOf(0, progress.dualStallPressure - DUAL_STALL_RELIEF)
+            }
             val enteringSeat = if (carryValues && choice.flipCount == 0 &&
                 valueUpdates < DUAL_VALUE_REFRESH_INTERVAL - 1
             ) seat(numerical, status[q], q) else Double.NaN
@@ -470,14 +490,25 @@ internal class DualSimplexPhase(
             }
             progressTrace?.let { it.pricedColumns++ }
             val reduced = if (feasibilityOnly) 0.0 else reducedPricing.price(numerical, j)
-            val ratio = abs(reduced / a)
-            if (!ratio.isFinite() || (reducedPricing.carried && !status[j].allowsReducedCost(reduced, tolerance))) {
+            val ratio = orientedRatio(status[j], reduced, magnitude)
+            if (!reduced.isFinite() || !ratio.isFinite() ||
+                (reducedPricing.carried && !status[j].allowsReducedCost(reduced, tolerance))
+            ) {
                 return@profiled false
             }
             enteringRatios[j] = ratio
             eligibleColumns.add(j)
         }
         true
+    }
+
+    private fun orientedRatio(side: VarStatus, reduced: Double, magnitude: Double): Double {
+        val oriented = when (side) {
+            VarStatus.AT_LOWER -> reduced
+            VarStatus.AT_UPPER -> -reduced
+            else -> -abs(reduced)
+        }
+        return if (oriented == 0.0) 0.0 else oriented / magnitude
     }
 
     /*
@@ -532,7 +563,7 @@ internal class DualSimplexPhase(
                         best
                     }
                     return@profiled EnteringChoice.Selected(
-                        selected, flipCount, ministep = ratioBuf[selected] > ratioBuf[j] + harrisTolerance,
+                        selected, flipCount, ministep = ratioBuf[selected] > maxOf(0.0, ratioBuf[j]) + harrisTolerance,
                     )
                 }
                 return@profiled EnteringChoice.Selected(null)
@@ -696,6 +727,9 @@ internal class DualSimplexPhase(
 
         // Widening rounds before the basis goes to the primal: past 1e15 a seat swamps double precision.
         const val MAX_ARTIFICIAL_WIDENINGS: Int = 2
+
+        const val DUAL_STALL_THRESHOLD: Int = 48
+        const val DUAL_STALL_RELIEF: Int = 4
     }
 }
 

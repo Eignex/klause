@@ -89,6 +89,7 @@ internal class SolveProgress(
     var dualIterations: Int = 0,
     var primalIterations: Int = 0,
     var primalDegenerate: Int = 0,
+    var dualStallPressure: Int = 0,
     var restarts: Int = 0,
     var dualNumericalRecoveryTried: Boolean = false,
     var dualCarriedPricingUsed: Boolean = false,
