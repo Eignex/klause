@@ -91,27 +91,10 @@ data class TheoryParams(
     val sourceLpOperations: Int = Int.MAX_VALUE,
     /** Enable checked cuts in numerical frontier traversal and open linear integer feasibility. */
     val sourceCuts: Boolean = true,
-    /** Select checked source cuts at completed numerical frontier points. */
-    val sourcePointCuts: Boolean = false,
-    /** Enable bounded source-bound aggregation for numerical frontier traversal. */
-    val sourceAggregateCuts: Boolean = false,
-    /** Reuse checked refutations within one numerical traversal under their proved source restrictions. */
-    val sourceRefutationReuse: Boolean = false,
-    /** Imply integral source bounds from checked refutations at unit prefixes in numerical traversal. */
-    val sourceRefutationPropagation: Boolean = false,
-    /** Complete advisory discrete incumbent coordinates before exact companion admission. */
-    val sourceIncumbentCompletion: Boolean = false,
     /** Schedule touched linear rows and deliver explained interval consequences before numerical checks. */
     val openLinearIncremental: Boolean = true,
-    /** Rank numerical frontier integer splits by installed checked cut supports without proof authority. */
-    val sourceCutBranching: Boolean = false,
-    /** Move a pre-incumbent joint repair center using paid conditional refutation advice. */
-    val sourceRefutationCenterStep: Boolean = false,
 ) {
     init {
-        require(!sourceRefutationCenterStep || sourceIncumbentCompletion) {
-            "source-refutation-center-step requires source-incumbent-completion"
-        }
         require(sourceLpWorkLimit >= 0 && sourceLpAllocationLimit >= 0 && sourceLpOperations >= 0)
         require(maxFlips >= 0) { "heuristic proposal cap must not be negative" }
         require(maxInstructions == null || maxInstructions >= 0) { "heuristic instruction cap must not be negative" }

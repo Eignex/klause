@@ -8,7 +8,9 @@ import com.eignex.klause.backtrack.PooledGuidanceKind
 import com.eignex.klause.backtrack.PooledGuidanceObservation
 import com.eignex.klause.backtrack.PooledGuidanceObserver
 import com.eignex.klause.backtrack.selector.VariableSelector
+import com.eignex.klause.bnb.FiniteBnbSearch
 import com.eignex.klause.localsearch.DefinitionalSweep
+import com.eignex.klause.lp.bounding.LpAutoConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpRootPointObservation
 import com.eignex.klause.lp.bounding.LpRootPointObserver
@@ -33,6 +35,8 @@ import com.eignex.klause.solver.result.SharingChannel
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.theory.requiresRealCompletionSearch
+import com.eignex.klause.theory.statesRealChoices
 
 // The recipe owns the search config; this adapter owns only the run-time wiring (shared pools, bound
 // pruning, event sink).
@@ -264,6 +268,65 @@ internal class BacktrackWorkerConfig(
         val context = onLpQuery?.let { observer ->
             finite.copy(onQuery = { observer(workerLabel, observedCutoff, it) })
         } ?: finite
+        val bnbLpConfig = params.lpConfig
+        val useBnbEngine = objective != null &&
+            bnbLpConfig != null &&
+            bnbLpConfig.resolved(LpTechnique.BOUNDING) &&
+            params.componentFactory == null &&
+            !problem.requiresRealCompletionSearch() &&
+            !problem.statesRealChoices() &&
+            (recipe.label == BacktrackArm.LpDefault.label ||
+                recipe.label == BacktrackArm.LpAggressive.label ||
+                recipe.label == BacktrackArm.LpLbTree.label) &&
+            LpAutoConfig.resolve(problem, bnbLpConfig, params.lpPlan, objective).bounding
+        if (useBnbEngine) {
+            val bnbParams = params
+            val cfg = requireNotNull(bnbLpConfig)
+            worker = PortfolioWorker.ofMinimize(
+                label = workerLabel,
+                armId = armId,
+                resumable = { readBound ->
+                    FiniteBnbSearch(
+                        problem = problem,
+                        objective = requireNotNull(objective),
+                        params = bnbParams,
+                        lpConfig = cfg,
+                        solveContext = context,
+                        readExternalBound = {
+                            readBound().also { observedCutoff = it }
+                        },
+                    )
+                },
+            ) { readBound, _, cancel, _ ->
+                sequence {
+                    FiniteBnbSearch(
+                        problem = problem,
+                        objective = requireNotNull(objective),
+                        params = bnbParams.withCancellation(cancel),
+                        lpConfig = cfg,
+                        solveContext = context,
+                        readExternalBound = {
+                            readBound().also { observedCutoff = it }
+                        },
+                    ).use { search ->
+                        val emitted = ArrayList<com.eignex.klause.solver.result.MinimizeResult>()
+                        val terminal = search.runSlice(cancel, Long.MAX_VALUE, -1L) { inc -> emitted.add(inc) }
+                        for (inc in emitted) yield(inc)
+                        terminal?.let { yield(it) }
+                    }
+                }
+            }.bindEvidence(evidenceModel).also {
+                it.controlsObjectiveCutoff = true
+                it.atomicOptimizationOpening = true
+                it.sharedPools = matchedPools
+                it.nativeProjection = matchedPools?.nativeProjection
+                it.sharedPropagationIndexes = matchedPools?.propagationIndexes
+                it.sharing = sharing
+                it.sharingMeter = meter
+                it.optimalityGap = bnbParams.optimalityGap
+            }
+            return worker
+        }
         val mixedIntegerBlockFastPath = objective != null &&
             (label == BacktrackArm.SatOptimized.label || label == BacktrackArm.SelectorSwitch.label)
         val solver = BacktrackSolver(

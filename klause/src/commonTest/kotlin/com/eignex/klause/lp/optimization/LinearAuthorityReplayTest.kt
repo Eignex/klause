@@ -2,6 +2,7 @@ package com.eignex.klause.lp.optimization
 
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.lp.SourceLpBudget
+import com.eignex.klause.lp.cut.SourceModelCut
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceCoordinate
@@ -44,12 +45,12 @@ class LinearAuthorityReplayTest {
         ), mapOf(x to BigFraction.ONE, y to BigFraction.ofLong(2)),
     )
     private val cuts = listOf(
-        LinearAuthorityCut(0, SourceInequality(mapOf(x to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE),
+        SourceModelCut(0, SourceInequality(mapOf(x to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE),
             SourceDerivation.IntegerRounding(SourceDerivation.Combination(listOf(
                 SourceDerivation.Combination.Term(half, SourceDerivation.Premise("x-plus")),
                 SourceDerivation.Combination.Term(half, SourceDerivation.Premise("x-minus")),
             ))), owners = setOf(0, 1), family = CutFamily.SOURCE_AGGREGATION),
-        LinearAuthorityCut(2, SourceInequality(mapOf(y to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE),
+        SourceModelCut(2, SourceInequality(mapOf(y to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE),
             SourceDerivation.IntegerRounding(SourceDerivation.Combination(listOf(
                 SourceDerivation.Combination.Term(half, SourceDerivation.Premise("y-plus")),
                 SourceDerivation.Combination.Term(half, SourceDerivation.Premise("y-minus")),
@@ -68,7 +69,7 @@ class LinearAuthorityReplayTest {
         repeat(123) {
             proof = SourceDerivation.Combination(listOf(SourceDerivation.Combination.Term(BigFraction.ONE, proof)))
         }
-        val cut = LinearAuthorityCut(0,
+        val cut = SourceModelCut(0,
             SourceInequality(mapOf(x to BigFraction.MINUS_ONE, y to BigFraction.MINUS_ONE), BigFraction.ofLong(-2)),
             proof, owners = setOf(0, 1, 2, 3), family = CutFamily.SOURCE_AGGREGATION)
         val budget = SourceLpBudget()

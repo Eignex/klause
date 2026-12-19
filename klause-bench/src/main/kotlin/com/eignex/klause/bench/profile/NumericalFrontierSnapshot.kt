@@ -211,23 +211,13 @@ internal class NumericalFrontierSnapshot(
         fun invocationConstructor(): Constructor<*> {
             val loader = NumericalFrontierSnapshot::class.java.classLoader
             fun type(name: String): Class<*> = Class.forName(name, false, loader)
-            return type("com.eignex.klause.solver.pipeline.LinearAuthorityInvocation").getDeclaredConstructor(
-                SourceProofContext::class.java, TheoryParams::class.java, Function0::class.java,
-                type("com.eignex.klause.solver.pipeline.OpenTheorySolveState"), Boolean::class.javaPrimitiveType,
-                type("com.eignex.klause.lp.optimization.LinearAuthority"),
-                Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType,
-                type("com.eignex.klause.lp.SourceLpFunding"),
-                Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType,
-                Function1::class.java, Boolean::class.javaPrimitiveType,
-                type("com.eignex.klause.lp.optimization.LinearAuthorityFeedbackRequest"),
-                Boolean::class.javaPrimitiveType, Function0::class.java, Function0::class.java,
-                Boolean::class.javaPrimitiveType, type("com.eignex.klause.solver.pipeline.LinearIncumbentSharing"),
-                Function3::class.java, type("com.eignex.klause.solver.pipeline.LinearRepairGuidance"))
+            return type("com.eignex.klause.solver.pipeline.LinearAuthorityInvocation").declaredConstructors
+                .first { it.parameterCount >= 18 }
         }
 
         fun open(
-            context: SourceProofContext, params: TheoryParams, history: Boolean = false, frontier: Boolean = false,
-            activeRows: Boolean = false, supportBranching: Boolean = false, latestFeedback: Boolean = true,
+            context: SourceProofContext, params: TheoryParams, frontier: Boolean = false,
+            activeRows: Boolean = false, latestFeedback: Boolean = true,
             fullFeedback: Boolean = false, aggregateBranching: Boolean = false,
         ): Any {
             val stateType = Class.forName("com.eignex.klause.solver.pipeline.OpenTheorySolveState")
@@ -240,9 +230,15 @@ internal class NumericalFrontierSnapshot(
             val request = if (fullFeedback) requestType.getField("Companion").get(null).let { companion ->
                 companion.javaClass.getMethod("getFull").invoke(companion)
             } else null
-            return invocationConstructor().newInstance(context, params, { null }, state, history, null, frontier, false,
-                funding, frontier && params.sourceCuts, activeRows, supportBranching, null, latestFeedback,
-                request, aggregateBranching, null, null, false, null, null, null)
+            val bnbModeType = Class.forName("com.eignex.klause.bnb.BnbBranchingMode")
+            val defaultMode = bnbModeType.getField("RELIABILITY_PSEUDOCOST").get(null)
+            return invocationConstructor().newInstance(
+                context, params, { null }, state, null, frontier, false,
+                funding, frontier && params.sourceCuts, activeRows, null, latestFeedback,
+                request, aggregateBranching, null, null, false, null, null, true, null,
+                Class.forName("com.eignex.klause.solver.pipeline.SourceProofLearning").getField("Disabled").get(null),
+                defaultMode, kotlin.time.TimeSource.Monotonic, null,
+            )
         }
 
         fun run(

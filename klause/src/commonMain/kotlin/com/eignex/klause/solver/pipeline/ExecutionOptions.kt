@@ -254,24 +254,6 @@ class ExecutionOption<T> private constructor(
             "true",
         )
 
-        /** Point-based selection of checked numerical source rows. */
-        val sourcePointCuts: ExecutionOption<Boolean> = ExecutionOption(
-            "source-point-cuts",
-            ValueKind.BOOLEAN,
-            CAT_LP,
-            "Enable point-based selection of checked numerical source rows.",
-            "false",
-        )
-
-        /** Advisory integer branching from installed checked numerical cut supports. */
-        val sourceCutBranching: ExecutionOption<Boolean> = ExecutionOption(
-            "source-cut-branching",
-            ValueKind.BOOLEAN,
-            CAT_LP,
-            "Branch on integer variables supported by installed checked numerical cuts.",
-            "false",
-        )
-
         /** Enable, disable or withhold learned numerical-search deductions. */
         internal val sourceProofLearning: ExecutionOption<String> = ExecutionOption(
             "source-proof-learning",
@@ -279,76 +261,6 @@ class ExecutionOption<T> private constructor(
             CAT_LP,
             "Control learned deductions in numerical source search.",
             "automatic",
-        )
-
-        /** Choose automatic, source-order or withheld numerical reliability branching. */
-        internal val sourceReliabilityBranching: ExecutionOption<String> = ExecutionOption(
-            "source-reliability-branching",
-            ValueKind.STRING,
-            CAT_LP,
-            "Select automatic, source-order, or withheld numerical reliability branching.",
-            "automatic",
-        )
-
-        /** Bounded numerical source-bound aggregation control. */
-        val sourceAggregateCuts: ExecutionOption<Boolean> = ExecutionOption(
-            "source-aggregate-cuts",
-            ValueKind.BOOLEAN,
-            CAT_LP,
-            "Enable bounded numerical source-bound aggregation cuts.",
-            "false",
-        )
-
-        internal val sourceRootAcceptedBound: ExecutionOption<Boolean> = ExecutionOption(
-            "source-root-accepted-bound",
-            ValueKind.BOOLEAN,
-            CAT_LP,
-            "Retain root accepted source LP bound for numerical optimality checks.",
-            "true",
-        )
-
-        internal val sourceFractionalMir: ExecutionOption<Boolean> = ExecutionOption(
-            "source-fractional-mir",
-            ValueKind.BOOLEAN,
-            CAT_LP,
-            "Enable fractional mixed-integer rounding cuts in source LP separation.",
-            "auto",
-        )
-
-        /** Bounded advisory incumbent completion under the exact companion's existing allowance. */
-        val sourceIncumbentCompletion: ExecutionOption<Boolean> = ExecutionOption(
-            "source-incumbent-completion",
-            ValueKind.BOOLEAN,
-            CAT_LP,
-            "Enable bounded advisory incumbent completion in source companions.",
-            "false",
-        )
-
-        /** Opt-in advisory integer center steps within the existing joint repair allowance. */
-        val sourceRefutationCenterStep: ExecutionOption<Boolean> = ExecutionOption(
-            "source-refutation-center-step",
-            ValueKind.BOOLEAN,
-            CAT_LP,
-            "Enable advisory integer center steps during joint source repair.",
-            "false",
-        )
-
-        /** Invocation-local checked numerical refutation reuse control. */
-        val sourceRefutationReuse: ExecutionOption<Boolean> = ExecutionOption(
-            "source-refutation-reuse",
-            ValueKind.BOOLEAN,
-            CAT_LP,
-            "Reuse checked numerical refutations within the current solve.",
-            "false",
-        )
-
-        /** Invocation-local checked numerical unit-prefix deduction control. */
-        val sourceRefutationPropagation: ExecutionOption<Boolean> = ExecutionOption(
-            "source-refutation-propagation",
-            ValueKind.BOOLEAN,
-            CAT_LP,
-            "Enable checked numerical unit-prefix refutation propagation.",
-            "false",
         )
 
         /** Native polynomial or function arithmetic work; null means unlimited. */
@@ -871,15 +783,6 @@ class ExecutionOption<T> private constructor(
             CAT_LP,
             "Use LP fractional values to guide integer branching.",
             "true",
-        )
-
-        /** The `lp-directional-gains` execution setting. */
-        val lpDirectionalGains: ExecutionOption<Boolean> = ExecutionOption(
-            "lp-directional-gains",
-            ValueKind.BOOLEAN,
-            CAT_LP,
-            "Score fractional LP branching candidates by directional objective gains.",
-            "false",
         )
 
         /** The `lp-directional-advice` execution setting. */
@@ -1474,11 +1377,7 @@ class ExecutionOption<T> private constructor(
                 presolveAbortFraction, presolveMaxRounds,
                 presolveProbePerVar, presolveProbeTotal,
                 nodeLimit, openWorkLimit, sourceLpWorkLimit, sourceLpAllocationLimit, sourceLpOperations, sourceCuts,
-                sourcePointCuts, sourceCutBranching, sourceProofLearning, sourceReliabilityBranching,
-                sourceAggregateCuts, sourceRootAcceptedBound, sourceFractionalMir, sourceIncumbentCompletion,
-                sourceRefutationCenterStep,
-                sourceRefutationReuse,
-                sourceRefutationPropagation,
+                sourceProofLearning,
                 nraWorkLimit, nraDenseCoefficients, nraMatrixCells, niaCandidates, niaMoves,
                 maxFlips, maxInstructions, alnsIterations, sharedRestart, openBranching,
                 openHintFlips, openHintMinSplits, openLinearIncremental,
@@ -1494,7 +1393,7 @@ class ExecutionOption<T> private constructor(
                 inprocessingCooldown, inprocessingWarmupWork, lpAutoOffReprobe,
                 lpComponentSplit, lpComponentReuse,
                 lpAdaptiveWork,
-                lpBranching, lpDirectionalGains, lpDirectionalAdvice,
+                lpBranching, lpDirectionalAdvice,
                 lpVariableShaving, lpRootCuts, pbLearning, integerRowLearning, integerRowAdmission,
                 integerRowReuse, arithmeticLearningWork, arithmeticLearningAllocationBytes,
                 propagationAttribution, historicalTableReasons, costAwarePropagation,

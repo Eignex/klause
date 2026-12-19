@@ -1,6 +1,10 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.LP_WORK_PER_NODE
+import com.eignex.klause.bnb.BnbBranchingMode
+import com.eignex.klause.bnb.BnbConfig
+import com.eignex.klause.bnb.BnbEngine
+import com.eignex.klause.bnb.BnbTerminal
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.lp.SOURCE_LP_WORK_QUANTUM
@@ -21,19 +25,8 @@ import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
-import com.eignex.klause.solver.search.BooleanBranching
-import com.eignex.klause.solver.search.ComponentResult
-import com.eignex.klause.solver.search.HeuristicBooleanBranching
-import com.eignex.klause.solver.search.SearchAtomRegistry
-import com.eignex.klause.solver.search.SearchComponentSet
-import com.eignex.klause.solver.search.SearchFrontierRun
-import com.eignex.klause.solver.search.SearchRunEvent
-import com.eignex.klause.solver.search.SearchSolveParams
-import com.eignex.klause.solver.search.Vsids
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
-import kotlin.time.ComparableTimeMark
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
 internal data class LinearInvocationResult(
@@ -58,7 +51,6 @@ internal class LinearAuthorityInvocation(
         ?: SourceLpFunding(params.sourceLpWorkLimit, params.sourceLpAllocationLimit),
     cuts: Boolean = boundOrdered && params.sourceCuts,
     activeRows: Boolean = false,
-    supportBranching: Boolean = boundOrdered && params.sourceCutBranching,
     onNumericalFeedback: ((SourceNumericalFeedbackResult) -> Unit)? = null,
     latestFeedback: Boolean = true,
     feedbackRequest: LinearAuthorityFeedbackRequest? = null,
@@ -66,15 +58,12 @@ internal class LinearAuthorityInvocation(
     private val onIncumbentImport: (() -> Unit)? = null,
     private val onIncumbentUse: (() -> Unit)? = null,
     private val observeExternalIncumbents: Boolean = false,
-    sharedCompletions: LinearIncumbentSharing? = null,
-    private val incumbentCompletionCheck: ((Sample, BigFraction, ExecutionControl) -> Boolean)? = null,
     private val repairGuidance: LinearRepairGuidance? = null,
     gap: OptimalityGap? = null,
     useSourceGap: Boolean = true,
     gapTolerance: OptimalityTolerance? = context.semantics?.effective?.optimalityTolerance,
-    private val guideIncumbent: Boolean = params.sourceIncumbentCompletion,
     proofLearning: SourceProofLearning = SourceProofLearning.Disabled,
-    frontierBranching: SourceReliabilityBranching = SourceReliabilityBranching.SourceOrder,
+    branchingMode: BnbBranchingMode = BnbBranchingMode.RELIABILITY_PSEUDOCOST,
     private val clock: TimeSource.WithComparableMarks = TimeSource.Monotonic,
     numerical: ((SourceLpBudget, (Sample, BigFraction) -> Unit) -> NumericalLinearSearch)? = null,
 ) : AutoCloseable {
@@ -83,6 +72,7 @@ internal class LinearAuthorityInvocation(
             "borrowed linear authority has another work allowance"
         }
     }
+
     private val started = clock.markNow()
     private var closed = false
     private var currentStop = params.timeout.withAccounting(params.cancellation) or params.cancellation
@@ -93,114 +83,124 @@ internal class LinearAuthorityInvocation(
         override val admission get() = admissionFrom(currentStop)
         override val workScheduled get() = currentStop.workScheduled
     }
-    private var sliceEnd: ComparableTimeMark? = null
-    private var endWork = Long.MAX_VALUE
-    private var startWork = 0L
     private var callback: (Sample, BigFraction) -> Unit = { _, _ -> }
     private var incumbent: Sample? = null
     private var value: BigFraction? = null
     private var incumbentRevision = 0L
     private var importedIncumbents = 0L
-    private var guidedFrontierRanks = 0L
     private val externalOffers = mutableMapOf<String, Long>()
     private var importedIncumbent: Sample? = null
     private var consumedIncumbent: Sample? = null
     private var result: LinearInvocationResult? = null
-    private val budget = SourceLpBudget(maxOperations = params.sourceLpOperations,
-        onWork = state.smt::observeSourceLp, funding = funding)
-    val numericalSearch = numerical?.invoke(budget) { sample, value -> acceptOffer(sample, value, external = false) }
-    private val completion = if (params.sourceIncumbentCompletion)
-        LinearIncumbentCompletion(budget, incumbentCompletionCheck, sharedCompletions,
-            observe = ::observeCompletion) else null
+    private var leavesChecked = 0L
+    private var budgetExhausted = false
+
+    private val budget = SourceLpBudget(
+        maxOperations = params.sourceLpOperations,
+        onWork = state.smt::observeSourceLp,
+        funding = funding,
+    )
+    val numericalSearch = numerical?.invoke(budget) { sample, exact -> acceptOffer(sample, exact, external = false) }
     val isDone: Boolean get() = result != null
     val hasIncumbent: Boolean get() = incumbent != null
     val incumbentIsImported: Boolean get() = incumbent != null && incumbent === importedIncumbent
     fun captureTo(journal: LinearAuthorityCapture) = component.captureTo(journal)
     val work: Long get() = state.work.spent.let { it + minOf(funding.spent / LP_WORK_PER_NODE, Long.MAX_VALUE - it) }
-    val stats: SolveStats get() = SolveStats(
-        run = SolveStats.EMPTY.run.copy(
-            backend = if (numericalSearch == null) "linear-authority" else "numerical-linear",
-            wallMs = started.elapsedNow().inWholeMilliseconds,
-            timedOut = params.timeout(),
-        ),
-        smt = state.smt.snapshot().let { snapshot ->
-            snapshot.copy(
-                completeSearchStages = snapshot.completeSearchStages.orEmpty() + component.observations() +
-                    externalOffers +
-                    mapOf("numericalFundedWork" to funding.spent, "numericalFundedAllocation" to funding.allocated,
-                        "numericalImportedIncumbents" to importedIncumbents,
-                        "numericalIncumbentFrontierRanks" to guidedFrontierRanks) +
-                    (frontier?.let {
-                        mapOf("numericalFrontierPending" to it.pending.toLong(),
-                            "numericalFrontierPeakPending" to it.peakPending.toLong())
-                    } ?: emptyMap()))
-        },
-        openTheory = state.work.snapshot(),
-        search = state.progress(if (closed) null else session))
-    private val component = LinearAuthorityTraversal(context,
-        budget, stop, ::paused, ::offer,
-        {
+
+    internal val component = LinearAuthorityTraversal(
+        source = context,
+        budget = budget,
+        cancellation = stop,
+        onIncumbent = ::offer,
+        incumbent = {
             incumbent?.let { sample ->
                 value?.let {
                     consumeImport(sample)
                     sample to it
                 }
             }
-        }, borrowedAuthority = borrowedAuthority,
-        useGuidance = boundOrdered || guidance || supportBranching || onNumericalFeedback != null,
-        inheritBounds = boundOrdered, useCuts = cuts,
-        useActiveRows = activeRows, useRefutationReuse = params.sourceRefutationReuse,
-        propagateRefutations = params.sourceRefutationPropagation, useSupportBranching = supportBranching,
-        pointCuts = boundOrdered && params.sourcePointCuts, onNumericalFeedback = onNumericalFeedback,
-        aggregateCuts = boundOrdered && params.sourceAggregateCuts, latestFeedback = latestFeedback,
-        feedbackRequest = feedbackRequest, aggregateBranching = aggregateBranching, repairGuidance = repairGuidance,
-        gap = gap, useSourceGap = useSourceGap, gapTolerance = gapTolerance,
-        guideIncumbent = guideIncumbent, proofLearning = proofLearning,
-        reliabilityBranching = if (boundOrdered) frontierBranching else SourceReliabilityBranching.SourceOrder,
-        probeCutoff = { value }, numerical = numericalSearch)
-    private val session = SearchComponentSet(listOf(component)).session(params.maxLeaves, stop,
-        atoms = if (params.sourceRefutationPropagation) SearchAtomRegistry(
-            context.coordinates.filter {
-                it.kind == com.eignex.klause.solver.evidence.SourceCoordinate.Kind.Boolean
-            }.maxOfOrNull { it.id + 1 } ?: 0) else null).also {
-        it.bindOpenTheoryWork(state.work)
-    }
-    private var initialized = false
-    private val branching = if (params.openBranching != OpenBranching.Activity)
-        BooleanBranching.SourceOrder(context.coordinates.count {
-            it.kind == com.eignex.klause.solver.evidence.SourceCoordinate.Kind.Boolean
-        }) else HeuristicBooleanBranching(Vsids(), context.coordinates.count {
-        it.kind == com.eignex.klause.solver.evidence.SourceCoordinate.Kind.Boolean
-    })
-    private val run = if (boundOrdered) null else session.openRun(context.coordinates.count {
-        it.kind == com.eignex.klause.solver.evidence.SourceCoordinate.Kind.Boolean
-    }, SearchSolveParams(state.remainingDecisions()), decisionBudget = state.decisionBudget,
-        booleanBranching = branching, nodePolicy = component)
-    private val frontier = if (!boundOrdered) null else SearchFrontierRun(
-        session, SearchSolveParams(state.remainingDecisions()), branching, component, state.decisionBudget,
-        ::frontierRank, Comparator { left, right ->
-            val depth = left.first.compareTo(right.first)
-            when {
-                depth != 0 -> depth
-                left.second == null && right.second == null -> 0
-                left.second == null -> -1
-                right.second == null -> 1
-                else -> requireNotNull(left.second).compareTo(requireNotNull(right.second))
-            }
-        }, ::paused, { incumbentRevision },
-        preferFirstChild = if (frontierBranching == SourceReliabilityBranching.Automatic) {
-            component::preferCheckedSplitContinuation
-        } else null,
-        prepareDecisionCommit = if (frontierBranching != SourceReliabilityBranching.SourceOrder) {
-            component::prepareReliabilityCommit
-        } else null,
+        },
+        borrowedAuthority = borrowedAuthority,
+        useGuidance = boundOrdered || guidance || onNumericalFeedback != null,
+        inheritBounds = boundOrdered,
+        useCuts = cuts,
+        useActiveRows = activeRows,
+        onNumericalFeedback = onNumericalFeedback,
+        latestFeedback = latestFeedback,
+        feedbackRequest = feedbackRequest,
+        aggregateBranching = aggregateBranching,
+        repairGuidance = repairGuidance,
+        gap = gap,
+        useSourceGap = useSourceGap,
+        gapTolerance = gapTolerance,
+        proofLearning = proofLearning,
+        numerical = numericalSearch,
+        onNodeCheck = ::consumeNodeCheck,
     )
 
-    private fun frontierRank(): Pair<Int, BigFraction?> {
-        val depth = if (guideIncumbent && incumbent != null) session.decisionLevel else 0
-        if (depth > 0) guidedFrontierRanks++
-        return -depth to component.frontierRank()
-    }
+    private val bnbEngine = BnbEngine(
+        adapter = component,
+        config = BnbConfig(
+            branchingMode = branchingMode,
+            rootCutRounds = if (numericalSearch != null) params.sourceCuts else false,
+            boundPruningTolerance = 0.0,
+            dfsTieBreak = numericalSearch == null && !boundOrdered,
+            plungeLimit = when {
+                numericalSearch != null -> 16
+                boundOrdered -> 0
+                else -> Int.MAX_VALUE
+            },
+        ),
+        clock = clock,
+    )
+
+    val stats: SolveStats
+        get() {
+            val s = bnbEngine.stats
+            val bnbStages = linkedMapOf(
+                "bnbNodes" to s.nodesProcessed,
+                "bnbNodeLpSolves" to s.nodeLpSolves,
+                "bnbRootCutRounds" to (numericalSearch?.rootCutRounds?.toLong() ?: 0L),
+                "bnbRootCutsAdded" to (numericalSearch?.rootCutsAdded?.toLong() ?: 0L),
+                "bnbTotalLpIterations" to s.totalLpIterations,
+                "bnbProbeLpIterations" to s.probeLpIterations,
+                "bnbProbeCandidates" to s.probeCandidatesEvaluated,
+                "bnbProbeInfeasibleFixings" to s.probeInfeasibleFixings,
+                "bnbBranchPseudocost" to s.pseudocostDecisions,
+                "bnbBranchProbe" to s.probeDecisions,
+                "bnbBranchFallback" to s.fallbackDecisions,
+                "bnbBranchAdapter" to s.adapterDecisions,
+                "bnbPrunedBound" to s.prunedByBound,
+                "bnbPrunedInfeasible" to s.prunedByInfeasibility,
+                "bnbPrunedPropagation" to s.prunedByPropagation,
+                "bnbPrunedCutoff" to s.prunedByCutoffBeforeSolve,
+                "bnbPeakOpenNodes" to s.peakOpenNodes,
+                "numericalFrontierPending" to bnbEngine.tree.openCount.toLong(),
+                "numericalFrontierPeakPending" to s.peakOpenNodes,
+                "numericalFundedWork" to funding.spent,
+                "numericalFundedAllocation" to funding.allocated,
+                "numericalImportedIncumbents" to importedIncumbents,
+            )
+            return SolveStats(
+                run = SolveStats.EMPTY.run.copy(
+                    backend = if (numericalSearch == null) "linear-authority" else "numerical-linear",
+                    wallMs = started.elapsedNow().inWholeMilliseconds,
+                    timedOut = params.timeout(),
+                ),
+                smt = state.smt.snapshot().let { snapshot ->
+                    snapshot.copy(
+                        completeSearchStages = snapshot.completeSearchStages.orEmpty() +
+                            component.observations() + externalOffers + bnbStages,
+                    )
+                },
+                openTheory = state.work.snapshot(),
+                search = state.progress(null).copy(
+                    nodes = com.eignex.kumulant.stat.summary.SumResult(s.nodesProcessed.toDouble()),
+                    peakDepth = com.eignex.kumulant.stat.summary.MaxResult(s.maxDepth.toDouble()),
+                    learning = bnbStages,
+                ),
+            )
+        }
 
     fun run(onIncumbent: (Sample, BigFraction) -> Unit): LinearInvocationResult {
         while (true) {
@@ -208,7 +208,7 @@ internal class LinearAuthorityInvocation(
         }
     }
 
-    @Suppress("TooGenericExceptionCaught") // Callback failure retires the invocation and preserves cleanup failures.
+    @Suppress("TooGenericExceptionCaught", "CyclomaticComplexMethod")
     fun runSlice(
         cancellation: ExecutionControl,
         millis: Long,
@@ -218,68 +218,73 @@ internal class LinearAuthorityInvocation(
         result?.let { return it }
         check(!closed)
         currentStop = params.timeout.withAccounting(params.cancellation) or params.cancellation or cancellation
-        sliceEnd = if (millis == Long.MAX_VALUE) null else clock.markNow() + millis.milliseconds
-        startWork = this.work
-        endWork = if (work < 0) Long.MAX_VALUE else this.work + minOf(work, Long.MAX_VALUE - this.work)
         callback = onIncumbent
         try {
             if (!context.affineObjectiveAvailable || !context.linearCoordinatesSupported()) {
                 return finish(null, TerminationReason.Unsupported)
             }
-            funding.grant(if (numericalSearch == null) {
-                maxOf(SOURCE_LP_WORK_QUANTUM, work.coerceIn(0L, 150_000L) * LP_WORK_PER_NODE)
-            } else funding.remainingWork)
+            funding.grant(
+                if (numericalSearch == null) {
+                    maxOf(SOURCE_LP_WORK_QUANTUM, work.coerceIn(0L, 150_000L) * LP_WORK_PER_NODE)
+                } else funding.remainingWork,
+            )
             external()?.takeUnless { it === incumbent }?.let { sample ->
                 val before = incumbentRevision
-                val offered = if (params.sourceIncumbentCompletion) completion?.complete(context, sample, stop)
-                else sample
-                if (offered != null && offered !== incumbent) offer(offered, external = true)
+                offer(sample, external = true)
                 if (incumbentRevision != before) {
                     importedIncumbents++
                     importedIncumbent = incumbent
                     onIncumbentImport?.invoke()
                 }
             }
-            if (stop()) return finish(null, if (params.timeout()) TerminationReason.Timeout
-            else TerminationReason.Cancelled)
-            if (funding.exhausted) return finish(null, TerminationReason.BudgetExhausted)
-            if (!initialized) {
-                initialized = true
-                if (session.initialize() !is ComponentResult.Consistent) {
-                    return finish(null, TerminationReason.Unsupported)
-                }
+            if (stop()) {
+                return finish(null, if (params.timeout()) TerminationReason.Timeout else TerminationReason.Cancelled)
             }
-            val event = frontier?.next() ?: checkNotNull(run).next()
+            if (funding.exhausted) return finish(null, TerminationReason.BudgetExhausted)
+
+            val sliceNodes = if (work < 0L) -1L else work.coerceAtLeast(1L)
+            val bnbResult = bnbEngine.runSlice(stop, millis, sliceNodes)
+
             numericalSearch?.let { search ->
                 return when {
                     search.satisfactionComplete || search.unbounded != null ->
                         finish(null, TerminationReason.SearchExhausted)
-                    event == SearchRunEvent.Exhausted && !funding.exhausted ->
+                    bnbResult is BnbTerminal.Optimal -> {
+                        val b = bnbResult.exactDualBound ?: BigFraction.ofDouble(bnbResult.dualBound)
+                        if (b != null) search.recordBoundClosure(b)
+                        finish(null, TerminationReason.SearchExhausted, gapClosed = bnbResult.gapClosed)
+                    }
+                    bnbResult is BnbTerminal.Infeasible ->
                         finish(null, TerminationReason.SearchExhausted)
-                    event == SearchRunEvent.Paused && !stop() && !funding.exhausted &&
+                    bnbResult is BnbTerminal.Unbounded ->
+                        finish(null, TerminationReason.SearchExhausted)
+                    bnbResult is BnbTerminal.Stopped ->
+                        finish(null, incompleteReason(bnbResult.reason))
+                    bnbResult == null && !stop() && !funding.exhausted && !budgetExhausted &&
                         component.allocationStop == null -> null
-                    event == SearchRunEvent.Indeterminate.Budget -> finish(null, TerminationReason.BudgetExhausted)
                     else -> finish(null, incompleteReason())
                 }
             }
+
             if (boundOrdered) component.updateGlobalBound()
             component.ray?.let { return finish(it, TerminationReason.SearchExhausted) }
             if (component.gapBound() != null) return finish(null, TerminationReason.SearchExhausted, gapClosed = true)
-            return when (event) {
-                SearchRunEvent.Paused -> {
-                    if (stop() || funding.exhausted || component.allocationStop != null) {
+
+            return when (bnbResult) {
+                null -> {
+                    if (stop() || funding.exhausted || budgetExhausted || component.allocationStop != null) {
                         finish(null, incompleteReason())
                     } else null
                 }
-                SearchRunEvent.Exhausted -> {
+                is BnbTerminal.Optimal, BnbTerminal.Infeasible -> {
                     val terminal = component.completed()
                     finish(terminal, if (terminal == null) incompleteReason() else TerminationReason.SearchExhausted)
                 }
-                is SearchRunEvent.Indeterminate -> finish(null,
-                    if (event == SearchRunEvent.Indeterminate.Budget) TerminationReason.BudgetExhausted
-                    else incompleteReason())
-                is SearchRunEvent.Satisfied ->
-                    error("linear authority resolves an optimized node before model assembly")
+                is BnbTerminal.Unbounded -> {
+                    finish(component.ray, if (component.ray !=
+                        null) TerminationReason.SearchExhausted else incompleteReason())
+                }
+                is BnbTerminal.Stopped -> finish(null, incompleteReason(bnbResult.reason))
             }
         } catch (failure: Throwable) {
             try {
@@ -294,13 +299,30 @@ internal class LinearAuthorityInvocation(
         }
     }
 
-    private fun incompleteReason(): TerminationReason = when {
-        funding.exhausted || component.operationDenied || session.workExhausted() ||
-            session.checkBudgetExhausted() || session.decisionBudgetExhausted() -> TerminationReason.BudgetExhausted
-        else -> component.allocationStop ?: numericalSearch?.stopReason ?: TerminationReason.Unsupported
+    private fun consumeNodeCheck(): Boolean {
+        if (leavesChecked >= params.maxLeaves || !state.work.theoryCheck()) {
+            budgetExhausted = true
+            return false
+        }
+        val remaining = state.remainingDecisions()
+        if (remaining <= 0L) {
+            budgetExhausted = true
+            return false
+        }
+        if (leavesChecked > 0L) {
+            state.decisionBudget.consume()
+        }
+        leavesChecked++
+        return true
     }
 
-    private fun paused(): Boolean = work > startWork && (work >= endWork || sliceEnd?.hasPassedNow() == true)
+    private fun incompleteReason(fallback: TerminationReason? = null): TerminationReason = when {
+        params.timeout() -> TerminationReason.Timeout
+        stop() -> TerminationReason.Cancelled
+        funding.exhausted || component.operationDenied || budgetExhausted ||
+            !state.work.hasAllowance() || state.remainingDecisions() <= 0L -> TerminationReason.BudgetExhausted
+        else -> component.allocationStop ?: numericalSearch?.stopReason ?: fallback ?: TerminationReason.Unsupported
+    }
 
     private fun offer(sample: Sample) = offer(sample, external = false)
 
@@ -318,14 +340,8 @@ internal class LinearAuthorityInvocation(
         }
     }
 
-    private fun observeCompletion(stage: String, count: Long) {
-        val key = "numericalExternalCompletion$stage"
-        externalOffers[key] = (externalOffers[key] ?: 0L) + count
-    }
-
     private fun offer(sample: Sample, external: Boolean) {
-        val checking = if (external) completion?.checking(stop) ?: stop else stop
-        val exact = workingValue(sample, external, checking) ?: return
+        val exact = workingValue(sample, external, stop) ?: return
         acceptOffer(sample, exact, external)
     }
 
@@ -341,11 +357,15 @@ internal class LinearAuthorityInvocation(
             observeExternalOffer(external, "MissingExactReals")
             return null
         }
-        val checked = SourceEvidenceVerifier(context.withLinearAuthority()).verify(SourceEvidence(context.scope,
-            SourceClaim.Witness(sample), SourceDerivation.SourceWitness), checking)
+        val checked = SourceEvidenceVerifier(context.withLinearAuthority()).verify(
+            SourceEvidence(context.scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness),
+            checking,
+        )
         if (checked != SourceEvidenceCheck.Checked) {
-            observeExternalOffer(external, if (checked is SourceEvidenceCheck.Rejected) "PointRejected"
-            else "PointUnavailable")
+            observeExternalOffer(
+                external,
+                if (checked is SourceEvidenceCheck.Rejected) "PointRejected" else "PointUnavailable",
+            )
             return null
         }
         val exact = context.linearValue(sample, checking)
@@ -357,7 +377,7 @@ internal class LinearAuthorityInvocation(
 
     private fun acceptOffer(sample: Sample, exact: BigFraction, external: Boolean) {
         val standing = value
-        val minimizes = context.scope.objective?.sense == ObjectiveSense.MINIMIZE
+        val minimizes = context.scope.objective?.sense != ObjectiveSense.MAXIMIZE
         if (standing != null && if (minimizes) exact >= standing else exact <= standing) {
             observeExternalOffer(external, "NotImproving")
             return
@@ -367,6 +387,8 @@ internal class LinearAuthorityInvocation(
         value = exact
         incumbentRevision++
         observeExternalOffer(external, "Accepted")
+        val minExact = if (minimizes) exact else exact.negated()
+        bnbEngine.acceptIncumbent(minExact.toDouble(), minExact, sample)
         callback(sample, exact)
     }
 
@@ -375,31 +397,29 @@ internal class LinearAuthorityInvocation(
     fun snapshot(reason: TerminationReason): LinearInvocationResult = result
         ?: LinearInvocationResult(null, component.rootBound, incumbent, value, reason, stats)
 
-    private fun finish(terminal: SourceEvidence?, reason: TerminationReason,
-        gapClosed: Boolean = false): LinearInvocationResult {
+    private fun finish(
+        terminal: SourceEvidence?,
+        reason: TerminationReason,
+        gapClosed: Boolean = false,
+    ): LinearInvocationResult {
         val cancelled = stop()
         val accepted = terminal?.takeUnless { cancelled }
         val stopped = if (cancelled) {
             if (params.timeout()) TerminationReason.Timeout else TerminationReason.Cancelled
         } else reason
-        result = LinearInvocationResult(accepted, component.rootBound, incumbent, value, stopped, stats,
-            gapClosed && !cancelled)
+        result = LinearInvocationResult(
+            accepted, component.rootBound, incumbent, value, stopped, stats, gapClosed && !cancelled,
+        )
         return requireNotNull(result)
     }
 
     override fun close() {
         if (closed) return
         closed = true
-        state.capture(session)
         try {
-            session.popTo(0)
+            component.close()
         } finally {
-            try {
-                component.close()
-            } finally {
-                completion?.close()
-                callback = { _, _ -> }
-            }
+            callback = { _, _ -> }
         }
     }
 }

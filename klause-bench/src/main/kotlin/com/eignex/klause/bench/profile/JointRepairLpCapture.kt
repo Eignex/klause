@@ -65,18 +65,13 @@ internal object JointRepairLpCapture {
         val captureContext = companion.javaClass.declaredMethods.single { it.name == "captureContext" }
             .apply { isAccessible = true }
         val context = requireNotNull(captureContext.invoke(companion, model, objective, stop))
-        val original = requireNotNull(call(invocation, "getLinearSource"))
-        val checker = Class.forName(PIPELINE + "FiniteIncumbentCompletionKt").methods.single {
-            it.name == "incumbentCompletionCheck" && it.parameterTypes.first().simpleName == "PreparedLinearSource"
-        }.invoke(null, original, call(preparation, "getSourceMapping"))
         val active = stop or ExecutionControl.after(4_000.milliseconds)
         val params = TheoryParams(timeout = active, randomSeed = seed + 9,
-            sourceLpWorkLimit = 500_000_000L, sourceLpAllocationLimit = 256L * 1024 * 1024,
-            sourceIncumbentCompletion = true)
+            sourceLpWorkLimit = 500_000_000L, sourceLpAllocationLimit = 256L * 1024 * 1024)
         val policy = Class.forName("com.eignex.klause.lp.SparseSourceLpPolicy").getConstructor().newInstance()
-        val owner = Class.forName(PIPELINE + "JointLinearRepair").constructors.single { it.parameterCount == 17 }
+        val owner = Class.forName(PIPELINE + "JointLinearRepair").constructors.single { it.parameterCount == 15 }
             .newInstance(model, context, objective, params, policy, true, { null }, active, null,
-                null, null, true, null, checker, null, null, null)
+                null, null, true, null, null, null)
         val window = ConditionWindow(limit)
         val authority = requireNotNull(field(owner, "authority"))
         val budget = requireNotNull(field(owner, "budget"))

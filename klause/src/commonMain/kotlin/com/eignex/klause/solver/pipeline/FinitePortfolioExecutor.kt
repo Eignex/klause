@@ -27,7 +27,6 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.ProblemClass
 import com.eignex.klause.solver.ProblemProfile
-import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.IncumbentSource
@@ -38,7 +37,6 @@ import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.validation.finiteWitnessVerifier
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BigFraction
 
 /** Materializes [scenario] over [problem] and schedules it on one lane per core, checking every result an arm
  *  claims against [problem] and reporting each arm quarantined for a refuted claim to [onFault]. */
@@ -84,7 +82,6 @@ internal fun FinitePipeline.portfolioExecutor(
     sourceHints: ((Set<ExecutionStrategy>) -> PreparedSourceHints?)? = null,
     numericalCompanions: FiniteNumericalOptions? = null,
     objectiveCoordinates: ObjectiveCoordinateView? = null,
-    incumbentCompletionCheck: ((Sample, BigFraction, ExecutionControl) -> Boolean)? = null,
     improvementProofShare: Double = 0.5,
     deferLpProbes: Boolean = false,
     bufferedPublications: Boolean = false,
@@ -140,10 +137,8 @@ internal fun FinitePipeline.portfolioExecutor(
     }
     val companionArms = FiniteCompanionArms.assemble(problem, scenario, objective,
         FiniteCompanionControls(params = numericalCompanions?.params,
-            incumbentCompletionCheck = incumbentCompletionCheck,
             adaptiveRepair = adaptiveCompanionRepair, onJointRepair = onJointRepair,
             frontierProofLearning = numericalCompanions?.frontierProofLearning ?: SourceProofLearning.Automatic,
-            frontierBranching = numericalCompanions?.frontierBranching ?: SourceReliabilityBranching.Automatic,
             numericalRepairCheck = numericalCompanions?.numericalRepairCheck),
         cancellation, onEvent)
     val finiteFactories = PortfolioBuilder.factories(
@@ -206,7 +201,6 @@ internal fun FinitePipeline.portfolioExecutor(
         preparationStages = companionArms.preparationStages,
         objectiveBound = companionArms.objectiveBound,
     ) { workers ->
-        companionArms.bindWorkers(workers)
         val proofShares = clausalProofShares(scenario, profile, workers.map { it.label }, privateRebuildBudgetOnly)
         val shares = if (proofShares.isEmpty()) {
             continuousLpShares(

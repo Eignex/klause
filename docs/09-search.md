@@ -388,132 +388,28 @@ This witness-only path publishes the point and continues chronologically through
 assignments; it cannot block an unresolved leaf as a proved nogood. The traversal
 retains its decision prefix for the retry pass before reporting incomplete coverage.
 
-### Finite LP directional guidance
+### Modular branch-and-bound
 
-Finite optimization records passive immediate parent/child floating LP optimum gains
-from the final returned node relaxations in minimized working objective units.
-The point and optimum share the same cut-solved relaxation. Each gain is divided
-by the fractional movement to the actual lower or upper branch. A missing or
-interrupted optimum, infeasibility, negative or nonfinite gain, integral point or
-mismatched split supplies no numeric
-sample. These advisory observations supply no certified bound or pruning authority.
-The common objective constant stays in the scope key and is excluded from gain
-subtraction, preserving small gains when the constant exceeds floating precision.
+Finite LP optimization arms (`lp-default`, `lp-aggressive`, `lp-lbtree`) and open linear
+authority search (`LinearAuthorityInvocation`) share the modular branch-and-bound engine in
+[BnbEngine](../klause/src/commonMain/kotlin/com/eignex/klause/bnb/BnbEngine.kt). The engine
+owns an explicit open-node best-bound tree ([BnbTree](../klause/src/commonMain/kotlin/com/eignex/klause/bnb/BnbTree.kt))
+whose global dual bound persists monotonically across restarts, cut rounds and incumbent
+updates; restarts return plunged subtrees to the open-node frontier without discarding
+unexplored nodes. Each node carries Boolean, integer or real column `[l, u]` box updates
+and scoped local linear rows applied before its warm-started node LP solve.
 
-The finite consumer is opt-in through `BacktrackParams.lpDirectionalGains` or
-`lp-directional-gains=true`, with LP bounding and branching enabled. Two recent samples
-in each direction permit the geometric mean of the predicted child gains; a zero
-gain in either direction keeps the fallback. Otherwise reduced-cost/fractionality
-scoring and the configured selector keep their precedence. Directional scores compete
-with each other before fallback, so objective units are not mixed with reduced costs.
-Geometric scoring scales square roots before multiplication and charges the additional work.
-An underflowed positive score supplies no measured-zero reference.
-Each direction uses the lower of its latest two in-age normalized gains, so one
-large observation cannot raise its estimate alone. The two gains must agree within
-a factor of two; disagreement withholds advice until passive observations stabilize.
-A zero estimate is stable only when both recent observations are zero.
-Each observation ages separately.
-Replacing the ordinary LP variable requires reliable history for that reference
-as well, including measured zero gains, and a strictly greater predicted gain.
-The scope retains the most recent oldest-sample stamp of any variable with reliable positive gains
-and skips history lookups until such a variable has been observed, or after all
-such observations have aged out. Samples from different variables cannot open that
-gate. Passing it still requires the variable's own recent samples; it grants no
-score or authority. History reset clears the prerequisite.
-Selection rechecks that the fractional point and optimum belong to the same current
-relaxation and exact state, and declines on cancellation or stale information. A
-nomination retains only its variable, point and solve stamp. Proposal and
-baseline roles share one immutable candidate when they name the same variable.
-Clearing an already-empty nomination leaves its state untouched; transient selection
-flags still clear. Comparison and changed-proposal observations remain separate from
-the actual variable and matching
-adjacent split committed by search; replacement, retraction and retirement discard
-an unconsumed nomination. Variable commitment rechecks cancellation and current
-LP state after charging its work and before attributing advice, using the existing LP allowance.
-The optional directional policy collects history and charges its bookkeeping only
-when enabled. Ordinary LP value preferences and reduced-cost scores remain available.
-The bounded selector reads reduced-cost scores by primitive variable ID and kind.
-The ordinary variable is selected before directional candidates are visited. Missing
-reliable reference measurements skip that visit. A bounded source-scoped index reuses
-references for variables that have held reliable positive gains in both directions;
-each visit still checks the variable's own current observations and fractional point.
-Index growth, visits and reclamation charge the LP allowance. Reset invalidates an
-active visit, and equal scores retain Boolean-before-integer, ascending-ID precedence.
-
-The same recent directional estimates can order the selected variable's two
-existing adjacent alternatives. It visits the lower predicted gain first to seek
-an incumbent, unless a predicted child gain reaches the current objective gap;
-then it visits the higher predicted gain first to seek early pruning.
-Predicted gains carry no pruning authority.
-Both directions need two in-age observations; equal or unavailable
-estimates keep ordinary order. Pooled point replay keeps precedence. This consumer
-creates no LP query, charges constant comparison and commitment work to the LP
-allowance, and checks the current point, scope, solve stamp and cancellation.
-Value nominations and matching committed changes have separate counters from
-variable advice and missing-direction collection. Withheld advice retains ordinary
-value order while paying the same comparison work.
-
-With a finite incumbent cutoff, the same opt-in path can visit an under-observed
-child first to collect missing passive information. It uses a recent positive
-directional estimate for the selected variable and only reorders the two adjacent alternatives
-around its fresh fractional LP point. Each direction needs an in-age observation
-before collection can complete a nearly reliable pair, and the more observed side
-must have a stable positive estimate. A scope-wide availability
-stamp skips collection lookups until such observations exist. Equal sample counts or two reliable directions
-keep ordinary order. Pooled point replay keeps precedence. Collection checks at most
-128 eligible branches and nominates at most 32 splits per invocation; restarts and
-history resets do not renew those limits. It creates no LP query and charges the
-existing LP allowance. Collection comparisons and changed committed splits have
-separate counters from reliable variable advice. Withholding reliable advice keeps
-this collection policy and its costs enabled. `lp-directional-advice=false` keeps
-the ordinary variable and value choices while retaining enabled directional observation,
-nomination and comparison work; the corresponding backtrack setting is
-`BacktrackParams.lpDirectionalAdvice`.
-
-Samples share one retained exact base model, active-row identity, objective mapping
-and incumbent cutoff. Read-only column maps shared by bound views compare by identity;
-replacement arrays are checked element by element. Scope capture borrows those arrays,
-and comparison work charges the visited elements. Changed rows or cuts, layout or objective rescaling invalidate
-history and pending comparisons. Restart and assumption reseeding clear history.
-Invalidations report the first differing scope facet: base model, active rows,
-objective constant, incumbent cutoff, variable mapping or variable kind, in that order.
-Initial scope capture reports no invalidation. The additional reason observation
-charges the existing LP work allowance.
-Ordinary sibling retraction preserves compatible observations and the immediate
-parent split; a skipped child cannot borrow a deeper descendant's objective.
-Passive commitment checks inline the freshness callback at the matching decision.
-Directions expire after 256 node visits without a sample. At most 8,192 variable
-histories and 128 ancestor splits are retained. Ancestor records use depth-indexed
-slots allocated on the first usable split; allocation is charged once and trimming
-charges the visited slots rather than unused ancestor capacity. Trimming clears removed references and
-counts only live records. Bookkeeping charges the existing LP work allowance and
-creates no extra LP query. Invocation close releases the scope.
-
-### Numerical reliability branching
-
-Ordinary finite optimization with real and discrete columns can learn directional
-gains from checked numerical LP bounds at the parent and its immediate children.
-The history is scoped to the retained model, active rows, objective, cutoff and
-column mapping. Each directional estimate draws its two observations from
-separate parent snapshots.
-When consecutive paid side-initialization pairs with equal or adjacent
-floating bounds would reverse the ordinary side, the remaining LP allowance
-can verify their effective parent bounds and origins. Identical parents
-contribute only the earlier observation and keep the ordinary order.
-
-The ordinary variable supplies the reference score when both directions are
-reliable. An open candidate can replace it when its checked directional history
-predicts a strictly higher score at the retained LP point. An earned allowance
-can fund a floating query for missing directions of an observed challenger. Its
-latest compatible gains bound the score any additional check can support, and
-the highest eligible prospect receives the query.
-The same allowance funds initialization of the ordinary variable's missing
-directions until the first candidate would reverse the ordinary order.
-Discarding duplicate evidence at that decision also retires side initialization.
-The lower predicted gain leads the adjacent pair around the LP point. The search runner
-keeps both alternatives and records a changed choice with the first charged
-decision. Pooled point replay keeps precedence. `lp-directional-advice=false`
-pays for the same advice while keeping ordinary choices.
+Branching uses reliability pseudocost selection
+([PseudocostBranching](../klause/src/commonMain/kotlin/com/eignex/klause/bnb/PseudocostBranching.kt)):
+per-column directional running averages persist without visit expiry, score candidates by the
+product of predicted down/up objective gains, and fall back to the global directional average
+for unobserved columns. Candidates below the reliability observation threshold are evaluated
+by LP-iteration-budgeted warm-started strong-branching probes (exact or float according to
+the solve context, with zero exact certification in numerical mode), recording every completed
+probe as a pseudocost observation and pruning or fixing columns whose probed side is infeasible.
+Finite LP workers plug [FiniteBnbAdapter](../klause/src/commonMain/kotlin/com/eignex/klause/bnb/FiniteBnbAdapter.kt)
+into the engine for incremental finite-domain propagation, bounded root cuts through `lp/cut`,
+reduced-cost fixing and LP-guided rounding.
 
 ### Leaf-completed columns
 

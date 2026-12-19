@@ -508,8 +508,7 @@ class LpHintsTest {
     }
 
     @Test
-    fun `the branch score should weigh a real row's share of the reduced cost`() {
-        // x in [0,10] sits only in the real row 0.5x <= 3; a dual of -4 on it gives x a reduced cost of 2.
+    fun `the branch score should score fractionality on a real row variable`() {
         val b = LpBuilder()
         val x = b.addVar(0, 10, cost = 0)
         b.addRealRow(intArrayOf(x), doubleArrayOf(0.5), Relation.LE, 3.0)
@@ -525,7 +524,7 @@ class LpHintsTest {
 
         hints.record(relaxation, doubleArrayOf(3.5), doubleArrayOf(-4.0))
 
-        assertEquals(1.0, hints.branchScore(VarRef.IntVar(0)), 1e-6)
+        assertEquals(0.5, hints.branchScore(VarRef.IntVar(0)), 1e-6)
     }
 
     @Test
@@ -540,7 +539,7 @@ class LpHintsTest {
         hints.record(relaxation, doubleArrayOf(0.25, 3.5), DoubleArray(0))
 
         assertEquals(0.25, hints.branchScore(0, isBool = true), 1e-6)
-        assertEquals(2.0, hints.branchScore(0, isBool = false), 1e-6)
+        assertEquals(0.5, hints.branchScore(0, isBool = false), 1e-6)
     }
 
     @Test
