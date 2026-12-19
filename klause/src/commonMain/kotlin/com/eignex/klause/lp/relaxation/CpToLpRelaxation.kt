@@ -159,7 +159,9 @@ internal class CpToLpRelaxation(
     }
 
     private fun prepareTemplates(cancellation: ExecutionControl) {
-        if (!reuseSourceTemplates || projections == null) return
+        if (!reuseSourceTemplates || projections == null || problem.numRealVars != 0 ||
+            !projections.builtInRelaxation
+        ) return
         preparationTemplates = null
         val start = TimeSource.Monotonic.markNow()
         var work = 0L
@@ -222,7 +224,7 @@ internal class CpToLpRelaxation(
     // rule keeps the relaxation off the persistent path.
     private var structurallyPersistent: Boolean = false
 
-    val persistentLayoutCandidate: Boolean get() = structurallyPersistent && problem.numRealVars == 0
+    val persistentLayoutCandidate: Boolean get() = structurallyPersistent
 
     init {
         projections?.requireSource(problem)
@@ -250,7 +252,9 @@ internal class CpToLpRelaxation(
     }.iterator()
 
     private fun hasLiveDomainCoefficients(factor: Factor): Boolean =
-        factor is ReifiedPseudoBoolean || factor is ReifiedCardinality || (factor is Element && factor.isReal)
+        factor is ReifiedPseudoBoolean || factor is ReifiedCardinality ||
+            (factor is Element && factor.isReal) ||
+            (factor is Product && (factor.kind == Product.Kind.MIXED || factor.finiteChoices?.hasGuards == true))
 
     // Per-hull dense-tableau caps, shared with LpAutoConfig's size guard so it estimates each enabled hull
     // against the same thresholds the builders skip at.
@@ -348,6 +352,10 @@ internal class CpToLpRelaxation(
         }
     }
 
+    internal fun prepareRegionTemplates(cancellation: ExecutionControl) {
+        if (preparationTemplates == null) prepareTemplates(cancellation or preparationCancellation)
+    }
+
     fun emitRegion(
         region: LpEmissionRegion,
         domains: RelaxationDomains,
@@ -359,8 +367,9 @@ internal class CpToLpRelaxation(
         domains: RelaxationDomains,
         cancellation: ExecutionControl,
         onWork: ((Long) -> Unit)?,
+        prepareTemplates: Boolean = true,
     ): LpEmission {
-        if (preparationTemplates == null) prepareTemplates(cancellation or preparationCancellation)
+        if (prepareTemplates) prepareRegionTemplates(cancellation)
         val tracked = LpEmissionDomains(domains)
         val assembler = Assembler(
             tracked,
@@ -922,10 +931,11 @@ internal class CpToLpRelaxation(
             val model = exactRows.project(built, cancellation) ?: throw LpAssemblyCancelled()
             val reqs = colReq.toTypedArray()
             val presentUpper = LongArray(colPresentUpper.size) { colPresentUpper[it] }
-            // Persistent re-binding needs every column re-derivable from the live session: CP-var-backed or
-            // an aux column with a presence rule. Global cuts are fixed rows over existing columns.
+            // Persistent re-binding needs every column re-derivable from the live session: CP-var-backed,
+            // real-var-backed (whose bounds stay fixed to the root), or an aux column with a presence rule.
+            // Global cuts are fixed rows over existing columns.
             val eligible = structurallyPersistent && model.n > 0 && extraCuts.all { it.global } &&
-                colVarIds.indices.all { colVarIds[it] >= 0 || reqs[it] != null }
+                colVarIds.indices.all { colVarIds[it] >= 0 || reals[it] >= 0 || reqs[it] != null }
             return LpRelaxation(
                 model = model,
                 colVarId = colVarIds,

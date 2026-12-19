@@ -900,4 +900,124 @@ class LpPrimalRoundingTest {
             assertNull(engine.rootRoundingWarmStart)
         }
     }
+
+    @Test
+    fun `ordinary sliced root rounding should pause retain cursor progress and publish continued bounds`() {
+        val n = 32
+        val factors = (0 until n).map { i ->
+            Linear(intArrayOf(1, 1), intArrayOf(i, (i + 1) % n), LinearOp.GE, 1)
+        }
+        val discrete = Problem(0, n, Array(n) { IntDomain(0, 1) }, factors)
+        val mixedLink = Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), LinearOp.LE, 0L)
+        val mixed = Problem(
+            numBoolVars = 0,
+            numIntVars = n,
+            intDomains = Array(n) { IntDomain(0, 1) },
+            factors = (factors + mixedLink).toTypedArray(),
+            numRealVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(1.0),
+        )
+        val objective = LinearObjective(intCoefficients = LongArray(n) { 1L })
+        for ((problem, numerical) in listOf(discrete to true, discrete to false, mixed to true)) {
+            val factory = RecordingLpEngineFactory()
+            var sliceEnd = Long.MAX_VALUE
+            lateinit var engine: LpEngine
+            engine = LpEngine(
+                problem,
+                objective,
+                LpParams(lpPlan = LpPlan(bounding = true, probe = true, rootCutHarvest = false)),
+                SolveStatsSink("ordinary-sliced-root-rounding"),
+                LpSolveContext(factory, numericalDeductions = numerical),
+                nodeWorkAllowance = {
+                    if (sliceEnd == Long.MAX_VALUE) null else (sliceEnd - engine.totalSolveWork()).coerceAtLeast(0L)
+                },
+            )
+            engine.use {
+                val relaxer = assertNotNull(it.lpRelaxer)
+                val token = ExecutionControl { it.totalSolveWork() >= sliceEnd }
+                val initialNodeBudget = it.nodeWorkBudget()
+
+                sliceEnd = it.totalSolveWork() + 300L
+                it.rootLpRelaxationBound(relaxer, emptyList(), token)
+                assertTrue(it.rootRoundingQueryPaused)
+                assertEquals(initialNodeBudget, it.nodeWorkBudget())
+
+                sliceEnd = it.totalSolveWork() + 300L
+                assertNull(it.lpRoundingProbe(objective, token))
+                assertTrue(it.rootRoundingInterrupted)
+                assertTrue(it.rootRoundingQueryPaused)
+                assertEquals(initialNodeBudget, it.nodeWorkBudget())
+
+                sliceEnd = it.totalSolveWork() + 1_000_000L
+                val sample = it.lpRoundingProbe(objective, token)
+
+                assertEquals(16L, assertNotNull(sample).ints.sum())
+                assertEquals(16.0, it.continuedRootLowerBound)
+                assertEquals(initialNodeBudget, it.nodeWorkBudget())
+                assertEquals(1, factory.calls.size)
+            }
+        }
+    }
+
+    @Test
+    fun `ordinary rounding should clamp work limit retain basis on work stop and publish stopped dual bound`() {
+        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) }, listOf(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+        ))
+        val objective = LinearObjective(intCoefficients = longArrayOf(2, 3))
+        var solves = 0
+        val observedLimits = ArrayList<Long>()
+        var secondWarm: Basis? = null
+        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
+            override fun newTableauSolver(
+                model: LpModel,
+                cancellation: ExecutionControl,
+                iterationLimit: Int,
+                workLimit: Long,
+                trackDegeneracy: Boolean,
+                pricing: LpPricingOptions,
+            ): TableauCutSolver {
+                observedLimits += workLimit
+                val first = solves++ == 0
+                val delegate = ProductionLpEngineFactory.newTableauSolver(
+                    model, cancellation, iterationLimit, workLimit, trackDegeneracy, pricing,
+                )
+                return object : TableauCutSolver by delegate {
+                    override val lastTermination get() =
+                        if (first) LpFloatTermination.WORK else delegate.lastTermination
+                    override fun solve(warm: Basis?): FloatLpResult? {
+                        if (!first) {
+                            secondWarm = warm
+                            return delegate.solve(warm)
+                        }
+                        val result = delegate.solve(warm) ?: return null
+                        return FloatLpResult(result.basis, result.objective, result.duals, result.primal,
+                            optimal = false)
+                    }
+                }
+            }
+        }
+        var offered = 4_000L
+        LpEngine(
+            problem,
+            objective,
+            LpParams(lpPlan = LpPlan(bounding = true, probe = true, rootMaxWork = 200_000_000L)),
+            SolveStatsSink("work-stop-basis-retention"),
+            LpSolveContext(factory, numericalDeductions = true),
+            nodeWorkAllowance = { offered },
+        ).use { engine ->
+            assertNull(engine.lpRoundingProbe(objective, ExecutionControl.Never))
+            assertTrue(engine.rootRoundingInterrupted)
+            assertEquals(2.0, engine.continuedRootLowerBound)
+            assertNotNull(engine.rootRoundingWarmStart?.basis)
+
+            offered = 50_000L
+            val sample = engine.lpRoundingProbe(objective, ExecutionControl.Never)
+
+            assertEquals(listOf(1L, 0L), assertNotNull(sample).ints.toList())
+            assertNotNull(secondWarm)
+            assertEquals(listOf(4_000L, 50_000L), observedLimits)
+        }
+    }
 }

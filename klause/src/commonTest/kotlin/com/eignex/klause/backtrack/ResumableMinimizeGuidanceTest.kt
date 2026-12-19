@@ -630,4 +630,118 @@ class ResumableMinimizeGuidanceTest {
             }
         }
     }
+
+    @Test
+    fun `ordinary feasibility slices should bound root LP work resume one solver and publish continued bounds`() {
+        val n = 32
+        val problem = Problem(0, n, Array(n) { IntDomain(0, 1) },
+            (0 until n).map { i -> Linear(intArrayOf(1, 1), intArrayOf(i, (i + 1) % n), LinearOp.GE, 1) }).bake()
+        val objective = LinearObjective(intCoefficients = LongArray(n) { 1L })
+        val factory = RecordingLpEngineFactory()
+        val bounds = ArrayList<Double>()
+        val offered = ArrayList<Sample>()
+        val params = BacktrackParams(
+            maxDecisions = 0L,
+            lpPlan = LpPlan(bounding = true, probe = true, rootCutHarvest = false),
+            objectiveLowerBoundSink = { bounds += it },
+        )
+
+        BacktrackSolver(problem, LpSolveContext(factory, numericalDeductions = true))
+            .resumable(objective, params).use { search ->
+                val stopAtPoint = ExecutionControl { offered.isNotEmpty() }
+                search.runSlice(stopAtPoint, Long.MAX_VALUE, 1L) { offered += it.sample }
+                assertTrue(offered.isEmpty())
+                assertEquals(1, factory.calls.size)
+
+                search.runSlice(stopAtPoint, Long.MAX_VALUE, 100_000L) { offered += it.sample }
+
+                assertEquals(16L, offered.single().ints.sum())
+                assertEquals(16.0, bounds.last())
+                assertEquals(1, factory.calls.size)
+            }
+    }
+
+    @Test
+    fun `ordinary paused root cursors defer handoff while basic violations fall and hand off once stalled`() {
+        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) },
+            listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1))).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
+        var pauses = 0
+        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
+            override fun newTableauSolver(
+                model: LpModel, cancellation: ExecutionControl, iterationLimit: Int, workLimit: Long,
+                trackDegeneracy: Boolean, pricing: LpPricingOptions,
+            ): TableauCutSolver {
+                val delegate = ProductionLpEngineFactory.newTableauSolver(
+                    model, cancellation, iterationLimit, workLimit, trackDegeneracy, pricing,
+                )
+                val optimalDuals = assertNotNull(delegate.solve()).duals.copyOf()
+                return object : TableauCutSolver by delegate, ResumableLpSolver {
+                    private var pausedWork = 0L
+                    override val currentWork: Long get() = pausedWork
+                    override val lastMetrics: LpSolveMetrics
+                        get() = LpSolveMetrics(workOps = pausedWork, pivots = pauses)
+                    override val trialProgress: Map<String, Long>
+                        get() = mapOf(
+                            "NumericalWork" to pausedWork,
+                            "ProgressSamples" to pauses.toLong(),
+                            "LastViolatedBasics" to if (pauses <= 1) 1L else 0L,
+                            "ProgressPhaseDUAL" to 1L,
+                        )
+
+                    override fun pausedDualProposal(cancellation: ExecutionControl): DoubleArray? = when {
+                        cancellation() -> null
+                        pauses <= 1 -> DoubleArray(model.m)
+                        else -> optimalDuals.copyOf()
+                    }
+
+                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? = delegate.solve()
+
+                    override fun openSolve(
+                        allowance: LpFloatAllowance?, retainFundingStop: Boolean,
+                    ): LpSolveCursor<FloatLpResult?> = LpSolveCursor {
+                        while (true) {
+                            pauses++
+                            pausedWork += if (pauses == 1) 1_000L else 5_000L * LP_WORK_PER_NODE
+                            pauseAt(pausedWork)
+                        }
+                        @Suppress("UNREACHABLE_CODE")
+                        null
+                    }
+                }
+            }
+        }
+        val published = ArrayList<Double>()
+        val offered = ArrayList<Sample>()
+        val params = BacktrackParams(
+            maxDecisions = 16L,
+            variableSelector = InputOrder,
+            valueSelector = IndomainMin,
+            objectiveLowerBoundSink = published::add,
+            lpPlan = LpPlan(bounding = true, probe = true, rootCutHarvest = false),
+        )
+        BacktrackSolver(problem, LpSolveContext(factory, numericalDeductions = true))
+            .resumable(objective, params).use { search ->
+                search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 5_000L) { offered += it.sample }
+                assertEquals(2, pauses)
+                assertEquals(1L, search.stats.lp.phases["PRIMAL_CONTINUATION_ROOT"]?.outcomes?.get("PROGRESS_DEFERRED"))
+                assertNull(search.stats.lp.phases["PRIMAL_CONTINUATION_ROOT"]?.outcomes?.get("BOUND_SEARCH_HANDOFF"))
+
+                var result: MinimizeResult? = null
+                repeat(2) {
+                    if (result == null) {
+                        result = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 5_000L) {
+                            offered += it.sample
+                        }
+                    }
+                }
+
+                assertEquals(3, pauses)
+                assertEquals(1L, search.stats.lp.phases.getValue("PRIMAL_CONTINUATION_ROOT")
+                    .outcomes["BOUND_SEARCH_HANDOFF"])
+                assertEquals(1.0, published.last())
+                assertEquals(listOf(listOf(0L, 1L), listOf(1L, 0L)), offered.map { it.ints.toList() })
+                assertTrue(result is MinimizeResult.Optimal)
+            }
+    }
 }

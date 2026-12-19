@@ -1773,7 +1773,11 @@ internal class RevisedSimplex(
             }
             DualPhaseResult.STOPPED -> stopped(
                 checkNotNull(dualPhase.termination),
-                if (!feasibilityOnly && dualPhase.publishStoppedBound) boundOnly(beta) else null,
+                if (!feasibilityOnly && dualPhase.publishStoppedBound) {
+                    boundOnly(beta, refresh = !dualPhase.betaCurrent)
+                } else {
+                    null
+                },
             )
         }
     }
@@ -1825,9 +1829,17 @@ internal class RevisedSimplex(
 
     @Suppress("ReturnCount")
     private suspend fun finishCarriedDual(beta: DoubleArray, progress: SolveProgress): FloatLpResult? {
-        terminalPricingStop()?.let { return stopped(it) }
+        fun stoppedBound(reason: LpFloatTermination, duals: DoubleArray? = null): FloatLpResult? = stopped(
+            reason,
+            if (reason == LpFloatTermination.WORK || model.exactState == null) {
+                boundOnly(beta, checkedDuals = duals)
+            } else {
+                null
+            },
+        )
+        terminalPricingStop()?.let { return stoppedBound(it) }
         val y = duals()
-        terminalPricingStop()?.let { return stopped(it) }
+        terminalPricingStop()?.let { return stoppedBound(it, y) }
         when (refactorAtQualitySafePoint()) {
             null -> Unit
             SimplexBasisRefactor.UNCHANGED, SimplexBasisRefactor.BASIS_CHANGED -> {
@@ -1843,7 +1855,7 @@ internal class RevisedSimplex(
             val end = start + minOf(256, numVars - start)
             work.add(end - start)
             val feasible = checkDualFeasibility(products, start, end, terminalPricing = true)
-            terminalPricingStop()?.let { return stopped(it) }
+            terminalPricingStop()?.let { return stoppedBound(it, y) }
             if (!feasible) {
                 pauseNumerical(progress.iterations)
                 return solvePrimalCore(null, reuse = true, reset = false, progress = progress)
@@ -2311,11 +2323,16 @@ internal class RevisedSimplex(
     }
 
     // Leaves [optimalBasis] and [optimalPrimal] alone, so tableau cut generation declines on its own.
-    private fun truncated(beta: DoubleArray): FloatLpResult = profiled(SimplexProfilePhase.OUTPUT) {
+    private fun truncated(
+        beta: DoubleArray,
+        checkedDuals: DoubleArray? = null,
+        refresh: Boolean = false,
+    ): FloatLpResult = profiled(SimplexProfilePhase.OUTPUT) {
+        if (refresh) dualOperations.basicValues(beta)
         solvedExactState = model.exactState
         val obj = objectiveAt(beta)
         val primal = sourcePrimalPoint(beta)
-        val scaledDuals = duals()
+        val scaledDuals = checkedDuals ?: duals()
         recordDegeneracy(scaledDuals)
         val y = DoubleArray(m) { numerical.sourceDual(it, scaledDuals[it]) }
         recordSourceResiduals(beta, y)
@@ -2351,7 +2368,11 @@ internal class RevisedSimplex(
     }
 
     // A boxed iterate bounds only the boxed LP, a restriction of the real one, so it is withheld.
-    private fun boundOnly(beta: DoubleArray): FloatLpResult? = if (artificialBounds.active) null else truncated(beta)
+    private fun boundOnly(
+        beta: DoubleArray,
+        checkedDuals: DoubleArray? = null,
+        refresh: Boolean = false,
+    ): FloatLpResult? = if (artificialBounds.active) null else truncated(beta, checkedDuals, refresh)
 
     private var optimalBasis: Basis? = null
 

@@ -1412,6 +1412,26 @@ class LpEngineTest {
 
         assertEquals(LpVerdict.INDETERMINATE, leaf.verdict)
     }
+
+    @Test
+    fun `size budget should scale linearly in nonzeros without overflowing on large sparse dimensions`() {
+        val problem = boundedLpEngineProblem()
+        LpEngine(problem, LinearObjective(intCoefficients = LongArray(problem.numIntVars) { 1L }),
+            LpParams(lpPlan = LpPlan(bounding = true)), SolveStatsSink("nnz-size-budget")).use { engine ->
+            val sparse = engine.sizeBudget(columns = 50_000, rows = 50_000, nonzeros = 150_000L)
+            val denser = engine.sizeBudget(columns = 50_000, rows = 50_000, nonzeros = 400_000L)
+            val extreme = engine.sizeBudget(columns = Int.MAX_VALUE, rows = Int.MAX_VALUE, nonzeros = Long.MAX_VALUE)
+
+            assertEquals((50_000L + 50_000L + 150_000L) * 64L, sparse)
+            assertTrue(denser > sparse)
+            assertTrue(denser < 100_000_000L)
+            assertEquals(100_000_000L, extreme)
+
+            engine.observeNodeWork(reachedOptimum = true, degenerateColumns = 0,
+                columns = 50_000, rows = 50_000, nonzeros = 150_000L)
+            assertEquals(sparse, engine.nodeWorkBudget())
+        }
+    }
 }
 
 internal fun boundedLpEngineProblem(): Problem = Problem(

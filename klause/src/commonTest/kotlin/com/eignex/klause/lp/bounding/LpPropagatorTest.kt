@@ -741,7 +741,7 @@ class LpPropagatorTest {
     }
 
     @Test
-    fun `continuous CP rows should decline the legacy bound adapter without changing domains`() {
+    fun `continuous CP rows should reuse the fixed bound adapter without changing domains`() {
         val problem = Problem(
             0,
             1,
@@ -759,9 +759,15 @@ class LpPropagatorTest {
         val domain = session.intDomain(0)
         val stats = SolveStatsSink(backend = "mixed-adapter")
         LpEngine(problem, objective, LpParams(), stats).use { engine ->
-            assertNull(engine.cpAdapter.relaxation(relaxation, session))
+            val rebound = assertNotNull(engine.cpAdapter.relaxation(relaxation, session))
+            val realCol = rebound.colRealId.indexOf(0)
+            val realBounds = assertNotNull(rebound.model.exactState).model.column(realCol).bounds
+
             assertEquals(domain, session.intDomain(0))
-            assertTrue(relaxation.colRealId.any { it == 0 })
+            assertTrue(realCol >= 0)
+            assertEquals(BigFraction.ofLong(-2L), assertNotNull(realBounds.lower).number.value)
+            assertEquals(BigFraction.ofLong(2L), assertNotNull(realBounds.upper).number.value)
+            assertTrue(engine.cpAdapter.hasFixedNodeLayout(session))
         }
     }
 

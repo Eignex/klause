@@ -111,8 +111,9 @@ objective coefficients. Unchanged row incidence retains the component partition.
 Bound or objective changes replace affected snapshots;
 joining rows replace merged components and retain unrelated ones. Explicit namespace
 remaps, changed dimensions or semantics and source-to-finite transitions reject the
-prior binding. A foreign source cannot use a prepared template index. Continuous,
-custom and unsupported projections retain their ordinary emission paths.
+prior binding. A foreign source cannot use a prepared template index. Continuous
+and custom projections skip template preparation and retain their ordinary
+emission paths.
 
 Ordinary unchanged preparation validates ordered factor identities, integer endpoints,
 stated bound sides, the objective constant and every component cost before sharing
@@ -353,8 +354,9 @@ An exact state appending one bound copies only the changed side; tightening can
 introduce a conflict only at that column, so the state combines it with the
 predecessor's first conflict without a scan. A node query that pivots but stops on
 work before returning a point grows the adaptive request within its ceiling and
-remaining allowance; numerical stops, zero-pivot stops and infeasibility candidates
-give no growth feedback.
+remaining allowance, while an optimal non-degenerate solve resets it to a budget
+scaling linearly in matrix extent (`nonzeros + rows + columns`); numerical stops,
+zero-pivot stops and infeasibility candidates give no growth feedback.
 
 For mixed models, exact node bounding uses the
 [mixed deduction operations](21-lp-engine.md#mixed-deduction-operations); numerical bounding skips them.
@@ -478,8 +480,9 @@ holding the state's matrix. Each binding replaces CP snapshots and exclusions.
 For a different exact state it captures new geometry and charges its translation
 before publication.
 The fixed CP adapter reuses each projected exact bound when the live endpoint
-and column origin agree. The current native bounds still drive each assertion
-batch, including its scope and weakening check.
+and column origin agree, while continuous columns keep their root exact bounds
+untouched across CP nodes. The current native bounds still drive each discrete
+assertion batch, including its scope and weakening check.
 
 The default `lp-component-reuse` setting requires its bounded owner setup to fit
 within a quarter of the worker's LP work horizon. A remaining node quota supplies
@@ -884,10 +887,20 @@ preparation runs once under its containing time and work allowance; a cancelled
 phase contributes only completed deductions. Root rounding and pumping propose
 discrete assignments pinned through the arm's own propagation; a relaxation point
 supplies a target, never witness authority. Interrupted rounding keeps its layout,
-basis and completed coordinates for later slices without another solve. An
-original-objective probe can reuse a prepared root owner while its exact model and
-root scope stay current, spending the smallest remaining primal, root and worker
-grant.
+basis, resumable solver cursor and completed coordinates for later slices without
+restarting cold. On the ordinary path, root bounding and original-objective
+rounding share that cursor across discrete, mixed-integer and cut-augmented
+relaxations: each sliced query caps its quantum to the smaller of the remaining
+slice and root allowances without inflating the per-node adaptive work budget,
+checks paused and completed dual proposals under the active certification policy
+to publish stronger global root bounds, and retains the warm basis on work or
+cancellation stops when the solver cannot suspend. On sliced discrete models
+without component ownership, a paused ordinary cursor that improves its checked
+bound above the captured root floor defers handoff while basic violations
+strictly decrease and retires to discrete search once progress stalls. An
+original-objective probe can also reuse a prepared root owner while
+its exact model and root scope stay current, spending the smallest remaining
+primal, root and worker grant.
 
 The standalone root bound solves a row-heavy relaxation over a working set of its
 rows. Inequality rows of a single source factor whose logical has no cost are
@@ -930,7 +943,7 @@ preferences, without a numerical query.
 Compatible masked-guide refresh preserves a paused component trial's pins during
 rounding and repair while its source, objective and root relaxation still match.
 
-Retained discrete root layouts prepare in private chunks before the first numerical
+Retained fixed root layouts prepare in private chunks before the first numerical
 consultation. A paused builder keeps only its source-root assembly buffers; no partial
 layout, point or certificate is visible. Completion prepares the layout, private
 exact state and numerical owner before the consultation's numerical clock starts,

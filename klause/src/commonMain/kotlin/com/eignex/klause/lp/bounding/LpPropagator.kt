@@ -354,7 +354,7 @@ internal class LpPropagator(
         result
     } ?: LpBoundBatchResult.Declined(0)
 
-    fun assertBounds(lower: List<ExactLpSide>, upper: List<ExactLpSide>): LpBoundBatchResult {
+    fun assertBounds(lower: List<ExactLpSide?>, upper: List<ExactLpSide?>): LpBoundBatchResult {
         val current = owner ?: return LpBoundBatchResult.Declined(0)
         current.state.conflict?.let { return LpBoundBatchResult.Conflict(0, it) }
         if (lower.size != upper.size || lower.size > current.state.model.numVars || cancellation.pollStop()) {
@@ -366,7 +366,7 @@ internal class LpPropagator(
             var activeUpper = current.state.activeSide(column, true)?.side
             for (upperSide in listOf(false, true)) {
                 if (cancellation.pollStop()) return LpBoundBatchResult.Declined(assertions.size)
-                val side = if (upperSide) upper[column] else lower[column]
+                val side = (if (upperSide) upper[column] else lower[column]) ?: continue
                 val previous = if (upperSide) activeUpper else activeLower
                 if (previous != null && !side.strongerThan(previous, upperSide)) continue
                 if (nextWitness > Long.MAX_VALUE - assertions.size - 1L) {

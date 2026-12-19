@@ -8,6 +8,7 @@ import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpBoundBatchResult
 import com.eignex.klause.lp.engine.LpLayoutRemap
 import com.eignex.klause.lp.engine.LpModel
+import com.eignex.klause.lp.engine.strongerThan
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.CutSourceMap
 import com.eignex.klause.lp.relaxation.LpRelaxation
@@ -17,7 +18,6 @@ import com.eignex.klause.lp.relaxation.LpSourceEdit
 import com.eignex.klause.lp.relaxation.RootDomains
 import com.eignex.klause.lp.relaxation.SessionDomains
 import com.eignex.klause.lp.relaxation.authoritativeWithTemplates
-import com.eignex.klause.lp.relaxation.columnBounds
 import com.eignex.klause.lp.relaxation.withModel
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.result.LpPhaseStats
@@ -252,7 +252,7 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
 
     fun relaxation(base: LpRelaxation, session: PropagationSession): LpRelaxation? {
         currentModel = null
-        if (base.model.hasContinuous || base.model.doubleView != null || base.model.exactState != null) return null
+        if (!base.persistentEligible) return null
         if (native !== session) {
             engine.propagator.reset()
             cuts = newCuts()
@@ -275,12 +275,11 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
             session.decisionLevel
         }
         if (!core.atLevel(depth)) return null
-        val (lower, upper) = base.columnBounds(session)
-        val bounds = fixedColumnBounds?.takeIf { it.base === base } ?: FixedColumnBounds(base, lower.size).also {
+        val bounds = fixedColumnBounds?.takeIf { it.base === base } ?: FixedColumnBounds(base).also {
             fixedColumnBounds = it
         }
         val current = requireNotNull(core.state).model
-        bounds.refresh(current, lower, upper)
+        bounds.refresh(current, session)
         // Standalone callers may replace a root or sibling without delivering shared retract events.
         if (bounds.weakens(current)) {
             if (!core.resetRoot()) {
@@ -294,7 +293,7 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
                 cuts.retract(0)
             }
             if (!core.atLevel(depth)) return null
-            bounds.refresh(requireNotNull(core.state).model, lower, upper)
+            bounds.refresh(requireNotNull(core.state).model, session)
         }
         val result = core.assertBounds(bounds.lower, bounds.upper)
         if (result !is LpBoundBatchResult.Applied) return null
@@ -308,43 +307,81 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
         return rebound
     }
 
-    private class FixedColumnBounds(val base: LpRelaxation, size: Int) {
+    private class FixedColumnBounds(val base: LpRelaxation) {
+        private val size = base.model.n
         private val origins = arrayOfNulls<BigFraction>(size)
         private val lowerValues = LongArray(size)
         private val upperValues = LongArray(size)
         private val lowerSides = arrayOfNulls<ExactLpSide>(size)
         private val upperSides = arrayOfNulls<ExactLpSide>(size)
-        val lower = view(lowerSides)
-        val upper = view(upperSides)
+        val lower: List<ExactLpSide?> = view(lowerSides)
+        val upper: List<ExactLpSide?> = view(upperSides)
 
-        fun refresh(model: ExactLpModel, lower: LongArray, upper: LongArray) {
-            for (column in origins.indices) {
+        fun refresh(model: ExactLpModel, session: PropagationSession) {
+            for (column in 0 until size) {
+                if (base.colRealId[column] >= 0 || base.model.colContinuous[column]) {
+                    lowerSides[column] = null
+                    upperSides[column] = null
+                    continue
+                }
+                val lo: Long
+                val hi: Long
+                val req = base.colReq[column]
+                when {
+                    req != null -> {
+                        var present = true
+                        var k = 0
+                        while (k < req.size) {
+                            if (!session.intDomain(req[k].toInt()).contains(req[k + 1])) {
+                                present = false
+                                break
+                            }
+                            k += 2
+                        }
+                        lo = 0L
+                        hi = if (present) base.colPresentUpper[column] else 0L
+                    }
+
+                    base.colIsBool[column] -> {
+                        val pinned = session.boolValue(base.colVarId[column])
+                        lo = if (pinned == true) 1L else 0L
+                        hi = if (pinned == false) 0L else 1L
+                    }
+
+                    else -> {
+                        val d = session.intDomain(base.colVarId[column])
+                        lo = d.min
+                        hi = d.max
+                    }
+                }
                 val origin = model.column(column).origin.value
                 val changedOrigin = origins[column] != origin
-                if (changedOrigin || lowerValues[column] != lower[column]) {
-                    lowerSides[column] = side(lower[column], origin)
-                    lowerValues[column] = lower[column]
+                if (changedOrigin || lowerSides[column] == null || lowerValues[column] != lo) {
+                    lowerSides[column] = side(lo, origin)
+                    lowerValues[column] = lo
                 }
-                if (changedOrigin || upperValues[column] != upper[column]) {
-                    upperSides[column] = side(upper[column], origin)
-                    upperValues[column] = upper[column]
+                if (changedOrigin || upperSides[column] == null || upperValues[column] != hi) {
+                    upperSides[column] = side(hi, origin)
+                    upperValues[column] = hi
                 }
                 origins[column] = origin
             }
         }
 
-        fun weakens(model: ExactLpModel): Boolean = origins.indices.any { column ->
+        fun weakens(model: ExactLpModel): Boolean = (0 until size).any { column ->
             val bounds = model.column(column).bounds
-            bounds.lower?.let { lower[column].number.value < it.number.value } == true ||
-                bounds.upper?.let { upper[column].number.value > it.number.value } == true
+            val targetLower = lowerSides[column]
+            val targetUpper = upperSides[column]
+            (targetLower != null && bounds.lower?.strongerThan(targetLower, upper = false) == true) ||
+                (targetUpper != null && bounds.upper?.strongerThan(targetUpper, upper = true) == true)
         }
 
         private fun side(endpoint: Long, origin: BigFraction): ExactLpSide =
             ExactLpSide(ExactLpNumber.of(BigFraction.ofLong(endpoint) - origin))
 
-        private fun view(sides: Array<ExactLpSide?>): List<ExactLpSide> = object : AbstractList<ExactLpSide>() {
+        private fun view(sides: Array<ExactLpSide?>): List<ExactLpSide?> = object : AbstractList<ExactLpSide?>() {
             override val size: Int get() = sides.size
-            override fun get(index: Int): ExactLpSide = checkNotNull(sides[index])
+            override fun get(index: Int): ExactLpSide? = sides[index]
         }
     }
 

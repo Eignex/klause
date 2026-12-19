@@ -101,11 +101,18 @@ internal class LpEmissionCache(private val relaxer: CpToLpRelaxation) {
         }
         val changes = ArrayList<Change>()
         val changed = ArrayList<Int>()
+        var preparedTemplates = false
         for (index in next.indices) {
             if (cancellation()) throw LpAssemblyCancelled()
             val previous = next[index]
             if (previous == null || !previous.dependencies.matches(domains)) {
-                val emitted = relaxer.emitRegion(relaxer.emissionRegions[index], domains, cancellation, onWork)
+                if (!preparedTemplates) {
+                    relaxer.prepareRegionTemplates(cancellation)
+                    preparedTemplates = true
+                }
+                val emitted = relaxer.emitRegion(
+                    relaxer.emissionRegions[index], domains, cancellation, onWork, prepareTemplates = false,
+                )
                 emittedRegions++
                 if (targetDepth > 0 && saved.add(index)) changes.add(Change(targetDepth, index, previous))
                 next[index] = emitted
