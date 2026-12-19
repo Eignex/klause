@@ -1,7 +1,7 @@
 package com.eignex.klause.theory.qflra
 
+import com.eignex.klause.lp.ExactOrderedTerms
 import com.eignex.klause.solver.search.SearchAtomPremise
-import com.eignex.klause.util.sortedNonzeroRowColumns
 import com.eignex.util.numbers.BigFraction
 
 internal data class FixedSmtColumn(val value: BigFraction, val premise: SearchAtomPremise)
@@ -9,20 +9,22 @@ internal data class FixedSmtColumn(val value: BigFraction, val premise: SearchAt
 internal data class SmtTermSubstitution(val column: Int, val coefficient: BigFraction, val fixing: FixedSmtColumn)
 
 internal data class NormalizedSmtTerm(
-    val coefficients: Map<Int, BigFraction>,
+    val ordered: ExactOrderedTerms,
     val scale: BigFraction,
     val offset: BigFraction,
     val substitutions: List<SmtTermSubstitution>,
 ) {
+    val coefficients: Map<Int, BigFraction> get() = ordered.toMap()
+
     fun sourceValue(value: BigFraction): BigFraction = scale * value + offset
 
     fun bound(threshold: BigFraction): BigFraction = (threshold - offset) * scale.reciprocal()
 
     // The private margin follows all source columns and is never substituted.
     fun withMargin(column: Int, reversed: Boolean): NormalizedSmtTerm {
-        val orientedScale = if (reversed && coefficients.isNotEmpty()) scale.negated() else scale
+        val orientedScale = if (reversed && ordered.isNotEmpty()) scale.negated() else scale
         return NormalizedSmtTerm(
-            coefficients + (column to orientedScale.reciprocal()),
+            ordered.withAppended(column, orientedScale.reciprocal()),
             orientedScale,
             if (reversed) offset.negated() else offset,
             if (reversed) substitutions.map { it.copy(coefficient = it.coefficient.negated()) } else substitutions,
@@ -39,26 +41,67 @@ internal data class NormalizedSmtTerm(
 internal fun normalizeSmtTerm(
     expression: Map<Int, BigFraction>,
     fixed: Map<Int, FixedSmtColumn> = emptyMap(),
+): NormalizedSmtTerm = normalizeSmtTerm(ExactOrderedTerms(expression), fixed)
+
+internal fun normalizeSmtTerm(
+    ordered: ExactOrderedTerms,
+    fixed: Map<Int, FixedSmtColumn> = emptyMap(),
 ): NormalizedSmtTerm {
-    val residual = LinkedHashMap<Int, BigFraction>()
-    val substitutions = ArrayList<SmtTermSubstitution>()
+    if (ordered.isEmpty()) {
+        return NormalizedSmtTerm(ExactOrderedTerms.EMPTY, BigFraction.ONE, BigFraction.ZERO, emptyList())
+    }
+    var fixedCount = 0
+    if (fixed.isNotEmpty()) {
+        for (index in 0 until ordered.size) {
+            if (ordered.columnAt(index) in fixed) fixedCount++
+        }
+    }
+    if (fixedCount == 0) {
+        val scale = ordered.coefficientAt(0)
+        val scaled = when (scale) {
+            BigFraction.ONE -> ordered
+            BigFraction.MINUS_ONE -> ordered.negated()
+            else -> {
+                val inverse = scale.reciprocal()
+                ExactOrderedTerms(
+                    ordered.columns,
+                    Array(ordered.size) { ordered.coefficientAt(it) * inverse }.asList(),
+                )
+            }
+        }
+        return NormalizedSmtTerm(scaled, scale, BigFraction.ZERO, emptyList())
+    }
+    val residualCount = ordered.size - fixedCount
+    val residualColumns = IntArray(residualCount)
+    val residualCoefficients = arrayOfNulls<BigFraction>(residualCount)
+    val substitutions = ArrayList<SmtTermSubstitution>(fixedCount)
     var offset = BigFraction.ZERO
-    for (column in sortedNonzeroRowColumns(expression, BigFraction::isZero)) {
-        val coefficient = expression.getValue(column)
+    var write = 0
+    for (index in 0 until ordered.size) {
+        val column = ordered.columnAt(index)
+        val coefficient = ordered.coefficientAt(index)
         val fixing = fixed[column]
         if (fixing == null) {
-            residual[column] = coefficient
+            residualColumns[write] = column
+            residualCoefficients[write] = coefficient
+            write++
         } else {
             offset += coefficient * fixing.value
             substitutions += SmtTermSubstitution(column, coefficient, fixing)
         }
     }
-    val scale = residual.values.firstOrNull() ?: BigFraction.ONE
+    if (residualCount == 0) {
+        return NormalizedSmtTerm(ExactOrderedTerms.EMPTY, BigFraction.ONE, offset, substitutions)
+    }
+    val scale = checkNotNull(residualCoefficients[0])
+    val scaledCoefficients = if (scale == BigFraction.ONE) {
+        Array(residualCount) { checkNotNull(residualCoefficients[it]) }
+    } else {
+        val inverse = scale.reciprocal()
+        Array(residualCount) { checkNotNull(residualCoefficients[it]) * inverse }
+    }
     return NormalizedSmtTerm(
-        if (scale == BigFraction.ONE) residual else {
-            val inverse = scale.reciprocal()
-            residual.mapValues { (_, coefficient) -> coefficient * inverse }
-        },
+        ExactOrderedTerms(residualColumns, scaledCoefficients.asList()),
         scale,
         offset,
         substitutions,

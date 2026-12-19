@@ -276,8 +276,7 @@ internal fun LinearRow.exactForm(realColumns: Int, pool: ExactRowTermPool? = nul
     val rawOrdered = if (numericCount == 0) {
         ExactOrderedTerms.EMPTY
     } else {
-        @Suppress("UNCHECKED_CAST")
-        val typed = checkNotNull(coefficients) as Array<BigFraction>
+        val typed = requireTypedCoefficients(checkNotNull(coefficients))
         if (canonical) {
             ExactOrderedTerms(columns, typed.asList())
         } else {
@@ -285,11 +284,10 @@ internal fun LinearRow.exactForm(realColumns: Int, pool: ExactRowTermPool? = nul
         }
     }
     val ordered = pool?.intern(rawOrdered) ?: rawOrdered
-    @Suppress("UNCHECKED_CAST")
     val booleanList = if (booleanCoefficients == null) {
         emptyList()
     } else {
-        (booleanCoefficients as Array<BigFraction>).asList()
+        requireTypedCoefficients(booleanCoefficients).asList()
     }
     return ExactRowForm(
         rhs = rhs,
@@ -301,6 +299,9 @@ internal fun LinearRow.exactForm(realColumns: Int, pool: ExactRowTermPool? = nul
         ordered = ordered,
     )
 }
+
+@Suppress("UNCHECKED_CAST")
+private fun requireTypedCoefficients(values: Array<BigFraction?>): Array<BigFraction> = values as Array<BigFraction>
 
 private fun canonicalOrderedTerms(columns: IntArray, coefficients: Array<BigFraction>): ExactOrderedTerms {
     sortTermArrays(columns, coefficients)
@@ -407,6 +408,28 @@ internal class ExactOrderedTerms private constructor(
 
     fun negatedRow(bound: BigFraction, strict: Boolean): ExactRationalInequality =
         ExactRationalInequality(columns, negatedCoefficients(), bound, strict)
+
+    fun negated(): ExactOrderedTerms =
+        if (columns.isEmpty()) EMPTY else ExactOrderedTerms(columns, negatedCoefficients())
+
+    fun withAppended(column: Int, coefficient: BigFraction): ExactOrderedTerms {
+        require(columns.isEmpty() || column > columns.last()) {
+            "appended column $column must exceed existing columns"
+        }
+        val nextColumns = columns.copyOf(columns.size + 1)
+        nextColumns[columns.size] = column
+        val nextCoefficients = Array(coefficients.size + 1) { index ->
+            if (index < coefficients.size) coefficients[index] else coefficient
+        }
+        return ExactOrderedTerms(nextColumns, nextCoefficients.asList())
+    }
+
+    fun toMap(): Map<Int, BigFraction> {
+        if (columns.isEmpty()) return emptyMap()
+        val out = LinkedHashMap<Int, BigFraction>(columns.size * 2)
+        for (index in columns.indices) out[columns[index]] = coefficients[index]
+        return out
+    }
 
     private fun negatedCoefficients(): List<BigFraction> {
         cachedNegated?.let { return it }
