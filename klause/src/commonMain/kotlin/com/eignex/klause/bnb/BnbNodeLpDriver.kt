@@ -102,7 +102,7 @@ internal class BnbNodeLpDriver(
 
     /**
      * Solve the currently synced node LP, reusing the live LU factorization on a direct plunge from
-     * [node.parent] and warm-starting from [warm] on a tree jump.
+     * `node.parent` and warm-starting from [warm] on a tree jump.
      */
     fun solveCurrentFloat(
         node: BnbNode,

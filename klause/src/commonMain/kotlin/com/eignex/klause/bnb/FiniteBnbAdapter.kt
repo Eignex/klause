@@ -406,7 +406,7 @@ internal class FiniteBnbAdapter(
 
     /**
      * Bounded root cut rounds through unified `lp/cut` (structural separators + [ModelCutSeparator]
-     * Gomory/MIR/c-MIR/`{0, 1/2}`), appending global cuts permanently to [driver.solver] and
+     * Gomory/MIR/c-MIR/`{0, 1/2}`), appending global cuts permanently to `driver.solver` and
      * re-solving warm-started.
      */
     @Suppress("CyclomaticComplexMethod", "LongMethod")
