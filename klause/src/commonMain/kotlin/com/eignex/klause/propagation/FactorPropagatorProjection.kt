@@ -147,7 +147,9 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
 
     is RootedTree -> RootedTreePropagator(this)
 
-    is ReifiedCardinality -> ReifiedCardinalityPropagator(auxBoolVar, literals, min, max, boolVars, intVars)
+    is ReifiedCardinality -> ReifiedCardinalityPropagator(
+        auxBoolVar, distinctLiterals, literalWeights, literalCount, min, max, boolVars, intVars,
+    )
 
     is ReifiedPseudoBoolean -> {
         val words = integerConstants?.takeIf(::permitsLongPseudoBoolean)

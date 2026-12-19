@@ -133,7 +133,9 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
     is SymmetryHandling,
     -> NoInvariant
 
-    is ReifiedCardinality -> ReifiedCardinalityInvariant(auxBoolVar, literals, min, max, boolVars)
+    is ReifiedCardinality -> ReifiedCardinalityInvariant(
+        auxBoolVar, distinctLiterals, literalWeights, min, max, boolVars,
+    )
 
     is ReifiedPseudoBoolean -> if (permitsLongPseudoBoolean(constants)) {
         ReifiedPseudoBooleanInvariant(auxBoolVar, weights, literals, op, bound, boolVars)

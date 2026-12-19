@@ -1,12 +1,14 @@
 package com.eignex.klause.factor.arithmetic
 
-import com.eignex.klause.factor.bool.internals.buildSignedLitsByVar
+import com.eignex.klause.factor.bool.internals.buildSignedWeightByVar
 import com.eignex.klause.factor.bool.internals.reifiedBoolApply
 import com.eignex.klause.factor.bool.internals.reifiedBoolDelta
 import com.eignex.klause.factor.bool.internals.reifiedBoolUpdateBreakMake
 import com.eignex.klause.factor.bool.internals.reifiedDegree
+import com.eignex.klause.factor.bool.internals.signedFlipDelta
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.LongConstList
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move.BoolFlip
@@ -15,13 +17,14 @@ import com.eignex.util.collections.IntLongMap
 
 internal class ReifiedCardinalityInvariant(
     private val auxBoolVar: Int,
-    private val literals: IntArray,
+    private val distinct: IntArray,
+    private val weights: LongConstList,
     private val min: Int,
     private val max: Int,
     private val boolVars: IntArray,
 ) : Invariant {
 
-    private val signedByVar: IntLongMap = buildSignedLitsByVar(literals, exclude = auxBoolVar)
+    private val signedByVar: IntLongMap = buildSignedWeightByVar(weights, distinct)
 
     override val maintainsBreakMakeIncrementally: Boolean get() = true
 
@@ -40,8 +43,10 @@ internal class ReifiedCardinalityInvariant(
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
         var count = 0L
-        for (lit in literals) {
-            if (Lit.evaluate(lit, state.assignment.boolValue(Lit.variable(lit)))) count++
+        for (i in distinct.indices) {
+            if (Lit.evaluate(distinct[i], state.assignment.boolValue(Lit.variable(distinct[i])))) {
+                count += weights.at(i)
+            }
         }
         state.longPayload[factorId] = count
     }
@@ -63,13 +68,13 @@ internal class ReifiedCardinalityInvariant(
         sink.addBoolFlip(auxBoolVar)
         val auxFlip = BoolFlip(auxBoolVar)
         val wantInRange = aux
-        for (lit in literals) {
-            val v = Lit.variable(lit)
+        val auxDelta = signedFlipDelta(state, signedByVar, auxBoolVar, current = true)
+        for (v in boolVars) {
             if (v == auxBoolVar) continue
-            val isTrue = Lit.evaluate(lit, state.assignment.boolValue(v))
-            val newN = n + if (isTrue) -1L else 1L
+            val delta = signedFlipDelta(state, signedByVar, v, current = true)
+            val newN = n + delta
             if (wantInRange == reifHolds(newN)) sink.addBoolFlip(v)
-            if (wantInRange != reifHolds(newN)) sink.addCompound(listOf(auxFlip, BoolFlip(v)))
+            if (wantInRange != reifHolds(newN + auxDelta)) sink.addCompound(listOf(auxFlip, BoolFlip(v)))
         }
     }
 

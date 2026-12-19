@@ -2,6 +2,7 @@ package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.bool.internals.CountedLiterals
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -120,5 +121,24 @@ class ReifiedCardinalityPropagatorTest {
         assertEquals(false, session.boolValue(3))
         assertContentEquals(intArrayOf(selector, Lit.negate(trueInput), falseInput),
             session.explanationState.boolAntecedentsAt(3))
+    }
+
+    @Test
+    fun `weighted reified cardinality deductions are implied by their reasons above 65536`() {
+        val aux = 0
+        val terms = CountedLiterals.ofWeighted(
+            literals = intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(2, true), Lit.make(3, false)),
+            weights = longArrayOf(10_000L, 50_000L, 25_000L, 15_000L),
+            count = 100_000,
+        )
+        val factor = ReifiedCardinality(aux, terms, min = 30_000, max = 70_000)
+        val problem =
+            Problem(numBoolVars = 4, numIntVars = 0, intDomains = emptyArray(), factors = arrayOf<Factor>(factor))
+        val rng = Random(0x5529)
+        repeat(8) { iter ->
+            PropagationReasonOracle.assertReasonsImply(problem, "weighted-reified-card#$iter") { state ->
+                (0 until 4).all { b -> rng.nextInt(2) == 0 || state.pinBool(b, rng.nextBoolean()) }
+            }
+        }
     }
 }

@@ -47,7 +47,7 @@ internal fun weightedCoreDefaultScenario(
         val entries = when (factor) {
             is Clause -> factor.literals.size.toLong()
             is Cardinality -> factor.literals.size.toLong()
-            is ReifiedCardinality -> factor.literals.size.toLong() + 1L
+            is ReifiedCardinality -> factor.literalCount.toLong() + 1L
             is PseudoBoolean -> {
                 if (factor.integerConstants == null) return scenario
                 factor.literals.size.toLong()
