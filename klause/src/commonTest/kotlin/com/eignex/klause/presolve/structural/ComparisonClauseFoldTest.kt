@@ -369,4 +369,52 @@ class ComparisonClauseFoldTest {
         )
         assertFalse(foldFinite(problem.bake()).changed)
     }
+
+    @Test
+    fun `sole use implied comparisons with matching polarity should fold and reconstruct soundly`() {
+        for (positive in listOf(true, false)) {
+            val lit0 = Lit.make(0, positive)
+            val lit1 = Lit.make(1, true)
+            val model = problemOf(
+                2,
+                Array(2) { IntDomain(0, 2) },
+                listOf(
+                    Linear.implied(lit0, longArrayOf(1L), intArrayOf(0), LinearOp.LE, 1L),
+                    Linear.implied(lit1, longArrayOf(1L), intArrayOf(1), LinearOp.EQ, 2L),
+                    Clause(intArrayOf(lit0, lit1)),
+                ),
+            )
+
+            val outcome = foldFinite(model.bake())
+            assertTrue(outcome.changed)
+            assertEquals(1, outcome.problem.factors.size)
+            assertIs<ComparisonClause>(outcome.problem.factors.single())
+            val lift = assertNotNull(outcome.reconstruct)
+            val solved = BacktrackSolver(outcome.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).toList()
+            assertTrue(solved.isNotEmpty())
+            for (sample in solved) {
+                val restored = lift(sample)
+                val b0Active = restored.bools[0] == positive
+                val b1Active = restored.bools[1]
+                assertTrue(b0Active || b1Active)
+                if (b0Active) assertTrue(restored.ints[0] <= 1L)
+                if (b1Active) assertEquals(2L, restored.ints[1])
+            }
+        }
+    }
+
+    @Test
+    fun `sole use implied comparison with opposite clause polarity should not fold`() {
+        val model = problemOf(
+            2,
+            Array(2) { IntDomain(0, 2) },
+            listOf(
+                Linear.implied(Lit.make(0, true), longArrayOf(1L), intArrayOf(0), LinearOp.LE, 1L),
+                Linear.implied(Lit.make(1, true), longArrayOf(1L), intArrayOf(1), LinearOp.EQ, 2L),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+            ),
+        )
+
+        assertFalse(foldFinite(model.bake()).changed)
+    }
 }

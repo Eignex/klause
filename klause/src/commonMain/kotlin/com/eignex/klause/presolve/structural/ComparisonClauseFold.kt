@@ -1,6 +1,7 @@
 package com.eignex.klause.presolve.structural
 
 import com.eignex.klause.factor.arithmetic.ComparisonClause
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -49,7 +50,7 @@ internal object ComparisonClauseFold {
         objectiveIntVars: Set<Int> = emptySet(),
         control: ExecutionControl = ExecutionControl.Never,
     ): ComparisonClauseFoldResult {
-        if (matrix.infeasible || matrix.numBoolVars == 0 || matrix.numIntVars == 0 || matrix.liveRowCount == 0) {
+        if (matrix.infeasible || matrix.numBoolVars == 0 || matrix.numIntVars == 0) {
             matrix.syncCursor(cursor)
             return ComparisonClauseFoldResult(changed = false, interrupted = false)
         }
@@ -81,15 +82,25 @@ internal object ComparisonClauseFold {
                 }
             }
 
+            fun collectSlot(slot: Int) {
+                val row = matrix.rowOrNull(slot)
+                if (row != null) {
+                    if (!row.isUnconditional && row.isIntOnly) collectPeerClause(row.activator)
+                    return
+                }
+                val implied = matrix.factorOrNull(slot) as? Linear
+                if (implied != null && implied.isImpliedIntegerRow) {
+                    collectPeerClause(implied.activatorBoolVar)
+                }
+            }
+
             if (!cursor.hasVisitedSlots) {
                 for (slot in 0 until matrix.slotCount) {
                     if ((slot and 63) == 0 && scan.poll()) {
                         cursor.restoreFrom(savedCursor)
                         return@use ComparisonClauseFoldResult(changed = false, interrupted = true)
                     }
-                    val row = matrix.rowOrNull(slot) ?: continue
-                    if (row.isUnconditional || !row.isIntOnly) continue
-                    collectPeerClause(row.activator)
+                    collectSlot(slot)
                 }
             } else {
                 val touchedIds = matrix.drainChangedSlotIds(cursor, scan)
@@ -104,10 +115,7 @@ internal object ComparisonClauseFold {
                         candidateClauses.add(slot)
                         continue
                     }
-                    val row = matrix.rowOrNull(slot)
-                    if (row != null && !row.isUnconditional && row.isIntOnly) {
-                        collectPeerClause(row.activator)
-                    }
+                    collectSlot(slot)
                 }
                 val dirtyInts = matrix.drainChangedIntCols(cursor, scan)
                 for (v in dirtyInts) {
@@ -116,10 +124,7 @@ internal object ComparisonClauseFold {
                         return@use ComparisonClauseFoldResult(changed = false, interrupted = true)
                     }
                     occ.forEachIntSlot(v, matrix, scan) { slot ->
-                        val row = matrix.rowOrNull(slot)
-                        if (row != null && !row.isUnconditional && row.isIntOnly) {
-                            collectPeerClause(row.activator)
-                        }
+                        collectSlot(slot)
                         true
                     }
                 }
@@ -129,9 +134,7 @@ internal object ComparisonClauseFold {
                             cursor.restoreFrom(savedCursor)
                             return@use ComparisonClauseFoldResult(changed = false, interrupted = true)
                         }
-                        val row = matrix.rowOrNull(slot) ?: continue
-                        if (row.isUnconditional || !row.isIntOnly) continue
-                        collectPeerClause(row.activator)
+                        collectSlot(slot)
                     }
                 }
             }
@@ -212,17 +215,29 @@ internal object ComparisonClauseFold {
             if (slots.size != 2) return null
             val defSlot = if (slots[0] ==
                 clauseSlot) slots[1] else if (slots[1] == clauseSlot) slots[0] else return null
-            val defRow = matrix.readRow(defSlot, scan) ?: return null
-            if (defRow.activator != aux) return null
-            val comp = singleVarMatrixComparison(defRow, columns) ?: return null
+            val defRow = matrix.readRow(defSlot, scan)
+            val comp: Triple<Int, LinearOp, Long>
+            val lifted: Triple<Int, LinearOp, Long>
+            val rebuildComp: Triple<Int, LinearOp, Long>
+            if (defRow != null) {
+                if (defRow.activator != aux) return null
+                comp = singleVarMatrixComparison(defRow, columns) ?: return null
+                lifted = if (Lit.isPositive(lit)) comp else negate(comp) ?: return null
+                rebuildComp = comp
+            } else {
+                val implied = matrix.factorOrNull(defSlot) as? Linear ?: return null
+                if (!implied.isImpliedIntegerRow || implied.activatorLit != lit) return null
+                comp = singleVarImpliedComparison(implied, columns) ?: return null
+                lifted = comp
+                rebuildComp = if (Lit.isPositive(lit)) comp else negate(comp) ?: return null
+            }
             val v = comp.first
             if (columns.isIntClosed(v) && columns.intLower(v) == 0L && columns.intUpper(v) == 1L &&
                 substitutable?.value?.get(v) == true
             ) {
                 return null
             }
-            rebuilds.add(RebuildStep.ComparisonValue(aux, v, comp.second, comp.third))
-            val lifted = if (Lit.isPositive(lit)) comp else negate(comp) ?: return null
+            rebuilds.add(RebuildStep.ComparisonValue(aux, v, rebuildComp.second, rebuildComp.third))
             vars.add(lifted.first)
             ops.add(lifted.second)
             consts.add(lifted.third)
@@ -233,6 +248,34 @@ internal object ComparisonClauseFold {
             consumed.toIntArray(),
             rebuilds,
         )
+    }
+
+    private fun singleVarImpliedComparison(factor: Linear, columns: MatrixColumns): Triple<Int, LinearOp, Long>? {
+        val c = factor.integerConstants ?: return null
+        var bound = c.bound
+        var freeVar = -1
+        var freeCoeff = 0L
+        try {
+            for (i in factor.vars.indices) {
+                val v = factor.vars[i]
+                if (columns.isIntFixed(v)) {
+                    bound = subExact(bound, mulExact(c.coeff(i), columns.intFixedValue(v)))
+                } else if (freeVar < 0) {
+                    freeVar = v
+                    freeCoeff = c.coeff(i)
+                } else {
+                    return null
+                }
+            }
+        } catch (_: CheckedLongOverflowException) {
+            return null
+        }
+        return when {
+            freeVar < 0 -> null
+            freeCoeff == 1L -> Triple(freeVar, factor.op, bound)
+            freeCoeff == -1L && bound != Long.MIN_VALUE -> Triple(freeVar, factor.op.flipSign(), -bound)
+            else -> null
+        }
     }
 
     private fun singleVarMatrixComparison(row: MatrixRow, columns: MatrixColumns): Triple<Int, LinearOp, Long>? {

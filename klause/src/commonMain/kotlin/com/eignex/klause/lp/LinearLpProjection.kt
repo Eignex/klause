@@ -40,11 +40,18 @@ internal fun Linear.emitLpRelaxation(
 ) {
     if (isImplied) {
         val lit = activatorLit
-        val pinned = builder.liveBool(Lit.variable(lit)) ?: return
-        if (pinned != Lit.isPositive(lit)) return
-        if (isRange && builder is ExactRelaxationBuilder && tryEmitLinearRange(builder, lit)) return
-        val form = guardedForm ?: return
-        for (row in form.rows) row.emitImpliedLpRelaxation(builder, lit)
+        val pinned = builder.liveBool(Lit.variable(lit))
+        if (pinned != null) {
+            if (pinned != Lit.isPositive(lit)) return
+            if (isRange && builder is ExactRelaxationBuilder && tryEmitLinearRange(builder, lit)) return
+            val form = guardedForm ?: return
+            for (row in form.rows) row.emitImpliedLpRelaxation(builder, lit)
+            return
+        }
+        if (isIntegerOnly && !hasRealStorage) {
+            val form = guardedForm ?: return
+            for (row in form.rows) row.emitImpliedIntegerLpRelaxation(builder, lit)
+        }
         return
     }
     if (isRange && builder is ExactRelaxationBuilder && tryEmitLinearRange(builder)) return

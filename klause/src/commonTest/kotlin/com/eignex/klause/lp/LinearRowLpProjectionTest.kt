@@ -26,9 +26,20 @@ class LinearRowLpProjectionTest {
     ) : RelaxationBuilder {
         data class IntegerRow(val coefficients: List<Long>, val bound: Long)
         data class RealRow(val strict: Boolean)
+        data class BigMRow(
+            val columns: List<Int>,
+            val coeffs: List<Long>,
+            val op: LinearOp,
+            val rhs: Long,
+            val global: Boolean,
+            val maxSide: Boolean,
+        )
+        data class ConditionedRow(val op: LinearOp, val rhs: Long, val activatorLit: Int)
 
         val integerRows = mutableListOf<IntegerRow>()
         val realRows = mutableListOf<RealRow>()
+        val recordedBigMRows = mutableListOf<BigMRow>()
+        val conditionedRows = mutableListOf<ConditionedRow>()
         var bigMRows = 0
         val booleanWeights = mutableListOf<LongArray?>()
 
@@ -62,6 +73,17 @@ class LinearRowLpProjectionTest {
             maxSide: Boolean,
         ) {
             bigMRows++
+            recordedBigMRows += BigMRow(columns.toList(), coeffs.toList(), op, rhs, global, maxSide)
+        }
+
+        override fun conditionedRow(
+            columns: IntArray,
+            coeffs: LongArray,
+            op: LinearOp,
+            rhs: Long,
+            activatorLit: Int,
+        ) {
+            conditionedRows += ConditionedRow(op, rhs, activatorLit)
         }
 
         override fun intColumn(intVar: Int): Int = intVar
@@ -106,6 +128,60 @@ class LinearRowLpProjectionTest {
         Linear.reified(Lit.make(1, true), longArrayOf(2), intArrayOf(0), LinearOp.LE, 5).emitLpRelaxation(builder)
 
         assertEquals(2, builder.bigMRows)
+    }
+
+    @Test
+    fun `implied integer inequality should emit only the forward big M row for either polarity`() {
+        val positiveBuilder = RecordingBuilder()
+        Linear.implied(Lit.make(1, true), longArrayOf(2L), intArrayOf(0), LinearOp.LE, 5L)
+            .emitLpRelaxation(positiveBuilder)
+        assertEquals(
+            listOf(RecordingBuilder.BigMRow(listOf(0, 101), listOf(2L, 15L), LinearOp.LE, 20L, true, true)),
+            positiveBuilder.recordedBigMRows,
+        )
+
+        val negativeBuilder = RecordingBuilder()
+        Linear.implied(Lit.make(1, false), longArrayOf(2L), intArrayOf(0), LinearOp.LE, 5L)
+            .emitLpRelaxation(negativeBuilder)
+        assertEquals(
+            listOf(RecordingBuilder.BigMRow(listOf(0, 101), listOf(2L, -15L), LinearOp.LE, 5L, true, true)),
+            negativeBuilder.recordedBigMRows,
+        )
+    }
+
+    @Test
+    fun `implied integer equality should emit both forward big M sides and disequality none`() {
+        val eqBuilder = RecordingBuilder()
+        Linear.implied(Lit.make(1, false), longArrayOf(2L), intArrayOf(0), LinearOp.EQ, 5L)
+            .emitLpRelaxation(eqBuilder)
+        assertEquals(
+            listOf(
+                RecordingBuilder.BigMRow(listOf(0, 101), listOf(2L, -15L), LinearOp.LE, 5L, true, true),
+                RecordingBuilder.BigMRow(listOf(0, 101), listOf(2L, 5L), LinearOp.GE, 5L, true, false),
+            ),
+            eqBuilder.recordedBigMRows,
+        )
+
+        val neBuilder = RecordingBuilder()
+        Linear.implied(Lit.make(1, true), longArrayOf(2L), intArrayOf(0), LinearOp.NE, 5L)
+            .emitLpRelaxation(neBuilder)
+        assertEquals(0, neBuilder.bigMRows)
+    }
+
+    @Test
+    fun `pinned implied integer row should emit conditioned row only when active`() {
+        val lit = Lit.make(1, true)
+        val factor = Linear.implied(lit, longArrayOf(2L), intArrayOf(0), LinearOp.LE, 5L)
+
+        val activeBuilder = RecordingBuilder(pin = true)
+        factor.emitLpRelaxation(activeBuilder)
+        assertEquals(0, activeBuilder.bigMRows)
+        assertEquals(listOf(RecordingBuilder.ConditionedRow(LinearOp.LE, 5L, lit)), activeBuilder.conditionedRows)
+
+        val inactiveBuilder = RecordingBuilder(pin = false)
+        factor.emitLpRelaxation(inactiveBuilder)
+        assertEquals(0, inactiveBuilder.bigMRows)
+        assertTrue(inactiveBuilder.conditionedRows.isEmpty())
     }
 
     @Test

@@ -31,13 +31,26 @@ internal val Linear.estimatedLpRows: Long
     get() = when {
         isEquivalent -> 2L
         isRange -> 2L
+        isImplied && op == LinearOp.EQ -> 2L
         else -> 1L
     }
 
 internal fun Linear.propagationView(): Propagator {
     if (hasRealStorage || realVars.isNotEmpty()) return NoPropagator
     if (boolLits.isNotEmpty()) return ExactDiscreteLinearPropagator(this)
-    if (isImplied) return ExactDiscreteLinearPropagator(this)
+    if (isImplied) {
+        if (isRange) return ExactDiscreteLinearPropagator(this)
+        val integral = constants as IntegralConstants
+        val integer = integral as? IntegerConstants
+        return if (integer != null && integer.permitsCompactPropagation(reified = true)) {
+            ImpliedLinearPropagator(activatorLit, boolVars, intVars, integer.coeffs, vars, op, integer.bound)
+        } else {
+            val coefficients = Array(vars.size) { integral.exactCoeff(it) }
+            WideImpliedLinearPropagator(
+                activatorLit, boolVars, intVars, coefficients, vars, op, integral.exactBound,
+            )
+        }
+    }
     if (isEquivalent) {
         val integral = constants as IntegralConstants
         val integer = integral as? IntegerConstants
@@ -102,7 +115,7 @@ internal fun Linear.scoringView(domains: Array<IntDomain>? = null): Invariant {
                     impliedLit = if (isImplied) activatorLit else Lit.NONE,
                 )
             }
-            if (boolLits.isNotEmpty() || isImplied) {
+            if (boolLits.isNotEmpty() || (isImplied && isRange)) {
                 return ExactDiscreteLinearScore(this, bigInterval)
             }
             if (isRange) {
@@ -111,14 +124,26 @@ internal fun Linear.scoringView(domains: Array<IntDomain>? = null): Invariant {
             val integral = constants as IntegralConstants
             val integer = integerConstants
             val compact = integer != null && (domains == null || !needsExactSum(integer, vars, domains))
-            return if (isEquivalent) {
-                if (compact) {
+            return when {
+                isImplied -> if (compact) {
+                    ImpliedLinearInvariant(activatorLit, integer.coeffs, vars, op, integer.bound)
+                } else {
+                    ExactLinearInvariant(
+                        integral, vars, op,
+                        reification = Linear.Reification.IMPLIED, activatorLit = activatorLit,
+                    )
+                }
+
+                isEquivalent -> if (compact) {
                     ReifiedLinearInvariant(activatorBoolVar, integer.coeffs, vars, op, integer.bound)
                 } else {
-                    ExactLinearInvariant(integral, vars, op, activatorBoolVar)
+                    ExactLinearInvariant(
+                        integral, vars, op,
+                        reification = Linear.Reification.EQUIVALENT, activatorLit = activatorLit,
+                    )
                 }
-            } else {
-                if (compact) {
+
+                else -> if (compact) {
                     LinearInvariant(integer.coeffs, vars, op, integer.bound)
                 } else {
                     ExactLinearInvariant(integral, vars, op)

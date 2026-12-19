@@ -297,4 +297,74 @@ class FlatZincIntConstraintsTest {
         assertEquals(2L, sample.ints[0])
         assertEquals(2L, sample.ints[3])
     }
+
+    @Test
+    fun `half reified integer constraints should lower directly to implied linear rows without auxiliary bools`() {
+        val program = parseFlatZinc(
+            """
+            var bool: b;
+            var 0..5: x;
+            var 0..5: y;
+            constraint int_le_imp(x, y, b);
+            constraint int_eq_imp(x, 2, b);
+            constraint int_lin_le_imp([2, 3], [x, y], 10, b);
+            constraint int_lin_eq_imp([1, 1], [x, y], 5, b);
+            constraint int_lin_ne_imp([1, -1], [x, y], 0, b);
+            solve satisfy;
+            """.trimIndent(),
+        )
+
+        assertEquals(1, program.problem.numBoolVars)
+        assertEquals(5, program.problem.factors.size)
+        for (factor in program.problem.factors) {
+            val linear = assertIs<Linear>(factor)
+            assertEquals(Linear.Reification.IMPLIED, linear.reification)
+            assertEquals(0, linear.activatorBoolVar)
+        }
+        val unary = assertIs<Linear>(program.problem.factors[1])
+        assertEquals(1, unary.vars.size)
+    }
+
+    @Test
+    fun `half reified integer constraints should enumerate exact solutions for all comparison operators`() {
+        val cases = listOf(
+            "int_eq_imp(x, y, b)" to { x: Long, y: Long -> x == y },
+            "int_ne_imp(x, y, b)" to { x: Long, y: Long -> x != y },
+            "int_le_imp(x, y, b)" to { x: Long, y: Long -> x <= y },
+            "int_lt_imp(x, y, b)" to { x: Long, y: Long -> x < y },
+            "int_ge_imp(x, y, b)" to { x: Long, y: Long -> x >= y },
+            "int_gt_imp(x, y, b)" to { x: Long, y: Long -> x > y },
+            "int_lin_le_imp([2, -1], [x, y], 1, b)" to { x: Long, y: Long -> 2L * x - y <= 1L },
+            "int_lin_eq_imp([1, 1], [x, y], 2, b)" to { x: Long, y: Long -> x + y == 2L },
+            "int_lin_ne_imp([1, 1], [x, y], 2, b)" to { x: Long, y: Long -> x + y != 2L },
+        )
+        for ((constraint, holds) in cases) {
+            val program = parseFlatZinc(
+                """
+                var bool: b;
+                var 0..2: x;
+                var 0..2: y;
+                constraint $constraint;
+                solve satisfy;
+                """.trimIndent(),
+            )
+            val bVar = program.boolVarsByName.getValue("b")
+            val xVar = program.intVarsByName.getValue("x")
+            val yVar = program.intVarsByName.getValue("y")
+            val actual = BacktrackSolver(program.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+                .map { Triple(it.bools[bVar], it.ints[xVar], it.ints[yVar]) }
+                .toSet()
+            val expected = buildSet {
+                for (b in listOf(false, true)) {
+                    for (x in 0L..2L) {
+                        for (y in 0L..2L) {
+                            if (!b || holds(x, y)) add(Triple(b, x, y))
+                        }
+                    }
+                }
+            }
+
+            assertEquals(expected, actual, constraint)
+        }
+    }
 }

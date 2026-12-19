@@ -1,9 +1,11 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.factor.arithmetic.ImpliedLinearPropagator
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIntervalPropagator
 import com.eignex.klause.factor.arithmetic.LinearPropagator
 import com.eignex.klause.factor.arithmetic.ReifiedLinearPropagator
+import com.eignex.klause.factor.arithmetic.WideImpliedLinearPropagator
 import com.eignex.klause.factor.arithmetic.WideLinearPropagator
 import com.eignex.klause.factor.arithmetic.WideReifiedLinearPropagator
 import com.eignex.klause.factor.table.Element
@@ -19,7 +21,8 @@ import com.eignex.util.numbers.subExact
 internal fun PropagationState.hasIntegerArithmeticSource(factorId: Int): Boolean =
     factorId in 0 until totalFactorCount && when (val factor = factorAt(factorId)) {
         is LinearPropagator, is WideLinearPropagator, is ReifiedLinearPropagator,
-        is WideReifiedLinearPropagator, is ElementPropagator, is LinearIntervalPropagator -> true
+        is WideReifiedLinearPropagator, is ImpliedLinearPropagator, is WideImpliedLinearPropagator,
+        is ElementPropagator, is LinearIntervalPropagator -> true
         is LearnedIntegerPropagator -> integerRowReuse && !factor.outsidePublicationSubtree
         else -> false
     }
@@ -107,7 +110,48 @@ internal class GuardedIntegerSource(
                 if (original.realVars.isNotEmpty() || original.boolLits.isNotEmpty() || original.hasRealStorage) {
                     return decline("real-coordinates", factorId)
                 }
-                if (original.isImplied) return decline("implied-activation", factorId)
+                if (original.isImplied) {
+                    if (original.isRange) return decline("implied-range", factorId)
+                    val guard = original.activatorLit
+                    val aux = Lit.variable(guard)
+                    val integral = original.integralConstants ?: return decline("constants", factorId)
+                    val truth = state.boolValues[aux] ?: return decline("guard-unassigned", factorId)
+                    if (!Lit.evaluate(guard, truth)) return decline("guard-inactive", factorId)
+                    if (!state.integerGuardTrueAt(guard, trail)) return decline("guard-history", factorId)
+                    if (original.op == LinearOp.NE) return decline("disequality", factorId)
+                    if (state.factorAt(factorId) is WideImpliedLinearPropagator) {
+                        val source = state.factorAt(factorId) as WideImpliedLinearPropagator
+                        if (source.activatorLit != guard || source.op != original.op ||
+                            source.bound != integral.exactBound || !source.vars.contentEquals(original.vars) ||
+                            source.coeffs.indices.any { source.coeffs[it] != integral.exactCoeff(it) }
+                        ) return decline("projection-identity", factorId)
+                        budget.spend(
+                            work = source.vars.size.toLong() * 2,
+                            bytes = 96 + source.vars.size.toLong() * 2 * Int.SIZE_BYTES,
+                        )
+                        return IntegerSourceRow(
+                            WideLinearPropagator(source.intVars, source.vars, source.coeffs, source.op, source.bound),
+                            guard,
+                        )
+                    }
+                    val constants = original.integerConstants ?: return decline("wide-constants", factorId)
+                    val source = state.factorAt(factorId) as? ImpliedLinearPropagator
+                        ?: return decline("projection-kind", factorId)
+                    if (source.activatorLit != guard || source.op != original.op ||
+                        source.bound != constants.bound || !source.vars.contentEquals(original.vars) ||
+                        !source.coeffs.contentEquals(constants.coeffs)
+                    ) return decline("projection-identity", factorId)
+                    budget.spend(
+                        work = source.vars.size.toLong() * 2,
+                        bytes = 96 + source.vars.size.toLong() * 2 * Int.SIZE_BYTES,
+                    )
+                    return IntegerSourceRow(
+                        LinearPropagator(
+                            intArrayOf(), source.intVars, source.coeffs, source.vars, source.op, constants.bound,
+                        ),
+                        guard,
+                    )
+                }
                 if (original.isRange) {
                     val projection = state.factorAt(factorId) as? LinearIntervalPropagator
                         ?: return decline("projection-kind", factorId)

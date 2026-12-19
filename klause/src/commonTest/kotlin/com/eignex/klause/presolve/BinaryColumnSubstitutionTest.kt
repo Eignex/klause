@@ -280,4 +280,42 @@ class BinaryColumnSubstitutionTest {
         assertTrue(adjusted.boolWeights.any { it == 2L })
         assertTrue(adjusted.intCoefficients.all { it == 0L })
     }
+
+    @Test
+    fun `implied linear rows over binary columns should substitute into clauses and pseudo booleans`() {
+        for (positive in listOf(true, false)) {
+            val guard = Lit.make(0, positive)
+            val model = Problem(
+                numBoolVars = 1,
+                numIntVars = 2,
+                intDomains = binary(2),
+                factors = listOf(
+                    Linear.implied(guard, longArrayOf(1L), intArrayOf(0), LinearOp.EQ, 1L),
+                    Linear.implied(guard, longArrayOf(2L, 1L), intArrayOf(0, 1), LinearOp.LE, 2L),
+                ),
+            )
+
+            val sub = checkNotNull(substitute(model))
+            assertEquals(2, sub.columns)
+            assertTrue(sub.problem.factors.none { it is Linear })
+
+            val actual = BacktrackSolver(sub.problem).enumerate().map { sample ->
+                val lifted = sub.reconstruct(sample)
+                Triple(lifted.bools[0], lifted.ints[0], lifted.ints[1])
+            }.toSet()
+            val expected = buildSet {
+                for (g in listOf(false, true)) {
+                    for (x in 0L..1L) {
+                        for (y in 0L..1L) {
+                            if (satisfies(model, booleanArrayOf(g), longArrayOf(x, y))) {
+                                add(Triple(g, x, y))
+                            }
+                        }
+                    }
+                }
+            }
+
+            assertEquals(expected, actual, "positive=$positive")
+        }
+    }
 }

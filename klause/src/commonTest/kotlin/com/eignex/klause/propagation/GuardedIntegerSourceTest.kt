@@ -86,21 +86,49 @@ class GuardedIntegerSourceTest {
     }
 
     @Test
-    fun `implied exact rows should retain clause fallback in either guard state`() {
-        for (truth in listOf(false, true)) {
-            val state = PropagationState(Problem(1, 1, arrayOf(IntDomain(0, 6)), arrayOf(
+    fun `implied exact integer rows should supply guarded sources only when active`() {
+        for (positive in listOf(true, false)) {
+            val guard = Lit.make(0, positive)
+            val problem = Problem(1, 1, arrayOf(IntDomain(0, 6)), arrayOf(
                 Linear.exact(
                     intArrayOf(Term.ofIntVar(0)), listOf(BigFraction.ONE),
                     LinearOp.LE, BigFraction.ofLong(3),
-                    reification = Linear.Reification.IMPLIED, activatorLit = Lit.make(0, true),
+                    reification = Linear.Reification.IMPLIED, activatorLit = guard,
                 ),
-            )), Assumptions.None)
-            assertTrue(state.pinBool(0, truth))
+            ))
 
-            val source = GuardedIntegerSource(state).source(0)
+            val unassigned = PropagationState(problem, Assumptions.None)
+            assertNull(GuardedIntegerSource(unassigned).source(0))
 
-            assertNull(source)
+            val inactive = PropagationState(problem, Assumptions.None)
+            assertTrue(inactive.pinBool(0, !positive))
+            assertNull(GuardedIntegerSource(inactive).source(0))
+
+            val active = PropagationState(problem, Assumptions.None)
+            assertTrue(active.pinBool(0, positive))
+            assertEquals(guard, assertNotNull(GuardedIntegerSource(active).source(0)).guard)
         }
+    }
+
+    @Test
+    fun `implied integer rows should support guarded integer conflict learning`() {
+        val guard = Lit.make(0, true)
+        val native = PropagationSession(Problem(1, 2, Array(2) { IntDomain(0, 10) }, arrayOf(
+            Linear.implied(guard, longArrayOf(2L, -1L), intArrayOf(0, 1), LinearOp.LE, 0L),
+            Linear.implied(guard, longArrayOf(2L, 1L), intArrayOf(0, 1), LinearOp.LE, 7L),
+        )), pbLearning = false).apply { enableIntegerRowLearning() }
+        val cp = CpSearchComponent(native, intArrayOf(4, 7))
+        val shared = SearchSession(listOf(cp), atoms = SearchAtomRegistry(1))
+        assertIs<ComponentResult.Consistent>(shared.initialize())
+        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(guard)))
+        assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.IntAtLeast(4, 2)))
+        val backjump = assertIs<SearchConflictResolution.Backjump>(cp.resolveConflict(shared)).conflict
+        shared.popTo(backjump.decisionLevel)
+
+        assertIs<SearchLearnedConflictResult.Resume>(backjump.apply(shared))
+
+        assertEquals(1L, shared.intUpperBound(4))
+        assertTrue((native.learnedLifecycle()["learningIntegerConsumed"] ?: 0L) > 0L)
     }
 
     @Test
