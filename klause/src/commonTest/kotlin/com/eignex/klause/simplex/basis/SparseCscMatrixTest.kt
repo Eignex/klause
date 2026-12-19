@@ -77,4 +77,21 @@ class SparseCscMatrixTest {
         assertContentEquals(doubleArrayOf(11.0, 2.0, 6.0, 4.0), axpyTarget)
         assertContentEquals(doubleArrayOf(0.0, 2.0, 0.0, -4.0), scatterTarget)
     }
+
+    @Test
+    fun `fromColumnEntries canonicalizes unsorted and duplicate column entries`() {
+        val matrix = SparseCscMatrix.fromColumnEntries(
+            rows = 3,
+            cols = 2,
+            colPointers = intArrayOf(0, 3, 5),
+            rowIndices = intArrayOf(2, 0, 2, 1, 0),
+            values = doubleArrayOf(3.0, 1.0, 4.0, -2.0, 5.0),
+        )
+
+        assertEquals(4, matrix.nnz)
+        assertEquals(1.0, matrix[0, 0])
+        assertEquals(7.0, matrix[2, 0])
+        assertEquals(5.0, matrix[0, 1])
+        assertEquals(-2.0, matrix[1, 1])
+    }
 }

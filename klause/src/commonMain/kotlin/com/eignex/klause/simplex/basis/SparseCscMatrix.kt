@@ -137,6 +137,96 @@ internal class SparseCscMatrix private constructor(
             return SparseCscMatrix(rows, cols, colPointers, rowIndices, values)
         }
 
+        fun fromColumnEntries(
+            rows: Int,
+            cols: Int,
+            colPointers: IntArray,
+            rowIndices: IntArray,
+            values: DoubleArray,
+        ): SparseCscMatrix {
+            val total = validateHeader(rows, cols, colPointers, rowIndices, values)
+            if (isCanonicalColumns(rows, cols, colPointers, rowIndices)) {
+                return SparseCscMatrix(rows, cols, colPointers, rowIndices, values)
+            }
+            return canonicalizeColumns(rows, cols, total, colPointers, rowIndices, values)
+        }
+
+        private fun validateHeader(
+            rows: Int,
+            cols: Int,
+            colPointers: IntArray,
+            rowIndices: IntArray,
+            values: DoubleArray,
+        ): Int {
+            require(rows >= 0 && cols >= 0) { "matrix shape must be nonnegative, got ${rows}x$cols" }
+            require(colPointers.size == cols + 1) {
+                "column pointers length ${colPointers.size} must equal cols + 1 (${cols + 1})"
+            }
+            require(colPointers[0] == 0) { "column pointers must start at 0, got ${colPointers[0]}" }
+            val total = colPointers[cols]
+            require(total >= 0 && total <= rowIndices.size && total <= values.size) {
+                "nnz $total exceeds rowIndices (${rowIndices.size}) or values (${values.size})"
+            }
+            return total
+        }
+
+        private fun isCanonicalColumns(
+            rows: Int,
+            cols: Int,
+            colPointers: IntArray,
+            rowIndices: IntArray,
+        ): Boolean {
+            var canonical = true
+            for (j in 0 until cols) {
+                val start = colPointers[j]
+                val end = colPointers[j + 1]
+                require(end >= start) { "column pointers must be nondecreasing at column $j" }
+                var previous = -1
+                for (k in start until end) {
+                    val row = rowIndices[k]
+                    require(row in 0 until rows) { "row index $row outside [0, $rows) in column $j" }
+                    if (row <= previous) canonical = false
+                    previous = row
+                }
+            }
+            return canonical
+        }
+
+        @Suppress("LongParameterList")
+        private fun canonicalizeColumns(
+            rows: Int,
+            cols: Int,
+            total: Int,
+            colPointers: IntArray,
+            rowIndices: IntArray,
+            values: DoubleArray,
+        ): SparseCscMatrix {
+            val outPointers = IntArray(cols + 1)
+            var out = 0
+            for (j in 0 until cols) {
+                val start = colPointers[j]
+                val end = colPointers[j + 1]
+                sortColumn(rowIndices, values, start, end)
+                var k = start
+                while (k < end) {
+                    val row = rowIndices[k]
+                    var sum = values[k++]
+                    while (k < end && rowIndices[k] == row) sum += values[k++]
+                    rowIndices[out] = row
+                    values[out] = sum
+                    out++
+                }
+                outPointers[j + 1] = out
+            }
+            return SparseCscMatrix(
+                rows,
+                cols,
+                outPointers,
+                if (out == total) rowIndices else rowIndices.copyOf(out),
+                if (out == total) values else values.copyOf(out),
+            )
+        }
+
         fun ofTriplets(
             rows: Int,
             cols: Int,

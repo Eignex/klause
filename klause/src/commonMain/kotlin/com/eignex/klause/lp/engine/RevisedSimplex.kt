@@ -3088,7 +3088,7 @@ private fun lpColumns(model: LpScalingView): SparseCscMatrix {
         k++
         pointers[n + i + 1] = k
     }
-    return SparseCscMatrix.wrap(m, n + m, pointers, rows, vals)
+    return SparseCscMatrix.fromColumnEntries(m, n + m, pointers, rows, vals)
 }
 
 internal class SimplexNumericalMetrics {
