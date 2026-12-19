@@ -1,7 +1,6 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.arithmetic.ComparisonClause
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.ExactLinearInvariant
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearInvariant
@@ -85,19 +84,11 @@ internal class LocalSearchResidualRecorder {
                 }
                 details["omittedLiterals"] = (factor.vars.size - MAX_COORDINATES).coerceAtLeast(0).toString()
             }
-            is Linear -> if (factor.isSingleComparison && factor.boolLits.isEmpty() && factor.realVars.isEmpty()) {
-                rowDetails(
-                    details, factor.vars, factor.op, factor.integerConstants,
-                    if (state.factors[fid] is LinearInvariant || state.factors[fid] is ReifiedLinearInvariant) {
-                        state.longPayload[fid]
-                    } else {
-                        null
-                    },
-                )
+            is Linear -> if (!factor.hasRealStorage && factor.isSingleComparison && factor.boolLits.isEmpty()) {
+                exactRowDetails(details, state, fid, factor)
             }
             is ReifiedLinear -> rowDetails(details, factor.vars, factor.op, factor.integerConstants,
                 if (state.factors[fid] is ReifiedLinearInvariant) state.longPayload[fid] else null)
-            is ExactLinear -> exactRowDetails(details, state, fid, factor)
         }
         return details
     }
@@ -106,16 +97,17 @@ internal class LocalSearchResidualRecorder {
         details: MutableMap<String, String>,
         state: LocalSearchState,
         fid: Int,
-        row: ExactLinear,
+        row: Linear,
     ) {
+        val constants = row.integralConstants ?: return
         details["op"] = row.relation.toString()
         details["strict"] = row.strict.toString()
         details["activator"] = if (row.activator == LinearRow.ALWAYS) "always" else "b${row.activator}"
-        details["bound"] = scalar(row.constants.exactBound)
+        details["bound"] = scalar(constants.exactBound)
         for (k in 0 until minOf(row.size, MAX_COORDINATES)) {
             val ref = row.ref(k)
             val coordinate = if (Term.isInt(ref)) "i${Term.intVar(ref)}" else "r${Term.realVar(ref)}"
-            details["term.$k"] = "${scalar(row.constants.exactCoeff(k))}:$coordinate"
+            details["term.$k"] = "${scalar(constants.exactCoeff(k))}:$coordinate"
             if (Term.isInt(ref)) {
                 val domain = state.rootDomains[Term.intVar(ref)]
                 details["$coordinate.domain"] = "${domain.min}:${domain.max}"

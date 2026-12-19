@@ -1,6 +1,5 @@
 package com.eignex.klause.lp.relaxation
 
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
@@ -45,7 +44,7 @@ class LeafRealSolverTest {
         val problem = Problem(
             0, 0, emptyArray(),
             arrayOf<Factor>(
-                ExactLinear.of(intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
+                Linear.exact(intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
                     listOf(BigFraction.of(scale + BIG_ONE, BIG_ONE), BigFraction.of(scale, BIG_ONE)),
                     LinearOp.EQ, BigFraction.ZERO),
                 Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0), intArrayOf(0), LinearOp.EQ, 0L),
@@ -84,7 +83,7 @@ class LeafRealSolverTest {
         val problem = Problem(
             0, 0, emptyArray(),
             arrayOf<Factor>(
-                ExactLinear.of(intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
+                Linear.exact(intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
                     listOf(BigFraction.of(scale + BIG_ONE, BIG_ONE), BigFraction.of(scale, BIG_ONE)),
                     LinearOp.EQ, BigFraction.ZERO),
                 Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0), intArrayOf(0), LinearOp.EQ, 0L),

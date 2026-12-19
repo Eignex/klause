@@ -7,7 +7,6 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.PooledGuidanceObservation
 import com.eignex.klause.backtrack.SearchOutcome
 import com.eignex.klause.backtrack.toBacktrackParams
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.Diffn
@@ -768,7 +767,7 @@ private fun FiniteExecutionRequest.admitsAutomaticIntegerRows(
     if (executionOptions.reader()[ExecutionOption.integerRowLearning] != null) return false
     val source = preparedPlan.sourceModel ?: return false
     return source.factors.isNotEmpty() &&
-        source.factors.all { (it is Linear && it.isUnconditional) || it is ExactLinear }
+        source.factors.all { it is Linear && it.isUnconditional }
 }
 
 internal fun clausalDefaultScenario(

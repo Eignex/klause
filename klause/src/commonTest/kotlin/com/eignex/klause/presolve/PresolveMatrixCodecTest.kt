@@ -2,7 +2,6 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.arithmetic.real.ExactRealExpression
 import com.eignex.klause.arithmetic.real.ExactRealValue
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.ExactRealEquality
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
@@ -53,7 +52,7 @@ class PresolveMatrixCodecTest {
         val b2 = Lit.make(2, true)
         val factors = arrayOf<Factor>(
             Linear(longArrayOf(2L, -1L), intArrayOf(0, 1), LinearOp.LE, 5L),
-            ExactLinear.of(
+            Linear.exact(
                 intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
                 listOf(BigFraction.of(bigIntOf(1), bigIntOf(2)), BigFraction.of(bigIntOf(3), bigIntOf(4))),
                 LinearOp.LE,
@@ -82,7 +81,7 @@ class PresolveMatrixCodecTest {
             LinearIndicator(
                 indicator = 2,
                 whenOne = true,
-                row = ExactLinear.of(
+                row = Linear.exact(
                     intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
                     listOf(BigFraction.ONE, BigFraction.ONE),
                     LinearOp.LE,
@@ -143,7 +142,7 @@ class PresolveMatrixCodecTest {
         val triggered = LinearIndicator(
             indicator = 0,
             whenOne = true,
-            row = ExactLinear.of(
+            row = Linear.exact(
                 intArrayOf(Term.ofIntVar(1)),
                 listOf(BigFraction.ONE),
                 LinearOp.GE,
@@ -176,7 +175,7 @@ class PresolveMatrixCodecTest {
     fun `bell3a shaped open real nonnegativity folds into realLower and avoids negative part split columns`() {
         // Two open real columns with single-variable nonnegativity rows (-r0 <= 0, r1 >= 0) plus a coupling row.
         val r0NonNeg = Linear(emptyIntArray(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.LE, 0.0)
-        val r1NonNeg = ExactLinear.of(
+        val r1NonNeg = Linear.exact(
             intArrayOf(Term.ofRealVar(1)),
             listOf(BigFraction.ONE),
             LinearOp.GE,

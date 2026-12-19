@@ -104,8 +104,6 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
 
     is LexLess -> LexLessPropagator(boolVars, intVars, xs, ys, strict)
 
-    is ExactLinear -> propagationView()
-
     is LinearIndicator -> propagationView()
 
     is LinearIntervalIndicator -> propagationView()

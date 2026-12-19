@@ -1,6 +1,5 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.symmetry.SymmetryHandling
@@ -212,10 +211,10 @@ class ArmNeedsTest {
         val refs = intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1))
         val rows = listOf(
             Linear(longArrayOf(1, -2), intArrayOf(0, 1), LinearOp.LE, -1),
-            ExactLinear.of(
+            Linear.exact(
                 refs, listOf(BigFraction.ONE, BigFraction.ofLong(-2)), LinearOp.LE, BigFraction.ofLong(-1),
             ),
-            ExactLinear.of(
+            Linear.exact(
                 refs, listOf(BigFraction.ofLong(2).reciprocal(), BigFraction.ofLong(-1)),
                 LinearOp.LE, BigFraction.ofLong(-2).reciprocal(),
             ),
@@ -250,14 +249,15 @@ class ArmNeedsTest {
         val refs = intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1))
         val wide = BigFraction.of(parseBigInt("18446744073709551617"), BIG_ONE)
         val rows = listOf(
-            ExactLinear.of(
-                refs, listOf(BigFraction.ONE, BigFraction.ONE), LinearOp.LE, BigFraction.ONE, activator = 0,
+            Linear.exact(
+                refs, listOf(BigFraction.ONE, BigFraction.ONE), LinearOp.LE, BigFraction.ONE,
+                reification = Linear.Reification.EQUIVALENT, activatorLit = Lit.make(0, true),
             ),
-            ExactLinear.of(
+            Linear.exact(
                 intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
                 listOf(BigFraction.ONE, BigFraction.ONE), LinearOp.LE, BigFraction.ONE,
             ),
-            ExactLinear.of(refs, listOf(wide, BigFraction.ONE), LinearOp.LE, BigFraction.ONE),
+            Linear.exact(refs, listOf(wide, BigFraction.ONE), LinearOp.LE, BigFraction.ONE),
         )
         for (row in rows) {
             val model = Problem(
@@ -288,11 +288,11 @@ class ArmNeedsTest {
     fun `binary equality objectives should recognize ordinary and exact rows`() {
         val rows = listOf(
             Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 1),
-            ExactLinear.of(
+            Linear.exact(
                 intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
                 listOf(BigFraction.ONE, BigFraction.ONE), LinearOp.EQ, BigFraction.ONE,
             ),
-            ExactLinear.of(
+            Linear.exact(
                 intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
                 List(2) { BigFraction.ofLong(2).reciprocal() },
                 LinearOp.EQ, BigFraction.ofLong(2).reciprocal(),
@@ -342,16 +342,16 @@ class ArmNeedsTest {
             Triple(Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 1), 0, 0),
             Triple(Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1), 0, 0),
             Triple(Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.NE, 1), 0, 0),
-            Triple(ExactLinear.of(refs, listOf(wide, BigFraction.ONE), LinearOp.EQ, BigFraction.ONE), 0, 0),
+            Triple(Linear.exact(refs, listOf(wide, BigFraction.ONE), LinearOp.EQ, BigFraction.ONE), 0, 0),
             Triple(
-                ExactLinear.of(
-                    refs, listOf(BigFraction.ONE, BigFraction.ONE), LinearOp.EQ,
-                    BigFraction.ONE, activator = 0,
+                Linear.exact(
+                    refs, listOf(BigFraction.ONE, BigFraction.ONE), LinearOp.EQ, BigFraction.ONE,
+                    reification = Linear.Reification.EQUIVALENT, activatorLit = Lit.make(0, true),
                 ),
                 1, 0,
             ),
             Triple(
-                ExactLinear.of(
+                Linear.exact(
                     intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
                     listOf(BigFraction.ONE, BigFraction.ONE), LinearOp.EQ, BigFraction.ONE,
                 ),
@@ -378,11 +378,11 @@ class ArmNeedsTest {
         val model = Problem(
             0, 3, Array(3) { IntDomain(0, 1) },
             listOf(
-                ExactLinear.of(
+                Linear.exact(
                     intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
                     List(2) { BigFraction.ONE }, LinearOp.EQ, BigFraction.ONE,
                 ),
-                ExactLinear.of(
+                Linear.exact(
                     intArrayOf(Term.ofIntVar(1), Term.ofIntVar(2)),
                     List(2) { BigFraction.ONE }, LinearOp.GE, BigFraction.ONE,
                 ),

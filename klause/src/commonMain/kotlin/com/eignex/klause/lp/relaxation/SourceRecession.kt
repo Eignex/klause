@@ -2,7 +2,6 @@ package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
@@ -102,7 +101,6 @@ private fun keepsWithinTolerance(factor: Factor, point: Sample, direction: List<
             indicator.form.rows.all { it.keeps(point, direction, sided = false) }
     }
     return when (factor) {
-        is ExactLinear -> factor.keeps(point, direction, sided = false)
         is Linear -> factor.keepsLinear(point, direction, sided = false)
         is Abs -> {
             if (!factor.isReal) return false
@@ -134,7 +132,6 @@ private fun keeps(factor: Factor, point: Sample, direction: List<BigFraction>): 
     }
     return when (factor) {
         is AllDifferent -> factor.isAffine && factor.keeps(point, direction)
-        is ExactLinear -> factor.keeps(point, direction)
         is Linear -> factor.keepsLinear(point, direction, sided = true)
 
         is Power -> {

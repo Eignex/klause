@@ -1,6 +1,5 @@
 package com.eignex.klause.lowering
 
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.ir.Factor
@@ -76,14 +75,14 @@ private fun extremumRow(
     value: BigFraction?,
     op: LinearOp,
     slack: BigFraction,
-): ExactLinear {
+): Linear {
     val shift = if (op == LinearOp.GE) slack.negated() else slack
     return if (operand == null) {
         val side = requireNotNull(value) + shift
         val bound = if (!slack.isZero && Term.isReal(result)) side.withinFloatSide(op) else side
-        ExactLinear.of(intArrayOf(result), listOf(BigFraction.ONE), op, bound)
+        Linear.exact(intArrayOf(result), listOf(BigFraction.ONE), op, bound)
     } else {
-        ExactLinear.of(intArrayOf(result, operand.term),
+        Linear.exact(intArrayOf(result, operand.term),
             listOf(BigFraction.ONE, if (operand.negated) BigFraction.ONE else BigFraction.MINUS_ONE),
             op, shift)
     }

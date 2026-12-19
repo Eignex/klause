@@ -1,6 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.factor.arithmetic.ExactLinear
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearObjectiveSpec
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
@@ -137,7 +137,7 @@ private fun Compiler.Builder.assertRealRelation(op: String, a: RealComb, b: Real
     factors.add(realRow(d, linOp, strict))
 }
 
-internal fun Compiler.Builder.realRow(d: RealComb, op: LinearOp, strict: Boolean = false): ExactLinear =
+internal fun Compiler.Builder.realRow(d: RealComb, op: LinearOp, strict: Boolean = false): Linear =
     exactRealRow(d, op, strict)
 
 private fun exactRealRow(
@@ -145,9 +145,11 @@ private fun exactRealRow(
     op: LinearOp,
     strict: Boolean,
     activator: Int = LinearRow.ALWAYS,
-): ExactLinear = ExactLinear.of(
+): Linear = Linear.exact(
     (d.intCoeffs.keys.map(Term::ofIntVar) + d.realCoeffs.keys.map(Term::ofRealVar)).toIntArray(),
-    d.intCoeffs.values.toList() + d.realCoeffs.values.toList(), op, d.constant.negated(), strict, activator,
+    d.intCoeffs.values.toList() + d.realCoeffs.values.toList(), op, d.constant.negated(), strict,
+    reification = if (activator == LinearRow.ALWAYS) Linear.Reification.NONE else Linear.Reification.EQUIVALENT,
+    activatorLit = if (activator == LinearRow.ALWAYS) Lit.NONE else Lit.make(activator, true),
 )
 
 // An equality is the conjunction of its two inequality atoms, since its complement is a disjunction no single

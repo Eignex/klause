@@ -2,8 +2,8 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.arithmetic.real.ExactRealExpression
 import com.eignex.klause.arithmetic.real.ExactRealValue
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.ExactRealEquality
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.scheduling.Cumulative
@@ -105,7 +105,7 @@ class SharedTranscendentalModelTest {
     @Test
     fun `source setup should retain native enforcement when an alternate encoder needs an open integer`() {
         val global = AllDifferent(intArrayOf(1, 2), 0, 2)
-        val row = ExactLinear.of(intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
+        val row = Linear.exact(intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
             listOf(BigFraction.ONE, BigFraction.ONE), LinearOp.EQ, BigFraction.ofLong(5))
         val factors = Problem(0, 3, arrayOf(IntDomain(1, 1), IntDomain(0, 1), IntDomain(1, 1)),
             arrayOf(global, row, ExactRealEquality(SourceRealId(0), ExactRealValue(ExactRealExpression.Pi))),
@@ -248,9 +248,9 @@ class SharedTranscendentalModelTest {
 
     @Test
     fun `an unsupported factor should prevent installing its arithmetic prefix`() {
-        val row = ExactLinear.of(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
+        val row = Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
             LinearOp.GE, BigFraction.ZERO)
-        val other = ExactLinear.of(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
+        val other = Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
             LinearOp.LE, BigFraction.ONE)
         val model = Problem(0, 0, emptyArray(), arrayOf(row, other), numRealVars = 1,
             realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))

@@ -3,7 +3,7 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
 import com.eignex.klause.compile.compile
-import com.eignex.klause.factor.arithmetic.ExactLinear
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.PolynomialRealFormula
@@ -43,9 +43,9 @@ class SharedPolynomialModelTest {
         for (support in listOf(EncoderSupport.UNSUPPORTED, EncoderSupport.RELAXATION_ONLY,
             EncoderSupport.CONDITIONED)) {
             for (reverse in listOf(false, true)) {
-                val row = ExactLinear.of(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
+                val row = Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
                     LinearOp.GE, BigFraction.ZERO)
-                val excluded = ExactLinear.of(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
+                val excluded = Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
                     LinearOp.LE, BigFraction.ONE)
                 val factors = if (reverse) arrayOf<Factor>(excluded, row) else arrayOf<Factor>(row, excluded)
                 val source = Problem(1, 0, emptyArray(), factors, numRealVars = 1,
@@ -76,7 +76,7 @@ class SharedPolynomialModelTest {
     @Test
     fun `polynomial preflight exhaustion should retain spent work without installing a prefix`() {
         val source = Problem(0, 0, emptyArray(), Array<Factor>(3) {
-            ExactLinear.of(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE), LinearOp.GE, BigFraction.ZERO)
+            Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE), LinearOp.GE, BigFraction.ZERO)
         }, numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         var installed = 0
         var charged = 0L
@@ -102,7 +102,7 @@ class SharedPolynomialModelTest {
 
     @Test
     fun `a polynomial installer observing a transient stop should withhold its completed emissions`() {
-        val row = ExactLinear.of(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
+        val row = Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
             LinearOp.GE, BigFraction.ZERO)
         val source = Problem(0, 0, emptyArray(), arrayOf(row), numRealVars = 1,
             realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
@@ -126,7 +126,7 @@ class SharedPolynomialModelTest {
     @Test
     fun `an admitted polynomial scope should still honor actual installer declines`() {
         val source = Problem(0, 0, emptyArray(), Array<Factor>(2) {
-            ExactLinear.of(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE), LinearOp.GE, BigFraction.ZERO)
+            Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE), LinearOp.GE, BigFraction.ZERO)
         }, numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         var installed = 0
         var decline: EncoderDecline? = null
@@ -147,7 +147,7 @@ class SharedPolynomialModelTest {
 
     @Test
     fun `a polynomial installer emitting no relation should not produce a model`() {
-        val row = ExactLinear.of(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
+        val row = Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
             LinearOp.GE, BigFraction.ZERO)
         val source = Problem(0, 0, emptyArray(), arrayOf(row), numRealVars = 1,
             realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
@@ -164,7 +164,7 @@ class SharedPolynomialModelTest {
 
     @Test
     fun `a polynomial receiver should reject another source capture before installing`() {
-        val row = ExactLinear.of(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
+        val row = Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
             LinearOp.GE, BigFraction.ZERO)
         val source = Problem(0, 0, emptyArray(), arrayOf(row), numRealVars = 1,
             realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))

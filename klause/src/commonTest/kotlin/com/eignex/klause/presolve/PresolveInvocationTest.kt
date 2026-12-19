@@ -1,7 +1,6 @@
 package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.arithmetic.ComparisonClause
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Cardinality
@@ -490,7 +489,7 @@ class PresolveInvocationTest {
     @Test
     fun `probing without integer columns should retain constant row refutation`() {
         val problem = Problem(0, 0, emptyArray(), listOf(
-            ExactLinear.of(intArrayOf(), emptyList(), LinearOp.LE, BigFraction.ONE.negated()),
+            Linear.exact(intArrayOf(), emptyList(), LinearOp.LE, BigFraction.ONE.negated()),
         ))
         val budget = PresolveBudget(Long.MAX_VALUE)
 

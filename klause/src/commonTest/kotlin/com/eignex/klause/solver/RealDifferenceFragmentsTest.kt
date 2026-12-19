@@ -1,6 +1,6 @@
 package com.eignex.klause.solver
 
-import com.eignex.klause.factor.arithmetic.ExactLinear
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -44,7 +44,7 @@ class RealDifferenceFragmentsTest {
         val problem = Problem(
             0, 1, arrayOf(IntDomain(0, 1)),
             arrayOf(
-                ExactLinear.of(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
+                Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
                     LinearOp.EQ, BigFraction.ONE),
                 Element.real(0, 0, doubleArrayOf(0.0, 1.0), indexOffset = 0),
             ),
@@ -71,11 +71,11 @@ class RealDifferenceFragmentsTest {
     @Test
     fun `a strict real cycle should refute an open source guard`() {
         val problem = Problem(1, 0, emptyArray(), arrayOf(
-            ExactLinear.of(intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
+            Linear.exact(intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
                 listOf(BigFraction.ONE, BigFraction.ONE.negated()), LinearOp.LE, BigFraction.ZERO),
-            ExactLinear.of(intArrayOf(Term.ofRealVar(1), Term.ofRealVar(0)),
+            Linear.exact(intArrayOf(Term.ofRealVar(1), Term.ofRealVar(0)),
                 listOf(BigFraction.ONE, BigFraction.ONE.negated()), LinearOp.LE, BigFraction.ZERO,
-                strict = true, activator = 0),
+                strict = true, Linear.Reification.EQUIVALENT, Lit.make(0, true)),
         ), numRealVars = 2, realLower = DoubleArray(2) { Double.NEGATIVE_INFINITY },
             realUpper = DoubleArray(2) { Double.POSITIVE_INFINITY }).bake()
             .withRealDifferenceSystem(ExecutionControl.Never)
@@ -91,10 +91,10 @@ class RealDifferenceFragmentsTest {
     @Test
     fun `a strict comparison complement should retain its equality boundary`() {
         val problem = Problem(1, 0, emptyArray(), arrayOf(
-            ExactLinear.of(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
+            Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
                 LinearOp.EQ, BigFraction.ZERO),
-            ExactLinear.of(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
-                LinearOp.LE, BigFraction.ZERO, strict = true, activator = 0),
+            Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
+                LinearOp.LE, BigFraction.ZERO, strict = true, Linear.Reification.EQUIVALENT, Lit.make(0, true)),
         ), numRealVars = 1, realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY)).bake()
             .withRealDifferenceSystem(ExecutionControl.Never)
@@ -111,9 +111,9 @@ class RealDifferenceFragmentsTest {
     @Test
     fun `a guarded real path should exclude its contradictory table selection`() {
         val problem = Problem(1, 1, arrayOf(IntDomain(0, 1)), arrayOf(
-            ExactLinear.of(intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
+            Linear.exact(intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
                 listOf(BigFraction.ONE, BigFraction.ONE.negated()), LinearOp.LE, BigFraction.ZERO,
-                strict = true, activator = 0),
+                strict = true, Linear.Reification.EQUIVALENT, Lit.make(0, true)),
             Element.real(0, 0, intArrayOf(1, 2), indexOffset = 0),
         ), numRealVars = 3, realLower = DoubleArray(3) { Double.NEGATIVE_INFINITY },
             realUpper = DoubleArray(3) { Double.POSITIVE_INFINITY }).bake()
@@ -134,9 +134,9 @@ class RealDifferenceFragmentsTest {
     @Test
     fun `a sibling should release a table exclusion and retract its selected edges`() {
         val problem = Problem(1, 1, arrayOf(IntDomain(0, 1)), arrayOf(
-            ExactLinear.of(intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
+            Linear.exact(intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
                 listOf(BigFraction.ONE, BigFraction.ONE.negated()), LinearOp.LE, BigFraction.ZERO,
-                strict = true, activator = 0),
+                strict = true, Linear.Reification.EQUIVALENT, Lit.make(0, true)),
             Element.real(0, 0, intArrayOf(1, 2), indexOffset = 0),
         ), numRealVars = 3, realLower = DoubleArray(3) { Double.NEGATIVE_INFINITY },
             realUpper = DoubleArray(3) { Double.POSITIVE_INFINITY }).bake()
@@ -163,7 +163,7 @@ class RealDifferenceFragmentsTest {
     @Test
     fun `table atoms should belong to each receiving propagation state`() {
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) }, arrayOf(
-            ExactLinear.of(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
+            Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
                 LinearOp.EQ, BigFraction.ONE),
             Element.real(0, 0, doubleArrayOf(0.0, 1.0), indexOffset = 0),
         ), numRealVars = 1, realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
@@ -186,7 +186,7 @@ class RealDifferenceFragmentsTest {
     @Test
     fun `integer remapping should leave private real graph vertices independent`() {
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) }, arrayOf(
-            ExactLinear.of(intArrayOf(Term.ofRealVar(2)), listOf(BigFraction.ONE),
+            Linear.exact(intArrayOf(Term.ofRealVar(2)), listOf(BigFraction.ONE),
                 LinearOp.EQ, BigFraction.ONE),
             Element.real(1, 2, doubleArrayOf(0.0, 1.0), indexOffset = 0),
         ), numRealVars = 3, realLower = DoubleArray(3) { Double.NEGATIVE_INFINITY },
@@ -207,9 +207,9 @@ class RealDifferenceFragmentsTest {
     @Test
     fun `unsupported real rows should supply no graph contradiction`() {
         val problem = Problem(0, 0, emptyArray(), arrayOf(
-            ExactLinear.of(intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
+            Linear.exact(intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
                 listOf(BigFraction.ONE, BigFraction.ONE), LinearOp.LE, BigFraction.ONE.negated()),
-            ExactLinear.of(intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
+            Linear.exact(intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
                 listOf(BigFraction.ONE, BigFraction.ONE.negated()), LinearOp.LE, BigFraction.ZERO),
         ), numRealVars = 2, realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY)).bake()
@@ -245,9 +245,9 @@ class RealDifferenceFragmentsTest {
     fun `a positive fractional cycle should retain feasible strict rows`() {
         val half = BigFraction.of(bigIntOf(1), bigIntOf(2))
         val problem = Problem(0, 0, emptyArray(), arrayOf(
-            ExactLinear.of(intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
+            Linear.exact(intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
                 listOf(BigFraction.ONE, BigFraction.ONE.negated()), LinearOp.LE, half, strict = true),
-            ExactLinear.of(intArrayOf(Term.ofRealVar(1), Term.ofRealVar(0)),
+            Linear.exact(intArrayOf(Term.ofRealVar(1), Term.ofRealVar(0)),
                 listOf(BigFraction.ONE, BigFraction.ONE.negated()), LinearOp.LE, BigFraction.ZERO),
         ), numRealVars = 2, realLower = DoubleArray(2) { Double.NEGATIVE_INFINITY },
             realUpper = DoubleArray(2) { Double.POSITIVE_INFINITY }).bake()
@@ -263,9 +263,9 @@ class RealDifferenceFragmentsTest {
     @Test
     fun `an unconditional strict real cycle should explain a root contradiction`() {
         val problem = Problem(0, 0, emptyArray(), arrayOf(
-            ExactLinear.of(intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
+            Linear.exact(intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
                 listOf(BigFraction.ONE, BigFraction.ONE.negated()), LinearOp.LE, BigFraction.ZERO, strict = true),
-            ExactLinear.of(intArrayOf(Term.ofRealVar(1), Term.ofRealVar(0)),
+            Linear.exact(intArrayOf(Term.ofRealVar(1), Term.ofRealVar(0)),
                 listOf(BigFraction.ONE, BigFraction.ONE.negated()), LinearOp.LE, BigFraction.ZERO),
         ), numRealVars = 2, realLower = DoubleArray(2) { Double.NEGATIVE_INFINITY },
             realUpper = DoubleArray(2) { Double.POSITIVE_INFINITY }).bake()
@@ -282,7 +282,7 @@ class RealDifferenceFragmentsTest {
     @Test
     fun `finite preparation should retain source factors alongside real graph deductions`() {
         val problem = Problem(0, 1, arrayOf(IntDomain(0, 1)), arrayOf(
-            ExactLinear.of(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
+            Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
                 LinearOp.EQ, BigFraction.ONE),
             Element.real(0, 0, doubleArrayOf(0.0, 1.0), indexOffset = 0),
         ), numRealVars = 1, realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
@@ -306,7 +306,7 @@ class RealDifferenceFragmentsTest {
         val semantics = SourceSemantics(SourceFormat.IR,
             feasibilityTolerance = SourceTolerance(absolute = SemanticRational.ONE)).resolve()
         val problem = Problem(0, 0, emptyArray(), arrayOf(
-            ExactLinear.of(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
+            Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
                 LinearOp.LE, BigFraction.ZERO),
         ), numRealVars = 1, realLower = doubleArrayOf(1.0), realUpper = doubleArrayOf(2.0),
             semantics = semantics).bake()

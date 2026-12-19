@@ -1,6 +1,5 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.PreparedFactorProjections
@@ -22,9 +21,7 @@ internal class LinearCompletionEncoding(private val encoders: PreparedFactorProj
             var independent = encoders.providers.encoder === BuiltInEncoderProvider
             for (factor in encoders.problem.factors) {
                 if (cancellation()) return null
-                if (factor.variables.reals.isNotEmpty() && (factor !is Linear || !factor.isUnconditional) &&
-                    factor !is ExactLinear
-                ) {
+                if (factor.variables.reals.isNotEmpty() && (factor !is Linear || !factor.isUnconditional)) {
                     independent = false
                 }
             }

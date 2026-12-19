@@ -494,8 +494,11 @@ class LocalSearchEngineTest {
                         mapOf(0 to 3L),
                         details = mapOf(
                             "op" to "LE",
+                            "strict" to "false",
+                            "activator" to "always",
                             "bound" to "-10",
                             "term.0" to "-1:i0",
+                            "i0.domain" to "0:3",
                             "omittedTerms" to "0",
                             "activity" to "-3",
                             "i0.definition.kind" to "none",

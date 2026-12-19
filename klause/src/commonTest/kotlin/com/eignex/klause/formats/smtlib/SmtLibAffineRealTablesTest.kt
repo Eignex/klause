@@ -1,7 +1,7 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.factor.arithmetic.ExactLinear
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
@@ -31,12 +31,13 @@ class SmtLibAffineRealTablesTest {
             """.trimIndent(),
         )
 
-        val row = source.model.factors.filterIsInstance<ExactLinear>()
+        val row = source.model.factors.filterIsInstance<Linear>()
             .single { it.activator == LinearRow.ALWAYS && it.size == 3 }
+        val constants = checkNotNull(row.integralConstants)
 
         assertEquals(LinearOp.EQ, row.relation)
-        assertEquals(listOf("-10", "-6", "10"), (0 until row.size).map { row.constants.exactCoeff(it).toString() })
-        assertEquals("-50", row.constants.exactBound.toString())
+        assertEquals(listOf("-10", "-6", "10"), (0 until row.size).map { constants.exactCoeff(it).toString() })
+        assertEquals("-50", constants.exactBound.toString())
         assertEquals(0, source.model.numIntVars)
         assertEquals(3, source.model.numRealVars)
     }
@@ -82,7 +83,7 @@ class SmtLibAffineRealTablesTest {
                 """.trimIndent(),
             )
 
-            val rows = source.model.factors.filterIsInstance<ExactLinear>()
+            val rows = source.model.factors.filterIsInstance<Linear>()
                 .filter { it.activator == LinearRow.ALWAYS && it.size == 3 }
 
             assertTrue(rows.isEmpty(), last)
@@ -103,7 +104,7 @@ class SmtLibAffineRealTablesTest {
             """.trimIndent(),
         )
 
-        val rows = source.model.factors.filterIsInstance<ExactLinear>().filter { it.activator == LinearRow.ALWAYS }
+        val rows = source.model.factors.filterIsInstance<Linear>().filter { it.activator == LinearRow.ALWAYS }
 
         assertTrue(rows.isEmpty())
     }
@@ -123,11 +124,12 @@ class SmtLibAffineRealTablesTest {
             """.trimIndent(),
         )
 
-        val row = source.model.factors.filterIsInstance<ExactLinear>()
+        val row = source.model.factors.filterIsInstance<Linear>()
             .single { it.activator == LinearRow.ALWAYS && it.size == 3 }
+        val constants = checkNotNull(row.integralConstants)
 
-        assertEquals(listOf("-1", "-1", "1"), (0 until row.size).map { row.constants.exactCoeff(it).toString() })
-        assertEquals("0", row.constants.exactBound.toString())
+        assertEquals(listOf("-1", "-1", "1"), (0 until row.size).map { constants.exactCoeff(it).toString() })
+        assertEquals("0", constants.exactBound.toString())
     }
 
     @Test
@@ -145,7 +147,7 @@ class SmtLibAffineRealTablesTest {
             """.trimIndent(),
         )
 
-        val rows = source.model.factors.filterIsInstance<ExactLinear>()
+        val rows = source.model.factors.filterIsInstance<Linear>()
             .filter { it.activator == LinearRow.ALWAYS && it.size == 3 }
 
         assertTrue(rows.isEmpty())
@@ -219,11 +221,11 @@ class SmtLibAffineRealTablesTest {
             capture.implication(intArrayOf(2000 + 2 * assignment, 900), trueLiteral = -1)
         }
 
-        val rows = capture.infer().filterIsInstance<ExactLinear>()
+        val rows = capture.infer().filterIsInstance<Linear>()
 
         assertEquals(1, rows.size)
         assertEquals(3, rows.single().size)
-        assertEquals("0", rows.single().constants.exactBound.toString())
+        assertEquals("0", checkNotNull(rows.single().integralConstants).exactBound.toString())
     }
 
     @Test
@@ -250,11 +252,12 @@ class SmtLibAffineRealTablesTest {
             capture.implication(intArrayOf(1000 + 2 * assignment, 200 + 2 * assignment.countOneBits()), -1)
         }
 
-        val row = capture.infer().filterIsInstance<ExactLinear>().single()
+        val row = capture.infer().filterIsInstance<Linear>().single()
+        val constants = checkNotNull(row.integralConstants)
 
         assertEquals(3, row.size)
-        assertEquals(listOf("-1", "-1", "1"), (0 until row.size).map { row.constants.exactCoeff(it).toString() })
-        assertEquals("0", row.constants.exactBound.toString())
+        assertEquals(listOf("-1", "-1", "1"), (0 until row.size).map { constants.exactCoeff(it).toString() })
+        assertEquals("0", constants.exactBound.toString())
     }
 
     @Test
@@ -273,11 +276,12 @@ class SmtLibAffineRealTablesTest {
             """.trimIndent(),
         )
 
-        val row = source.model.factors.filterIsInstance<ExactLinear>()
+        val row = source.model.factors.filterIsInstance<Linear>()
             .single { it.activator == LinearRow.ALWAYS && it.size == 3 }
+        val constants = checkNotNull(row.integralConstants)
 
         assertEquals(listOf("-2", "-18446744073709551615", "36893488147419103230"),
-            (0 until row.size).map { row.constants.exactCoeff(it).toString() })
-        assertEquals("18446744073709551616", row.constants.exactBound.toString())
+            (0 until row.size).map { constants.exactCoeff(it).toString() })
+        assertEquals("18446744073709551616", constants.exactBound.toString())
     }
 }

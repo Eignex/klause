@@ -1,6 +1,5 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearPropagator
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
@@ -62,10 +61,10 @@ class GuardedIntegerSourceTest {
     fun `compact exact integer sources should derive a mapped consumed row`() {
         val native = PropagationSession(Problem(0, 3,
             arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)), arrayOf(
-                ExactLinear.of(IntArray(3) { Term.ofIntVar(it) },
+                Linear.exact(IntArray(3) { Term.ofIntVar(it) },
                     listOf(BigFraction.ofLong(2), BigFraction.ONE, BigFraction.MINUS_ONE),
                     LinearOp.LE, BigFraction.ZERO),
-                ExactLinear.of(IntArray(2) { Term.ofIntVar(it) },
+                Linear.exact(IntArray(2) { Term.ofIntVar(it) },
                     listOf(BigFraction.ofLong(2), BigFraction.MINUS_ONE), LinearOp.LE, BigFraction.ZERO),
             )), pbLearning = false).apply { enableIntegerRowLearning() }
         val cp = CpSearchComponent(native, intArrayOf(4, 7, 9))
@@ -83,11 +82,14 @@ class GuardedIntegerSourceTest {
     }
 
     @Test
-    fun `activated exact rows should retain clause fallback in either guard state`() {
+    fun `implied exact rows should retain clause fallback in either guard state`() {
         for (truth in listOf(false, true)) {
             val state = PropagationState(Problem(1, 1, arrayOf(IntDomain(0, 6)), arrayOf(
-                ExactLinear.of(intArrayOf(Term.ofIntVar(0)), listOf(BigFraction.ONE),
-                    LinearOp.LE, BigFraction.ofLong(3), activator = 0),
+                Linear.exact(
+                    intArrayOf(Term.ofIntVar(0)), listOf(BigFraction.ONE),
+                    LinearOp.LE, BigFraction.ofLong(3),
+                    reification = Linear.Reification.IMPLIED, activatorLit = Lit.make(0, true),
+                ),
             )), Assumptions.None)
             assertTrue(state.pinBool(0, truth))
 
@@ -98,9 +100,46 @@ class GuardedIntegerSourceTest {
     }
 
     @Test
+    fun `mixed real exact rows should decline integer source discovery`() {
+        val state = PropagationState(Problem(
+            1, 1, arrayOf(IntDomain(0, 6)), arrayOf(
+                Linear.exact(
+                    intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
+                    listOf(BigFraction.ONE, BigFraction.ONE),
+                    LinearOp.LE, BigFraction.ofLong(3),
+                    reification = Linear.Reification.EQUIVALENT, activatorLit = Lit.make(0, true),
+                ),
+            ), numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0),
+        ), Assumptions.None)
+        assertTrue(state.pinBool(0, true))
+
+        val source = GuardedIntegerSource(state).source(0)
+
+        assertNull(source)
+    }
+
+    @Test
+    fun `equivalent exact integer rows should supply guarded sources in either guard state`() {
+        for (truth in listOf(false, true)) {
+            val state = PropagationState(Problem(1, 1, arrayOf(IntDomain(0, 6)), arrayOf(
+                Linear.exact(
+                    intArrayOf(Term.ofIntVar(0)), listOf(BigFraction.ONE),
+                    LinearOp.LE, BigFraction.ofLong(3),
+                    reification = Linear.Reification.EQUIVALENT, activatorLit = Lit.make(0, true),
+                ),
+            )), Assumptions.None)
+            assertTrue(state.pinBool(0, truth))
+
+            val source = GuardedIntegerSource(state).source(0)
+
+            assertEquals(Lit.make(0, truth), assertNotNull(source).guard)
+        }
+    }
+
+    @Test
     fun `a wide exact projection should supply a normalized integer source`() {
         val state = PropagationState(Problem(0, 1, arrayOf(IntDomain(0, 6)), arrayOf(
-            ExactLinear.of(intArrayOf(Term.ofIntVar(0)), listOf(BigFraction.ofLong(Long.MIN_VALUE)),
+            Linear.exact(intArrayOf(Term.ofIntVar(0)), listOf(BigFraction.ofLong(Long.MIN_VALUE)),
                 LinearOp.LE, BigFraction.ZERO),
         )), Assumptions.None)
 

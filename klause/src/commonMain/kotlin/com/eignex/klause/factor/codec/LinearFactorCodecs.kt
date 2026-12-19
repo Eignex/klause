@@ -2,7 +2,6 @@ package com.eignex.klause.factor.codec
 
 import com.eignex.klause.arithmetic.json.BigIntSerializer
 import com.eignex.klause.factor.arithmetic.ComparisonClause
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
@@ -10,7 +9,6 @@ import com.eignex.klause.factor.arithmetic.LinearStorage
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.splitRealConsts
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.LinearRowSet
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
@@ -67,22 +65,8 @@ internal class ReifiedLinearPayload(
     @Serializable(with = BigIntSerializer::class) val wideBound: BigInt? = null,
 )
 
-// Exact row over `Term` codes; `activator`, when present, is the Boolean variable equivalent to it.
 @Serializable
-internal class ExactLinearPayload(
-    val terms: IntArray,
-    val coefficients: List<
-        @Serializable(with = BigIntSerializer::class)
-        BigInt,
-        >,
-    @Serializable(with = BigIntSerializer::class) val bound: BigInt,
-    val op: LinearOp,
-    val strict: Boolean = false,
-    val activator: Int? = null,
-)
-
-@Serializable
-internal class LinearIndicatorPayload(val indicator: Int, val whenOne: Boolean, val row: ExactLinearPayload)
+internal class LinearIndicatorPayload(val indicator: Int, val whenOne: Boolean, val row: LinearPayload)
 
 @Serializable
 internal class LinearIntervalIndicatorPayload(
@@ -259,7 +243,7 @@ private fun LinearPayload.toLinear(): Linear {
         return Linear.exact(refs, coeffs, op, rhs, strict, reification, act)
     }
     val refs = buildTaggedRefs(bLits, vars, rVars)
-    val coeffs = exactIntervalCoeffs(coefficients, wideCoefficients)
+    val coeffs = exactIntervalCoeffs(coefficients, wideCoefficients, refs.size)
     return Linear.exactInterval(
         refs,
         coeffs,
@@ -288,13 +272,15 @@ private fun exactSinglePayload(
     wideCoefficients: List<BigInt>?,
     wideBound: BigInt?,
 ): Pair<List<BigFraction>, BigFraction> = when {
-    coefficients != null && bound != null -> {
+    bound != null -> {
         require(wideCoefficients == null && wideBound == null) { "row cannot state both compact and wide constants" }
-        List(coefficients.size) { BigFraction.ofLong(coefficients[it]) } to BigFraction.ofLong(bound)
+        val c = coefficients ?: LongArray(0)
+        List(c.size) { BigFraction.ofLong(c[it]) } to BigFraction.ofLong(bound)
     }
-    wideCoefficients != null && wideBound != null -> {
-        require(coefficients == null && bound == null) { "row cannot state both compact and wide constants" }
-        wideCoefficients.map { BigFraction.of(it, BIG_ONE) } to BigFraction.of(wideBound, BIG_ONE)
+    wideBound != null -> {
+        require(coefficients == null) { "row cannot state both compact and wide constants" }
+        val c = wideCoefficients ?: emptyList()
+        c.map { BigFraction.of(it, BIG_ONE) } to BigFraction.of(wideBound, BIG_ONE)
     }
     else -> throw IllegalArgumentException("integral linear row needs compact or wide constants")
 }
@@ -302,38 +288,15 @@ private fun exactSinglePayload(
 private fun exactIntervalCoeffs(
     coefficients: LongArray?,
     wideCoefficients: List<BigInt>?,
+    expectedSize: Int,
 ): List<BigFraction> = when {
     coefficients != null -> {
         require(wideCoefficients == null) { "row cannot state both compact and wide constants" }
         List(coefficients.size) { BigFraction.ofLong(coefficients[it]) }
     }
     wideCoefficients != null -> wideCoefficients.map { BigFraction.of(it, BIG_ONE) }
+    expectedSize == 0 -> emptyList()
     else -> throw IllegalArgumentException("integral linear interval needs compact or wide constants")
-}
-
-private fun ExactLinear.payload(): ExactLinearPayload {
-    val c = constants
-    return ExactLinearPayload(
-        terms = IntArray(size) { ref(it) },
-        coefficients = List(size) { c.exactCoeff(it) },
-        bound = c.exactBound,
-        op = relation,
-        strict = strict,
-        activator = activator.takeUnless { it == LinearRow.ALWAYS },
-    )
-}
-
-// Stored rows are already integral and canonical, so the factory keeps them as written.
-private fun ExactLinearPayload.toExactLinear(): ExactLinear {
-    require(terms.size == coefficients.size) { "terms and coefficients must align" }
-    return ExactLinear.of(
-        terms,
-        coefficients.map { BigFraction.of(it, BIG_ONE) },
-        op,
-        BigFraction.of(bound, BIG_ONE),
-        strict,
-        activator ?: LinearRow.ALWAYS,
-    )
 }
 
 internal fun linearFactorCodecs(): List<FactorCodec<*, *>> = listOf(
@@ -354,11 +317,10 @@ internal fun linearFactorCodecs(): List<FactorCodec<*, *>> = listOf(
             )
         },
     ),
-    factorCodec<ExactLinear, ExactLinearPayload>("exactLinear", { it.payload() }, { it.toExactLinear() }),
     factorCodec<LinearIndicator, LinearIndicatorPayload>(
         "linearIndicator",
         { LinearIndicatorPayload(it.indicator, it.whenOne, it.row.payload()) },
-        { LinearIndicator(it.indicator, it.whenOne, it.row.toExactLinear()) },
+        { LinearIndicator(it.indicator, it.whenOne, it.row.toLinear()) },
     ),
     factorCodec<LinearIntervalIndicator, LinearIntervalIndicatorPayload>(
         "linearIntervalIndicator",

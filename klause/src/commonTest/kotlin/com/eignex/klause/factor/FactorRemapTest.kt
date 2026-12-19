@@ -1,7 +1,6 @@
 package com.eignex.klause.factor
 
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
@@ -143,7 +142,7 @@ class FactorRemapTest {
             bound = 1.5,
         )
 
-        val out = row.remap(withReals) as Linear
+        val out = row.remap(withReals)
 
         assertEquals(listOf(100), out.vars.toList())
         assertEquals(listOf(23), out.realVars.toList())
@@ -160,7 +159,7 @@ class FactorRemapTest {
             bound = 1.5,
         )
 
-        val out = row.remap(mapping) as Linear
+        val out = row.remap(mapping)
 
         assertEquals(listOf(3), out.realVars.toList())
     }
@@ -168,7 +167,7 @@ class FactorRemapTest {
     private val permutation = IntArray(64) { (it * 45) % 64 }.let { VarRemap(it, it, it) }
 
     private val keyedFactors: List<Pair<String, Factor>> = listOf(
-        "ExactLinear" to ExactLinear.of(
+        "Linear(exact)" to Linear.exact(
             intArrayOf(Term.ofIntVar(5), Term.ofRealVar(3), Term.ofIntVar(0)),
             listOf(
                 BigFraction.of(bigIntOf(3), bigIntOf(2)),
@@ -177,7 +176,8 @@ class FactorRemapTest {
             ),
             LinearOp.GE,
             BigFraction.ONE,
-            activator = 2,
+            reification = Linear.Reification.EQUIVALENT,
+            activatorLit = Lit.make(2, true),
         ),
         "Increasing" to Increasing(intArrayOf(3, 1, 5), strict = true),
         "Sort" to Sort(intArrayOf(4, 0, 2), intArrayOf(6, 1, 7)),
@@ -288,9 +288,15 @@ class FactorRemapTest {
 
     @Test
     fun `an exact row remapped onto one column should drop the cancelled term from its key`() {
-        val row = ExactLinear.of(
+        val row = Linear.exact(
             intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1), Term.ofIntVar(2)),
             listOf(BigFraction.ofLong(2), BigFraction.ofLong(-2), BigFraction.ofLong(5)),
+            LinearOp.LE,
+            BigFraction.ofLong(3),
+        )
+        val expected = Linear.exact(
+            intArrayOf(Term.ofIntVar(0)),
+            listOf(BigFraction.ofLong(5)),
             LinearOp.LE,
             BigFraction.ofLong(3),
         )
@@ -298,7 +304,7 @@ class FactorRemapTest {
 
         val hash = row.remapStructuralHash(merge)
 
-        assertEquals(row.remap(merge).structuralKey(), row.key(merge))
+        assertEquals(expected.structuralKey(), row.remap(merge).structuralKey())
         assertEquals(row.remap(merge).structuralKey().hashCode(), hash)
     }
 

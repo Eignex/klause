@@ -1,6 +1,5 @@
 package com.eignex.klause.lp.relaxation
 
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.ir.Factor
@@ -243,7 +242,7 @@ class LpPreparationBoundRowsTest {
     fun `guarded strict and nonunit rows should retain their ordinary authority`() {
         val factors = listOf<Factor>(
             ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.LE, 10),
-            ExactLinear.of(intArrayOf(Term.ofIntVar(0)), listOf(BigFraction.ONE),
+            Linear.exact(intArrayOf(Term.ofIntVar(0)), listOf(BigFraction.ONE),
                 LinearOp.LE, BigFraction.ofLong(10), strict = true),
             Linear(intArrayOf(2), intArrayOf(0), LinearOp.LE, 20),
         )

@@ -1,7 +1,6 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.backtrack.NodeBudget
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.checkMpsWitness
@@ -215,7 +214,7 @@ class LocalSearchEngineOptimizationCompletionTest {
             1,
             arrayOf(IntDomain(0, 1)),
             arrayOf<Factor>(
-                ExactLinear.of(
+                Linear.exact(
                     intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
                     listOf(BigFraction.ONE, BigFraction.ONE),
                     LinearOp.GE,
@@ -275,7 +274,7 @@ class LocalSearchEngineOptimizationCompletionTest {
             1,
             arrayOf(IntDomain(0, 1)),
             arrayOf<Factor>(
-                ExactLinear.of(
+                Linear.exact(
                     intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
                     listOf(BigFraction.ONE, BigFraction.ONE),
                     LinearOp.GE,
@@ -312,7 +311,7 @@ class LocalSearchEngineOptimizationCompletionTest {
             1,
             arrayOf(IntDomain(0, 1)),
             arrayOf<Factor>(
-                ExactLinear.of(
+                Linear.exact(
                     intArrayOf(Term.ofIntVar(0)),
                     listOf(BigFraction.ONE),
                     LinearOp.GE,
@@ -348,7 +347,7 @@ class LocalSearchEngineOptimizationCompletionTest {
             1,
             arrayOf(IntDomain(0, 1)),
             arrayOf<Factor>(
-                ExactLinear.of(
+                Linear.exact(
                     intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
                     listOf(BigFraction.ONE, BigFraction.ONE),
                     LinearOp.GE,
@@ -459,7 +458,7 @@ class LocalSearchEngineOptimizationCompletionTest {
             1,
             arrayOf(IntDomain(0, 1)),
             arrayOf<Factor>(
-                ExactLinear.of(
+                Linear.exact(
                     intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
                     listOf(BigFraction.ONE, BigFraction.ONE),
                     LinearOp.GE,

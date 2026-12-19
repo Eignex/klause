@@ -1,6 +1,5 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIntervalPropagator
 import com.eignex.klause.factor.arithmetic.LinearPropagator
@@ -10,12 +9,8 @@ import com.eignex.klause.factor.arithmetic.WideLinearPropagator
 import com.eignex.klause.factor.arithmetic.WideReifiedLinearPropagator
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.factor.table.ElementPropagator
-import com.eignex.klause.ir.IntegerConstants
-import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Term
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.minus
@@ -109,36 +104,6 @@ internal class GuardedIntegerSource(
         if (factorId !in 0 until state.baseFactorCount) return decline("not-original", factorId)
         budget.spend(state.factorIntVars(factorId).size.toLong() + 1)
         return when (val original = state.problem.factors[factorId]) {
-            is ExactLinear -> {
-                if (original.variables.reals.isNotEmpty() || original.variables.boolVars.isNotEmpty()) {
-                    return decline("non-integer-coordinates", factorId)
-                }
-                if (original.activator != LinearRow.ALWAYS || original.strict) {
-                    return decline("exact-activation-or-strictness", factorId)
-                }
-                if (state.factorAt(factorId) is WideLinearPropagator) {
-                    val constants = original.constants as? IntegralConstants ?: return decline("constants", factorId)
-                    val source = state.factorAt(factorId) as WideLinearPropagator
-                    if (source.op == LinearOp.NE || source.op != original.relation ||
-                        source.bound != constants.exactBound ||
-                        source.vars.size != original.size || source.vars.indices.any {
-                            source.vars[it] != Term.intVar(original.ref(it)) ||
-                                source.coeffs[it] != constants.exactCoeff(it)
-                        }) return decline("projection-identity", factorId)
-                    return IntegerSourceRow(source)
-                }
-                val constants = original.constants as? IntegerConstants
-                    ?: return decline("constants", factorId)
-                val source = state.factorAt(factorId) as? LinearPropagator
-                    ?: return decline("projection-kind", factorId)
-                if (source.boolVars.isNotEmpty() || source.op == LinearOp.NE || source.op != original.relation ||
-                    source.bound != constants.bound || source.vars.size != original.size ||
-                    source.vars.indices.any { source.vars[it] != Term.intVar(original.ref(it)) } ||
-                    !source.coeffs.contentEquals(constants.coeffs)) {
-                    return decline("projection-identity-or-operation", factorId)
-                }
-                IntegerSourceRow(source)
-            }
             is Linear -> {
                 if (original.realVars.isNotEmpty() || original.boolLits.isNotEmpty() || original.hasRealStorage) {
                     return decline("real-coordinates", factorId)

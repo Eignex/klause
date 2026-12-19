@@ -396,8 +396,9 @@ class MpsCompilerLoweringTest {
         for (factor in guarded) {
             assertEquals(0, factor.indicator)
             assertEquals(Term.ofIntVar(1), factor.row.ref(0))
-            assertEquals("1", factor.row.constants.exactCoeff(0).toString())
-            assertEquals("3", factor.row.constants.exactBound.toString())
+            val constants = assertNotNull(factor.row.integralConstants)
+            assertEquals("1", constants.exactCoeff(0).toString())
+            assertEquals("3", constants.exactBound.toString())
             assertEquals(LinearOp.LE, factor.row.relation)
         }
         val linear = assertNotNull(source.toLinearSourceProblem())

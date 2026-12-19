@@ -9,8 +9,8 @@ import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.driver.SourceRendering
 import com.eignex.klause.cli.driver.printFiniteLinearSourcePreparation
 import com.eignex.klause.cli.mode.SmtLibMode
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
@@ -70,7 +70,11 @@ class CliModePresolveTest {
             factors = arrayOf(
                 Linear(longArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
                 Linear(longArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
-                ExactLinear.of(intArrayOf(Term.ofIntVar(0)), listOf(BigFraction.ONE), LinearOp.LE, BigFraction.ONE),
+                LinearIndicator(
+                    0,
+                    true,
+                    Linear.exact(intArrayOf(Term.ofIntVar(0)), listOf(BigFraction.ONE), LinearOp.LE, BigFraction.ONE),
+                ),
             ),
             impliedFactorMask = booleanArrayOf(true, false, false),
         )
@@ -78,8 +82,8 @@ class CliModePresolveTest {
         val text = captureStderr { printFiniteLinearSourcePreparation(problem) }
 
         assertTrue("source preparation: factors 3, ints 1, reals 0" in text, text)
-        assertTrue("source preparation factor ExactLinear: total=1, implied=0" in text, text)
         assertTrue("source preparation factor Linear: total=2, implied=1" in text, text)
+        assertTrue("source preparation factor LinearIndicator: total=1, implied=0" in text, text)
     }
 
     @Test

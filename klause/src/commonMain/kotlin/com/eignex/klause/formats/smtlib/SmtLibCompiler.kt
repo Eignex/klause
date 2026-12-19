@@ -1,7 +1,7 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.config.KlauseConfig
-import com.eignex.klause.factor.arithmetic.ExactLinear
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearObjectiveSpec
@@ -320,7 +320,7 @@ internal object Compiler {
 
         internal fun refutedSource(premises: Problem): SmtLibProblem = sourceProblem(null,
             // Open-bound routing reads rows with source coordinates.
-            premises.factors + ExactLinear.of(intArrayOf(), emptyList(), LinearOp.EQ, BigFraction.ONE))
+            premises.factors + Linear.exact(intArrayOf(), emptyList(), LinearOp.EQ, BigFraction.ONE))
 
         private fun sourceProblem(objective: LinearObjectiveSpec?, sourceFactors: Array<Factor>): SmtLibProblem {
             val model = Problem(

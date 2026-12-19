@@ -1,10 +1,8 @@
 package com.eignex.klause.lp.bounding
 
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.lp.compactRelaxationSupported
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPhaseTimer
@@ -164,10 +162,6 @@ private fun Factor.proofRowVariables(token: ExecutionControl): IntArray? = when 
             (isRange || op != LinearOp.NE) &&
             token.reserveProofWork(4L * size * proofRowCount()) &&
             linearForm?.rows?.all { row -> row.compactRelaxationSupported() } == true
-    }
-    is ExactLinear -> intVars.takeIf {
-        !strict && activator == LinearRow.ALWAYS && relation != LinearOp.NE &&
-            token.reserveProofWork(4L * size) && compactRelaxationSupported()
     }
     else -> null
 }

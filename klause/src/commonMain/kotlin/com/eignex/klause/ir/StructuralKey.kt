@@ -99,7 +99,6 @@ internal enum class FactorKind {
     GRID_ARRAY_MIN_MAX,
     GRID_PRODUCT,
     GRID_POWER,
-    EXACT_LINEAR,
     LINEAR_INDICATOR,
     REAL_FINITE_DOMAIN,
     ALL_DIFFERENT_TUPLES,

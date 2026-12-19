@@ -1,6 +1,5 @@
 package com.eignex.klause.presolve
 
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
@@ -256,15 +255,6 @@ internal object PresolveMatrixCodec {
                 )
             }
 
-            is ExactLinear -> matrix.addRow(
-                row = rowFromExactLinear(factor),
-                implied = isImplied,
-                origin = factor,
-                foldSingleVar = foldSingleVar,
-                markAsModified = markAsModified,
-                control = scan,
-            )
-
             is ReifiedLinear -> matrix.addRow(
                 row = rowFromReifiedLinear(factor),
                 implied = isImplied,
@@ -316,7 +306,7 @@ internal object PresolveMatrixCodec {
                     foldSingleVar && columns.isIntFixed(factor.indicator) &&
                         columns.intFixedValue(factor.indicator) == trigger -> {
                         matrix.addRow(
-                            row = rowFromExactLinear(factor.row),
+                            row = rowFromLinear(factor.row),
                             implied = isImplied,
                             origin = null,
                             foldSingleVar = true,
@@ -458,8 +448,6 @@ internal object PresolveMatrixCodec {
         }
     }
 
-    internal fun rowFromExactLinear(factor: ExactLinear): MatrixRow = rowFromLinearRow(factor)
-
     internal fun rowFromReifiedLinear(factor: ReifiedLinear): MatrixRow {
         val refs = IntArray(factor.vars.size) { Term.ofIntVar(factor.vars[it]) }
         return rowFromConstants(refs, factor.constants, factor.op, strict = false, activator = factor.auxBoolVar)
@@ -600,8 +588,21 @@ internal object PresolveMatrixCodec {
         else -> materializeMixedRow(row)
     }
 
+    private fun exactRow(
+        refs: IntArray,
+        coeffs: List<BigFraction>,
+        op: LinearOp,
+        rhs: BigFraction,
+        strict: Boolean,
+        activator: Int = LinearRow.ALWAYS,
+    ): Linear = Linear.exact(
+        refs, coeffs, op, rhs, strict,
+        reification = if (activator == LinearRow.ALWAYS) Linear.Reification.NONE else Linear.Reification.EQUIVALENT,
+        activatorLit = if (activator == LinearRow.ALWAYS) Lit.NONE else Lit.make(activator, true),
+    )
+
     private fun emptyExactRow(op: LinearOp, rhs: BigFraction, strict: Boolean, activator: Int): Factor =
-        ExactLinear.of(emptyIntArray(), emptyList(), op, rhs, strict, activator)
+        exactRow(emptyIntArray(), emptyList(), op, rhs, strict, activator)
 
     private fun materializeEmptyRow(row: MatrixRow): List<Factor> = when (row) {
         is MatrixRow.LongRow -> {
@@ -982,7 +983,7 @@ internal object PresolveMatrixCodec {
                 val coeffs = List(row.size) { checkNotNull(BigFraction.ofDouble(row.coeffs[it])) }
                 if (row.excluded) {
                     listOf(
-                        ExactLinear.of(
+                        Linear.exact(
                             row.refs, coeffs, LinearOp.NE,
                             checkNotNull(BigFraction.ofDouble(row.lower)), false,
                         ),
@@ -990,7 +991,7 @@ internal object PresolveMatrixCodec {
                 } else if (row.hasLower && row.hasUpper && row.lower == row.upper && !row.lowerStrict &&
                     !row.upperStrict) {
                     listOf(
-                        ExactLinear.of(
+                        Linear.exact(
                             row.refs, coeffs, LinearOp.EQ,
                             checkNotNull(BigFraction.ofDouble(row.lower)), false,
                         ),
@@ -1007,7 +1008,7 @@ internal object PresolveMatrixCodec {
                     buildList {
                         if (row.hasLower) {
                             add(
-                                ExactLinear.of(
+                                Linear.exact(
                                     row.refs, coeffs, LinearOp.GE,
                                     checkNotNull(BigFraction.ofDouble(row.lower)), row.lowerStrict,
                                 ),
@@ -1015,7 +1016,7 @@ internal object PresolveMatrixCodec {
                         }
                         if (row.hasUpper) {
                             add(
-                                ExactLinear.of(
+                                Linear.exact(
                                     row.refs, coeffs, LinearOp.LE,
                                     checkNotNull(BigFraction.ofDouble(row.upper)), row.upperStrict,
                                 ),
@@ -1122,7 +1123,7 @@ internal object PresolveMatrixCodec {
         upperDivisor: BigInt,
     ): List<Factor> {
         if (excluded) {
-            return listOf(ExactLinear.of(refs, coeffs, LinearOp.NE, checkNotNull(lower), false, activator))
+            return listOf(exactRow(refs, coeffs, LinearOp.NE, checkNotNull(lower), false, activator))
         }
         if (activator == LinearRow.ALWAYS && !lowerStrict && !upperStrict &&
             ((lower != null && upper != null && lower != upper) ||
@@ -1133,11 +1134,11 @@ internal object PresolveMatrixCodec {
             )
         }
         if (lower != null && upper != null && lower == upper && !lowerStrict && !upperStrict) {
-            return listOf(ExactLinear.of(refs, coeffs, LinearOp.EQ, lower, false, activator))
+            return listOf(exactRow(refs, coeffs, LinearOp.EQ, lower, false, activator))
         }
         return buildList {
-            if (lower != null) add(ExactLinear.of(refs, coeffs, LinearOp.GE, lower, lowerStrict, activator))
-            if (upper != null) add(ExactLinear.of(refs, coeffs, LinearOp.LE, upper, upperStrict, activator))
+            if (lower != null) add(exactRow(refs, coeffs, LinearOp.GE, lower, lowerStrict, activator))
+            if (upper != null) add(exactRow(refs, coeffs, LinearOp.LE, upper, upperStrict, activator))
         }
     }
 

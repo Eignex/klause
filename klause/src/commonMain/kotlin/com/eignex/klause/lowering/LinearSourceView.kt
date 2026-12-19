@@ -1,6 +1,5 @@
 package com.eignex.klause.lowering
 
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
@@ -8,7 +7,6 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearObjectiveSpec
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceTerm
@@ -114,10 +112,10 @@ internal fun lowerLinearSource(
         if (BigFraction.ofDouble(result) != value) exact = false
         return result
     }
-    fun row(terms: List<LinearSourceTerm>, relation: LinearOp, bound: BigFraction): LinearRow {
+    fun row(terms: List<LinearSourceTerm>, relation: LinearOp, bound: BigFraction): Linear {
         val refs = IntArray(terms.size) { columns[terms[it].column] }
         if (!floating || terms.isEmpty()) {
-            return ExactLinear.of(refs, terms.map { it.coefficient.fraction() }, relation, bound)
+            return Linear.exact(refs, terms.map { it.coefficient.fraction() }, relation, bound)
         }
         return Linear(
             intArrayOf(),
@@ -141,13 +139,13 @@ internal fun lowerLinearSource(
                     listOf(LinearSourceTerm(index, SemanticRational.ONE)),
                     LinearOp.LE,
                     requireNotNull(variable.upper).fraction(),
-                ) as Factor
+                )
                 realUpper[id] = realLower[id]
             }
         } else {
             val terms = listOf(LinearSourceTerm(index, SemanticRational.ONE))
-            variable.lower?.let { factors += row(terms, LinearOp.GE, it.fraction()) as Factor }
-            variable.upper?.let { factors += row(terms, LinearOp.LE, it.fraction()) as Factor }
+            variable.lower?.let { factors += row(terms, LinearOp.GE, it.fraction()) }
+            variable.upper?.let { factors += row(terms, LinearOp.LE, it.fraction()) }
             if (Term.isInt(reference)) {
                 val id = Term.intVar(reference)
                 val derived = integralBounds[index]
@@ -166,8 +164,8 @@ internal fun lowerLinearSource(
         fun add(bound: BigFraction, relation: LinearOp) {
             val comparison = row(original.termValues, relation, bound)
             val guard = original.indicator
-            factors += if (guard == null) comparison as Factor else {
-                LinearIndicator(Term.intVar(columns[guard.column]), guard.whenOne, comparison as ExactLinear)
+            factors += if (guard == null) comparison else {
+                LinearIndicator(Term.intVar(columns[guard.column]), guard.whenOne, comparison)
             }
         }
         if (original.lower != null && original.lower == original.upper) {
@@ -255,7 +253,7 @@ internal fun lowerLinearSource(
                     projected(original.constant.fraction().negated()),
                 )
             } else {
-                ExactLinear.of(refs, coefficients, LinearOp.EQ, original.constant.fraction().negated())
+                Linear.exact(refs, coefficients, LinearOp.EQ, original.constant.fraction().negated())
             }
             LinearObjectiveSpec(realCoefficients = DoubleArray(reals) { if (it == auxiliary) 1.0 else 0.0 })
         }

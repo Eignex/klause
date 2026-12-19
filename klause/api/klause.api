@@ -1311,41 +1311,6 @@ public final class com/eignex/klause/factor/arithmetic/DivisionConvention : java
 	public static fun values ()[Lcom/eignex/klause/factor/arithmetic/DivisionConvention;
 }
 
-public final class com/eignex/klause/factor/arithmetic/ExactLinear : com/eignex/klause/ir/Factor, com/eignex/klause/ir/LinearRow {
-	public static final field Companion Lcom/eignex/klause/factor/arithmetic/ExactLinear$Companion;
-	public fun canSubstituteAffine (IIII)Z
-	public fun coeff (I)J
-	public fun getActivator ()I
-	public fun getBoolVars ()[I
-	public fun getBound ()J
-	public fun getConstants ()Lcom/eignex/klause/ir/IntegralConstants;
-	public synthetic fun getConstants ()Lcom/eignex/klause/ir/LinearConstants;
-	public fun getIntVars ()[I
-	public fun getLinearForm ()Lcom/eignex/klause/ir/LinearForm;
-	public fun getRelation ()Lcom/eignex/klause/ir/LinearOp;
-	public fun getSize ()I
-	public fun getStrict ()Z
-	public fun getStructuralKeyWeight ()I
-	public fun getVariables ()Lcom/eignex/klause/ir/MixedVars;
-	public synthetic fun getVariables ()Lcom/eignex/klause/ir/VarList;
-	public fun isIntegerOnly ()Z
-	public fun isLongUnconditional ()Z
-	public fun isValueAnonymous ()Z
-	public fun ref (I)I
-	public fun remap (Lcom/eignex/klause/ir/VarRemap;)Lcom/eignex/klause/factor/arithmetic/ExactLinear;
-	public synthetic fun remap (Lcom/eignex/klause/ir/VarRemap;)Lcom/eignex/klause/ir/Factor;
-	public fun remapStructuralHash (Lcom/eignex/klause/ir/VarRemap;)I
-	public fun remapValues (Lkotlin/jvm/functions/Function1;)Lcom/eignex/klause/ir/Factor;
-	public fun structuralKey ()Lcom/eignex/klause/ir/StructuralKey;
-	public fun structuralReduce ([Lcom/eignex/klause/ir/IntDomain;)Lcom/eignex/klause/ir/FactorReduction;
-	public fun substituteAffine (IIII)Lcom/eignex/klause/ir/Factor;
-}
-
-public final class com/eignex/klause/factor/arithmetic/ExactLinear$Companion {
-	public final fun of ([ILjava/util/List;Lcom/eignex/klause/ir/LinearOp;Lcom/eignex/util/numbers/BigFraction;ZI)Lcom/eignex/klause/factor/arithmetic/ExactLinear;
-	public static synthetic fun of$default (Lcom/eignex/klause/factor/arithmetic/ExactLinear$Companion;[ILjava/util/List;Lcom/eignex/klause/ir/LinearOp;Lcom/eignex/util/numbers/BigFraction;ZIILjava/lang/Object;)Lcom/eignex/klause/factor/arithmetic/ExactLinear;
-}
-
 public final class com/eignex/klause/factor/arithmetic/ExactRealEquality : com/eignex/klause/ir/Factor {
 	public synthetic fun <init> (ILcom/eignex/klause/arithmetic/real/ExactRealValue;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun canSubstituteAffine (IIII)Z
@@ -1450,14 +1415,14 @@ public final class com/eignex/klause/factor/arithmetic/Linear$Reification : java
 }
 
 public final class com/eignex/klause/factor/arithmetic/LinearIndicator : com/eignex/klause/ir/Factor, com/eignex/klause/ir/GuardedLinearRow {
-	public fun <init> (IZLcom/eignex/klause/factor/arithmetic/ExactLinear;)V
+	public fun <init> (IZLcom/eignex/klause/factor/arithmetic/Linear;)V
 	public fun canSubstituteAffine (IIII)Z
 	public fun getBoolVars ()[I
 	public fun getGuardedRow ()Lcom/eignex/klause/ir/LinearRow;
 	public final fun getIndicator ()I
 	public fun getIntVars ()[I
 	public fun getLinearForm ()Lcom/eignex/klause/ir/LinearForm;
-	public final fun getRow ()Lcom/eignex/klause/factor/arithmetic/ExactLinear;
+	public final fun getRow ()Lcom/eignex/klause/factor/arithmetic/Linear;
 	public fun getStructuralKeyWeight ()I
 	public fun getVariables ()Lcom/eignex/klause/ir/MixedVars;
 	public synthetic fun getVariables ()Lcom/eignex/klause/ir/VarList;

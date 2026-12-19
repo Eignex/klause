@@ -1,7 +1,6 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.backtrack.NodeBudget
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -272,7 +271,7 @@ class LocalSearchEngineCompletionTest {
     fun `continuous satisfaction should complete before requiring zero heuristic violation`() {
         val problem = Problem(
             0, 0, emptyArray(),
-            arrayOf(ExactLinear.of(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ofLong(3)),
+            arrayOf(Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ofLong(3)),
                 LinearOp.EQ, BigFraction.ONE)),
             numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0),
         )
@@ -291,7 +290,7 @@ class LocalSearchEngineCompletionTest {
     fun `continuous optimization should publish a charged completion beyond its move slice`() {
         val problem = Problem(
             0, 0, emptyArray(),
-            arrayOf(ExactLinear.of(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ofLong(3)),
+            arrayOf(Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ofLong(3)),
                 LinearOp.GE, BigFraction.ONE)),
             numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0),
         )
@@ -314,7 +313,7 @@ class LocalSearchEngineCompletionTest {
     fun `generated mixed optimization starts should receive charged real completion`() {
         val problem = Problem(
             0, 1, arrayOf(IntDomain(1, 1)),
-            arrayOf(ExactLinear.of(intArrayOf(Term.ofRealVar(0), Term.ofIntVar(0)),
+            arrayOf(Linear.exact(intArrayOf(Term.ofRealVar(0), Term.ofIntVar(0)),
                 listOf(BigFraction.ofLong(3), BigFraction.MINUS_ONE), LinearOp.EQ, BigFraction.ZERO)),
             numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0),
         )
@@ -336,7 +335,7 @@ class LocalSearchEngineCompletionTest {
     fun `an exhausted allowance should not begin continuous completion`() {
         val problem = Problem(
             0, 0, emptyArray(),
-            arrayOf(ExactLinear.of(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ofLong(3)),
+            arrayOf(Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ofLong(3)),
                 LinearOp.EQ, BigFraction.ONE)),
             numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0),
         )

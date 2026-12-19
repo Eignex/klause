@@ -1,6 +1,5 @@
 package com.eignex.klause.lowering
 
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
@@ -193,7 +192,7 @@ private fun enabledBound(
     op: LinearOp,
     bound: BigFraction,
 ): LinearIndicator = LinearIndicator(selector, whenOne,
-    ExactLinear.of(intArrayOf(term), listOf(BigFraction.ONE), op, bound))
+    Linear.exact(intArrayOf(term), listOf(BigFraction.ONE), op, bound))
 
 private fun MutableList<Factor>.addInactiveBound(selector: Int, term: Int, slack: BigFraction) {
     if (slack.isZero) {
@@ -260,7 +259,7 @@ internal fun LinearExtensionTolerance.lowerValueBand(
 
     // On either sign of the expected value the relative band is bounded by the same two lines in reverse order.
     fun relativeSide(coefficients: List<BigFraction>, comparison: LinearOp, selector: Int) {
-        factors += LinearIndicator(selector, true, ExactLinear.of(terms, coefficients, comparison, BigFraction.ZERO))
+        factors += LinearIndicator(selector, true, Linear.exact(terms, coefficients, comparison, BigFraction.ZERO))
     }
     val lowerPositive = listOf(wide, narrow.negated())
     val upperPositive = listOf(narrow, wide.negated())
@@ -325,7 +324,7 @@ private fun LinearSourceExtension.AbsoluteSum.lowerAbsoluteSum(
     }
     val coefficients = List(coordinates.size) { if (it == 0) BigFraction.ONE else BigFraction.MINUS_ONE }
     val slack = if (tolerance.relative.isZero) tolerance.absolute else BigFraction.ZERO
-    factors += if (slack.isZero) ExactLinear.of(coordinates, coefficients, LinearOp.EQ, BigFraction.ZERO)
+    factors += if (slack.isZero) Linear.exact(coordinates, coefficients, LinearOp.EQ, BigFraction.ZERO)
     else Linear.exactInterval(coordinates, coefficients, slack.negated(), slack)
     if (!tolerance.relative.isZero) tolerance.lowerValueBand(sourceResult, coordinates[0], factors, nextSelector)
     return true
@@ -353,8 +352,14 @@ private fun LinearSourceExtension.NonzeroCount.lowerNonzeroCount(
         val positive = nextBoolean()
         val negativeSelector = nextSelector()
         val positiveSelector = nextSelector()
-        factors += ExactLinear.of(term, coefficient, LinearOp.LE, BigFraction.ZERO, strict = true, activator = negative)
-        factors += ExactLinear.of(term, coefficient, LinearOp.GE, BigFraction.ZERO, strict = true, activator = positive)
+        factors += Linear.exact(
+            term, coefficient, LinearOp.LE, BigFraction.ZERO, strict = true,
+            reification = Linear.Reification.EQUIVALENT, activatorLit = Lit.make(negative, true),
+        )
+        factors += Linear.exact(
+            term, coefficient, LinearOp.GE, BigFraction.ZERO, strict = true,
+            reification = Linear.Reification.EQUIVALENT, activatorLit = Lit.make(positive, true),
+        )
         factors += Clause(intArrayOf(Lit.make(negative, false), Lit.make(positive, false)))
         channelBoolTo01(factors, negative, negativeSelector)
         channelBoolTo01(factors, positive, positiveSelector)
@@ -363,7 +368,7 @@ private fun LinearSourceExtension.NonzeroCount.lowerNonzeroCount(
     }
     val coefficients = List(coordinates.size) { if (it == 0) BigFraction.ONE else BigFraction.MINUS_ONE }
     val slack = if (tolerance.relative.isZero) tolerance.absolute else BigFraction.ZERO
-    factors += if (slack.isZero) ExactLinear.of(coordinates, coefficients, LinearOp.EQ, BigFraction.ZERO)
+    factors += if (slack.isZero) Linear.exact(coordinates, coefficients, LinearOp.EQ, BigFraction.ZERO)
     else Linear.exactInterval(coordinates, coefficients, slack.negated(), slack)
     if (!tolerance.relative.isZero) tolerance.lowerValueBand(sourceResult, coordinates[0], factors, nextSelector)
     return true

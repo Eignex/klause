@@ -20,15 +20,17 @@ class LinearIndicator(
     /** Whether one, rather than zero, enables [row]. */
     val whenOne: Boolean,
     /** Exact enabled source comparison. */
-    val row: ExactLinear,
+    val row: Linear,
 ) : Factor, GuardedLinearRow {
     override val guardedRow: LinearRow get() = row
     internal val indicatedForm = IndicatedLinearForm(indicator, whenOne, LinearForm.Conjunction(listOf(row)))
 
     init {
         require(indicator >= 0)
+        require(row.isUnconditional && !row.hasRealStorage && row.isSingleComparison) {
+            "indicator row must be an unconditional exact single comparison"
+        }
         require(!row.strict) { "indicator row must be non-strict" }
-        require(row.activator == LinearRow.ALWAYS) { "indicator row must be unconditional" }
     }
 
     override val variables: MixedVars = MixedVars(
@@ -38,14 +40,15 @@ class LinearIndicator(
 
     override fun remap(mapping: VarRemap): Factor = LinearIndicator(mapping.int(indicator), whenOne, row.remap(mapping))
 
-    override fun structuralKey(): StructuralKey = key()
+    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.LINEAR_INDICATOR) { emitKey(it, null) }
 
-    override fun remapStructuralHash(mapping: VarRemap): Int = key(mapping).hashCode()
+    override fun remapStructuralHash(mapping: VarRemap): Int =
+        hashRemappedKey(FactorKind.LINEAR_INDICATOR, mapping) { emitKey(it, mapping) }
 
-    private fun key(mapping: VarRemap? = null): StructuralKey = StructuralKey.of(FactorKind.LINEAR_INDICATOR) {
-        int(mapping?.int(indicator) ?: indicator)
-        bool(whenOne)
-        ints(row.key(mapping).toString().map { it.code }.toIntArray())
+    private fun emitKey(sink: KeySink, mapping: VarRemap?) {
+        sink.intVar(indicator)
+        sink.bool(whenOne)
+        row.emitKey(sink, mapping)
     }
 }
 

@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
@@ -377,7 +376,7 @@ class PreparedSourcePlanTest {
             0,
             1,
             arrayOf(IntDomain(0, 2)),
-            arrayOf(ExactLinear.of(
+            arrayOf(Linear.exact(
                 intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
                 listOf(BigFraction.ONE, BigFraction.ONE), LinearOp.GE, BigFraction.ONE,
             )),

@@ -1,6 +1,5 @@
 package com.eignex.klause.presolve
 
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
@@ -69,7 +68,7 @@ class MatrixRowSweepTest {
         val ind1 = LinearIndicator(
             indicator = 0,
             whenOne = true,
-            row = ExactLinear.of(
+            row = Linear.exact(
                 intArrayOf(Term.ofIntVar(1), Term.ofIntVar(2)),
                 listOf(BigFraction.ONE, BigFraction.ONE),
                 LinearOp.LE,

@@ -2,7 +2,6 @@ package com.eignex.klause.schema
 
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
 import com.eignex.klause.factor.bool.PseudoBoolean
@@ -166,7 +165,7 @@ fun exactLinear(
     strict: Boolean = false,
 ): BoolExpr {
     val refs = IntArray(ints.size) { Term.ofIntVar(it) } + IntArray(reals.size) { Term.ofRealVar(it) }
-    val row = ExactLinear.of(refs, ints.map { it.second } + reals.map { it.second }, op, bound, strict)
+    val row = Linear.exact(refs, ints.map { it.second } + reals.map { it.second }, op, bound, strict)
     return factor(row, ints = ints.map { it.first }, reals = reals.map { it.first })
 }
 
