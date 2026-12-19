@@ -9,6 +9,8 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.compareTo
+import com.eignex.util.numbers.minus
+import com.eignex.util.numbers.unaryMinus
 
 internal class NumericalLinearRow(val coefficients: List<BigFraction>, val rhs: BigFraction)
 
