@@ -3,6 +3,7 @@ package com.eignex.klause.factor.global
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.factor.global.internals.reginTryAugment
 import com.eignex.klause.localsearch.Invariant
+import com.eignex.klause.localsearch.InvariantNetwork
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
@@ -54,6 +55,10 @@ internal class InverseInvariant(
     }
 
     override val providesImplicitNeighbourhood: Boolean get() = true
+
+    internal fun blocksSingleIntChange(net: InvariantNetwork?): Boolean =
+        f.isNotEmpty() && g.isNotEmpty() &&
+            (net == null || (f.none { net.isDefinedInt(it) } && g.none { net.isDefinedInt(it) }))
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         for (i in f.indices) {

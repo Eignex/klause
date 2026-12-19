@@ -174,6 +174,15 @@ class InvariantNetwork private constructor(data: DefinitionIndex) {
 
     internal fun readsInt(v: Int): Boolean = intReaders[v].isNotEmpty()
 
+    internal fun readsInt(v: Int, assignment: Assignment): Boolean {
+        val readers = intReaders[v]
+        if (readers.isEmpty()) return false
+        return !hasDynamicReaders || readers.any { nodeReadsInt(nodeArr[it], v, assignment) }
+    }
+
+    internal fun nodeReadsInt(nodeIndex: Int, v: Int, assignment: Assignment): Boolean =
+        nodeReadsInt(nodeArr[nodeIndex], v, assignment)
+
     internal fun readsBool(v: Int): Boolean = boolReaders[v].isNotEmpty()
 
     internal fun intReaders(v: Int): IntArray = intReaders[v]
@@ -230,6 +239,7 @@ class InvariantNetwork private constructor(data: DefinitionIndex) {
         seedBools: IntArrayList,
         assignment: Assignment,
         traversal: DefinitionTraversal,
+        committedRevision: Long = -1L,
     ): IntArrayList = findAffectedNodes(
         seedInts.borrowBackingArray(),
         seedInts.size,
@@ -237,8 +247,10 @@ class InvariantNetwork private constructor(data: DefinitionIndex) {
         seedBools.size,
         assignment,
         traversal,
+        committedRevision,
     )
 
+    @Suppress("LongParameterList")
     private fun findAffectedNodes(
         seedInts: IntArray,
         intCount: Int,
@@ -246,9 +258,10 @@ class InvariantNetwork private constructor(data: DefinitionIndex) {
         boolCount: Int,
         assignment: Assignment?,
         traversal: DefinitionTraversal,
+        committedRevision: Long,
     ): IntArrayList {
         check(traversal.network === this) { "definition traversal belongs to another network" }
-        if (traversal.reuses(seedInts, intCount, seedBools, boolCount)) return traversal.nodes
+        if (traversal.reuses(seedInts, intCount, seedBools, boolCount, committedRevision)) return traversal.nodes
         traversal.clear()
         val work = traversal.nodes
         fun seedInt(v: Int) {
@@ -270,7 +283,7 @@ class InvariantNetwork private constructor(data: DefinitionIndex) {
             if (n.outIsBool) seedBool(n.out) else seedInt(n.out)
         }
         work.borrowBackingArray().sort(0, work.size)
-        traversal.remember(seedInts, intCount, seedBools, boolCount)
+        traversal.remember(seedInts, intCount, seedBools, boolCount, committedRevision)
         return work
     }
     private fun nodeReadsInt(node: DefinitionalSweep.SweepNode, v: Int, assignment: Assignment): Boolean = when (node) {

@@ -362,6 +362,7 @@ class LocalSearchState private constructor(
     internal fun finishRecompute() {
         boardCoverage.invalidate()
         assignmentRevision++
+        committedRevision++
         weightedScoring?.invalidate()
         definitionValues?.clear()
         // Initialize break/make vectors from factor deltas (payloads are current after initialize()).
@@ -413,13 +414,17 @@ class LocalSearchState private constructor(
     fun apply(move: Move) {
         check(!probe.active && !moveActive) { "local-search moves cannot be nested" }
         val revisionBefore = assignmentRevision
+        committedRevision++
         moveActive = true
         trackedMoveStarted = false
         try {
             applyWithDefinitions(move, null)
             if (cost < bestCostSeen) bestCostSeen = cost
         } finally {
-            if (assignmentRevision != revisionBefore) boardCoverage.invalidate()
+            if (assignmentRevision != revisionBefore) {
+                committedRevision++
+                boardCoverage.invalidate()
+            }
             moveActive = false
         }
     }
@@ -433,6 +438,7 @@ class LocalSearchState private constructor(
     internal fun applySteps(move: Move): Sequence<Unit> = sequence {
         check(!probe.active && !moveActive) { "local-search moves cannot be nested" }
         val revisionBefore = assignmentRevision
+        committedRevision++
         moveActive = true
         trackedMoveStarted = false
         try {
@@ -461,7 +467,10 @@ class LocalSearchState private constructor(
             }
             if (cost < bestCostSeen) bestCostSeen = cost
         } finally {
-            if (assignmentRevision != revisionBefore) boardCoverage.invalidate()
+            if (assignmentRevision != revisionBefore) {
+                committedRevision++
+                boardCoverage.invalidate()
+            }
             moveActive = false
         }
     }
@@ -495,7 +504,7 @@ class LocalSearchState private constructor(
     private fun applyIntSetSteps(intVar: Int, newValue: Long): Sequence<Unit> = sequence {
         val old = assignment.intValue(intVar)
         if (old == newValue) return@sequence
-        definitionValues?.intChanged(intVar)
+        definitionValues?.intChanged(intVar, assignment)
         val touched = projection.intOccurrences[intVar]
         retractForIntSet(touched)
         assignmentRevision++
@@ -532,7 +541,7 @@ class LocalSearchState private constructor(
 
     private fun affectedDefinitions(net: InvariantNetwork): IntArrayList {
         val traversal = definitionTraversal ?: DefinitionTraversal(net).also { definitionTraversal = it }
-        return net.affectedNodes(moveIntSeeds, moveBoolSeeds, assignment, traversal)
+        return net.affectedNodes(moveIntSeeds, moveBoolSeeds, assignment, traversal, committedRevision)
     }
 
     private fun collectMoveSeeds(move: Move) {
@@ -733,6 +742,9 @@ class LocalSearchState private constructor(
     // Counts assignment changes through this state and recomputes after external writes.
     internal var assignmentRevision = 0L
         private set
+
+    // Advances only on committed moves and recomputes; unchanged across reversible probes.
+    private var committedRevision = 0L
 
     internal val boardCoverage = BoardSwapCoverage()
     internal val boardRestartInputs: BoardRestartInputs by lazy(LazyThreadSafetyMode.NONE) {
@@ -998,7 +1010,7 @@ class LocalSearchState private constructor(
     private fun applyIntSet(intVar: Int, newValue: Long) {
         val old = assignment.intValue(intVar)
         if (old == newValue) return
-        definitionValues?.intChanged(intVar)
+        definitionValues?.intChanged(intVar, assignment)
         val touched = projection.intOccurrences[intVar]
         applyMove(
             touchedFactors = touched,
@@ -1118,7 +1130,7 @@ class LocalSearchState private constructor(
         val net = invariants ?: return false
         return when (move) {
             is Move.BoolFlip -> net.readsBool(move.varId)
-            is Move.IntSet -> net.readsInt(move.varId)
+            is Move.IntSet -> net.readsInt(move.varId, assignment)
             is Move.RealSet -> false
             is Move.Compound -> move.parts.any { feedsDefinitions(it) }
         }

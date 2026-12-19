@@ -1,10 +1,12 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.propagation.Assumptions
@@ -488,5 +490,61 @@ class DefinitionalSweepNetworkTest {
         sink.addCompound(listOf(Move.IntSet(iv.getValue("s"), 3), Move.IntSet(iv.getValue("x"), 4)))
         val kept = sink.list.single() as Move.IntSet
         assertEquals(iv.getValue("x"), kept.varId)
+    }
+
+    @Test
+    fun `dynamic element traversal should reuse within a committed state and refresh after index moves`() {
+        val problem = Problem(
+            0,
+            4,
+            arrayOf(IntDomain(0, 1), IntDomain(0, 10), IntDomain(0, 10), IntDomain(0, 10)),
+            arrayOf<Factor>(
+                Element(0, 3, longArrayOf(1, 2), arrIsVars = true, indexOffset = 0),
+                Linear(intArrayOf(1), intArrayOf(3), LinearOp.EQ, 7),
+            ),
+        )
+        val sweep = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(3)))
+        val network = sweep.network(4, 0)
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
+        state.invariants = network
+        state.assignment.setInt(0, 0)
+        state.assignment.setInt(1, 4)
+        state.assignment.setInt(2, 9)
+        sweep.sweep(state.assignment, state.rootDomains)
+        state.recompute()
+
+        assertEquals(0L, state.netDelta(Move.IntSet(2, 7)))
+        assertEquals(-3L, state.netDelta(Move.IntSet(1, 7)))
+        assertEquals(-3L, state.netDelta(Move.IntSet(1, 7)))
+
+        state.apply(Move.IntSet(0, 1))
+        assertEquals(9L, state.assignment.intValue(3))
+        assertEquals(0L, state.netDelta(Move.IntSet(1, 7)))
+        assertEquals(-2L, state.netDelta(Move.IntSet(2, 7)))
+        state.apply(Move.IntSet(2, 7))
+        assertEquals(7L, state.assignment.intValue(3))
+        assertEquals(0L, state.cost)
+    }
+
+    @Test
+    fun `dynamic reader traversal should reuse only at the remembered committed revision`() {
+        val problem = Problem(
+            0,
+            4,
+            arrayOf(IntDomain(0, 1), IntDomain(0, 10), IntDomain(0, 10), IntDomain(0, 10)),
+            arrayOf<Factor>(Element(0, 3, longArrayOf(1, 2), arrIsVars = true, indexOffset = 0)),
+        )
+        val network = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(3))).network(4, 0)
+        val traversal = DefinitionTraversal(network)
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
+        state.assignment.setInt(0, 0)
+        val ints = IntArrayList().apply { add(1) }
+        val bools = IntArrayList()
+
+        val first = network.affectedNodes(ints, bools, state.assignment, traversal, committedRevision = 5L)
+        assertEquals(1, first.size)
+        assertTrue(traversal.reuses(intArrayOf(1), 1, IntArray(0), 0, committedRevision = 5L))
+        assertFalse(traversal.reuses(intArrayOf(1), 1, IntArray(0), 0, committedRevision = 6L))
+        assertFalse(traversal.reuses(intArrayOf(1), 1, IntArray(0), 0))
     }
 }

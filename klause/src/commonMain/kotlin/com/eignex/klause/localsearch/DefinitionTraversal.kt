@@ -10,20 +10,34 @@ internal class DefinitionTraversal(val network: InvariantNetwork) {
     val nodes = IntArrayList()
     private var seedInt = -1
     private var seedBool = -1
+    private var revision = -1L
 
-    fun reuses(ints: IntArray, intCount: Int, bools: IntArray, boolCount: Int): Boolean =
-        !network.hasDynamicReaders &&
-            ((intCount == 1 && boolCount == 0 && seedInt >= 0 && seedInt == ints[0]) ||
-                (boolCount == 1 && intCount == 0 && seedBool >= 0 && seedBool == bools[0]))
+    fun reuses(
+        ints: IntArray,
+        intCount: Int,
+        bools: IntArray,
+        boolCount: Int,
+        committedRevision: Long = -1L,
+    ): Boolean = (!network.hasDynamicReaders || (committedRevision >= 0L && revision == committedRevision)) &&
+        ((intCount == 1 && boolCount == 0 && seedInt >= 0 && seedInt == ints[0]) ||
+            (boolCount == 1 && intCount == 0 && seedBool >= 0 && seedBool == bools[0]))
 
-    fun remember(ints: IntArray, intCount: Int, bools: IntArray, boolCount: Int) {
+    fun remember(
+        ints: IntArray,
+        intCount: Int,
+        bools: IntArray,
+        boolCount: Int,
+        committedRevision: Long = -1L,
+    ) {
         seedInt = if (intCount == 1 && boolCount == 0) ints[0] else -1
         seedBool = if (boolCount == 1 && intCount == 0) bools[0] else -1
+        revision = committedRevision
     }
 
     fun clear() {
         seedInt = -1
         seedBool = -1
+        revision = -1L
         for (position in 0 until nodes.size) marked.clear(nodes[position])
         nodes.clear()
     }

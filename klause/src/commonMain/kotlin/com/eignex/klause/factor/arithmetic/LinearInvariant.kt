@@ -112,6 +112,8 @@ internal class LinearInvariant(
         }
     }
 
+    internal val channelsIntCounterShift: Boolean get() = op == LinearOp.EQ
+
     // Keeps a satisfied EQ balanced by counter-shifting one partner. A violated EQ is what the move is
     // repairing, so a counter-shift would undo it.
     override fun contributeChanneling(

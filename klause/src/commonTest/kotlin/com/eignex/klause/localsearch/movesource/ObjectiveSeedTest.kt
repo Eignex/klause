@@ -2,7 +2,12 @@ package com.eignex.klause.localsearch.movesource
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.factor.circuit.Circuit
+import com.eignex.klause.factor.global.AllDifferent
+import com.eignex.klause.factor.global.Inverse
+import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.BoolFoldDefinition
+import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -14,10 +19,12 @@ import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.solver.objective.LinearObjective
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 class ObjectiveSeedTest {
     @Test
@@ -82,5 +89,109 @@ class ObjectiveSeedTest {
         ObjectiveSeed().generate(state, proposals)
 
         assertEquals(emptyList<Move>(), proposals.list)
+    }
+
+    @Test
+    fun `satisfied all-different should skip occupied single-variable objective seeds and keep free values`() {
+        val problem = Problem(
+            0,
+            3,
+            arrayOf(IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 10)),
+            arrayOf<Factor>(
+                AllDifferent(intArrayOf(0, 1)),
+                Element(0, 2, longArrayOf(1, 5, 9), arrIsVars = false, indexOffset = 0),
+            ),
+        )
+        val hint = DefinitionHint.Element(2, 0, variables = null, values = longArrayOf(1, 5, 9), offset = 0)
+        val sweep = assertNotNull(DefinitionalSweep.fromSource(problem, listOf(hint)))
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
+        state.invariants = sweep.network(3, 0)
+        state.assignment.setInt(0, 0)
+        state.assignment.setInt(1, 1)
+        sweep.sweep(state.assignment, state.rootDomains)
+        state.recompute()
+        state.shaping.objective = assertNotNull(
+            sweep.functionalObjective(LinearObjective(intCoefficients = longArrayOf(0, 0, 1))),
+        )
+        val proposals = MoveSink().also { it.setInvariants(state.invariants) }
+
+        ObjectiveSeed().generate(state, proposals)
+
+        assertEquals(setOf<Move>(Move.IntSet(0, 2)), proposals.list.toSet())
+    }
+
+    @Test
+    fun `satisfied cycle and inverse globals should skip single-variable objective seeds`() {
+        val globals = listOf<Factor>(
+            Circuit(intArrayOf(0, 1, 2)),
+            Circuit(intArrayOf(0, 1, 2), subcircuit = true),
+            Inverse(intArrayOf(0, 1, 2), intArrayOf(0, 1, 2)),
+        )
+        for (global in globals) {
+            val problem = Problem(
+                0,
+                4,
+                arrayOf(IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 10)),
+                arrayOf(
+                    global,
+                    Element(0, 3, longArrayOf(1, 5, 9), arrIsVars = false, indexOffset = 0),
+                ),
+            )
+            val hint = DefinitionHint.Element(3, 0, variables = null, values = longArrayOf(1, 5, 9), offset = 0)
+            val sweep = assertNotNull(DefinitionalSweep.fromSource(problem, listOf(hint)))
+            val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
+            state.invariants = sweep.network(4, 0)
+            if (global is Inverse) {
+                state.assignment.setInt(0, 0)
+                state.assignment.setInt(1, 2)
+                state.assignment.setInt(2, 1)
+            } else {
+                state.assignment.setInt(0, 1)
+                state.assignment.setInt(1, 2)
+                state.assignment.setInt(2, 0)
+            }
+            sweep.sweep(state.assignment, state.rootDomains)
+            state.recompute()
+            assertEquals(0L, state.cost)
+            state.shaping.objective = assertNotNull(
+                sweep.functionalObjective(LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 1))),
+            )
+            val proposals = MoveSink().also { it.setInvariants(state.invariants) }
+
+            ObjectiveSeed().generate(state, proposals)
+
+            assertEquals(emptyList<Move>(), proposals.list)
+        }
+    }
+
+    @Test
+    fun `linear equality channeling should keep objective seeds through all-different`() {
+        val problem = Problem(
+            0,
+            3,
+            arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 10)),
+            arrayOf<Factor>(
+                AllDifferent(intArrayOf(0, 1)),
+                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 1),
+                Element(0, 2, longArrayOf(5, 1), arrIsVars = false, indexOffset = 0),
+            ),
+        )
+        val hint = DefinitionHint.Element(2, 0, variables = null, values = longArrayOf(5, 1), offset = 0)
+        val sweep = assertNotNull(DefinitionalSweep.fromSource(problem, listOf(hint)))
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
+        state.invariants = sweep.network(3, 0)
+        state.assignment.setInt(0, 0)
+        state.assignment.setInt(1, 1)
+        sweep.sweep(state.assignment, state.rootDomains)
+        state.recompute()
+        assertEquals(0L, state.cost)
+        state.shaping.objective = assertNotNull(
+            sweep.functionalObjective(LinearObjective(intCoefficients = longArrayOf(0, 0, 1))),
+        )
+        val proposals = MoveSink().also { it.setInvariants(state.invariants) }
+
+        ObjectiveSeed().generate(state, proposals)
+
+        assertTrue(proposals.list.any { it is Move.Compound })
     }
 }

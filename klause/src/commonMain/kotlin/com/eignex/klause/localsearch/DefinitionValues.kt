@@ -16,8 +16,11 @@ internal class DefinitionValues(private val network: InvariantNetwork) {
         pending.setRange(0, pending.size)
     }
 
-    fun intChanged(variable: Int) {
-        for (node in network.intReaders(variable)) invalidate(node)
+    fun intChanged(variable: Int, assignment: Assignment) {
+        val dynamic = network.hasDynamicReaders
+        for (node in network.intReaders(variable)) {
+            if (!dynamic || network.nodeReadsInt(node, variable, assignment)) invalidate(node)
+        }
         val writer = network.intWriter(variable)
         if (writer >= 0) pending.set(writer)
     }

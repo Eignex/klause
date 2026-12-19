@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.circuit
 
 import com.eignex.klause.localsearch.Invariant
+import com.eignex.klause.localsearch.InvariantNetwork
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
@@ -29,6 +30,9 @@ internal open class SuccessorCycleInvariant(
     }
 
     override val providesImplicitNeighbourhood: Boolean get() = true
+
+    internal fun blocksSingleIntChange(net: InvariantNetwork?): Boolean =
+        n >= 2 && (net == null || succ.none { net.isDefinedInt(it) })
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
         state.intPayload[factorId] = computeCost(state, -1, 0L)

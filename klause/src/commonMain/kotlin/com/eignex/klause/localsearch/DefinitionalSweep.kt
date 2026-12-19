@@ -795,8 +795,17 @@ class DefinitionalSweep internal constructor(
                 }
             }
             override fun eval(assignment: Assignment, domains: Array<IntDomain>): Long {
-                val v = compute(assignment::intValue)
-                return if (v == NO_WRITE) NO_WRITE else domains[out].clamp(v)
+                val index = assignment.intValue(idx)
+                val vars = arrVars
+                val consts = arrConsts
+                val v = when {
+                    vars != null && index >= offset && index < offset.toLong() + vars.size ->
+                        assignment.intValue(vars[(index - offset).toInt()])
+                    consts != null && index >= offset && index < offset.toLong() + consts.size ->
+                        consts[(index - offset).toInt()]
+                    else -> return NO_WRITE
+                }
+                return domains[out].clamp(v)
             }
         }
     }

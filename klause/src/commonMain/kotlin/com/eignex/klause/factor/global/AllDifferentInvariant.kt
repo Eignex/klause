@@ -11,6 +11,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.randomValue
 import com.eignex.klause.ir.values
 import com.eignex.klause.localsearch.Invariant
+import com.eignex.klause.localsearch.InvariantNetwork
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
@@ -48,6 +49,15 @@ internal class AllDifferentInvariant(
 
     override fun violationDegree(state: LocalSearchState, factorId: Int): Int =
         compressViolation((state.refPayload[factorId] as AllDifferentState).excess.toLong(), state.violationSoftCap)
+
+    internal fun blocksSingleIntTargets(net: InvariantNetwork?): Boolean =
+        presents.isEmpty() && (net == null || vars.none { net.isDefinedInt(it) })
+
+    internal fun blocksSingleIntTarget(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Boolean =
+        newValue !in exceptValues && (
+            occurrencesByVar.getOrDefault(intVar, 0) > 1 ||
+                (state.refPayload[factorId] as AllDifferentState).counts.getOrDefault(newValue, 0) > 0
+            )
 
     override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int {
         val s = state.refPayload[factorId] as AllDifferentState

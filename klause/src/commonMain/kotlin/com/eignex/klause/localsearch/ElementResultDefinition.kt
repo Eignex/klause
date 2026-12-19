@@ -60,8 +60,13 @@ internal class ElementResultDefinition private constructor(
     }
 
     override fun eval(assignment: Assignment, domains: Array<IntDomain>): Long {
-        val value = compute(assignment::intValue)
-        return if (value == SweepNode.NO_WRITE) SweepNode.NO_WRITE else domains[out].clamp(value)
+        val index = assignment.intValue(idx)
+        if (index < indexOffset || index >= indexOffset.toLong() + arrSize) {
+            return SweepNode.NO_WRITE
+        }
+        val entry = entryAt((index - indexOffset).toInt())
+        val value = if (arrIsVars) assignment.intValue(entry.toInt()) else entry
+        return domains[out].clamp(value)
     }
 }
 
