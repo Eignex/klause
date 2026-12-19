@@ -14,8 +14,7 @@ import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.lp.relaxation.layoutFor
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.OriginCounts
-import com.eignex.koblas.DenseVector
-import com.eignex.koblas.koblas
+import com.eignex.klause.util.SparseSlices
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.collections.MutableIntLongMap
 import kotlin.math.abs
@@ -459,7 +458,7 @@ internal class CutPool(
         return sqrt(s)
     }
 
-    private fun l2(values: DoubleArray): Double = koblas.nrm2(DenseVector.wrap(values))
+    private fun l2(values: DoubleArray): Double = SparseSlices.nrm2(values)
 
     private fun cosine(a: ScoredCut, b: ScoredCut): Double {
         val na = a.norm

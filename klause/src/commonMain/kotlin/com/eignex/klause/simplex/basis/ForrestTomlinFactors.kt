@@ -1,7 +1,5 @@
 package com.eignex.klause.simplex.basis
 
-import com.eignex.koblas.SparseVector
-import com.eignex.koblas.koblas
 import kotlin.math.abs
 
 internal data class ForrestTomlinWork(
@@ -24,14 +22,26 @@ internal class ForrestTomlinFactors private constructor(
     private val transforms: MutableList<ForrestTomlinRow>,
     upperEntries: Int,
     transformEntries: Int,
+    val diagonal: DoubleArray,
+    private val positionOf: IntArray,
 ) {
-    constructor(factors: LuFactors) : this(BasisTriangularMatrix(factors.upper),
-        BasisTriangularMatrix(factors.upperTranspose), factors.upper.nnz, mutableListOf(), factors.upper.nnz, 0)
+    constructor(factors: LuFactors) : this(
+        BasisTriangularMatrix(factors.upper),
+        BasisTriangularMatrix(factors.upperTranspose),
+        factors.upper.nnz,
+        mutableListOf(),
+        factors.upper.nnz,
+        0,
+        DoubleArray(factors.upper.rows) { j -> factors.upper[j, j] },
+        IntArray(factors.upper.rows) { it },
+    )
 
     private val n = upper.columns.size
     private val column = BasisWorkspace(n)
     private val row = BasisWorkspace(n)
     private val multipliers = BasisWorkspace(n)
+    private val heap = IntArray(n)
+    private var heapSize = 0
     private val rowEdits by lazy(LazyThreadSafetyMode.NONE) { SliceEdits(transpose.columns) }
     private val columnEdits by lazy(LazyThreadSafetyMode.NONE) { SliceEdits(upper.columns) }
     var upperEntries = upperEntries
@@ -59,11 +69,19 @@ internal class ForrestTomlinFactors private constructor(
             for (i in transforms.indices) {
                 if (i % 128 == 0 && cancelled()) return null
                 val transform = transforms[i]
-                copiedTransforms.add(ForrestTomlinRow(transform.pivot, transform.entries, transform.vector))
+                copiedTransforms.add(ForrestTomlinRow(transform.pivot, transform.entries))
             }
             if (cancelled()) return null
-            ForrestTomlinFactors(copiedUpper, copiedTranspose, initialEntries,
-                copiedTransforms, upperEntries, transformEntries)
+            ForrestTomlinFactors(
+                copiedUpper,
+                copiedTranspose,
+                initialEntries,
+                copiedTransforms,
+                upperEntries,
+                transformEntries,
+                diagonal.copyOf(),
+                positionOf.copyOf(),
+            )
         } catch (_: CopyStopped) {
             null
         }
@@ -140,20 +158,20 @@ internal class ForrestTomlinFactors private constructor(
         stageRowsWithSpike(pivot)
         row.load(rowEdits[pivot])
         val order = upper.order
-        val position = order.indexOf(pivot)
-        eliminateSpikeRow(order, position)
+        val position = positionOf[pivot]
+        eliminateSpikeRow(position)
         column.requireFinite()
         multipliers.requireFinite()
-        val diagonal = row.values[pivot]
-        if (!diagonal.isFinite() || diagonal == 0.0 || abs(diagonal) < tolerance) return false
+        val diag = row.values[pivot]
+        if (!diag.isFinite() || diag == 0.0 || abs(diag) < tolerance) return false
         // Solves divide by the diagonal, so its reciprocal must be representable.
-        if (!(1.0 / diagonal).isFinite()) return false
-        rowEdits[pivot] = BasisSlice(intArrayOf(pivot), doubleArrayOf(diagonal))
+        if (!(1.0 / diag).isFinite()) return false
+        rowEdits[pivot] = BasisSlice(intArrayOf(pivot), doubleArrayOf(diag))
         copiedEntries++
-        column.set(pivot, diagonal)
+        column.set(pivot, diag)
         stageColumnsWithSpike(pivot)
         val nextOrder = pivotMovedLast(order, position, pivot)
-        val transform = ForrestTomlinRow(pivot, compact(multipliers), n)
+        val transform = ForrestTomlinRow(pivot, compact(multipliers))
         val entries = upperEntries + columnEdits.entryChange()
         val report = ForrestTomlinWork(
             columnProducts,
@@ -168,6 +186,8 @@ internal class ForrestTomlinFactors private constructor(
         rowEdits.publish()
         upper.order = nextOrder
         transpose.order = nextOrder
+        for (k in position until n) positionOf[nextOrder[k]] = k
+        diagonal[pivot] = diag
         upperEntries = entries
         transformEntries = report.transformEntries
         lastUpdateWork = report
@@ -185,45 +205,108 @@ internal class ForrestTomlinFactors private constructor(
         }
     }
 
-    // The row view with [pivot]'s entry in every row replaced by the spike's.
+    // The row view with [pivot]'s entry in every touched row replaced by the spike's.
     private fun stageRowsWithSpike(pivot: Int) {
-        for (i in 0 until n) {
-            val row = transpose.columns[i]
-            if (row[pivot] != column.values[i]) {
-                val replacement = replace(row, pivot, column.values[i])
+        val oldColumn = upper.columns[pivot]
+        for (k in oldColumn.offset until oldColumn.offset + oldColumn.count) {
+            val i = oldColumn.indices[k]
+            val next = column.values[i]
+            if (oldColumn.values[k] != next) {
+                val replacement = replace(transpose.columns[i], pivot, next)
+                rowEdits[i] = replacement
+                copiedEntries += replacement.count
+            }
+        }
+        for (k in 0 until column.count) {
+            val i = column.indices[k]
+            val next = column.values[i]
+            if (next == 0.0 || rowEdits.contains(i)) continue
+            val existing = transpose.columns[i]
+            if (existing[pivot] != next) {
+                val replacement = replace(existing, pivot, next)
                 rowEdits[i] = replacement
                 copiedEntries += replacement.count
             }
         }
     }
 
-    // Eliminate the pivot row past its position in [order], recording each row multiplier.
-    private fun eliminateSpikeRow(order: IntArray, position: Int) {
-        for (k in position + 1 until n) {
-            val j = order[k]
+    // Eliminate the pivot row past its position in [order], visiting only reached columns in order.
+    private fun eliminateSpikeRow(position: Int) {
+        heapSize = 0
+        for (k in 0 until row.count) {
+            val j = row.indices[k]
+            if (positionOf[j] > position) pushHeap(j)
+        }
+        while (heapSize > 0) {
+            val j = popHeap()
             val value = row.values[j]
             if (value == 0.0) continue
-            val multiplier = value / upper.columns[j][j]
+            val multiplier = value / diagonal[j]
             multipliers.set(j, multiplier)
             val factorRow = rowEdits[j]
+            val beforeCount = row.count
             row.scatter(-multiplier, factorRow)
             rowProducts += factorRow.count
             // The eliminated entry is structural zero, independent of division roundoff.
             row.set(j, 0.0)
+            for (idx in beforeCount until row.count) {
+                val added = row.indices[idx]
+                if (positionOf[added] > position) pushHeap(added)
+            }
         }
     }
 
-    // The column view with [pivot]'s column replaced by the spike and its row cleared elsewhere.
-    private fun stageColumnsWithSpike(pivot: Int) {
-        for (j in 0 until n) {
-            val previous = upper.columns[j]
-            val replacement = when {
-                j == pivot -> compact(column)
-                previous[pivot] != 0.0 -> replace(previous, pivot, 0.0)
-                else -> continue
+    private fun pushHeap(column: Int) {
+        var child = heapSize++
+        val key = positionOf[column]
+        while (child > 0) {
+            val parent = (child - 1) ushr 1
+            val parentCol = heap[parent]
+            if (positionOf[parentCol] <= key) break
+            heap[child] = parentCol
+            child = parent
+        }
+        heap[child] = column
+    }
+
+    private fun popHeap(): Int {
+        val top = heap[0]
+        val last = heap[--heapSize]
+        if (heapSize > 0) {
+            val key = positionOf[last]
+            var parent = 0
+            val half = heapSize ushr 1
+            while (parent < half) {
+                var child = (parent shl 1) + 1
+                val right = child + 1
+                if (right < heapSize && positionOf[heap[right]] < positionOf[heap[child]]) {
+                    child = right
+                }
+                val childCol = heap[child]
+                if (key <= positionOf[childCol]) break
+                heap[parent] = childCol
+                parent = child
             }
-            columnEdits[j] = replacement
-            copiedEntries += replacement.count
+            heap[parent] = last
+        }
+        return top
+    }
+
+    // The column view with [pivot]'s column replaced by the spike and its row cleared from reached columns.
+    private fun stageColumnsWithSpike(pivot: Int) {
+        val compacted = compact(column)
+        columnEdits[pivot] = compacted
+        copiedEntries += compacted.count
+        val oldPivotRow = transpose.columns[pivot]
+        for (k in oldPivotRow.offset until oldPivotRow.offset + oldPivotRow.count) {
+            val j = oldPivotRow.indices[k]
+            if (j == pivot) continue
+            val previous = upper.columns[j]
+            if (previous[pivot] != 0.0) {
+                val replacement = replace(previous, pivot, 0.0)
+                columnEdits[j] = replacement
+                copiedEntries += replacement.count
+            }
         }
     }
 
@@ -231,6 +314,8 @@ internal class ForrestTomlinFactors private constructor(
         private val replacements = arrayOfNulls<BasisSlice>(published.size)
         private val touched = IntArray(published.size)
         private var size = 0
+
+        fun contains(index: Int): Boolean = replacements[index] != null
 
         operator fun get(index: Int): BasisSlice = replacements[index] ?: published[index]
 
@@ -312,17 +397,25 @@ internal class ForrestTomlinFactors private constructor(
     }
 }
 
-// [vector] wraps the compacted [entries], which own their arrays and never change, so forks share it.
-internal class ForrestTomlinRow(val pivot: Int, val entries: BasisSlice, val vector: SparseVector) {
-    constructor(pivot: Int, entries: BasisSlice, size: Int) :
-        this(pivot, entries, SparseVector.wrap(size, entries.indices, entries.values))
-
+// [entries] owns its compacted arrays and never changes, so forks share it directly.
+internal class ForrestTomlinRow(val pivot: Int, val entries: BasisSlice) {
     var lastWork = 0L
         private set
 
     fun forward(work: BasisWorkspace): Long {
-        lastWork = entries.count.toLong()
-        work.set(pivot, work.values[pivot] - koblas.dot(vector, work.dense))
+        val count = entries.count
+        lastWork = count.toLong()
+        val indices = entries.indices
+        val values = entries.values
+        val workValues = work.values
+        var dot = 0.0
+        var k = entries.offset
+        val end = k + count
+        while (k < end) {
+            dot += values[k] * workValues[indices[k]]
+            k++
+        }
+        work.set(pivot, workValues[pivot] - dot)
         return lastWork
     }
 

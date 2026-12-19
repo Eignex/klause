@@ -423,7 +423,7 @@ internal class DualSimplexPhase(
             val vals = rowVals[i]
             work.add(cols.size)
             observations.dualPivotRowEntries += cols.size
-            touchedCount = SparseSlices.scatterAxpy(
+            touchedCount = SparseSlices.scatterAxpyUnchecked(
                 rhoI, cols, 0, vals, 0, cols.size,
                 pivotRowEntries, columnEpochs, epoch, touchedColumns, 0, touchedCount,
             )

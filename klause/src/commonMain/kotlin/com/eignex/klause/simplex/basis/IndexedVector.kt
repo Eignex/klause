@@ -1,10 +1,6 @@
 package com.eignex.klause.simplex.basis
 
 import com.eignex.klause.util.SparseSlices
-import com.eignex.koblas.DenseVector
-import com.eignex.koblas.SparseMatrix
-import com.eignex.koblas.SparseVector
-import com.eignex.koblas.koblas
 import kotlin.math.abs
 import kotlin.math.sqrt
 
@@ -22,7 +18,6 @@ internal class IndexedVector(val size: Int) {
     }
 
     private val values = DoubleArray(size)
-    private val denseValues = DenseVector.wrap(values)
     private val indices = IntArray(size)
     private val stored = IntArray(size)
     var count: Int = 0
@@ -31,10 +26,10 @@ internal class IndexedVector(val size: Int) {
 
     operator fun get(i: Int): Double = values[i]
 
-    fun dot(column: SparseVector): Double = koblas.dot(column, denseValues)
+    fun dot(matrix: SparseCscMatrix, column: Int): Double = matrix.dotColumn(column, values)
 
     fun nrm2(): Double {
-        if (count >= DENSE_NORM_DENSITY * size) return koblas.nrm2(denseValues)
+        if (count >= DENSE_NORM_DENSITY * size) return SparseSlices.nrm2(values)
         var squares = 0.0
         var k = 0
         if (count >= 64) {
@@ -91,7 +86,7 @@ internal class IndexedVector(val size: Int) {
     }
 
     fun clear() {
-        SparseSlices.clearTouched(indices, 0, count, values, stored)
+        SparseSlices.clearTouchedUnchecked(indices, 0, count, values, stored)
         count = 0
     }
 
@@ -101,7 +96,7 @@ internal class IndexedVector(val size: Int) {
         store(i, 1.0)
     }
 
-    fun scatterColumn(matrix: SparseMatrix, column: Int) {
+    fun scatterColumn(matrix: SparseCscMatrix, column: Int) {
         require(matrix.rows == size && column in 0 until matrix.cols)
         clear()
         matrix.forEachInColumn(column) { i, value -> if (value != 0.0) store(i, value) }
@@ -110,7 +105,7 @@ internal class IndexedVector(val size: Int) {
     // The input is canonical sparse support: indices are unique and values are nonzero.
     fun scatterStored(indices: IntArray, indexOffset: Int, source: DoubleArray, valueOffset: Int, count: Int) {
         clear()
-        this.count = SparseSlices.scatterAxpy(
+        this.count = SparseSlices.scatterAxpyUnchecked(
             1.0, indices, indexOffset, source, valueOffset, count,
             values, stored, 1, this.indices, 0, 0,
         )

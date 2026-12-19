@@ -1,8 +1,7 @@
 package com.eignex.klause.simplex.basis
 
-import com.eignex.koblas.DenseVector
-import com.eignex.koblas.KoblasEngine
 import kotlin.math.abs
+import kotlin.math.sqrt
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -19,7 +18,7 @@ class IndexedVectorTest {
                     val vector = IndexedVector(count * spread + 3)
                     val packed = DoubleArray(count) { (it % 11 - 5) * scale }
                     for (k in 0 until count) vector.store((count - k) * spread, packed[k])
-                    val expected = KoblasEngine.scalar.nrm2(DenseVector.wrap(packed))
+                    val expected = referenceNorm(packed)
 
                     val actual = vector.nrm2()
 
@@ -102,5 +101,17 @@ class IndexedVectorTest {
             vector.gather(out)
             assertContentEquals(doubleArrayOf(0.0, 1.0, 0.0, 0.0), out)
         }
+    }
+
+    private fun referenceNorm(values: DoubleArray): Double {
+        var maxAbs = 0.0
+        for (v in values) maxAbs = maxOf(maxAbs, abs(v))
+        if (maxAbs == 0.0) return 0.0
+        var sum = 0.0
+        for (v in values) {
+            val s = v / maxAbs
+            sum += s * s
+        }
+        return maxAbs * sqrt(sum)
     }
 }

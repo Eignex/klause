@@ -278,7 +278,7 @@ class RevisedSimplexTheoryPricingTest {
     private fun recordingFactory(
         updates: MutableList<Int>,
         requireFreshSpike: Boolean = false,
-    ): (com.eignex.koblas.SparseMatrix) -> BasisSolver = { matrix ->
+    ): (com.eignex.klause.simplex.basis.SparseCscMatrix) -> BasisSolver = { matrix ->
         val delegate = KotlinBasisSolver(matrix)
         object : BasisSolver by delegate {
             private var lastForward: IndexedVector? = null

@@ -306,4 +306,40 @@ class SparseSlicesTest {
         assertContentEquals(doubleArrayOf(1.0), accumulator)
         assertContentEquals(intArrayOf(2), marks)
     }
+
+    @Test
+    fun `unchecked scatter and clear match validated behavior`() {
+        val accumulator = doubleArrayOf(9.0, 9.0, 9.0, 9.0)
+        val marks = IntArray(4)
+        val touched = IntArray(4)
+
+        var count = SparseSlices.scatterAxpyUnchecked(
+            2.0, intArrayOf(3, 1), 0, doubleArrayOf(2.5, -1.5), 0, 2, accumulator, marks, 5, touched, 0, 0,
+        )
+        count = SparseSlices.scatterAxpyUnchecked(
+            1.0, intArrayOf(1, 0), 0, doubleArrayOf(4.0, 2.0), 0, 2, accumulator, marks, 5, touched, 0, count,
+        )
+
+        assertEquals(3, count)
+        assertContentEquals(intArrayOf(3, 1, 0), touched.copyOf(count))
+        assertContentEquals(doubleArrayOf(2.0, 1.0, 9.0, 5.0), accumulator)
+
+        SparseSlices.clearTouchedUnchecked(touched, 0, count, accumulator, marks)
+
+        assertContentEquals(doubleArrayOf(0.0, 0.0, 9.0, 0.0), accumulator)
+        assertContentEquals(IntArray(4), marks)
+    }
+
+    @Test
+    fun `nrm2 handles overflow underflow long tails and empty input`() {
+        assertEquals(0.0, SparseSlices.nrm2(DoubleArray(0)))
+        assertEquals(5.0, SparseSlices.nrm2(doubleArrayOf(3.0, -4.0)))
+        val big = DoubleArray(67) { 1e200 }
+        val expectedBig = 1e200 * kotlin.math.sqrt(67.0)
+        assertTrue(kotlin.math.abs(SparseSlices.nrm2(big) - expectedBig) <= 1e-12 * expectedBig)
+        val tiny = DoubleArray(67) { 1e-200 }
+        val expectedTiny = 1e-200 * kotlin.math.sqrt(67.0)
+        assertTrue(kotlin.math.abs(SparseSlices.nrm2(tiny) - expectedTiny) <= 1e-12 * expectedTiny)
+        assertTrue(SparseSlices.nrm2(doubleArrayOf(1.0, Double.NaN)).isNaN())
+    }
 }

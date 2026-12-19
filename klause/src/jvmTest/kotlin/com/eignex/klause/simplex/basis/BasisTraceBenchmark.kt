@@ -1,7 +1,5 @@
 package com.eignex.klause.simplex.basis
 
-import com.eignex.koblas.SparseMatrix
-import com.eignex.koblas.koblas
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.extension
@@ -32,7 +30,7 @@ private fun compareDense(options: Map<String, String>) {
     for (path in tracePaths(options)) {
         val trace = BasisTraceCodec.read(path)
         val artifactSha = sha256(Files.readAllBytes(path))
-        val factories = listOf<(SparseMatrix) -> BasisSolver>(
+        val factories = listOf<(SparseCscMatrix) -> BasisSolver>(
             { KotlinBasisSolver(it, denseDimensionLimit = 0) },
             { KotlinBasisSolver(it) },
         )
@@ -67,7 +65,6 @@ private fun compareRebuilds(options: Map<String, String>) {
             "id" to trace.metadata.id,
             "sourceSha256" to trace.metadata.sourceSha256,
             "artifactSha256" to hash,
-            "koblasArtifactSha256" to artifactHash(SparseMatrix::class.java),
             "javaRuntime" to System.getProperty("java.runtime.version"),
             "pair" to pair,
             "deferredFirst" to deferredFirst,
@@ -343,10 +340,6 @@ private fun commonFields(
     "captureRevision" to trace.metadata.captureRevision,
     "configuration" to trace.metadata.configuration,
     "artifactSha256" to artifactSha,
-    "koblasArtifactSha256" to artifactHash(SparseMatrix::class.java),
-    "koblasKernelSelection" to koblas.name,
-    "koblasVendorLibrary" to koblas.providers.firstOrNull { it.vendor != null }?.libraryPath,
-    "koblasVendorVersion" to koblas.providers.firstOrNull { it.vendor != null }?.version,
     "javaRuntime" to System.getProperty("java.runtime.version"),
     "kotlinRuntime" to KotlinVersion.CURRENT.toString(),
     "os" to "${System.getProperty("os.name")}/${System.getProperty("os.arch")}",
@@ -401,12 +394,6 @@ private fun tracePaths(options: Map<String, String>): List<Path> {
 private fun corpusDirectory(): Path {
     val root = System.getProperty("klause.workspace.root")?.let(Path::of) ?: Path.of("").toAbsolutePath()
     return root.resolve("klause/src/jvmTest/resources/basis-corpus")
-}
-
-private fun artifactHash(type: Class<*>): String {
-    val path = runCatching { Path.of(type.protectionDomain.codeSource.location.toURI()) }.getOrNull()
-        ?: return "unavailable"
-    return if (Files.isRegularFile(path)) sha256(Files.readAllBytes(path)) else "unavailable-directory"
 }
 
 private fun Map<String, String>.required(key: String): String =

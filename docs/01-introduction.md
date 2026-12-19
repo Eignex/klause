@@ -104,7 +104,7 @@ Packages below are under `com.eignex.klause` in
 | `arithmetic.difference` | Difference constraints, extraction and non-incremental graph operations | No propagation or search state |
 | `arithmetic.json` | Exact integer, rational and real JSON codecs shared by `factor.codec` and `formats.json` | Reads `ir` and the arithmetic kernels; depends on neither consumer |
 | `simplex.exact` | Fixed-width rational arithmetic and exact feasibility primitives | Uses shared exact rationals from Eignex Util |
-| `simplex.basis` | Sparse floating and rational basis operations | Numerical types, `util` and koblas; no search policy |
+| `simplex.basis` | Sparse floating and rational basis operations | Numerical types and `util`; no search policy |
 | `lp.lattice` | Exact integer echelon/Hermite reduction, transforms and triangular bounds | Leaf depending only on `util` |
 | `lp.engine` | LP solving, basis state and exact certificates | Only `util`, `simplex.exact`, `lp.lattice` and `simplex.basis` among Klause packages |
 | Remaining `lp` packages | Factor relaxations, source reasoning, cuts and bounding policy | Depend on the engine; no reverse dependency |

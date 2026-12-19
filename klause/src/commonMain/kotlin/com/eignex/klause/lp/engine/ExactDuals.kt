@@ -2,10 +2,10 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
+import com.eignex.klause.simplex.basis.SparseCscMatrix
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
 import com.eignex.klause.util.workScheduled
-import com.eignex.koblas.SparseMatrix
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -196,7 +196,7 @@ private class ExactDualRefinement(
                 listOf((j - exact.n) to 1.0)
             }
         }
-        val solver = KotlinBasisSolver(SparseMatrix.ofColumns(m, m, columns))
+        val solver = KotlinBasisSolver(SparseCscMatrix.ofColumns(m, m, columns))
         if (!solver.refactorize(IntArray(m) { it }) || solver.singular) {
             solver.close()
             throw ExactDualStop(ExactDualDecline.SINGULAR)

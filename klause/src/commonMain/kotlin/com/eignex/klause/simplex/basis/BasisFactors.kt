@@ -1,7 +1,6 @@
 package com.eignex.klause.simplex.basis
 
 import com.eignex.klause.util.SparseSlices
-import com.eignex.koblas.SparseMatrix
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntDoubleMap
@@ -81,14 +80,14 @@ internal class LuFactors(
     val basisColumns: IntArray,
     val basisUnitRows: IntArray,
     val symbolic: SymbolicLu,
-    val lower: SparseMatrix,
-    val upper: SparseMatrix,
-    val lowerTranspose: SparseMatrix,
-    val upperTranspose: SparseMatrix,
+    val lower: SparseCscMatrix,
+    val upper: SparseCscMatrix,
+    val lowerTranspose: SparseCscMatrix,
+    val upperTranspose: SparseCscMatrix,
 )
 
 internal class BasisFactors private constructor(private val ownedSource: BasisSource) {
-    constructor(matrix: SparseMatrix) : this(BasisSource(matrix))
+    constructor(matrix: SparseCscMatrix) : this(BasisSource(matrix))
 
     private val source = ownedSource.matrix
     val dimension: Int = source.rows
@@ -200,8 +199,8 @@ internal class BasisFactors private constructor(private val ownedSource: BasisSo
 
         // Distinct singleton rows cannot change the degree of any other column. Fresh elimination
         // takes the columns in slot order and each triangular factor equals its transpose.
-        val lower = SparseMatrix.wrap(n, n, IntArray(n + 1), IntArray(0), DoubleArray(0))
-        val upper = SparseMatrix.wrap(n, n, IntArray(n + 1) { it }, IntArray(n) { it }, diagonal)
+        val lower = SparseCscMatrix.wrap(n, n, IntArray(n + 1), IntArray(0), DoubleArray(0))
+        val upper = SparseCscMatrix.wrap(n, n, IntArray(n + 1) { it }, IntArray(n) { it }, diagonal)
         val symbolic = SymbolicLu(rowOrder, IntArray(n) { it })
         val factors = LuFactors(columns, units, symbolic, lower, upper, lower, upper)
         val work = LuBuildWork(n, n, n, 0, n.toLong(), 0, 0, 0, n)
@@ -261,7 +260,7 @@ private fun LuAttemptResult.result(report: LuBuildReport): LuBuildResult = when 
 }
 
 private class LuConstruction(
-    private val source: SparseMatrix,
+    private val source: SparseCscMatrix,
     private val basisColumns: IntArray,
     private val unitRows: IntArray,
     private val policy: LuPivotPolicy,
@@ -622,14 +621,6 @@ internal fun LuFactors.copyOwned(): LuFactors = LuFactors(
     upperTranspose.copyOwned(),
 )
 
-private fun SparseMatrix.copyOwned(): SparseMatrix = SparseMatrix.wrap(
-    rows,
-    cols,
-    copyColumnPointers(),
-    copyRowIndices(),
-    values.copyOf(),
-)
-
 private class LuPivot(val row: Int, val column: Int)
 
 private class LuEntries {
@@ -645,10 +636,10 @@ private class LuEntries {
         columns.add(column)
     }
 
-    fun matrix(n: Int, rowMap: IntArray?, columnMap: IntArray?, transpose: Boolean = false): SparseMatrix {
+    fun matrix(n: Int, rowMap: IntArray?, columnMap: IntArray?, transpose: Boolean = false): SparseCscMatrix {
         val row = IntArray(size) { rowMap?.get(rows[it]) ?: rows[it] }
         val column = IntArray(size) { columnMap?.get(columns[it]) ?: columns[it] }
-        return SparseMatrix.ofTriplets(
+        return SparseCscMatrix.ofTriplets(
             n,
             n,
             if (transpose) column else row,

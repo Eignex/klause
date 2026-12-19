@@ -5,21 +5,6 @@ plugins {
     kotlin("plugin.serialization") apply false
 }
 
-val koblasJvmArgs = buildList {
-    add("--enable-native-access=ALL-UNNAMED")
-    if (providers.gradleProperty("koblas.noSimd").orNull != "true") {
-        add("--add-modules=jdk.incubator.vector")
-    }
-}
-
-val koblasPins = mapOf(
-    "koblas" to "0.1.1-ci.49844801507.1-20261216.162149-1",
-    "koblas-jvm" to "0.1.1-ci.49844801507.1-20261216.162149-1",
-    "koblas-linuxx64" to "0.1.1-ci.49844801507.1-20261216.162149-1",
-    "koblas-linuxarm64" to "0.1.1-ci.49844801507.1-20261216.162149-1",
-    "koblas-macosarm64" to "0.1.1-ci.49844801507.1-20261216.162149-1",
-)
-
 val skemaPins = listOf("skema", "skema-jvm", "skema-linuxx64", "skema-linuxarm64", "skema-macosarm64")
     .associateWith { "0.4.1-20261215.102552-4" }
 
@@ -56,7 +41,7 @@ allprojects {
     configurations.matching {
         it.name == "commonMainApi" || it.name == "commonMainImplementation" || it.name == "implementation"
     }.all {
-        val pins = if (name == "commonMainApi") utilPins else koblasPins + skemaPins + kumulantPins + utilPins + kpermutePins
+        val pins = if (name == "commonMainApi") utilPins else skemaPins + kumulantPins + utilPins + kpermutePins
         for ((module, pinned) in pins) {
             targetProject.dependencies.constraints.add(name, "com.eignex:$module:$pinned") {
                 version { strictly(pinned) }
@@ -77,21 +62,5 @@ allprojects {
     tasks.withType<AbstractTestTask>().configureEach {
         // Failure policy must separate cached results created with aggregate-only failure reporting.
         inputs.property("kotlin.tests.individualTaskReports", providers.gradleProperty("kotlin.tests.individualTaskReports"))
-    }
-    // JVM reductions use the Vector API; installed vendor BLAS uses foreign downcalls.
-    tasks.withType<Test>().configureEach { jvmArgs(koblasJvmArgs) }
-    tasks.withType<JavaExec>().configureEach { jvmArgs(koblasJvmArgs) }
-    pluginManager.withPlugin("application") {
-        extensions.configure<JavaApplication> {
-            applicationDefaultJvmArgs = applicationDefaultJvmArgs + koblasJvmArgs
-        }
-    }
-    // The conventions plugin assigns its own defaultJvmOpts after this block, so append once the task runs.
-    tasks.withType<CreateStartScripts>().configureEach {
-        // Held in a local: referencing the script's own property from the action would put a script
-        // object reference in the configuration cache, which cannot be serialized.
-        val extraJvmArgs = koblasJvmArgs
-        inputs.property("koblasJvmArgs", extraJvmArgs)
-        doFirst { defaultJvmOpts = ((defaultJvmOpts ?: emptyList()) + extraJvmArgs).distinct() }
     }
 }

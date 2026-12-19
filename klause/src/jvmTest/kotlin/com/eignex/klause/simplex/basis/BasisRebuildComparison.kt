@@ -1,6 +1,5 @@
 package com.eignex.klause.simplex.basis
 
-import com.eignex.koblas.SparseMatrix
 import com.sun.management.ThreadMXBean
 import java.lang.management.ManagementFactory
 import kotlin.math.abs
@@ -60,7 +59,7 @@ internal object BasisRebuildComparison {
     fun compare(
         trace: BasisTrace,
         deferredCheckpoint: Int,
-        factory: (SparseMatrix) -> BasisSolver = ::KotlinBasisSolver,
+        factory: (SparseCscMatrix) -> BasisSolver = ::KotlinBasisSolver,
         cancelled: () -> Boolean = { false },
         deferredFirst: Boolean = false,
     ): BasisRebuildComparisonReport {
@@ -79,7 +78,7 @@ internal object BasisRebuildComparison {
         trace: BasisTrace,
         deferredCheckpoint: Int,
         nextCheckpoint: Int,
-        factory: (SparseMatrix) -> BasisSolver,
+        factory: (SparseCscMatrix) -> BasisSolver,
         cancelled: () -> Boolean,
         deferredFirst: Boolean,
         validate: Boolean,
@@ -206,7 +205,7 @@ internal object BasisRebuildComparison {
 
     private class Arm(
         private val trace: BasisTrace,
-        factory: (SparseMatrix) -> BasisSolver,
+        factory: (SparseCscMatrix) -> BasisSolver,
         private val meter: RebuildMeter,
         private val validate: Boolean,
         private val deferredCheckpoint: Int?,
