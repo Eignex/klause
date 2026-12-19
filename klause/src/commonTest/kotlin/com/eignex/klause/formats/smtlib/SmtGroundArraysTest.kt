@@ -464,6 +464,79 @@ class SmtGroundArraysTest {
     }
 
     @Test
+    fun `ssa declared array store chains should alias without extensional witness blowup`() {
+        val script = buildString {
+            appendLine("(declare-const m0 (Array Int (Array Int Int)))")
+            repeat(30) { i ->
+                appendLine("(declare-const m${i + 1} (Array Int (Array Int Int)))")
+                appendLine("(declare-const b$i Int)")
+                appendLine("(declare-const o$i Int)")
+                appendLine("(declare-const v$i Int)")
+                appendLine("(assert (= m${i + 1} (store m$i b$i (store (select m$i b$i) o$i v$i))))")
+            }
+            appendLine("(assert (= (select (select m30 b29) o29) v29))")
+        }
+        val input = captureSmtSource(SExprReader(script).readAll(), ExecutionControl.Never)
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= 120_000 }, WorkMeter { work += it })
+
+        val reduced = reduceSmtGroundArrays(input, control)
+
+        assertTrue(work < 120_000)
+        assertTrue(reduced.commands.size < 25_000)
+    }
+
+    @Test
+    fun `conflicting ssa array equalities should remain unsatisfiable`() {
+        val source = source(
+            "(declare-const m0 (Array Int Int)) (declare-const m1 (Array Int Int)) " +
+                "(assert (= m1 (store m0 0 1))) (assert (= m1 (store m0 0 2)))",
+        )
+
+        val result = BacktrackSolver.source(source.model).solve()
+
+        assertIs<OpenTheoryResult.Unsat>(result)
+    }
+
+    @Test
+    fun `cyclic nested array equalities should reconstruct without cycles`() {
+        val source = source(
+            "(declare-const m0 (Array Bool (Array Bool Bool))) " +
+                "(declare-const c (Array Bool (Array Bool Bool))) " +
+                "(declare-const b (Array Bool Bool)) " +
+                "(assert (= b (select c true))) " +
+                "(assert (= c (store m0 true b))) " +
+                "(assert (select b false))",
+        )
+
+        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source.model).solve()).assignment
+        val model = source.reconstructModel(assignment)
+
+        val b = assertIs<SmtValue.Array>(model.values.single { it.first.name == "b" }.second)
+        assertEquals(SmtValue.Boolean(true), b.entries.last { it.first == SmtValue.Boolean(false) }.second)
+    }
+
+    @Test
+    fun `top level distinct indexes should prune base array congruence`() {
+        val script = buildString {
+            appendLine("(declare-const a (Array Int Int))")
+            repeat(60) { i -> appendLine("(declare-const k$i Int)") }
+            append("(assert (distinct")
+            repeat(60) { i -> append(" k$i") }
+            appendLine("))")
+            repeat(60) { i -> appendLine("(assert (= (select a k$i) $i))") }
+        }
+        val input = captureSmtSource(SExprReader(script).readAll(), ExecutionControl.Never)
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= 20_000 }, WorkMeter { work += it })
+
+        val reduced = reduceSmtGroundArrays(input, control)
+
+        assertTrue(work < 20_000)
+        assertTrue(reduced.commands.size < 500)
+    }
+
+    @Test
     fun `cancellation should interrupt array closure before publication`() {
         val input = captureSmtSource(SExprReader("(declare-const a (Array Bool Bool))").readAll(),
             ExecutionControl.Never)
