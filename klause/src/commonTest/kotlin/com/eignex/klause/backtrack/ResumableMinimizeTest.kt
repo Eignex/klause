@@ -751,6 +751,40 @@ class ResumableMinimizeTest {
         assertEquals(999_960.0, bound)
     }
 
+    @Test
+    fun `single variable discrete optimization keeps CP clause learning active across incumbents`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 4,
+            intDomains = arrayOf(IntDomain(0L, 4L), IntDomain(0L, 6L), IntDomain(0L, 12L), IntDomain(0L, 24L)),
+            factors = arrayOf(
+                Linear(intArrayOf(2, 1, -1), intArrayOf(1, 2, 3), LinearOp.LE, 0),
+                Linear(intArrayOf(2, -1), intArrayOf(1, 2), LinearOp.LE, 0),
+            ),
+        ).bake()
+        val preparedSession = PropagationSession(problem)
+        val params = BacktrackParams(
+            variableSelector = InputOrder,
+            valueSelector = IndomainMax,
+            lpConfig = LpConfig.OFF,
+        )
+        val result = ResumableMinimize(
+            BacktrackSolver(problem),
+            LinearObjective(intCoefficients = longArrayOf(0L, 0L, 0L, 1L)),
+            params,
+            pausable = false,
+            preparedSession = preparedSession,
+        ).use { search ->
+            assertIs<MinimizeResult.Optimal>(search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {})
+        }
+
+        val counts = preparedSession.learnedLifecycle()
+        assertEquals(0.0, result.objective)
+        assertEquals(0L, counts["learningModelBlockDiscards"] ?: 0L)
+        assertEquals(0L, counts["learningModelBlockBackjumpDiscards"] ?: 0L)
+        assertTrue(result.stats.search.learnedClauses.sum > 0.0)
+    }
+
     private val gapFixtureTolerance = OptimalityTolerance(relative = SemanticRational.of(bigIntOf(1), bigIntOf(10_000)))
 
     private fun gapFixtureResult(

@@ -60,6 +60,7 @@ import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.result.UnsatCore
 import com.eignex.klause.solver.result.terminationReason
+import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.BooleanBranching
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.FiniteFactorEnforcer
@@ -748,6 +749,7 @@ internal class ResumableMinimize(
         run = searchSession.openRun(problem.numBoolVars, traversal).also {
             it.recordComponentStops = params.onEvent != null
             it.onChargedDecision = lpHints?.chargedDecisionReceipt(params.cancellation)
+            it.excludeModelAtRoot = ::excludeModelByObjectiveBound
         }
         initialWork = slice.spent()
     }.iterator()
@@ -2125,6 +2127,22 @@ internal class ResumableMinimize(
             return if (pausable) SearchRunDisposition.Pause else SearchRunDisposition.Indeterminate
         }
         return SearchRunDisposition.Continue
+    }
+
+    @Suppress("ReturnCount")
+    private fun excludeModelByObjectiveBound(
+        model: AssembledSearchModel,
+    ): SearchRunDisposition? {
+        if (rebindable || problem.numRealVars != 0) return null
+        val selected = singleObj ?: return null
+        val sample = model.valueOf(completedSearchSample) ?: model.valueOf(cp.assignmentKey) ?: return null
+        val best = objVarBest ?: return null
+        val value = sample.intValue(selected.varId)
+        val excluded = if (selected.ascending) best <= value else best >= value
+        if (!excluded) return null
+        if (selected.ascending && best == Long.MIN_VALUE) return SearchRunDisposition.Exhausted
+        if (!selected.ascending && best == Long.MAX_VALUE) return SearchRunDisposition.Exhausted
+        return applyObjectiveBound()
     }
 
     private fun applyObjectiveBound(): SearchRunDisposition {

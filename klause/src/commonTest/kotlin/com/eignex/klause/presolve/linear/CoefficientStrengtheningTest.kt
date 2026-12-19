@@ -1,6 +1,7 @@
 package com.eignex.klause.presolve.linear
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.Factor
@@ -157,10 +158,11 @@ class CoefficientStrengtheningTest {
 
         assertTrue(result.changed)
         val materialized = assertNotNull(PresolveMatrixCodec.materialize(matrix))
-        val rewritten = assertIs<PseudoBoolean>(materialized.factors.single())
+        val rewritten = assertIs<Cardinality>(materialized.factors.single())
         for (mask in 0..3) {
             val assignment = BooleanArray(2) { (mask and (1 shl it)) != 0 }
-            assertEquals(evalPb(source, assignment), evalPb(rewritten, assignment))
+            val count = rewritten.literals.count { Lit.evaluate(it, assignment[Lit.variable(it)]) }
+            assertEquals(evalPb(source, assignment), count in rewritten.min..rewritten.max)
         }
     }
 

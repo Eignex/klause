@@ -166,7 +166,9 @@ publications cannot supply missing antecedents.
 After a traversal blocks a consumed model at root, a resolver that does not declare
 `resolvesAfterModelBlock` applies no native resolution: the run discards it and
 backtracks chronologically. The CP component declares it only for a model without
-integer columns or factors.
+integer columns or factors. When discrete single-variable optimization excludes a
+consumed model at root through the tightened objective bound alone, no point
+blocker is posted and native conflict resolution stays active.
 
 Native analyses are counted by seed: `learningAnalysisArithmeticSeeds` and
 `learningAnalysisFactorSeeds` for factor conflicts with and without an integer

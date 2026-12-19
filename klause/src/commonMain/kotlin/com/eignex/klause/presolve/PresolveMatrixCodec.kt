@@ -779,12 +779,15 @@ internal object PresolveMatrixCodec {
             )
         }
         val n = lits.size
-        if (allUnit && hasLower && hasUpper && lower in 0L..n.toLong() && upper in lower..n.toLong()) {
-            return if (activator == LinearRow.ALWAYS) {
-                listOf(Cardinality(lits, lower.toInt(), upper.toInt()))
-            } else {
-                listOf(ReifiedCardinality(activator, lits, lower.toInt(), upper.toInt()))
+        if (allUnit && activator == LinearRow.ALWAYS && (hasLower || hasUpper)) {
+            val lo = if (hasLower) lower.coerceAtLeast(0L) else 0L
+            val hi = if (hasUpper) upper.coerceAtMost(n.toLong()) else n.toLong()
+            if (lo in 0L..n.toLong() && hi in lo..n.toLong()) {
+                return listOf(Cardinality(lits, lo.toInt(), hi.toInt()))
             }
+        }
+        if (allUnit && hasLower && hasUpper && lower in 0L..n.toLong() && upper in lower..n.toLong()) {
+            return listOf(ReifiedCardinality(activator, lits, lower.toInt(), upper.toInt()))
         }
         if (activator != LinearRow.ALWAYS) {
             val activatorInBody = lits.any { Lit.variable(it) == activator }
