@@ -11,8 +11,14 @@ internal data class CutSource(val kind: CutSourceKind, val id: Int) {
     }
 }
 
-internal class CutExpression(terms: Map<CutSource, BigFraction>, val constant: BigFraction = BigFraction.ZERO) {
-    private val coefficients = terms.filterValues { !it.isZero }.toMap()
+internal class CutExpression private constructor(
+    private val coefficients: Map<CutSource, BigFraction>,
+    val constant: BigFraction,
+    @Suppress("UNUSED_PARAMETER") prefiltered: Boolean,
+) {
+    constructor(terms: Map<CutSource, BigFraction>, constant: BigFraction = BigFraction.ZERO) :
+        this(terms.filterValues { !it.isZero }.toMap(), constant, prefiltered = true)
+
     private val hash = 31 * coefficients.hashCode() + constant.hashCode()
     val storageUnits: Long get() = coefficients.size.toLong() * 3L + 1L
     val terms: Map<CutSource, BigFraction> get() = coefficients.toMap()
@@ -33,6 +39,18 @@ internal class CutExpression(terms: Map<CutSource, BigFraction>, val constant: B
             remapped[next] = (remapped[next] ?: BigFraction.ZERO) + coefficient
         }
         return CutExpression(remapped, constant)
+    }
+
+    companion object {
+        fun singleton(
+            source: CutSource,
+            coefficient: BigFraction,
+            constant: BigFraction = BigFraction.ZERO,
+        ): CutExpression = CutExpression(
+            if (coefficient.isZero) emptyMap() else mapOf(source to coefficient),
+            constant,
+            prefiltered = true,
+        )
     }
 }
 

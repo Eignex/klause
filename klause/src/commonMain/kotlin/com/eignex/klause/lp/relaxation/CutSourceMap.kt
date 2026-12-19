@@ -26,7 +26,7 @@ internal data class CutColumnSource(
     init {
         require(!scale.isZero)
     }
-    private val expression = CutExpression(mapOf(source to scale), offset)
+    private val expression = CutExpression.singleton(source, scale, offset)
     fun expression(): CutExpression = expression
 }
 

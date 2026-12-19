@@ -237,6 +237,29 @@ class LpRetainedSourcesTest {
     }
 
     @Test
+    fun `relaxation without source map should omit cut sources until requested`() {
+        val problem = Problem(0, 1, arrayOf(IntDomain(0, 10)), arrayOf<Factor>(
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 3),
+        ))
+        val domains = RootDomains(problem)
+        val sources = LpRetainedSources(
+            problem,
+            CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1))),
+        )
+        LpScopedSolver(LpExactState(LpRetainedSources.emptyModel())).use { owner ->
+            val edit = assertNotNull(sources.prepare(owner.state, domains))
+            assertTrue(owner.replaceRows(edit.retired, edit.columns, edit.rows, false, objective = edit.objective))
+            edit.commit()
+
+            val withoutSources = sources.relaxation(owner.state, domains, includeSourceMap = false)
+            val withSources = sources.relaxation(owner.state, domains, includeSourceMap = true)
+
+            assertEquals(null, withoutSources.sourceMap)
+            assertNotNull(withSources.sourceMap)
+        }
+    }
+
+    @Test
     fun `completed source preparation should charge fresh emissions once`() {
         val problem = Problem(0, 1, arrayOf(IntDomain(0, 10)), arrayOf<Factor>(
             Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 3),
