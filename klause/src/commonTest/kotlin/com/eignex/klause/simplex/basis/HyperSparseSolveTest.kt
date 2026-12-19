@@ -1,5 +1,6 @@
 package com.eignex.klause.simplex.basis
 
+import com.eignex.util.linalg.SparseMatrix
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -106,7 +107,7 @@ class HyperSparseSolveTest {
     fun `hypersparse solve should visit only dependencies and switch when support grows`() {
         for (lower in listOf(false, true)) {
             val n = 40
-            val matrix = SparseCscMatrix.ofColumns(
+            val matrix = SparseMatrix.ofColumns(
                 n,
                 n,
                 List(n) { j ->
@@ -138,7 +139,7 @@ class HyperSparseSolveTest {
 
     @Test
     fun `exact cancellation should remove output support and clear the workspace`() {
-        val matrix = SparseCscMatrix.ofColumns(4, 4, listOf(listOf(1 to 2.0), emptyList(), emptyList(), emptyList()))
+        val matrix = SparseMatrix.ofColumns(4, 4, listOf(listOf(1 to 2.0), emptyList(), emptyList(), emptyList()))
         val solver = HyperSparseSolve(matrix, lower = true, unitDiagonal = true, densityThreshold = 1.0)
         val work = BasisWorkspace(4)
         val vector = IndexedVector(4)
@@ -176,7 +177,7 @@ class HyperSparseSolveTest {
     fun `nonfinite solve should preserve caller vectors and recover on the next solve`() {
         val coefficient = 1e200
         val rhs = 1e200
-        val matrix = SparseCscMatrix.ofColumns(
+        val matrix = SparseMatrix.ofColumns(
             2,
             2,
             listOf(listOf(0 to 1.0), listOf(0 to coefficient, 1 to 1.0)),

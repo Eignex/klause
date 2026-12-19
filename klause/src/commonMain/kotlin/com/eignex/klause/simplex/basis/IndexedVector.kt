@@ -1,6 +1,7 @@
 package com.eignex.klause.simplex.basis
 
 import com.eignex.klause.util.SparseSlices
+import com.eignex.util.linalg.SparseMatrix
 import kotlin.math.abs
 import kotlin.math.sqrt
 
@@ -26,7 +27,7 @@ internal class IndexedVector(val size: Int) {
 
     operator fun get(i: Int): Double = values[i]
 
-    fun dot(matrix: SparseCscMatrix, column: Int): Double = matrix.dotColumn(column, values)
+    fun dot(matrix: SparseMatrix, column: Int): Double = matrix.dotColumn(column, values)
 
     fun nrm2(): Double {
         if (count >= DENSE_NORM_DENSITY * size) return SparseSlices.nrm2(values)
@@ -96,7 +97,7 @@ internal class IndexedVector(val size: Int) {
         store(i, 1.0)
     }
 
-    fun scatterColumn(matrix: SparseCscMatrix, column: Int) {
+    fun scatterColumn(matrix: SparseMatrix, column: Int) {
         require(matrix.rows == size && column in 0 until matrix.cols)
         clear()
         matrix.forEachInColumn(column) { i, value -> if (value != 0.0) store(i, value) }

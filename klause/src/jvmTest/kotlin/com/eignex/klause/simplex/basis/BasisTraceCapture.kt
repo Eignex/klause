@@ -22,6 +22,7 @@ import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.theory.qflra.QfLraSystem
 import com.eignex.klause.theory.qflra.toExactLpModel
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.linalg.SparseMatrix
 import com.eignex.util.numbers.BIG_ONE
 import java.nio.ByteBuffer
 import java.nio.file.Files
@@ -330,7 +331,7 @@ private fun SemanticRational?.policyText(): String = when {
     else -> "$numerator/$denominator"
 }
 
-private class RecordingBasisSolver(matrix: SparseCscMatrix, private val sourceColumns: Int) : BasisSolver {
+private class RecordingBasisSolver(matrix: SparseMatrix, private val sourceColumns: Int) : BasisSolver {
     private val delegate = KotlinBasisSolver(matrix)
     private val matrix = BasisTraceMatrix(
         matrix.rows,

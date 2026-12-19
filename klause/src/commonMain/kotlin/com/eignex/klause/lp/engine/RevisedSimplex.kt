@@ -13,10 +13,10 @@ import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.BasisUpdate
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.RationalBasisOrder
-import com.eignex.klause.simplex.basis.SparseCscMatrix
 import com.eignex.klause.simplex.basis.SymbolicLu
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
+import com.eignex.util.linalg.SparseMatrix
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.math.abs
 import kotlin.time.TimeSource
@@ -68,7 +68,7 @@ internal class RevisedSimplex(
     private val iterationLimit: Int = 0,
     private val workLimit: Long = 0L,
     private val trackDegeneracy: Boolean = false,
-    private val basisSolverFactory: ((SparseCscMatrix) -> BasisSolver)? = null,
+    private val basisSolverFactory: ((SparseMatrix) -> BasisSolver)? = null,
     private val pricing: LpPricingOptions = LpPricingOptions(),
     private val reuseRationalOrder: Boolean = true,
     private val scalingOptions: LpScalingOptions = LpScalingOptions(),
@@ -199,13 +199,13 @@ internal class RevisedSimplex(
     private val reconcileQueue = workspace.reconcileQueue
 
     // Logical columns explicit, so [basicVar] names exactly what the basis solver factorizes.
-    private var columns: SparseCscMatrix = initialMatrix?.also {
+    private var columns: SparseMatrix = initialMatrix?.also {
         require(initialScaling != null && it.matches(numerical))
     }?.columns ?: lpColumns(numerical)
 
     // The CSC the seam holds, read for pricing rather than copied.
-    private var colPtr: IntArray = initialMatrix?.colPtr ?: columns.rawColumnPointers
-    private var rowIdx: IntArray = initialMatrix?.rowIdx ?: columns.rawRowIndices
+    private var colPtr: IntArray = initialMatrix?.colPtr ?: columns.colPointers
+    private var rowIdx: IntArray = initialMatrix?.rowIdx ?: columns.rowIndices
     private var colVal: DoubleArray = initialMatrix?.colVal ?: columns.values
     private val columnProductValues = DoubleArray(numVars)
 
@@ -1311,8 +1311,8 @@ internal class RevisedSimplex(
         numerical = fallback
         pendingNumericalWork.add(fallback.metrics.work)
         columns = lpColumns(numerical)
-        colPtr = columns.rawColumnPointers
-        rowIdx = columns.rawRowIndices
+        colPtr = columns.colPointers
+        rowIdx = columns.rowIndices
         colVal = columns.values
         rebuildRowView()
         refactorPolicy = RefactorPolicy(
@@ -3154,7 +3154,7 @@ private fun EngineRefactorTrigger.refactorReason(): LpRefactorReason = when (thi
 
 // Slack column n + i is materialized as e_i because the basis seam names columns by index into this matrix. Rebuilt
 // only when the unscaled fallback replaces the scaling view; anything replacing the matrix builds a fresh engine.
-private fun lpColumns(model: LpScalingView): SparseCscMatrix {
+private fun lpColumns(model: LpScalingView): SparseMatrix {
     val m = model.m
     val n = model.n
     var nnz = m // one per slack column
@@ -3177,7 +3177,7 @@ private fun lpColumns(model: LpScalingView): SparseCscMatrix {
         k++
         pointers[n + i + 1] = k
     }
-    return SparseCscMatrix.fromColumnEntries(m, n + m, pointers, rows, vals)
+    return SparseMatrix.fromColumnEntries(m, n + m, pointers, rows, vals)
 }
 
 internal class SimplexNumericalMetrics {

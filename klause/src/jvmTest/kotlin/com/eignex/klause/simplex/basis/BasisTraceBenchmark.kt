@@ -1,5 +1,6 @@
 package com.eignex.klause.simplex.basis
 
+import com.eignex.util.linalg.SparseMatrix
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.extension
@@ -30,7 +31,7 @@ private fun compareDense(options: Map<String, String>) {
     for (path in tracePaths(options)) {
         val trace = BasisTraceCodec.read(path)
         val artifactSha = sha256(Files.readAllBytes(path))
-        val factories = listOf<(SparseCscMatrix) -> BasisSolver>(
+        val factories = listOf<(SparseMatrix) -> BasisSolver>(
             { KotlinBasisSolver(it, denseDimensionLimit = 0) },
             { KotlinBasisSolver(it) },
         )

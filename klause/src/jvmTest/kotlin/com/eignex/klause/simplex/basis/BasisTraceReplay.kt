@@ -1,5 +1,6 @@
 package com.eignex.klause.simplex.basis
 
+import com.eignex.util.linalg.SparseMatrix
 import com.sun.management.ThreadMXBean
 import java.lang.management.ManagementFactory
 import kotlin.math.abs
@@ -51,7 +52,7 @@ internal object BasisTraceReplay {
 
     fun replay(
         trace: BasisTrace,
-        factory: (SparseCscMatrix) -> BasisSolver = ::KotlinBasisSolver,
+        factory: (SparseMatrix) -> BasisSolver = ::KotlinBasisSolver,
         measureAllocations: Boolean = true,
     ): BasisReplayReport {
         BasisTraceCodec.validate(trace)
@@ -71,10 +72,10 @@ internal object BasisTraceReplay {
     }
 
     private fun newArm(
-        matrix: SparseCscMatrix,
+        matrix: SparseMatrix,
         trace: BasisTrace,
         bean: ThreadMXBean?,
-        factory: (SparseCscMatrix) -> BasisSolver,
+        factory: (SparseMatrix) -> BasisSolver,
     ): Arm {
         val thread = Thread.currentThread().threadId()
         val beforeBytes = if (bean?.isThreadAllocatedMemoryEnabled == true) {
@@ -417,7 +418,7 @@ internal data class SourceResidual(val absolute: Double, val relative: Double, v
 private const val RESIDUAL_ABSOLUTE = 1e-10
 private const val RESIDUAL_RELATIVE = 1e-9
 
-internal fun BasisTraceMatrix.toSparseMatrix(): SparseCscMatrix = SparseCscMatrix.wrap(
+internal fun BasisTraceMatrix.toSparseMatrix(): SparseMatrix = SparseMatrix.wrap(
     rows,
     columns,
     copyColumnPointers(),

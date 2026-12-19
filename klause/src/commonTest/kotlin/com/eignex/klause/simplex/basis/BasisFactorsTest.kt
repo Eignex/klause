@@ -1,5 +1,6 @@
 package com.eignex.klause.simplex.basis
 
+import com.eignex.util.linalg.SparseMatrix
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.random.Random
@@ -318,9 +319,9 @@ class BasisFactorsTest {
         assertTrue(reconstructionResidual(matrix, changedBasis, rebuilt.factors) <= 1e-12)
     }
 
-    private fun sparse(values: Array<DoubleArray>): SparseCscMatrix {
+    private fun sparse(values: Array<DoubleArray>): SparseMatrix {
         val cols = values.firstOrNull()?.size ?: 0
-        return SparseCscMatrix.ofColumns(
+        return SparseMatrix.ofColumns(
             values.size,
             cols,
             List(cols) { j ->
@@ -329,7 +330,7 @@ class BasisFactorsTest {
         )
     }
 
-    private fun reconstructionResidual(source: SparseCscMatrix, basis: IntArray, factors: LuFactors): Double {
+    private fun reconstructionResidual(source: SparseMatrix, basis: IntArray, factors: LuFactors): Double {
         val n = basis.size
         val l = Array(n) { i -> DoubleArray(n) { j -> factors.lower[i, j] } }
         val u = Array(n) { i -> DoubleArray(n) { j -> factors.upper[i, j] } }

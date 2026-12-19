@@ -1,5 +1,6 @@
 package com.eignex.klause.simplex.basis
 
+import com.eignex.util.linalg.SparseMatrix
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -49,7 +50,7 @@ class BasisWorkTest {
 
     @Test
     fun `failed build should charge fallback work and keep only a reusable hint`() {
-        val source = SparseCscMatrix.ofColumns(
+        val source = SparseMatrix.ofColumns(
             2,
             4,
             listOf(

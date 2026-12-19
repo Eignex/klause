@@ -8,16 +8,11 @@ plugins {
 val skemaPins = listOf("skema", "skema-jvm", "skema-linuxx64", "skema-linuxarm64", "skema-macosarm64")
     .associateWith { "0.4.1-20261215.102552-4" }
 
-val kumulantPins = mapOf(
-    "kumulant" to "0.3.4-20261215.110238-156",
-    "kumulant-jvm" to "0.3.4-20261215.110238-156",
-    "kumulant-linuxx64" to "0.3.4-20261215.110238-156",
-    "kumulant-linuxarm64" to "0.3.4-20261215.110238-156",
-    "kumulant-macosarm64" to "0.3.4-20261215.110238-155",
-)
+val kumulantPins = listOf("kumulant", "kumulant-jvm", "kumulant-linuxx64", "kumulant-linuxarm64", "kumulant-macosarm64")
+    .associateWith { "0.3.4-ci.50550216270.1-20261219.225216-1" }
 
 val utilPins = listOf("util", "util-jvm", "util-linuxx64", "util-linuxarm64", "util-macosarm64")
-    .associateWith { "0.0.1-ci.49657397191.1-20261215.215943-1" }
+    .associateWith { "0.0.1-ci.50544410255.1-20261219.215402-1" }
 
 val kpermutePins = listOf("kpermute", "kpermute-jvm", "kpermute-linuxx64", "kpermute-linuxarm64", "kpermute-macosarm64")
     .associateWith { "1.3.1-20261215.102541-9" }
