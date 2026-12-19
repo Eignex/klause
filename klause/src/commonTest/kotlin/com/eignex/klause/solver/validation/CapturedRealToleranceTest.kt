@@ -2,7 +2,6 @@ package com.eignex.klause.solver.validation
 
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
-import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.factor.arithmetic.Power
@@ -100,7 +99,7 @@ class CapturedRealToleranceTest {
 
     @Test
     fun `a ranged row should check tolerance on the scale of its upper side`() {
-        val interval = ExactLinearInterval.of(
+        val interval = Linear.exactInterval(
             intArrayOf(Term.ofRealVar(0)),
             listOf(BigFraction.ONE),
             BigFraction.of(bigIntOf(1), bigIntOf(4)),

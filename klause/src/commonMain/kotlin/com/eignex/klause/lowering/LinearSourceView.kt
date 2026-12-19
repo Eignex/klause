@@ -1,7 +1,6 @@
 package com.eignex.klause.lowering
 
 import com.eignex.klause.factor.arithmetic.ExactLinear
-import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
@@ -182,7 +181,7 @@ internal fun lowerLinearSource(
                 DoubleArray(terms.size) { projected(terms[it].coefficient.fraction()) },
                 projected(original.lower.fraction()),
                 projected(original.upper.fraction()),
-            ) else ExactLinearInterval.of(
+            ) else Linear.exactInterval(
                 IntArray(terms.size) { columns[terms[it].column] },
                 terms.map { it.coefficient.fraction() },
                 original.lower.fraction(),
@@ -190,9 +189,7 @@ internal fun lowerLinearSource(
             )
             val guard = original.indicator
             factors += if (guard == null) interval else {
-                LinearIntervalIndicator(
-                    Term.intVar(columns[guard.column]), guard.whenOne, interval as ExactLinearInterval,
-                )
+                LinearIntervalIndicator(Term.intVar(columns[guard.column]), guard.whenOne, interval)
             }
         } else {
             original.lower?.let { add(it.fraction(), LinearOp.GE) }

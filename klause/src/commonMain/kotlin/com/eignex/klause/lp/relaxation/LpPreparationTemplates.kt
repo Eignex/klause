@@ -1,7 +1,6 @@
 package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.factor.arithmetic.ExactLinear
-import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.arithmetic.indicatedLinearForm
@@ -294,14 +293,11 @@ internal class LpPreparationTemplates private constructor(
         require(source === problem) { "LP templates belong to a different prepared source" }
         val factor = factors[factorId].factor
         val rows = factors[factorId].rows ?: return -1
-        if (rows.size == 2 && (factor is ExactLinearInterval || (factor is Linear && factor.isRange))) {
+        if (rows.size == 2 && factor is Linear && factor.isRange) {
             val lowerImplied = rows.first().implied(builder)
             val upperImplied = rows.last().implied(builder)
             if (!lowerImplied && !upperImplied) {
-                when (factor) {
-                    is ExactLinearInterval -> factor.emitExactLpRelaxation(builder)
-                    is Linear -> factor.emitLpRelaxation(builder, projection)
-                }
+                factor.emitLpRelaxation(builder, projection)
                 return 0
             }
             if (!lowerImplied) rows.first().emitRequired(builder, projection)
@@ -465,9 +461,7 @@ internal class LpPreparationTemplates private constructor(
                         else factor.impliedLinearRows.takeIf { it.isNotEmpty() }
                         val rows = declared?.map { row ->
                             if (!visit(1L + row.size + if (compileBoundRows) 1L else 0L)) return null
-                            LpSourceRowTemplate(
-                                row, compileBoundRows, factor is ExactLinearInterval || row is ExactLinear,
-                            )
+                            LpSourceRowTemplate(row, compileBoundRows, row is ExactLinear)
                         }
                         LpFactorTemplate(factor, rows)
                     }

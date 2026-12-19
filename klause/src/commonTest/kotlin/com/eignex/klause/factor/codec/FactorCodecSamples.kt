@@ -6,7 +6,6 @@ import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.DivMod
 import com.eignex.klause.factor.arithmetic.DivisionConvention
 import com.eignex.klause.factor.arithmetic.ExactLinear
-import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
@@ -90,7 +89,7 @@ internal fun factorCodecSamples(): List<Pair<String, Factor>> = listOf(
         strict = true,
         activator = 3,
     ),
-    "exactLinearInterval" to ExactLinearInterval.of(
+    "linear" to Linear.exactInterval(
         intArrayOf(Term.ofRealVar(1), Term.ofIntVar(0)),
         listOf(BigFraction.ONE, ratio(1, 3)),
         ratio(1, 2),
@@ -107,7 +106,7 @@ internal fun factorCodecSamples(): List<Pair<String, Factor>> = listOf(
     "linearIntervalIndicator" to LinearIntervalIndicator(
         2,
         false,
-        ExactLinearInterval.of(intArrayOf(Term.ofIntVar(1)), listOf(BigFraction.ONE), ratio(1, 3), ratio(3, 2)),
+        Linear.exactInterval(intArrayOf(Term.ofIntVar(1)), listOf(BigFraction.ONE), ratio(1, 3), ratio(3, 2)),
     ),
     "linear" to Linear.reified(
         Lit.make(1, true), intArrayOf(0), doubleArrayOf(1.5), intArrayOf(0), doubleArrayOf(-0.25),

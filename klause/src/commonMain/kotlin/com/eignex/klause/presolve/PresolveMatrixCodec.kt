@@ -1,7 +1,6 @@
 package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.arithmetic.ExactLinear
-import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
@@ -39,10 +38,8 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.compareTo
-import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.signum
-import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
 
 // Single boundary adapter between immutable Problem factors and session-owned PresolveMatrix.
@@ -268,15 +265,6 @@ internal object PresolveMatrixCodec {
                 control = scan,
             )
 
-            is ExactLinearInterval -> matrix.addRow(
-                row = rowFromExactLinearInterval(factor),
-                implied = isImplied,
-                origin = factor,
-                foldSingleVar = foldSingleVar,
-                markAsModified = markAsModified,
-                control = scan,
-            )
-
             is ReifiedLinear -> matrix.addRow(
                 row = rowFromReifiedLinear(factor),
                 implied = isImplied,
@@ -353,7 +341,7 @@ internal object PresolveMatrixCodec {
                     foldSingleVar && columns.isIntFixed(factor.indicator) &&
                         columns.intFixedValue(factor.indicator) == trigger -> {
                         matrix.addRow(
-                            row = rowFromExactLinearInterval(factor.row),
+                            row = rowFromLinear(factor.row),
                             implied = isImplied,
                             origin = null,
                             foldSingleVar = true,
@@ -508,41 +496,6 @@ internal object PresolveMatrixCodec {
             hasUpper = true,
             upper = factor.max.toLong(),
             activator = factor.auxBoolVar,
-        )
-    }
-
-    internal fun rowFromExactLinearInterval(factor: ExactLinearInterval): MatrixRow {
-        val n = factor.size
-        val refs = IntArray(n) { factor.ref(it) }
-        val interval = factor.interval
-        val lower = interval.lower
-        val upper = interval.upper
-        val storage = factor.coefficientStorage
-        if (storage is IntegerConstants && (lower == null || lower.fitsLong()) && (upper == null || upper.fitsLong())) {
-            return MatrixRow.ofLong(
-                refs = refs,
-                coeffs = LongArray(n) { storage.coeff(it) },
-                hasLower = lower != null,
-                lower = lower?.toLongExact() ?: 0L,
-                hasUpper = upper != null,
-                upper = upper?.toLongExact() ?: 0L,
-                lowerStrict = interval.lowerStrict,
-                upperStrict = interval.upperStrict,
-                activator = LinearRow.ALWAYS,
-                lowerDivisor = factor.lowerDivisor,
-                upperDivisor = factor.upperDivisor,
-            )
-        }
-        return MatrixRow.ofWide(
-            refs = refs,
-            coeffs = Array(n) { factor.coefficient(it) },
-            lower = lower,
-            upper = upper,
-            lowerStrict = interval.lowerStrict,
-            upperStrict = interval.upperStrict,
-            activator = LinearRow.ALWAYS,
-            lowerDivisor = factor.lowerDivisor,
-            upperDivisor = factor.upperDivisor,
         )
     }
 
@@ -959,12 +912,12 @@ internal object PresolveMatrixCodec {
                 row.lowerDivisor != BIG_ONE || row.upperDivisor != BIG_ONE
             ) {
                 listOf(
-                    ExactLinearInterval.of(
+                    Linear.exactInterval(
                         row.refs,
                         List(row.size) { BigFraction.ofLong(coeffs[it]) },
                         if (row.hasLower) BigFraction.ofLong(row.lower) else null,
                         if (row.hasUpper) BigFraction.ofLong(row.upper) else null,
-                        row.lowerDivisor to row.upperDivisor,
+                        sourceDivisors = row.lowerDivisor to row.upperDivisor,
                     ),
                 )
             } else if (row.hasLower && row.hasUpper) {
@@ -988,12 +941,12 @@ internal object PresolveMatrixCodec {
                 row.lowerDivisor != BIG_ONE || row.upperDivisor != BIG_ONE
             ) {
                 listOf(
-                    ExactLinearInterval.of(
+                    Linear.exactInterval(
                         row.refs,
                         List(row.size) { BigFraction.of(coeffs[it], BIG_ONE) },
                         row.lower?.let { BigFraction.of(it, BIG_ONE) },
                         row.upper?.let { BigFraction.of(it, BIG_ONE) },
-                        row.lowerDivisor to row.upperDivisor,
+                        sourceDivisors = row.lowerDivisor to row.upperDivisor,
                     ),
                 )
             } else if (row.hasLower && row.hasUpper) {
@@ -1025,7 +978,7 @@ internal object PresolveMatrixCodec {
                     )
                 }
             } else {
-                // Linear with RealConstants requires realVars.isNotEmpty(), so emit ExactLinear/ExactLinearInterval.
+                // Integer-only double rows materialize through exact rational Linear rows.
                 val coeffs = List(row.size) { checkNotNull(BigFraction.ofDouble(row.coeffs[it])) }
                 if (row.excluded) {
                     listOf(
@@ -1044,7 +997,7 @@ internal object PresolveMatrixCodec {
                     )
                 } else if (row.hasLower && row.hasUpper && !row.lowerStrict && !row.upperStrict) {
                     listOf(
-                        ExactLinearInterval.of(
+                        Linear.exactInterval(
                             row.refs, coeffs,
                             checkNotNull(BigFraction.ofDouble(row.lower)),
                             checkNotNull(BigFraction.ofDouble(row.upper)),
@@ -1175,7 +1128,9 @@ internal object PresolveMatrixCodec {
             ((lower != null && upper != null && lower != upper) ||
                 lowerDivisor != BIG_ONE || upperDivisor != BIG_ONE)
         ) {
-            return listOf(ExactLinearInterval.of(refs, coeffs, lower, upper, lowerDivisor to upperDivisor))
+            return listOf(
+                Linear.exactInterval(refs, coeffs, lower, upper, sourceDivisors = lowerDivisor to upperDivisor),
+            )
         }
         if (lower != null && upper != null && lower == upper && !lowerStrict && !upperStrict) {
             return listOf(ExactLinear.of(refs, coeffs, LinearOp.EQ, lower, false, activator))

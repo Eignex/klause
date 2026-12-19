@@ -92,8 +92,6 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
 
     is ExactLinear -> scoringView(domains)
 
-    is ExactLinearInterval -> scoringView()
-
     is LinearIndicator -> scoringView()
 
     is LinearIntervalIndicator -> scoringView()

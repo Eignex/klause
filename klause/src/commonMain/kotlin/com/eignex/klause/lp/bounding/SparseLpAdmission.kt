@@ -1,7 +1,6 @@
 package com.eignex.klause.lp.bounding
 
 import com.eignex.klause.factor.arithmetic.ExactLinear
-import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.ir.IntegerConstants
@@ -108,7 +107,6 @@ internal suspend fun SequenceScope<Unit>.prepareSparseLpAdmission(
         inspected++
         if ((factor is ExactLinear && factor.strict) || (factor is Linear && factor.strict)) return decline("StrictRow")
         val sides = when (factor) {
-            is ExactLinearInterval -> factor.linearForm.rows.size
             is Linear -> factor.linearForm?.rows?.size ?: 1
             else -> 1
         }
@@ -119,8 +117,6 @@ internal suspend fun SequenceScope<Unit>.prepareSparseLpAdmission(
             else return decline("Source")
             is ExactLinear -> if (factor.constants is IntegerConstants && factor.activator == LinearRow.ALWAYS &&
                 factor.relation != LinearOp.NE) factor.size else return decline("Source")
-            is ExactLinearInterval -> if (factor.coefficientStorage is IntegerConstants) factor.size
-            else return decline("Source")
             is SymmetryHandling -> 0
             else -> return decline("Source")
         }

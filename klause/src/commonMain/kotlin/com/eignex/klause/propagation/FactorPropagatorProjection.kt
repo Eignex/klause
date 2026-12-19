@@ -106,8 +106,6 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
 
     is ExactLinear -> propagationView()
 
-    is ExactLinearInterval -> if (variables.reals.isEmpty()) LinearIntervalPropagator(this) else NoPropagator
-
     is LinearIndicator -> propagationView()
 
     is LinearIntervalIndicator -> propagationView()

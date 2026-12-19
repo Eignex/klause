@@ -87,6 +87,8 @@ internal fun LinearIndicator.propagationView(): Propagator = if (variables.reals
 
 internal fun LinearIntervalIndicator.propagationView(): Propagator =
     if (variables.reals.isNotEmpty()) NoPropagator else object : Propagator {
+        private val integral = row.constants as IntegralConstants
+        private val interval = checkNotNull(row.bigIntervalOrNull)
         override fun propagate(state: PropagationState, factorId: Int): Boolean {
             val domain = state.intDomains[indicator]
             if (domain.min != domain.max || domain.min != indicatedForm.trigger ||
@@ -94,9 +96,9 @@ internal fun LinearIntervalIndicator.propagationView(): Propagator =
             ) return true
             var activity = BIG_ZERO
             for (index in 0 until row.size) {
-                activity += row.coefficient(index) * bigIntOf(state.intDomains[Term.intVar(row.ref(index))].min)
+                activity += integral.exactCoeff(index) * bigIntOf(state.intDomains[Term.intVar(row.ref(index))].min)
             }
-            return intervalResidual(activity, row.interval) == BIG_ZERO
+            return intervalResidual(activity, interval) == BIG_ZERO
         }
     }
 
@@ -110,20 +112,17 @@ internal fun ExactLinear.scoringView(domains: Array<IntDomain>? = null): Invaria
     } else ExactLinearInvariant(constants, vars, relation, activator)
 }
 
-internal fun ExactLinearInterval.scoringView(): Invariant = if (variables.reals.isEmpty()) {
-    ExactLinearInvariant(coefficientStorage, intVars, LinearOp.EQ, interval = interval)
-} else {
-    MixedExactLinearScore(linearForm.rows.last(), interval = interval)
-}
-
 internal fun LinearIndicator.scoringView(): Invariant = if (row.variables.reals.isEmpty()) {
     IntegerIndicatorScore(row, indicator, whenOne)
 } else MixedExactLinearScore(row, indicator, whenOne)
 
-internal fun LinearIntervalIndicator.scoringView(): Invariant =
-    if (row.variables.reals.isEmpty()) {
-        IntegerIndicatorScore(row.linearForm.rows.last(), indicator, whenOne, row.interval)
-    } else MixedExactLinearScore(row.linearForm.rows.last(), indicator, whenOne, row.interval)
+internal fun LinearIntervalIndicator.scoringView(): Invariant {
+    val form = checkNotNull(row.linearForm)
+    val interval = checkNotNull(row.bigIntervalOrNull)
+    return if (row.variables.reals.isEmpty()) {
+        IntegerIndicatorScore(form.rows.last(), indicator, whenOne, interval)
+    } else MixedExactLinearScore(form.rows.last(), indicator, whenOne, interval)
+}
 
 private class IntegerIndicatorScore(
     private val row: LinearRow,

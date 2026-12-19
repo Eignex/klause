@@ -10,10 +10,12 @@ import com.eignex.klause.ir.GuardedLinearRows
 import com.eignex.klause.ir.IntVars
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.IntegralConstants
+import com.eignex.klause.ir.KeySink
 import com.eignex.klause.ir.LinearConstants
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
+import com.eignex.klause.ir.LinearRowSet
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.MixedVars
 import com.eignex.klause.ir.RealConstants
@@ -160,6 +162,13 @@ class Linear private constructor(
     internal val lowerDivisor: BigInt get() = storage.lowerDivisor
     internal val upperDivisor: BigInt get() = storage.upperDivisor
 
+    internal val bigIntervalOrNull: LinearRowSet.Interval<BigInt>?
+        get() = when (val s = storage) {
+            is LinearStorage.Int64 -> if (s.accepted is LinearRowSet.Interval) s.toBigInterval() else null
+            is LinearStorage.Wide -> s.intervalOrNull
+            is LinearStorage.Float64 -> null
+        }
+
     override val variables: VarList = if (boolLits.isEmpty() && realVars.isEmpty() && activatorLit == Lit.NONE) {
         IntVars(vars)
     } else {
@@ -259,16 +268,16 @@ class Linear private constructor(
         },
     )
 
-    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.LINEAR) {
-        emitLinearKey(it, boolLits, vars, realVars, storage, reification, activatorLit)
+    internal fun emitKey(sink: KeySink, mapping: VarRemap? = null) {
+        emitLinearKey(sink, boolLits, vars, realVars, storage, reification, activatorLit, mapping)
     }
 
-    // 64-bit integer-only rows (single or ranged, unconditional, implied or equivalent) hash without allocating.
+    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.LINEAR) { emitKey(it, null) }
+
+    // Exact rows without Boolean terms hash directly under colour remappings without allocating or truncating ids.
     override fun remapStructuralHash(mapping: VarRemap): Int =
-        if (storage is LinearStorage.Int64 && boolLits.isEmpty() && realVars.isEmpty()) {
-            hashRemappedKey(FactorKind.LINEAR, mapping) {
-                emitLinearKey(it, boolLits, vars, realVars, storage, reification, activatorLit)
-            }
+        if (storage !is LinearStorage.Float64 && boolLits.isEmpty()) {
+            hashRemappedKey(FactorKind.LINEAR, mapping) { emitKey(it, mapping) }
         } else {
             remap(mapping).structuralKey().hashCode()
         }

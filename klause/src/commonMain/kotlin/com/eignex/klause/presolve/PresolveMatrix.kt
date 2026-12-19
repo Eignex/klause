@@ -706,7 +706,7 @@ internal class PresolveMatrix internal constructor(
                     val wasImplied = isImplied(slot)
                     tombstone(slot, control)
                     addRow(
-                        row = PresolveMatrixCodec.rowFromExactLinearInterval(factor.row),
+                        row = PresolveMatrixCodec.rowFromLinear(factor.row),
                         implied = wasImplied,
                         origin = null,
                         foldSingleVar = true,

@@ -1,7 +1,6 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.ExactLinear
-import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIntervalPropagator
 import com.eignex.klause.factor.arithmetic.LinearPropagator
@@ -110,13 +109,6 @@ internal class GuardedIntegerSource(
         if (factorId !in 0 until state.baseFactorCount) return decline("not-original", factorId)
         budget.spend(state.factorIntVars(factorId).size.toLong() + 1)
         return when (val original = state.problem.factors[factorId]) {
-            is ExactLinearInterval -> {
-                val projection = state.factorAt(factorId) as? LinearIntervalPropagator
-                    ?: return decline("projection-kind", factorId)
-                if (projection.source !== original) return decline("projection-identity", factorId)
-                IntegerSourceRow(projection)
-            }
-
             is ExactLinear -> {
                 if (original.variables.reals.isNotEmpty() || original.variables.boolVars.isNotEmpty()) {
                     return decline("non-integer-coordinates", factorId)
@@ -155,7 +147,7 @@ internal class GuardedIntegerSource(
                 if (original.isRange) {
                     val projection = state.factorAt(factorId) as? LinearIntervalPropagator
                         ?: return decline("projection-kind", factorId)
-                    if (projection.linearSource !== original) return decline("projection-identity", factorId)
+                    if (projection.source !== original) return decline("projection-identity", factorId)
                     return IntegerSourceRow(projection)
                 }
                 if (original.isEquivalent) {

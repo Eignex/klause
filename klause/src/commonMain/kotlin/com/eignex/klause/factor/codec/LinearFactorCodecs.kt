@@ -3,7 +3,6 @@ package com.eignex.klause.factor.codec
 import com.eignex.klause.arithmetic.json.BigIntSerializer
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.ExactLinear
-import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
@@ -83,26 +82,13 @@ internal class ExactLinearPayload(
 )
 
 @Serializable
-internal class ExactLinearIntervalPayload(
-    val terms: IntArray,
-    val coefficients: List<
-        @Serializable(with = BigIntSerializer::class)
-        BigInt,
-        >,
-    @Serializable(with = BigIntSerializer::class) val lower: BigInt? = null,
-    @Serializable(with = BigIntSerializer::class) val upper: BigInt? = null,
-    @Serializable(with = BigIntSerializer::class) val lowerDivisor: BigInt = BIG_ONE,
-    @Serializable(with = BigIntSerializer::class) val upperDivisor: BigInt = BIG_ONE,
-)
-
-@Serializable
 internal class LinearIndicatorPayload(val indicator: Int, val whenOne: Boolean, val row: ExactLinearPayload)
 
 @Serializable
 internal class LinearIntervalIndicatorPayload(
     val indicator: Int,
     val whenOne: Boolean,
-    val row: ExactLinearIntervalPayload,
+    val row: LinearPayload,
 )
 
 @Serializable
@@ -251,8 +237,8 @@ private fun LinearPayload.toLinear(): Linear {
     }
     val bLits = boolLits ?: emptyIntArray()
     val rVars = realVars ?: emptyIntArray()
-    val isPlain = bLits.isEmpty() && rVars.isEmpty() && lowerDivisor == BIG_ONE && upperDivisor == BIG_ONE &&
-        !lowerStrict && !upperStrict && !strict
+    val isPlain = vars.isNotEmpty() && bLits.isEmpty() && rVars.isEmpty() && lowerDivisor == BIG_ONE &&
+        upperDivisor == BIG_ONE && !lowerStrict && !upperStrict && !strict
     if (op != null) {
         if (isPlain && reification == Linear.Reification.NONE) {
             return integralRow(
@@ -350,18 +336,6 @@ private fun ExactLinearPayload.toExactLinear(): ExactLinear {
     )
 }
 
-private fun ExactLinearInterval.payload() = ExactLinearIntervalPayload(
-    IntArray(size, ::ref), List(size, ::coefficient), interval.lower, interval.upper, lowerDivisor, upperDivisor,
-)
-
-private fun ExactLinearIntervalPayload.toInterval(): ExactLinearInterval = ExactLinearInterval.of(
-    terms,
-    coefficients.map { BigFraction.of(it, BIG_ONE) },
-    lower?.let { BigFraction.of(it, BIG_ONE) },
-    upper?.let { BigFraction.of(it, BIG_ONE) },
-    lowerDivisor to upperDivisor,
-)
-
 internal fun linearFactorCodecs(): List<FactorCodec<*, *>> = listOf(
     factorCodec<Linear, LinearPayload>("linear", { it.payload() }, { it.toLinear() }),
     factorCodec<ReifiedLinear, ReifiedLinearPayload>(
@@ -381,11 +355,6 @@ internal fun linearFactorCodecs(): List<FactorCodec<*, *>> = listOf(
         },
     ),
     factorCodec<ExactLinear, ExactLinearPayload>("exactLinear", { it.payload() }, { it.toExactLinear() }),
-    factorCodec<ExactLinearInterval, ExactLinearIntervalPayload>(
-        "exactLinearInterval",
-        { it.payload() },
-        { it.toInterval() },
-    ),
     factorCodec<LinearIndicator, LinearIndicatorPayload>(
         "linearIndicator",
         { LinearIndicatorPayload(it.indicator, it.whenOne, it.row.payload()) },
@@ -394,7 +363,7 @@ internal fun linearFactorCodecs(): List<FactorCodec<*, *>> = listOf(
     factorCodec<LinearIntervalIndicator, LinearIntervalIndicatorPayload>(
         "linearIntervalIndicator",
         { LinearIntervalIndicatorPayload(it.indicator, it.whenOne, it.row.payload()) },
-        { LinearIntervalIndicator(it.indicator, it.whenOne, it.row.toInterval()) },
+        { LinearIntervalIndicator(it.indicator, it.whenOne, it.row.toLinear()) },
     ),
     factorCodec<ComparisonClause, ComparisonClausePayload>(
         "comparisonClause",

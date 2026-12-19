@@ -1,7 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.factor.arithmetic.ExactLinear
-import com.eignex.klause.factor.arithmetic.ExactLinearInterval
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.ir.Factor
@@ -228,7 +228,7 @@ internal fun Problem.finiteRowsSupported(exactIntegerRows: Boolean): Boolean = f
 
 private fun Factor.finiteRowSupported(): Boolean = when (this) {
     is ExactLinear -> finiteRelaxationSupported()
-    is ExactLinearInterval -> finiteRelaxationSupported()
+    is Linear -> finiteRelaxationSupported()
     is LinearIndicator -> row.finiteRelaxationSupported()
     is LinearIntervalIndicator -> row.finiteRelaxationSupported()
     else -> true

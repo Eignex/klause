@@ -17,11 +17,14 @@ import com.eignex.util.numbers.subExact
 internal fun LinearRow.emitLpRelaxation(builder: RelaxationBuilder, projection: LinearLpProjection? = null) {
     when (constants) {
         is WideConstants -> {
-            if (activator != LinearRow.ALWAYS || !isIntegerOnly) return
-            if (relation != LinearOp.NE && builder is ExactRelaxationBuilder) {
+            if (activator != LinearRow.ALWAYS) return
+            if (relation != LinearOp.NE && builder is ExactRelaxationBuilder &&
+                (0 until size).none { Term.isBool(ref(it)) }
+            ) {
                 emitNormalizedExactRow(builder)
                 return
             }
+            if (!isIntegerOnly) return
             if (projection == null) {
                 if (relation == LinearOp.LE || relation == LinearOp.EQ) emitWideLpRelaxation(builder)
             } else {

@@ -1,7 +1,6 @@
 package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.factor.arithmetic.ExactLinear
-import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.ir.Factor
@@ -59,7 +58,7 @@ class ExactRelaxationRowsTest {
     @Test
     fun `a wide range should retain an exact slack width across rounded endpoints`() {
         val tiny = BigFraction.of(BIG_ONE, parseBigInt("100000000000000000000"))
-        val row = ExactLinearInterval.of(
+        val row = Linear.exactInterval(
             intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE), BigFraction.ONE, BigFraction.ONE + tiny,
         )
         val problem = Problem(

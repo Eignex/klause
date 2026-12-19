@@ -49,7 +49,7 @@ class PreparedFiniteRealSupportTest(
                         } else {
                             emptySet()
                         }
-                        "exactLinear", "exactLinearInterval",
+                        "exactLinear",
                         "abs", "realFiniteDomain", "element",
                         -> finite
                         "product" -> when ((factor as Product).kind) {

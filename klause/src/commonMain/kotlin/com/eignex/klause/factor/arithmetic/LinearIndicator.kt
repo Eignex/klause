@@ -49,14 +49,17 @@ class LinearIndicator(
     }
 }
 
-internal class LinearIntervalIndicator(val indicator: Int, val whenOne: Boolean, val row: ExactLinearInterval) :
+internal class LinearIntervalIndicator(val indicator: Int, val whenOne: Boolean, val row: Linear) :
     Factor, GuardedLinearRows {
-    val indicatedForm = IndicatedLinearForm(indicator, whenOne, row.linearForm)
-    val guardedRows: List<LinearRow> get() = row.linearForm.rows
-    override val guardedToleranceRows: List<LinearRow> get() = row.linearForm.rowsForTolerance()
+    private val form: LinearForm.Conjunction = requireNotNull(row.linearForm) { "indicator row must be unconditional" }
+    val indicatedForm = IndicatedLinearForm(indicator, whenOne, form)
+    val guardedRows: List<LinearRow> get() = form.rows
+    override val guardedToleranceRows: List<LinearRow> get() = form.rowsForTolerance()
 
     init {
         require(indicator >= 0)
+        require(row.isUnconditional && !row.hasRealStorage) { "indicator interval row must be unconditional exact" }
+        require(row.bigIntervalOrNull != null) { "indicator interval row must be an interval" }
     }
 
     override val variables = MixedVars(

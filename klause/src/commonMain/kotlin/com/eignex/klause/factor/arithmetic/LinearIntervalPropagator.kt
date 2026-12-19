@@ -19,30 +19,16 @@ import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.toLongExact
 
 internal class LinearIntervalPropagator private constructor(
-    val source: ExactLinearInterval?,
-    val linearSource: Linear?,
+    val source: Linear,
     val vars: IntArray,
     private val coefficientStorage: IntegralConstants,
     val interval: LinearRowSet.Interval<BigInt>,
 ) : Propagator {
-    constructor(source: ExactLinearInterval) : this(
-        source = source,
-        linearSource = null,
-        vars = source.intVars,
-        coefficientStorage = source.coefficientStorage,
-        interval = source.interval,
-    )
-
     constructor(source: Linear) : this(
-        source = null,
-        linearSource = source,
+        source = source,
         vars = source.vars,
         coefficientStorage = source.constants as IntegralConstants,
-        interval = when (val s = source.storage) {
-            is LinearStorage.Int64 -> s.toBigInterval()
-            is LinearStorage.Wide -> checkNotNull(s.intervalOrNull)
-            is LinearStorage.Float64 -> error("real storage has no integer interval propagator")
-        },
+        interval = checkNotNull(source.bigIntervalOrNull) { "real or excluded storage has no integer interval" },
     )
 
     private val compact = (coefficientStorage as? IntegerConstants)
