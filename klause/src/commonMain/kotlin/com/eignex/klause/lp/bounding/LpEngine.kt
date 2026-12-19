@@ -60,6 +60,7 @@ import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.PersistentLpSolver
+import com.eignex.klause.lp.engine.ResumableLpSolver
 import com.eignex.klause.lp.engine.newPersistentLpSolver
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LeafRealResult
@@ -150,6 +151,62 @@ internal class RootRoundingWarmStart(
     var componentRounding: RootComponentRounding? = null
 }
 
+internal class MutableExecutionControl(
+    var delegate: ExecutionControl = ExecutionControl.Never,
+) : ExecutionControl() {
+    override fun isCancelled(): Boolean = delegate()
+    override fun deadline() = delegate.deadline()
+    override val accounting get() = delegate.accounting
+    override val admission get() = admissionFrom(delegate)
+    override val workScheduled: Boolean get() = delegate.workScheduled
+    override val stopPolling get() = delegate.stopPolling
+}
+
+internal class PendingRootSolve(
+    val relaxation: LpRelaxation,
+    val sourceProblem: Problem?,
+    val solver: ResumableLpSolver,
+    val cursor: LpSolveCursor<FloatLpResult?>,
+    var reported: LpSolveMetrics,
+    private val invocation: MutableExecutionControl,
+    val continuation: Long,
+) : AutoCloseable {
+    var attempts: Long = 0L
+        private set
+
+    val pausedTrialAttempt: Long?
+        get() = attempts.takeIf { it > 0L && it < Long.MAX_VALUE }
+
+    val pausedTrialContinuation: Long?
+        get() = pausedTrialAttempt?.let { continuation }
+
+    fun advance(quantum: Long, cancellation: ExecutionControl): LpSolveStep<FloatLpResult?> {
+        if (attempts < Long.MAX_VALUE) attempts++
+        invocation.delegate = cancellation
+        return try {
+            cursor.advance(quantum) { cancellation() }
+        } finally {
+            invocation.delegate = ExecutionControl.Never
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught") // Cleanup must preserve primary cursor failure while closing the solver.
+    override fun close() {
+        var failure: Throwable? = null
+        try {
+            cursor.close()
+        } catch (primary: Throwable) {
+            failure = primary
+        }
+        try {
+            solver.close()
+        } catch (closeFailure: Throwable) {
+            if (failure != null) failure.addSuppressed(closeFailure) else failure = closeFailure
+        }
+        if (failure != null) throw failure
+    }
+}
+
 internal enum class LpRounding { NEAREST, UP, DOWN }
 
 internal enum class RootRoundingStage { NEAREST, SEED, UP, DOWN }
@@ -166,13 +223,14 @@ internal enum class LpRootQueryPolicy {
 // Fields stay null or empty when their feature is off, so the prune cascade skips those arms.
 internal class LpEngine(
     val problem: Problem,
-    private val objective: LinearObjective,
+    internal val objective: LinearObjective,
     params0: LpParams,
     internal val sink: SolveStatsSink,
     internal val solveContext: LpSolveContext = LpSolveContext.Production,
     private val deferred: Boolean = false,
     internal val projections: PreparedFactorProjections? = (problem as? BakedProblem)?.factorProjections,
     private val nodeWorkAllowance: () -> Long? = { null },
+    private val rootWorkAllowance: () -> Long? = nodeWorkAllowance,
     private val containingWork: (Long) -> Unit = {},
     private val rootQueryPolicy: LpRootQueryPolicy = LpRootQueryPolicy.SHARED_WORK,
     internal val sourcePreparation: LpSourcePreparation =
@@ -230,6 +288,9 @@ internal class LpEngine(
         set(value) {
             val previous = field
             if (field !== value) {
+                if (value == null || value.primal != null || pendingRootSolve?.relaxation !== value.relaxation) {
+                    closePendingRootSolve()
+                }
                 rootProgress = null
                 field?.pinning?.releaseRetainedState()
                 if (value != null) {
@@ -246,9 +307,40 @@ internal class LpEngine(
             }
         }
     internal var rootRoundingInterrupted: Boolean = false
+    internal var pendingRootSolve: PendingRootSolve? = null
+        private set
+    private var nextRootContinuation = 0L
+
+    internal fun nextPendingRootContinuation(): Long {
+        if (nextRootContinuation < Long.MAX_VALUE) nextRootContinuation++
+        return nextRootContinuation
+    }
+
+    internal val ordinaryRootHandoffActive: Boolean
+        get() = !sparseTrialActive && !params.lpPlan.componentOwnership && params.lpPlan.probe &&
+            pendingRootSolve != null
+
+    internal val rootBoundHandoffTracked: Boolean
+        get() = automaticSparseTrial ||
+            (!sparseTrialActive && !params.lpPlan.componentOwnership && params.lpPlan.probe)
+
+    internal fun retainPendingRootSolve(pending: PendingRootSolve) {
+        if (pendingRootSolve !== pending) closePendingRootSolve()
+        pendingRootSolve = pending
+    }
+
+    internal fun takePendingRootSolve(): PendingRootSolve? = pendingRootSolve.also { pendingRootSolve = null }
+
+    internal fun closePendingRootSolve() {
+        val pending = pendingRootSolve ?: return
+        pendingRootSolve = null
+        pending.close()
+    }
+
     internal fun handoffRootBoundSearch() {
         rootBoundHandedOff = true
         rootRoundingInterrupted = false
+        closePendingRootSolve()
         rootRoundingWarmStart = null
         propagator.releaseSolver()
     }
@@ -257,29 +349,45 @@ internal class LpEngine(
         rootProgress = null
         rootBoundHandedOff = false
         sparseRootWork = sparseTrialActive
+        continuedRootLowerBound = null
+        measuredRootLowerBound = null
+        closePendingRootSolve()
     }
 
     internal val rootRoundingQueryPaused: Boolean
         get() {
             val guidance = rootRoundingWarmStart ?: return false
-            return guidance.primal == null && ownsRootPrimalModel(guidance.relaxation.model) &&
-                propagator.floatPaused
+            if (guidance.primal != null) return false
+            return (ownsRootPrimalModel(guidance.relaxation.model) && propagator.floatPaused) ||
+                pendingRootSolve?.relaxation === guidance.relaxation
         }
 
     internal fun deferAutomaticRootHandoff(afterQuery: Boolean): Boolean {
         val guidance = rootRoundingWarmStart
-        if (!automaticSparseTrial || guidance == null || guidance.objective !== objective ||
+        val pending = pendingRootSolve
+        val usesOrdinary = ordinaryRootHandoffActive && pending != null && guidance != null &&
+            pending.relaxation === guidance.relaxation
+        val usesAutomatic = automaticSparseTrial
+        if ((!usesAutomatic && !usesOrdinary) || guidance == null || guidance.objective !== objective ||
             guidance.sourceProblem !== problem || !rootRoundingQueryPaused ||
-            retainedRootCumulativeWork() <= ROOT_PROGRESS_CHECK_WORK ||
             lpWorkAllowanceSpent(ROOT_PROGRESS_CHECK_WORK)
         ) {
             rootProgress = null
             return false
         }
+        val remainingBefore = if (usesOrdinary) {
+            rootPrimalRemainingWork() ?: Long.MAX_VALUE
+        } else {
+            retainedRootCumulativeWork()
+        }
+        if (remainingBefore <= ROOT_PROGRESS_CHECK_WORK) {
+            rootProgress = null
+            return false
+        }
         noteNodeOverhead(ROOT_PROGRESS_CHECK_WORK)
-        val continuation = propagator.pausedTrialContinuation
-        val attempt = propagator.pausedTrialAttempt
-        val progress = propagator.pausedTrialProgress
+        val continuation = if (usesOrdinary) pending.pausedTrialContinuation else propagator.pausedTrialContinuation
+        val attempt = if (usesOrdinary) pending.pausedTrialAttempt else propagator.pausedTrialAttempt
+        val progress = if (usesOrdinary) pending.solver.trialProgress else propagator.pausedTrialProgress
         val work = progress["NumericalWork"]
         val samples = progress["ProgressSamples"]
         val violated = progress["LastViolatedBasics"]
@@ -305,7 +413,12 @@ internal class LpEngine(
                 violated < previous.violated
         }
         rootProgress = RootProgress(continuation, attempt, work, samples, violated, phase, defer)
-        return defer && retainedRootCumulativeWork() > 0L
+        val remainingAfter = if (usesOrdinary) {
+            rootPrimalRemainingWork() ?: Long.MAX_VALUE
+        } else {
+            retainedRootCumulativeWork()
+        }
+        return defer && remainingAfter > 0L
     }
     private val selectedSourceRelaxation: CpToLpRelaxation? by lazy {
         if (projections?.builtInRelaxation == false) {
@@ -323,7 +436,9 @@ internal class LpEngine(
         val gated = gatedFilter?.simplex
         gatedFilter = null
         gatedResolved = false
-        for (solver in listOfNotNull(node, gated)) {
+        val rootSolve = pendingRootSolve
+        pendingRootSolve = null
+        for (solver in listOfNotNull(node, gated, rootSolve)) {
             try {
                 solver.close()
             } catch (closeFailure: Throwable) {
@@ -422,6 +537,13 @@ internal class LpEngine(
                     } ?: nodeQueryWorkBudget()
                 }
             } else nodeWorkAllowance,
+            rootWorkAllowance = if (rootProbe) {
+                {
+                    rootPrimalWorkBudget(sink.lp.standaloneWork).takeIf { it > 0L }?.let { root ->
+                        rootWorkAllowance()?.let { minOf(root, it.coerceAtLeast(0L)) } ?: root
+                    } ?: rootWorkAllowance()
+                }
+            } else rootWorkAllowance,
             containingWork = { work -> if (rootProbe) chargeWork(work) },
             sourcePreparation = sourcePreparation,
             eagerSourcePreparation = eagerSourcePreparation,
@@ -1405,7 +1527,7 @@ internal class LpEngine(
 
     internal fun retainedRootRemainingWork(): Long {
         var remaining = retainedRootCumulativeWork()
-        val offered = nodeWorkAllowance()
+        val offered = rootWorkAllowance()
         lastRootWorkOffer = offered
         offered?.let { remaining = minOf(remaining, it.coerceAtLeast(0L)) }
         return remaining
@@ -1488,10 +1610,9 @@ internal class LpEngine(
     internal fun rootPrimalWorkBudget(additionalWork: Long = 0L): Long =
         rootPrimalRemainingWork(additionalWork)?.coerceAtLeast(1L) ?: 0L
 
-    internal fun rootPumpRemainingWork(additionalWork: Long = 0L): Long? =
-        rootPrimalRemainingWork(saturatedAdd(additionalWork, sink.lp.standaloneWork))
+    internal fun rootSliceWorkAllowance(): Long? = rootWorkAllowance()?.coerceAtLeast(0L)
 
-    private fun rootPrimalRemainingWork(additionalWork: Long): Long? {
+    internal fun rootPrimalRemainingWork(additionalWork: Long = 0L): Long? {
         val root = params.lpPlan.rootMaxWork.takeIf {
             it > 0L && params.lpPlan.rootBudgetFraction > 0.0
         }?.let { (it - minOf(it, totalSolveOps) - minOf(it, additionalWork)).coerceAtLeast(0L) }
@@ -1502,6 +1623,22 @@ internal class LpEngine(
             else -> minOf(root, remaining)
         }
     }
+
+    internal fun rootPrimalQueryWorkBudget(additionalWork: Long = 0L): Long? {
+        val remaining = rootPrimalRemainingWork(additionalWork)
+        val offered = rootSliceWorkAllowance()
+        return when {
+            remaining == null -> offered
+            offered == null -> remaining
+            else -> minOf(remaining, offered)
+        }
+    }
+
+    internal fun rootPumpRemainingWork(additionalWork: Long = 0L): Long? =
+        rootPrimalRemainingWork(saturatedAdd(additionalWork, sink.lp.standaloneWork))
+
+    internal fun isEngineRootScope(targetObjective: LinearObjective, sourceProblem: Problem?): Boolean =
+        targetObjective === objective && sourceProblem === problem
 
     private var lastRootWorkOffer: Long? = null
 
@@ -1573,9 +1710,15 @@ internal class LpEngine(
     internal fun workSpentExceeds(budgetOps: Long, additionalWork: Long = 0L): Boolean =
         budgetOps > 0L && totalSolveOps >= budgetOps - minOf(budgetOps, additionalWork)
 
-    internal fun observeNodeWork(reachedOptimum: Boolean, degenerateColumns: Int, columns: Int, rows: Int) {
+    internal fun observeNodeWork(
+        reachedOptimum: Boolean,
+        degenerateColumns: Int,
+        columns: Int,
+        rows: Int,
+        nonzeros: Long = 0L,
+    ) {
         if (!adaptiveWork) return
-        lpWorkBudget.observe(reachedOptimum, degenerateColumns, columns, sizeBudget(columns, rows))
+        lpWorkBudget.observe(reachedOptimum, degenerateColumns, columns, sizeBudget(columns, rows, nonzeros))
     }
 
     internal fun observeNodeWorkStop(solver: LpSolver) {
@@ -1613,12 +1756,18 @@ internal class LpEngine(
         }
     }
 
-    // Expected solve cost from shape alone: one dense pass per iteration, `columns / SIZE_BUDGET_DIVISOR`
-    // iterations.
-    private fun sizeBudget(columns: Int, rows: Int): Long {
+    internal fun recordOrdinaryRootLowerBound(lower: Double) {
+        if (lower.isFinite()) {
+            measuredRootLowerBound = maxOf(measuredRootLowerBound ?: Double.NEGATIVE_INFINITY, lower)
+        }
+    }
+
+    // Expected node solve cost scales linearly in matrix extent (nonzeros + rows + columns), overflow-safe.
+    internal fun sizeBudget(columns: Int, rows: Int, nonzeros: Long = 0L): Long {
         if (columns <= 0 || rows <= 0) return MIN_NODE_WORK_OPS
-        val perPass = rows.toLong() * columns
-        return (perPass / SIZE_BUDGET_DIVISOR * columns).coerceIn(MIN_NODE_WORK_OPS, MAX_NODE_WORK_OPS)
+        val extent = saturatedAdd(saturatedAdd(nonzeros.coerceAtLeast(0L), rows.toLong()), columns.toLong())
+        val cappedExtent = extent.coerceAtMost(MAX_NODE_WORK_OPS / SIZE_BUDGET_EXTENT_FACTOR)
+        return (cappedExtent * SIZE_BUDGET_EXTENT_FACTOR).coerceIn(MIN_NODE_WORK_OPS, MAX_NODE_WORK_OPS)
     }
 
     // Root and node work share one allowance, so the root cannot consume the whole slice under the looser
@@ -2461,7 +2610,7 @@ private const val MAX_NODE_WORK_OPS = 100_000_000L
 
 private const val INITIAL_NODE_WORK_OPS = 1_000_000L
 
-private const val SIZE_BUDGET_DIVISOR = 40L
+private const val SIZE_BUDGET_EXTENT_FACTOR = 64L
 
 // LP work (simplex plus charged node-LP overhead) done in about one millisecond of LP time.
 private const val LP_WORK_PER_MILLI = 20_000L
@@ -2483,5 +2632,7 @@ internal object LpNodeOverhead {
     const val GUIDANCE = 1L
 }
 
+internal fun LpModel.nonzeros(): Long = (doubleView?.colVal?.size ?: csc.rowIdx.size).toLong()
+
 // Rows, columns and nonzeros: the size every whole-model pass is linear in.
-internal fun LpModel.extent(): Long = n.toLong() + m + (doubleView?.colVal?.size ?: csc.rowIdx.size)
+internal fun LpModel.extent(): Long = saturatedAdd(saturatedAdd(n.toLong(), m.toLong()), nonzeros())
