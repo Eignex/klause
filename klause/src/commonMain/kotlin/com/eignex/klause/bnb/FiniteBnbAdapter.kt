@@ -98,6 +98,7 @@ internal class FiniteBnbAdapter(
     private var nextCutRowId: Long = driver.solver.state.rows.lastId + 1L
     private var roundingAttempts = 0L
     private var rootCutsApplied = false
+    private var leftRoot = false
 
     val hasReals: Boolean = problem.numRealVars > 0
     val objectiveConstant: Double = relaxation.objectiveConstant.toDouble()
@@ -155,6 +156,7 @@ internal class FiniteBnbAdapter(
 
     override fun syncToNode(node: BnbNode, stop: ExecutionControl): BnbPropagationOutcome {
         if (stop()) return BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
+        if (node.depth > 0) leftRoot = true
 
         // 1. Sync finite-domain PropagationSession via LCA.
         val targetPath = node.pathFromRoot()
@@ -283,14 +285,30 @@ internal class FiniteBnbAdapter(
     override fun solveNodeLp(node: BnbNode, warm: Basis?, stop: ExecutionControl): BnbNodeLpResult {
         sink.lp.observeNodePass()
         sink.lp.observeSolve()
-        val (term, floatRes) = driver.solveCurrentFloat(node, warm, stop)
-        val metrics = driver.solver.lastMetrics
+        var (term, floatRes) = driver.solveCurrentFloat(node, warm, stop)
+        var metrics = driver.solver.lastMetrics
         sink.lp.observeEngineCost(LpRoute.NODE, metrics)
-        val iters = metrics.pivots
-        return interpretLpResult(term, floatRes, iters, stop)
+        var totalIters = metrics.pivots
+        // Retry cold-started once if a warm-started node solve hits non-optimal/numerical trouble.
+        if (!stop() && warm != null &&
+            term != LpFloatTermination.OPTIMAL_CANDIDATE &&
+            term != LpFloatTermination.INFEASIBLE_CANDIDATE &&
+            term != LpFloatTermination.UNBOUNDED_CANDIDATE &&
+            term != LpFloatTermination.CANCELLED
+        ) {
+            sink.lp.observeSolve()
+            val retry = driver.solveCurrentFloat(node, null, stop)
+            term = retry.first
+            floatRes = retry.second
+            metrics = driver.solver.lastMetrics
+            sink.lp.observeEngineCost(LpRoute.NODE, metrics)
+            totalIters += metrics.pivots
+        }
+        return interpretLpResult(node, term, floatRes, totalIters, stop)
     }
 
     private fun interpretLpResult(
+        node: BnbNode,
         term: LpFloatTermination?,
         floatRes: FloatLpResult?,
         iters: Int,
@@ -307,19 +325,17 @@ internal class FiniteBnbAdapter(
                     if (certified) {
                         sink.lp.observeInfeasiblePrune()
                         BnbNodeLpResult.Infeasible(exactCertified = true, iterations = iters)
+                    } else if (stop()) {
+                        BnbNodeLpResult.Indeterminate(reason = TerminationReason.Cancelled, iterations = iters)
                     } else {
-                        val reason = if (stop()) {
-                            TerminationReason.Cancelled
-                        } else {
-                            TerminationReason.RepresentationDeclined
-                        }
-                        BnbNodeLpResult.Indeterminate(reason = reason, iterations = iters)
+                        // Exact infeasibility declined on float candidate: retain sound inherited dual bound.
+                        fallbackNodeResult(node, floatRes, iters)
                     }
                 }
             }
 
             LpFloatTermination.OPTIMAL_CANDIDATE -> {
-                val res = floatRes ?: return BnbNodeLpResult.Indeterminate(iterations = iters)
+                val res = floatRes ?: return fallbackNodeResult(node, null, iters)
                 val (certBound, exactBound) = computeDualBound(workingModel, res, stop)
                 val fullObj = res.objective + objectiveConstant
                 BnbNodeLpResult.Optimal(
@@ -344,12 +360,28 @@ internal class FiniteBnbAdapter(
                 iterations = iters,
             )
 
-            else -> BnbNodeLpResult.Indeterminate(
-                reason = if (stop()) TerminationReason.Cancelled else TerminationReason.BudgetExhausted,
-                iterations = iters,
-            )
+            else -> if (stop()) {
+                BnbNodeLpResult.Indeterminate(reason = TerminationReason.Cancelled, iterations = iters)
+            } else {
+                // Non-fatal LP stop (work/iteration/numerical): preserve parent bound and keep branching.
+                fallbackNodeResult(node, floatRes, iters)
+            }
         }
     }
+
+    private fun fallbackNodeResult(
+        node: BnbNode,
+        floatRes: FloatLpResult?,
+        iters: Int,
+    ): BnbNodeLpResult.Optimal = BnbNodeLpResult.Optimal(
+        objective = node.dualBound,
+        certifiedBound = node.dualBound,
+        exactBound = node.exactDualBound,
+        primal = floatRes?.primal ?: DoubleArray(numColumns),
+        duals = DoubleArray(0),
+        basis = null,
+        iterations = iters,
+    )
 
     private fun certifyInfeasibleExact(workingModel: LpModel?, stop: ExecutionControl): Boolean {
         if (workingModel == null || stop()) return false
@@ -486,6 +518,7 @@ internal class FiniteBnbAdapter(
             totalCutsAdded += scopedRows.size
             rootCutsAddedCount += scopedRows.size
             rootCutRoundsRun++
+            sink.lp.observeCuts(scopedRows.size)
             sink.lp.observeCutAccounting(candidatesSeen, scopedRows.size, totalCutsAdded)
 
             // Re-solve warm-started from the previous optimal basis (extended with new cut slacks).
@@ -493,7 +526,7 @@ internal class FiniteBnbAdapter(
             val (term, floatRes) = driver.solveCurrentFloat(node, current.basis, stop)
             val metrics = driver.solver.lastMetrics
             sink.lp.observeEngineCost(LpRoute.ROOT, metrics)
-            val nextRes = interpretLpResult(term, floatRes, metrics.pivots, stop)
+            val nextRes = interpretLpResult(node, term, floatRes, metrics.pivots, stop)
             when (nextRes) {
                 is BnbNodeLpResult.Infeasible -> return nextRes
                 is BnbNodeLpResult.Optimal -> {
@@ -877,7 +910,9 @@ internal class FiniteBnbAdapter(
 
     override fun onDualBoundImproved(bound: Double, exactBound: BigFraction?) {
         if (bound.isFinite()) {
-            sink.lp.observeRootBound(0, bound)
+            if (!leftRoot) {
+                sink.lp.observeRootBound(0, bound)
+            }
             onDualBound(bound)
         }
     }

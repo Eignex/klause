@@ -50,6 +50,8 @@ internal class FiniteBnbSearch(
     private var bestSample: Sample? = null
     private var bestObjective: Double = Double.POSITIVE_INFINITY
     private var recordedExhaustionBound: Double = Double.NEGATIVE_INFINITY
+    private var cachedRootCutRounds: Long = 0L
+    private var cachedRootCutsAdded: Long = 0L
     private var pendingCallback: ((MinimizeResult.WithSample) -> Unit)? = null
 
     override val isDone: Boolean get() = result != null
@@ -265,11 +267,15 @@ internal class FiniteBnbSearch(
         val base = sink.snapshot()
         if (eng == null) return base
         val s = eng.stats
+        if (ad != null) {
+            cachedRootCutRounds = ad.rootCutRoundsRun.toLong()
+            cachedRootCutsAdded = ad.rootCutsAddedCount.toLong()
+        }
         val bnbTelemetry = linkedMapOf(
             "bnbNodes" to s.nodesProcessed,
             "bnbNodeLpSolves" to s.nodeLpSolves,
-            "bnbRootCutRounds" to (ad?.rootCutRoundsRun?.toLong() ?: 0L),
-            "bnbRootCutsAdded" to (ad?.rootCutsAddedCount?.toLong() ?: 0L),
+            "bnbRootCutRounds" to cachedRootCutRounds,
+            "bnbRootCutsAdded" to cachedRootCutsAdded,
             "bnbTotalLpIterations" to s.totalLpIterations,
             "bnbProbeLpIterations" to s.probeLpIterations,
             "bnbProbeCandidates" to s.probeCandidatesEvaluated,
@@ -304,7 +310,11 @@ internal class FiniteBnbSearch(
         sink.stop()
         fallback?.close()
         fallback = null
-        adapter?.close()
+        adapter?.let {
+            cachedRootCutRounds = it.rootCutRoundsRun.toLong()
+            cachedRootCutsAdded = it.rootCutsAddedCount.toLong()
+            it.close()
+        }
         adapter = null
     }
 }
