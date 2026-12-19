@@ -127,7 +127,7 @@ class PresolveSharedTest {
 
     @Test
     fun `rebuilding and reseeding should preserve captured resource settings`() {
-        val settings = ProblemSettings(DomainStorageSettings(8), 17, 101, 203)
+        val settings = ProblemSettings(DomainStorageSettings(8), 17, 101)
         val problem = Problem(0, 1, arrayOf(IntDomain(0, 3)), emptyList(), settings = settings).bake()
 
         val rebuilt = PresolveShared.rebuildProblem(problem, problem.factors.toList())

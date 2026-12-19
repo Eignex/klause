@@ -17,39 +17,19 @@ internal class LpPreparationCache private constructor(
     private val rowScope: Any,
     private val sourceSlot: AtomicReference<LpPreparationState?>,
     private val finiteSlot: AtomicReference<LpPreparationState?>,
-    private val sparseRootSlot: AtomicReference<LpSparseRootLayout?>,
 ) {
     constructor() : this(
         LpPreparationNamespace(), Any(),
         AtomicReference<LpPreparationState?>(null), AtomicReference<LpPreparationState?>(null),
-        AtomicReference<LpSparseRootLayout?>(null),
     )
 
     // A fresh row layout token makes the next preparation validate the view's own factor identities.
-    fun inherited(): LpPreparationCache = LpPreparationCache(namespace, Any(), sourceSlot, finiteSlot,
-        AtomicReference<LpSparseRootLayout?>(null))
+    fun inherited(): LpPreparationCache = LpPreparationCache(namespace, Any(), sourceSlot, finiteSlot)
 
     // Sharing the row layout token lets template rebinding skip its identity scan, so only a caller that
     // checked the view's ordered factors are identical may use it.
     fun inheritedForIdenticalFactors(): LpPreparationCache =
-        LpPreparationCache(namespace, rowScope, sourceSlot, finiteSlot, sparseRootSlot)
-
-    fun reusableSparseRoot(
-        problem: Problem,
-        objective: LinearObjective,
-        preparationAllowance: Long,
-        queryAllowance: Long,
-    ): LpSparseRootLayout? = sparseRootSlot.load()?.takeIf {
-        it.matches(problem, objective) && it.preparationWork <= preparationAllowance &&
-            it.sourceQueryWork <= queryAllowance
-    }
-
-    fun retainSparseRoot(layout: LpSparseRootLayout) {
-        val previous = sparseRootSlot.load()
-        if (previous?.matches(layout.problem, layout.objective) != true) {
-            sparseRootSlot.compareAndSet(previous, layout)
-        }
-    }
+        LpPreparationCache(namespace, rowScope, sourceSlot, finiteSlot)
 
     private fun slot(problem: Problem): AtomicReference<LpPreparationState?> =
         if (problem is BakedProblem) finiteSlot else sourceSlot
@@ -127,17 +107,6 @@ internal class LpPreparationCache private constructor(
         }
         return !token() && next != null && cache.compareAndSet(previous, next)
     }
-}
-
-internal class LpSparseRootLayout(
-    val problem: Problem,
-    val objective: LinearObjective,
-    val relaxation: LpRelaxation,
-    val metrics: Map<String, Long>,
-    val preparationWork: Long,
-    val sourceQueryWork: Long,
-) {
-    fun matches(source: Problem, target: LinearObjective): Boolean = source === problem && target === objective
 }
 
 internal fun PreparedFactorProjections.prepareLpTemplates(

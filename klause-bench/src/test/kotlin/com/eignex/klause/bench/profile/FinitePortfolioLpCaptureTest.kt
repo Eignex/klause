@@ -26,28 +26,14 @@ class FinitePortfolioLpCaptureTest {
     fun `admission depth rejects the wrong runtime numeric type`() {
         val original = FinitePortfolioLpCapture.RootAdmissionRecord(
             schema = 1,
-            disposition = "PROJECTION_SKIPPED",
+            disposition = "ADMITTED",
             emphasis = "DEFAULT",
-            sparseOverride = null,
-            sparsePermitted = true,
-            automaticEligible = true,
-            automaticEvaluated = 16383L,
-            automaticPassed = 16383L,
-            outerEvaluated = 63L,
-            outerPassed = 63L,
             estimatedRows = 3L,
             estimatedColumns = 3L,
             estimatedCells = 21L,
             baseCellCap = 1L,
-            ceilingCellCap = 1000L,
             boundingPermitted = true,
-            withinCeiling = true,
             structurallyApplicable = true,
-            projectionAllowed = false,
-            producerQueryWork = 1000L,
-            producerPreparationWork = 1000L,
-            helperQueryWork = null,
-            helperPreparationWork = null,
             resolvedBounding = true,
             resolvedProbe = true,
             resolvedBranching = true,
@@ -58,7 +44,6 @@ class FinitePortfolioLpCaptureTest {
             resolvedRootBudgetMillis = 1000L,
             resolvedRootBudgetFraction = 0.5,
             resolvedLpWorkBudgetFraction = 0.25,
-            metrics = mapOf("DeclineProjection" to 1L, "Automatic" to 1L),
         )
 
         assertFailsWith<ClassCastException> {
@@ -78,26 +63,12 @@ class FinitePortfolioLpCaptureTest {
             schema = 1,
             disposition = "NOT_CONFIGURED",
             emphasis = null,
-            sparseOverride = null,
-            sparsePermitted = null,
-            automaticEligible = null,
-            automaticEvaluated = 0L,
-            automaticPassed = 0L,
-            outerEvaluated = 0L,
-            outerPassed = 0L,
             estimatedRows = null,
             estimatedColumns = null,
             estimatedCells = null,
             baseCellCap = null,
-            ceilingCellCap = null,
             boundingPermitted = null,
-            withinCeiling = null,
             structurallyApplicable = null,
-            projectionAllowed = null,
-            producerQueryWork = null,
-            producerPreparationWork = null,
-            helperQueryWork = null,
-            helperPreparationWork = null,
             resolvedBounding = null,
             resolvedProbe = null,
             resolvedBranching = null,
@@ -108,7 +79,6 @@ class FinitePortfolioLpCaptureTest {
             resolvedRootBudgetMillis = null,
             resolvedRootBudgetFraction = null,
             resolvedLpWorkBudgetFraction = null,
-            metrics = emptyMap(),
         )
 
         window.observe("bt/lp-default", RootEvent(owner, 1L, stage = "ADMISSION", disposition = "NOT_CONFIGURED",
@@ -134,7 +104,7 @@ class FinitePortfolioLpCaptureTest {
     }
 
     @ParameterizedTest
-    @CsvSource("true,default", "true,aggressive", "true,'default,+sparse-trial'", "false,default")
+    @CsvSource("true,default", "true,aggressive", "true,'default,+cuts'", "false,default")
     fun `root ceiling accepts only an explicit default cap`(root: Boolean, value: String) {
         val options = mapOf("suite" to "unused", "problem" to "unused", "sha256" to "unused",
             "seed" to "1", "handoff" to "false", "portfolio-policy" to "ordinary",
@@ -161,26 +131,12 @@ class FinitePortfolioLpCaptureTest {
             schema = 1,
             disposition = "NOT_CONFIGURED",
             emphasis = null,
-            sparseOverride = null,
-            sparsePermitted = null,
-            automaticEligible = null,
-            automaticEvaluated = 0L,
-            automaticPassed = 0L,
-            outerEvaluated = 0L,
-            outerPassed = 0L,
             estimatedRows = null,
             estimatedColumns = null,
             estimatedCells = null,
             baseCellCap = null,
-            ceilingCellCap = null,
             boundingPermitted = null,
-            withinCeiling = null,
             structurallyApplicable = null,
-            projectionAllowed = null,
-            producerQueryWork = null,
-            producerPreparationWork = null,
-            helperQueryWork = null,
-            helperPreparationWork = null,
             resolvedBounding = null,
             resolvedProbe = null,
             resolvedBranching = null,
@@ -191,7 +147,6 @@ class FinitePortfolioLpCaptureTest {
             resolvedRootBudgetMillis = null,
             resolvedRootBudgetFraction = null,
             resolvedLpWorkBudgetFraction = null,
-            metrics = emptyMap(),
         )
 
         window.observe("bt/lp-default", RootEvent(owner, 1L, stage = "ADMISSION", disposition = "NOT_CONFIGURED",
@@ -217,35 +172,18 @@ class FinitePortfolioLpCaptureTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["valid-detached", "valid-helper", "valid-signed-policy", "valid-reuse", "schema",
-        "metric", "mask", "disposition", "funding", "helper-preparation-over", "helper-query-over",
-        "metric-allowance", "unfunded-reuse", "valid-reuse-decline", "unfunded-source-reuse", "fraction"])
+    @ValueSource(strings = ["valid-admitted", "valid-signed-policy", "schema", "disposition", "fraction"])
     fun `admission payload validation preserves detached scalars and visible failures`(variant: String) {
-        val metrics = linkedMapOf("DeclineProjection" to 1L, "Automatic" to 1L)
         val original = FinitePortfolioLpCapture.RootAdmissionRecord(
             schema = 1,
-            disposition = "PROJECTION_SKIPPED",
+            disposition = "ADMITTED",
             emphasis = "DEFAULT",
-            sparseOverride = null,
-            sparsePermitted = true,
-            automaticEligible = true,
-            automaticEvaluated = 16383L,
-            automaticPassed = 16383L,
-            outerEvaluated = 63L,
-            outerPassed = 63L,
             estimatedRows = 3L,
             estimatedColumns = 3L,
             estimatedCells = 21L,
             baseCellCap = 1L,
-            ceilingCellCap = 1000L,
             boundingPermitted = true,
-            withinCeiling = true,
             structurallyApplicable = true,
-            projectionAllowed = false,
-            producerQueryWork = 1000L,
-            producerPreparationWork = 1000L,
-            helperQueryWork = null,
-            helperPreparationWork = null,
             resolvedBounding = true,
             resolvedProbe = true,
             resolvedBranching = true,
@@ -256,68 +194,38 @@ class FinitePortfolioLpCaptureTest {
             resolvedRootBudgetMillis = 1000L,
             resolvedRootBudgetFraction = 0.5,
             resolvedLpWorkBudgetFraction = 0.25,
-            metrics = metrics,
         )
-        val helper = original.copy(disposition = "ADMITTED", projectionAllowed = true,
-            helperPreparationWork = 1000L, helperQueryWork = 1000L,
-            metrics = mapOf("Automatic" to 1L, "Admitted" to 1L, "QueryWorkAllowance" to 1000L))
-        val reused = helper.copy(metrics = helper.metrics + mapOf("PreparationWork" to 1L,
-            "ReusedPreparationWork" to 900L, "EstimatedProbeTotalWork" to 975L))
-        val reuseDecline = reused.copy(disposition = "ATTEMPTED_DECLINED", helperQueryWork = 950L,
-            metrics = reused.metrics + mapOf("Admitted" to 0L, "DeclineQueryWork" to 1L,
-                "SourceEstimatedPassTotalWork" to 925L, "QueryWorkAllowance" to 950L))
         val payload = when (variant) {
-            "valid-helper" -> helper
-            "valid-reuse" -> reused
-            "valid-reuse-decline" -> reuseDecline
-            "unfunded-reuse" -> reused.copy(helperPreparationWork = 899L)
-            "unfunded-source-reuse" -> reuseDecline.copy(
-                metrics = reuseDecline.metrics + ("SourceEstimatedPassTotalWork" to 951L))
-            "valid-signed-policy" -> original.copy(baseCellCap = -1L, ceilingCellCap = -1L,
-                withinCeiling = false, resolvedBounding = false, resolvedProbe = false,
-                resolvedBoundMaxDepth = -1, resolvedRootMaxWork = -1L, resolvedRootBudgetMillis = -1L,
+            "valid-signed-policy" -> original.copy(disposition = "NOT_CONSIDERED", baseCellCap = -1L,
+                resolvedBounding = false, resolvedProbe = false, resolvedBoundMaxDepth = -1,
+                resolvedRootMaxWork = -1L, resolvedRootBudgetMillis = -1L,
                 resolvedRootBudgetFraction = -0.5, resolvedLpWorkBudgetFraction = 2.0)
-            "helper-preparation-over" -> helper.copy(helperPreparationWork = 1001L)
-            "helper-query-over" -> helper.copy(helperQueryWork = 1001L)
-            "metric-allowance" -> helper.copy(metrics = helper.metrics + ("QueryWorkAllowance" to 7L))
             "schema" -> original.copy(schema = 2)
-            "metric" -> original.copy(metrics = metrics + ("UnknownMetric" to 1L))
-            "mask" -> original.copy(automaticEvaluated = 15L)
-            "disposition" -> original.copy(disposition = "ADMITTED")
-            "funding" -> original.copy(helperQueryWork = 1L)
+            "disposition" -> original.copy(disposition = "NOT_CONSIDERED")
             "fraction" -> original.copy(resolvedRootBudgetFraction = Double.NaN)
             else -> original
         }
         val window = FinitePortfolioLpCapture.RootPointWindow("any")
 
         window.observe("bt/lp-default", RootEvent(Any(), 1L, stage = "ADMISSION", disposition = payload.disposition,
-            automatic = payload.disposition == "ADMITTED", admission = payload), 1L)
-        metrics["Automatic"] = 0L
+            automatic = false, admission = payload), 1L)
         val snapshot = window.snapshot()
 
         if (variant.startsWith("valid-")) {
             assertEquals(0L, snapshot.failures)
             if (variant == "valid-signed-policy") {
                 val json = snapshot.events.single().json().getValue("admission").jsonObject
-                for (name in listOf("baseCellCap", "ceilingCellCap", "resolvedBoundMaxDepth",
+                for (name in listOf("baseCellCap", "resolvedBoundMaxDepth",
                     "resolvedRootMaxWork", "resolvedRootBudgetMillis")) {
                     assertEquals(-1L, json.getValue(name).jsonPrimitive.long)
                 }
                 assertEquals("-0.5", json.getValue("resolvedRootBudgetFraction").jsonPrimitive.content)
                 assertEquals("2.0", json.getValue("resolvedLpWorkBudgetFraction").jsonPrimitive.content)
             }
-            assertEquals(1L, snapshot.events.single().admission?.metrics?.get("Automatic"))
-            assertEquals(1L, snapshot.events.single().json().getValue("admission").jsonObject
-                .getValue("metrics").jsonObject.getValue("Automatic").jsonPrimitive.long)
-            if (variant == "valid-reuse" || variant == "valid-reuse-decline") {
-                val retained = requireNotNull(snapshot.events.single().admission).metrics
-                assertEquals(1L, retained["PreparationWork"])
-                assertEquals(900L, retained["ReusedPreparationWork"])
-            }
         } else {
             assertEquals(1L, snapshot.failures)
             assertEquals(1L, snapshot.admissionFailures)
-            val unsupported = if (variant in setOf("schema", "metric", "fraction")) 1L else 0L
+            val unsupported = if (variant in setOf("schema", "fraction")) 1L else 0L
             assertEquals(unsupported, snapshot.admissionUnsupported)
             assertEquals("UNKNOWN", snapshot.owners.single().coverage)
             assertTrue(snapshot.events.isEmpty())

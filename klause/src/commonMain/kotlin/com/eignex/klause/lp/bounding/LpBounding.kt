@@ -208,7 +208,6 @@ internal fun LpEngine.solveNode(
 // no result, and every `observeSolve` must pair with exactly one charge.
 internal fun LpEngine.observeSolveCost(sink: SolveStatsSink, solver: LpSolver) {
     sink.lp.observeEngineCost(LpRoute.NODE, solver.lastMetrics)
-    observeSparseTrial(solver)
     noteSolveOps(solver.lastWorkOps)
 }
 
@@ -468,7 +467,6 @@ internal fun LpEngine.sparseSafePrune(
     // Read the cost off the solver: a dual-unbounded solve, the kind that prunes, returns no result.
     if (nodeUsesTrail) {
         sink.lp.observeEngineCost(LpRoute.NODE, propagator.lastMetrics)
-        observeSparseTrial(simplex)
         noteSolveOps(propagator.lastMetrics.workOps)
     } else {
         observeSolveCost(sink, simplex)

@@ -21,14 +21,9 @@ const val MINIZINC_UNBOUNDED_DEFAULT: Long = 1_000_000
  *  bake, whose bound propagation would otherwise grind O(span). A pure cost gate. */
 const val DEFAULT_LARGE_SPAN_THRESHOLD: Long = 1_000_000
 
-/** Default **base** relaxation-size cap (`rows × (cols + rows + 1)` cells), a pure per-node cost guard.
- *  A model whose base relaxation fits this cap budgets its gated hulls against it; a larger base, still
- *  under [DEFAULT_LP_CEILING_TABLEAU_CELLS], budgets hulls against that ceiling. */
+/** Default relaxation-size cap (`rows × (cols + rows + 1)` cells) for optional global-constraint
+ *  hulls, a pure per-node cost guard. Linear rows are always admitted regardless of this cap. */
 const val DEFAULT_LP_MAX_TABLEAU_CELLS: Long = 1L shl 20
-
-/** Default **ceiling** relaxation-size cap: the size past which automatic LP planning declines LP
- *  entirely, and the hull budget for models whose base relaxation exceeds the base cap. A pure cost guard. */
-const val DEFAULT_LP_CEILING_TABLEAU_CELLS: Long = 1L shl 26
 
 /** Default span threshold (inclusive) below which a non-contiguous int domain is stored as a bitset
  *  (at most 64 longs) rather than a run or survivor list. A pure storage/speed tradeoff. */
@@ -61,11 +56,8 @@ data class KlauseConfig(
      *  [DEFAULT_LARGE_SPAN_THRESHOLD]). Wide columns coupled to continuous columns also use it. */
     val largeSpanThreshold: Long = DEFAULT_LARGE_SPAN_THRESHOLD,
 
-    /** Base relaxation-size cap (see [DEFAULT_LP_MAX_TABLEAU_CELLS]). */
+    /** Relaxation-size cap for optional global-constraint hulls (see [DEFAULT_LP_MAX_TABLEAU_CELLS]). */
     val lpMaxTableauCells: Long = DEFAULT_LP_MAX_TABLEAU_CELLS,
-
-    /** Ceiling relaxation-size cap (see [DEFAULT_LP_CEILING_TABLEAU_CELLS]). */
-    val lpCeilingTableauCells: Long = DEFAULT_LP_CEILING_TABLEAU_CELLS,
 
     /** Bitset storage span threshold (see [DEFAULT_BITSET_THRESHOLD]). */
     val bitsetThreshold: Int = DEFAULT_BITSET_THRESHOLD,
@@ -100,7 +92,6 @@ data class KlauseConfig(
         storage = DomainStorageSettings(bitsetThreshold),
         largeSpanThreshold = largeSpanThreshold,
         lpMaxTableauCells = lpMaxTableauCells,
-        lpCeilingTableauCells = lpCeilingTableauCells,
     )
 
     /** Bundle the emphasis level and the per-pass override knobs into a [PresolveConfig]; `null`

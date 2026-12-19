@@ -54,13 +54,11 @@ internal class SettingsDocument(
     val bitsetThreshold: Int = defaultSettings.storage.bitsetThreshold,
     val largeSpanThreshold: Long = defaultSettings.largeSpanThreshold,
     val lpMaxTableauCells: Long = defaultSettings.lpMaxTableauCells,
-    val lpCeilingTableauCells: Long = defaultSettings.lpCeilingTableauCells,
 ) {
     fun toSettings(): ProblemSettings = ProblemSettings(
         storage = DomainStorageSettings(bitsetThreshold),
         largeSpanThreshold = largeSpanThreshold,
         lpMaxTableauCells = lpMaxTableauCells,
-        lpCeilingTableauCells = lpCeilingTableauCells,
     )
 
     companion object {
@@ -71,7 +69,6 @@ internal class SettingsDocument(
                 settings.storage.bitsetThreshold,
                 settings.largeSpanThreshold,
                 settings.lpMaxTableauCells,
-                settings.lpCeilingTableauCells,
             )
         }
     }

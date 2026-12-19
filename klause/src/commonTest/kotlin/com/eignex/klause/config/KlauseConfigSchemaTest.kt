@@ -10,12 +10,10 @@ class KlauseConfigSchemaTest {
     fun `fromProps should apply overrides by property key and leave the rest at base`() {
         val overrides = mapOf(
             "klause.lp.max.tableau.cells" to "2048",
-            "klause.lp.ceiling.tableau.cells" to "4096",
             "klause.bitset.threshold" to "256",
         )
         val config = KlauseConfig.fromProps(KlauseConfig.DEFAULT) { overrides[it] }
         assertEquals(2048L, config.lpMaxTableauCells)
-        assertEquals(4096L, config.lpCeilingTableauCells)
         assertEquals(256, config.bitsetThreshold)
         assertEquals(KlauseConfig.DEFAULT.largeSpanThreshold, config.largeSpanThreshold)
     }

@@ -373,16 +373,11 @@ data class LpStats(
     val rootRoute: LpRouteSolveStats = LpRouteSolveStats(),
     /** Inclusive phase timings and outcomes, keyed by engine phase and consumer route. */
     val phases: Map<String, LpPhaseStats> = emptyMap(),
-    /** Peak sparse-trial admission estimates and decline indicators across workers. */
-    val sparseTrial: Map<String, Long> = emptyMap(),
 ) {
     /** Combine two workers' LP stats: counts and wall time add, maxima take the larger, and the root bound
      *  keeps the larger finite reading. */
     fun mergedWith(o: LpStats): LpStats = LpStats(
         phases = mergePhaseStats(phases, o.phases),
-        sparseTrial = (sparseTrial.keys + o.sparseTrial.keys).associateWith {
-            maxOf(sparseTrial[it] ?: 0L, o.sparseTrial[it] ?: 0L)
-        },
         nodePasses = SumResult(nodePasses.sum + o.nodePasses.sum),
         standalonePasses = SumResult(standalonePasses.sum + o.standalonePasses.sum),
         componentPasses = SumResult(componentPasses.sum + o.componentPasses.sum),

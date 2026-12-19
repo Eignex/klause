@@ -119,7 +119,6 @@ private fun LpEngine.retainedRootLpRelaxationBound(
             ExecutionControl { retainedRootRemainingWork() <= 0L }
         sourceRootRelaxation(relaxer, globalCuts, preparation)
     } else nodeRelaxation(relaxer, root, globalCuts)) ?: run {
-        if (sparseTrialActive) sink.lp.sparseTrial = sink.lp.sparseTrial + ("RootSourceLayoutDeclined" to 1L)
         cpAdapter.reset()
         if (retainedRootRemainingWork() <= 0L) {
             observeStage("SOURCE_LAYOUT_NO_WORK")
@@ -129,7 +128,6 @@ private fun LpEngine.retainedRootLpRelaxationBound(
             observeStage("SOURCE_LAYOUT_CANCELLED")
             return Double.NaN
         }
-        if (sparseTrialActive) sink.lp.sparseTrial = sink.lp.sparseTrial + ("StandaloneRootFallback" to 1L)
         observeStage("AT_FALLBACK")
         return standaloneRootLpRelaxationBound(relaxer, globalCuts, cancellation).also {
             observeStage(if (it.isNaN()) "FALLBACK_DECLINED" else "FALLBACK_BOUND")
@@ -139,9 +137,7 @@ private fun LpEngine.retainedRootLpRelaxationBound(
         observeStage("EMPTY_MODEL")
         return Double.NaN
     }
-    val continuation = if (sparseTrialActive) ::retainedRootCumulativeWork else null
     retainRootPrimalOwner(relaxation)
-    var pausedBound = Double.NaN
     try {
         while (true) {
             if (retainedRootRemainingWork() <= 0L) {
@@ -158,7 +154,7 @@ private fun LpEngine.retainedRootLpRelaxationBound(
             }
             observeStage("AT_NUMERICAL_QUERY")
             beginRootPointQuery(relaxation.model)
-            val attempt = solveNode(relaxation.model, null, cancellation, continuation)
+            val attempt = solveNode(relaxation.model, null, cancellation)
             if (rootPointObservationEnabled) {
                 endRootPointQuery(relaxation.model, attempt?.second,
                     propagator.floatPaused, propagator.floatTermination)
@@ -166,26 +162,11 @@ private fun LpEngine.retainedRootLpRelaxationBound(
             if (attempt == null) {
                 val metrics = propagator.lastMetrics.copy(preparationOps = 0L)
                 observeRootWork(metrics, finished = !propagator.floatPaused)
-                observeSparsePausedProgress()
                 if (!propagator.floatPaused || metrics.workOps == 0L) {
-                    observeStage(if (!pausedBound.isNaN()) "PAUSED_BOUND" else
-                        "QUERY_DECLINED_${propagator.floatTermination?.name ?: "NO_TERMINATION"}")
-                    return pausedBound
+                    observeStage("QUERY_DECLINED_${propagator.floatTermination?.name ?: "NO_TERMINATION"}")
+                    return Double.NaN
                 }
-                if (sparseTrialActive) sink.lp.sparseTrial = sink.lp.sparseTrial +
-                    ("RootPauses" to ((sink.lp.sparseTrial["RootPauses"] ?: 0L) + 1L))
                 observeNodePause()
-                if (sparseTrialActive && ownsRootPrimalModel(relaxation.model)) {
-                    observeStage("AT_PAUSED_CERTIFICATION")
-                    val lower = retainedRootLowerBound(relaxation.model, null, cancellation, pausedProposal = true)
-                    val bound = if (cancellation.pollStop()) Double
-                        .NaN else projectCertifiedLowerBound(relaxation, lower)
-                    if (!bound.isNaN() && !cancellation.pollStop()) {
-                        pausedBound = if (pausedBound.isNaN()) bound else maxOf(pausedBound, bound)
-                        sink.lp.sparseTrial = sink.lp.sparseTrial + ("PausedCertifiedBounds" to
-                            ((sink.lp.sparseTrial["PausedCertifiedBounds"] ?: 0L) + 1L))
-                    }
-                }
                 continue
             }
             // Scoped preparation has already charged its scaling-construction reservation.
@@ -196,18 +177,16 @@ private fun LpEngine.retainedRootLpRelaxationBound(
             if (attempt.second?.optimal != true) {
                 retainRootPartialPrimalGuidance(relaxation, component, cancellation)
             }
-            if (automaticSparseTrial) retainRootPrimalGuidance(relaxation, attempt.second, cancellation)
             observeStage("AT_CERTIFICATION")
             val lower = retainedRootLowerBound(
                 relaxation.model, attempt.second, cancellation,
                 component,
             )
-            if (!automaticSparseTrial) retainRootPrimalGuidance(relaxation, attempt.second, cancellation)
+            retainRootPrimalGuidance(relaxation, attempt.second, cancellation)
             val stopped = cancellation.pollStop()
             val bound = if (stopped) Double.NaN else projectCertifiedLowerBound(relaxation, lower)
             observeStage(
                 when {
-                    bound.isNaN() && !pausedBound.isNaN() -> "PAUSED_BOUND"
                     stopped -> "CANCELLED_AFTER_QUERY"
                     attempt.second == null && !bound.isNaN() -> "PARTIAL_BOUND"
                     attempt.second == null -> "NO_FLOAT_${attempt.first.lastTermination?.name ?: "NO_TERMINATION"}"
@@ -216,17 +195,13 @@ private fun LpEngine.retainedRootLpRelaxationBound(
                     else -> "BOUND"
                 },
             )
-            return if (pausedBound.isNaN()) bound else if (bound.isNaN()) pausedBound else
-                maxOf(pausedBound, bound)
+            return bound
         }
         sink.lp.observePrimalPhase("ROOT_QUERY_STOP", rootQueryStopView(), 0L)
-        observeStage(if (pausedBound.isNaN()) "QUERY_LOOP_STOPPED" else "PAUSED_BOUND")
-        return pausedBound
+        observeStage("QUERY_LOOP_STOPPED")
+        return Double.NaN
     } finally {
-        val retained = cpAdapter.retainRootProbe(root)
-        if (sparseTrialActive) {
-            sink.lp.sparseTrial = sink.lp.sparseTrial + ("RootOwnerRetained" to if (retained) 1L else 0L)
-        }
+        cpAdapter.retainRootProbe(root)
     }
 }
 
@@ -351,7 +326,6 @@ private fun LpEngine.resumableStandaloneRootBound(
     val termination = resumable.lastTermination
     try {
         observeRootWork(delta, finished = true)
-        observeSparseTrial(resumable)
     } finally {
         pending.close()
     }
@@ -425,26 +399,23 @@ private fun LpEngine.retainedRootLowerBound(
     val snapshotWork = if (pausedProposal) 8L * model.m else 0L
     if (retainedRootRemainingWork() <= projectionWork + snapshotWork || cancellation.pollStop()) return null
     // Source-range and objective projection scans share the existing whole-model overhead charge.
-    if (!pausedProposal && (!numericalDeductions || sparseTrialActive)) model.alsoCharged(this)
+    if (!pausedProposal && !numericalDeductions) model.alsoCharged(this)
     val defaults = ReconstructionLimits()
-    val storage = if (sparseTrialActive) sink.lp.sparseTrial["CheckingReservedBytes"] ?: 0L else
-        SPARSE_LP_CHECKING_ALLOCATION
-    val allocation = minOf(defaults.maxAllocation, storage)
+    val allocation = minOf(defaults.maxAllocation, SPARSE_LP_CHECKING_ALLOCATION)
     val candidateBytes = if (result == null) model.m.toLong() * Double.SIZE_BYTES else 0L
     if (candidateBytes > allocation) return null
     val proposal = if (pausedProposal) {
         noteNodeOverhead(snapshotWork)
         val copied = propagator.pausedDualProposal(cancellation) ?: return null
         if (cancellation.pollStop()) return null
-        if (!numericalDeductions || sparseTrialActive) model.alsoCharged(this)
+        if (!numericalDeductions) model.alsoCharged(this)
         copied
     } else null
     val remaining = retainedRootRemainingWork()
     val duals = result?.duals ?: proposal ?: component?.partialBoundDuals(cancellation) ?: return null
     if (duals.size != model.m || cancellation.pollStop()) return null
     if (numericalDeductions) {
-        val observer = if (sparseTrialActive) rootCertificationObserver() else null
-        val cert = FloatDeductionCertificate.of(model, duals, observer) ?: return null
+        val cert = FloatDeductionCertificate.of(model, duals, null) ?: return null
         return if (cancellation.pollStop()) null else cert.roundedLowerBound
     }
     val checked = checkRetainedRootBound(
@@ -488,33 +459,6 @@ internal fun LpEngine.checkOrdinaryRootBound(
         continuedRootLowerBound = bound
     }
     return bound
-}
-
-internal fun LpEngine.checkContinuedRootBound(
-    model: LpModel,
-    result: FloatLpResult?,
-    cancellation: ExecutionControl,
-) {
-    if (!sparseTrialActive || cancellation.pollStop()) return
-    val relaxation = sourceRootBoundLayout ?: return
-    // Only the original source-root state supplies a global bound; later CP assertions replace it.
-    if (relaxation.model !== model || !ownsRootPrimalModel(model)) return
-    val paused = result == null && propagator.floatPaused
-    val attempt = if (paused && automaticSparseTrial) propagator.pausedTrialAttempt else null
-    if (attempt != null && attempt == checkedRootPauseAttempt) return
-    val lower = retainedRootLowerBound(model, result, cancellation, pausedProposal = paused)
-    val bound = projectCertifiedLowerBound(relaxation, lower)
-    if (!bound.isFinite() || cancellation.pollStop()) return
-    if (attempt != null) checkedRootPauseAttempt = attempt
-    if (bound <= (continuedRootLowerBound ?: Double.NEGATIVE_INFINITY)) return
-    continuedRootLowerBound = bound
-    if (automaticSparseTrial && rootPointObservationEnabled) {
-        observeRootPoint(LpRootPointStage.BOUND, LpRootPointDisposition.BOUND_CHECKED,
-            model, sourceRoot = true, paused = paused, bound = bound)
-    }
-    val outcome = if (paused) "ContinuedPausedBounds" else "ContinuedCompletedBounds"
-    sink.lp.sparseTrial = sink.lp.sparseTrial + (outcome to ((sink.lp.sparseTrial[outcome] ?: 0L) + 1L))
-    recordRootLowerBound(bound)
 }
 
 private fun LpEngine.checkRetainedRootBound(
@@ -638,7 +582,7 @@ internal fun LpEngine.harvestRootCuts(
                     pool.observe(result.primal)
                     pool.retainMostActive()
                 } else if (!beforeScheduling) {
-                    val limit = schedulingRootPoolLimit(baseRows, baseColumns, pool.maxCuts)
+                    val limit = schedulingRootPoolLimit(pool.maxCuts)
                     pool.retainMostActive(limit)
                     if (pool.size == 0) break
                 }
@@ -697,17 +641,7 @@ internal fun LpEngine.harvestRootCuts(
     return pool.cuts()
 }
 
-private fun LpEngine.schedulingRootPoolLimit(baseRows: Int, columns: Int, maxCuts: Int): Int {
-    val ceiling = problem.settings.lpCeilingTableauCells
-    var lower = 0
-    var upper = maxCuts
-    while (lower < upper) {
-        val next = lower + (upper - lower + 1) / 2
-        val rows = baseRows.toLong() + next
-        if (rows <= ceiling / (columns + rows + 1L)) lower = next else upper = next - 1
-    }
-    return lower
-}
+private fun schedulingRootPoolLimit(maxCuts: Int): Int = maxCuts.coerceAtLeast(0)
 
 internal const val GOMORY_CUTS_PER_ROUND: Int = 8
 

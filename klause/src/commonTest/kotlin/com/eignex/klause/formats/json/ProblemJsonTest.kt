@@ -205,7 +205,7 @@ class ProblemJsonTest {
                 undeclaredIntegers = BoundsOverride(lower = BoundOverride.Open),
             ),
         )
-        val settings = ProblemSettings(DomainStorageSettings(128), 10, 20, 30)
+        val settings = ProblemSettings(DomainStorageSettings(128), 10, 20)
         val source = Problem(
             numBoolVars = 2,
             intBounds = IntBounds.fromModelBounds(LongArray(0), LongArray(0), null, null),

@@ -91,9 +91,8 @@ a fresh numerical solver; preparation, declined mapping and interrupted work spe
 the same LP allowance. Pinning still realizes each proposal through propagation.
 Exact bound columns materialize only when an import needs them. Each endpoint
 definition retains one completed normalized column; changing an open upper side
-replaces the cached column without linking prior versions. Preparation reserves
-pending construction work and retained storage inside its existing ceilings;
-actual construction charges the consuming import. An already exact import retains
+replaces the cached column without linking prior versions. Actual construction
+charges the consuming import. An already exact import retains
 its matching column directly, without constructing a duplicate definition.
 Completed and interrupted template preparation and import work also debit the owning
 LP allowance. Import reports its actual charges before publishing authority and
@@ -129,7 +128,7 @@ preparation validates row identity and exact bound sides before retaining select
 metadata and enabling pump assembly reuse. Node engines own their numerical
 component partitions. Ordinary node, primal and shaving consumers
 carry disabled, object, complete-index and admitted controls through
-objective-specific engines and standalone sparse admission. `LpPlan.sourcePreparation`
+objective-specific engines. `LpPlan.sourcePreparation`
 selects this policy, and an explicit `LpConfig.sourcePreparation` overrides it
 without enabling numerical techniques. The finite pipeline carries the same choice
 through pre-bake LP checks and harvest before constructing the engine. Admitted construction
@@ -138,13 +137,12 @@ namespace token. A later completed consumer can allocate a 16-unit source-scoped
 record and accumulate construction work. The marker carries no work credit or
 numerical state. A preparation attempt spends
 no more inspection work than those completed builds supplied. Deferred exact columns
-debit the consuming LP when materialized; their potential storage remains within the
-262,144-unit ceiling. A failed attempt requires further completed construction
+debit the consuming LP when materialized. A failed attempt requires further completed construction
 before retrying; its inspection and replacement record still spend the current
 allowance. Admission work supplies no additional solver grant. Numerical recipe and
 repair eligibility ignore the preparation choice in an otherwise unchanged default
 plan. It neither creates an LP owner nor disables an LP-free proof path.
-Component-owned and admitted sparse-trial engines keep their explicit preparation
+Component-owned engines keep their explicit preparation
 route. LP harvest also eagerly prepares definitions for its later engine bake.
 Admitted ordinary consumers compile unary integer bound conditions into source rows.
 The stated source root bounds and the constructed column bounds must both imply a
@@ -176,14 +174,15 @@ An identical stable source-domain table authorizes endpoint metadata reuse witho
 a repeated scan. Shared domain arrays require endpoint checks, including raw views
 carrying a finite session's table; model identity or type alone supplies no such proof.
 The ordinary mode retains its complete-match check. Both modes publish only completed immutable
-snapshots within the same containing allowance and storage cap. Admission records
+snapshots within the containing allowance. Admission records
 share those source/finite publication slots and keep no predecessor. Their capture
 and replacement debit the containing allowance before publication; cancellation
 withholds the record and the next consumer. Construction funding has its own phase
 observation and supplies neither a checked result nor source-acceptance authority.
 
 Template construction polls and charges the containing token, including failed
-attempts, and caps visits and retained storage at 262,144 modeled units each.
+attempts, scaling linearly in nonzeros, rows and columns under the caller's
+cancellation and optional earned work limit.
 An incomplete attempt publishes no snapshot. Compatible views share one atomic
 publication slot per source/finite scope, including temporary presolve bakes.
 `lp.relaxation.LpPreparationCache` owns retention, admission, construction funding
@@ -199,8 +198,6 @@ they do not establish numerical result reuse or certified deduction consumption.
 Template observations accumulate fixed scalar totals per owning sink; immutable
 phase maps materialize at snapshot, retaining declined preparation work and observed
 zero emissions without a map allocation per consumer.
-Sparse-trial assembly uses the same source templates and keeps its own admission,
-factorization and certification allowances.
 
 Element hulls share an index-value selector across properties of the same integer
 index. Constant properties use one joint distribution, preserving their choice
@@ -368,74 +365,14 @@ integer box sum when it fits, falling back to rational accumulation on overflow.
 Objective changes retract dependent bounds, cuts and clauses, or restore an
 objective-independent region.
 
-The explicit `+sparse-trial` LP option selects a bounded root trial for compact
-closed unconditional linear sources; emphasis levels leave it disabled. Admission
-bounds source assembly, then inspects emitted nonzeros, component dimensions, exact
-scalar width and row-intersection fill risk on the same source-root boxes as the
-retained layout. The scan reads compact integer storage directly and includes
-numerator and denominator widths for rational storage. Custom emitters decline
-because they reserve no source size. The trial uses the ordinary bound, fixing and
-conflict consumers under the solve's certification policy. Cuts and expanded hulls
-stay outside its allowance, and admitted roots enable the
-ordinary root primal consumers. The initial root bound and later root propagation
-share one scoped numerical owner, and handoff requires matching source identities
-and root scopes. The owner advances its floating cursor in adaptive work quanta; a
-numerical pause alone supplies no authority, and authority edits discard the cursor.
-Paused dual proposals and completed results enter the policy's bound check within a
-16 MiB checking reservation; exhaustion, cancellation or refusal supplies no new bound.
-The retained owner's preparation and solve lifetime use the remaining cumulative
-root and LP grants. A worker's current slice offer limits only the numerical query
-quantum; resuming a cursor keeps its original lifetime grant and charges each slice's
-actual work to the same ledger.
-
-Primal consultations check the preceding paused dual before advancing and completed
-results before rounding. An automatic worker can check a fresh paused dual at
-the end of its quantum when work and time remain. A checked pause need not be
-checked again before resumption. Numerical work, checking and source projection
-spend the same cumulative allowance. A global bound requires the identical
-source-root model and exact state. Search publishes accepted bounds to its
-objective floor and retains them in its terminal bound.
-With a checked bound and a positive decision allowance, a sliced monolithic finite
-worker can enter discrete search before its root numerical query completes.
-The handoff retires the unfinished cursor and skips further root consultations for
-that search binding; the accepted global bound remains available.
-Completed-point rounding, component-owned plans and workers without a decision
-allowance keep their existing root consultation paths.
-
-Sparse-trial preparation is capped at eight million modeled work units; root and
-node LP work stop at 150 million units or the containing invocation's smaller
-allowance, and tighter caller deadlines and work shares remain in force. Bounded
-atomic numerical operations can finish past a work boundary; the ledger keeps their
-actual cost. An exhausted root grant cannot restart an unchanged root query through
-the node consumer.
-The two-GiB modeled storage envelope covers source authority, sparse owners,
-scratch and factor construction. Each sparse factor attempt reserves entries
-before writing and stops at two million entries or eight million work units;
-declines publish no factors or rank claim. Sparse admission never changes the dense
-exact-continuation caps.
-
-Opt-in automatic admission (`+automatic-sparse`) applies only to pure-integer
-optimization over closed declarations whose dense tableau exceeds the ordinary cell
-cap, without component ownership, the best-bound tree or the objective cone. It
-evaluates source and work guards inside the LP owner
-under the existing root and solve allowances. Resolved cut plans keep the ordinary
-LP path. A scan can decline once its nonzero and fill counts exceed the funded
-pass forecast. The diagnostic observer records completed admission decisions and their evaluated
-guards, including preparation and query allowances at the producer and helper.
-The compact forecast covers the initial factor attempt and full source pass.
-Later attempts draw on the live continuation allowance.
-Automatic workers on the same baked source can reuse one admitted compact layout
-and its forecasts from the preparation cache. The identical source and objective
-and grants covering its preparation and source pass allow a paid lookup. Each
-worker still needs a query grant covering the compact forecast to consume the
-layout. An unfunded compact forecast returns the query decline. Each admitted
-worker installs its own root state and pays for its numerical preparation and queries.
-Root point events identify the original owner, model and point through queries,
-retention and search consultations. A consultation supplies ordering guidance.
-The automatic root path can hand a complete point from the same source
-directly to ordinary search. The first root choice can use its value preference
-without preparing the component order or running another root simplex query.
-Auxiliary and partial points remain eligible for the existing rounding paths.
+`LpAutoConfig` admits LP bounding by default on every model containing linear rows
+or LP-emittable structure whenever `LpTechnique.BOUNDING` is permitted, scaling
+relaxation assembly in nonzeros, rows and columns without a dense-tableau size
+ceiling. `KlauseConfig.lpMaxTableauCells` budgets only optional expanded
+global-constraint hulls (`Element`, `Table`, `NValue`, `Regular`, `Mdd`,
+`GlobalCardinality` counts, `Circuit`, and time-indexed scheduling); when the base
+relaxation already exceeds that hull budget, root-box materialization and optional
+hull estimation are skipped while base LP bounding stays enabled.
 
 Completed root points can guide rounding under the same objective identity, within a
 one-MiB guidance cap. Rounding pins through propagation with nearest targets, and
@@ -503,8 +440,7 @@ spend the containing LP grant separately from each adaptive numerical query. Own
 preparation has a bounded atomic grant; search accounts any slice excess as work debt.
 A declined partition uses the ordinary monolithic preparation limit and charges
 the inspection to the containing allowance. A bounded working scope also caps
-monolithic preparation at its offered work. Admitted sparse trials keep their
-own query cadence and work accounting. Scalar trail edits preserve a structural
+monolithic preparation at its offered work. Scalar trail edits preserve a structural
 admission decline. Admitted
 children retain their numerical state through ordinary node edits. Composed component
 points publish variable ranking and directional hints only when the direct finite-worker `LpPlan`
@@ -741,8 +677,8 @@ and capacity. The scheduling separator runs on finite source integer domains.
 Root harvest uses declared facts and mandatory tasks. Shallow
 search can use tighter bounds and pinned presence literals, keeping those rows
 local to the active premises. The node pool ranks these cuts with its ordinary
-efficacy check. Root harvest limits retained rows to the pool and tableau
-allowances and keeps the checked objective bound from before the first
+efficacy check. Root harvest limits retained rows to the pool allowance
+and keeps the checked objective bound from before the first
 scheduling cut, preserving that bound when later certification weakens or stops.
 Separation uses task counts and distinct releases, independent of the time horizon.
 [Queyranne, *Structure of a simple scheduling polyhedron*](https://doi.org/10.1007/BF01581271).

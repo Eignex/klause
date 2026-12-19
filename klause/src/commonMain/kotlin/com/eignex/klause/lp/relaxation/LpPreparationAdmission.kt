@@ -31,7 +31,6 @@ internal class LpPreparationAdmission(
         const val STORAGE_UNITS = 16L
 
         private fun minimumWork(problem: Problem): Long =
-            (problem.numFactors.toLong() + problem.numIntVars + problem.numBoolVars)
-                .coerceIn(1L, LpPreparationTemplates.MAX_UNITS)
+            (problem.numFactors.toLong() + problem.numIntVars + problem.numBoolVars).coerceAtLeast(1L)
     }
 }

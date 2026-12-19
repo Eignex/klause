@@ -16,7 +16,6 @@ import kotlin.time.TimeMark
 import kotlin.time.TimeSource.Monotonic
 
 internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
-    var sparseTrial: Map<String, Long> = emptyMap()
     private val phases = LinkedHashMap<String, LpPhaseStats>()
     private val directionalOutcomes = LinkedHashMap<String, Long>()
     private var directionalCalls = 0L
@@ -585,7 +584,6 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
         node: LpRouteSolveStats, standalone: LpRouteSolveStats, component: LpRouteSolveStats, root: LpRouteSolveStats,
     ): LpStats = LpStats(
         phases = phaseSnapshot(),
-        sparseTrial = sparseTrial,
         nodePasses = SumResult(nodePasses.toDouble()),
         standalonePasses = standalone.passes,
         componentPasses = component.passes,

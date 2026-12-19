@@ -164,7 +164,9 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
         if (!core.install(retained, LpRetainedSources.emptyModel())) return null
         val domains = RootDomains(engine.problem)
         val edit = retained.prepare(requireNotNull(core.state), domains, cancellation) {
-            engine.noteNodeOverhead(it * LpNodeOverhead.BUILD)
+            val work = it * LpNodeOverhead.BUILD
+            cancellation.charge(work)
+            engine.noteNodeOverhead(work)
         } ?: return null
         if (cancellation() || !core.editSources(edit) { _, _ -> SearchAtomPremise.Unavailable } || cancellation()) {
             return null
@@ -197,7 +199,9 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
         if (!core.atLevel(depth)) return null
         if (retained.depth > depth) retained.retract(depth)
         var edit = retained.prepare(requireNotNull(core.state), domains, engine.params.cancellation) {
-            engine.noteNodeOverhead(it * LpNodeOverhead.BUILD)
+            val work = it * LpNodeOverhead.BUILD
+            engine.params.cancellation.charge(work)
+            engine.noteNodeOverhead(work)
         } ?: return null
         val bounds = edit.planBounds(engine.params.cancellation) ?: return null
         bounds.weakenedDepth?.let { assertionDepth ->
@@ -212,7 +216,9 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
             cuts.retract(minOf(cuts.depth, target))
             if (!core.atLevel(depth)) return null
             edit = retained.prepare(requireNotNull(core.state), domains, engine.params.cancellation) {
-                engine.noteNodeOverhead(it * LpNodeOverhead.BUILD)
+                val work = it * LpNodeOverhead.BUILD
+                engine.params.cancellation.charge(work)
+                engine.noteNodeOverhead(work)
             } ?: return null
         }
         if (!core.editSources(edit) { column, upper -> boundPremise(edit, column, upper, session) }) return null

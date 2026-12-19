@@ -96,7 +96,7 @@ internal object FinitePortfolioLpCapture {
         require(options.keys.containsAll(required) && (options.keys - required).all {
             it in setOf("timeout-ms", "captures", "cutoff-bits", "capture-worker", "capture-route", "capture-guidance",
                 "portfolio-policy", "portfolio-progress", "capture-mode", "inspect-rays",
-                "source-refutation-center-step", "capture-root-points", "lp-ceiling", "automatic-sparse",
+                "source-refutation-center-step", "capture-root-points", "lp-ceiling",
                 "source-archive-sha256")
         })
         val mode = options["capture-mode"] ?: "portfolio"
@@ -105,10 +105,6 @@ internal object FinitePortfolioLpCapture {
         options["source-archive-sha256"]?.let { require(it.matches(Regex("[0-9a-f]{64}"))) }
         if ("lp-ceiling" in options) require(captureRootPoints && options["lp-ceiling"] == "default") {
             "lp-ceiling=default requires ordinary root point capture"
-        }
-        options["automatic-sparse"]?.let {
-            require(captureRootPoints && options["lp-ceiling"] == "default")
-            it.toBooleanStrict()
         }
         val captureJoint = mode == "joint-ordinary" || mode == "joint-handoff"
         val centerStep = options["source-refutation-center-step"]?.let {
@@ -153,10 +149,7 @@ internal object FinitePortfolioLpCapture {
     }
 
     internal fun sourcePolicy(options: Map<String, String>): SourceExecutionPolicy =
-        SourceExecutionPolicy(lpCeiling = options["lp-ceiling"]?.let {
-            val automatic = options["automatic-sparse"]?.toBooleanStrict() == true
-            LpConfig.parse(if (automatic) "$it,+automatic-sparse" else it)
-        })
+        SourceExecutionPolicy(lpCeiling = options["lp-ceiling"]?.let(LpConfig::parse))
 
     internal fun inspect(options: Map<String, String>, bytes: ByteArray, out: File) {
         val pairs = parameters(options)
@@ -443,11 +436,9 @@ internal object FinitePortfolioLpCapture {
                             if (captureRootPoints) {
                                 put("requestedLpCeiling", options["lp-ceiling"])
                                 put("indexedSourceSha256", options["source-archive-sha256"])
-                                put("automaticSparseTreatment", options["automatic-sparse"]?.toBooleanStrict() == true)
                                 put("resolvedPolicyLpCeiling", policy.lpCeiling?.emphasis?.name ?: "AGGRESSIVE")
                                 put("sourceSetupSettings", "DEFAULT_PROBLEM_SETTINGS_NO_SEMANTIC_OVERRIDES")
                                 put("sourceSetupLpMaxTableauCells", settings.lpMaxTableauCells)
-                                put("sourceSetupLpCeilingTableauCells", settings.lpCeilingTableauCells)
                                 put("admissionSchema", 1)
                                 put("rootPointRecordByteLimit", ROOT_POINT_RECORD_BYTE_LIMIT)
                                 put("rootPointJournalByteLimit", ROOT_POINT_JOURNAL_BYTE_LIMIT)
@@ -540,26 +531,12 @@ internal object FinitePortfolioLpCapture {
         val schema: Int,
         val disposition: String,
         val emphasis: String?,
-        val sparseOverride: Boolean?,
-        val sparsePermitted: Boolean?,
-        val automaticEligible: Boolean?,
-        val automaticEvaluated: Long,
-        val automaticPassed: Long,
-        val outerEvaluated: Long,
-        val outerPassed: Long,
         val estimatedRows: Long?,
         val estimatedColumns: Long?,
         val estimatedCells: Long?,
         val baseCellCap: Long?,
-        val ceilingCellCap: Long?,
         val boundingPermitted: Boolean?,
-        val withinCeiling: Boolean?,
         val structurallyApplicable: Boolean?,
-        val projectionAllowed: Boolean?,
-        val producerQueryWork: Long?,
-        val producerPreparationWork: Long?,
-        val helperQueryWork: Long?,
-        val helperPreparationWork: Long?,
         val resolvedBounding: Boolean?,
         val resolvedProbe: Boolean?,
         val resolvedBranching: Boolean?,
@@ -570,32 +547,17 @@ internal object FinitePortfolioLpCapture {
         val resolvedRootBudgetMillis: Long?,
         val resolvedRootBudgetFraction: Double?,
         val resolvedLpWorkBudgetFraction: Double?,
-        val metrics: Map<String, Long>,
     ) {
         fun json(): JsonObject = buildJsonObject {
             put("schema", schema)
             put("disposition", disposition)
             put("emphasis", emphasis)
-            put("sparseOverride", sparseOverride)
-            put("sparsePermitted", sparsePermitted)
-            put("automaticEligible", automaticEligible)
-            put("automaticEvaluated", automaticEvaluated)
-            put("automaticPassed", automaticPassed)
-            put("outerEvaluated", outerEvaluated)
-            put("outerPassed", outerPassed)
             put("estimatedRows", estimatedRows)
             put("estimatedColumns", estimatedColumns)
             put("estimatedCells", estimatedCells)
             put("baseCellCap", baseCellCap)
-            put("ceilingCellCap", ceilingCellCap)
             put("boundingPermitted", boundingPermitted)
-            put("withinCeiling", withinCeiling)
             put("structurallyApplicable", structurallyApplicable)
-            put("projectionAllowed", projectionAllowed)
-            put("producerQueryWork", producerQueryWork)
-            put("producerPreparationWork", producerPreparationWork)
-            put("helperQueryWork", helperQueryWork)
-            put("helperPreparationWork", helperPreparationWork)
             put("resolvedBounding", resolvedBounding)
             put("resolvedProbe", resolvedProbe)
             put("resolvedBranching", resolvedBranching)
@@ -608,113 +570,42 @@ internal object FinitePortfolioLpCapture {
             put("resolvedLpWorkBudgetFraction", resolvedLpWorkBudgetFraction)
             put("planScope", "RESOLVED_DECISION")
             put("unevaluatedMeaning", "UNKNOWN")
-            put("metrics", buildJsonObject { metrics.forEach { (key, value) -> put(key, value) } })
         }
 
         private fun validate(eventDisposition: String, eventAutomatic: Boolean) {
             require(schema == 1 && disposition in dispositions && disposition == eventDisposition)
             require(emphasis == null || emphasis in setOf("OFF", "CONSERVATIVE", "DEFAULT", "AGGRESSIVE"))
-            require(listOf(estimatedRows, estimatedColumns, estimatedCells, producerQueryWork,
-                producerPreparationWork, helperQueryWork, helperPreparationWork).all { it == null || it >= 0L })
+            require(listOf(estimatedRows, estimatedColumns, estimatedCells).all { it == null || it >= 0L })
             val fractions = listOf(resolvedRootBudgetFraction, resolvedLpWorkBudgetFraction)
             if (fractions.any { it != null && !it.isFinite() }) throw UnsupportedAdmissionPayload()
-            require(metrics.values.all { it >= 0L })
             val configuration = listOf(
-                emphasis, sparsePermitted, automaticEligible, estimatedRows, estimatedColumns, estimatedCells,
-                baseCellCap, ceilingCellCap, boundingPermitted, withinCeiling, structurallyApplicable,
-                projectionAllowed, producerQueryWork, producerPreparationWork, resolvedBounding, resolvedProbe,
-                resolvedBranching, resolvedComponentOwnership, resolvedLbTreeSearch, resolvedRootMaxWork,
-                resolvedBoundMaxDepth, resolvedRootBudgetMillis, resolvedRootBudgetFraction,
-                resolvedLpWorkBudgetFraction,
+                emphasis, estimatedRows, estimatedColumns, estimatedCells, baseCellCap, boundingPermitted,
+                structurallyApplicable, resolvedBounding, resolvedProbe, resolvedBranching,
+                resolvedComponentOwnership, resolvedLbTreeSearch, resolvedRootMaxWork, resolvedBoundMaxDepth,
+                resolvedRootBudgetMillis, resolvedRootBudgetFraction, resolvedLpWorkBudgetFraction,
             )
             if (disposition == "NOT_CONFIGURED") {
                 require(configuration.all { it == null })
-                require(sparseOverride == null && helperQueryWork == null && helperPreparationWork == null)
-                require(automaticEvaluated == 0L && automaticPassed == 0L &&
-                    outerEvaluated == 0L && outerPassed == 0L && metrics.isEmpty() && !eventAutomatic)
+                require(!eventAutomatic)
                 return
             }
             require(configuration.all { it != null })
-            val automatic = completedGuard(automaticEvaluated, automaticPassed, 14)
-            val considered = completedGuard(outerEvaluated, outerPassed, 6)
-            require(automaticEligible == automatic)
-            require((automaticPassed and 1L != 0L) == (sparseOverride != true))
-            if (automaticEvaluated and 2L != 0L) require((automaticPassed and 2L != 0L) == sparsePermitted)
-            if (outerEvaluated and 2L != 0L) require((outerPassed and 2L != 0L) == sparsePermitted)
-            if (outerEvaluated and 8L != 0L) {
-                require((outerPassed and 8L != 0L) == (sparseOverride == true || automatic))
-            }
-            if (outerEvaluated and 16L != 0L) require((outerPassed and 16L != 0L) == structurallyApplicable)
-            if (outerEvaluated and 32L != 0L) require((outerPassed and 32L != 0L) == boundingPermitted)
-            val helperReturned = disposition == "ATTEMPTED_DECLINED" || disposition == "ADMITTED"
-            require(considered == (disposition != "NOT_CONSIDERED"))
-            require((helperPreparationWork != null && helperQueryWork != null) == helperReturned)
-            require((helperPreparationWork == null && helperQueryWork == null) == !helperReturned)
-            if (helperReturned) {
-                val preparation = requireNotNull(helperPreparationWork)
-                val query = requireNotNull(helperQueryWork)
-                require(preparation <= requireNotNull(producerPreparationWork))
-                require(query <= requireNotNull(producerQueryWork))
-                metrics["QueryWorkAllowance"]?.let { require(it == query) }
-            }
-            if (!considered) require(metrics.isEmpty())
-            else {
-                require(projectionAllowed == (disposition != "PROJECTION_SKIPPED"))
-                require(metrics["Automatic"] == if (automatic) 1L else 0L)
-            }
-            when (disposition) {
-                "PROJECTION_SKIPPED" -> require(metrics == mapOf("DeclineProjection" to 1L,
-                    "Automatic" to if (automatic) 1L else 0L))
-                "ATTEMPTED_DECLINED" -> require(metrics["Admitted"] != 1L &&
-                    metrics.filterKeys { it.startsWith("Decline") }.values.toList() == listOf(1L))
-                "ADMITTED" -> require(metrics["Admitted"] == 1L && metrics.keys.none { it.startsWith("Decline") })
-            }
-            metrics["ReusedPreparationWork"]?.let { reused ->
-                require(automatic)
-                val charged = requireNotNull(metrics["PreparationWork"])
-                require(charged in 1L..reused && reused <= requireNotNull(helperPreparationWork))
-                val forecast = requireNotNull(metrics["EstimatedProbeTotalWork"])
-                val query = requireNotNull(helperQueryWork)
-                require(forecast >= reused)
-                val sourcePass = metrics["SourceEstimatedPassTotalWork"]
-                if (sourcePass != null) require(sourcePass in reused..query)
-                if (disposition == "ADMITTED") {
-                    require(forecast <= query)
-                } else {
-                    require(disposition == "ATTEMPTED_DECLINED" && metrics["DeclineQueryWork"] == 1L &&
-                        sourcePass != null && forecast > query)
-                }
-            }
-            require(eventAutomatic == (disposition == "ADMITTED" && sparseOverride != true))
+            require((disposition == "ADMITTED") == (resolvedBounding == true))
+            require(!eventAutomatic)
         }
 
         companion object {
-            private val dispositions = setOf("NOT_CONFIGURED", "NOT_CONSIDERED", "PROJECTION_SKIPPED",
-                "ATTEMPTED_DECLINED", "ADMITTED")
+            private val dispositions = setOf("NOT_CONFIGURED", "NOT_CONSIDERED", "ADMITTED")
             private val getterNames = setOf(
                 "getSchema",
                 "getDisposition",
                 "getEmphasis",
-                "getSparseOverride",
-                "getSparsePermitted",
-                "getAutomaticEligible",
-                "getAutomaticEvaluated",
-                "getAutomaticPassed",
-                "getOuterEvaluated",
-                "getOuterPassed",
                 "getEstimatedRows",
                 "getEstimatedColumns",
                 "getEstimatedCells",
                 "getBaseCellCap",
-                "getCeilingCellCap",
                 "getBoundingPermitted",
-                "getWithinCeiling",
                 "getStructurallyApplicable",
-                "getProjectionAllowed",
-                "getProducerQueryWork",
-                "getProducerPreparationWork",
-                "getHelperQueryWork",
-                "getHelperPreparationWork",
                 "getResolvedBounding",
                 "getResolvedProbe",
                 "getResolvedBranching",
@@ -725,59 +616,7 @@ internal object FinitePortfolioLpCapture {
                 "getResolvedRootBudgetMillis",
                 "getResolvedRootBudgetFraction",
                 "getResolvedLpWorkBudgetFraction",
-                "getMetrics",
             )
-            private val metricNames = listOf(
-                "Rows",
-                "Automatic",
-                "Columns",
-                "Nonzeros",
-                "Components",
-                "LargestComponentRows",
-                "LargestComponentColumns",
-                "ScalarBits",
-                "RowIntersectionRisk",
-                "FillRiskLimit",
-                "EstimatedMonolithicQueryWork",
-                "EstimatedFactorAttemptWork",
-                "FactorAttemptForecast",
-                "EstimatedProbeWork",
-                "EstimatedProbeTotalWork",
-                "QueryWorkAllowance",
-                "FactorEntryLimit",
-                "FactorWorkLimit",
-                "ReservedBytes",
-                "CheckingReservedBytes",
-                "PreparationWork",
-                "ReusedPreparationWork",
-                "WorkLimit",
-                "StorageLimit",
-                "Admitted",
-                "SourceInspectedFillRisk",
-                "SourceEstimatedPassWork",
-                "SourceEstimatedPassTotalWork",
-                "DeclineProjection",
-                "DeclineShape",
-                "DeclineCancelled",
-                "DeclineQueryWork",
-                "DeclinePreparationWork",
-                "DeclineStrictRow",
-                "DeclineSource",
-                "DeclineFillRisk",
-                "DeclineStorage",
-                "DeclineScalarWidth",
-                "DeclineEntries",
-                "DeclineFactorForecast",
-            )
-
-            private fun completedGuard(evaluated: Long, passed: Long, count: Int): Boolean {
-                val full = (1L shl count) - 1L
-                require(evaluated in 1L..full && (evaluated and (evaluated + 1L)) == 0L)
-                require((passed and evaluated.inv()) == 0L)
-                val complete = evaluated == full && passed == full
-                require(complete || passed == (evaluated ushr 1))
-                return complete
-            }
 
             fun read(value: Any, eventDisposition: String, eventAutomatic: Boolean,
                 read: (Any, String) -> Any?): RootAdmissionRecord {
@@ -785,38 +624,16 @@ internal object FinitePortfolioLpCapture {
                     it.name.startsWith("get") && it.name != "getClass" && it.parameterCount == 0
                 }.map { it.name }.toSet()
                 if (getters != getterNames || read(value, "getSchema") != 1) throw UnsupportedAdmissionPayload()
-                val borrowed = read(value, "getMetrics") as Map<*, *>
-                if (borrowed.size > metricNames.size || borrowed.keys.any { it !in metricNames }) {
-                    throw UnsupportedAdmissionPayload()
-                }
-                val metrics = LinkedHashMap<String, Long>()
-                metricNames.forEach { key ->
-                    if (borrowed.containsKey(key)) metrics[key] = borrowed[key] as Long
-                }
                 val result = RootAdmissionRecord(
                     schema = read(value, "getSchema") as Int,
                     disposition = requireNotNull(read(value, "getDisposition")).toString(),
                     emphasis = read(value, "getEmphasis")?.toString(),
-                    sparseOverride = read(value, "getSparseOverride") as Boolean?,
-                    sparsePermitted = read(value, "getSparsePermitted") as Boolean?,
-                    automaticEligible = read(value, "getAutomaticEligible") as Boolean?,
-                    automaticEvaluated = read(value, "getAutomaticEvaluated") as Long,
-                    automaticPassed = read(value, "getAutomaticPassed") as Long,
-                    outerEvaluated = read(value, "getOuterEvaluated") as Long,
-                    outerPassed = read(value, "getOuterPassed") as Long,
                     estimatedRows = read(value, "getEstimatedRows") as Long?,
                     estimatedColumns = read(value, "getEstimatedColumns") as Long?,
                     estimatedCells = read(value, "getEstimatedCells") as Long?,
                     baseCellCap = read(value, "getBaseCellCap") as Long?,
-                    ceilingCellCap = read(value, "getCeilingCellCap") as Long?,
                     boundingPermitted = read(value, "getBoundingPermitted") as Boolean?,
-                    withinCeiling = read(value, "getWithinCeiling") as Boolean?,
                     structurallyApplicable = read(value, "getStructurallyApplicable") as Boolean?,
-                    projectionAllowed = read(value, "getProjectionAllowed") as Boolean?,
-                    producerQueryWork = read(value, "getProducerQueryWork") as Long?,
-                    producerPreparationWork = read(value, "getProducerPreparationWork") as Long?,
-                    helperQueryWork = read(value, "getHelperQueryWork") as Long?,
-                    helperPreparationWork = read(value, "getHelperPreparationWork") as Long?,
                     resolvedBounding = read(value, "getResolvedBounding") as Boolean?,
                     resolvedProbe = read(value, "getResolvedProbe") as Boolean?,
                     resolvedBranching = read(value, "getResolvedBranching") as Boolean?,
@@ -827,7 +644,6 @@ internal object FinitePortfolioLpCapture {
                     resolvedRootBudgetMillis = read(value, "getResolvedRootBudgetMillis") as Long?,
                     resolvedRootBudgetFraction = read(value, "getResolvedRootBudgetFraction") as Double?,
                     resolvedLpWorkBudgetFraction = read(value, "getResolvedLpWorkBudgetFraction") as Double?,
-                    metrics = metrics.toMap(),
                 )
                 result.validate(eventDisposition, eventAutomatic)
                 return result

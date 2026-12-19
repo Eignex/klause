@@ -88,21 +88,21 @@ class CompilerTest {
                 "floor" to NamedConstraint(IntCompare(IntRef("budget"), IntCmpOp.GE, IntLit(1))),
             ),
         )
-        val small = KlauseConfig.DEFAULT.copy(bitsetThreshold = 8, lpCeilingTableauCells = 1)
+        val small = KlauseConfig.DEFAULT.copy(bitsetThreshold = 8, lpMaxTableauCells = 1)
         val large = KlauseConfig.DEFAULT.copy(bitsetThreshold = 4096)
         val saved = KlauseConfig.current
         try {
             val first = definition.compile(small)
             KlauseConfig.current = small
             val second = definition.compile(large)
-            KlauseConfig.current = large.copy(bitsetThreshold = 1, lpCeilingTableauCells = 1)
+            KlauseConfig.current = large.copy(bitsetThreshold = 1, lpMaxTableauCells = 1)
             val firstBaked = first.problem.bake()
             val secondBaked = second.problem.bake()
             val pins = Assumptions(ints = mapOf(first.intVarIdByName.getValue("budget") to 2L))
 
             assertEquals(small.problemSettings(), firstBaked.settings)
             assertEquals(large.problemSettings(), secondBaked.settings)
-            assertTrue(!LpAutoConfig.recommend(firstBaked).bounding)
+            assertTrue(LpAutoConfig.recommend(firstBaked).bounding)
             assertTrue(LpAutoConfig.recommend(secondBaked).bounding)
             for (compiled in listOf(first, second)) {
                 val result = assertIs<SolveResult.Sat>(

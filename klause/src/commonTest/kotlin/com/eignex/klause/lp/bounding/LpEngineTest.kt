@@ -1276,7 +1276,6 @@ class LpEngineTest {
             assertEquals(constructed, factory.calls.size)
             assertEquals(2L, sink.snapshot().lp.phases["COMPONENT_LIFECYCLE_NODE"]?.outcomes?.get("REUSED"))
             assertEquals(Int.MAX_VALUE, engine.params.lpPlan.boundMaxDepth)
-            assertFalse(engine.sparseTrialActive)
         }
     }
 

@@ -121,11 +121,6 @@ object KlauseConfigSchema : Schema<ConfigSpec>() {
     /** Override for [KlauseConfig.lpMaxTableauCells]. */
     val lpMaxTableauCells by long(KlauseConfig.DEFAULT.lpMaxTableauCells) { c, v -> c.copy(lpMaxTableauCells = v) }
 
-    /** Override for [KlauseConfig.lpCeilingTableauCells]. */
-    val lpCeilingTableauCells by long(KlauseConfig.DEFAULT.lpCeilingTableauCells) { c, v ->
-        c.copy(lpCeilingTableauCells = v)
-    }
-
     /** Override for [KlauseConfig.bitsetThreshold]. */
     val bitsetThreshold by int(KlauseConfig.DEFAULT.bitsetThreshold) { c, v -> c.copy(bitsetThreshold = v) }
 }

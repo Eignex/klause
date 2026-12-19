@@ -314,8 +314,8 @@ private fun LpEngine.widestFirst(n: Int, minimumSpan: Long): List<Int> {
 // A root already Unsat under propagation is left to the bake's own report.
 internal fun LpEngine.rootInfeasible(token: ExecutionControl): Boolean {
     if (lpRelaxer == null || token()) return false
-    val s = PropagationSession(problem)
-    if (s.isUnsatAtRoot) return false
+    val s = PropagationSession(problem, token)
+    if (s.isUnsatAtRoot || s.fixpointCancelled || token()) return false
     return pruneNode(s, Double.POSITIVE_INFINITY, -1, true)
 }
 
@@ -370,8 +370,13 @@ internal class RootRelaxationSize(val cols: Int, val rows: Int, val nnz: Int) {
 
 internal fun LpEngine.rootRelaxationSize(): RootRelaxationSize? {
     val relaxer = lpRelaxer ?: return null
-    val session = PropagationSession(problem)
-    if (session.isUnsatAtRoot) return null
+    cachedRootRelaxationModel()?.let { model ->
+        val nnz = (model.doubleView?.colPtr ?: model.csc.colPtr)[model.n]
+        return RootRelaxationSize(model.n, model.m, nnz)
+    }
+    if (params.cancellation()) return null
+    val session = PropagationSession(problem, params.cancellation)
+    if (session.isUnsatAtRoot || session.fixpointCancelled || params.cancellation()) return null
     val model = try {
         relaxer.build(session, cancellation = params.cancellation).model
     } catch (_: CheckedLongOverflowException) {
@@ -379,7 +384,7 @@ internal fun LpEngine.rootRelaxationSize(): RootRelaxationSize? {
     } catch (_: LpAssemblyCancelled) {
         return null
     }
-    return RootRelaxationSize(model.n, model.m, model.csc.colPtr[model.n])
+    return RootRelaxationSize(model.n, model.m, (model.doubleView?.colPtr ?: model.csc.colPtr)[model.n])
 }
 
 private fun LpEngine.infeasibleUnder(v: Int, bound: Long, atMost: Boolean, token: ExecutionControl): Boolean {

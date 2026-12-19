@@ -64,18 +64,11 @@ internal fun LpEngine.pickRootComponent(session: PropagationSession, cancellatio
     if (rootPrimalTargets !== targets || cancellation()) return null
     if (!order.offered) {
         order.offered = true
-        var sourceRootOffer = false
         sink.lp.observePrimalPhase("PRIMAL_COMPONENT_ORDER", "COMPONENT_PICK_OFFERED", 0L)
-        if (automaticSparseTrial && !targets.auxiliary && targets.knownColumns == null &&
-            targets.intColumns.getOrNull(variable)?.let { targets.coordinates.getOrNull(it)?.isFinite() } == true
-        ) {
-            sink.lp.observePrimalPhase("PRIMAL_COMPONENT_ORDER", "SOURCE_ROOT_COMPONENT_PICK_OFFERED", 0L)
-            sourceRootOffer = true
-        }
         if (rootPointObservationEnabled) {
             observeRootPoint(LpRootPointStage.CONSUMER, LpRootPointDisposition.COMPONENT_OFFERED,
                 point = targets.coordinates, auxiliary = targets.auxiliary, partial = targets.knownColumns != null,
-                sourceRoot = sourceRootOffer)
+                sourceRoot = false)
         }
     }
     return VarRef.IntVar(variable)

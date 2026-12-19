@@ -13,7 +13,6 @@ import com.eignex.klause.lp.bounding.PendingRootSolve
 import com.eignex.klause.lp.bounding.RootComponentRounding
 import com.eignex.klause.lp.bounding.RootRoundingStage
 import com.eignex.klause.lp.bounding.RootRoundingWarmStart
-import com.eignex.klause.lp.bounding.checkContinuedRootBound
 import com.eignex.klause.lp.bounding.checkOrdinaryRootBound
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.FloatLpResult
@@ -28,7 +27,6 @@ import com.eignex.klause.lp.engine.RevisedSimplex
 import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.newTableauCutSolver
 import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
-import com.eignex.klause.lp.relaxation.LpPreparationTemplates
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.lp.relaxation.SessionDomains
@@ -53,7 +51,6 @@ internal fun LpEngine.lpRoundingProbe(
     objective: LinearObjective,
     cancellation: ExecutionControl,
     initial: Sample? = null,
-    handoffRootPoint: () -> Boolean = { false },
     accept: (Sample) -> Sample? = { it },
 ): Sample? {
     requireOpen()
@@ -122,16 +119,13 @@ internal fun LpEngine.lpRoundingProbe(
                     ) {
                         rootRoundingWarmStart = RootRoundingWarmStart(objective, relaxation, iterate.basis,
                             sourceProblem = sourceProblem)
-                        if (automaticSparseTrial && iterate.optimal && ownsRootPrimalModel(relaxation.model)) {
-                            retainRootPrimalGuidance(relaxation, iterate, cancellation)
-                        }
                     }
                 }
             } catch (_: CheckedLongOverflowException) {
                 return null
             } ?: return null
             if (ownsRootPrimalModel(relaxation.model)) {
-                if (!automaticSparseTrial) retainRootPrimalGuidance(relaxation, result, cancellation)
+                retainRootPrimalGuidance(relaxation, result, cancellation)
             } else retainRoundingPrimalGuidance(relaxation, result, objective, sourceProblem)
             rootRoundingWarmStart?.takeIf {
                 it.objective === objective && it.relaxation === relaxation && it.knownColumns == null
@@ -143,30 +137,6 @@ internal fun LpEngine.lpRoundingProbe(
         val discrete = problem.numRealVars == 0
         val guidance = rootRoundingWarmStart?.takeIf {
             it.objective === objective && it.relaxation === relaxation && it.primal === primal
-        }
-        if (discrete && automaticSparseTrial && retained?.primal == null && resumed == null && guidance != null &&
-            guidance.knownColumns == null && !guidance.auxiliaryPoint &&
-            guidance.sourceProblem === problem && ownsRootPrimalModel(relaxation.model) &&
-            !cancellation()
-        ) {
-            if (handoffRootPoint()) {
-                outcome = "SEARCH_HANDOFF"
-                return null
-            }
-            val prepared = guidance.pinning?.takeIf { rootRoundingWarmStart === guidance }
-            if (prepared != null && prepared !== session) {
-                val unused = session
-                val unusedPreviousWork = previousWork
-                session = prepared
-                previousWork = prepared.work
-                resumed = prepared
-                keepPinning = true
-                try {
-                    unused.releaseRetainedState()
-                } finally {
-                    primalPropagationWork += unused.work - unusedPreviousWork
-                }
-            }
         }
         guidance?.pinning = session
         if (resumed != null) {
@@ -660,7 +630,7 @@ private fun LpEngine.admitPumpPreparation(
             base.intColOf.size + base.boolColOf.size + base.hullFactorIds.size + 2L * domains +
             (base.preparationTemplates?.storageUnits ?: 0L)
         outcome = "STORAGE"
-        if (storage > LpPreparationTemplates.MAX_UNITS) return null
+        if (storage > PUMP_ASSEMBLY_MAX_STORAGE_UNITS) return null
         outcome = "ALLOWANCE"
         if (lpWorkAllowanceSpent(admission + objectiveWork) ||
             rootPrimalWorkBudget().let { it > 0L && it <= admission + objectiveWork }
@@ -973,7 +943,6 @@ private fun LpEngine.solveOrdinaryResumablePrimal(
     } finally {
         try {
             observeRootWork(delta, finished = true)
-            observeSparseTrial(solver)
         } finally {
             try {
                 pending.close()
@@ -999,9 +968,7 @@ private fun LpEngine.solveRetainedPrimalRelaxation(
         return null
     }
     val token = cancellation or ExecutionControl { retainedRootRemainingWork() <= 0L }
-    var observed = false
     try {
-        checkContinuedRootBound(model, null, token)
         beginRootPointQuery(model)
         val attempt = propagator.solveFloat(token = token, queryAllowance = {
             minOf(rootPrimalWorkBudget(), retainedRootRemainingWork()).coerceAtLeast(1L)
@@ -1009,34 +976,21 @@ private fun LpEngine.solveRetainedPrimalRelaxation(
         if (rootPointObservationEnabled) {
             endRootPointQuery(model, attempt?.second, propagator.floatPaused, propagator.floatTermination)
         }
-        if (attempt == null) observeSparsePausedProgress()
         val result = attempt?.second
-        if (sparseTrialActive) {
-            observed = true
-            observeRootWork(propagator.lastMetrics.copy(preparationOps = 0L), finished = !propagator.floatPaused)
-        }
         val termination = propagator.floatTermination
-        val observedBeforeCheck = automaticSparseTrial && result?.optimal == true && observeResult != null
-        if (observedBeforeCheck) observeResult?.invoke(result, termination)
-        if (result != null || (automaticSparseTrial && propagator.floatPaused)) {
-            checkContinuedRootBound(model, result, token)
-        }
         outcome = if (result?.optimal == true) "RETAINED_OPTIMAL" else {
             "RETAINED_${termination?.name ?: "OTHER"}"
         }
-        if (!observedBeforeCheck) observeResult?.invoke(result, termination)
+        observeResult?.invoke(result, termination)
         if (result?.optimal != true && (propagator.floatPaused || termination == LpFloatTermination.WORK ||
                 termination == LpFloatTermination.PIVOTS || termination == LpFloatTermination.CANCELLED)
         ) {
             rootRoundingInterrupted = true
         }
-        attempt?.first?.let(::observeSparseTrial)
         return result?.takeIf { it.optimal }
     } finally {
         try {
-            if (!observed) {
-                observeRootWork(propagator.lastMetrics.copy(preparationOps = 0L), finished = !propagator.floatPaused)
-            }
+            observeRootWork(propagator.lastMetrics.copy(preparationOps = 0L), finished = !propagator.floatPaused)
         } finally {
             sink.lp.observePrimalPhase("PRIMAL_LP_DUAL", outcome, started.elapsedNow().inWholeNanoseconds)
         }
@@ -1102,3 +1056,5 @@ private const val PUMP_MAX_RESTARTS = 8
 private const val PUMP_MIN_FLIP = 3
 
 private const val PUMP_FRAC_TOL = 1e-6
+
+private const val PUMP_ASSEMBLY_MAX_STORAGE_UNITS = 262_144L

@@ -30,12 +30,6 @@ enum class LpTiming {
  * @property timing the cost tier gating which emphasis levels may run this technique.
  */
 enum class LpTechnique(val id: String, val timing: LpTiming) {
-    /** Explicit bounded sparse root trial; emphasis levels leave it disabled. */
-    SPARSE_TRIAL("sparse-trial", LpTiming.MEDIUM),
-
-    /** Automatic sparse admission policy; emphasis levels leave it disabled. */
-    AUTOMATIC_SPARSE("automatic-sparse", LpTiming.MEDIUM),
-
     /** Cumulative / Disjunctive energetic over-subscription feasibility check. */
     ENERGETIC("energetic", LpTiming.FAST),
 
@@ -176,7 +170,7 @@ enum class LpEmphasis(
 /**
  * An LP configuration, the LP analogue of [com.eignex.klause.presolve.PresolveConfig]. [resolved] answers
  * whether the config permits a technique; [LpAutoConfig.resolve] adds structural applicability and the
- * dense-tableau size guard.
+ * optional hull size budget.
  *
  * @property emphasis the cost ceiling.
  * @property overrides per-technique force-on/off that wins over the emphasis.
@@ -202,14 +196,9 @@ class LpConfig(
     internal fun withNumericalMpsCutSource(source: NumericalMpsCutSource): LpConfig =
         LpConfig(emphasis, overrides, sourcePreparation, source)
 
-    /** Whether [technique] is permitted: an explicit override wins, else its tier must be in the emphasis.
-     *  Sparse techniques need an override. */
+    /** Whether [technique] is permitted: an explicit override wins, else its tier must be in the emphasis. */
     fun resolved(technique: LpTechnique): Boolean = overrides[technique]
-        ?: (technique != LpTechnique.SPARSE_TRIAL && technique != LpTechnique.AUTOMATIC_SPARSE &&
-            technique.timing in emphasis.timings)
-
-    internal fun permitsAutomaticSparse(): Boolean = resolved(LpTechnique.AUTOMATIC_SPARSE) &&
-        LpTechnique.SPARSE_TRIAL.timing in emphasis.timings && overrides[LpTechnique.SPARSE_TRIAL] != false
+        ?: (technique.timing in emphasis.timings)
 
     /** This config capped under [ceiling] for a portfolio arm: the lower emphasis, with the ceiling's
      *  overrides and source preparation winning over the arm's own. */
@@ -236,7 +225,7 @@ class LpConfig(
          *    `aggressive`) — e.g. `aggressive`;
          *  - an emphasis level followed by `+<technique>` / `-<technique>` deltas that force individual
          *    techniques on/off on top of it — e.g. `aggressive,-cuts`;
-         *  - `all` — every ordinary technique forced on; sparse trials require their explicit option;
+         *  - `all` — every technique forced on;
          *  - a bare comma-separated technique-id list — each forced on, all others off (force-exactly).
          *
          * `preparation=disabled|object|index|admitted` selects source-template policy independently
@@ -257,9 +246,7 @@ class LpConfig(
         private fun parseTechniques(spec: String?): LpConfig {
             val s = spec?.trim()?.lowercase().orEmpty()
             if (s.isEmpty()) return AUTO
-            if (s == "all") return LpConfig(LpEmphasis.AGGRESSIVE, LpTechnique.entries.associateWith {
-                it != LpTechnique.SPARSE_TRIAL && it != LpTechnique.AUTOMATIC_SPARSE
-            })
+            if (s == "all") return LpConfig(LpEmphasis.AGGRESSIVE, LpTechnique.entries.associateWith { true })
             val tokens = s.split(",").map { it.trim() }.filter { it.isNotEmpty() }
             LpEmphasis.fromId(tokens.first())?.let { base ->
                 val overrides = HashMap<LpTechnique, Boolean>()

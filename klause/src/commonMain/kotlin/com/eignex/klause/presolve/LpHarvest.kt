@@ -92,6 +92,7 @@ internal fun lpRootInfeasibleReporting(
     numericalLp: Boolean = false,
 ): LpRootInfeasibleResult {
     val sink = SolveStatsSink(backend = "lp-root-feasibility", lpProbeRoute = LpRoute.ROOT)
+    if (cancellation()) return LpRootInfeasibleResult(false, sink.snapshot().lp)
     val infeasible = LpEngine(
         problem,
         objective,
@@ -103,8 +104,17 @@ internal fun lpRootInfeasibleReporting(
         ),
         sink,
         LpSolveContext.finite(numericalLp),
+        deferred = true,
         projections = projections,
-    ).rootLpInfeasibleNoBake(cancellation)
+    ).use { engine ->
+        val prep = engine.preparation()
+        while (prep.hasNext()) {
+            cancellation.charge(1L)
+            if (cancellation()) return LpRootInfeasibleResult(false, sink.snapshot().lp)
+            prep.next()
+        }
+        if (cancellation()) false else engine.rootLpInfeasibleNoBake(cancellation)
+    }
     return LpRootInfeasibleResult(infeasible, sink.snapshot().lp)
 }
 
@@ -144,7 +154,8 @@ internal fun lpRootBoundsReporting(
     maxFruitlessColumns: Int = Int.MAX_VALUE,
 ): LpRootBoundsResult {
     val sink = SolveStatsSink(backend = "lp-obbt", lpProbeRoute = LpRoute.ROOT)
-    val engine = LpEngine(
+    if (cancellation()) return LpRootBoundsResult(problem, sink.snapshot().lp)
+    val shaved = LpEngine(
         problem,
         objective,
         LpParams(
@@ -155,9 +166,18 @@ internal fun lpRootBoundsReporting(
         ),
         sink,
         LpSolveContext.finite(numericalLp),
+        deferred = true,
         projections = projections,
-    )
-    val shaved = engine.rootLpBoundsNoBake(cancellation, minimumSpan, maxFruitlessColumns)
+    ).use { engine ->
+        val prep = engine.preparation()
+        while (prep.hasNext()) {
+            cancellation.charge(1L)
+            if (cancellation()) return LpRootBoundsResult(problem, sink.snapshot().lp)
+            prep.next()
+        }
+        if (cancellation()) emptyList()
+        else engine.rootLpBoundsNoBake(cancellation, minimumSpan, maxFruitlessColumns)
+    }
     val stats = sink.snapshot().lp
     if (shaved.isEmpty()) return LpRootBoundsResult(problem, stats)
     val domains = problem.finiteIntDomains()
@@ -203,7 +223,8 @@ fun lpHarvestReporting(
     // The token must reach the simplex itself, not just the probe loops: one phase-1 on a large relaxation
     // runs far past the presolve budget, and the engine polls only the cancellation `LpParams` hands it.
     val sink = SolveStatsSink(backend = "lp-harvest", lpProbeRoute = LpRoute.ROOT)
-    val engine = LpEngine(
+    if (cancellation()) return LpHarvestResult(problem, LpHarvestReport(), sink.snapshot().lp)
+    return LpEngine(
         problem,
         objective,
         LpParams(
@@ -214,106 +235,117 @@ fun lpHarvestReporting(
         ),
         sink,
         LpSolveContext.finite(numericalLp),
+        deferred = true,
         eagerSourcePreparation = true,
-    )
-    if (engine.lpRelaxer == null) return LpHarvestResult(problem, LpHarvestReport(), sink.snapshot().lp)
-    // A certified-infeasible root relaxation proves the whole problem has no solution; fold it in as an
-    // explicit contradiction so the problem bakes Unsat and every backend short-circuits.
-    if (engine.rootInfeasible(cancellation)) {
-        return LpHarvestResult(
-            RootBaker.provenInfeasible(problem, bakeConfig),
-            LpHarvestReport(rootInfeasible = true),
-            sink.snapshot().lp,
-        )
-    }
-    if (!plan.variableShaving && !plan.objectiveShaving) {
-        return LpHarvestResult(
-            problem,
-            LpHarvestReport(),
-            sink.snapshot().lp,
-        )
-    }
+    ).use { engine ->
+        val prep = engine.preparation()
+        while (prep.hasNext()) {
+            cancellation.charge(1L)
+            if (cancellation()) return LpHarvestResult(problem, LpHarvestReport(), sink.snapshot().lp)
+            prep.next()
+        }
+        if (cancellation() || engine.lpRelaxer == null) {
+            return LpHarvestResult(problem, LpHarvestReport(), sink.snapshot().lp)
+        }
+        // A certified-infeasible root relaxation proves the whole problem has no solution; fold it in as an
+        // explicit contradiction so the problem bakes Unsat and every backend short-circuits.
+        if (engine.rootInfeasible(cancellation)) {
+            return LpHarvestResult(
+                RootBaker.provenInfeasible(problem, bakeConfig),
+                LpHarvestReport(rootInfeasible = true),
+                sink.snapshot().lp,
+            )
+        }
+        if (cancellation() || (!plan.variableShaving && !plan.objectiveShaving)) {
+            return LpHarvestResult(
+                problem,
+                LpHarvestReport(),
+                sink.snapshot().lp,
+            )
+        }
 
-    // Each probe re-solves the relaxation, so on a large one the per-candidate cost would eat the search's
-    // time budget.
-    val size = engine.rootRelaxationSize()
-    if (size != null && size.cost > LP_HARVEST_MAX_RELAXATION_COST) {
+        // Each probe re-solves the relaxation, so on a large one the per-candidate cost would eat the search's
+        // time budget.
+        val size = engine.rootRelaxationSize()
+        if (cancellation()) return LpHarvestResult(problem, LpHarvestReport(), sink.snapshot().lp)
+        if (size != null && size.cost > LP_HARVEST_MAX_RELAXATION_COST) {
+            val report = LpHarvestReport(
+                relaxationCols = size.cols,
+                relaxationRows = size.rows,
+                relaxationNnz = size.nnz,
+                skipped = true,
+            )
+            return LpHarvestResult(problem, report, sink.snapshot().lp)
+        }
+
+        val shaved = if (plan.variableShaving) engine.shaveVariableBounds(cancellation) else emptyList()
+        // The objective LB binds only a single ascending (minimised) objective variable; shaveObjectiveLb
+        // returns null otherwise, so a maximise / multi-term objective harvests nothing here.
+        val obj = if (plan.objectiveShaving) objective.singleIntObjective() else null
+        val objLb = obj?.let { o ->
+            engine.shaveObjectiveLb(o.varId, o.ascending, cancellation)?.let { lb -> o.varId to lb }
+        }
+        // Constraints the LP proves implied by the rest — dropped permanently (solution-set-preserving).
+        val redundant = if (plan.variableShaving) engine.redundantConstraintReductions(cancellation) else null
+        // Differences the LP proves pinned to a constant — added as `=` factors for the next presolve round's
+        // affine elimination to fold out, shrinking the variable space (this transform only adds the factor).
+        val equalities = if (plan.variableShaving) engine.impliedEqualities(cancellation) else emptyList()
+        val redundantCount = redundant?.removedCount ?: 0
+        if (shaved.isEmpty() && objLb == null && redundantCount == 0 && equalities.isEmpty()) {
+            return LpHarvestResult(problem, LpHarvestReport(), sink.snapshot().lp)
+        }
         val report = LpHarvestReport(
-            relaxationCols = size.cols,
-            relaxationRows = size.rows,
-            relaxationNnz = size.nnz,
-            skipped = true,
+            boundsShaved = shaved.size,
+            objectiveLbRaised = objLb != null,
+            constraintsRemoved = redundantCount,
+            equalitiesAdded = equalities.size,
+            relaxationCols = size?.cols ?: 0,
+            relaxationRows = size?.rows ?: 0,
+            relaxationNnz = size?.nnz ?: 0,
         )
-        return LpHarvestResult(problem, report, sink.snapshot().lp)
-    }
 
-    val shaved = if (plan.variableShaving) engine.shaveVariableBounds(cancellation) else emptyList()
-    // The objective LB binds only a single ascending (minimised) objective variable; shaveObjectiveLb
-    // returns null otherwise, so a maximise / multi-term objective harvests nothing here.
-    val obj = if (plan.objectiveShaving) objective.singleIntObjective() else null
-    val objLb = obj?.let { o ->
-        engine.shaveObjectiveLb(o.varId, o.ascending, cancellation)?.let { lb -> o.varId to lb }
+        val domains = problem.rootIntDomains()
+        for (sb in shaved) {
+            // sb.lo/sb.hi lie within the variable's current [min, max] with lo <= hi, so neither narrowing
+            // can empty the domain.
+            domains[sb.varId] = domains[sb.varId].withMinAtLeast(sb.lo).withMaxAtMost(sb.hi)
+        }
+        // The proven LB never exceeds any feasible objective value, so raising the variable's min to it
+        // cannot empty the domain.
+        objLb?.let { (varId, lb) -> domains[varId] = domains[varId].withMinAtLeast(lb) }
+        // Both keep the variable space, so no reconstruction is needed here.
+        val factors = if (redundantCount == 0 && equalities.isEmpty()) {
+            problem.factors
+        } else {
+            val dropped = redundant?.droppedIndices
+            val replacements = redundant?.replacements.orEmpty()
+            (problem.factors.filterIndexed { idx, _ -> dropped?.contains(idx) != true } + replacements + equalities)
+                .toTypedArray()
+        }
+        val transformed = RootBaker.reseed(
+            BakedProblem(
+                settings = problem.settings,
+                semantics = problem.semantics,
+                numBoolVars = problem.numBoolVars,
+                numIntVars = problem.numIntVars,
+                intDomains = domains,
+                factors = factors,
+                cancellation = cancellation,
+                // The LP-only continuous columns are a namespace the harvest never touches; carrying them
+                // through is what keeps the leaf's exact verdict on them after a shave.
+                numRealVars = problem.numRealVars,
+                realLower = problem.realLower,
+                realUpper = problem.realUpper,
+                // See PresolveShared.rebuildProblem: the open-side marks address a namespace presolve keeps.
+                packedOpenIntLo = problem.intBounds.openLowerBits,
+                packedOpenIntHi = problem.intBounds.openUpperBits,
+                projectionProviders = problem.projectionProviders,
+                projectionSelection = problem.factorProjections?.let { captured ->
+                    { view -> captured.forEngineView(view) }
+                },
+            ),
+            bakeConfig,
+        )
+        LpHarvestResult(transformed, report, sink.snapshot().lp)
     }
-    // Constraints the LP proves implied by the rest — dropped permanently (solution-set-preserving).
-    val redundant = if (plan.variableShaving) engine.redundantConstraintReductions(cancellation) else null
-    // Differences the LP proves pinned to a constant — added as `=` factors for the next presolve round's
-    // affine elimination to fold out, shrinking the variable space (this transform only adds the factor).
-    val equalities = if (plan.variableShaving) engine.impliedEqualities(cancellation) else emptyList()
-    val redundantCount = redundant?.removedCount ?: 0
-    if (shaved.isEmpty() && objLb == null && redundantCount == 0 && equalities.isEmpty()) {
-        return LpHarvestResult(problem, LpHarvestReport(), sink.snapshot().lp)
-    }
-    val report = LpHarvestReport(
-        boundsShaved = shaved.size,
-        objectiveLbRaised = objLb != null,
-        constraintsRemoved = redundantCount,
-        equalitiesAdded = equalities.size,
-        relaxationCols = size?.cols ?: 0,
-        relaxationRows = size?.rows ?: 0,
-        relaxationNnz = size?.nnz ?: 0,
-    )
-
-    val domains = problem.rootIntDomains()
-    for (sb in shaved) {
-        // sb.lo/sb.hi lie within the variable's current [min, max] with lo <= hi, so neither narrowing
-        // can empty the domain.
-        domains[sb.varId] = domains[sb.varId].withMinAtLeast(sb.lo).withMaxAtMost(sb.hi)
-    }
-    // The proven LB never exceeds any feasible objective value, so raising the variable's min to it
-    // cannot empty the domain.
-    objLb?.let { (varId, lb) -> domains[varId] = domains[varId].withMinAtLeast(lb) }
-    // Both keep the variable space, so no reconstruction is needed here.
-    val factors = if (redundantCount == 0 && equalities.isEmpty()) {
-        problem.factors
-    } else {
-        val dropped = redundant?.droppedIndices
-        val replacements = redundant?.replacements.orEmpty()
-        (problem.factors.filterIndexed { idx, _ -> dropped?.contains(idx) != true } + replacements + equalities)
-            .toTypedArray()
-    }
-    val transformed = RootBaker.reseed(
-        BakedProblem(
-            settings = problem.settings,
-            semantics = problem.semantics,
-            numBoolVars = problem.numBoolVars,
-            numIntVars = problem.numIntVars,
-            intDomains = domains,
-            factors = factors,
-            cancellation = cancellation,
-            // The LP-only continuous columns are a namespace the harvest never touches; carrying them
-            // through is what keeps the leaf's exact verdict on them after a shave.
-            numRealVars = problem.numRealVars,
-            realLower = problem.realLower,
-            realUpper = problem.realUpper,
-            // See PresolveShared.rebuildProblem: the open-side marks address a namespace presolve keeps.
-            packedOpenIntLo = problem.intBounds.openLowerBits,
-            packedOpenIntHi = problem.intBounds.openUpperBits,
-            projectionProviders = problem.projectionProviders,
-            projectionSelection = problem.factorProjections?.let { captured ->
-                { view -> captured.forEngineView(view) }
-            },
-        ),
-        bakeConfig,
-    )
-    return LpHarvestResult(transformed, report, sink.snapshot().lp)
 }

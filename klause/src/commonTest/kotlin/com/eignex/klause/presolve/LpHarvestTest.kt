@@ -239,6 +239,28 @@ class LpHarvestTest {
     }
 
     @Test
+    fun `harvest should charge relaxation assembly and stop once the presolve budget slice is spent`() {
+        val n = 2_000
+        val factors = Array<Factor>(n) { i ->
+            Linear(intArrayOf(1, 1), intArrayOf(i, (i + 1) % n), LinearOp.GE, 1)
+        }
+        val problem = Problem(0, n, Array(n) { IntDomain(0, 1) }, factors).bake()
+        val budget = PresolveBudget(500L)
+
+        val result = lpHarvestReporting(
+            problem,
+            LinearObjective(),
+            shavingParams,
+            cancellation = budget.orSpent(ExecutionControl.Never),
+        )
+
+        assertFalse(result.report.rootInfeasible)
+        assertSame(problem, result.problem)
+        assertTrue(budget.spent() >= 500L)
+        assertEquals(0.0, result.stats.solves.sum)
+    }
+
+    @Test
     fun `the root feasibility LP should stop once its charged work spends the budget`() {
         val budget = PresolveBudget(1L)
 

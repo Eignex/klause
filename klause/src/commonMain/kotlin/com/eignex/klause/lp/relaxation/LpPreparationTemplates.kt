@@ -31,6 +31,7 @@ import com.eignex.klause.util.ArithmeticWorkSource
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.reserveWork
+import com.eignex.util.numbers.saturatedAdd
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
@@ -302,8 +303,6 @@ internal class LpPreparationTemplates private constructor(
     }
 
     companion object {
-        const val MAX_UNITS = 262_144L
-
         fun prepare(
             selection: PreparedFactorProjections,
             namespace: Any,
@@ -326,17 +325,12 @@ internal class LpPreparationTemplates private constructor(
                     it.source.numIntVars == problem.numIntVars && it.source.numRealVars == problem.numRealVars
             }
             var units = 0L
-            var pendingColumnWork = 0L
             try {
                 fun visit(count: Long = 1L): Boolean {
                     if (workLimit != null && count > workLimit - units) return false
-                    units += count
+                    units = saturatedAdd(units, count)
                     token.charge(count)
-                    return units + pendingColumnWork <= MAX_UNITS && !token()
-                }
-                fun reserveBound(): Boolean {
-                    pendingColumnWork += LpIntegerBoundTemplate.COLUMN_WORK
-                    return visit()
+                    return !token()
                 }
                 fun unchanged(): Boolean {
                     if (old == null || (compileBoundRows && !old.boundRowsCompiled) ||
@@ -391,7 +385,7 @@ internal class LpPreparationTemplates private constructor(
                             if (!visit(old.bounds.size.toLong())) return null
                             changedBounds = LinkedHashMap(old.bounds)
                         }
-                        if (!reserveBound()) return null
+                        if (!visit()) return null
                         val updated = LpIntegerBoundTemplate(variable, domain.min, domain.max, lower, upper)
                         changedBounds[variable] = updated
                         reusedBounds--
@@ -417,7 +411,7 @@ internal class LpPreparationTemplates private constructor(
                             it.storageUnits, true, it.hasBoundConditions, it.boundRowsCompiled)
                     }
                 }
-                if (units + pendingColumnWork > MAX_UNITS || token()) return null
+                if (token()) return null
                 val oldFactors = HashMap<Factor, LpFactorTemplate>()
                 for (entry in old?.factors.orEmpty()) {
                     if (!visit()) return null
@@ -456,8 +450,7 @@ internal class LpPreparationTemplates private constructor(
                         LpFactorTemplate(factor, rows)
                     }
                     hasBoundConditions = hasBoundConditions || entry.hasBoundConditions
-                    storage += entry.storageUnits
-                    if (storage > MAX_UNITS) return null
+                    storage = saturatedAdd(storage, entry.storageUnits)
                     factors.add(entry)
                     for (supportId in 0 until entry.supportSize) {
                         val reference = entry.reference(supportId)
@@ -465,8 +458,7 @@ internal class LpPreparationTemplates private constructor(
                         if (!Term.isInt(reference)) continue
                         val variable = Term.intVar(reference)
                         if (variable in bounds) continue
-                        storage += LpIntegerBoundTemplate.STORAGE_UNITS
-                        if (storage > MAX_UNITS) return null
+                        storage = saturatedAdd(storage, LpIntegerBoundTemplate.STORAGE_UNITS)
                         val domain = problem.rootDomainOf(variable)
                         val statedLower = problem.statesLowerBound(variable)
                         val statedUpper = problem.statesUpperBound(variable)
@@ -475,7 +467,7 @@ internal class LpPreparationTemplates private constructor(
                                 it.statedLower == statedLower && it.statedUpper == statedUpper
                         }
                         if (retainedBound != null) reusedBounds++
-                        if (retainedBound == null && !reserveBound()) return null
+                        if (retainedBound == null && !visit()) return null
                         bounds[variable] = retainedBound ?: LpIntegerBoundTemplate(variable, domain.min, domain.max,
                             statedLower, statedUpper)
                     }
@@ -550,8 +542,7 @@ internal class LpPreparationTemplates private constructor(
                             }
                         }
                     }
-                    storage += group.size * 3L + seen.size * 4L
-                    if (storage > MAX_UNITS) return null
+                    storage = saturatedAdd(storage, group.size * 3L + seen.size * 4L)
                     val retained = previousComponents[group.firstOrNull()]?.takeIf {
                         (reuseMetadata || old?.objectiveConstant == (objective?.constant ?: 0L)) &&
                             it.factors == group && it.bounds == componentBounds && it.costs == costs
