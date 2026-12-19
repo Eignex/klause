@@ -3,7 +3,6 @@ package com.eignex.klause.presolve
 import com.eignex.klause.arithmetic.real.ExactRealExpression
 import com.eignex.klause.arithmetic.real.ExactRealValue
 import com.eignex.klause.factor.arithmetic.ExactLinear
-import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.ExactRealEquality
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
@@ -60,7 +59,7 @@ class PresolveMatrixCodecTest {
                 LinearOp.LE,
                 BigFraction.of(bigIntOf(5), bigIntOf(2)),
             ),
-            ExactLinearInterval.of(
+            Linear.exactInterval(
                 intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
                 listOf(BigFraction.of(bigIntOf(1), bigIntOf(2)), BigFraction.of(bigIntOf(1), bigIntOf(3))),
                 BigFraction.of(bigIntOf(1), bigIntOf(6)),
@@ -93,7 +92,7 @@ class PresolveMatrixCodecTest {
             LinearIntervalIndicator(
                 indicator = 2,
                 whenOne = false,
-                row = ExactLinearInterval.of(
+                row = Linear.exactInterval(
                     intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
                     listOf(BigFraction.ONE, BigFraction.ONE),
                     BigFraction.ofLong(1L),
@@ -154,7 +153,7 @@ class PresolveMatrixCodecTest {
         val inactive = LinearIntervalIndicator(
             indicator = 0,
             whenOne = false,
-            row = ExactLinearInterval.of(
+            row = Linear.exactInterval(
                 intArrayOf(Term.ofIntVar(1), Term.ofIntVar(2)),
                 listOf(BigFraction.ONE, BigFraction.ONE),
                 BigFraction.ofLong(0L),

@@ -1,19 +1,20 @@
 package com.eignex.klause.lp
 
-import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.IndicatedLinearForm
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.linearRows
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.toLongExact
 
 private const val EXACT_INTEGER_DOUBLE_MAX: Long = 9_007_199_254_740_992L
 
-internal fun ExactLinearInterval.finiteRelaxationSupported(): Boolean =
-    linearForm.rows.all { it.finiteRelaxationSupported() }
+internal fun Linear.finiteRelaxationSupported(): Boolean =
+    hasRealStorage || linearRows.all { it.finiteRelaxationSupported() }
 
 internal fun LinearRow.finiteRelaxationSupported(): Boolean = relation != LinearOp.NE &&
     ((compactRelaxationSupported() && (activator == LinearRow.ALWAYS || relation != LinearOp.EQ)) ||

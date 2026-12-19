@@ -52,9 +52,13 @@ internal fun Linear.propagationView(): Propagator {
     }
     if (isRange) return LinearIntervalPropagator(this)
     return when (val s = storage) {
-        is LinearStorage.Int64 -> LinearPropagator(
-            boolVars, intVars, s.primaryConstants.coeffs, vars, op, s.primaryConstants.bound,
-        )
+        is LinearStorage.Int64 -> if (s.primaryConstants.permitsCompactPropagation(reified = false)) {
+            LinearPropagator(boolVars, intVars, s.primaryConstants.coeffs, vars, op, s.primaryConstants.bound)
+        } else {
+            WideLinearPropagator(
+                intVars, vars, Array(vars.size) { s.exactCoeff(it) }, op, s.primaryConstants.exactBound,
+            )
+        }
         is LinearStorage.Wide -> WideLinearPropagator(
             intVars, vars, s.primaryConstants.coefficients.toTypedArray(), op, s.primaryConstants.bound,
         )

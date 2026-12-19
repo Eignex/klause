@@ -34,6 +34,15 @@ internal class LinearLpProjection {
     }
 }
 
+internal fun Linear.emitConditionedLpRelaxation(
+    builder: RelaxationBuilder,
+    indicator: Int,
+    trigger: Long,
+) {
+    if (isRange && builder is ExactRelaxationBuilder && tryEmitLinearRange(builder, indicator, trigger)) return
+    for (row in linearRows) row.emitExactLpRelaxation(builder, indicator, trigger)
+}
+
 internal fun Linear.emitLpRelaxation(
     builder: RelaxationBuilder,
     projection: LinearLpProjection? = null,
@@ -50,12 +59,18 @@ internal fun Linear.emitLpRelaxation(
     for (row in linearRows) row.emitLpRelaxation(builder, projection)
 }
 
-private fun Linear.tryEmitLinearRange(builder: ExactRelaxationBuilder): Boolean = when (val s = storage) {
+private fun Linear.tryEmitLinearRange(
+    builder: ExactRelaxationBuilder,
+    indicator: Int = -1,
+    trigger: Long = 0L,
+): Boolean = when (val s = storage) {
     is LinearStorage.Float64 -> {
         val iv = s.intervalOrNull ?: return false
         val lower = iv.lower ?: return false
         val upper = iv.upper ?: return false
-        if (lower >= upper || iv.lowerStrict || iv.upperStrict || boolLits.isNotEmpty() || vars.isNotEmpty()) {
+        if (indicator >= 0 || lower >= upper || iv.lowerStrict || iv.upperStrict ||
+            boolLits.isNotEmpty() || vars.isNotEmpty()
+        ) {
             return false
         }
         val variables = s.realCoefficients.sourceVariables(realVars)
@@ -77,10 +92,10 @@ private fun Linear.tryEmitLinearRange(builder: ExactRelaxationBuilder): Boolean 
         }
         val rows = linearRows
         if (rows.all { it.compactRelaxationSupported() }) {
-            builder.integerRange(columns, s.coefficients.toLongArray(), lower, upper, -1, 0L)
+            builder.integerRange(columns, s.coefficients.toLongArray(), lower, upper, indicator, trigger)
         } else {
             val range = numericalRangeOf(s.toBigInterval()) ?: return false
-            builder.exactRange(columns, range, -1, 0L)
+            builder.exactRange(columns, range, indicator, trigger)
         }
     }
 
@@ -95,7 +110,7 @@ private fun Linear.tryEmitLinearRange(builder: ExactRelaxationBuilder): Boolean 
             else builder.realColumn(Term.realVar(reference)).also { if (it < 0) return false }
         }
         val range = numericalRangeOf(iv) ?: return false
-        builder.exactRange(columns, range, -1, 0L)
+        builder.exactRange(columns, range, indicator, trigger)
     }
 }
 

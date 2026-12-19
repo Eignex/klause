@@ -193,28 +193,29 @@ internal class HashingKeySink(private val kind: FactorKind, private val mapping:
             n,
         ) { (mapping.int(varKeys[it]).toLong() shl Int.SIZE_BITS) or (it.toLong() and LOW_WORD) }
         packed.sort()
+        val keptImg = LongArray(n)
+        val keptSum = LongArray(n)
         var distinct = 0
         var i = 0
         while (i < n) {
-            val img = packed[i] ushr Int.SIZE_BITS
-            var j = i + 1
-            while (j < n && packed[j] ushr Int.SIZE_BITS == img) j++
-            distinct++
-            i = j
-        }
-        word(distinct.toLong())
-        i = 0
-        while (i < n) {
-            val img = packed[i] ushr Int.SIZE_BITS
+            val img = packed[i] shr Int.SIZE_BITS
             var sum = 0L
             var j = i
-            while (j < n && packed[j] ushr Int.SIZE_BITS == img) {
+            while (j < n && packed[j] shr Int.SIZE_BITS == img) {
                 sum += valueOf((packed[j] and LOW_WORD).toInt())
                 j++
             }
-            word(img)
-            word(sum)
+            if (sum != 0L) {
+                keptImg[distinct] = img
+                keptSum[distinct] = sum
+                distinct++
+            }
             i = j
+        }
+        word(distinct.toLong())
+        for (k in 0 until distinct) {
+            word(keptImg[k])
+            word(keptSum[k])
         }
     }
 

@@ -2,7 +2,6 @@ package com.eignex.klause.lp
 
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.ExactLinear
-import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.factor.arithmetic.Power
@@ -40,14 +39,12 @@ internal fun Factor.buildLpRelaxation(builder: RelaxationBuilder, linearProjecti
         emitExactLpRelaxation(builder)
         return
     }
-    if (this is ExactLinearInterval) {
-        emitExactLpRelaxation(builder)
-        return
-    }
     if (this is LinearIntervalIndicator) {
         val trigger = indicatedForm.trigger
         val domain = builder.liveDomain(indicator)
-        if (domain.min == trigger && domain.max == trigger) row.emitExactLpRelaxation(builder, indicator, trigger)
+        if (domain.min == trigger && domain.max == trigger) {
+            row.emitConditionedLpRelaxation(builder, indicator, trigger)
+        }
         return
     }
     indicatedLinearForm?.let {

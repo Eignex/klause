@@ -3,7 +3,6 @@ package com.eignex.klause.solver.validation
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.ExactLinear
-import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
@@ -51,7 +50,7 @@ import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 
 internal fun Factor.hasCapturedLinearTolerance(): Boolean =
-    this is Linear || this is ExactLinear || this is ExactLinearInterval || this is LinearIndicator ||
+    this is Linear || this is ExactLinear || this is LinearIndicator ||
         this is LinearIntervalIndicator
 
 private val STRICT_REAL_MARGIN = BigFraction.of(BIG_ONE, bigIntOf(1_000_000))
@@ -385,7 +384,7 @@ private class ToleranceWitness(
                 factor.toleranceRows().withIndex().all { (index, row) -> holds(row, exponent(id, index)) }
         } else when (val form = factor.linearForm) {
             is LinearForm.Conjunction -> {
-                val rows = if (factor is ExactLinearInterval || factor is Linear) form.rowsForTolerance() else form.rows
+                val rows = if (factor is Linear) form.rowsForTolerance() else form.rows
                 rows.withIndex().all { (index, row) -> holds(row, exponent(id, index)) }
             }
             is LinearForm.Disjunction -> form.rows.withIndex().any { (index, row) -> holds(row, exponent(id, index)) }

@@ -1,7 +1,6 @@
 package com.eignex.klause.lp.bounding
 
 import com.eignex.klause.factor.arithmetic.ExactLinear
-import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
@@ -160,22 +159,21 @@ private fun BakedProblem.hasCompactSourceBlock(token: ExecutionControl): Boolean
 }
 
 private fun Factor.proofRowVariables(token: ExecutionControl): IntArray? = when (this) {
-    is Linear -> vars.takeIf {
-        isPlainIntegerRow && integerConstants != null && op != LinearOp.NE &&
-            token.reserveProofWork(4L * it.size) && compactRelaxationSupported()
+    is Linear -> intVars.takeIf {
+        isUnconditional && !hasRealStorage && boolLits.isEmpty() && !strict &&
+            (isRange || op != LinearOp.NE) &&
+            token.reserveProofWork(4L * size * proofRowCount()) &&
+            linearForm?.rows?.all { row -> row.compactRelaxationSupported() } == true
     }
     is ExactLinear -> intVars.takeIf {
         !strict && activator == LinearRow.ALWAYS && relation != LinearOp.NE &&
             token.reserveProofWork(4L * size) && compactRelaxationSupported()
     }
-    is ExactLinearInterval -> intVars.takeIf {
-        token.reserveProofWork(4L * size * proofRowCount()) && linearForm.rows.all { it.compactRelaxationSupported() }
-    }
     else -> null
 }
 
 private fun Factor.proofRowCount(): Int =
-    if (this is ExactLinearInterval) linearForm.rows.size else 1
+    if (this is Linear && isRange) 2 else 1
 
 private fun prepareProofParent(problem: BakedProblem, token: ExecutionControl): LpModel {
     // The proof query owns no objective, template or mutable search state.

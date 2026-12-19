@@ -772,6 +772,7 @@ internal fun emitLinearKey(
     storage: LinearStorage,
     reification: Linear.Reification,
     activatorLit: Int,
+    mapping: VarRemap? = null,
 ) {
     sink.enum(reification)
     if (reification != Linear.Reification.NONE) sink.boolLit(activatorLit)
@@ -782,15 +783,14 @@ internal fun emitLinearKey(
             if (boolLits.isEmpty() && realVars.isEmpty()) {
                 sink.pairsByVarKeyCoalescing(vars) { storage.coefficients.at(it) }
             } else {
-                emitMultiNamespaceLongTerms(sink, boolLits, vars, realVars, storage.coefficients)
+                emitMultiNamespaceLongTerms(sink, boolLits, vars, realVars, storage.coefficients, mapping)
             }
         }
 
         is LinearStorage.Wide -> {
             sink.int(1)
             emitWideBoundsKey(sink, storage)
-            val digits = storage.primaryConstants.keyDigits
-            emitMultiNamespaceWideTerms(sink, boolLits, vars, realVars, digits)
+            emitMultiNamespaceWideTerms(sink, boolLits, vars, realVars, storage, mapping)
         }
 
         is LinearStorage.Float64 -> {
@@ -871,6 +871,7 @@ private fun emitMultiNamespaceLongTerms(
     vars: IntArray,
     realVars: IntArray,
     coefficients: LongConstList,
+    mapping: VarRemap?,
 ) {
     sink.int(boolLits.size)
     for (i in boolLits.indices) {
@@ -878,16 +879,51 @@ private fun emitMultiNamespaceLongTerms(
         sink.long(coefficients.at(i))
     }
     val intBase = boolLits.size
-    sink.int(vars.size)
-    for (i in vars.indices) {
-        sink.intVar(vars[i])
-        sink.long(coefficients.at(intBase + i))
-    }
+    sink.pairsByVarKeyCoalescing(vars) { coefficients.at(intBase + it) }
     val realBase = intBase + vars.size
-    sink.int(realVars.size)
-    for (i in realVars.indices) {
-        sink.realVar(realVars[i])
-        sink.long(coefficients.at(realBase + i))
+    if (mapping == null) {
+        sink.int(realVars.size)
+        for (i in realVars.indices) {
+            sink.realVar(realVars[i])
+            sink.long(coefficients.at(realBase + i))
+        }
+    } else {
+        emitMappedLongPairs(sink, realVars, mapping::real) { coefficients.at(realBase + it) }
+    }
+}
+
+private fun emitMappedLongPairs(
+    sink: KeySink,
+    vars: IntArray,
+    mapVar: (Int) -> Int,
+    valueOf: (Int) -> Long,
+) {
+    val n = vars.size
+    val packed = LongArray(n) { (mapVar(vars[it]).toLong() shl Int.SIZE_BITS) or (it.toLong() and 0xFFFF_FFFFL) }
+    packed.sort()
+    val keptImg = IntArray(n)
+    val keptSum = LongArray(n)
+    var distinct = 0
+    var i = 0
+    while (i < n) {
+        val img = (packed[i] shr Int.SIZE_BITS).toInt()
+        var sum = 0L
+        var j = i
+        while (j < n && (packed[j] shr Int.SIZE_BITS).toInt() == img) {
+            sum += valueOf((packed[j] and 0xFFFF_FFFFL).toInt())
+            j++
+        }
+        if (sum != 0L) {
+            keptImg[distinct] = img
+            keptSum[distinct] = sum
+            distinct++
+        }
+        i = j
+    }
+    sink.int(distinct)
+    for (k in 0 until distinct) {
+        sink.int(keptImg[k])
+        sink.long(keptSum[k])
     }
 }
 
@@ -896,24 +932,72 @@ private fun emitMultiNamespaceWideTerms(
     boolLits: IntArray,
     vars: IntArray,
     realVars: IntArray,
-    digits: Array<LongArray>,
+    storage: LinearStorage.Wide,
+    mapping: VarRemap?,
 ) {
+    val digits = storage.primaryConstants.keyDigits
     sink.int(boolLits.size)
     for (i in boolLits.indices) {
         sink.boolLit(boolLits[i])
         sink.constLongs(digits[i + 1])
     }
     val intBase = boolLits.size
-    sink.int(vars.size)
-    for (i in vars.indices) {
-        sink.intVar(vars[i])
-        sink.constLongs(digits[intBase + i + 1])
-    }
     val realBase = intBase + vars.size
-    sink.int(realVars.size)
-    for (i in realVars.indices) {
-        sink.realVar(realVars[i])
-        sink.constLongs(digits[realBase + i + 1])
+    if (mapping == null) {
+        sink.int(vars.size)
+        for (i in vars.indices) {
+            sink.intVar(vars[i])
+            sink.constLongs(digits[intBase + i + 1])
+        }
+        sink.int(realVars.size)
+        for (i in realVars.indices) {
+            sink.realVar(realVars[i])
+            sink.constLongs(digits[realBase + i + 1])
+        }
+    } else {
+        emitMappedWidePairs(sink, vars, mapping::int, digits, intBase) { storage.exactCoeff(intBase + it) }
+        emitMappedWidePairs(sink, realVars, mapping::real, digits, realBase) { storage.exactCoeff(realBase + it) }
+    }
+}
+
+private fun emitMappedWidePairs(
+    sink: KeySink,
+    vars: IntArray,
+    mapVar: (Int) -> Int,
+    digits: Array<LongArray>,
+    baseOffset: Int,
+    coeffOf: (Int) -> BigInt,
+) {
+    val n = vars.size
+    val packed = LongArray(n) { (mapVar(vars[it]).toLong() shl Int.SIZE_BITS) or (it.toLong() and 0xFFFF_FFFFL) }
+    packed.sort()
+    val keptImg = IntArray(n)
+    val keptDigits = arrayOfNulls<LongArray>(n)
+    var distinct = 0
+    var i = 0
+    while (i < n) {
+        val img = (packed[i] shr Int.SIZE_BITS).toInt()
+        var j = i + 1
+        while (j < n && (packed[j] shr Int.SIZE_BITS).toInt() == img) j++
+        val first = (packed[i] and 0xFFFF_FFFFL).toInt()
+        if (j == i + 1) {
+            keptImg[distinct] = img
+            keptDigits[distinct++] = digits[baseOffset + first + 1]
+        } else {
+            var sum = coeffOf(first)
+            for (k in i + 1 until j) sum += coeffOf((packed[k] and 0xFFFF_FFFFL).toInt())
+            if (sum != BIG_ZERO) {
+                val text = sum.toString()
+                keptImg[distinct] = img
+                keptDigits[distinct++] = LongArray(text.length) { text[it].code.toLong() }
+            }
+        }
+        i = j
+    }
+    sink.int(distinct)
+    for (k in 0 until distinct) {
+        sink.int(keptImg[k])
+        sink.constLongs(checkNotNull(keptDigits[k]))
     }
 }
 

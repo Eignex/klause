@@ -1,7 +1,6 @@
 package com.eignex.klause.lowering
 
 import com.eignex.klause.factor.arithmetic.ExactLinear
-import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
@@ -136,7 +135,7 @@ private fun LinearSourceExtension.Complementarity.lowerComplementarity(
     val bodyTerm = terms[body]
     val slack = tolerance.absolute
     if (lower == null && upper == null) {
-        factors += ExactLinearInterval.of(intArrayOf(bodyTerm), listOf(BigFraction.ONE), slack.negated(), slack)
+        factors += Linear.exactInterval(intArrayOf(bodyTerm), listOf(BigFraction.ONE), slack.negated(), slack)
         return true
     }
     val choices = ArrayList<Int>(complementaritySelectors(tolerance))
@@ -270,8 +269,9 @@ internal fun LinearExtensionTolerance.lowerValueBand(
     relativeSide(upperPositive, LinearOp.GE, selectors[1])
     relativeSide(lowerPositive, LinearOp.LE, selectors[1])
     if (!absolute.isZero) {
-        val row = ExactLinearInterval.of(terms, listOf(BigFraction.ONE, BigFraction.MINUS_ONE),
-            absolute.negated(), absolute)
+        val row = Linear.exactInterval(
+            terms, listOf(BigFraction.ONE, BigFraction.MINUS_ONE), absolute.negated(), absolute,
+        )
         factors += LinearIntervalIndicator(selectors[2], true, row)
     }
     factors += Linear(IntArray(selectors.size) { 1 }, selectors, LinearOp.EQ, 1)
@@ -326,7 +326,7 @@ private fun LinearSourceExtension.AbsoluteSum.lowerAbsoluteSum(
     val coefficients = List(coordinates.size) { if (it == 0) BigFraction.ONE else BigFraction.MINUS_ONE }
     val slack = if (tolerance.relative.isZero) tolerance.absolute else BigFraction.ZERO
     factors += if (slack.isZero) ExactLinear.of(coordinates, coefficients, LinearOp.EQ, BigFraction.ZERO)
-    else ExactLinearInterval.of(coordinates, coefficients, slack.negated(), slack)
+    else Linear.exactInterval(coordinates, coefficients, slack.negated(), slack)
     if (!tolerance.relative.isZero) tolerance.lowerValueBand(sourceResult, coordinates[0], factors, nextSelector)
     return true
 }
@@ -364,7 +364,7 @@ private fun LinearSourceExtension.NonzeroCount.lowerNonzeroCount(
     val coefficients = List(coordinates.size) { if (it == 0) BigFraction.ONE else BigFraction.MINUS_ONE }
     val slack = if (tolerance.relative.isZero) tolerance.absolute else BigFraction.ZERO
     factors += if (slack.isZero) ExactLinear.of(coordinates, coefficients, LinearOp.EQ, BigFraction.ZERO)
-    else ExactLinearInterval.of(coordinates, coefficients, slack.negated(), slack)
+    else Linear.exactInterval(coordinates, coefficients, slack.negated(), slack)
     if (!tolerance.relative.isZero) tolerance.lowerValueBand(sourceResult, coordinates[0], factors, nextSelector)
     return true
 }

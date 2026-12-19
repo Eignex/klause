@@ -3,7 +3,7 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.ExactLinear
-import com.eignex.klause.factor.arithmetic.ExactLinearInterval
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
@@ -77,7 +77,9 @@ internal fun Problem.finiteRealFactorSupported(index: Int, projections: Prepared
     if (factor.variables.reals.isEmpty()) return true
     val encoder = projections.encoder(index, EncodingTarget.LINEAR)
     if (factor is ExactLinear) return encoder.enforcesSource && factor.finiteRelaxationSupported()
-    if (factor is ExactLinearInterval) return encoder.enforcesSource && factor.finiteRelaxationSupported()
+    if (factor is Linear && !factor.hasRealStorage && factor.isUnconditional) {
+        return encoder.enforcesSource && factor.finiteRelaxationSupported()
+    }
     factor.indicatedLinearForm?.let { indicator ->
         return encoder.enforcesSource && indicator.form.rows.all { it.finiteRelaxationSupported() }
     }

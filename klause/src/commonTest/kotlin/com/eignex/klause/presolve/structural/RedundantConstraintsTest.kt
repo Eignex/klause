@@ -1,7 +1,6 @@
 package com.eignex.klause.presolve.structural
 
 import com.eignex.klause.factor.arithmetic.ComparisonClause
-import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
@@ -245,7 +244,7 @@ class RedundantConstraintsTest {
         )
         val out = checkPreserved("proper-interval", p, expectDrop = true)
         assertEquals(1, out.factors.size)
-        assertIs<ExactLinearInterval>(out.factors.single())
+        assertTrue(assertIs<Linear>(out.factors.single()).isRange)
     }
 
     @Test

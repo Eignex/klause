@@ -23,7 +23,7 @@ import kotlin.test.assertTrue
 class LinearIndicatorTest {
     @Test
     fun `a guarded interval should hash equally when either symmetric body column is focal`() {
-        val row = ExactLinearInterval.of(
+        val row = Linear.exactInterval(
             intArrayOf(Term.ofIntVar(1), Term.ofIntVar(2)),
             listOf(BigFraction.ONE, BigFraction.ONE),
             BigFraction.ofLong(4),
