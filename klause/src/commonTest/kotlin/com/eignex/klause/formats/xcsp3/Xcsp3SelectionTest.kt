@@ -143,4 +143,19 @@ class Xcsp3SelectionTest {
             }
         }
     }
+
+    @Test
+    fun `empty constant matrix selection should be unsatisfiable`() {
+        for (rows in listOf(emptyList(), listOf(intArrayOf(), intArrayOf()))) {
+            val builder = Compiler.Builder()
+            val row = builder.newAuxVar(0, 1)
+            val column = builder.newAuxVar(0, 1)
+            val value = builder.newAuxVar(0, 1)
+            builder.elementConstantMatrix(rows, row, column, value, rowOffset = 0, columnOffset = 0)
+
+            val result = BacktrackSolver(builder.build().problem.bake()).solve(BacktrackParams(randomSeed = 0))
+
+            assertIs<SolveResult.Unsat>(result)
+        }
+    }
 }

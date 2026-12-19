@@ -33,4 +33,17 @@ class WatchedClauseStoreTest {
         assertTrue(allProtected.getValue("protectedPrimitiveBytes") -
             firstProtected.getValue("protectedPrimitiveBytes") > 2L * Int.SIZE_BYTES)
     }
+
+    @Test
+    fun `deduplicating store should reject permuted duplicate clauses`() {
+        val store = WatchedClauseStore(deduplicate = true)
+        val first = store.add(intArrayOf(4, 0, 2), 3)
+        val duplicate = store.add(intArrayOf(2, 4, 0), 3)
+        val distinct = store.add(intArrayOf(2, 4, 1), 3)
+
+        assertEquals(0, first)
+        assertEquals(-1, duplicate)
+        assertEquals(1, distinct)
+        assertEquals(2, store.size)
+    }
 }

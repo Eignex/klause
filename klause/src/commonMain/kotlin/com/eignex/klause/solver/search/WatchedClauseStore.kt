@@ -24,74 +24,90 @@ internal interface ClauseWatchHost {
 // Watched literals sit at positions zero and one. The watch machinery owns each clause's literal order,
 // so callers never retain the array. Two-watched-literal scheme of Moskewicz, Madigan, Zhao, Zhang and
 // Malik, "Chaff: Engineering an Efficient SAT Solver", DAC 2001, https://doi.org/10.1145/378239.379017.
-internal class WatchedClauseStore {
+internal class WatchedClauseStore(
+    private val deduplicate: Boolean = true,
+    private val trackMetadata: Boolean = true,
+    initialClauses: Int = 8,
+    initialLiterals: Int = 32,
+    denseLiteralCapacity: Int = 0,
+) {
     // Watch entries and retracted-implication literals inspected by propagation.
     var watchVisits: Long = 0
         private set
     internal var ownershipRevision: Long = 0L
         private set
-    private val clauses = ClauseArrays()
-    private val lbds = IntArrayList()
-    private val used = IntArrayList()
-    private val watchers = MutableIntObjectMap<IntArrayList>()
-    private val signatures = MutableIntObjectMap<IntArrayList>()
+    private var literalPool = IntArray(initialLiterals.coerceAtLeast(8))
+    private var literalSize = 0
+    private var clauseStarts = IntArray(initialClauses.coerceAtLeast(8) + 1)
+    private var clauseCount = 0
+    private val lbds = if (trackMetadata) IntArrayList(initialClauses.coerceAtLeast(1)) else null
+    private val used = if (trackMetadata) IntArrayList(initialClauses.coerceAtLeast(1)) else null
+    private val attached = if (trackMetadata) IntArrayList(initialClauses.coerceAtLeast(1)) else null
+    private val denseWatchers: Array<IntArrayList?>? =
+        if (denseLiteralCapacity > 0) arrayOfNulls(denseLiteralCapacity) else null
+    private var sparseWatchers: MutableIntObjectMap<IntArrayList>? =
+        if (denseLiteralCapacity > 0) null else MutableIntObjectMap()
+    private var signatureBuckets: IntArray = if (deduplicate) IntArray(16) { -1 } else EMPTY_INT_ARRAY
+    private var signatureNext: IntArray =
+        if (deduplicate) IntArray(initialClauses.coerceAtLeast(8)) { -1 } else EMPTY_INT_ARRAY
+    private var signatureHashes: IntArray =
+        if (deduplicate) IntArray(initialClauses.coerceAtLeast(8)) else EMPTY_INT_ARRAY
+    private var signatureCount = 0
     private val unitClauses = IntArrayList()
-    private val attached = IntArrayList()
 
-    internal val literalCount: Long get() = clauses.literalCount
+    internal val literalCount: Long get() = literalSize.toLong()
 
     internal fun memory(sample: SharingMemoryObservation, protectedClause: (Int) -> Boolean = { false }): Boolean {
         var watchBytes = 0L
-        var signatureBytes = 0L
-        watchers.forEachValueSlot { value ->
+        forEachWatcherList { list ->
             sample.step()
-            if (value != null) watchBytes += value.borrowBackingArray().size.toLong() * Int.SIZE_BYTES
+            watchBytes += list.borrowBackingArray().size.toLong() * Int.SIZE_BYTES
         }
-        signatures.forEachValueSlot { value ->
-            sample.step()
-            if (value != null) signatureBytes += value.borrowBackingArray().size.toLong() * Int.SIZE_BYTES
+        val signatureBytes = if (deduplicate) {
+            (signatureBuckets.size.toLong() + signatureNext.size + signatureHashes.size) * Int.SIZE_BYTES
+        } else {
+            0L
         }
-        var payload = 0L
-        for (clause in clauses) {
-            sample.step()
-            payload += clause.size.toLong() * Int.SIZE_BYTES
-        }
+        val payload = literalSize.toLong() * Int.SIZE_BYTES
+        val denseRefs = denseWatchers?.size?.toLong() ?: 0L
+        val sparsePrimBytes = sparseWatchers?.primitiveCapacityBytes ?: 0L
+        val sparseRefs = sparseWatchers?.referenceCapacity?.toLong() ?: 0L
+        val metadataBytes = ((lbds?.borrowBackingArray()?.size?.toLong() ?: 0L) +
+            (used?.borrowBackingArray()?.size?.toLong() ?: 0L) +
+            (attached?.borrowBackingArray()?.size?.toLong() ?: 0L)) * Int.SIZE_BYTES
         sample.record(mapOf(
-            "sharedLearnedObjects" to clauses.size.toLong(),
+            "sharedLearnedObjects" to clauseCount.toLong(),
             "sharedLearnedPayloadBytes" to payload,
-            "sharedLearnedIndexCapacityBytes" to watchBytes + signatureBytes + watchers.primitiveCapacityBytes +
-                signatures.primitiveCapacityBytes + lbds.borrowBackingArray().size.toLong() * Int.SIZE_BYTES +
-                unitClauses.borrowBackingArray().size.toLong() * Int.SIZE_BYTES +
-                (used.borrowBackingArray().size.toLong() + attached.borrowBackingArray().size) * Int.SIZE_BYTES,
-            "sharedLearnedReferenceSlots" to clauses.capacity.toLong() + watchers.referenceCapacity +
-                signatures.referenceCapacity,
+            "sharedLearnedIndexCapacityBytes" to watchBytes + signatureBytes + sparsePrimBytes +
+                clauseStarts.size.toLong() * Int.SIZE_BYTES + metadataBytes +
+                unitClauses.borrowBackingArray().size.toLong() * Int.SIZE_BYTES,
+            "sharedLearnedReferenceSlots" to denseRefs + sparseRefs,
         ))
         val protectedIds = sample.seenIds()
-        for (index in 0 until size) {
-            val clause = clauses[index]
-            val protected = protectedClause(index)
-            if (protected) sample.retain(protectedIds, index)
-            sample.owned(clause, clause.size.toLong() * Int.SIZE_BYTES, protected)
+        for (index in 0 until clauseCount) {
+            sample.step()
+            if (protectedClause(index)) sample.retain(protectedIds, index)
         }
         val protected = protectedIds.size > 0
-        sample.ownedReferences(clauses, clauses.capacity.toLong(), protected)
-        sample.owned(used.borrowBackingArray(), used.borrowBackingArray().size.toLong() * Int.SIZE_BYTES, protected)
-        sample.owned(lbds.borrowBackingArray(), lbds.borrowBackingArray().size.toLong() * Int.SIZE_BYTES, protected)
-        sample.owned(
-            attached.borrowBackingArray(),
-            attached.borrowBackingArray().size.toLong() * Int.SIZE_BYTES,
-            protected,
-        )
+        sample.owned(literalPool, literalPool.size.toLong() * Int.SIZE_BYTES, protected)
+        sample.owned(clauseStarts, clauseStarts.size.toLong() * Int.SIZE_BYTES, protected)
+        used?.let {
+            sample.owned(it.borrowBackingArray(), it.borrowBackingArray().size.toLong() * Int.SIZE_BYTES, protected)
+        }
+        lbds?.let {
+            sample.owned(it.borrowBackingArray(), it.borrowBackingArray().size.toLong() * Int.SIZE_BYTES, protected)
+        }
+        attached?.let {
+            sample.owned(it.borrowBackingArray(), it.borrowBackingArray().size.toLong() * Int.SIZE_BYTES, protected)
+        }
         sample.owned(
             unitClauses.borrowBackingArray(),
             unitClauses.borrowBackingArray().size.toLong() * Int.SIZE_BYTES,
             protected,
         )
         var protectedWatches = false
-        watchers.forEachValueSlot { value ->
+        forEachWatcherList { list ->
             sample.step()
-            if (value == null) return@forEachValueSlot
-            val list = value
             var protectedPosting = false
             for (position in 0 until list.size) {
                 sample.step()
@@ -103,81 +119,152 @@ internal class WatchedClauseStore {
             protectedWatches = protectedWatches || protectedPosting
             sample.owned(list, list.borrowBackingArray().size.toLong() * Int.SIZE_BYTES, protectedPosting)
         }
-        sample.owned(watchers, watchers.primitiveCapacityBytes, protectedWatches)
-        sample.ownedReferences(watchers.valueStorageIdentity, watchers.referenceCapacity.toLong(), protectedWatches)
-        var protectedSignatures = false
-        signatures.forEachValueSlot { value ->
-            sample.step()
-            if (value == null) return@forEachValueSlot
-            val list = value
-            var protectedPosting = false
-            for (position in 0 until list.size) {
-                sample.step()
-                if (sample.contains(protectedIds, list[position])) {
-                    protectedPosting = true
-                    break
-                }
-            }
-            protectedSignatures = protectedSignatures || protectedPosting
-            sample.owned(list, list.borrowBackingArray().size.toLong() * Int.SIZE_BYTES, protectedPosting)
+        denseWatchers?.let { sample.ownedReferences(it, it.size.toLong(), protectedWatches) }
+        sparseWatchers?.let { watchers ->
+            sample.owned(watchers, watchers.primitiveCapacityBytes, protectedWatches)
+            sample.ownedReferences(watchers.valueStorageIdentity, watchers.referenceCapacity.toLong(), protectedWatches)
         }
-        sample.owned(signatures, signatures.primitiveCapacityBytes, protectedSignatures)
-        sample.ownedReferences(
-            signatures.valueStorageIdentity, signatures.referenceCapacity.toLong(), protectedSignatures,
-        )
+        if (deduplicate) {
+            sample.owned(signatureBuckets, signatureBuckets.size.toLong() * Int.SIZE_BYTES, protected)
+            sample.owned(signatureNext, signatureNext.size.toLong() * Int.SIZE_BYTES, protected)
+            sample.owned(signatureHashes, signatureHashes.size.toLong() * Int.SIZE_BYTES, protected)
+        }
         return protected
     }
 
-    val size: Int get() = clauses.size
+    val size: Int get() = clauseCount
 
     val units: IntArrayList get() = unitClauses
 
-    fun literalsAt(index: Int): IntArray = clauses[index]
+    fun literalsAt(index: Int): IntArray = literalPool.copyOfRange(clauseStarts[index], clauseStarts[index + 1])
 
-    fun lbdAt(index: Int): Int = lbds[index]
+    fun lbdAt(index: Int): Int = checkNotNull(lbds)[index]
 
     // Whether the clause has implied or conflicted since the last reduction.
-    fun usedAt(index: Int): Boolean = used[index] != 0
+    fun usedAt(index: Int): Boolean = used?.get(index) != 0
 
     fun markUsed(index: Int) {
-        used[index] = 1
+        used?.set(index, 1)
     }
 
-    fun watchersOf(literal: Int): IntArrayList? = watchers[literal]
+    fun watchersOf(literal: Int): IntArrayList? {
+        val dense = denseWatchers
+        if (dense != null && literal in dense.indices) return dense[literal]
+        return sparseWatchers?.get(literal)
+    }
 
     fun addWatcher(literal: Int, index: Int) {
-        watchers.getOrPut(literal) { IntArrayList() }.add(index)
+        val dense = denseWatchers
+        val list = if (dense != null && literal in dense.indices) {
+            dense[literal] ?: IntArrayList(INITIAL_WATCH_CAPACITY).also { dense[literal] = it }
+        } else {
+            val sparse = sparseWatchers ?: MutableIntObjectMap<IntArrayList>().also { sparseWatchers = it }
+            sparse.getOrPut(literal) { IntArrayList(INITIAL_WATCH_CAPACITY) }
+        }
+        list.add(index)
         ownershipRevision++
     }
 
-    // Retains the clause unwatched, or returns -1 when an equivalent clause is already stored. Watches
+    // Retains the clause unwatched, or returns -1 when deduplication finds an equivalent clause. Watches
     // depend on the assignment when the clause is first examined, so attaching is a separate step.
     fun add(literals: IntArray, lbd: Int): Int {
         if (literals.isEmpty()) return -1
-        val bucket = signatures.getOrPut(signatureOf(literals)) { IntArrayList(1) }
-        for (position in 0 until bucket.size) {
-            if (sameLiterals(clauses[bucket[position]], literals)) return -1
-        }
-        val index = clauses.size
-        bucket.add(index)
-        clauses.add(literals)
-        lbds.add(lbd)
-        used.add(0)
-        attached.add(0)
+        val signature = if (deduplicate) signatureOf(literals) else 0
+        if (deduplicate && containsSignature(signature, literals)) return -1
+        val index = clauseCount
+        ensureClauseCapacity(index + 1)
+        ensureLiteralCapacity(literalSize + literals.size)
+        literals.copyInto(literalPool, literalSize)
+        literalSize += literals.size
+        clauseStarts[index + 1] = literalSize
+        clauseCount = index + 1
+        if (deduplicate) insertSignature(index, signature)
+        lbds?.add(lbd)
+        used?.add(0)
+        attached?.add(0)
         ownershipRevision++
         return index
     }
 
     fun watch(index: Int) {
-        attached[index] = 1
-        val literals = clauses[index]
-        addWatcher(literals[0], index)
-        if (literals.size == 1) unitClauses.add(index) else addWatcher(literals[1], index)
+        attached?.set(index, 1)
+        val start = clauseStarts[index]
+        val length = clauseStarts[index + 1] - start
+        addWatcher(literalPool[start], index)
+        if (length == 1) unitClauses.add(index) else addWatcher(literalPool[start + 1], index)
     }
 
     fun clearUsed() {
-        for (index in 0 until used.size) used[index] = 0
+        val flags = used ?: return
+        for (index in 0 until flags.size) flags[index] = 0
     }
+
+    private inline fun forEachWatcherList(action: (IntArrayList) -> Unit) {
+        denseWatchers?.let { dense ->
+            for (list in dense) if (list != null) action(list)
+        }
+        sparseWatchers?.forEachValueSlot { list ->
+            if (list != null) action(list)
+        }
+    }
+
+    private fun ensureClauseCapacity(required: Int) {
+        if (required + 1 > clauseStarts.size) {
+            var next = clauseStarts.size
+            while (next < required + 1) next = maxOf(next * 2, required + 1)
+            clauseStarts = clauseStarts.copyOf(next)
+        }
+        if (deduplicate && required > signatureNext.size) {
+            val previous = signatureNext.size
+            var next = previous
+            while (next < required) next = maxOf(next * 2, required)
+            signatureNext = signatureNext.copyOf(next)
+            signatureNext.fill(-1, previous, next)
+            signatureHashes = signatureHashes.copyOf(next)
+        }
+    }
+
+    private fun ensureLiteralCapacity(required: Int) {
+        if (required <= literalPool.size) return
+        var next = literalPool.size
+        while (next < required) {
+            val doubled = next * 2
+            next = if (doubled > next) doubled else required
+        }
+        literalPool = literalPool.copyOf(next)
+    }
+
+    private fun containsSignature(signature: Int, candidate: IntArray): Boolean {
+        val bucket = mixBucket(signature, signatureBuckets.size - 1)
+        var cursor = signatureBuckets[bucket]
+        while (cursor >= 0) {
+            if (signatureHashes[cursor] == signature && sameLiterals(cursor, candidate)) return true
+            cursor = signatureNext[cursor]
+        }
+        return false
+    }
+
+    private fun insertSignature(index: Int, signature: Int) {
+        if ((signatureCount + 1) * 4 >= signatureBuckets.size * 3) growSignatureBuckets()
+        val bucket = mixBucket(signature, signatureBuckets.size - 1)
+        signatureHashes[index] = signature
+        signatureNext[index] = signatureBuckets[bucket]
+        signatureBuckets[bucket] = index
+        signatureCount++
+    }
+
+    private fun growSignatureBuckets() {
+        val next = IntArray(signatureBuckets.size * 2) { -1 }
+        val mask = next.size - 1
+        for (index in 0 until clauseCount) {
+            val bucket = mixBucket(signatureHashes[index], mask)
+            signatureNext[index] = next[bucket]
+            next[bucket] = index
+        }
+        signatureBuckets = next
+    }
+
+    private fun mixBucket(signature: Int, mask: Int): Int = (signature xor (signature ushr SHIFT_HIGH)) and mask
 
     // Order-insensitive, so a permutation of a stored clause lands in the same bucket. Avalanching
     // before summing keeps sets with equal raw sums apart.
@@ -195,28 +282,34 @@ internal class WatchedClauseStore {
         return mixed xor (mixed ushr SHIFT_HIGH)
     }
 
-    private fun sameLiterals(stored: IntArray, candidate: IntArray): Boolean {
-        if (stored.size != candidate.size) return false
-        val left = stored.copyOf().also(IntArray::sort)
+    private fun sameLiterals(index: Int, candidate: IntArray): Boolean {
+        val start = clauseStarts[index]
+        val end = clauseStarts[index + 1]
+        if (end - start != candidate.size) return false
+        val left = literalPool.copyOfRange(start, end).also(IntArray::sort)
         val right = candidate.copyOf().also(IntArray::sort)
         return left.contentEquals(right)
     }
 
     fun attach(index: Int, host: ClauseWatchHost): ComponentResult {
-        val literals = clauses[index]
-        orderWatches(literals, host)
+        val start = clauseStarts[index]
+        val end = clauseStarts[index + 1]
+        orderWatches(start, end, host)
         watch(index)
-        val watched = literals[0]
+        val watched = literalPool[start]
         val watchedTruth = host.truth(watched)
         if (watchedTruth == true) return ComponentResult.Consistent
         if (watchedTruth == false) return conflictOn(index, host)
-        if (literals.size > 1 && host.truth(literals[1]) != false) return ComponentResult.Consistent
+        if (end - start > 1 && host.truth(literalPool[start + 1]) != false) return ComponentResult.Consistent
         return implyFrom(index, watched, host)
     }
 
     fun recheck(index: Int, host: ClauseWatchHost): ComponentResult {
         var unit = -1
-        for (literal in clauses[index]) {
+        val start = clauseStarts[index]
+        val end = clauseStarts[index + 1]
+        for (position in start until end) {
+            val literal = literalPool[position]
             watchVisits++
             when (host.truth(literal)) {
                 true -> return ComponentResult.Consistent
@@ -231,7 +324,7 @@ internal class WatchedClauseStore {
     // unassigned a unit literal. Returns the first non-consistent result so the caller can stay pending.
     fun propagateUnits(host: ClauseWatchHost): ComponentResult {
         unitClauses.forEach { index ->
-            val literal = clauses[index][0]
+            val literal = literalPool[clauseStarts[index]]
             when (host.truth(literal)) {
                 true -> Unit
 
@@ -247,28 +340,30 @@ internal class WatchedClauseStore {
     }
 
     fun propagate(falsified: Int, host: ClauseWatchHost): ComponentResult {
-        val watching = watchers[falsified] ?: return ComponentResult.Consistent
+        val watching = watchersOf(falsified) ?: return ComponentResult.Consistent
         var source = 0
         var target = 0
         var outcome: ComponentResult = ComponentResult.Consistent
         while (source < watching.size) {
             watchVisits++
             val index = watching[source++]
-            val literals = clauses[index]
-            if (literals[0] == falsified && literals.size > 1) {
-                literals[0] = literals[1]
-                literals[1] = falsified
+            val start = clauseStarts[index]
+            val end = clauseStarts[index + 1]
+            if (literalPool[start] == falsified && end - start > 1) {
+                literalPool[start] = literalPool[start + 1]
+                literalPool[start + 1] = falsified
             }
-            val other = literals[0]
+            val other = literalPool[start]
             if (host.truth(other) == true) {
                 watching[target++] = index
                 continue
             }
-            val replacement = replacementWatch(literals, host)
-            if (replacement > 0) {
-                literals[1] = literals[replacement]
-                literals[replacement] = falsified
-                addWatcher(literals[1], index)
+            val replacement = replacementWatch(start, end, host)
+            if (replacement >= 0) {
+                val moved = literalPool[replacement]
+                literalPool[start + 1] = moved
+                literalPool[replacement] = falsified
+                addWatcher(moved, index)
                 continue
             }
             watching[target++] = index
@@ -284,20 +379,27 @@ internal class WatchedClauseStore {
         return outcome
     }
 
-    // Copied because the watch machinery reorders the stored array.
-    fun explanationOf(index: Int): SearchExplanation = SearchExplanation(clauses[index].copyOf())
+    // Copied because the watch machinery reorders the stored literals.
+    fun explanationOf(index: Int): SearchExplanation =
+        SearchExplanation(literalPool.copyOfRange(clauseStarts[index], clauseStarts[index + 1]))
 
     // Among falsified literals the deepest is preferred: it is unassigned first, so the watch stays
     // valid after a backjump.
-    private fun orderWatches(literals: IntArray, host: ClauseWatchHost) {
-        for (slot in 0 until minOf(2, literals.size)) {
-            var best = slot
-            for (candidate in slot + 1 until literals.size) {
-                if (watchRank(literals[candidate], host) > watchRank(literals[best], host)) best = candidate
+    private fun orderWatches(start: Int, end: Int, host: ClauseWatchHost) {
+        val slots = minOf(2, end - start)
+        for (slot in 0 until slots) {
+            var best = start + slot
+            var bestRank = watchRank(literalPool[best], host)
+            for (candidate in start + slot + 1 until end) {
+                val rank = watchRank(literalPool[candidate], host)
+                if (rank > bestRank) {
+                    best = candidate
+                    bestRank = rank
+                }
             }
-            val swapped = literals[slot]
-            literals[slot] = literals[best]
-            literals[best] = swapped
+            val swapped = literalPool[start + slot]
+            literalPool[start + slot] = literalPool[best]
+            literalPool[best] = swapped
         }
     }
 
@@ -307,9 +409,9 @@ internal class WatchedClauseStore {
         false -> host.levelOf(literal)
     }
 
-    private fun replacementWatch(literals: IntArray, host: ClauseWatchHost): Int {
-        for (position in 2 until literals.size) {
-            if (host.truth(literals[position]) != false) return position
+    private fun replacementWatch(start: Int, end: Int, host: ClauseWatchHost): Int {
+        for (position in start + 2 until end) {
+            if (host.truth(literalPool[position]) != false) return position
         }
         return -1
     }
@@ -326,35 +428,13 @@ internal class WatchedClauseStore {
 
     private companion object {
         const val UNASSIGNED_WATCH_RANK = Int.MAX_VALUE - 1
-
         const val SATISFIED_WATCH_RANK = Int.MAX_VALUE
+        const val INITIAL_WATCH_CAPACITY = 2
         const val SIGNATURE_SIZE_FACTOR = 31
         const val SHIFT_HIGH = 16
         const val SHIFT_MID = 13
         const val MIX_FIRST = -2048144789
         const val MIX_SECOND = -1028477387
-    }
-
-    private class ClauseArrays : Iterable<IntArray> {
-        private var data: Array<IntArray?> = arrayOfNulls(8)
-        var size: Int = 0
-            private set
-        var literalCount: Long = 0
-            private set
-        val capacity: Int get() = data.size
-        operator fun get(index: Int): IntArray = checkNotNull(data[index])
-        fun add(value: IntArray) {
-            if (size == data.size) data = data.copyOf(data.size * 2)
-            data[size++] = value
-            literalCount += value.size
-        }
-        override fun iterator(): Iterator<IntArray> = object : Iterator<IntArray> {
-            private var position = 0
-            override fun hasNext(): Boolean = position < size
-            override fun next(): IntArray {
-                if (!hasNext()) throw NoSuchElementException()
-                return get(position++)
-            }
-        }
+        val EMPTY_INT_ARRAY = IntArray(0)
     }
 }

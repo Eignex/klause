@@ -5,9 +5,11 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.IntComb
 import com.eignex.klause.lowering.LinComb
 import com.eignex.klause.lowering.newIntSelection
+import com.eignex.klause.lowering.trueLit
 
 internal fun Compiler.Builder.selectionTerm(condition: Int, whenTrue: Int, whenFalse: Int): IntComb {
     val index = litTo01(condition)
@@ -45,7 +47,7 @@ internal fun Compiler.Builder.elementConstantMatrix(
     val cells = rows.sumOf { it.size.toLong() }
     require(cells <= Int.MAX_VALUE) { "element: matrix is too large" }
     if (cells == 0L) {
-        factors.add(Clause(intArrayOf()))
+        factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
         return
     }
     var offset = 0L

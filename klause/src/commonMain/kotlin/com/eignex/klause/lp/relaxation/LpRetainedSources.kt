@@ -27,6 +27,8 @@ import com.eignex.klause.lp.engine.exactBounds
 import com.eignex.klause.lp.engine.exactShift
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.numbers.BigFraction
 
 internal class LpSourceEdit(
@@ -603,13 +605,25 @@ internal class LpRetainedSources(
         state: LpExactState,
         domains: RelaxationDomains,
         onWork: ((CutSourceWork) -> Unit)? = null,
+    ): LpRelaxation = relaxation(state, domains, includeSourceMap = true, onWork = onWork)
+
+    fun relaxation(
+        state: LpExactState,
+        domains: RelaxationDomains,
+        includeSourceMap: Boolean,
+        onWork: ((CutSourceWork) -> Unit)? = null,
     ): LpRelaxation = measureCutSourceWork(onWork) { work ->
         require(state.model.n == columns.size)
         val model = requireNotNull(state.ownerWorkingModel())
         work.structural()
-        cached?.takeIf { sourceLayout?.catalogGeneration == auxiliarySources.generation }?.let {
-            return@measureCutSourceWork it.withModel(model,
-                it.sourceMap?.withDomainBounds(model, domains, onWork = work::add))
+        cached?.takeIf {
+            !includeSourceMap ||
+                (it.sourceMap != null && sourceLayout?.catalogGeneration == auxiliarySources.generation)
+        }?.let {
+            return@measureCutSourceWork it.withModel(
+                model,
+                if (includeSourceMap) it.sourceMap?.withDomainBounds(model, domains, onWork = work::add) else null,
+            )
         }
         cached = null
         val vars = IntArray(columns.size) {
@@ -647,25 +661,34 @@ internal class LpRetainedSources(
             work.structural()
             -1
         }
-        val indices = (0 until state.rows.size).associateBy {
+        val indices = MutableLongIntMap(state.rows.size.coerceAtLeast(1))
+        for (index in 0 until state.rows.size) {
             work.structural()
-            state.rows.row(it).id
+            indices.put(state.rows.row(index).id, index)
         }
-        val producers = HashSet<Int>()
+        val producers = BooleanArray(columns.size)
         val circuits = ArrayList<CircuitArcModel>()
-        val hulls = LinkedHashSet<Int>()
+        val seenHulls = BooleanArray(problem.factors.size)
+        val hulls = IntArrayList()
         for (binding in bindings) {
             work.structural()
             if (binding == null) continue
             val fragment = binding.emission.relaxation
             work.structural(binding.columns.size.toLong() + binding.rows.size + fragment.hullFactorIds.size)
-            binding.columns.forEach(producers::add)
+            for (column in binding.columns) producers[column] = true
             for (local in binding.rows.indices) {
                 if (local !in fragment.realUpperRows) {
-                    factors[requireNotNull(indices[binding.rows[local]])] = fragment.rowFactorIds[local]
+                    val rowIndex = indices.getOrDefault(binding.rows[local], -1)
+                    require(rowIndex >= 0)
+                    factors[rowIndex] = fragment.rowFactorIds[local]
                 }
             }
-            hulls.addAll(fragment.hullFactorIds.toList())
+            for (hull in fragment.hullFactorIds) {
+                if (!seenHulls[hull]) {
+                    seenHulls[hull] = true
+                    hulls.add(hull)
+                }
+            }
             for (circuit in fragment.circuitArcs) {
                 work.structural(circuit.cols.size.toLong())
                 circuits.add(CircuitArcModel(
@@ -676,19 +699,27 @@ internal class LpRetainedSources(
         }
         val presence = List(columns.size) {
             work.structural()
-            if (it in producers) columns[it].definition else null
+            if (producers[it]) columns[it].definition else null
         }
         val constant = bindings.firstOrNull {
             work.structural()
             it != null
         }?.emission?.relaxation?.objectiveConstant ?: 0L
-        val layout = sourceLayout?.takeIf { it.matches(columns, presence, auxiliarySources.generation, work) }?.map
-            ?: cpCutSourceLayout(problem, vars, bools, reals, signs, presence, auxiliarySources, work::add).also {
-                sourceLayout = SourceLayout(columns, presence, auxiliarySources.generation, it)
+        val sourceMap = if (includeSourceMap) {
+            val layout = sourceLayout?.takeIf { it.matches(columns, presence, auxiliarySources.generation, work) }?.map
+                ?: cpCutSourceLayout(problem, vars, bools, reals, signs, presence, auxiliarySources, work::add).also {
+                    sourceLayout = SourceLayout(columns, presence, auxiliarySources.generation, it)
+                }
+            layout.bindCpLayout(
+                domains,
+                emptyMap(),
+                work::add,
+                boundIdentity = state.boundSnapshotIdentity,
+            ) { column ->
+                model.exactBounds(column) to model.exactShift(column)
             }
-        val sourceMap = layout.bindCpLayout(domains, emptyMap(), work::add,
-            boundIdentity = state.boundSnapshotIdentity) { column ->
-            model.exactBounds(column) to model.exactShift(column)
+        } else {
+            null
         }
         LpRelaxation(
             model, vars, bools, constant,
@@ -706,7 +737,9 @@ internal class LpRetainedSources(
             colPresence = presence, rowFactorIds = factors,
             realUpperRows = realDefinitions.entries.associate {
                 work.structural()
-                requireNotNull(indices[it.value]) to it.key
+                val rowIndex = indices.getOrDefault(it.value, -1)
+                require(rowIndex >= 0)
+                rowIndex to it.key
             },
         ).also { cached = it }
     }

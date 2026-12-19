@@ -114,6 +114,8 @@ class SearchSession(
 
     private fun acceptsLiteral(literal: Int): Boolean = atoms?.accepts(literal) ?: true
 
+    internal fun acceptsBooleanLiteral(literal: Int): Boolean = acceptsLiteral(literal)
+
     private fun namedExplanation(explanation: SearchExplanation?): SearchExplanation? =
         if (atoms == null) explanation else explanation?.takeIf { it.literals.all(::acceptsLiteral) }
 
