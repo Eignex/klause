@@ -3,6 +3,9 @@ package com.eignex.klause.formats.smtlib
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.identityHashCode
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.MutableIntIntMap
+import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
@@ -47,6 +50,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
         var operator: String,
         var arguments: List<Term>,
         var idom: ArrayTerm? = null,
+        val readOrigin: ArrayTerm? = null,
     ) {
         val reads = LinkedHashMap<Int, Read>()
         val peers = LinkedHashSet<ArrayTerm>()
@@ -82,6 +86,10 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
     private val offsets = HashMap<Int, OffsetKey>()
     private val concats = HashMap<Int, List<Term>>()
     private val extensions = HashMap<Int, ExtensionKey>()
+    private val capturedOrigin = MutableIntIntMap()
+    private val distinctPairs = HashSet<PairKey>()
+    private val distinctGroups = MutableIntObjectMap<IntArrayList>()
+    private var nextDistinctGroup = 0
     private val equalities = LinkedHashMap<PairKey, Equality>()
     private val pendingEqualities = ArrayDeque<Equality>()
     private val agreements = HashSet<Agreement>()
@@ -108,7 +116,8 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
                     append(expression)
                 }
                 "declare-const", "declare-fun" -> declare(command)
-                "assert", "minimize", "maximize" ->
+                "assert" -> rewriteTopLevelAssertion(command.items[1])
+                "minimize", "maximize" ->
                     output += form1(command.items[0], rewrite(command.items[1]).expression)
                 "check-sat-assuming", "get-value" -> {
                     val values = (command.items[1] as SExpr.SList).items.map { rewrite(it).expression }
@@ -220,6 +229,160 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
         } else output += command
     }
 
+    // Unwraps top-level conjunctions to alias SSA base-array definitions and harvest unconditional
+    // index equalities and disequalities before array closure runs.
+    private fun rewriteTopLevelAssertion(root: SExpr) {
+        val work = ArrayDeque<SExpr>()
+        work.addLast(root)
+        while (work.isNotEmpty()) {
+            step()
+            val expr = work.removeLast()
+            val list = expr as? SExpr.SList
+            if (list == null || list.items.isEmpty()) {
+                output += assertion(rewrite(expr).expression)
+                continue
+            }
+            val resolved = smtBuiltinIdentifier(list.items[0])
+            val head = (resolved as? SExpr.Atom)?.text?.takeUnless { it in symbols }
+            when {
+                head == "and" && list.items.size > 1 -> {
+                    for (index in list.items.lastIndex downTo 1) work.addLast(list.items[index])
+                }
+                head == "=" && list.items.size >= 3 -> {
+                    val args = List(list.items.size - 1) { rewrite(list.items[it + 1]) }
+                    if (args[0].sort is SmtSort.Array) {
+                        for (index in 0 until args.lastIndex) {
+                            val left = args[index]
+                            val right = args[index + 1]
+                            if (!tryAliasBaseArray(left, right)) output += assertion(equal(left, right))
+                        }
+                    } else {
+                        recordAssertedEqualities(args)
+                        output += assertion(combine(list.items[0], args).expression)
+                    }
+                }
+                head == "distinct" && list.items.size >= 3 -> {
+                    val args = List(list.items.size - 1) { rewrite(list.items[it + 1]) }
+                    if (args[0].sort !is SmtSort.Array) recordDistinctTerms(args)
+                    output += assertion(combine(list.items[0], args).expression)
+                }
+                (head == "<" || head == ">") && list.items.size >= 3 -> {
+                    val args = List(list.items.size - 1) { rewrite(list.items[it + 1]) }
+                    recordDistinctTerms(args)
+                    output += assertion(combine(list.items[0], args).expression)
+                }
+                head == "not" && list.items.size == 2 -> {
+                    val inner = list.items[1] as? SExpr.SList
+                    val innerHead = inner?.items?.firstOrNull()?.let { smtBuiltinIdentifier(it) as? SExpr.Atom }
+                        ?.text?.takeUnless { it in symbols }
+                    if (innerHead == "=" && inner.items.size == 3) {
+                        val left = rewrite(inner.items[1])
+                        val right = rewrite(inner.items[2])
+                        if (left.sort !is SmtSort.Array) recordDistinctPair(left, right)
+                        output += assertion(form1(ATOM_NOT, equal(left, right)))
+                    } else {
+                        output += assertion(rewrite(expr).expression)
+                    }
+                }
+                else -> output += assertion(rewrite(expr).expression)
+            }
+        }
+    }
+
+    private fun tryAliasBaseArray(left: Term, right: Term): Boolean {
+        if (left.id == right.id) return true
+        val leftArray = arrays.getValue(left.id)
+        val rightArray = arrays.getValue(right.id)
+        val leftCanAlias = leftArray.operator == "base" && leftArray.readOrigin == null
+        val rightCanAlias = rightArray.operator == "base" && rightArray.readOrigin == null
+        if (leftCanAlias && !rightCanAlias && !reaches(rightArray, leftArray)) {
+            aliasBaseArray(leftArray, rightArray)
+            return true
+        }
+        if (rightCanAlias && !leftCanAlias && !reaches(leftArray, rightArray)) {
+            aliasBaseArray(rightArray, leftArray)
+            return true
+        }
+        if (leftCanAlias && rightCanAlias) {
+            val (source, target) = if (leftArray.term.id > rightArray.term.id) {
+                leftArray to rightArray
+            } else {
+                rightArray to leftArray
+            }
+            if (!reaches(target, source)) {
+                aliasBaseArray(source, target)
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun aliasBaseArray(source: ArrayTerm, target: ArrayTerm) {
+        source.operator = "alias"
+        source.arguments = listOf(target.term)
+        source.idom = target
+    }
+
+    private fun reaches(start: ArrayTerm, needle: ArrayTerm): Boolean {
+        if (start === needle) return true
+        val visited = HashSet<Int>()
+        val work = ArrayDeque<ArrayTerm>()
+        visited.add(start.term.id)
+        work.addLast(start)
+        while (work.isNotEmpty()) {
+            step()
+            val current = work.removeLast()
+            current.readOrigin?.let { origin ->
+                if (origin === needle) return true
+                if (visited.add(origin.term.id)) work.addLast(origin)
+            }
+            for (arg in current.arguments) {
+                if (arg.sort !is SmtSort.Array) continue
+                val child = arrays.getValue(arg.id)
+                if (child === needle) return true
+                if (visited.add(child.term.id)) work.addLast(child)
+            }
+        }
+        return false
+    }
+
+    private fun recordAssertedEqualities(args: List<Term>) {
+        var constant: OffsetKey? = null
+        for (arg in args) {
+            val offset = offsets[arg.id]
+            if (offset != null && offset.baseId == CONSTANT_BASE) {
+                constant = offset
+                break
+            }
+        }
+        if (constant == null) return
+        for (arg in args) {
+            if (arg.id !in offsets) offsets[arg.id] = constant
+        }
+    }
+
+    private fun recordDistinctPair(left: Term, right: Term) {
+        val leftId = canonicalId(left)
+        val rightId = canonicalId(right)
+        if (leftId == rightId) return
+        distinctPairs.add(if (leftId < rightId) PairKey(leftId, rightId) else PairKey(rightId, leftId))
+    }
+
+    private fun recordDistinctTerms(args: List<Term>) {
+        if (args.size == 2) {
+            recordDistinctPair(args[0], args[1])
+            return
+        }
+        val groupId = nextDistinctGroup++
+        for (arg in args) {
+            val id = canonicalId(arg)
+            val groups = distinctGroups[id] ?: IntArrayList(2).also { distinctGroups.put(id, it) }
+            groups.add(groupId)
+        }
+    }
+
+    private fun canonicalId(term: Term): Int = capturedOrigin.getOrDefault(term.id, term.id)
+
     private fun rewrite(root: SExpr): Term {
         val work = ArrayDeque<Frame>()
         val values = ArrayDeque<Term>()
@@ -319,7 +482,9 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
             step()
             val element = (array.term.sort as SmtSort.Array).element
             val value = fresh(element)
-            if (element is SmtSort.Array) arrays[value.id] = ArrayTerm(value, "base", emptyList())
+            if (element is SmtSort.Array) {
+                arrays[value.id] = ArrayTerm(value, "base", emptyList(), readOrigin = array)
+            }
             Read(array, index, value).also(pendingReads::addLast)
         }.value
 
@@ -756,6 +921,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
         if (atom != null && !arrayLexicalLiteral(atom.text) && polynomialSymbol(atom.text) in symbols) return term
         return captures.getOrPut(term.id) {
             fresh(term.sort).also { captured ->
+                capturedOrigin.put(captured.id, canonicalId(term))
                 offsetOf(term)?.let { offsets[captured.id] = it }
                 concats[term.id]?.let { concats[captured.id] = it }
                 extensions[term.id]?.let { extensions[captured.id] = it }
@@ -826,6 +992,17 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
 
     private fun definitelyDistinct(left: Term, right: Term, depth: Int = 0): Boolean {
         if (left.id == right.id) return false
+        val leftCanon = canonicalId(left)
+        val rightCanon = canonicalId(right)
+        if (leftCanon != rightCanon) {
+            if (distinctPairs.isNotEmpty()) {
+                val key = if (leftCanon < rightCanon) PairKey(leftCanon, rightCanon) else PairKey(rightCanon, leftCanon)
+                if (key in distinctPairs) return true
+            }
+            val leftGroups = distinctGroups[leftCanon]
+            val rightGroups = distinctGroups[rightCanon]
+            if (leftGroups != null && rightGroups != null && shareDistinctGroup(leftGroups, rightGroups)) return true
+        }
         val leftOffset = offsets[left.id]
         val rightOffset = offsets[right.id]
         if (leftOffset != null || rightOffset != null) {
@@ -870,6 +1047,21 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
             leftExt.argument.sort == rightExt.argument.sort
         ) {
             return definitelyDistinct(leftExt.argument, rightExt.argument, depth + 1)
+        }
+        return false
+    }
+
+    private fun shareDistinctGroup(left: IntArrayList, right: IntArrayList): Boolean {
+        var i = 0
+        var j = 0
+        while (i < left.size && j < right.size) {
+            val a = left[i]
+            val b = right[j]
+            when {
+                a == b -> return true
+                a < b -> i++
+                else -> j++
+            }
         }
         return false
     }

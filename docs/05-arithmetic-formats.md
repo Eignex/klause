@@ -741,17 +741,19 @@ mathematical equality or disequality.
 ### Ground arrays
 
 After ground function exposure, arrays lower through read-over-write constraints,
-index congruence and reified extensional equality. A reified comparison between arrays that share a DAG dominator reduces directly
-to pointwise equality at the store write indexes above that dominator without
-introducing a disequality witness. Other reified comparisons carry a disequality
-witness that follows one index path through nested arrays to distinct scalar
-values. Positive equality, index congruence and base-array reads emit guarded
-read agreements; reads that descend through nested store or conditional arrays
-become alias or conditional array terms rather than introducing agreements.
-Reads propagate downward through store, conditional and alias operands, skipping
-provably distinct literal, constant-offset, concatenation and extension index
-pairs; store write indexes and upward support links enter closure only for arrays
-participating in an extensional agreement. Reads of base arrays enforce index congruence, which pointwise store and
+index congruence and reified extensional equality. A top-level equality binding an unaliased declared base array to an acyclic
+array term turns that base array into an alias directly. A reified comparison
+between arrays that share a DAG dominator reduces directly to pointwise equality
+at the store write indexes above that dominator without introducing a
+disequality witness. Other reified comparisons carry a disequality witness that
+follows one index path through nested arrays to distinct scalar values. Positive
+equality, index congruence and base-array reads emit guarded read agreements;
+reads that descend through nested store or conditional arrays become alias or
+conditional array terms rather than introducing agreements. Reads propagate
+downward through store, conditional and alias operands, skipping provably
+distinct literal, constant-offset, concatenation, extension and unconditionally
+asserted distinct index pairs; store write indexes and upward support links
+enter closure only for arrays participating in an extensional agreement. Reads of base arrays enforce index congruence, which pointwise store and
 conditional equations preserve; two-dimensional base arrays not participating in
 an extensional agreement emit direct pairwise outer-and-inner index congruence
 without cross-propagating unrelated inner reads. The encoding does not enumerate
