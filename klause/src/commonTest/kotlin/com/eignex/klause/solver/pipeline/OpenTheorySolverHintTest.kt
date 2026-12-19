@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.ir.Factor
@@ -39,8 +38,8 @@ class OpenTheorySolverHintTest {
                     Clause(intArrayOf(Lit.negate(target), 2)),
                     Clause(intArrayOf(Lit.negate(target), 4)),
                     Clause(intArrayOf(target, 3, 5)),
-                    ReifiedLinear(1, intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-                    ReifiedLinear(2, intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 0),
+                    Linear.reified(Lit.make(1, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+                    Linear.reified(Lit.make(2, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 0),
                 ),
             )
             val planned = model.componentPlan().search(model, emptyMap())
@@ -81,8 +80,8 @@ class OpenTheorySolverHintTest {
                 intBounds = skeleton.intBounds,
                 factors = arrayOf<Factor>(
                     *skeleton.factors,
-                    ReifiedLinear(1, intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-                    ReifiedLinear(2, intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 0),
+                    Linear.reified(Lit.make(1, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+                    Linear.reified(Lit.make(2, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 0),
                 ),
             )
 
@@ -136,8 +135,8 @@ class OpenTheorySolverHintTest {
             intBounds = skeleton.intBounds,
             factors = arrayOf<Factor>(
                 *skeleton.factors,
-                ReifiedLinear(1, intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-                ReifiedLinear(2, intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 0),
+                Linear.reified(Lit.make(1, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+                Linear.reified(Lit.make(2, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 0),
             ),
         )
         val planned = model.componentPlan().search(model, emptyMap())

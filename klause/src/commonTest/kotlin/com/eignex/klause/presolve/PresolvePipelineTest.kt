@@ -6,7 +6,6 @@ import com.eignex.klause.backtrack.SearchOutcome
 import com.eignex.klause.backtrack.projectedOutcomes
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.symmetry.SymmetryHandling
@@ -103,7 +102,7 @@ class PresolvePipelineTest {
                 1, 2, Array(2) { IntDomain(0, 10) },
                 listOf(
                     Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-                    ReifiedLinear(0, longArrayOf(1, -1), intArrayOf(1, 0), LinearOp.LE, -1L),
+                    Linear.reified(Lit.make(0, true), longArrayOf(1, -1), intArrayOf(1, 0), LinearOp.LE, -1L),
                 ),
             ).bake(budget.orSpent(ExecutionControl.Never))
             val bakedEntries = budget.rootConstructionEntries
@@ -132,7 +131,7 @@ class PresolvePipelineTest {
             1, 2, Array(2) { IntDomain(0, 10) },
             listOf(
                 Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-                ReifiedLinear(0, longArrayOf(1, -1), intArrayOf(1, 0), LinearOp.LE, -1L),
+                Linear.reified(Lit.make(0, true), longArrayOf(1, -1), intArrayOf(1, 0), LinearOp.LE, -1L),
             ),
         ).bake(budget.orSpent(ExecutionControl.Never))
         val config = PresolveConfig(PresolveEmphasis.OFF, mapOf(PresolvePass.POST_DIFFERENCE_SYSTEM to true))
@@ -502,8 +501,8 @@ class PresolvePipelineTest {
             numIntVars = 2,
             intDomains = Array(2) { IntDomain(0, 1) },
             factors = listOf(
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
-                ReifiedLinear(1, intArrayOf(1), intArrayOf(1), LinearOp.GE, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
+                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(1), LinearOp.GE, 1),
                 Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
             ),
         )

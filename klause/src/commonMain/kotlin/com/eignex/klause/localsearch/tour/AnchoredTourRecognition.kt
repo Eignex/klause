@@ -3,7 +3,6 @@ package com.eignex.klause.localsearch.tour
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.DivMod
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.Inverse
 import com.eignex.klause.factor.table.Element
@@ -67,7 +66,7 @@ private class TourRelations(private val problem: Problem, private val stop: Exec
     private val linear = HashMap<Int, MutableList<Linear>>()
     private val divisions = HashMap<Int, MutableList<DivMod>>()
     private val sourceRows = ArrayList<Linear>()
-    private val guards = HashMap<Int, MutableList<ReifiedLinear>>()
+    private val guards = HashMap<Int, MutableList<Linear>>()
     private val clauses = ArrayList<Clause>()
     private val comparisons = ArrayList<ComparisonClause>()
 
@@ -77,15 +76,17 @@ private class TourRelations(private val problem: Problem, private val stop: Exec
             if (stop()) break
             when (factor) {
                 is Element -> if (!factor.isReal) elements.getOrPut(factor.idx, ::ArrayList).add(factor)
-                is Linear -> if (factor.isPlainIntegerRow) {
-                    sourceRows += factor
-                    for (variable in factor.vars) {
-                        if (!visit()) break@indexFactors
-                        linear.getOrPut(variable, ::ArrayList).add(factor)
+                is Linear -> when {
+                    factor.isPlainIntegerRow -> {
+                        sourceRows += factor
+                        for (variable in factor.vars) {
+                            if (!visit()) break@indexFactors
+                            linear.getOrPut(variable, ::ArrayList).add(factor)
+                        }
                     }
+                    factor.isReifiedIntegerRow -> guards.getOrPut(factor.activatorBoolVar, ::ArrayList).add(factor)
                 }
                 is DivMod -> if (!factor.isWide) divisions.getOrPut(factor.dividend, ::ArrayList).add(factor)
-                is ReifiedLinear -> guards.getOrPut(factor.auxBoolVar, ::ArrayList).add(factor)
                 is Clause -> if (factor.literals.size == 2) clauses.add(factor)
                 is ComparisonClause -> if (factor.vars.size == 2) comparisons.add(factor)
             }

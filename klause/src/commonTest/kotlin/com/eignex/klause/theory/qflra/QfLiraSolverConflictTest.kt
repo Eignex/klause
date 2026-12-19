@@ -2,7 +2,6 @@ package com.eignex.klause.theory.qflra
 
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
@@ -49,7 +48,7 @@ class QfLiraSolverConflictTest {
             numBoolVars = 1,
             intBounds = openBounds(3),
             factors = arrayOf(
-                ReifiedLinear(0, intArrayOf(4, 1, -5), columns, LinearOp.GE, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(4, 1, -5), columns, LinearOp.GE, 1),
                 Linear(intArrayOf(4, 1, -5), columns, LinearOp.LE, 2),
                 Linear(intArrayOf(4, -1, -3), columns, LinearOp.GE, 1),
                 Linear(intArrayOf(4, -1, -3), columns, LinearOp.LE, 2),
@@ -205,7 +204,7 @@ class QfLiraSolverConflictTest {
         val model = Problem(
             numBoolVars = 1,
             intBounds = IntBounds.fromModelBounds(longArrayOf(0L), longArrayOf(2L), null, null),
-            factors = arrayOf(ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.LE, 1)),
+            factors = arrayOf(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 1)),
         )
         ExactLiraSearchComponent(model).use { component ->
             val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(1))
@@ -229,7 +228,7 @@ class QfLiraSolverConflictTest {
             intBounds = IntBounds.fromModelBounds(longArrayOf(0L, 0L), longArrayOf(10L, 10L), null, null),
             factors = arrayOf(
                 Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-                ReifiedLinear(0, intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
             ),
         )
         ExactLiraSearchComponent(model).use { component ->

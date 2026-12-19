@@ -1,7 +1,6 @@
 package com.eignex.klause.theory.qflra
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -282,7 +281,9 @@ class QfLiraSolverBranchingTest {
                     numRealVars = 1,
                     realLower = doubleArrayOf(0.0),
                     realUpper = doubleArrayOf(0.0),
-                    factors = arrayOf(ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, excluded.toInt())),
+                    factors = arrayOf(
+                        Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, excluded.toInt()),
+                    ),
                 )
                 ExactLiraSearchComponent(model).use { component ->
                     val session = SearchSession(listOf(component))
@@ -630,7 +631,7 @@ class QfLiraSolverBranchingTest {
         val model = Problem(
             2,
             intBounds = openBounds(),
-            factors = arrayOf(ReifiedLinear(0, intArrayOf(2), intArrayOf(0), LinearOp.EQ, 1)),
+            factors = arrayOf(Linear.reified(Lit.make(0, true), intArrayOf(2), intArrayOf(0), LinearOp.EQ, 1)),
         )
         val session = SearchSession(listOf(ExactLiraSearchComponent(model)))
         assertIs<ComponentResult.Consistent>(session.initialize())
@@ -645,7 +646,7 @@ class QfLiraSolverBranchingTest {
         intBounds = openBounds(),
         factors = arrayOf(
             Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
-            ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
         ),
     )
 

@@ -1,7 +1,6 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
@@ -116,7 +115,7 @@ private class AffineIndexInference(
                 if (cancellation.definitionStopped()) return false
                 it == v.toLong()
             })
-            is ReifiedLinear -> op == LinearOp.EQ && vars.size == 1 && vars[0] == v &&
+            is Linear -> isReifiedIntegerRow && op == LinearOp.EQ && vars.size == 1 && vars[0] == v &&
                 integerConstants?.coeff(0) == 1L
             else -> false
         }

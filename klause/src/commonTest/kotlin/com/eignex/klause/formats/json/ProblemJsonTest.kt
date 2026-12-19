@@ -2,7 +2,6 @@ package com.eignex.klause.formats.json
 
 import com.eignex.klause.compile.compile
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.codec.FactorCodecs
 import com.eignex.klause.factor.codec.MissingFactorCodecException
@@ -99,12 +98,12 @@ class ProblemJsonTest {
 
     @Test
     fun `arbitrary width constants should be written as exact decimal strings`() {
-        val row = ReifiedLinear(4, intArrayOf(0, 1), arrayOf(wide, BIG_ONE), LinearOp.EQ, wide)
+        val row = Linear.reified(Lit.make(4, true), intArrayOf(0, 1), arrayOf(wide, BIG_ONE), LinearOp.EQ, wide)
 
         val text = json.encodeToString(problem(row))
 
         assertTrue("\"$wide\"" in text, text)
-        val decoded = json.decodeFromString(text).factors.single() as ReifiedLinear
+        val decoded = json.decodeFromString(text).factors.single() as Linear
         assertEquals(wide, decoded.wideConstants?.bound)
     }
 

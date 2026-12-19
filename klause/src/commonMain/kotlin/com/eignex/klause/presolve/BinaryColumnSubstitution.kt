@@ -1,6 +1,6 @@
 package com.eignex.klause.presolve
 
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
@@ -505,9 +505,11 @@ internal object BinaryColumnSubstitution {
                 } else {
                     if (hasNonbinaryCost) continue
                     val freshBool = matrix.addBoolColumn(control)
-                    val channelFactor = ReifiedLinear(freshBool, longArrayOf(1), intArrayOf(v), LinearOp.EQ, 1)
+                    val channelFactor = Linear.reified(
+                        Lit.make(freshBool, true), longArrayOf(1), intArrayOf(v), LinearOp.EQ, 1,
+                    )
                     matrix.addRow(
-                        row = PresolveMatrixCodec.rowFromReifiedLinear(channelFactor),
+                        row = PresolveMatrixCodec.rowFromLinear(channelFactor),
                         implied = false,
                         origin = channelFactor,
                         foldSingleVar = false,

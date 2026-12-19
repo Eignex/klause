@@ -63,7 +63,7 @@ class FactorExecutionCapabilitiesTest {
             Increasing(intArrayOf(0, 1), true),
             Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
             Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.0),
-            ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
             Clause(literals),
             Cardinality(literals, 0, 1),
             PseudoBoolean(longArrayOf(1, 2), literals, PbOp.LE, 2),

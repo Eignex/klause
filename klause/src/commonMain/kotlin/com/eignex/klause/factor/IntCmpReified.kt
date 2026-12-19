@@ -1,14 +1,15 @@
 package com.eignex.klause.factor
 
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.model.IntCmpOp
 
 /**
- * Builds `aux ↔ (intVar ⟨op⟩ bound)` as a [ReifiedLinear]. Strict comparisons shift the bound by 1,
+ * Builds `aux ↔ (intVar ⟨op⟩ bound)` as a reified [Linear]. Strict comparisons shift the bound by 1,
  * since [LinearOp] has no strict forms.
  */
-fun reifiedIntCompare(auxBoolVar: Int, intVar: Int, op: IntCmpOp, bound: Int): ReifiedLinear {
+fun reifiedIntCompare(auxBoolVar: Int, intVar: Int, op: IntCmpOp, bound: Int): Linear {
     val (linOp, adjustedBound) = when (op) {
         IntCmpOp.LE -> LinearOp.LE to bound
 
@@ -22,7 +23,7 @@ fun reifiedIntCompare(auxBoolVar: Int, intVar: Int, op: IntCmpOp, bound: Int): R
 
         IntCmpOp.NE -> LinearOp.NE to bound
     }
-    return ReifiedLinear(auxBoolVar, intArrayOf(1), intArrayOf(intVar), linOp, adjustedBound)
+    return Linear.reified(Lit.make(auxBoolVar, true), intArrayOf(1), intArrayOf(intVar), linOp, adjustedBound)
 }
 
 // ±1 shift of a strict-inequality bound can wrap past Int range (e.g. x > Int.MAX_VALUE).

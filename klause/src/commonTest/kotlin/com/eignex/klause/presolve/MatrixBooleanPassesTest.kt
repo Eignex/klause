@@ -2,7 +2,6 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
@@ -47,7 +46,7 @@ class MatrixBooleanPassesTest {
             intDomains = arrayOf(IntDomain(0, 5), IntDomain(1, 6), IntDomain(2, 7)),
             factors = listOf(
                 Linear(intArrayOf(1, 2, 1), intArrayOf(0, 1, 2), LinearOp.LE, 15),
-                ReifiedLinear(0, intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 8),
+                Linear.reified(Lit.make(0, true), intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 8),
                 Clause(intArrayOf(pos(0), pos(1), pos(2))),
                 Clause(intArrayOf(neg(1), pos(2), pos(3))),
                 Clause(intArrayOf(neg(2), neg(3), pos(0))),
@@ -210,8 +209,8 @@ class MatrixBooleanPassesTest {
             intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
             factors = listOf(
                 // Comparison-clause pair over b0, b1 -> ComparisonClause(x0 <= 2 || x1 >= 3)
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.LE, 2),
-                ReifiedLinear(1, intArrayOf(1), intArrayOf(1), LinearOp.GE, 3),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 2),
+                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(1), LinearOp.GE, 3),
                 Clause(intArrayOf(pos(0), pos(1))),
                 // Equivalence b2 <-> b3 -> merges b3 into b2
                 Clause(intArrayOf(neg(2), pos(3))),
@@ -307,8 +306,8 @@ class MatrixBooleanPassesTest {
                 packedOpenHi = null,
             ).let { com.eignex.klause.ir.SourceIntDomains.ofBounds(it) },
             factors = arrayOf<Factor>(
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.GE, 4),
-                ReifiedLinear(1, intArrayOf(1), intArrayOf(0), LinearOp.GE, 9),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 4),
+                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 9),
                 Clause(intArrayOf(pos(0), pos(1))),
                 Linear.reified(
                     Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
@@ -396,7 +395,7 @@ class MatrixBooleanPassesTest {
             numIntVars = 2,
             intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
             factors = listOf(
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
                 Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
             ),
         )

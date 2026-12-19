@@ -3,7 +3,6 @@ package com.eignex.klause.propagation
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIntervalPropagator
 import com.eignex.klause.factor.arithmetic.LinearPropagator
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.ReifiedLinearPropagator
 import com.eignex.klause.factor.arithmetic.WideLinearPropagator
 import com.eignex.klause.factor.arithmetic.WideReifiedLinearPropagator
@@ -186,62 +185,6 @@ internal class GuardedIntegerSource(
                     return decline("projection-identity-or-operation", factorId)
                 }
                 IntegerSourceRow(source)
-            }
-            is ReifiedLinear -> {
-                if (state.factorAt(factorId) is WideReifiedLinearPropagator) {
-                    val source = state.factorAt(factorId) as WideReifiedLinearPropagator
-                    if (source.auxBoolVar != original.auxBoolVar || source.op != original.op ||
-                        source.bound != original.constants.exactBound || !source.vars.contentEquals(original.vars) ||
-                        source.coeffs.indices.any { source.coeffs[it] != original.constants.exactCoeff(it) }) {
-                        return decline("projection-identity", factorId)
-                    }
-                    val truth = state.boolValues[original.auxBoolVar] ?: return decline("guard-unassigned", factorId)
-                    val guard = Lit.make(original.auxBoolVar, truth)
-                    if (!state.integerGuardTrueAt(guard, trail)) return decline("guard-history", factorId)
-                    val op = if (truth) original.op else when (original.op) {
-                        LinearOp.LE -> LinearOp.GE
-                        LinearOp.GE -> LinearOp.LE
-                        LinearOp.EQ -> LinearOp.NE
-                        LinearOp.NE -> LinearOp.EQ
-                    }
-                    if (op == LinearOp.NE) return decline("disequality", factorId)
-                    if (!truth) budget.scalar(source.bound, BIG_ONE)
-                    val bound = if (truth) source.bound else when (original.op) {
-                        LinearOp.LE -> source.bound + BIG_ONE
-                        LinearOp.GE -> source.bound - BIG_ONE
-                        else -> source.bound
-                    }
-                    budget.spend(work = source.vars.size.toLong() * 2,
-                        bytes = 96 + source.vars.size.toLong() * 2 * Int.SIZE_BYTES)
-                    return IntegerSourceRow(
-                        WideLinearPropagator(source.intVars, source.vars, source.coeffs, op, bound), guard,
-                    )
-                }
-                val constants = original.integerConstants ?: return decline("wide-constants", factorId)
-                val source = state.factorAt(factorId) as? ReifiedLinearPropagator
-                    ?: return decline("projection-kind", factorId)
-                if (source.auxBoolVar != original.auxBoolVar || source.op != original.op ||
-                    source.bound != constants.bound || !source.vars.contentEquals(original.vars) ||
-                    !source.coeffs.contentEquals(constants.coeffs)) return decline("projection-identity", factorId)
-                val truth = state.boolValues[original.auxBoolVar] ?: return decline("guard-unassigned", factorId)
-                val guard = Lit.make(original.auxBoolVar, truth)
-                if (!state.integerGuardTrueAt(guard, trail)) return decline("guard-history", factorId)
-                val op = if (truth) original.op else when (original.op) {
-                    LinearOp.LE -> LinearOp.GE
-                    LinearOp.GE -> LinearOp.LE
-                    LinearOp.EQ -> LinearOp.NE
-                    LinearOp.NE -> LinearOp.EQ
-                }
-                if (op == LinearOp.NE) return decline("disequality", factorId)
-                val bound = if (truth) constants.bound else when (original.op) {
-                    LinearOp.LE -> addExact(constants.bound, 1L)
-                    LinearOp.GE -> subExact(constants.bound, 1L)
-                    else -> constants.bound
-                }
-                budget.spend(work = source.vars.size.toLong() * 2,
-                    bytes = 96 + source.vars.size.toLong() * 2 * Int.SIZE_BYTES)
-                IntegerSourceRow(LinearPropagator(intArrayOf(), source.intVars, source.coeffs, source.vars, op, bound),
-                    guard)
             }
             is Element -> {
                 if (original.isReal) return null

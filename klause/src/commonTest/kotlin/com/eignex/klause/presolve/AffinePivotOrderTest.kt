@@ -1,7 +1,6 @@
 package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.formats.xcsp3.Xcsp3
@@ -9,6 +8,7 @@ import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
@@ -84,7 +84,7 @@ class AffinePivotOrderTest {
     fun `channel definitions and gradients should survive a multi input affine reconstruction`() {
         val source = Problem(1, 3, Array(3) { IntDomain(0, 4) }, listOf(
             Linear(intArrayOf(1, -1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
-            ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.GE, 2),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 2),
         ))
         val hint = DefinitionHint.Comparison(0, longArrayOf(1),
             arrayOf(DefinitionHint.Operand.Variable(0)), 2, LinearOp.GE)
@@ -168,7 +168,7 @@ class AffinePivotOrderTest {
         val source = Problem(1, 3, arrayOf(IntDomain(1, 3), IntDomain(1, 3), IntDomain(0, 2)), listOf(
             Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
             Table(intArrayOf(0, 2), longArrayOf(1, 0, 1, 1, 1, 2, 2, 0, 2, 1, 2, 2, 3, 0, 3, 1, 3, 2)),
-            ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 2),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 2),
         ))
         val reduced = Presolver.runSource(source,
             PresolveConfig.parse("off,+affine").withAffinePivotOrder(AffinePivotOrder.REWRITE_COST))

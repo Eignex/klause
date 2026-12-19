@@ -12,7 +12,6 @@ import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.arithmetic.WideAffineInt
 import com.eignex.klause.factor.bool.Cardinality
@@ -79,7 +78,6 @@ internal fun factorCodecSamples(): List<Pair<String, Factor>> = listOf(
     "linear" to Linear(
         intArrayOf(0), doubleArrayOf(0.5), intArrayOf(1), doubleArrayOf(-1.25), LinearOp.LE, 2.5, true,
     ),
-    "reifiedLinear" to ReifiedLinear(4, intArrayOf(0, 1), arrayOf(wide, BIG_ONE), LinearOp.EQ, wide),
     "linear" to Linear.exact(
         intArrayOf(Term.ofIntVar(0), Term.ofRealVar(1)),
         listOf(ratio(1, 3), BigFraction.ONE),

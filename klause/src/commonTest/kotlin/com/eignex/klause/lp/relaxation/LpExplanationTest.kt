@@ -1,7 +1,6 @@
 package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -609,7 +608,7 @@ class LpExplanationTest {
             1,
             1,
             arrayOf(IntDomain(0, 9)),
-            arrayOf(ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.GE, 3)),
+            arrayOf(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 3)),
         )
         val session = PropagationSession(problem)
         session.pinBool(0, true)
@@ -643,7 +642,7 @@ class LpExplanationTest {
                 1,
                 1,
                 arrayOf(IntDomain(0, 9)),
-                arrayOf(ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.GE, 3)),
+                arrayOf(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 3)),
             )
             val session = PropagationSession(problem)
             session.pinBool(0, true)

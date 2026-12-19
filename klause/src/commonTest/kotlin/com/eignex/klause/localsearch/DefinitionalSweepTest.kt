@@ -3,7 +3,6 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.BoolFoldDefinition
@@ -309,7 +308,7 @@ class DefinitionalSweepTest {
             Array(2) { IntDomain(0, 1) },
             arrayOf<Factor>(
                 Element(0, 1, longArrayOf(0, 1), arrIsVars = false, indexOffset = 0),
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
             ),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(5))
@@ -427,8 +426,8 @@ class DefinitionalSweepTest {
     fun `a hinted equality index should follow coordinate moves and update its channels`() {
         val factors = arrayOf<Factor>(
             Linear(intArrayOf(6, 1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
-            ReifiedLinear(0, intArrayOf(1), intArrayOf(2), LinearOp.EQ, 8),
-            ReifiedLinear(0, intArrayOf(1), intArrayOf(3), LinearOp.EQ, 1),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 8),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(3), LinearOp.EQ, 1),
         )
         val domains = arrayOf(IntDomain(0, 1), IntDomain(0, 2), IntDomain(0, 8), IntDomain(0, 1))
         val problem = Problem(1, 4, domains, factors)
@@ -453,7 +452,7 @@ class DefinitionalSweepTest {
     fun `unhinted equality indexes should remain searched`() {
         val factors = arrayOf<Factor>(
             Linear(intArrayOf(6, 1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
-            ReifiedLinear(0, intArrayOf(1), intArrayOf(2), LinearOp.EQ, 8),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 8),
         )
 
         assertNull(DefinitionalSweep.infer(factors, 3))
@@ -463,7 +462,7 @@ class DefinitionalSweepTest {
     fun `an equality index constrained outside its definition should stay searched`() {
         val factors = arrayOf<Factor>(
             Linear(intArrayOf(6, 1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
-            ReifiedLinear(0, intArrayOf(1), intArrayOf(2), LinearOp.EQ, 8),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 8),
             Linear(intArrayOf(1), intArrayOf(2), LinearOp.LE, 7),
         )
 
@@ -474,7 +473,7 @@ class DefinitionalSweepTest {
     fun `an equality index with more than two inputs should stay searched`() {
         val factors = arrayOf<Factor>(
             Linear(intArrayOf(6, 2, 1, -1), intArrayOf(0, 1, 2, 3), LinearOp.EQ, 0),
-            ReifiedLinear(0, intArrayOf(1), intArrayOf(3), LinearOp.EQ, 8),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(3), LinearOp.EQ, 8),
         )
 
         assertNull(DefinitionalSweep.infer(factors, 4, intArrayOf(3)))

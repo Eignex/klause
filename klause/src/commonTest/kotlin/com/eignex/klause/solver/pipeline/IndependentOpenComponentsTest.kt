@@ -1,10 +1,10 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceIntId
@@ -30,8 +30,8 @@ class IndependentOpenComponentsTest {
     fun `an independent arithmetic contradiction should refute an open CP source`() {
         val source = Problem(1, 3, Array(3) { IntDomain(0, 1) }, listOf(
             Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), 1),
-            ReifiedLinear(0, intArrayOf(1), intArrayOf(2), LinearOp.LE, 0),
-            ReifiedLinear(0, intArrayOf(1), intArrayOf(2), LinearOp.GE, 1),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.LE, 0),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.GE, 1),
         ), openIntLo = booleanArrayOf(false, false, true), openIntHi = booleanArrayOf(true, false, true))
         assertEquals(ProblemPipeline.UNSUPPORTED_OPEN, source.componentPlan().theoryPipeline)
 
@@ -48,7 +48,7 @@ class IndependentOpenComponentsTest {
     fun `a satisfied independent fragment should leave an unowned component undecided`() {
         val source = Problem(1, 3, Array(3) { IntDomain(0, 1) }, listOf(
             Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), 1),
-            ReifiedLinear(0, intArrayOf(1), intArrayOf(2), LinearOp.LE, 0),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.LE, 0),
         ), openIntHi = booleanArrayOf(true, false, true))
 
         val result = OpenTheoryPipeline.searchWithoutTheory(source, TheoryParams(), objective = null,
@@ -117,9 +117,9 @@ class IndependentOpenComponentsTest {
     fun `a shared Boolean should keep arithmetic rows in their unsupported component`() {
         val source = Problem(1, 3, Array(3) { IntDomain(0, 1) }, listOf(
             Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), 1),
-            ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
-            ReifiedLinear(0, intArrayOf(1), intArrayOf(2), LinearOp.LE, 0),
-            ReifiedLinear(0, intArrayOf(1), intArrayOf(2), LinearOp.GE, 1),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.LE, 0),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.GE, 1),
         ), openIntLo = booleanArrayOf(false, false, true), openIntHi = booleanArrayOf(true, false, true))
 
         val components = assertNotNull(FactorProjectionProviders.Default.prepare(source)
@@ -132,8 +132,8 @@ class IndependentOpenComponentsTest {
     fun `an independent contradiction should prove infeasibility without an objective cutoff`() {
         val source = Problem(1, 3, Array(3) { IntDomain(0, 1) }, listOf(
             Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), 1),
-            ReifiedLinear(0, intArrayOf(1), intArrayOf(2), LinearOp.LE, 0),
-            ReifiedLinear(0, intArrayOf(1), intArrayOf(2), LinearOp.GE, 1),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.LE, 0),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.GE, 1),
         ), openIntLo = booleanArrayOf(false, false, true), openIntHi = booleanArrayOf(true, false, true))
 
         val result = OpenTheoryPipeline.searchWithoutTheory(source, TheoryParams(),
@@ -146,8 +146,8 @@ class IndependentOpenComponentsTest {
     fun `a stopped independent check should withhold refutation`() {
         val source = Problem(1, 3, Array(3) { IntDomain(0, 1) }, listOf(
             Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), 1),
-            ReifiedLinear(0, intArrayOf(1), intArrayOf(2), LinearOp.LE, 0),
-            ReifiedLinear(0, intArrayOf(1), intArrayOf(2), LinearOp.GE, 1),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.LE, 0),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.GE, 1),
         ), openIntLo = booleanArrayOf(false, false, true), openIntHi = booleanArrayOf(true, false, true))
 
         val result = OpenTheoryPipeline.searchWithoutTheory(source,

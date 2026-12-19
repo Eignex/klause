@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntBounds
@@ -427,7 +426,7 @@ class PreparedSearchGuidanceTest {
             intBounds = IntBounds.fromModelBounds(LongArray(2), LongArray(2), open, open),
             factors = arrayOf(
                 Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 0),
-                ReifiedLinear(0, intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 0),
             ),
         )
         val plan = source.componentPlan()
@@ -474,7 +473,7 @@ class PreparedSearchGuidanceTest {
             intBounds = IntBounds.fromModelBounds(LongArray(2), LongArray(2), open, open),
             factors = arrayOf(
                 Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 0),
-                ReifiedLinear(0, intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 0),
             ),
         )
         for (allowance in listOf(0L, 1L)) {
@@ -510,7 +509,7 @@ class PreparedSearchGuidanceTest {
         val source = Problem(
             numBoolVars = 1,
             intBounds = IntBounds.fromModelBounds(LongArray(2), LongArray(2), open, open),
-            factors = arrayOf(ReifiedLinear(0, intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 0)),
+            factors = arrayOf(Linear.reified(Lit.make(0, true), intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 0)),
         )
         val plan = source.componentPlan()
         assertEquals(ProblemPipeline.EXACT_LIRA, plan.theoryPipeline)
@@ -582,7 +581,7 @@ class PreparedSearchGuidanceTest {
                     intBounds = IntBounds.fromModelBounds(LongArray(integerCount), LongArray(integerCount), open, open),
                     factors = arrayOf(
                         Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 0),
-                        ReifiedLinear(0, intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 0),
+                        Linear.reified(Lit.make(0, true), intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 0),
                     ),
                 )
             } else {

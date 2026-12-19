@@ -186,7 +186,7 @@ class LinearTest {
         val coefficients = arrayOf(wide, bigIntOf(3), wide)
 
         val row = Linear(vars, coefficients, LinearOp.LE, wide)
-        val reified = ReifiedLinear(0, vars, coefficients, LinearOp.LE, wide)
+        val reified = Linear.reified(Lit.make(0, true), vars, coefficients, LinearOp.LE, wide)
 
         assertContentEquals(intArrayOf(0, 2), row.vars)
         assertContentEquals(row.vars, reified.vars)
@@ -230,8 +230,8 @@ class LinearTest {
             LinearOp.EQ,
             BIG_ZERO,
         )
-        val reified = ReifiedLinear(
-            0,
+        val reified = Linear.reified(
+            Lit.make(0, true),
             intArrayOf(0, 1),
             arrayOf(coefficient, -coefficient),
             LinearOp.EQ,
@@ -239,11 +239,12 @@ class LinearTest {
         )
 
         val remappedLinear = assertIs<Linear>(linear.remap(map))
-        val remappedReified = assertIs<ReifiedLinear>(reified.remap(map))
+        val remappedReified = assertIs<Linear>(reified.remap(map))
 
         assertTrue(remappedLinear.vars.isEmpty())
         assertEquals(BIG_ZERO, checkNotNull(remappedLinear.wideConstants).bound)
-        assertEquals(BIG_ZERO, checkNotNull(remappedReified.wideConstants).coefficients.at(0))
+        assertTrue(remappedReified.vars.isEmpty())
+        assertEquals(BIG_ZERO, checkNotNull(remappedReified.wideConstants).bound)
     }
 
     @Test
@@ -261,7 +262,7 @@ class LinearTest {
             Linear(longArrayOf(Long.MAX_VALUE, 1L), intArrayOf(0, 0), LinearOp.LE, 0L)
         }
         assertFailsWith<IllegalArgumentException> {
-            ReifiedLinear(0, longArrayOf(Long.MIN_VALUE, -1L), intArrayOf(0, 0), LinearOp.LE, 0L)
+            Linear.reified(Lit.make(0, true), longArrayOf(Long.MIN_VALUE, -1L), intArrayOf(0, 0), LinearOp.LE, 0L)
         }
     }
 

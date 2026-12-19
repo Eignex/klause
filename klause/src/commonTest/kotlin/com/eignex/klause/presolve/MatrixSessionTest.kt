@@ -2,7 +2,6 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.bool.Xor
@@ -55,7 +54,7 @@ class MatrixSessionTest {
                 IntDomain(0, 10),
             ),
             factors = listOf(
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
                 Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.EQ, 2),
                 Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.LE, 9),
                 Linear(intArrayOf(1, 1), intArrayOf(1, 4), LinearOp.LE, 9),
@@ -299,7 +298,7 @@ class MatrixSessionTest {
             factors = listOf(
                 PseudoBoolean(longArrayOf(2L), intArrayOf(Lit.make(0, true)), PbOp.GE, 2L),
                 Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-                ReifiedLinear(1, intArrayOf(1), intArrayOf(0), LinearOp.LE, 4),
+                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 4),
             ),
         )
         val presolved = Presolver.runSource(problem, PresolveConfig.parse("off,+strengthen"))

@@ -1,10 +1,11 @@
 package com.eignex.klause.factor.table
 
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchModel
@@ -84,8 +85,8 @@ class TableInvariantTest {
                     ),
                     arrayOf<Factor>(
                         Table(intArrayOf(0, 1, 2), longArrayOf(0, 0, 0, 1, 1, 1)),
-                        ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                        ReifiedLinear(0, intArrayOf(1), intArrayOf(3), LinearOp.EQ, bound),
+                        Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+                        Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(3), LinearOp.EQ, bound),
                         Product(3, 4, 5),
                     ),
                 )

@@ -2,7 +2,6 @@ package com.eignex.klause.formats.xcsp3
 
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.circuit.Circuit
 import com.eignex.klause.factor.global.AllDifferent
@@ -525,7 +524,7 @@ internal fun Compiler.Builder.eqValue01(x: Int, value: Long): Int {
     if (existing >= 0) return existing.also { classes.define(it, factors.size) }
     val start = factors.size
     val eq = newBool()
-    factors.add(ReifiedLinear(eq, longArrayOf(1), intArrayOf(x), LinearOp.EQ, value))
+    factors.add(Linear.reified(Lit.make(eq, true), longArrayOf(1), intArrayOf(x), LinearOp.EQ, value))
     val literal = Lit.make(eq, true)
     val indicator = litTo01(literal)
     // Typed like FlatZinc's `int_eq_reif`/`bool2int`, so local search maintains the indicator from its variable

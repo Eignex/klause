@@ -2,7 +2,6 @@ package com.eignex.klause.lp.bounding
 
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -154,7 +153,7 @@ class CpLpAdapterTest {
             Array(3) { IntDomain(0, 128) },
             arrayOf(
                 ArrayMinMax(result = 0, xs = intArrayOf(1, 2), max = true),
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.GE, 10),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 10),
             ),
         )
         LpEngine(
@@ -294,7 +293,7 @@ class CpLpAdapterTest {
             1,
             1,
             arrayOf(IntDomain(0, 10)),
-            arrayOf(ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.GE, 8)),
+            arrayOf(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 8)),
         )
         LpEngine(
             problem,
@@ -672,7 +671,7 @@ class CpLpAdapterTest {
                 Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
                 Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
                 Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-                ReifiedLinear(0, intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 1),
             ),
         )
         val objective = LinearObjective(intCoefficients = LongArray(3))

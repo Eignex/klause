@@ -1,10 +1,10 @@
 package com.eignex.klause.propagation.difference
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
 import kotlin.test.Test
@@ -22,7 +22,7 @@ class PostDifferenceSystemTest {
     ).bake()
 
     private fun reified(aux: Int, hi: Int, lo: Int, bound: Long) =
-        ReifiedLinear(aux, longArrayOf(1, -1), intArrayOf(hi, lo), LinearOp.LE, bound)
+        Linear.reified(Lit.make(aux, true), longArrayOf(1, -1), intArrayOf(hi, lo), LinearOp.LE, bound)
 
     @Test
     fun `reified difference rows should gain one system factor and keep the rows it reads`() {
@@ -30,7 +30,7 @@ class PostDifferenceSystemTest {
         val posted = problem.withDifferenceSystem()
         assertEquals(problem.factors.size + 1, posted.factors.size)
         assertTrue(posted.factors.last() is DifferenceSystem)
-        assertEquals(2, posted.factors.count { it is ReifiedLinear })
+        assertEquals(2, posted.factors.count { it is Linear && it.isEquivalent })
     }
 
     @Test
@@ -39,7 +39,7 @@ class PostDifferenceSystemTest {
             1,
             1,
             arrayOf(IntDomain(0, 10)),
-            arrayOf(ReifiedLinear(0, longArrayOf(1), intArrayOf(0), LinearOp.LE, 5L)),
+            arrayOf(Linear.reified(Lit.make(0, true), longArrayOf(1), intArrayOf(0), LinearOp.LE, 5L)),
         ).bake()
 
         assertSame(problem, problem.withDifferenceSystem())

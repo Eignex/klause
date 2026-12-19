@@ -1,7 +1,6 @@
 package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.factor.global.Increasing
@@ -110,8 +109,8 @@ internal fun FlatZincCompiler.emitBool2Int(c: FznConstraint) {
     factors.add(Linear(intArrayOf(1), intArrayOf(x), LinearOp.LE, 1))
     val targetBound = if (Lit.isPositive(b)) 1 else 0
     factors.add(
-        ReifiedLinear(
-            Lit.variable(b),
+        Linear.reified(
+            Lit.make(Lit.variable(b), true),
             coeffs = intArrayOf(1),
             vars = intArrayOf(x),
             op = LinearOp.EQ,

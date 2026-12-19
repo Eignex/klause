@@ -3,7 +3,6 @@ package com.eignex.klause.presolve
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -79,7 +78,7 @@ class BinaryObjectiveViewTest {
     fun `mixed costs should reuse signed binary channels and retain nonbinary terms`() {
         for (bound in listOf(0L, 1L)) {
             val problem = Problem(1, 2, arrayOf(IntDomain(0, 1), IntDomain(0, 4)),
-                listOf(ReifiedLinear(0, longArrayOf(1), intArrayOf(0), LinearOp.EQ, bound))).bake()
+                listOf(Linear.reified(Lit.make(0, true), longArrayOf(1), intArrayOf(0), LinearOp.EQ, bound))).bake()
             val original = LinearObjective(longArrayOf(7), longArrayOf(-3, 5), constant = 11)
 
             val view = checkNotNull(BinaryObjectiveView.create(problem, original, allowMixedObjective = true))
@@ -114,8 +113,8 @@ class BinaryObjectiveViewTest {
         )
         for ((bound, original) in objectives) {
             val problem = Problem(2, 3, arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 4)), listOf(
-                ReifiedLinear(0, longArrayOf(1), intArrayOf(0), LinearOp.EQ, bound),
-                ReifiedLinear(1, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(0, true), longArrayOf(1), intArrayOf(0), LinearOp.EQ, bound),
+                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
             )).bake()
 
             val view = checkNotNull(BinaryObjectiveView.create(problem, original, allowMixedObjective = true))
@@ -135,7 +134,7 @@ class BinaryObjectiveViewTest {
     fun `rewrite cost should reconstruct a projected binary cost within a mixed objective`() {
         for (order in listOf(AffinePivotOrder.MARKOWITZ, AffinePivotOrder.REWRITE_COST)) {
             val source = Problem(1, 2, arrayOf(IntDomain(0, 1), IntDomain(0, 4)),
-                listOf(ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1)))
+                listOf(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1)))
             val original = LinearObjective(intCoefficients = longArrayOf(3, 5), constant = 7)
             val config = PresolveConfig.parse("off,+binary-columns").withAffinePivotOrder(order)
 
@@ -155,8 +154,8 @@ class BinaryObjectiveViewTest {
     @Test
     fun `an unprojected mixed binary cost should stay protected during column substitution`() {
         val source = Problem(2, 3, arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 4)), listOf(
-            ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-            ReifiedLinear(1, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
         ))
         val original = LinearObjective(longArrayOf(Long.MAX_VALUE, 0), longArrayOf(1, 2, 3))
         val config = PresolveConfig.parse("off,+binary-columns").withAffinePivotOrder(AffinePivotOrder.REWRITE_COST)
@@ -194,7 +193,7 @@ class BinaryObjectiveViewTest {
         for (bound in listOf(0L, 1L)) {
             val problem = Problem(
                 1, 1, arrayOf(IntDomain(0, 1)),
-                listOf(ReifiedLinear(0, longArrayOf(1), intArrayOf(0), LinearOp.EQ, bound)),
+                listOf(Linear.reified(Lit.make(0, true), longArrayOf(1), intArrayOf(0), LinearOp.EQ, bound)),
             ).bake()
             val original = LinearObjective(longArrayOf(7), longArrayOf(-3), constant = 11)
 
@@ -236,7 +235,7 @@ class BinaryObjectiveViewTest {
     fun `overflowing signed reuse should retain exact costs through a fresh channel`() {
         val problem = Problem(
             1, 1, arrayOf(IntDomain(0, 1)),
-            listOf(ReifiedLinear(0, longArrayOf(1), intArrayOf(0), LinearOp.EQ, 0)),
+            listOf(Linear.reified(Lit.make(0, true), longArrayOf(1), intArrayOf(0), LinearOp.EQ, 0)),
         ).bake()
         val objectives = listOf(
             LinearObjective(intCoefficients = longArrayOf(Long.MIN_VALUE)),
@@ -363,8 +362,8 @@ class BinaryObjectiveViewTest {
         val problem = Problem(
             1, 2, Array(2) { IntDomain(0, 1) },
             listOf(
-                ReifiedLinear(0, longArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                ReifiedLinear(0, longArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
+                Linear.reified(Lit.make(0, true), longArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(0, true), longArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
             ),
         ).bake()
         val original = LinearObjective(longArrayOf(7), longArrayOf(3, 5), constant = 11)

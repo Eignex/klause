@@ -1,6 +1,6 @@
 package com.eignex.klause.localsearch
 
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.solver.objective.FunctionalObjective
 
@@ -40,20 +40,21 @@ internal class ConditionalProductRepair(
         }
         if (!sink.allowsInt(variable)) return
         for (fid in state.projection.intOccurrences[variable]) {
-            val row = state.problem.factors[fid] as? ReifiedLinear ?: continue
+            val row = (state.problem.factors[fid] as? Linear)?.takeIf { it.isReifiedIntegerRow } ?: continue
             if (row.op != LinearOp.EQ || row.vars.size != 1) continue
             val constants = row.integerConstants ?: continue
             if (constants.coeff(0) != 1L || constants.bound !in 0L..1L) continue
             val desired = constants.bound == 0L
-            if (state.assignment.boolValue(row.auxBoolVar) != desired && !sink.allowsBool(row.auxBoolVar)) continue
-            choices(variable, row.auxBoolVar, desired)
+            val aux = row.activatorBoolVar
+            if (state.assignment.boolValue(aux) != desired && !sink.allowsBool(aux)) continue
+            choices(variable, aux, desired)
             if (added >= limit) return
         }
     }
 
     private fun choices(channel: Int, indicator: Int, desired: Boolean) {
         for (fid in state.projection.boolOccurrences[indicator]) {
-            val row = state.problem.factors[fid] as? ReifiedLinear ?: continue
+            val row = (state.problem.factors[fid] as? Linear)?.takeIf { it.isReifiedIntegerRow } ?: continue
             if (row.op != LinearOp.EQ || row.vars.size != 1 || row.vars[0] == channel) continue
             val constants = row.integerConstants ?: continue
             if (constants.coeff(0) != 1L) continue

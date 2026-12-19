@@ -56,7 +56,7 @@ import com.eignex.util.numbers.subExact
  * All products are checked ([mulExact] / [addExact]); an overflow degrades the row to the trivial
  * root bound `cap·M ≥ cap·M.rootMin`, never to a wrapped value. The row is [LpModel.rowGlobal] when its
  * earliest-starts are still the declared ones (so it holds at every solution) and otherwise records
- * the live start lower bounds it leaned on as [LpRowPremises], mirroring the live-big-M `ReifiedLinear`
+ * the live start lower bounds it leaned on as [LpRowPremises], mirroring live-big-M reified `Linear`
  * rows.
  *
  * Optional tasks (presence literals) and variable durations are skipped — the makespan link is then

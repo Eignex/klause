@@ -1,8 +1,8 @@
 package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.config.KlauseConfig
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -190,7 +190,7 @@ internal class FlatZincCompiler(
         val existing = elementBooleanViewFactors.getOrDefault(literal, -1)
         if (existing >= 0) {
             if (!compilingImpliedConstraint) requiredElementBooleanViewFactors.add(existing)
-            return (factors[existing] as ReifiedLinear).vars[0]
+            return (factors[existing] as Linear).vars[0]
         }
         val column = intDomains.size
         intDomains.add(IntDomain(0L, 1L, settings.storage))

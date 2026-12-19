@@ -4,13 +4,10 @@ import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.ExactLinearInvariant
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearInvariant
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.ReifiedLinearInvariant
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.internals.CumulativeLsState
 import com.eignex.klause.factor.table.Element
-import com.eignex.klause.ir.IntegerConstants
-import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Term
 import com.eignex.klause.solver.objective.CapturedIntegerDefinition
@@ -33,14 +30,14 @@ internal class LocalSearchResidualRecorder {
             val degree = state.factorDegree[fid]
             if (degree == 0) continue
             val factor = state.problem.factors[fid]
-            val kind = if (factor is ReifiedLinear) {
+            val kind = if (factor is Linear && factor.isReifiedIntegerRow) {
                 val shape = if (factor.vars.size != 1) {
                     "multi"
                 } else {
                     val domain = state.rootDomains[factor.vars[0]]
                     if (domain.min >= 0L && domain.max <= 1L) "binary" else "unary"
                 }
-                "ReifiedLinear.${factor.op}.$shape"
+                "Linear.reified.${factor.op}.$shape"
             } else {
                 factor::class.simpleName ?: "Unknown"
             }
@@ -87,8 +84,6 @@ internal class LocalSearchResidualRecorder {
             is Linear -> if (!factor.hasRealStorage && factor.isSingleComparison && factor.boolLits.isEmpty()) {
                 exactRowDetails(details, state, fid, factor)
             }
-            is ReifiedLinear -> rowDetails(details, factor.vars, factor.op, factor.integerConstants,
-                if (state.factors[fid] is ReifiedLinearInvariant) state.longPayload[fid] else null)
         }
         return details
     }
@@ -125,27 +120,6 @@ internal class LocalSearchResidualRecorder {
     private fun scalar(value: BigInt): String {
         val bits = value.magnitudeBitLength()
         return if (bits <= MAX_SCALAR_BITS) value.toString() else "omitted:$bits-bits"
-    }
-
-    private fun rowDetails(
-        details: MutableMap<String, String>,
-        vars: IntArray,
-        op: LinearOp,
-        constants: IntegerConstants?,
-        activity: Long?,
-    ) {
-        details["op"] = op.toString()
-        if (constants == null) {
-            details["row"] = "unsupported-constants"
-            details["activity"] = "unsupported-grader"
-            return
-        }
-        details["bound"] = constants.bound.toString()
-        for (i in 0 until minOf(vars.size, MAX_COORDINATES)) {
-            details["term.$i"] = "${constants.coeff(i)}:i${vars[i]}"
-        }
-        details["omittedTerms"] = (vars.size - MAX_COORDINATES).coerceAtLeast(0).toString()
-        details["activity"] = activity?.toString() ?: "unsupported-grader"
     }
 
     private fun definitionDetails(

@@ -4,7 +4,6 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -106,7 +105,7 @@ class ComparisonClauseFoldTest {
             4,
             arrayOf(IntDomain(0, 3), IntDomain(0, 3), IntDomain(1, 1)),
             listOf(
-                ReifiedLinear(0, intArrayOf(-1, 1), intArrayOf(0, 2), LinearOp.LE, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(-1, 1), intArrayOf(0, 2), LinearOp.LE, 0),
                 reif(1, 1, LinearOp.EQ, 1),
                 reif(2, 0, LinearOp.NE, 1),
                 reif(3, 1, LinearOp.GE, 2),
@@ -237,8 +236,13 @@ class ComparisonClauseFoldTest {
         }
     }
 
-    private fun reif(aux: Int, v: Int, op: LinearOp, bound: Int) =
-        ReifiedLinear(auxBoolVar = aux, coeffs = intArrayOf(1), vars = intArrayOf(v), op = op, bound = bound)
+    private fun reif(aux: Int, v: Int, op: LinearOp, bound: Int) = Linear.reified(
+        activatorLit = Lit.make(aux, true),
+        coeffs = intArrayOf(1),
+        vars = intArrayOf(v),
+        op = op,
+        bound = bound,
+    )
 
     private fun problemOf(
         numBool: Int,
@@ -251,8 +255,8 @@ class ComparisonClauseFoldTest {
         numBool = 2,
         domains = arrayOf(IntDomain(0, 3), IntDomain(0, 3), IntDomain(1, 1), IntDomain(1, 1)),
         factors = listOf(
-            ReifiedLinear(0, intArrayOf(1, -1), intArrayOf(0, 2), LinearOp.LE, 0),
-            ReifiedLinear(1, intArrayOf(1, -1), intArrayOf(1, 3), LinearOp.LE, 0),
+            Linear.reified(Lit.make(0, true), intArrayOf(1, -1), intArrayOf(0, 2), LinearOp.LE, 0),
+            Linear.reified(Lit.make(1, true), intArrayOf(1, -1), intArrayOf(1, 3), LinearOp.LE, 0),
             Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
         ),
         openHi = booleanArrayOf(false, false, openConstants, openConstants),
@@ -358,7 +362,7 @@ class ComparisonClauseFoldTest {
             numBool = 2,
             domains = domains,
             factors = listOf(
-                ReifiedLinear(0, intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 2),
+                Linear.reified(Lit.make(0, true), intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 2),
                 reif(1, 2, LinearOp.LE, 1),
                 Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
             ),

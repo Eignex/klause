@@ -3,7 +3,6 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.symmetry.SymmetryHandling
@@ -554,7 +553,7 @@ class FinitePipelineTest {
         val preparation = FinitePipeline.prepare(FinitePipelineRequest(binaryDisjunction(), FiniteEngine.BACKTRACK))
 
         val prepared = preparation.executableProblem()
-        val integerRows = prepared.factors.filter { it is ComparisonClause || it is ReifiedLinear || it is Linear }
+        val integerRows = prepared.factors.filter { it is ComparisonClause || it is Linear }
         assertTrue(integerRows.isEmpty(), "$integerRows")
     }
 
@@ -592,8 +591,8 @@ class FinitePipelineTest {
         numIntVars = 2,
         intDomains = Array(2) { IntDomain(0, 1) },
         factors = arrayOf<Factor>(
-            ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
-            ReifiedLinear(1, intArrayOf(1), intArrayOf(1), LinearOp.GE, 1),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
+            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(1), LinearOp.GE, 1),
             Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 1),
         ),

@@ -4,12 +4,12 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.Assumptions
@@ -47,7 +47,7 @@ class BinaryColumnSubstitutionTest {
                 numBoolVars = 1,
                 numIntVars = 1,
                 intDomains = binary(1),
-                factors = listOf(ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, bound)),
+                factors = listOf(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, bound)),
             )
 
             val result = checkNotNull(substitute(model))
@@ -71,7 +71,9 @@ class BinaryColumnSubstitutionTest {
                 numBoolVars = 1,
                 numIntVars = 1,
                 intDomains = binary(1),
-                factors = listOf(ReifiedLinear(0, longArrayOf(coefficient), intArrayOf(0), op, bound)),
+                factors = listOf(
+                    Linear.reified(Lit.make(0, true), longArrayOf(coefficient), intArrayOf(0), op, bound),
+                ),
             )
             val result = checkNotNull(substitute(model))
             val expected = buildSet {
@@ -97,8 +99,8 @@ class BinaryColumnSubstitutionTest {
             numIntVars = 1,
             intDomains = binary(1),
             factors = listOf(
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                ReifiedLinear(1, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
             ),
         )
 
@@ -117,7 +119,7 @@ class BinaryColumnSubstitutionTest {
                 numIntVars = 2,
                 intDomains = binary(2),
                 factors = listOf(
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, bound),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, bound),
                     Linear(longArrayOf(3, -2), intArrayOf(0, 1), LinearOp.LE, 1L),
                 ),
             )
@@ -150,8 +152,8 @@ class BinaryColumnSubstitutionTest {
                 numIntVars = 2,
                 intDomains = binary(2),
                 factors = listOf(
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, bound),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, bound),
                     Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 1L),
                 ),
             )
@@ -176,7 +178,7 @@ class BinaryColumnSubstitutionTest {
             numBoolVars = 1,
             numIntVars = 1,
             intDomains = binary(1),
-            factors = listOf(ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1)),
+            factors = listOf(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1)),
         )
 
         assertNull(substitute(model, objectiveIntVars = setOf(0)))

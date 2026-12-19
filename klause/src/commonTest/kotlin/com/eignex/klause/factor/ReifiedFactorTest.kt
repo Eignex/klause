@@ -1,7 +1,7 @@
 package com.eignex.klause.factor
 
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -142,7 +142,7 @@ class ReifiedFactorTest {
     }
 
     private fun linearCases(): List<Pair<Problem, (Sample) -> Int>> = LinearOp.entries.map { op ->
-        val factor = ReifiedLinear(0, intArrayOf(2, -1, 1), intArrayOf(0, 1, 0), op, 1)
+        val factor = Linear.reified(Lit.make(0, true), intArrayOf(2, -1, 1), intArrayOf(0, 1, 0), op, 1)
         Problem(1, 2, Array(2) { IntDomain(-1, 1) }, arrayOf<Factor>(factor)) to { s: Sample ->
             val sum = 3 * s.ints[0].toInt() - s.ints[1].toInt()
             val residual = when (op) {

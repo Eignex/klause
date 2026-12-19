@@ -2,7 +2,6 @@ package com.eignex.klause.theory.qflra
 
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
@@ -55,7 +54,7 @@ class QfLiraSolverHintsTest {
         val model = Problem(
             numBoolVars = 1,
             intBounds = openBounds(),
-            factors = arrayOf(ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.LE, 0)),
+            factors = arrayOf(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 0)),
         )
         ExactLiraSearchComponent(model).use { component ->
             assertNull(component.partialPointHints(stop))
@@ -269,7 +268,7 @@ class QfLiraSolverHintsTest {
                             Linear(intArrayOf(1, 1), intArrayOf(0, 1), relation, 1),
                             Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
                             Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
-                            ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
+                            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
                         ),
                     )
                 } else {
@@ -346,7 +345,7 @@ class QfLiraSolverHintsTest {
                     factors = arrayOf(
                         Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
                         Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
-                        ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
+                        Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
                     ),
                 )
             } else {
@@ -801,7 +800,7 @@ class QfLiraSolverHintsTest {
             factors = arrayOf(
                 Clause(intArrayOf(Lit.make(0, false))),
                 Clause(intArrayOf(Lit.make(1, true))),
-                ReifiedLinear(0, intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
                 Linear.reified(
                     Lit.make(1, true),
                     intArrayOf(),
@@ -880,7 +879,7 @@ class QfLiraSolverHintsTest {
         intBounds = openBounds(),
         factors = arrayOf(
             Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
-            ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
         ),
     )
 

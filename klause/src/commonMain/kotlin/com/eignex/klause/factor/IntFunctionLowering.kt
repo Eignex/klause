@@ -1,7 +1,6 @@
 package com.eignex.klause.factor
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -28,7 +27,7 @@ internal object IntFunctionLowering {
         }
         val eqLits = IntArray(args.size) { i ->
             val p = freshBool()
-            out += ReifiedLinear(p, intArrayOf(1, -1), intArrayOf(result, args[i]), LinearOp.EQ, 0)
+            out += Linear.reified(Lit.make(p, true), intArrayOf(1, -1), intArrayOf(result, args[i]), LinearOp.EQ, 0)
             Lit.make(p, true)
         }
         out += Clause(eqLits)

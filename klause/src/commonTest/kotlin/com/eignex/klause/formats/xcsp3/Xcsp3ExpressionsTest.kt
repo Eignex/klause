@@ -1,6 +1,6 @@
 package com.eignex.klause.formats.xcsp3
 
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
@@ -20,7 +20,7 @@ class Xcsp3ExpressionsTest {
 
             assertEquals(small.factors.size, large.factors.size, constraint)
             assertEquals(small.numBoolVars, large.numBoolVars, constraint)
-            assertEquals(3, large.factors.count { it is ReifiedLinear }, constraint)
+            assertEquals(3, large.factors.count { it is Linear && it.isEquivalent }, constraint)
         }
     }
 

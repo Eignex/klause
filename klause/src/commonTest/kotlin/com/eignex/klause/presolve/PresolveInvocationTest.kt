@@ -2,7 +2,6 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Element
@@ -419,8 +418,8 @@ class PresolveInvocationTest {
             val source = Problem(
                 2, integers, Array(integers) { IntDomain(0, 3) },
                 listOf(
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
-                    ReifiedLinear(1, intArrayOf(1), intArrayOf(1), LinearOp.GE, 2),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
+                    Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(1), LinearOp.GE, 2),
                     Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
                 ),
                 numRealVars = reals,

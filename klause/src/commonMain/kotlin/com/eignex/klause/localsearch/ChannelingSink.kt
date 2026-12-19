@@ -1,6 +1,6 @@
 package com.eignex.klause.localsearch
 
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.Move
@@ -58,7 +58,7 @@ class ChannelingSink internal constructor(intVar: Int, newValue: Long) {
     private fun carryBinaryChannels(state: LocalSearchState, boolVar: Int, eligibility: MoveSink) {
         val desired = !state.assignment.boolValue(boolVar)
         for (fid in state.projection.boolOccurrences[boolVar]) {
-            val row = state.problem.factors[fid] as? ReifiedLinear ?: continue
+            val row = (state.problem.factors[fid] as? Linear)?.takeIf { it.isReifiedIntegerRow } ?: continue
             val value = binaryChannelValue(state, row, desired) ?: continue
             val variable = row.vars[0]
             if (isPinned(variable) || !eligibility.allowsInt(variable)) continue
@@ -68,7 +68,7 @@ class ChannelingSink internal constructor(intVar: Int, newValue: Long) {
         }
     }
 
-    private fun binaryChannelValue(state: LocalSearchState, row: ReifiedLinear, desired: Boolean): Long? {
+    private fun binaryChannelValue(state: LocalSearchState, row: Linear, desired: Boolean): Long? {
         if (row.op != LinearOp.EQ || row.vars.size != 1) return null
         val constants = row.integerConstants ?: return null
         if (constants.coeff(0) != 1L || constants.bound !in 0L..1L) return null

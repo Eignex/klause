@@ -1,10 +1,10 @@
 package com.eignex.klause.count
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
@@ -13,7 +13,7 @@ import com.eignex.util.collections.Bits
 
 // Channels integer variables to fresh Boolean bits so XOR-hash counting and sampling range over integer values
 // without bit-blasting the problem. For `x` in `[min, max]`, width `w = ceil(log2(max - min + 1))` adds 0/1
-// integers `c(i)` with a Linear `x = min + Σ 2^i·c(i)`, and bits `b(i) ↔ (c(i) == 1)` by ReifiedLinear; the hashes
+// integers `c(i)` with a Linear `x = min + Σ 2^i·c(i)`, and bits `b(i) ↔ (c(i) == 1)` by reified Linear; the hashes
 // range over the `b(i)`. The binary encoding is a bijection on in-domain values, since x's own domain rules out
 // patterns outside it, so distinct bit patterns count distinct values while every original factor stays native.
 internal object IntBitChannel {
@@ -76,8 +76,8 @@ internal object IntBitChannel {
                 extraDomains.add(IntDomain(0, 1))
                 // bit ↔ (channelInt == 1), the bool2int bridge.
                 extraFactors.add(
-                    ReifiedLinear(
-                        auxBoolVar = bit,
+                    Linear.reified(
+                        activatorLit = Lit.make(bit, true),
                         coeffs = intArrayOf(1),
                         vars = intArrayOf(channelInt),
                         op = LinearOp.EQ,

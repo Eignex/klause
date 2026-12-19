@@ -126,7 +126,7 @@ an equality without an admitted pivot is not scored. The estimate describes
 construction size; downstream search still determines total cost.
 
 The same policy can fold an asserted integer definition through word-sized
-`ReifiedLinear` consumers, keeping the channel's Boolean output and comparison in
+reified `Linear` consumers, keeping the channel's Boolean output and comparison in
 both directions; conditional equalities never supply asserted pivots, and coefficient
 checks, the per-row absorption cap and carried domain bounds apply as for
 unconditional rows. Single-partner unit translations and sign reversals also keep

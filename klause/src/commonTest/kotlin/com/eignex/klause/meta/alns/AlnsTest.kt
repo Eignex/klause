@@ -4,7 +4,6 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.ir.BoolFoldDefinition
@@ -156,7 +155,7 @@ class AlnsTest {
             intArrayOf(1, 6), intArrayOf(3, 7), longArrayOf(), longArrayOf(1, 1),
             widthVars = intArrayOf(5, 8),
         )
-        val border = ReifiedLinear(0, longArrayOf(1), intArrayOf(1), LinearOp.LE, 2L)
+        val border = Linear.reified(Lit.make(0, true), longArrayOf(1), intArrayOf(1), LinearOp.LE, 2L)
         return Problem(1, 9, arrayOf(
             IntDomain(0, 0), IntDomain(2, 5), IntDomain(0, 0), IntDomain(0, 0),
             IntDomain(2, 2), IntDomain(2, 2), IntDomain(7, 7), IntDomain(0, 0), IntDomain(2, 2),

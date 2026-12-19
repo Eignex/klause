@@ -1,7 +1,6 @@
 package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -126,7 +125,7 @@ class OriginalClauseSubsumptionTest {
 
     @Test
     fun `source scheduling should preserve objective columns and mixed theory participation when counting`() {
-        val channel = ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.GE, 1)
+        val channel = Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 1)
         val realRow = Linear(
             intVars = intArrayOf(),
             intCoeffs = doubleArrayOf(),

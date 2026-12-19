@@ -1,7 +1,6 @@
 package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -39,7 +38,7 @@ class LpEmissionTest {
     @Test
     fun `reified emissions read the live domain layout`() {
         val problem = Problem(1, 1, arrayOf(IntDomain(0, 10)), arrayOf<Factor>(
-            ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.GE, 8),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 8),
         ))
         val cache = LpEmissionCache(CpToLpRelaxation(problem, null))
 
@@ -76,7 +75,7 @@ class LpEmissionTest {
     @Test
     fun `restored cached emissions should add no construction charge`() {
         val problem = Problem(1, 1, arrayOf(IntDomain(0, 10)), arrayOf<Factor>(
-            ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.GE, 8),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 8),
         ))
         val root = problem.finiteIntDomain(0)
         var live = root
@@ -102,7 +101,7 @@ class LpEmissionTest {
             1,
             1,
             arrayOf(IntDomain(0, 10)),
-            arrayOf<Factor>(ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.GE, 8)),
+            arrayOf<Factor>(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 8)),
         )
         val rootDomain = problem.finiteIntDomain(0)
         var live = rootDomain
@@ -173,7 +172,7 @@ class LpEmissionTest {
             1,
             1,
             arrayOf(IntDomain(0, 10)),
-            arrayOf<Factor>(ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.GE, 8)),
+            arrayOf<Factor>(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 8)),
         )
         var live = problem.finiteIntDomain(0)
         val domains = object : RelaxationDomains {

@@ -2,7 +2,6 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
@@ -100,8 +99,8 @@ private fun intHeavyCase(): LocalSearchStateCase {
 private fun mixedReifiedCase(): LocalSearchStateCase {
     val intDomains = arrayOf(IntDomain(-2, 3), IntDomain(-2, 3))
     val factors = arrayOf<Factor>(
-        ReifiedLinear(
-            auxBoolVar = 0,
+        Linear.reified(
+            activatorLit = Lit.make(0, true),
             coeffs = intArrayOf(2, -1),
             vars = intArrayOf(0, 1),
             op = LinearOp.LE,

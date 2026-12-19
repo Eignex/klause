@@ -1,6 +1,6 @@
 package com.eignex.klause.localsearch
 
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -92,16 +92,16 @@ private class PartitionMove(
         for (i in 0 until changedInputs.size) {
             for (id in state.projection.intOccurrences[changedInputs[i]]) {
                 state.checkScoringWork()
-                val row = state.problem.factors[id] as? ReifiedLinear ?: continue
+                val row = (state.problem.factors[id] as? Linear)?.takeIf { it.isReifiedIntegerRow } ?: continue
                 if (!seen.add(id)) continue
                 val truth = equalityTruth(row) ?: continue
-                if (!addIndicator(row.auxBoolVar, truth)) return false
+                if (!addIndicator(row.activatorBoolVar, truth)) return false
             }
         }
         return true
     }
 
-    private fun equalityTruth(row: ReifiedLinear): Boolean? {
+    private fun equalityTruth(row: Linear): Boolean? {
         if (row.op != LinearOp.EQ && row.op != LinearOp.NE) return null
         val constants = row.integerConstants ?: return null
         val vars = row.vars
@@ -140,13 +140,13 @@ private class PartitionMove(
         if (sink.allowsBool(variable)) parts.add(Move.BoolFlip(variable))
         for (id in state.projection.boolOccurrences[variable]) {
             state.checkScoringWork()
-            val row = state.problem.factors[id] as? ReifiedLinear ?: continue
+            val row = (state.problem.factors[id] as? Linear)?.takeIf { it.isReifiedIntegerRow } ?: continue
             if (!addBinaryChannel(row, truth)) return false
         }
         return true
     }
 
-    private fun addBinaryChannel(row: ReifiedLinear, truth: Boolean): Boolean {
+    private fun addBinaryChannel(row: Linear, truth: Boolean): Boolean {
         if (row.op != LinearOp.EQ || row.vars.size != 1) return true
         val constants = row.integerConstants ?: return true
         if (constants.coeff(0) != 1L || constants.bound !in 0L..1L) return true

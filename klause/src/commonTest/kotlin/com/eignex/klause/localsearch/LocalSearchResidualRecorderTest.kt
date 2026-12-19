@@ -2,7 +2,6 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.table.Element
@@ -163,7 +162,7 @@ class LocalSearchResidualRecorderTest {
             val coefficients = IntArray(18) { if (it % 2 == 0) 3 else -2 }
             val vars = IntArray(18) { it }
             val factor = if (reified) {
-                ReifiedLinear(0, coefficients, vars, LinearOp.EQ, 14)
+                Linear.reified(Lit.make(0, true), coefficients, vars, LinearOp.EQ, 14)
             } else {
                 Linear(coefficients, vars, LinearOp.EQ, 14)
             }
@@ -313,13 +312,13 @@ class LocalSearchResidualRecorderTest {
             val coeff = if (wideConstants) wide else bigIntOf(Long.MAX_VALUE)
             val factor = if (wideConstants) {
                 if (reified) {
-                    ReifiedLinear(0, intArrayOf(0), arrayOf(wide), LinearOp.EQ, bigIntOf(0))
+                    Linear.reified(Lit.make(0, true), intArrayOf(0), arrayOf(wide), LinearOp.EQ, bigIntOf(0))
                 } else {
                     Linear(intArrayOf(0), arrayOf(wide), LinearOp.EQ, bigIntOf(0))
                 }
             } else {
                 if (reified) {
-                    ReifiedLinear(0, longArrayOf(Long.MAX_VALUE), intArrayOf(0), LinearOp.EQ, 0L)
+                    Linear.reified(Lit.make(0, true), longArrayOf(Long.MAX_VALUE), intArrayOf(0), LinearOp.EQ, 0L)
                 } else {
                     Linear(longArrayOf(Long.MAX_VALUE), intArrayOf(0), LinearOp.EQ, 0L)
                 }
@@ -335,17 +334,10 @@ class LocalSearchResidualRecorderTest {
 
             val details = assertNotNull(recorder.best).factors.single().details
             assertEquals("EQ", details["op"])
-            if (reified) {
-                assertEquals("unsupported-grader", details["activity"])
-                assertEquals(if (wideConstants) "unsupported-constants" else null, details["row"])
-                assertEquals(if (wideConstants) null else "${Long.MAX_VALUE}:i0", details["term.0"])
-                assertEquals(if (wideConstants) null else "0", details["bound"])
-            } else {
-                assertEquals(coeff.toString(), details["activity"])
-                assertEquals(null, details["row"])
-                assertEquals("$coeff:i0", details["term.0"])
-                assertEquals("0", details["bound"])
-            }
+            assertEquals(coeff.toString(), details["activity"])
+            assertEquals(null, details["row"])
+            assertEquals("$coeff:i0", details["term.0"])
+            assertEquals("0", details["bound"])
         }
     }
 
@@ -461,7 +453,7 @@ class LocalSearchResidualRecorderTest {
                     1,
                     vars.size,
                     domains,
-                    arrayOf<Factor>(ReifiedLinear(0, IntArray(vars.size) { 1 }, vars, op, 1)),
+                    arrayOf<Factor>(Linear.reified(Lit.make(0, true), IntArray(vars.size) { 1 }, vars, op, 1)),
                 )
                 val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
                 for (v in vars) state.assignment.setInt(v, 0)
@@ -471,8 +463,9 @@ class LocalSearchResidualRecorderTest {
 
                 recorder.observe(state)
 
+                val expectedOp = if (op == LinearOp.GE) LinearOp.LE else op
                 assertEquals(1L, recorder.best?.cost)
-                assertEquals(mapOf("ReifiedLinear.$op.$shape" to 1L), recorder.best?.byKind)
+                assertEquals(mapOf("Linear.reified.$expectedOp.$shape" to 1L), recorder.best?.byKind)
             }
         }
     }
@@ -550,7 +543,7 @@ class LocalSearchResidualRecorderTest {
                 17,
                 Array(17) { IntDomain(0, 3) },
                 arrayOf<Factor>(
-                    ReifiedLinear(16, IntArray(17) { 1 }, IntArray(17) { it }, LinearOp.GE, 1),
+                    Linear.reified(Lit.make(16, true), IntArray(17) { 1 }, IntArray(17) { it }, LinearOp.GE, 1),
                     Clause(IntArray(17) { Lit.make(it, true) }),
                 ),
             )
@@ -580,7 +573,7 @@ class LocalSearchResidualRecorderTest {
                 1 -> intArrayOf(1)
                 else -> intArrayOf(1, 2)
             }
-            ReifiedLinear(fid, IntArray(vars.size) { 1 }, vars, LinearOp.entries[fid / 3], 1)
+            Linear.reified(Lit.make(fid, true), IntArray(vars.size) { 1 }, vars, LinearOp.entries[fid / 3], 1)
         }
         val problem = Problem(12, 3, arrayOf(IntDomain(0, 1), IntDomain(0, 3), IntDomain(0, 3)), factors)
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
@@ -595,7 +588,7 @@ class LocalSearchResidualRecorderTest {
         recorder.observe(state)
 
         assertEquals(12L, recorder.best?.cost)
-        assertEquals(12, recorder.best?.byKind?.size)
+        assertEquals(9, recorder.best?.byKind?.size)
         assertEquals(8, recorder.best?.factors?.size)
         assertEquals(8, recorder.best?.factors?.map { it.kind }?.distinct()?.size)
     }

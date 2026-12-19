@@ -1,7 +1,6 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -395,7 +394,7 @@ class RootProbingPassTest {
     @Test
     fun `root probes should preserve saved integer phases`() {
         val source = Problem(1, 1, arrayOf(IntDomain(0, 1)), arrayOf<Factor>(
-            ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
         ))
         val session = PropagationSession(source.bake(), nativeSat = false)
         val params = BacktrackParams(rootProbeBatch = 1, phaseSaving = true)

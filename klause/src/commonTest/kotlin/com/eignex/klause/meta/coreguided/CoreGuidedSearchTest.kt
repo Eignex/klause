@@ -6,7 +6,6 @@ import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.InputOrder
 import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.formats.dimacs.Dimacs
@@ -980,7 +979,7 @@ class CoreGuidedSearchTest {
     @Test
     fun `an eager threshold view of the pair cover should reach the same floor with a wider core`() {
         val channels = longArrayOf(3, 3, 3, 8, 10, 11).mapIndexed { selector, value ->
-            ReifiedLinear(selector, longArrayOf(1), intArrayOf(selector % 3), LinearOp.GE, value)
+            Linear.reified(Lit.make(selector, true), longArrayOf(1), intArrayOf(selector % 3), LinearOp.GE, value)
         }
         val problem = pairCover(6, channels).bake()
         val floors = mutableListOf<Double>()

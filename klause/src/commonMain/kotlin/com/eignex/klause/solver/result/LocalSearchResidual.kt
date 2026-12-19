@@ -6,7 +6,7 @@ data class LocalSearchResidual(
     val cost: Long,
     /**
      * Nonzero graded violation totals from the same assignment as [cost], keyed by factor class name.
-     * Reified linear rows use `ReifiedLinear.<op>.<shape>`: `binary` for one input bounded to 0..1,
+     * Reified integer linear rows use `Linear.reified.<op>.<shape>`: `binary` for one input bounded to 0..1,
      * `unary` for another single input, and `multi` for multiple inputs. Each degree appears once.
      */
     val byKind: Map<String, Long>,

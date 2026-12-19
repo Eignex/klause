@@ -1,6 +1,6 @@
 package com.eignex.klause.localsearch
 
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.randomValue
@@ -106,7 +106,7 @@ internal class LiteralChannelRepair(
     private fun searchedChoices(channel: Int, indicator: Int, desired: Boolean, remaining: Int): Int {
         var added = 0
         for (fid in state.projection.boolOccurrences[indicator]) {
-            val row = state.problem.factors[fid] as? ReifiedLinear ?: continue
+            val row = (state.problem.factors[fid] as? Linear)?.takeIf { it.isReifiedIntegerRow } ?: continue
             if (row.op != LinearOp.EQ || row.vars.size != 1 || row.vars[0] == channel) continue
             val constants = row.integerConstants ?: continue
             val variable = row.vars[0]

@@ -1,6 +1,6 @@
 package com.eignex.klause.formats.flatzinc
 
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Lit
@@ -37,7 +37,7 @@ class FlatZincBoolConstraintsTest {
         val program = parseFlatZinc(source)
         val (first, second) = program.problem.factors.filterIsInstance<Element>()
 
-        assertEquals(2, program.problem.factors.count { it is ReifiedLinear })
+        assertEquals(2, program.problem.factors.count { it is Linear && it.isEquivalent })
         assertEquals(listOf(second.result.toLong(), first.result.toLong(), second.result.toLong()), first.arr.toList())
         assertEquals(listOf(first.result.toLong(), second.result.toLong(), first.result.toLong()), second.arr.toList())
     }
@@ -83,11 +83,11 @@ class FlatZincBoolConstraintsTest {
 
             val implied = checkNotNull(problem.impliedFactorMask)
             val ordinaryChannelVars = problem.factors.indices.filter { !implied[it] }.mapNotNull {
-                (problem.factors[it] as? ReifiedLinear)?.auxBoolVar
+                (problem.factors[it] as? Linear)?.takeIf(Linear::isEquivalent)?.activatorBoolVar
             }
 
             assertEquals(listOf(program.boolVarsByName.getValue("a")), ordinaryChannelVars, "$symmetryFirst")
-            assertEquals(3, problem.factors.count { it is ReifiedLinear }, "$symmetryFirst")
+            assertEquals(3, problem.factors.count { it is Linear && it.isEquivalent }, "$symmetryFirst")
         }
     }
 }

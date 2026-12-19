@@ -4,7 +4,6 @@ import com.eignex.klause.factor.IntFunctionLowering
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.table.Element
@@ -36,7 +35,7 @@ internal fun FlatZincCompiler.emitIntCmp(c: FznConstraint) {
 internal fun FlatZincCompiler.postLinear(coeffs: LongArray, vars: IntArray, op: LinearOp, bound: Long, reifyLit: Int?) {
     factors.add(
         if (reifyLit != null) {
-            ReifiedLinear(Lit.variable(reifyLit), coeffs, vars, op, bound)
+            Linear.reified(Lit.make(Lit.variable(reifyLit), true), coeffs, vars, op, bound)
         } else {
             Linear(coeffs, vars, op, bound)
         },
@@ -274,10 +273,10 @@ internal fun FlatZincCompiler.emitIntCmpReif(c: FznConstraint) {
         "int_gt_reif" -> LinearOp.GE to 1
         else -> failHere("unhandled reified int cmp `${c.name}`")
     }
-    factors.add(ReifiedLinear(r, coeffs, vars, op, bound))
+    factors.add(Linear.reified(Lit.make(r, true), coeffs, vars, op, bound))
 }
 
-// guard → C: ReifiedLinear is biconditional only, so a fresh cond ↔ C plus the clause ¬guard ∨ cond.
+// guard → C: emit a biconditional cond ↔ C plus the clause ¬guard ∨ cond.
 private fun FlatZincCompiler.postHalfReified(
     coeffs: IntArray,
     vars: IntArray,
@@ -286,7 +285,7 @@ private fun FlatZincCompiler.postHalfReified(
     guardLit: Int,
 ) {
     val cond = allocBool("__imp_$numBoolVars")
-    factors.add(ReifiedLinear(cond, coeffs, vars, op, bound))
+    factors.add(Linear.reified(Lit.make(cond, true), coeffs, vars, op, bound))
     factors.add(Clause(intArrayOf(Lit.negate(guardLit), Lit.make(cond, true))))
 }
 

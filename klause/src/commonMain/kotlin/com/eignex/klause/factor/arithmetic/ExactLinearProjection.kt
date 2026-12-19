@@ -23,22 +23,6 @@ import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
 
-internal fun ReifiedLinear.propagationView(): Propagator =
-    constants.reifiedPropagationView(auxBoolVar, boolVars, intVars, vars, op)
-
-private fun IntegralConstants.reifiedPropagationView(
-    activator: Int,
-    boolVars: IntArray,
-    intVars: IntArray,
-    vars: IntArray,
-    relation: LinearOp,
-): Propagator = if (this is IntegerConstants && permitsCompactPropagation(reified = true)) {
-    ReifiedLinearPropagator(activator, boolVars, intVars, coeffs, vars, relation, bound)
-} else {
-    val coefficients = Array(vars.size) { exactCoeff(it) }
-    WideReifiedLinearPropagator(activator, boolVars, intVars, coefficients, vars, relation, exactBound)
-}
-
 internal fun IntegerConstants.permitsCompactPropagation(reified: Boolean): Boolean {
     // Endpoint complements can escape Long, and a widened interval cannot certify either endpoint.
     if (reified && (bound == Long.MIN_VALUE || bound == Long.MAX_VALUE)) return false

@@ -3,7 +3,7 @@ package com.eignex.klause.formats.flatzinc
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.localsearch.LocalSearchModel
@@ -141,7 +141,10 @@ class FlatZincIntConstraintsTest {
 
                 val program = FlatZincCompiler(model, booleanZeroSumClauseLimit = limit).compile()
 
-                assertEquals(if (limit == 6) 5 else 2, program.problem.factors.count { it is ReifiedLinear })
+                assertEquals(
+                    if (limit == 6) 5 else 2,
+                    program.problem.factors.count { it is Linear && it.isEquivalent },
+                )
             }
         }
     }

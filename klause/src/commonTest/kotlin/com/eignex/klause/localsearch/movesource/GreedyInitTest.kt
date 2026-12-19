@@ -2,7 +2,6 @@ package com.eignex.klause.localsearch.movesource
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.Factor
@@ -29,7 +28,7 @@ class GreedyInitTest {
             1,
             arrayOf(IntDomain(0, 1)),
             arrayOf<Factor>(
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
                 Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
                 Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
             ),
@@ -54,7 +53,7 @@ class GreedyInitTest {
             3,
             arrayOf(IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 4)),
             arrayOf<Factor>(Product(0, 1, 2)) + Array<Factor>(3) { bool ->
-                ReifiedLinear(bool, intArrayOf(1), intArrayOf(2), LinearOp.EQ, 2)
+                Linear.reified(Lit.make(bool, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 2)
             },
         )
         val state = freshState(problem, 7L)
@@ -80,8 +79,8 @@ class GreedyInitTest {
             Array(3) { IntDomain(0, 2) },
             arrayOf<Factor>(
                 AllDifferent(intArrayOf(0, 1, 2), 0, 3),
-                ReifiedLinear(0, intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
-                ReifiedLinear(0, intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
             ),
         )
         val state = freshState(problem, 7L)

@@ -6,7 +6,6 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.factor.arithmetic.LinearStorage
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.splitRealConsts
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRowSet
@@ -49,20 +48,6 @@ internal class LinearPayload(
     @Serializable(with = BigIntSerializer::class) val upperDivisor: BigInt = BIG_ONE,
     val reification: Linear.Reification = Linear.Reification.NONE,
     val activatorLit: Int? = null,
-)
-
-@Serializable
-internal class ReifiedLinearPayload(
-    val reified: Int,
-    val vars: IntArray,
-    val op: LinearOp,
-    val coefficients: LongArray? = null,
-    val bound: Long? = null,
-    val wideCoefficients: List<
-        @Serializable(with = BigIntSerializer::class)
-        BigInt,
-        >? = null,
-    @Serializable(with = BigIntSerializer::class) val wideBound: BigInt? = null,
 )
 
 @Serializable
@@ -301,22 +286,6 @@ private fun exactIntervalCoeffs(
 
 internal fun linearFactorCodecs(): List<FactorCodec<*, *>> = listOf(
     factorCodec<Linear, LinearPayload>("linear", { it.payload() }, { it.toLinear() }),
-    factorCodec<ReifiedLinear, ReifiedLinearPayload>(
-        "reifiedLinear",
-        { row ->
-            val c = row.constants
-            ReifiedLinearPayload(
-                row.auxBoolVar, row.vars, row.op, c.longCoefficients, c.longBound, c.wideCoefficients, c.wideBound,
-            )
-        },
-        { p ->
-            integralRow(
-                p.coefficients, p.bound, p.wideCoefficients, p.wideBound,
-                { coeffs, bound -> ReifiedLinear(p.reified, coeffs, p.vars, p.op, bound) },
-                { coeffs, bound -> ReifiedLinear(p.reified, p.vars, coeffs, p.op, bound) },
-            )
-        },
-    ),
     factorCodec<LinearIndicator, LinearIndicatorPayload>(
         "linearIndicator",
         { LinearIndicatorPayload(it.indicator, it.whenOne, it.row.payload()) },

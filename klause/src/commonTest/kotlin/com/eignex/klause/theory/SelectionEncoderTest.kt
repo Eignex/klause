@@ -5,12 +5,12 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.propagation.NoPropagator
@@ -270,7 +270,7 @@ class SelectionEncoderTest {
             IntBounds.fromModelBounds(LongArray(2), LongArray(2), open, open),
             arrayOf<Factor>(
                 Element(0, 1, longArrayOf(4, 9), arrIsVars = false, indexOffset = -2),
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, -2),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, -2),
                 Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 9),
             ),
         )

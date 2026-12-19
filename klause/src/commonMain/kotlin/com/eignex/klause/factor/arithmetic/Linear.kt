@@ -94,6 +94,9 @@ class Linear private constructor(
     /** Whether this factor is an unconditional, single-comparison integral row over integer columns alone. */
     val isPlainIntegerRow: Boolean get() = isUnconditional && isSingleComparison && isIntegerOnly && !hasRealStorage
 
+    internal val isReifiedIntegerRow: Boolean
+        get() = isEquivalent && isSingleComparison && isIntegerOnly && !hasRealStorage
+
     /** Whether coefficients and endpoints are stored in arbitrary-precision [BigInt] form. */
     val hasWideStorage: Boolean get() = storage is LinearStorage.Wide
 

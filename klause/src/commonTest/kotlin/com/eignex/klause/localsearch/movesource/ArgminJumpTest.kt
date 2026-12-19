@@ -2,7 +2,6 @@ package com.eignex.klause.localsearch.movesource
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
@@ -80,8 +79,8 @@ class ArgminJumpTest {
             2,
             arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
             arrayOf<Factor>(
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
                 Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
             ),
         )
@@ -110,8 +109,8 @@ class ArgminJumpTest {
             2,
             arrayOf(IntDomain(0, 3), IntDomain(0, 1)),
             arrayOf<Factor>(
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
             ),
         )
         val lowered = Problem(
@@ -177,7 +176,7 @@ class ArgminJumpTest {
             1,
             arrayOf(IntDomain(0, 1)),
             arrayOf<Factor>(
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
                 Clause(intArrayOf(Lit.make(0, true))),
                 Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
             ),
@@ -201,7 +200,7 @@ class ArgminJumpTest {
                 1,
                 arrayOf(IntDomain(0, upper.toLong())),
                 arrayOf<Factor>(
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
                     Clause(intArrayOf(Lit.make(0, true))),
                     Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, upper),
                 ),
@@ -221,8 +220,8 @@ class ArgminJumpTest {
         for (protection in listOf("source pin", "indicator pin", "Boolean pin", "source owner", "indicator owner")) {
             val ownerVar = if (protection == "indicator owner") 1 else 0
             val factors = arrayOf<Factor>(
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
                 Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
             ) + if (protection.endsWith("owner")) {
                 arrayOf<Factor>(AllDifferent(intArrayOf(ownerVar, 2), 0, 2))
@@ -285,8 +284,8 @@ class ArgminJumpTest {
             2,
             arrayOf(IntDomain(0, 3).excludeValue(1).excludeValue(2), IntDomain(0, 1)),
             arrayOf<Factor>(
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
                 Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
             ),
         )
@@ -312,8 +311,8 @@ class ArgminJumpTest {
                 3,
                 arrayOf(domain, IntDomain(0, 1), IntDomain(0, 2)),
                 arrayOf<Factor>(
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                    ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
                 ),
             )
             val factors = arrayOf<Factor>(source.factors[0], Clause(intArrayOf(Lit.make(0, false)))) +

@@ -4,7 +4,6 @@ import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.arithmetic.hasLiveLpCoefficients
 import com.eignex.klause.factor.arithmetic.indicatedLinearForm
@@ -70,11 +69,11 @@ import kotlin.time.TimeSource
  * pulling variable bounds live from the current search node.
  *
  * ## What is encoded
- *  - [Linear]: one row, `LE`/`GE`/`EQ` mapped directly; `NE` is not LP-relaxable and is skipped.
+ *  - [Linear]: unconditional rows (`LE`/`GE`/`EQ` mapped directly; `NE` skipped) and reified indicator
+ *    rows via tight big-M.
  *  - [Cardinality], [Clause], [PseudoBoolean]: linear rows over the Boolean fan-in. A positive
  *    literal contributes `x_b`, a negative literal `1 − x_b`; the constant folds into the row's
  *    right-hand side.
- *  - [ReifiedLinear]: indicator rows via tight big-M.
  *  - [ArrayMinMax]: the extremum's envelope — `result ≥ xs(i)` for `max`, `result ≤ xs(i)` for
  *    `min`, one row per operand. Sound; the tight face (result equals some operand) is not a
  *    single LP cut, so only the envelope side is emitted.
@@ -251,7 +250,7 @@ internal class CpToLpRelaxation(
     }.iterator()
 
     private fun hasLiveDomainCoefficients(factor: Factor): Boolean =
-        factor is ReifiedLinear || factor is ReifiedPseudoBoolean || factor is ReifiedCardinality ||
+        factor is ReifiedPseudoBoolean || factor is ReifiedCardinality ||
             (factor is Element && factor.isReal) || factor.indicatedLinearForm != null
 
     // Per-hull dense-tableau caps, shared with LpAutoConfig's size guard so it estimates each enabled hull

@@ -4,13 +4,13 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.AffinePivotOrder
 import com.eignex.klause.presolve.PresolveConfig
@@ -119,7 +119,7 @@ class AffineEliminationTest {
             for (op in LinearOp.entries) {
                 val source = Problem(1, 3, Array(3) { IntDomain(0, 4) }, listOf(
                     Linear(intArrayOf(1, -1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
-                    ReifiedLinear(0, intArrayOf(2, -1), intArrayOf(0, 1), op, 2),
+                    Linear.reified(Lit.make(0, true), intArrayOf(2, -1), intArrayOf(0, 1), op, 2),
                 ))
                 val config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1)
                     .withAffinePivotOrder(AffinePivotOrder.REWRITE_COST)
@@ -160,7 +160,7 @@ class AffineEliminationTest {
     @Test
     fun `a conditional equality should not supply an asserted affine pivot`() {
         val source = Problem(1, 2, Array(2) { IntDomain(0, 4) },
-            listOf(ReifiedLinear(0, intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1)))
+            listOf(Linear.reified(Lit.make(0, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1)))
 
         val res = Presolver.runSource(
             source,
@@ -175,7 +175,7 @@ class AffineEliminationTest {
     fun `an overflowing channel coefficient should retain the asserted definition`() {
         val source = Problem(1, 3, Array(3) { IntDomain(0, 4) }, listOf(
             Linear(intArrayOf(1, -2, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
-            ReifiedLinear(0, longArrayOf(Long.MAX_VALUE), intArrayOf(0), LinearOp.LE, 1),
+            Linear.reified(Lit.make(0, true), longArrayOf(Long.MAX_VALUE), intArrayOf(0), LinearOp.LE, 1),
         ))
 
         val res = Presolver.runSource(
@@ -412,9 +412,9 @@ class AffineEliminationTest {
         val source = Problem(2, 3, Array(3) { IntDomain(0, 4) }, listOf(
             Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
             Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.EQ, 0),
-            ReifiedLinear(1, intArrayOf(1, 2), intArrayOf(0, 1), LinearOp.LE, 6),
+            Linear.reified(Lit.make(1, true), intArrayOf(1, 2), intArrayOf(0, 1), LinearOp.LE, 6),
         ))
-        val expected = ReifiedLinear(1, intArrayOf(3), intArrayOf(2), LinearOp.LE, 6)
+        val expected = Linear.reified(Lit.make(1, true), intArrayOf(3), intArrayOf(2), LinearOp.LE, 6)
 
         val res = Presolver.run(
             source.bake(),

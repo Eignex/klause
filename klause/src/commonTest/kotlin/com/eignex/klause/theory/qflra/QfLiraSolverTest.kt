@@ -2,7 +2,6 @@ package com.eignex.klause.theory.qflra
 
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
@@ -205,9 +204,9 @@ class QfLiraSolverTest {
     @Test
     fun `incremental nested siblings should preserve the surviving source scope`() {
         val source = Problem(3, intBounds = openBounds(), factors = arrayOf(
-            ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
-            ReifiedLinear(1, intArrayOf(1), intArrayOf(0), LinearOp.LE, -2),
-            ReifiedLinear(2, intArrayOf(1), intArrayOf(0), LinearOp.LE, -4),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
+            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, -2),
+            Linear.reified(Lit.make(2, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, -4),
         ))
         ExactLiraSearchComponent(source).use { component ->
             component.useIncrementalLinearPropagation()
@@ -261,8 +260,8 @@ class QfLiraSolverTest {
     @Test
     fun `incremental prepared rows should reassert an opposite guard after backtracking`() {
         val source = Problem(3, intBounds = openBounds(), factors = arrayOf(
-            ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
-            ReifiedLinear(1, intArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
+            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
         ))
         val prepared = assertNotNull(prepareExactLiraSource(source, ExecutionControl.Never))
         prepared.open().use { component ->
@@ -369,8 +368,8 @@ class QfLiraSolverTest {
     @Test
     fun `automatic partial propagation should not retain a consequence in the opposite branch`() {
         val model = Problem(2, intBounds = openBounds(), factors = arrayOf(
-            ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
-            ReifiedLinear(1, intArrayOf(1), intArrayOf(0), LinearOp.LE, 2),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
+            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 2),
         ))
         for (cached in listOf(false, true)) {
             ExactLiraSearchComponent(model).use { component ->
@@ -418,8 +417,8 @@ class QfLiraSolverTest {
     @Test
     fun `partial interval propagation should decline after a required bound retracts`() {
         val model = Problem(2, intBounds = openBounds(), factors = arrayOf(
-            ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
-            ReifiedLinear(1, intArrayOf(1), intArrayOf(0), LinearOp.LE, 2),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
+            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 2),
         ))
         ExactLiraSearchComponent(model).use { component ->
             val session = SearchSession(listOf(component))
@@ -481,7 +480,7 @@ class QfLiraSolverTest {
             intBounds = openBounds(2),
             factors = arrayOf(
                 Clause(intArrayOf(Lit.make(0, true))),
-                ReifiedLinear(2, intArrayOf(2, 3), intArrayOf(0, 1), LinearOp.LE, 1),
+                Linear.reified(Lit.make(2, true), intArrayOf(2, 3), intArrayOf(0, 1), LinearOp.LE, 1),
             ),
         )
         var checks = 0
@@ -502,7 +501,7 @@ class QfLiraSolverTest {
 
     @Test
     fun `a Boolean term in an arithmetic row should trigger partial propagation`() {
-        val source = ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.LE, 0)
+        val source = Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 0)
         val factor = object : Factor by source {
             override val linearForm: LinearForm = LinearForm.Conjunction(
                 listOf(
@@ -655,7 +654,7 @@ class QfLiraSolverTest {
             intBounds = openBounds(),
             factors = arrayOf(
                 Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.LE, 10),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 10),
             ),
         )
         val component = ExactLiraSearchComponent(model)
@@ -686,7 +685,7 @@ class QfLiraSolverTest {
             numBoolVars = 3,
             intBounds = openBounds(2),
             factors = arrayOf(
-                ReifiedLinear(0, intArrayOf(2, -2), intArrayOf(0, 1), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(2, -2), intArrayOf(0, 1), LinearOp.EQ, 1),
                 Linear.reified(
                     activatorLit = Lit.make(1, true),
                     intVars = intArrayOf(),
@@ -835,7 +834,7 @@ class QfLiraSolverTest {
                 Linear(intArrayOf(1), intArrayOf(0), LinearOp.NE, 1),
                 Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, -1),
                 Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2),
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.GE, 2),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 2),
             ),
         )
         ExactLiraSearchComponent(model).use { component ->
@@ -892,7 +891,7 @@ class QfLiraSolverTest {
             intBounds = openBounds(),
             factors = arrayOf(
                 Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
             ),
         )
         ExactLiraSearchComponent(source).use { component ->
@@ -914,7 +913,7 @@ class QfLiraSolverTest {
     @Test
     fun `a private operation stop should withhold a Boolean leaf until a live operation`() {
         val source = Problem(2, intBounds = openBounds(), factors = arrayOf(
-            ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
         ))
         for (incremental in listOf(false, true)) {
             var privateStopped = false
@@ -967,7 +966,7 @@ class QfLiraSolverTest {
         intBounds = openBounds(),
         factors = arrayOf(
             Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
-            ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
         ),
     )
 

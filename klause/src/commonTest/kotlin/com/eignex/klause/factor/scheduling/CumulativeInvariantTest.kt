@@ -3,7 +3,6 @@ package com.eignex.klause.factor.scheduling
 import com.eignex.klause.factor.FactorPropagationOracle
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.scheduling.internals.CumulativeLsState
 import com.eignex.klause.ir.Factor
@@ -639,8 +638,8 @@ class CumulativeInvariantTest {
     fun `conditional repairs should reach improving tasks beyond earlier candidates`() {
         val factors = ArrayList<Factor>()
         repeat(6) { i ->
-            factors.add(ReifiedLinear(i, intArrayOf(1), intArrayOf(i), LinearOp.EQ, 0))
-            factors.add(ReifiedLinear(i, intArrayOf(1), intArrayOf(6 + i), LinearOp.EQ, 1))
+            factors.add(Linear.reified(Lit.make(i, true), intArrayOf(1), intArrayOf(i), LinearOp.EQ, 0))
+            factors.add(Linear.reified(Lit.make(i, true), intArrayOf(1), intArrayOf(6 + i), LinearOp.EQ, 1))
             factors.add(Product(6 + i, 12, 13 + i))
         }
         val cumulative = factors.size
@@ -824,10 +823,10 @@ class CumulativeInvariantTest {
     @Test
     fun `conditional choice repairs should retain destination overload`() {
         val factors = arrayOf<Factor>(
-            ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-            ReifiedLinear(1, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-            ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-            ReifiedLinear(1, intArrayOf(1), intArrayOf(2), LinearOp.EQ, 1),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
+            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 1),
             Product(1, 3, 4),
             Product(2, 3, 5),
             Cumulative(intArrayOf(6, 8), longArrayOf(3, 3), longArrayOf(1, 1), 1, durationVars = intArrayOf(4, 7)),
@@ -924,8 +923,8 @@ class CumulativeInvariantTest {
     private fun choiceSwapFactors(bound: Int = 1, reversed: Boolean = false): Array<Factor> {
         val factors = ArrayList<Factor>()
         repeat(4) { i ->
-            factors.add(ReifiedLinear(i, intArrayOf(1), intArrayOf(i % 2), LinearOp.EQ, i / 2))
-            factors.add(ReifiedLinear(i, intArrayOf(1), intArrayOf(2 + i), LinearOp.EQ, bound))
+            factors.add(Linear.reified(Lit.make(i, true), intArrayOf(1), intArrayOf(i % 2), LinearOp.EQ, i / 2))
+            factors.add(Linear.reified(Lit.make(i, true), intArrayOf(1), intArrayOf(2 + i), LinearOp.EQ, bound))
             factors.add(if (reversed) Product(6 + i % 2, 2 + i, 8 + i) else Product(2 + i, 6 + i % 2, 8 + i))
         }
         factors.add(
@@ -973,8 +972,8 @@ class CumulativeInvariantTest {
     }
 
     private fun durationChoiceFactors(bound: Int = 1): Array<Factor> = arrayOf(
-        ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-        ReifiedLinear(0, intArrayOf(1), intArrayOf(1), LinearOp.EQ, bound),
+        Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
+        Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, bound),
         Product(1, 2, 3),
         Cumulative(intArrayOf(4, 6), longArrayOf(3, 3), longArrayOf(1, 1), 1, durationVars = intArrayOf(3, 5)),
     )
