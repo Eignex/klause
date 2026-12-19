@@ -83,7 +83,10 @@ class InvariantNetwork private constructor(data: DefinitionIndex) {
                 }
                 if (n is ElementResultDefinition) {
                     elementResults.put(n.out, n)
-                    hasDynamicReaders = true
+                    if (n.arrIsVars) hasDynamicReaders = true
+                } else if (n is DefinitionalSweep.SweepNode.ElementDef) {
+                    elementResults.put(n.out, ElementResultDefinition(n))
+                    if (n.isVariableArray) hasDynamicReaders = true
                 }
             }
             var intReaders: Array<IntArray>? = null
@@ -205,7 +208,7 @@ class InvariantNetwork private constructor(data: DefinitionIndex) {
             if (v < 0) return
             for (i in intReaders[v]) {
                 val node = nodeArr[i]
-                if (assignment != null && node is ElementResultDefinition && !node.reads(v, assignment)) continue
+                if (assignment != null && !nodeReadsInt(node, v, assignment)) continue
                 if (marked.add(i)) work.addLast(i)
             }
         }
@@ -252,7 +255,7 @@ class InvariantNetwork private constructor(data: DefinitionIndex) {
             if (v < 0) return
             for (i in intReaders[v]) {
                 val node = nodeArr[i]
-                if (assignment != null && node is ElementResultDefinition && !node.reads(v, assignment)) continue
+                if (assignment != null && !nodeReadsInt(node, v, assignment)) continue
                 traversal.add(i)
             }
         }
@@ -269,6 +272,11 @@ class InvariantNetwork private constructor(data: DefinitionIndex) {
         work.borrowBackingArray().sort(0, work.size)
         traversal.remember(seedInts, intCount, seedBools, boolCount)
         return work
+    }
+    private fun nodeReadsInt(node: DefinitionalSweep.SweepNode, v: Int, assignment: Assignment): Boolean = when (node) {
+        is ElementResultDefinition -> node.reads(v, assignment)
+        is DefinitionalSweep.SweepNode.ElementDef -> node.reads(v, assignment)
+        else -> true
     }
 }
 

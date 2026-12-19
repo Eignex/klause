@@ -769,18 +769,34 @@ class DefinitionalSweep internal constructor(
             override val intInputs: IntArray =
                 if (arrVars != null) intArrayOf(idx) + arrVars else intArrayOf(idx)
             override val boolInputs: IntArray get() = emptyIntArray()
-            override fun eval(assignment: Assignment, domains: Array<IntDomain>): Long {
-                // The array position is a domain value; only an in-range one indexes the array, so
-                // narrow to Int after the range guard (an out-of-Int-range value is out of range).
-                val pos = assignment.intValue(idx) - offset
+            internal val indexVar: Int get() = idx
+            internal val indexOffset: Int get() = offset
+            internal val isVariableArray: Boolean get() = arrVars != null
+            internal val arraySize: Int get() = arrVars?.size ?: arrConsts?.size ?: 0
+            internal fun entryAt(position: Int): Long =
+                arrVars?.get(position)?.toLong() ?: checkNotNull(arrConsts)[position]
+            internal fun reads(variable: Int, assignment: Assignment): Boolean {
+                if (variable == idx) return true
+                val vars = arrVars ?: return false
+                val index = assignment.intValue(idx)
+                return index >= offset && index < offset.toLong() + vars.size &&
+                    vars[(index - offset).toInt()] == variable
+            }
+            internal fun compute(intOf: (Int) -> Long): Long {
+                val index = intOf(idx)
                 val vars = arrVars
                 val consts = arrConsts
-                val v = when {
-                    vars != null && pos >= 0 && pos < vars.size -> assignment.intValue(vars[pos.toInt()])
-                    consts != null && pos >= 0 && pos < consts.size -> consts[pos.toInt()]
-                    else -> return NO_WRITE
+                return when {
+                    vars != null && index >= offset && index < offset.toLong() + vars.size ->
+                        intOf(vars[(index - offset).toInt()])
+                    consts != null && index >= offset && index < offset.toLong() + consts.size ->
+                        consts[(index - offset).toInt()]
+                    else -> NO_WRITE
                 }
-                return domains[out].clamp(v)
+            }
+            override fun eval(assignment: Assignment, domains: Array<IntDomain>): Long {
+                val v = compute(assignment::intValue)
+                return if (v == NO_WRITE) NO_WRITE else domains[out].clamp(v)
             }
         }
     }
@@ -898,7 +914,8 @@ class DefinitionalSweep internal constructor(
 private fun DefinitionalSweep.SweepNode.supportsObjective(): Boolean = when (this) {
     is DefinitionalSweep.SweepNode.IntDef, is DefinitionalSweep.SweepNode.BoolFold,
     is LiteralIntDefinition, is UnaryPredicateDefinition,
-    is CapturedBooleanDefinition, is ElementResultDefinition -> true
+    is CapturedBooleanDefinition, is ElementResultDefinition,
+    is DefinitionalSweep.SweepNode.ElementDef, -> true
     else -> false
 }
 
@@ -913,6 +930,8 @@ internal fun DefinitionalSweep.SweepNode.objectiveValue(
     is UnaryPredicateDefinition -> if (holds(intOf(input))) 1L else 0L
     is CapturedBooleanDefinition -> if (holds(intOf)) 1L else 0L
     is ElementResultDefinition ->
+        compute(intOf).let { if (it == DefinitionalSweep.SweepNode.NO_WRITE) intBase(out) else it }
+    is DefinitionalSweep.SweepNode.ElementDef ->
         compute(intOf).let { if (it == DefinitionalSweep.SweepNode.NO_WRITE) intBase(out) else it }
     else -> error("sweep node has no objective evaluator")
 }

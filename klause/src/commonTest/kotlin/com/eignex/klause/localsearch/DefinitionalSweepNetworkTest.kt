@@ -89,6 +89,23 @@ class DefinitionalSweepNetworkTest {
     }
 
     @Test
+    fun `variable array ElementDef should prune reads of unselected entries`() {
+        val network = InvariantNetwork(
+            listOf(DefinitionalSweep.SweepNode.ElementDef(3, 0, intArrayOf(1, 2), null, 0)),
+            4,
+            0,
+        )
+        val assignment = Assignment(0, 4)
+        assignment.setInt(0, 0)
+        assignment.setInt(1, 4)
+        assignment.setInt(2, 9)
+
+        assertTrue(network.hasDynamicReaders)
+        assertTrue(network.affectedNodes(intArrayOf(2), intArrayOf(), assignment).isEmpty())
+        assertEquals(listOf(0), network.affectedNodes(intArrayOf(1), intArrayOf(), assignment).toList())
+    }
+
+    @Test
     fun `definition evaluations should follow external writes after recompute`() {
         val problem = Problem(0, 3, Array(3) { IntDomain(0, 20) }, emptyArray())
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))

@@ -170,7 +170,7 @@ internal class NValueEliminationMoves(
             for (fid in occurrences) {
                 val element = (state.problem.factors[fid] as? Element)?.takeIf { !it.isReal } ?: continue
                 if (element.idx == variable && element.arrIsVars &&
-                    state.invariants?.elementResultDefinition(element.result)?.factor === element
+                    state.invariants?.elementResultDefinition(element.result)?.matches(element) == true
                 ) {
                     elements += element
                 }

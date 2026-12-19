@@ -214,7 +214,7 @@ internal class NValueClauseCompletion(
         val entry = element.arr[position.toInt()]
         val value = if (element.arrIsVars) assignment.intValue(entry.toInt()) else entry
         if (value !in state.rootDomains[element.result]) return false
-        val maintained = network.elementResultDefinition(element.result)?.factor === element &&
+        val maintained = network.elementResultDefinition(element.result)?.matches(element) == true &&
             state.moveSink.allowsDefinedInt(element.result) && sink.allowsDefinedInt(element.result)
         return maintained || value == assignment.intValue(element.result)
     }

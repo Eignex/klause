@@ -276,4 +276,28 @@ class SourceDefinitionProjectionTest {
 
         assertEquals(canonical.evaluate(assignment), objective.evaluate(assignment))
     }
+
+    @Test
+    fun `element source definitions should support objective gradients and channeling repair`() {
+        val program = parseFlatZinc(
+            "var 1..3: idx; var 10..40: out; array [1..3] of int: costs = [30, 10, 40]; " +
+                "constraint array_int_element(idx, costs, out) :: defines_var(out); solve minimize out;",
+        )
+        val idx = program.intVarsByName.getValue("idx")
+        val out = program.intVarsByName.getValue("out")
+        val sweep = assertNotNull(DefinitionalSweep.fromSource(program.problem, program.definitionHints))
+        val objective = assertNotNull(sweep.functionalObjective(assertNotNull(program.linearObjective())))
+        val state = LocalSearchState(program.problem.bake(), Random(0))
+        state.invariants = sweep.network(program.problem.numIntVars, program.problem.numBoolVars)
+        state.assignment.setInt(idx, 1)
+        sweep.sweep(state.assignment, state.rootDomains)
+        state.recompute()
+
+        assertEquals(30L, state.assignment.intValue(out))
+        assertEquals(-20.0, objective.deltaIfApplied(state.assignment, Move.IntSet(idx, 2)))
+
+        state.moveSink.clear()
+        state.moveSink.addChannelingIntSet(state, out, 10L)
+        assertTrue(Move.IntSet(idx, 2) in state.moveSink.list)
+    }
 }

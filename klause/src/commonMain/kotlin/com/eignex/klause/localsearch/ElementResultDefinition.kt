@@ -8,41 +8,60 @@ import com.eignex.klause.solver.Assignment
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
 
-internal class ElementResultDefinition(val factor: Element) : SweepNode {
-    override val out: Int get() = factor.result
+internal class ElementResultDefinition private constructor(
+    val factor: Element?,
+    private val elementDef: SweepNode.ElementDef?,
+) : SweepNode {
+    constructor(factor: Element) : this(factor, null)
+
+    constructor(def: SweepNode.ElementDef) : this(null, def)
+
+    override val out: Int get() = factor?.result ?: checkNotNull(elementDef).out
     override val outIsBool: Boolean get() = false
     override val boolInputs: IntArray get() = emptyIntArray()
-    override val intInputs: IntArray = if (factor.arrIsVars) {
-        intArrayOf(factor.idx) + IntArray(factor.arr.size) { factor.arr[it].toInt() }
-    } else {
-        intArrayOf(factor.idx)
+    val idx: Int get() = factor?.idx ?: checkNotNull(elementDef).indexVar
+    val indexOffset: Int get() = factor?.indexOffset ?: checkNotNull(elementDef).indexOffset
+    val arrIsVars: Boolean get() = factor?.arrIsVars ?: checkNotNull(elementDef).isVariableArray
+    val arrSize: Int get() = factor?.arr?.size ?: checkNotNull(elementDef).arraySize
+
+    fun entryAt(position: Int): Long =
+        factor?.arr?.get(position) ?: checkNotNull(elementDef).entryAt(position)
+
+    fun matches(element: Element): Boolean = factor === element || (
+        out == element.result && idx == element.idx && indexOffset == element.indexOffset &&
+            arrIsVars == element.arrIsVars && arrSize == element.arr.size &&
+            (0 until arrSize).all { entryAt(it) == element.arr[it] }
+        )
+
+    override val intInputs: IntArray = when {
+        factor != null -> if (factor.arrIsVars) {
+            intArrayOf(factor.idx) + IntArray(factor.arr.size) { factor.arr[it].toInt() }
+        } else {
+            intArrayOf(factor.idx)
+        }
+        else -> checkNotNull(elementDef).intInputs
     }
 
     fun reads(variable: Int, assignment: Assignment): Boolean {
         // Index writes can select a cell that was unselected before the move.
-        if (variable == factor.idx) return true
-        val index = assignment.intValue(factor.idx)
-        if (index < factor.indexOffset || index >= factor.indexOffset.toLong() + factor.arr.size) return false
-        return factor.arrIsVars && factor.arr[(index - factor.indexOffset).toInt()].toInt() == variable
+        if (variable == idx) return true
+        val index = assignment.intValue(idx)
+        return arrIsVars && index >= indexOffset && index < indexOffset.toLong() + arrSize &&
+            entryAt((index - indexOffset).toInt()).toInt() == variable
     }
 
     fun compute(intOf: (Int) -> Long): Long {
-        val index = intOf(factor.idx)
-        if (index < factor.indexOffset || index >= factor.indexOffset.toLong() + factor.arr.size) {
+        val index = intOf(idx)
+        if (index < indexOffset || index >= indexOffset.toLong() + arrSize) {
             return SweepNode.NO_WRITE
         }
-        val entry = factor.arr[(index - factor.indexOffset).toInt()]
-        return if (factor.arrIsVars) intOf(entry.toInt()) else entry
+        val entry = entryAt((index - indexOffset).toInt())
+        return if (arrIsVars) intOf(entry.toInt()) else entry
     }
 
     override fun eval(assignment: Assignment, domains: Array<IntDomain>): Long {
-        val index = assignment.intValue(factor.idx)
-        if (index < factor.indexOffset || index >= factor.indexOffset.toLong() + factor.arr.size) {
-            return SweepNode.NO_WRITE
-        }
-        val entry = factor.arr[(index - factor.indexOffset).toInt()]
-        val value = if (factor.arrIsVars) assignment.intValue(entry.toInt()) else entry
-        return domains[out].clamp(value)
+        val value = compute(assignment::intValue)
+        return if (value == SweepNode.NO_WRITE) SweepNode.NO_WRITE else domains[out].clamp(value)
     }
 }
 

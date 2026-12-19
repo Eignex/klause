@@ -67,7 +67,7 @@ internal fun literalDefinitions(
     val elementResults = BooleanArray(problem.numIntVars)
     for (node in nodes) {
         if (cancellation.definitionStopped()) return emptyList()
-        if (node is ElementResultDefinition) elementResults[node.out] = true
+        if (node is ElementResultDefinition || node is SweepNode.ElementDef) elementResults[node.out] = true
     }
     val channelRows = BooleanArray(problem.numFactors)
     val channels = ArrayList<LiteralIntDefinition>()
