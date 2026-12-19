@@ -3,8 +3,6 @@ package com.eignex.klause.factor.codec
 import com.eignex.klause.arithmetic.json.BigIntSerializer
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.LinearIndicator
-import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.factor.arithmetic.LinearStorage
 import com.eignex.klause.factor.arithmetic.splitRealConsts
 import com.eignex.klause.ir.LinearOp
@@ -48,16 +46,6 @@ internal class LinearPayload(
     @Serializable(with = BigIntSerializer::class) val upperDivisor: BigInt = BIG_ONE,
     val reification: Linear.Reification = Linear.Reification.NONE,
     val activatorLit: Int? = null,
-)
-
-@Serializable
-internal class LinearIndicatorPayload(val indicator: Int, val whenOne: Boolean, val row: LinearPayload)
-
-@Serializable
-internal class LinearIntervalIndicatorPayload(
-    val indicator: Int,
-    val whenOne: Boolean,
-    val row: LinearPayload,
 )
 
 @Serializable
@@ -286,16 +274,6 @@ private fun exactIntervalCoeffs(
 
 internal fun linearFactorCodecs(): List<FactorCodec<*, *>> = listOf(
     factorCodec<Linear, LinearPayload>("linear", { it.payload() }, { it.toLinear() }),
-    factorCodec<LinearIndicator, LinearIndicatorPayload>(
-        "linearIndicator",
-        { LinearIndicatorPayload(it.indicator, it.whenOne, it.row.payload()) },
-        { LinearIndicator(it.indicator, it.whenOne, it.row.toLinear()) },
-    ),
-    factorCodec<LinearIntervalIndicator, LinearIntervalIndicatorPayload>(
-        "linearIntervalIndicator",
-        { LinearIntervalIndicatorPayload(it.indicator, it.whenOne, it.row.payload()) },
-        { LinearIntervalIndicator(it.indicator, it.whenOne, it.row.toLinear()) },
-    ),
     factorCodec<ComparisonClause, ComparisonClausePayload>(
         "comparisonClause",
         { ComparisonClausePayload(it.vars, it.ops.toList(), it.consts) },

@@ -1,8 +1,7 @@
 package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.LinearIndicator
-import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.formats.mps.mpsSemantics
 import com.eignex.klause.ir.Factor
@@ -64,32 +63,28 @@ class MatrixRowSweepTest {
 
     @Test
     fun `fixed-column cascade folds single-variable rows and specializes indicator slots`() {
-        val ind1 = LinearIndicator(
-            indicator = 0,
-            whenOne = true,
-            row = Linear.exact(
-                intArrayOf(Term.ofIntVar(1), Term.ofIntVar(2)),
-                listOf(BigFraction.ONE, BigFraction.ONE),
-                LinearOp.LE,
-                BigFraction.ofLong(4L),
-            ),
+        val ind1 = Linear.exact(
+            intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
+            listOf(BigFraction.ONE, BigFraction.ONE),
+            LinearOp.LE,
+            BigFraction.ofLong(4L),
+            reification = Linear.Reification.IMPLIED,
+            activatorLit = Lit.make(0, true),
         )
-        val ind2 = LinearIntervalIndicator(
-            indicator = 0,
-            whenOne = false,
-            row = Linear.exactInterval(
-                intArrayOf(Term.ofIntVar(1), Term.ofIntVar(2)),
-                listOf(BigFraction.ONE, BigFraction.ONE),
-                BigFraction.ofLong(0L),
-                BigFraction.ofLong(1L),
-            ),
+        val ind2 = Linear.exactInterval(
+            intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
+            listOf(BigFraction.ONE, BigFraction.ONE),
+            BigFraction.ofLong(0L),
+            BigFraction.ofLong(1L),
+            reification = Linear.Reification.IMPLIED,
+            activatorLit = Lit.make(0, false),
         )
         val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 10), IntDomain(3, 3)),
+            numBoolVars = 1,
+            numIntVars = 2,
+            intDomains = arrayOf(IntDomain(0, 10), IntDomain(3, 3)),
             factors = listOf(
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
+                Clause(intArrayOf(Lit.make(0, true))),
                 ind1,
                 ind2,
             ),
@@ -101,10 +96,10 @@ class MatrixRowSweepTest {
 
         assertTrue(result.changed)
         assertFalse(result.infeasible)
-        assertEquals(1L, matrix.columns.intFixedValue(0))
-        // Indicator 0 == 1 activated ind1 (x1 + x2 <= 4) with x2 = 3 -> x1 <= 1; ind2 (whenOne=false) dropped.
-        assertEquals(1L, matrix.columns.intUpper(1))
-        assertEquals(0, matrix.liveSlotCount)
+        assertEquals(true, matrix.columns.boolValueOrNull(0))
+        // b0 = true activated ind1 (x0 + x1 <= 4) with x1 = 3 -> x0 <= 1; ind2 (not b0) dropped.
+        assertEquals(1L, matrix.columns.intUpper(0))
+        assertEquals(1, matrix.liveSlotCount)
     }
 
     @Test

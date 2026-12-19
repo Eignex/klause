@@ -1,7 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.factor.arithmetic.LinearIndicator
-import com.eignex.klause.factor.arithmetic.indicatedLinearForm
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
@@ -30,7 +30,6 @@ import com.eignex.klause.solver.validation.statesStrictMargin
 import com.eignex.klause.solver.validation.strictMargin
 import com.eignex.klause.solver.validation.withMargin
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import kotlin.uuid.Uuid
 
@@ -42,11 +41,11 @@ internal class NumericalLinearModel private constructor(
     val columns: List<ExactLpColumn>,
     private val groups: List<RowGroup>,
     private val clauses: List<Clause>,
+    private val cardinalities: List<Cardinality>,
 ) {
     fun coordinate(integer: Int) = SourceCoordinate(SourceCoordinate.Kind.Integer, integer)
 
     fun rejectsBooleanPrefix(condition: SourceCondition, stop: ExecutionControl): Boolean? {
-        if (clauses.isEmpty()) return false
         val truth = condition.bools
         for (clause in clauses) {
             val violated = clause.literals.all { literal ->
@@ -55,49 +54,35 @@ internal class NumericalLinearModel private constructor(
             }
             if (violated) return true
         }
-        return false
-    }
-
-    // The branch LP leaves an indicator row out until its discrete premise is established by the box.
-    fun indicatorStates(condition: SourceCondition, stop: ExecutionControl): List<IndicatorState>? {
-        val states = ArrayList<IndicatorState>()
-        for (group in groups) {
-            if (stop()) return null
-            val indicator = group.indicator ?: continue
-            val id = indicator.first
-            val value = indicator.second
-            val lower = integerLower(id, condition)
-            val upper = integerUpper(id, condition)
-            states += when {
-                (lower != null && lower > value) || (upper != null && upper < value) -> IndicatorState.Inactive
-                lower == value && upper == value -> IndicatorState.Active
-                else -> IndicatorState.Open
+        for (cardinality in cardinalities) {
+            var definiteTrue = 0
+            var possibleTrue = 0
+            for (literal in cardinality.literals) {
+                if (stop()) return null
+                val assigned = truth[Lit.variable(literal)]
+                if (assigned == null) {
+                    possibleTrue++
+                } else if (Lit.evaluate(literal, assigned)) {
+                    definiteTrue++
+                    possibleTrue++
+                }
             }
+            if (definiteTrue > cardinality.max || possibleTrue < cardinality.min) return true
         }
-        return states
-    }
-
-    fun indicatorSplit(condition: SourceCondition, states: List<IndicatorState>): Pair<SourceCoordinate, BigFraction>? {
-        var index = 0
-        for (group in groups) {
-            val (id, value) = group.indicator ?: continue
-            if (states[index++] != IndicatorState.Open) continue
-            return coordinate(id) to if (integerLower(id, condition) == value) value else value - BigFraction.ONE
-        }
-        return null
+        return false
     }
 
     fun rows(
         condition: SourceCondition,
-        indicators: List<IndicatorState>,
         stop: ExecutionControl,
     ): List<ExactRationalInequality>? {
         val rows = ArrayList<ExactRationalInequality>()
         val booleans = condition.bools
-        var indicator = 0
         for (group in groups) {
             if (stop()) return null
-            if (group.indicator != null && indicators[indicator++] != IndicatorState.Active) continue
+            if (group.activatorLit != Lit.NONE &&
+                !Lit.evaluate(group.activatorLit, booleans.getValue(Lit.variable(group.activatorLit)))
+            ) continue
             val selector = group.selector
             val members = if (selector == null) group.rows else
                 listOf(group.rows.getOrNull(selector.select(booleans)) ?: return null)
@@ -116,13 +101,21 @@ internal class NumericalLinearModel private constructor(
 
     // FlatZinc integer and Boolean rows are discrete, even when the float rows read a tolerance.
     fun checksDiscreteRows(sample: Sample, stop: ExecutionControl): Boolean {
+        for (clause in clauses) {
+            if (stop()) return false
+            if (clause.literals.none { Lit.evaluate(it, sample.boolValue(Lit.variable(it))) }) return false
+        }
+        for (cardinality in cardinalities) {
+            if (stop()) return false
+            val count = cardinality.literals.count { Lit.evaluate(it, sample.boolValue(Lit.variable(it))) }
+            if (count !in cardinality.min..cardinality.max) return false
+        }
         val point = ExactRealPoint(sample, checkNotNull(sample.exactReals))
         for (group in groups) {
             if (stop()) return false
             if (group.hasRealColumns) continue
-            val indicator = group.indicator
-            if (indicator != null &&
-                BigFraction.of(sample.exactIntValue(indicator.first), BIG_ONE) != indicator.second
+            if (group.activatorLit != Lit.NONE &&
+                !Lit.evaluate(group.activatorLit, sample.boolValue(Lit.variable(group.activatorLit)))
             ) continue
             fun holds(row: SelectedRow): Boolean =
                 row.form.comparison(row.active(sample::boolValue), sample::boolValue).holdsAt(point)
@@ -145,8 +138,6 @@ internal class NumericalLinearModel private constructor(
         return if (declared != null && (branch == null || declared < branch)) declared else branch
     }
 
-    enum class IndicatorState { Inactive, Open, Active }
-
     private class Selector(val first: Int, val bits: Int) {
         fun select(booleans: Map<Int, Boolean>): Int {
             var selected = 0
@@ -160,7 +151,7 @@ internal class NumericalLinearModel private constructor(
     private class RowGroup(
         val rows: List<SelectedRow>,
         val selector: Selector?,
-        val indicator: Pair<Int, BigFraction>?,
+        val activatorLit: Int,
         val hasRealColumns: Boolean,
     )
 
@@ -200,6 +191,7 @@ internal class NumericalLinearModel private constructor(
         ): NumericalLinearModel? {
             val groups = ArrayList<RowGroup>()
             val clauses = ArrayList<Clause>()
+            val cardinalities = ArrayList<Cardinality>()
             var booleans = problem.numBoolVars
             val usedBooleans = BooleanArray(booleans)
             val margin = problem.semantics.effective.feasibilityTolerance.strictMargin()
@@ -217,8 +209,12 @@ internal class NumericalLinearModel private constructor(
                     clauses += factor
                     continue
                 }
-                val indicator = if (rangedIndicators || factor is LinearIndicator) factor.indicatedLinearForm else null
-                val form = indicator?.form ?: factor.linearForm ?: return null
+                if (factor is Cardinality) {
+                    cardinalities += factor
+                    continue
+                }
+                val implied = factor is Linear && factor.isImplied && (rangedIndicators || !factor.isRange)
+                val form = (if (implied) factor.guardedForm else factor.linearForm) ?: return null
                 if (form is LinearForm.Relaxation) return null
                 val alternatives = if (form is LinearForm.Disjunction) {
                     if (form.rows.isEmpty()) return null
@@ -236,9 +232,11 @@ internal class NumericalLinearModel private constructor(
                     val side = if (disequality) selector(2) ?: return null else null
                     rows += SelectedRow(row, problem.numRealVars, side, strictMargin)
                 }
-                groups += RowGroup(rows, alternatives, indicator?.let {
-                    it.indicator to BigFraction.ofLong(it.trigger)
-                }, hasRealColumns = variables.reals.isNotEmpty())
+                groups += RowGroup(
+                    rows, alternatives,
+                    activatorLit = if (implied) factor.activatorLit else Lit.NONE,
+                    hasRealColumns = variables.reals.isNotEmpty(),
+                )
             }
             val real = problem.numRealVars
             val integers = problem.numIntVars
@@ -296,7 +294,7 @@ internal class NumericalLinearModel private constructor(
             val constant = BigFraction.ofLong(objective?.constant ?: 0L)
             val context = SourceProofContext(scope, coordinates, emptyMap(), coefficients, constant,
                 semantics = problem.semantics)
-            return NumericalLinearModel(problem, context, costs, constant, columns, groups, clauses)
+            return NumericalLinearModel(problem, context, costs, constant, columns, groups, clauses, cardinalities)
         }
     }
 }

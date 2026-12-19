@@ -1,15 +1,16 @@
 package com.eignex.klause.lowering
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.LinearIndicator
+import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.nextDown
 import kotlin.math.nextUp
 
-// Every envelope bound is stated once. One selector picks an attaining branch with a reverse indicator bound.
+// Every envelope bound is stated once. One Boolean selector picks an attaining branch with a reverse implied bound.
 internal fun lowerRealExtremum(
     result: Int,
     operands: IntArray,
@@ -56,15 +57,15 @@ internal fun lowerExtremum(
         }
         return
     }
-    val selectors = IntArray(candidates.size)
+    val selectorLits = IntArray(candidates.size)
     for ((index, candidate) in candidates.withIndex()) {
         val (operand, value) = candidate
         factors += extremumRow(result, operand, value, bound(max), slack)
-        selectors[index] = newSelector()
-        factors += LinearIndicator(selectors[index], whenOne = true,
-            extremumRow(result, operand, value, bound(!max), slack))
+        val lit = Lit.make(newSelector(), true)
+        selectorLits[index] = lit
+        factors += extremumRow(result, operand, value, bound(!max), slack, Linear.Reification.IMPLIED, lit)
     }
-    factors += Linear(IntArray(selectors.size) { 1 }, selectors, LinearOp.EQ, 1)
+    factors += Cardinality(selectorLits, 1, 1)
 }
 
 private fun bound(max: Boolean): LinearOp = if (max) LinearOp.GE else LinearOp.LE
@@ -75,16 +76,19 @@ private fun extremumRow(
     value: BigFraction?,
     op: LinearOp,
     slack: BigFraction,
+    reification: Linear.Reification = Linear.Reification.NONE,
+    activatorLit: Int = Lit.NONE,
 ): Linear {
     val shift = if (op == LinearOp.GE) slack.negated() else slack
     return if (operand == null) {
         val side = requireNotNull(value) + shift
         val bound = if (!slack.isZero && Term.isReal(result)) side.withinFloatSide(op) else side
-        Linear.exact(intArrayOf(result), listOf(BigFraction.ONE), op, bound)
+        Linear.exact(intArrayOf(result), listOf(BigFraction.ONE), op, bound,
+            reification = reification, activatorLit = activatorLit)
     } else {
         Linear.exact(intArrayOf(result, operand.term),
             listOf(BigFraction.ONE, if (operand.negated) BigFraction.ONE else BigFraction.MINUS_ONE),
-            op, shift)
+            op, shift, reification = reification, activatorLit = activatorLit)
     }
 }
 

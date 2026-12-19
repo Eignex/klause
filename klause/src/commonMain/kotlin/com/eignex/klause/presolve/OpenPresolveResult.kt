@@ -1,13 +1,12 @@
 package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.LinearIndicator
-import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.factor.arithmetic.internals.ceilDivLong
 import com.eignex.klause.factor.arithmetic.internals.floorDivLong
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.impliedLinearRows
@@ -166,7 +165,7 @@ private fun Problem.closeDeclaredIntegerBounds(
             if (problem.intBounds.hasUpper(v)) problem.intBounds.upper(v) else null,
         )
     }
-    val rows = problem.openPresolveRows()
+    val rows = problem.openPresolveRows(cancellation)
     val intRows = rows.filter { it.realVars.isEmpty() }
     // Exact arithmetic refutes ahead of the tightening below, which reads the same rows in `Long` and
     // `Double`. A coefficient times an open bound is the product that leaves 64 bits, so the systems
@@ -233,9 +232,15 @@ private fun Problem.closeDeclaredIntegerBounds(
     return OpenPresolveResult.Tightened(tighter, closedSides = closed)
 }
 
-private fun Problem.openPresolveRows(): List<Linear> {
-    val matrix = PresolveMatrixCodec.load(this, foldSingleVar = false) ?: return emptyList()
+private fun Problem.openPresolveRows(cancellation: ExecutionControl): List<Linear> {
+    val matrix = PresolveMatrixCodec.load(this, foldSingleVar = false, control = cancellation) ?: return emptyList()
     val cols = matrix.columns
+    for (slot in 0 until matrix.slotCount) {
+        val row = matrix.rowOrNull(slot) ?: continue
+        if (row.isUnconditional) continue
+        val reduced = row.substituteFixed(cols)
+        if (reduced.size == 0) reduced.foldUnconditional(cols)
+    }
     val out = ArrayList<Linear>(matrix.liveSlotCount)
 
     fun emitRow(raw: MatrixRow) {
@@ -318,13 +323,9 @@ private fun Problem.openPresolveRows(): List<Linear> {
             val f = matrix.factorOrNull(slot) ?: continue
             if (f is Clause) continue
             when {
-                f is LinearIndicator && cols.isIntFixed(f.indicator) &&
-                    cols.intFixedValue(f.indicator) == (if (f.whenOne) 1L else 0L) ->
-                    emitRow(PresolveMatrixCodec.rowFromLinear(f.row))
-
-                f is LinearIntervalIndicator && cols.isIntFixed(f.indicator) &&
-                    cols.intFixedValue(f.indicator) == (if (f.whenOne) 1L else 0L) ->
-                    emitRow(PresolveMatrixCodec.rowFromLinear(f.row))
+                f is Linear && f.isImplied &&
+                    cols.boolValueOrNull(Lit.variable(f.activatorLit)) == Lit.isPositive(f.activatorLit) ->
+                    emitRow(PresolveMatrixCodec.rowFromLinearUnconditional(f))
 
                 else -> for (implied in f.impliedLinearRows) {
                     emitRow(PresolveMatrixCodec.rowFromLinearRow(implied))

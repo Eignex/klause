@@ -2,6 +2,7 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceProblem
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialRealFormula
@@ -333,8 +334,10 @@ class PreparedSourcePlan private constructor(
     /** Original Boolean coordinate's canonical location. */
     fun booleanCoordinate(sourceId: Int): Int = sourceId.also { require(it in 0 until sourceBoolCount) }
 
-    /** Compact finite projection coordinate, or null for a theory-owned integer. */
+    /** Compact finite projection coordinate, or null for a theory-owned integer or Boolean-backed source integer. */
     fun finiteIntegerCoordinate(sourceId: Int): Int? {
+        require(sourceId in 0 until sourceIntCount)
+        if (hasLinearSourceCoordinates && Term.isBool(preparation.integerCoordinates[sourceId])) return null
         val id = integerCoordinate(sourceId)
         return when (val selected = execution) {
             is PreparedExecution.Polynomial -> id
@@ -354,10 +357,16 @@ class PreparedSourcePlan private constructor(
         }
     }
 
-    /** Original integer coordinate's canonical location. */
+    /**
+     * Original integer coordinate's canonical location.
+     * A Boolean backing requires [workingCoordinate] instead.
+     */
     fun integerCoordinate(sourceId: Int): Int {
         require(sourceId in 0 until sourceIntCount)
-        return preparation.integerCoordinates[sourceId]
+        val reference = preparation.integerCoordinates[sourceId]
+        if (!hasLinearSourceCoordinates) return reference
+        require(Term.isInt(reference)) { "source integer has a Boolean backing; use workingCoordinate" }
+        return Term.intVar(reference)
     }
 
     /**
@@ -376,10 +385,17 @@ class PreparedSourcePlan private constructor(
     fun workingCoordinate(source: SourceCoordinate): SourceCoordinate = when (source.kind) {
         SourceCoordinate.Kind.Boolean -> SourceCoordinate(source.kind, booleanCoordinate(source.id))
 
-        SourceCoordinate.Kind.Integer -> SourceCoordinate(
-            if (originalSource is NonlinearIntegerProblem) SourceCoordinate.Kind.Real else source.kind,
-            integerCoordinate(source.id),
-        )
+        SourceCoordinate.Kind.Integer -> {
+            require(source.id in 0 until sourceIntCount)
+            val reference = preparation.integerCoordinates[source.id]
+            when {
+                originalSource is NonlinearIntegerProblem -> SourceCoordinate(SourceCoordinate.Kind.Real, reference)
+                !hasLinearSourceCoordinates -> SourceCoordinate(source.kind, reference)
+                Term.isBool(reference) ->
+                    SourceCoordinate(SourceCoordinate.Kind.Boolean, Lit.variable(Term.lit(reference)))
+                else -> SourceCoordinate(source.kind, Term.intVar(reference))
+            }
+        }
 
         SourceCoordinate.Kind.Real -> {
             require(source.id in 0 until sourceRealCount)

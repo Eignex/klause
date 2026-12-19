@@ -1,20 +1,22 @@
 package com.eignex.klause.lp
 
-import com.eignex.klause.factor.arithmetic.IndicatedLinearForm
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.linearRows
+import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.fitsLong
+import com.eignex.util.numbers.subExact
 import com.eignex.util.numbers.toLongExact
 
 private const val EXACT_INTEGER_DOUBLE_MAX: Long = 9_007_199_254_740_992L
 
-internal fun Linear.finiteRelaxationSupported(): Boolean =
-    hasRealStorage || linearRows.all { it.finiteRelaxationSupported() }
+internal fun Linear.finiteRelaxationSupported(): Boolean = hasRealStorage ||
+    (if (isImplied) checkNotNull(guardedForm).rows else linearRows).all { it.finiteRelaxationSupported() }
 
 internal fun LinearRow.finiteRelaxationSupported(): Boolean = relation != LinearOp.NE &&
     ((compactRelaxationSupported() && (activator == LinearRow.ALWAYS || relation != LinearOp.EQ)) ||
@@ -34,46 +36,69 @@ internal fun LinearRow.compactRelaxationSupported(): Boolean = when (val c = con
 
 internal fun LinearRow.emitNormalizedExactRow(
     builder: ExactRelaxationBuilder,
-    indicator: Int = -1,
-    value: Long = 0L,
+    activatorLit: Int = Lit.NONE,
 ) {
     val row = numericalRow() ?: return
     val columns = IntArray(size) { index ->
         val reference = ref(index)
-        if (Term.isInt(reference)) builder.intColumn(Term.intVar(reference))
-        else builder.realColumn(Term.realVar(reference)).also { if (it < 0) return }
+        when {
+            Term.isBool(reference) -> builder.boolColumn(Lit.variable(Term.lit(reference)))
+            Term.isInt(reference) -> builder.intColumn(Term.intVar(reference))
+            else -> builder.realColumn(Term.realVar(reference)).also { if (it < 0) return }
+        }
     }
-    builder.exactRow(columns, row, relation, indicator, value)
+    builder.exactRow(columns, row, relation, activatorLit)
 }
 
-internal fun LinearRow.emitExactLpRelaxation(builder: RelaxationBuilder, indicator: Int = -1, value: Long = 0L) {
+internal fun LinearRow.emitExactLpRelaxation(builder: RelaxationBuilder, activatorLit: Int = Lit.NONE) {
     if (relation == LinearOp.NE) return
     val constants = constants as? IntegralConstants ?: return
     if (strict || activator != LinearRow.ALWAYS) {
-        if (compactRelaxationSupported() && indicator < 0) emitLpRelaxation(builder)
+        if (compactRelaxationSupported()) {
+            if (activatorLit == Lit.NONE) emitLpRelaxation(builder)
+            else if (activator == LinearRow.ALWAYS) emitPinnedLpRelaxation(builder, activatorLit)
+        }
         return
     }
     if (!compactRelaxationSupported()) {
         if (builder is ExactRelaxationBuilder) {
-            emitNormalizedExactRow(builder, indicator, value)
+            emitNormalizedExactRow(builder, activatorLit)
             return
         }
-        if (indicator < 0 && isIntegerOnly) emitWideLpRelaxation(builder)
+        if (activatorLit == Lit.NONE && isIntegerOnly) emitWideLpRelaxation(builder)
         return
     }
-    val columns = IntArray(size) { index ->
-        val reference = ref(index)
-        if (Term.isInt(reference)) builder.intColumn(Term.intVar(reference))
-        else builder.realColumn(Term.realVar(reference)).also { if (it < 0) return }
+    try {
+        val columns = IntArray(size)
+        val coefficients = LongArray(size)
+        var bound = constants.exactBound.toLongExact()
+        for (index in 0 until size) {
+            val reference = ref(index)
+            val coeff = constants.exactCoeff(index).toLongExact()
+            when {
+                Term.isBool(reference) -> {
+                    val literal = Term.lit(reference)
+                    columns[index] = builder.boolColumn(Lit.variable(literal))
+                    if (Lit.isPositive(literal)) {
+                        coefficients[index] = coeff
+                    } else {
+                        coefficients[index] = subExact(0L, coeff)
+                        bound = subExact(bound, coeff)
+                    }
+                }
+                Term.isInt(reference) -> {
+                    columns[index] = builder.intColumn(Term.intVar(reference))
+                    coefficients[index] = coeff
+                }
+                else -> {
+                    columns[index] = builder.realColumn(Term.realVar(reference)).also { if (it < 0) return }
+                    coefficients[index] = coeff
+                }
+            }
+        }
+        if (activatorLit == Lit.NONE) builder.row(columns, coefficients, relation, bound)
+        else builder.conditionedRow(columns, coefficients, relation, bound, activatorLit)
+    } catch (_: CheckedLongOverflowException) {
+        return
     }
-    val coefficients = LongArray(size) { constants.exactCoeff(it).toLongExact() }
-    val bound = constants.exactBound.toLongExact()
-    if (indicator < 0) builder.row(columns, coefficients, relation, bound)
-    else builder.conditionedRow(columns, coefficients, relation, bound, indicator, value)
-}
-
-internal fun IndicatedLinearForm.emitExactLpRelaxation(builder: RelaxationBuilder) {
-    val domain = builder.liveDomain(indicator)
-    if (domain.min != trigger || domain.max != trigger) return
-    for (row in form.rows) row.emitExactLpRelaxation(builder, indicator, trigger)
 }

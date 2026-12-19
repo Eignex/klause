@@ -6,7 +6,6 @@ import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.arithmetic.hasLiveLpCoefficients
-import com.eignex.klause.factor.arithmetic.indicatedLinearForm
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
@@ -55,6 +54,7 @@ import com.eignex.klause.solver.result.LpStatsSink
 import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntIntMap
@@ -250,8 +250,7 @@ internal class CpToLpRelaxation(
     }.iterator()
 
     private fun hasLiveDomainCoefficients(factor: Factor): Boolean =
-        factor is ReifiedPseudoBoolean || factor is ReifiedCardinality ||
-            (factor is Element && factor.isReal) || factor.indicatedLinearForm != null
+        factor is ReifiedPseudoBoolean || factor is ReifiedCardinality || (factor is Element && factor.isReal)
 
     // Per-hull dense-tableau caps, shared with LpAutoConfig's size guard so it estimates each enabled hull
     // against the same thresholds the builders skip at.
@@ -1168,14 +1167,11 @@ internal class CpToLpRelaxation(
         }
 
         override fun conditionedRow(
-            columns: IntArray, coeffs: LongArray, op: LinearOp, rhs: Long, integer: Int, value: Long,
+            columns: IntArray, coeffs: LongArray, op: LinearOp, rhs: Long, activatorLit: Int,
         ) {
             checkCancellation()
-            val domain = domains.intDomain(integer)
-            if (domain.min != value || domain.max != value) return
+            val premises = boolPremises(activatorLit) ?: return
             val rel = relationOf(op) ?: return
-            val premises = LpRowPremises(intArrayOf(integer, integer), booleanArrayOf(false, true),
-                longArrayOf(value, value))
             addSourceRow(columns, coeffs, rel, rhs, premises)
         }
 
@@ -1186,15 +1182,11 @@ internal class CpToLpRelaxation(
         }
 
         override fun exactRow(
-            columns: IntArray, row: NumericalLinearRow, op: LinearOp, indicator: Int, value: Long,
+            columns: IntArray, row: NumericalLinearRow, op: LinearOp, activatorLit: Int,
         ) {
             checkCancellation()
             val rel = relationOf(op) ?: return
-            val premises = if (indicator < 0) null else {
-                val domain = liveDomain(indicator)
-                if (domain.min != value || domain.max != value) return
-                LpRowPremises(intArrayOf(indicator, indicator), booleanArrayOf(false, true), longArrayOf(value, value))
-            }
+            val premises = if (activatorLit == Lit.NONE) null else boolPremises(activatorLit) ?: return
             exactRows.add(builder, columns, row.coefficients, rel, row.rhs, premises)
         }
 
@@ -1203,23 +1195,20 @@ internal class CpToLpRelaxation(
             coefficients: LongArray,
             lower: Long,
             upper: Long,
-            indicator: Int,
-            trigger: Long,
+            activatorLit: Int,
         ): Boolean {
             checkCancellation()
             if (problem.semantics.relaxesFeasibility) return false
-            val premises = rangePremises(indicator, trigger)
-            if (indicator >= 0 && premises == null) return true
+            val premises = if (activatorLit == Lit.NONE) null else boolPremises(activatorLit) ?: return true
             return builder.addRange(columns, coefficients, lower, upper, premises)
         }
 
         override fun exactRange(
-            columns: IntArray, row: NumericalLinearRange, indicator: Int, trigger: Long,
+            columns: IntArray, row: NumericalLinearRange, activatorLit: Int,
         ): Boolean {
             checkCancellation()
             if (problem.semantics.relaxesFeasibility) return false
-            val premises = rangePremises(indicator, trigger)
-            if (indicator >= 0 && premises == null) return true
+            val premises = if (activatorLit == Lit.NONE) null else boolPremises(activatorLit) ?: return true
             exactRows.addRange(builder, columns, row.coefficients, row.lower, row.upper, premises)
             return true
         }
@@ -1229,13 +1218,11 @@ internal class CpToLpRelaxation(
             builder.addRealRange(columns, coefficients, lower, upper)
         }
 
-        private fun rangePremises(indicator: Int, trigger: Long): LpRowPremises? {
-            if (indicator < 0) return null
-            val domain = liveDomain(indicator)
-            if (domain.min != trigger || domain.max != trigger) return null
-            return LpRowPremises(
-                intArrayOf(indicator, indicator), booleanArrayOf(false, true), longArrayOf(trigger, trigger),
-            )
+        private fun boolPremises(activatorLit: Int): LpRowPremises? {
+            if (activatorLit == Lit.NONE) return null
+            val pinned = domains.boolValue(Lit.variable(activatorLit)) ?: return null
+            if (pinned != Lit.isPositive(activatorLit)) return null
+            return LpRowPremises(emptyIntArray(), BooleanArray(0), emptyLongArray(), intArrayOf(activatorLit))
         }
 
         override fun realRow(

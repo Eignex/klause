@@ -3,10 +3,7 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.IntBounds
-import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.SourceIntDomains
 import com.eignex.klause.lowering.lowerRealExtremum
 import com.eignex.klause.presolve.SourceMapping
 import com.eignex.klause.presolve.SourceRebuilds
@@ -21,10 +18,10 @@ import com.eignex.util.collections.IntArrayList
 internal class NumericalRealView(val problem: Problem, val loweredExtrema: Boolean) {
     fun sourceMapping(source: Problem): SourceMapping? {
         if (!loweredExtrema) return null
-        val appended = problem.numIntVars > source.numIntVars
+        val appended = problem.numBoolVars > source.numBoolVars
         return SourceMapping(
             source, problem, TransformationGuarantees.IDENTITY.copy(bijection = !appended),
-            if (appended) SourceRebuilds(emptyList(), sourceIntVars = source.numIntVars) else SourceRebuilds.NONE,
+            if (appended) SourceRebuilds(emptyList(), sourceBoolVars = source.numBoolVars) else SourceRebuilds.NONE,
         )
     }
 }
@@ -42,7 +39,7 @@ internal fun Problem.withNumericalRealSemantics(
     val implied = impliedFactorMask?.let { IntArrayList() }
     var changed = false
     var loweredExtrema = false
-    var numColumns = numIntVars
+    var numBools = numBoolVars
     ScanMeter(control).use { scan ->
         for (index in factors.indices) {
             if (!scan.visit(1)) return null
@@ -59,7 +56,7 @@ internal fun Problem.withNumericalRealSemantics(
                 factor is ArrayMinMax && factor.isReal -> {
                     if (!scan.visit(factor.xs.size.toLong())) return null
                     if (lowerExtrema) {
-                        lowerRealExtremum(factor.result, factor.xs, null, factor.max, rewritten) { numColumns++ }
+                        lowerRealExtremum(factor.result, factor.xs, null, factor.max, rewritten) { numBools++ }
                         loweredExtrema = true
                     } else {
                         rewritten += factor.leafEnforcedCopy()
@@ -80,23 +77,11 @@ internal fun Problem.withNumericalRealSemantics(
             }
         }
         val relations = rewritten.toTypedArray()
-        val model = if (numIntVars == numColumns) {
+        val model = if (numBoolVars == numBools) {
             withFactors(relations, mask)
         } else {
-            val selector = IntDomain(0, 1, settings.storage)
-            val lower = LongArray(numColumns)
-            val upper = LongArray(numColumns) { 1L }
-            val domains = Array(numColumns) { id ->
-                if (!scan.visit(1)) return null
-                if (id < numIntVars) {
-                    lower[id] = intBounds.lower(id)
-                    upper[id] = intBounds.upper(id)
-                    finiteIntDomain(id)
-                } else selector
-            }
-            val bounds = IntBounds.fromModelBounds(lower, upper, null, null)
             Problem(
-                numBoolVars, numColumns, SourceIntDomains(bounds, domains, declaredIntDomains.stableEndpoints),
+                numBools, numIntVars, declaredIntDomains,
                 relations, mask, hasSymmetryBreaking, numRealVars, realLower, realUpper, settings, semantics,
             )
         }

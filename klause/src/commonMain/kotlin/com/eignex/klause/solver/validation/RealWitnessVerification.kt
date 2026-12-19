@@ -6,7 +6,6 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
-import com.eignex.klause.factor.arithmetic.indicatedLinearForm
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
@@ -26,7 +25,6 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.abs
-import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.times
@@ -186,11 +184,7 @@ private fun checkExactRealRows(
     point: ExactRealPoint,
     cancellation: ExecutionControl,
 ): Verification<Nothing, Nothing>? {
-    val indicator = factor.indicatedLinearForm
-    val valid = if (indicator != null) {
-        point.sample.exactIntValue(indicator.indicator) != bigIntOf(indicator.trigger) ||
-            indicator.form.rows.all { point.holdsExactly(it, cancellation) }
-    } else if (factor is Linear && factor.isImplied) {
+    val valid = if (factor is Linear && factor.isImplied) {
         val lit = factor.activatorLit
         !Lit.evaluate(lit, point.truth(Lit.variable(lit))) ||
             checkNotNull(factor.guardedForm).rows.all { point.holdsExactly(it, cancellation) }

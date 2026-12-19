@@ -2,7 +2,6 @@ package com.eignex.klause.solver.validation
 
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.IntDomain
@@ -99,8 +98,11 @@ class RealWitnessVerificationTest {
 
     @Test
     fun `interruption while checking an active indicator row should remain indeterminate`() {
-        val row = Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE), LinearOp.LE, BigFraction.ZERO)
-        val source = Problem(0, 1, arrayOf(IntDomain(0, 1)), arrayOf(LinearIndicator(0, true, row)),
+        val row = Linear.exact(
+            intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE), LinearOp.LE, BigFraction.ZERO,
+            reification = Linear.Reification.IMPLIED, activatorLit = Lit.make(0, true),
+        )
+        val source = Problem(1, 0, emptyArray(), arrayOf(row),
             numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))
         for (active in listOf(false, true)) {
             var stopped = false
@@ -108,7 +110,7 @@ class RealWitnessVerificationTest {
                 override fun isCancelled(): Boolean = stopped
                 override val accounting: WorkMeter get() = WorkMeter { if (it > 1) stopped = true }
             }
-            val point = Sample(booleanArrayOf(), longArrayOf(if (active) 1 else 0), doubleArrayOf(1.0),
+            val point = Sample(booleanArrayOf(active), longArrayOf(), doubleArrayOf(1.0),
                 exactReals = listOf(BigFraction.ONE))
 
             val result = verifyRealCoordinates(source, point, token)

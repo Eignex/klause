@@ -3,7 +3,6 @@ package com.eignex.klause.solver.validation
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
@@ -105,13 +104,21 @@ class CapturedRealToleranceTest {
             BigFraction.of(bigIntOf(1), bigIntOf(4)),
             BigFraction.of(bigIntOf(1), bigIntOf(2)),
         )
+        val implied = Linear.exactInterval(
+            intArrayOf(Term.ofRealVar(0)),
+            listOf(BigFraction.ONE),
+            BigFraction.of(bigIntOf(1), bigIntOf(4)),
+            BigFraction.of(bigIntOf(1), bigIntOf(2)),
+            reification = Linear.Reification.IMPLIED,
+            activatorLit = Lit.make(0, true),
+        )
         val tolerance = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(100)))
 
-        for (factor in listOf(interval, LinearIntervalIndicator(0, true, interval))) {
-            val model = source(factor, tolerance = tolerance, ints = 1)
+        for (factor in listOf(interval, implied)) {
+            val model = source(factor, tolerance = tolerance, bools = 1)
             val accepts = assertNotNull(capturedRealAcceptance(model, ExecutionControl.Never))
 
-            assertTrue(accepts(point(0.503, ints = longArrayOf(1))))
+            assertTrue(accepts(point(0.503, bools = booleanArrayOf(true))))
         }
     }
 

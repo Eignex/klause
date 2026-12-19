@@ -1,15 +1,16 @@
 package com.eignex.klause.lowering
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.LinearIndicator
-import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearObjectiveSpec
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearSourceExtension
+import com.eignex.klause.ir.LinearSourceIndicator
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceTerm
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.QuadraticSourceDefinition
@@ -19,8 +20,10 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.FloatInterval
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.fitsLong
@@ -55,6 +58,7 @@ internal fun lowerLinearSource(
     allowIntegralRealBounds: Boolean = true,
     projectedRealBounds: Map<Int, FloatInterval> = emptyMap(),
     hardExtensions: List<LinearSourceExtension> = emptyList(),
+    allowBooleanIndicators: Boolean = true,
     negativeZeroBound: ((index: Int, upper: Boolean) -> Boolean)? = null,
 ): LinearSourceView? {
     if (stop()) return null
@@ -67,6 +71,24 @@ internal fun lowerLinearSource(
         integralBounds.all { it == null } &&
         source.canProjectToDouble(stop)
     if (stop()) return null
+    val indicatorColumns = BooleanArray(source.variableValues.size)
+    for (original in source.rowValues) {
+        original.indicator?.let { indicatorColumns[it.column] = true }
+    }
+    val feasibility = source.semantics.effective.feasibilityTolerance
+    val binaryTolerance = feasibility == null ||
+        (feasibility.absolute < SemanticRational.ONE && feasibility.relative < SemanticRational.ONE)
+    fun isBooleanIndicator(index: Int): Boolean {
+        if (!allowBooleanIndicators || !indicatorColumns[index]) return false
+        val variable = source.variableValues[index]
+        if (!variable.integer) return false
+        if (index in source.binaryColumns) return true
+        if (!binaryTolerance) return false
+        val lo = variable.lower?.fraction()?.ceilInteger() ?: return false
+        val hi = variable.upper?.fraction()?.negated()?.ceilInteger()?.let { -it } ?: return false
+        return lo == BIG_ZERO && hi == BIG_ONE
+    }
+    var booleans = 0
     var integers = 0
     var reals = 0
     val columns = IntArray(source.variableValues.size)
@@ -76,15 +98,33 @@ internal fun lowerLinearSource(
         stop.charge(1L)
         if (stop()) return null
         val variable = source.variableValues[index]
-        columns[index] = if (variable.integer || integralBounds[index] != null) {
-            Term.ofIntVar(integers++)
-        } else Term.ofRealVar(reals++)
-        if (variable.integer) sourceIntegers += Term.intVar(columns[index]) else sourceReals += columns[index]
+        columns[index] = when {
+            isBooleanIndicator(index) -> Term.ofLit(Lit.make(booleans++, true))
+            variable.integer || integralBounds[index] != null -> Term.ofIntVar(integers++)
+            else -> Term.ofRealVar(reals++)
+        }
+        if (variable.integer) sourceIntegers += columns[index] else sourceReals += columns[index]
     }
-    var nextSelector = integers
+    fun guardChannelKind(column: Int, whenOne: Boolean): GuardChannelKind {
+        if (!binaryTolerance) return GuardChannelKind.BOTH
+        val variable = source.variableValues[column]
+        val trigger = if (whenOne) BigFraction.ONE else BigFraction.ZERO
+        if (variable.lower != null && variable.lower.fraction() >= trigger) return GuardChannelKind.UPPER_ONLY
+        if (variable.upper != null && variable.upper.fraction() <= trigger) return GuardChannelKind.LOWER_ONLY
+        return GuardChannelKind.BOTH
+    }
+    val nonBinaryGuards = LinkedHashMap<Pair<Int, Boolean>, GuardChannelKind>()
+    for (original in source.rowValues) {
+        val guard = original.indicator ?: continue
+        if (!Term.isBool(columns[guard.column])) {
+            nonBinaryGuards.getOrPut(guard.column to guard.whenOne) { guardChannelKind(guard.column, guard.whenOne) }
+        }
+    }
+    var nextChannelBoolean = booleans
+    booleans += nonBinaryGuards.values.sumOf { if (it == GuardChannelKind.BOTH) 3 else 1 }
+    val extensionBoolStart = booleans
+    var nextExtensionBoolean = booleans
     var nextExtensionReal = reals
-    var booleans = 0
-    var nextExtensionBoolean = 0
     val extensionTolerance = source.extensions.takeIf { it.isNotEmpty() }?.let {
         LinearExtensionTolerance(source.semantics.effective.feasibilityTolerance)
     }
@@ -95,12 +135,11 @@ internal fun lowerLinearSource(
         stop.charge(1L)
         if (stop()) return null
         val tolerance = toleranceAt(index)
-        integers += extension.selectors(tolerance)
         reals += extension.auxiliaryReals(tolerance)
         booleans += extension.auxiliaryBooleans(tolerance)
     }
     val lower = LongArray(integers)
-    val upper = LongArray(integers) { if (it >= nextSelector) 1L else 0L }
+    val upper = LongArray(integers)
     val openLower = Bits(integers)
     val openUpper = Bits(integers)
     val realLower = DoubleArray(reals) { Double.NEGATIVE_INFINITY }
@@ -130,6 +169,7 @@ internal fun lowerLinearSource(
         stop.charge(1L)
         if (stop()) return null
         val reference = columns[index]
+        if (Term.isBool(reference)) continue
         if (floating) {
             val id = Term.realVar(reference)
             variable.lower?.let { realLower[id] = projected(it.fraction()) }
@@ -158,36 +198,84 @@ internal fun lowerLinearSource(
             }
         }
     }
+    val nonBinaryGuardLits = HashMap<Pair<Int, Boolean>, Int>(nonBinaryGuards.size)
+    fun guardLiteral(guard: LinearSourceIndicator): Int {
+        val reference = columns[guard.column]
+        if (Term.isBool(reference)) return Lit.make(Lit.variable(Term.lit(reference)), guard.whenOne)
+        return nonBinaryGuardLits.getOrPut(guard.column to guard.whenOne) {
+            val intId = Term.intVar(reference)
+            val trigger = if (guard.whenOne) 1L else 0L
+            when (nonBinaryGuards.getValue(guard.column to guard.whenOne)) {
+                GuardChannelKind.UPPER_ONLY -> {
+                    val lit = Lit.make(nextChannelBoolean++, true)
+                    factors += Linear.reified(lit, longArrayOf(1L), intArrayOf(intId), LinearOp.LE, trigger)
+                    lit
+                }
+                GuardChannelKind.LOWER_ONLY -> {
+                    val lit = Lit.make(nextChannelBoolean++, true)
+                    factors += Linear.reified(lit, longArrayOf(1L), intArrayOf(intId), LinearOp.GE, trigger)
+                    lit
+                }
+                GuardChannelKind.BOTH -> {
+                    val bLo = nextChannelBoolean++
+                    val bHi = nextChannelBoolean++
+                    val b = nextChannelBoolean++
+                    val litLo = Lit.make(bLo, true)
+                    val litHi = Lit.make(bHi, true)
+                    val lit = Lit.make(b, true)
+                    factors += Linear.reified(litLo, longArrayOf(1L), intArrayOf(intId), LinearOp.LE, trigger - 1L)
+                    factors += Linear.reified(litHi, longArrayOf(1L), intArrayOf(intId), LinearOp.GE, trigger + 1L)
+                    factors += Clause(intArrayOf(Lit.make(bLo, false), Lit.make(b, false)))
+                    factors += Clause(intArrayOf(Lit.make(bHi, false), Lit.make(b, false)))
+                    factors += Clause(intArrayOf(litLo, litHi, lit))
+                    lit
+                }
+            }
+        }
+    }
     for (original in source.rowValues) {
         stop.charge(original.termValues.size.toLong() + 1L)
         if (stop()) return null
         fun add(bound: BigFraction, relation: LinearOp) {
-            val comparison = row(original.termValues, relation, bound)
             val guard = original.indicator
-            factors += if (guard == null) comparison else {
-                LinearIndicator(Term.intVar(columns[guard.column]), guard.whenOne, comparison)
+            if (guard == null) {
+                factors += row(original.termValues, relation, bound)
+            } else {
+                val refs = IntArray(original.termValues.size) { columns[original.termValues[it].column] }
+                factors += Linear.exact(
+                    refs, original.termValues.map { it.coefficient.fraction() }, relation, bound,
+                    reification = Linear.Reification.IMPLIED, activatorLit = guardLiteral(guard),
+                )
             }
         }
         if (original.lower != null && original.lower == original.upper) {
             add(original.lower.fraction(), LinearOp.EQ)
         } else if (original.lower != null && original.upper != null) {
             val terms = original.termValues
-            val interval = if (floating && terms.isNotEmpty()) Linear.realInterval(
-                emptyIntArray(),
-                emptyDoubleArray(),
-                IntArray(terms.size) { Term.realVar(columns[terms[it].column]) },
-                DoubleArray(terms.size) { projected(terms[it].coefficient.fraction()) },
-                projected(original.lower.fraction()),
-                projected(original.upper.fraction()),
-            ) else Linear.exactInterval(
-                IntArray(terms.size) { columns[terms[it].column] },
-                terms.map { it.coefficient.fraction() },
-                original.lower.fraction(),
-                original.upper.fraction(),
-            )
             val guard = original.indicator
-            factors += if (guard == null) interval else {
-                LinearIntervalIndicator(Term.intVar(columns[guard.column]), guard.whenOne, interval)
+            factors += if (guard == null) {
+                if (floating && terms.isNotEmpty()) Linear.realInterval(
+                    emptyIntArray(),
+                    emptyDoubleArray(),
+                    IntArray(terms.size) { Term.realVar(columns[terms[it].column]) },
+                    DoubleArray(terms.size) { projected(terms[it].coefficient.fraction()) },
+                    projected(original.lower.fraction()),
+                    projected(original.upper.fraction()),
+                ) else Linear.exactInterval(
+                    IntArray(terms.size) { columns[terms[it].column] },
+                    terms.map { it.coefficient.fraction() },
+                    original.lower.fraction(),
+                    original.upper.fraction(),
+                )
+            } else {
+                Linear.exactInterval(
+                    IntArray(terms.size) { columns[terms[it].column] },
+                    terms.map { it.coefficient.fraction() },
+                    original.lower.fraction(),
+                    original.upper.fraction(),
+                    reification = Linear.Reification.IMPLIED,
+                    activatorLit = guardLiteral(guard),
+                )
             }
         } else {
             original.lower?.let { add(it.fraction(), LinearOp.GE) }
@@ -195,29 +283,32 @@ internal fun lowerLinearSource(
         }
     }
     for ((index, extension) in extensions.withIndex()) {
-        if (!extension.lower(columns, factors, { nextSelector++ }, { nextExtensionReal++ }, { nextExtensionBoolean++ },
+        if (!extension.lower(columns, factors, { nextExtensionReal++ }, { nextExtensionBoolean++ },
                 toleranceAt(index), stop)
         ) return null
         if (source.semantics.relaxesFeasibility && index < source.extensions.size) exact = false
     }
-    check(nextSelector == integers && nextExtensionReal == reals && nextExtensionBoolean == booleans)
+    check(nextChannelBoolean == extensionBoolStart && nextExtensionReal == reals && nextExtensionBoolean == booleans)
     val constraintsExact = exact
     val constraintFactorCount = factors.size
     var objectiveScale = BigFraction.ONE
     val objective = source.objective?.let { original ->
         val integral = MutableList(integers) { BigFraction.ZERO }
-        var onlyIntegers = true
+        val boolIntegral = MutableList(booleans) { BigFraction.ZERO }
+        var onlyDiscrete = true
         for (term in original.termValues) {
             stop.charge(1L)
             if (stop()) return null
             val reference = columns[term.column]
-            if (Term.isReal(reference)) {
-                onlyIntegers = false
-            } else integral[Term.intVar(reference)] += term.coefficient.fraction()
+            when {
+                Term.isReal(reference) -> onlyDiscrete = false
+                Term.isBool(reference) -> boolIntegral[Lit.variable(Term.lit(reference))] += term.coefficient.fraction()
+                else -> integral[Term.intVar(reference)] += term.coefficient.fraction()
+            }
         }
         var multiplier = BIG_ONE
-        if (onlyIntegers) {
-            for (value in integral + original.constant.fraction()) {
+        if (onlyDiscrete) {
+            for (value in integral + boolIntegral + original.constant.fraction()) {
                 stop.charge(1L)
                 if (stop()) return null
                 multiplier = (multiplier / multiplier.gcd(value.den)) * value.den
@@ -225,12 +316,17 @@ internal fun lowerLinearSource(
             }
         }
         val scale = BigFraction.of(multiplier, BIG_ONE)
-        val scaled = if (onlyIntegers && multiplier.fitsLong()) integral.map { it * scale } else null
+        val scaledInts = if (onlyDiscrete && multiplier.fitsLong()) integral.map { it * scale } else null
+        val scaledBools = if (onlyDiscrete && multiplier.fitsLong()) boolIntegral.map { it * scale } else null
         val constant = original.constant.fraction() * scale
-        if (scaled != null && constant.fitsObjectiveLong() && scaled.all { it.fitsObjectiveLong() }) {
+        if (scaledInts != null && scaledBools != null && constant.fitsObjectiveLong() &&
+            scaledInts.all { it.fitsObjectiveLong() } && scaledBools.all { it.fitsObjectiveLong() }
+        ) {
             objectiveScale = scale
+            val boolWeights = LongArray(booleans) { scaledBools[it].num.toLongExact() }
             LinearObjectiveSpec(
-                intCoefficients = LongArray(integers) { scaled[it].num.toLongExact() },
+                boolWeights = if (boolWeights.any { it != 0L }) boolWeights else emptyLongArray(),
+                intCoefficients = LongArray(integers) { scaledInts[it].num.toLongExact() },
                 constant = constant.num.toLongExact(),
             )
         } else {
@@ -291,6 +387,8 @@ internal fun lowerLinearSource(
         constraintFactorCount,
     ).takeUnless { stop() }
 }
+
+private enum class GuardChannelKind { UPPER_ONLY, LOWER_ONLY, BOTH }
 
 private fun BigFraction.fitsObjectiveLong(): Boolean =
     den == BIG_ONE && num.fitsLong() && num.toLongExact() != Long.MIN_VALUE

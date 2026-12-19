@@ -73,14 +73,12 @@ internal class NumericalLinearSearch(
 
     private class Region(
         val booleans: Map<Int, Boolean>,
-        val indicators: List<NumericalLinearModel.IndicatorState>,
         val rows: List<ExactRationalInequality>,
     )
 
     private class RepairFrame(
         val condition: SourceCondition,
         val box: BranchBox,
-        val indicators: List<NumericalLinearModel.IndicatorState>,
         val rows: List<ExactRationalInequality>,
     ) {
         var point: DoubleArray? = null
@@ -124,8 +122,7 @@ internal class NumericalLinearSearch(
         if (source.hasInvalidChoice(condition)) return NumericalLinearStep.Closed
         val box = box(condition, stop) ?: return declined()
         if (box.empty) return NumericalLinearStep.Closed
-        val indicators = source.indicatorStates(condition, stop) ?: return declined()
-        val rows = rows(condition, indicators, stop) ?: return declined()
+        val rows = rows(condition, stop) ?: return declined()
         val offset = source.context.objective.entries.fold(source.constant) { sum, (coordinate, weight) ->
             if (coordinate.kind == SourceCoordinate.Kind.Boolean && condition.bools.getValue(coordinate.id)) {
                 sum + weight
@@ -155,7 +152,6 @@ internal class NumericalLinearSearch(
         ) return NumericalLinearStep.Closed
         if (best?.let { closes(bound, it.second) } == true) return retire(bound)
         split(point, box)?.let { return it }
-        source.indicatorSplit(condition, indicators)?.let { return NumericalLinearStep.Split(it.first, it.second) }
         if (witness != null) return retire(bound)
         if (rows.any { it.strict }) interior(rows, solved, condition, box, bound, stop)?.let { return it }
         // A float optimum at a source band boundary can round outside the band. Consult its interior for a point
@@ -171,11 +167,10 @@ internal class NumericalLinearSearch(
 
     private fun rows(
         condition: SourceCondition,
-        indicators: List<NumericalLinearModel.IndicatorState>,
         stop: ExecutionControl,
     ): List<ExactRationalInequality>? =
-        region?.takeIf { it.booleans == condition.bools && it.indicators == indicators }?.rows
-            ?: source.rows(condition, indicators, stop)?.also { region = Region(condition.bools, indicators, it) }
+        region?.takeIf { it.booleans == condition.bools }?.rows
+            ?: source.rows(condition, stop)?.also { region = Region(condition.bools, it) }
 
     fun repair(
         condition: SourceCondition,
@@ -205,8 +200,7 @@ internal class NumericalLinearSearch(
         if (pointOnly) return NumericalRepairStep.RelaxedPoint(point)
         if (checking()) return NumericalRepairStep.Paused
 
-        val branch = split(point, frame.box) ?: source.indicatorSplit(condition, frame.indicators)
-            ?.let { (coordinate, threshold) -> NumericalLinearStep.Split(coordinate, threshold) }
+        val branch = split(point, frame.box)
         if (branch is NumericalLinearStep.Split) {
             val value = point[source.problem.numRealVars + branch.coordinate.id]
             return NumericalRepairStep.Branch(branch.coordinate, branch.threshold,
@@ -242,9 +236,8 @@ internal class NumericalLinearSearch(
     private fun prepareRepair(condition: SourceCondition, stop: ExecutionControl): RepairFrame? {
         if (source.hasInvalidChoice(condition)) return null
         val box = box(condition, stop)?.takeUnless { it.empty } ?: return null
-        val indicators = source.indicatorStates(condition, stop) ?: return null
-        val rows = rows(condition, indicators, stop) ?: return null
-        return RepairFrame(condition, box, indicators, rows)
+        val rows = rows(condition, stop) ?: return null
+        return RepairFrame(condition, box, rows)
     }
 
     private fun interior(

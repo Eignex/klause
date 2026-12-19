@@ -8,7 +8,6 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
-import com.eignex.klause.factor.arithmetic.indicatedLinearForm
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
@@ -69,11 +68,6 @@ object BuiltInEncoderProvider : EncoderProvider {
         factor is Linear && factor.isImplied -> when (target) {
             EncodingTarget.LINEAR -> LinearIndicatorEncoder.linearBoolImplied
             EncodingTarget.POLYNOMIAL -> LinearIndicatorEncoder.polynomialBoolImplied
-            else -> unsupported
-        }
-        factor.indicatedLinearForm != null -> when (target) {
-            EncodingTarget.LINEAR -> LinearIndicatorEncoder.linear
-            EncodingTarget.POLYNOMIAL -> LinearIndicatorEncoder.polynomial
             else -> unsupported
         }
         factor is ArrayMinMax && (!factor.isReal || target != EncodingTarget.DIFFERENCE) -> selectionEncoder

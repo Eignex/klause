@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.evidence
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.indicatedLinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
@@ -71,24 +70,30 @@ fun Problem.sourceProofContext(
         BigFraction.ofDouble(realUpper[id])?.let { bound("real/$id/upper", coordinate, it, true) }
     }
     for ((factorId, factor) in factors.withIndex()) {
-        val indicator = factor.indicatedLinearForm
-        val integerPins = if (indicator != null) mapOf(
-            SourceCoordinate(SourceCoordinate.Kind.Integer, indicator.indicator) to
-                BigFraction.ofLong(indicator.trigger),
-        ) else emptyMap()
-        val rows = indicator?.form?.rows ?: factor.impliedLinearRows
+        val impliedLit = if (factor is Linear && factor.isImplied) factor.activatorLit else Lit.NONE
+        val fixedBoolVar = if (impliedLit != Lit.NONE) Lit.variable(impliedLit) else -1
+        val fixedBoolVal = if (impliedLit != Lit.NONE) Lit.isPositive(impliedLit) else false
+        val rows = if (factor is Linear && factor.isImplied) {
+            checkNotNull(factor.guardedForm).rows
+        } else factor.impliedLinearRows
         for ((rowId, row) in rows.withIndex()) {
             if (cancellation()) return null
             val booleans = linkedSetOf<Int>()
-            if (row.activator != LinearRow.ALWAYS) booleans += row.activator
+            if (row.activator != LinearRow.ALWAYS && row.activator != fixedBoolVar) booleans += row.activator
             for (term in 0 until row.size) {
-                if (Term.isBool(row.ref(term))) booleans += Lit.variable(Term.lit(row.ref(term)))
+                if (Term.isBool(row.ref(term))) {
+                    val v = Lit.variable(Term.lit(row.ref(term)))
+                    if (v != fixedBoolVar) booleans += v
+                }
             }
             if (booleans.size > 8) continue
             val ids = booleans.sorted()
             for (bits in 0 until (1 shl ids.size)) {
                 if (cancellation()) return null
-                val guards = ids.withIndex().associate { (bit, id) -> id to (bits and (1 shl bit) != 0) }
+                val guards = buildMap {
+                    if (fixedBoolVar >= 0) put(fixedBoolVar, fixedBoolVal)
+                    for ((bit, id) in ids.withIndex()) put(id, bits and (1 shl bit) != 0)
+                }
                 val form = row.exactComparison(numRealVars,
                     row.activator == LinearRow.ALWAYS || guards.getValue(row.activator), guards::getValue)
                 if (form.op == LinearOp.NE) continue
@@ -102,7 +107,7 @@ fun Problem.sourceProofContext(
                         coordinate to inequality.coefficients[position]
                     }
                     premises["factor/$factorId/row/$rowId/booleans/$bits/side/$side"] = SourcePremise(
-                        SourceInequality(coefficients, inequality.rhs, inequality.strict), guards, integerPins,
+                        SourceInequality(coefficients, inequality.rhs, inequality.strict), guards,
                     )
                 }
             }

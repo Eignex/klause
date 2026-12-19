@@ -4,8 +4,6 @@ import com.eignex.klause.bound.CumulativeEnergeticBound
 import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.LinearIndicator
-import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
@@ -170,16 +168,6 @@ object LpAutoConfig {
                 continue
             }
             when (f) {
-                is LinearIndicator -> {
-                    lpEmittable = true
-                    rows += 1
-                }
-
-                is LinearIntervalIndicator -> {
-                    lpEmittable = true
-                    rows += f.guardedRows.size
-                }
-
                 is ReifiedPseudoBoolean -> {
                     if (!permitsLongPseudoBoolean(f.constants)) continue
                     lpEmittable = true

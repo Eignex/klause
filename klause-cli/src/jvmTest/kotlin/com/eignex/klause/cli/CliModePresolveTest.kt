@@ -10,16 +10,15 @@ import com.eignex.klause.cli.driver.SourceRendering
 import com.eignex.klause.cli.driver.printFiniteLinearSourcePreparation
 import com.eignex.klause.cli.mode.SmtLibMode
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.LinearIndicator
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.Term
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.solver.pipeline.ProblemPipeline
 import com.eignex.klause.solver.pipeline.SourceProblemRoute
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BigFraction
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -64,17 +63,13 @@ class CliModePresolveTest {
     @Test
     fun `finite linear preparation summaries should partition implied factors by class`() {
         val problem = Problem.of(
-            numBoolVars = 0,
+            numBoolVars = 1,
             numIntVars = 1,
             intDomains = arrayOf(IntDomain(0, 1)),
             factors = arrayOf(
                 Linear(longArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
                 Linear(longArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
-                LinearIndicator(
-                    0,
-                    true,
-                    Linear.exact(intArrayOf(Term.ofIntVar(0)), listOf(BigFraction.ONE), LinearOp.LE, BigFraction.ONE),
-                ),
+                Clause(intArrayOf(Lit.make(0, true))),
             ),
             impliedFactorMask = booleanArrayOf(true, false, false),
         )
@@ -83,7 +78,7 @@ class CliModePresolveTest {
 
         assertTrue("source preparation: factors 3, ints 1, reals 0" in text, text)
         assertTrue("source preparation factor Linear: total=2, implied=1" in text, text)
-        assertTrue("source preparation factor LinearIndicator: total=1, implied=0" in text, text)
+        assertTrue("source preparation factor Clause: total=1, implied=0" in text, text)
     }
 
     @Test

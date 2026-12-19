@@ -34,15 +34,6 @@ internal class LinearLpProjection {
     }
 }
 
-internal fun Linear.emitConditionedLpRelaxation(
-    builder: RelaxationBuilder,
-    indicator: Int,
-    trigger: Long,
-) {
-    if (isRange && builder is ExactRelaxationBuilder && tryEmitLinearRange(builder, indicator, trigger)) return
-    for (row in linearRows) row.emitExactLpRelaxation(builder, indicator, trigger)
-}
-
 internal fun Linear.emitLpRelaxation(
     builder: RelaxationBuilder,
     projection: LinearLpProjection? = null,
@@ -51,8 +42,9 @@ internal fun Linear.emitLpRelaxation(
         val lit = activatorLit
         val pinned = builder.liveBool(Lit.variable(lit)) ?: return
         if (pinned != Lit.isPositive(lit)) return
+        if (isRange && builder is ExactRelaxationBuilder && tryEmitLinearRange(builder, lit)) return
         val form = guardedForm ?: return
-        for (row in form.rows) row.emitLpRelaxation(builder, projection)
+        for (row in form.rows) row.emitImpliedLpRelaxation(builder, lit)
         return
     }
     if (isRange && builder is ExactRelaxationBuilder && tryEmitLinearRange(builder)) return
@@ -61,14 +53,13 @@ internal fun Linear.emitLpRelaxation(
 
 private fun Linear.tryEmitLinearRange(
     builder: ExactRelaxationBuilder,
-    indicator: Int = -1,
-    trigger: Long = 0L,
+    activatorLit: Int = Lit.NONE,
 ): Boolean = when (val s = storage) {
     is LinearStorage.Float64 -> {
         val iv = s.intervalOrNull ?: return false
         val lower = iv.lower ?: return false
         val upper = iv.upper ?: return false
-        if (indicator >= 0 || lower >= upper || iv.lowerStrict || iv.upperStrict ||
+        if (activatorLit != Lit.NONE || lower >= upper || iv.lowerStrict || iv.upperStrict ||
             boolLits.isNotEmpty() || vars.isNotEmpty()
         ) {
             return false
@@ -84,18 +75,21 @@ private fun Linear.tryEmitLinearRange(
         val iv = s.accepted as? LinearRowSet.Interval<Long> ?: return false
         val lower = iv.lower ?: return false
         val upper = iv.upper ?: return false
-        if (lower >= upper || iv.lowerStrict || iv.upperStrict || boolLits.isNotEmpty()) return false
+        if (lower >= upper || iv.lowerStrict || iv.upperStrict || boolLits.any { !Lit.isPositive(it) }) return false
         val columns = IntArray(size) { index ->
             val reference = ref(index)
-            if (Term.isInt(reference)) builder.intColumn(Term.intVar(reference))
-            else builder.realColumn(Term.realVar(reference)).also { if (it < 0) return false }
+            when {
+                Term.isBool(reference) -> builder.boolColumn(Lit.variable(Term.lit(reference)))
+                Term.isInt(reference) -> builder.intColumn(Term.intVar(reference))
+                else -> builder.realColumn(Term.realVar(reference)).also { if (it < 0) return false }
+            }
         }
-        val rows = linearRows
+        val rows = (linearForm ?: checkNotNull(guardedForm)).rows
         if (rows.all { it.compactRelaxationSupported() }) {
-            builder.integerRange(columns, s.coefficients.toLongArray(), lower, upper, indicator, trigger)
+            builder.integerRange(columns, s.coefficients.toLongArray(), lower, upper, activatorLit)
         } else {
             val range = numericalRangeOf(s.toBigInterval()) ?: return false
-            builder.exactRange(columns, range, indicator, trigger)
+            builder.exactRange(columns, range, activatorLit)
         }
     }
 
@@ -103,14 +97,17 @@ private fun Linear.tryEmitLinearRange(
         val iv = s.intervalOrNull ?: return false
         val lower = iv.lower ?: return false
         val upper = iv.upper ?: return false
-        if (lower >= upper || iv.lowerStrict || iv.upperStrict || boolLits.isNotEmpty()) return false
+        if (lower >= upper || iv.lowerStrict || iv.upperStrict || boolLits.any { !Lit.isPositive(it) }) return false
         val columns = IntArray(size) { index ->
             val reference = ref(index)
-            if (Term.isInt(reference)) builder.intColumn(Term.intVar(reference))
-            else builder.realColumn(Term.realVar(reference)).also { if (it < 0) return false }
+            when {
+                Term.isBool(reference) -> builder.boolColumn(Lit.variable(Term.lit(reference)))
+                Term.isInt(reference) -> builder.intColumn(Term.intVar(reference))
+                else -> builder.realColumn(Term.realVar(reference)).also { if (it < 0) return false }
+            }
         }
         val range = numericalRangeOf(iv) ?: return false
-        builder.exactRange(columns, range, indicator, trigger)
+        builder.exactRange(columns, range, activatorLit)
     }
 }
 

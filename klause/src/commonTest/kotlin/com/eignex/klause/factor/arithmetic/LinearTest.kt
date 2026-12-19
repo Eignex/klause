@@ -859,4 +859,96 @@ class LinearTest {
         )
         assertNotEquals(row.structuralKey(), nonStrict.structuralKey())
     }
+
+    @Test
+    fun `an implied interval should hash equally when either symmetric body column is focal`() {
+        val factor = Linear.exactInterval(
+            intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
+            listOf(BigFraction.ONE, BigFraction.ONE),
+            BigFraction.ofLong(4),
+            BigFraction.ofLong(5),
+            reification = Linear.Reification.IMPLIED,
+            activatorLit = Lit.make(0, true),
+        )
+        val focalColour = 1_000_000_000
+        val firstColours = VarRemap(intArrayOf(2), intArrayOf(focalColour, 0))
+        val secondColours = VarRemap(intArrayOf(2), intArrayOf(0, focalColour))
+
+        assertEquals(factor.remapStructuralHash(firstColours), factor.remapStructuralHash(secondColours))
+    }
+
+    @Test
+    fun `implied linear rows should retain both polarities across finite branches`() {
+        for (whenTrue in listOf(false, true)) {
+            val factor = Linear.exact(
+                intArrayOf(Term.ofIntVar(0)),
+                listOf(BigFraction.ONE),
+                LinearOp.EQ,
+                BigFraction.ONE,
+                reification = Linear.Reification.IMPLIED,
+                activatorLit = Lit.make(0, whenTrue),
+            )
+            val source = Problem(1, 1, arrayOf(IntDomain(0, 1)), arrayOf(factor))
+
+            val points = BacktrackSolver(source.bake()).enumerate().map { it.bools[0] to it.ints[0] }.toSet()
+
+            assertEquals(setOf(!whenTrue to 0L, !whenTrue to 1L, whenTrue to 1L), points)
+        }
+    }
+
+    @Test
+    fun `implied score deltas should include a guard aliased with its row operand`() {
+        val factor = Linear.exact(
+            intArrayOf(Term.ofLit(Lit.make(0, true))),
+            listOf(BigFraction.ONE),
+            LinearOp.EQ,
+            BigFraction.ZERO,
+            reification = Linear.Reification.IMPLIED,
+            activatorLit = Lit.make(0, true),
+        )
+        val source = Problem(1, 0, emptyArray(), arrayOf(factor))
+        val state = LocalSearchState(LocalSearchModel.open(source), Random(3))
+        state.assignment.setBool(0, false)
+        state.recompute()
+        val invariant = factor.scoringView()
+        val before = invariant.violationDegree(state, 0)
+
+        val delta = invariant.deltaIfBoolFlipped(state, 0, 0)
+        state.assignment.setBool(0, true)
+        state.recompute()
+
+        assertEquals(invariant.violationDegree(state, 0) - before, delta)
+    }
+
+    @Test
+    fun `retracting an implied boolean pin should remove its infeasible numerical row`() {
+        val tiny = BigFraction.of(BIG_ONE, parseBigInt("100000000000000000000"))
+        for (coefficient in listOf(BigFraction.ONE, tiny)) {
+            val factor = Linear.exact(
+                intArrayOf(Term.ofRealVar(0)),
+                listOf(coefficient),
+                LinearOp.GE,
+                BigFraction.ONE,
+                reification = Linear.Reification.IMPLIED,
+                activatorLit = Lit.make(0, true),
+            )
+            val source = Problem(
+                1,
+                0,
+                emptyArray(),
+                arrayOf(factor),
+                numRealVars = 1,
+                realLower = doubleArrayOf(0.0),
+                realUpper = doubleArrayOf(0.0),
+            )
+            LeafRealSolver(source, null).use { completion ->
+                val enabled = completion.solve(Sample(booleanArrayOf(true), longArrayOf()))
+                val disabled = completion.solve(Sample(booleanArrayOf(false), longArrayOf()))
+
+                assertEquals(LpVerdict.INFEASIBLE, enabled.verdict)
+                assertEquals(LpVerdict.ATTAINED_OPTIMUM, disabled.verdict)
+                assertTrue(enabled.refutingFactors.contains(0))
+            }
+        }
+    }
 }

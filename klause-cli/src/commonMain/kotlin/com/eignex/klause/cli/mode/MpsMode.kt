@@ -82,7 +82,11 @@ private fun quadraticSolvable(
     fun render(point: OpenTheoryAssignment): String = buildString {
         append("v")
         for (column in compiled.columns) {
-            val value = if (column.real) point.realValue(column.id) else point.intValue(column.id)
+            val value = when {
+                column.real -> point.realValue(column.id)
+                column.bool -> if (point.boolValue(column.id)) "1" else "0"
+                else -> point.intValue(column.id)
+            }
             append(" ${column.name}=$value")
         }
     }

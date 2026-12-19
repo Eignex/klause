@@ -1543,11 +1543,6 @@ abstract interface com.eignex.klause.ir/Factor { // com.eignex.klause.ir/Factor|
     open fun substituteAffine(kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int): com.eignex.klause.ir/Factor? // com.eignex.klause.ir/Factor.substituteAffine|substituteAffine(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
 }
 
-abstract interface com.eignex.klause.ir/GuardedLinearRow { // com.eignex.klause.ir/GuardedLinearRow|null[0]
-    abstract val guardedRow // com.eignex.klause.ir/GuardedLinearRow.guardedRow|{}guardedRow[0]
-        abstract fun <get-guardedRow>(): com.eignex.klause.ir/LinearRow // com.eignex.klause.ir/GuardedLinearRow.guardedRow.<get-guardedRow>|<get-guardedRow>(){}[0]
-}
-
 abstract interface com.eignex.klause.ir/IntDomain { // com.eignex.klause.ir/IntDomain|null[0]
     abstract val holeCount // com.eignex.klause.ir/IntDomain.holeCount|{}holeCount[0]
         abstract fun <get-holeCount>(): kotlin/Long // com.eignex.klause.ir/IntDomain.holeCount.<get-holeCount>|<get-holeCount>(){}[0]
@@ -1706,7 +1701,7 @@ abstract interface com.eignex.klause.lp/RelaxationBuilder { // com.eignex.klause
     abstract fun row(kotlin/IntArray, kotlin/LongArray, com.eignex.klause.ir/LinearOp, kotlin/Long, com.eignex.klause.lp/Contribution = ...) // com.eignex.klause.lp/RelaxationBuilder.row|row(kotlin.IntArray;kotlin.LongArray;com.eignex.klause.ir.LinearOp;kotlin.Long;com.eignex.klause.lp.Contribution){}[0]
     abstract fun statesLowerBound(kotlin/Int): kotlin/Boolean // com.eignex.klause.lp/RelaxationBuilder.statesLowerBound|statesLowerBound(kotlin.Int){}[0]
     abstract fun statesUpperBound(kotlin/Int): kotlin/Boolean // com.eignex.klause.lp/RelaxationBuilder.statesUpperBound|statesUpperBound(kotlin.Int){}[0]
-    open fun conditionedRow(kotlin/IntArray, kotlin/LongArray, com.eignex.klause.ir/LinearOp, kotlin/Long, kotlin/Int, kotlin/Long) // com.eignex.klause.lp/RelaxationBuilder.conditionedRow|conditionedRow(kotlin.IntArray;kotlin.LongArray;com.eignex.klause.ir.LinearOp;kotlin.Long;kotlin.Int;kotlin.Long){}[0]
+    open fun conditionedRow(kotlin/IntArray, kotlin/LongArray, com.eignex.klause.ir/LinearOp, kotlin/Long, kotlin/Int) // com.eignex.klause.lp/RelaxationBuilder.conditionedRow|conditionedRow(kotlin.IntArray;kotlin.LongArray;com.eignex.klause.ir.LinearOp;kotlin.Long;kotlin.Int){}[0]
     open fun liveBool(kotlin/Int): kotlin/Boolean? // com.eignex.klause.lp/RelaxationBuilder.liveBool|liveBool(kotlin.Int){}[0]
     open fun realColumn(kotlin/Int): kotlin/Int // com.eignex.klause.lp/RelaxationBuilder.realColumn|realColumn(kotlin.Int){}[0]
     open fun realLower(kotlin/Int): kotlin/Double // com.eignex.klause.lp/RelaxationBuilder.realLower|realLower(kotlin.Int){}[0]
@@ -7616,25 +7611,6 @@ final class com.eignex.klause.factor.arithmetic/Linear : com.eignex.klause.ir/Fa
     }
 }
 
-final class com.eignex.klause.factor.arithmetic/LinearIndicator : com.eignex.klause.ir/Factor, com.eignex.klause.ir/GuardedLinearRow { // com.eignex.klause.factor.arithmetic/LinearIndicator|null[0]
-    constructor <init>(kotlin/Int, kotlin/Boolean, com.eignex.klause.factor.arithmetic/Linear) // com.eignex.klause.factor.arithmetic/LinearIndicator.<init>|<init>(kotlin.Int;kotlin.Boolean;com.eignex.klause.factor.arithmetic.Linear){}[0]
-
-    final val guardedRow // com.eignex.klause.factor.arithmetic/LinearIndicator.guardedRow|{}guardedRow[0]
-        final fun <get-guardedRow>(): com.eignex.klause.ir/LinearRow // com.eignex.klause.factor.arithmetic/LinearIndicator.guardedRow.<get-guardedRow>|<get-guardedRow>(){}[0]
-    final val indicator // com.eignex.klause.factor.arithmetic/LinearIndicator.indicator|{}indicator[0]
-        final fun <get-indicator>(): kotlin/Int // com.eignex.klause.factor.arithmetic/LinearIndicator.indicator.<get-indicator>|<get-indicator>(){}[0]
-    final val row // com.eignex.klause.factor.arithmetic/LinearIndicator.row|{}row[0]
-        final fun <get-row>(): com.eignex.klause.factor.arithmetic/Linear // com.eignex.klause.factor.arithmetic/LinearIndicator.row.<get-row>|<get-row>(){}[0]
-    final val variables // com.eignex.klause.factor.arithmetic/LinearIndicator.variables|{}variables[0]
-        final fun <get-variables>(): com.eignex.klause.ir/MixedVars // com.eignex.klause.factor.arithmetic/LinearIndicator.variables.<get-variables>|<get-variables>(){}[0]
-    final val whenOne // com.eignex.klause.factor.arithmetic/LinearIndicator.whenOne|{}whenOne[0]
-        final fun <get-whenOne>(): kotlin/Boolean // com.eignex.klause.factor.arithmetic/LinearIndicator.whenOne.<get-whenOne>|<get-whenOne>(){}[0]
-
-    final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor.arithmetic/LinearIndicator.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
-    final fun remapStructuralHash(com.eignex.klause.ir/VarRemap): kotlin/Int // com.eignex.klause.factor.arithmetic/LinearIndicator.remapStructuralHash|remapStructuralHash(com.eignex.klause.ir.VarRemap){}[0]
-    final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.arithmetic/LinearIndicator.structuralKey|structuralKey(){}[0]
-}
-
 final class com.eignex.klause.factor.arithmetic/Power : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.arithmetic/Power|null[0]
     constructor <init>(com.eignex.klause.factor.arithmetic/Power.Coordinate, kotlin/Int, com.eignex.klause.factor.arithmetic/Power.Coordinate) // com.eignex.klause.factor.arithmetic/Power.<init>|<init>(com.eignex.klause.factor.arithmetic.Power.Coordinate;kotlin.Int;com.eignex.klause.factor.arithmetic.Power.Coordinate){}[0]
     constructor <init>(kotlin/Int, kotlin/Int, kotlin/Int) // com.eignex.klause.factor.arithmetic/Power.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.Int){}[0]
@@ -8713,8 +8689,10 @@ final class com.eignex.klause.formats.minizinc/OznParseException : com.eignex.kl
 }
 
 final class com.eignex.klause.formats.mps/MpsColumn { // com.eignex.klause.formats.mps/MpsColumn|null[0]
-    constructor <init>(kotlin/String, kotlin/Boolean, kotlin/Int) // com.eignex.klause.formats.mps/MpsColumn.<init>|<init>(kotlin.String;kotlin.Boolean;kotlin.Int){}[0]
+    constructor <init>(kotlin/String, kotlin/Boolean, kotlin/Int, kotlin/Boolean = ...) // com.eignex.klause.formats.mps/MpsColumn.<init>|<init>(kotlin.String;kotlin.Boolean;kotlin.Int;kotlin.Boolean){}[0]
 
+    final val bool // com.eignex.klause.formats.mps/MpsColumn.bool|{}bool[0]
+        final fun <get-bool>(): kotlin/Boolean // com.eignex.klause.formats.mps/MpsColumn.bool.<get-bool>|<get-bool>(){}[0]
     final val id // com.eignex.klause.formats.mps/MpsColumn.id|{}id[0]
         final fun <get-id>(): kotlin/Int // com.eignex.klause.formats.mps/MpsColumn.id.<get-id>|<get-id>(){}[0]
     final val name // com.eignex.klause.formats.mps/MpsColumn.name|{}name[0]
@@ -8725,7 +8703,8 @@ final class com.eignex.klause.formats.mps/MpsColumn { // com.eignex.klause.forma
     final fun component1(): kotlin/String // com.eignex.klause.formats.mps/MpsColumn.component1|component1(){}[0]
     final fun component2(): kotlin/Boolean // com.eignex.klause.formats.mps/MpsColumn.component2|component2(){}[0]
     final fun component3(): kotlin/Int // com.eignex.klause.formats.mps/MpsColumn.component3|component3(){}[0]
-    final fun copy(kotlin/String = ..., kotlin/Boolean = ..., kotlin/Int = ...): com.eignex.klause.formats.mps/MpsColumn // com.eignex.klause.formats.mps/MpsColumn.copy|copy(kotlin.String;kotlin.Boolean;kotlin.Int){}[0]
+    final fun component4(): kotlin/Boolean // com.eignex.klause.formats.mps/MpsColumn.component4|component4(){}[0]
+    final fun copy(kotlin/String = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ...): com.eignex.klause.formats.mps/MpsColumn // com.eignex.klause.formats.mps/MpsColumn.copy|copy(kotlin.String;kotlin.Boolean;kotlin.Int;kotlin.Boolean){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.mps/MpsColumn.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.formats.mps/MpsColumn.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.eignex.klause.formats.mps/MpsColumn.toString|toString(){}[0]

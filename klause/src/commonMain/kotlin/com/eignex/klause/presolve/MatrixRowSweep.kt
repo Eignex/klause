@@ -142,7 +142,7 @@ internal object MatrixRowSweep {
                     val b = pinnedBoolQueue[pinnedBoolHead++]
                     var stopped = false
                     matrix.occurrences.forEachBoolSlot(b, matrix, scan) { slot ->
-                        if (matrix.isRow(slot)) {
+                        if (matrix.isRow(slot) || matrix.isIndicatorSlot(slot)) {
                             enqueue(slot)
                             return@forEachBoolSlot true
                         }
@@ -228,7 +228,7 @@ internal object MatrixRowSweep {
                         continue
                     }
                     matrix.occurrences.forEachBoolSlot(b, matrix, scan) { slot ->
-                        if (matrix.isRow(slot)) enqueue(slot)
+                        if (isSweepSlot(matrix, slot)) enqueue(slot)
                         true
                     }
                 }
@@ -281,7 +281,7 @@ internal object MatrixRowSweep {
                         continue
                     }
                     matrix.occurrences.forEachBoolSlot(b, matrix, scan) { slot ->
-                        if (matrix.isRow(slot) && (slot != justVisitedSlot || revisitSameForTwoSided)) {
+                        if (isSweepSlot(matrix, slot) && (slot != justVisitedSlot || revisitSameForTwoSided)) {
                             enqueue(slot)
                         }
                         true
@@ -480,7 +480,7 @@ internal object MatrixRowSweep {
         return !scan.stopped
     }
 
-    // Handles LinearIndicator/LinearIntervalIndicator specialization and implied linear rows on non-linear factors.
+    // Handles implied Linear specialization and implied linear rows on non-linear factors.
     private fun visitNonLinearSlot(
         matrix: PresolveMatrix,
         slot: Int,

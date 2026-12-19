@@ -18,9 +18,7 @@ internal fun LinearRow.emitLpRelaxation(builder: RelaxationBuilder, projection: 
     when (constants) {
         is WideConstants -> {
             if (activator != LinearRow.ALWAYS) return
-            if (relation != LinearOp.NE && builder is ExactRelaxationBuilder &&
-                (0 until size).none { Term.isBool(ref(it)) }
-            ) {
+            if (relation != LinearOp.NE && builder is ExactRelaxationBuilder) {
                 emitNormalizedExactRow(builder)
                 return
             }
@@ -65,9 +63,7 @@ private fun LinearRow.emitIntegerLpRelaxation(builder: RelaxationBuilder, projec
         return
     }
     if (!compactRelaxationSupported()) {
-        if (relation != LinearOp.NE && builder is ExactRelaxationBuilder &&
-            (0 until size).none { Term.isBool(ref(it)) }
-        ) {
+        if (relation != LinearOp.NE && builder is ExactRelaxationBuilder) {
             emitNormalizedExactRow(builder)
         }
         return
@@ -100,7 +96,14 @@ private fun LinearRow.emitIntegerLpRelaxation(builder: RelaxationBuilder, projec
     }
 }
 
-private fun LinearRow.emitPinnedLpRelaxation(builder: RelaxationBuilder) {
+internal fun LinearRow.emitImpliedLpRelaxation(builder: RelaxationBuilder, activatorLit: Int) {
+    when (constants) {
+        is RealConstants -> emitPinnedLpRelaxation(builder, activatorLit)
+        else -> emitExactLpRelaxation(builder, activatorLit)
+    }
+}
+
+internal fun LinearRow.emitPinnedLpRelaxation(builder: RelaxationBuilder, premiseLit: Int = Lit.NONE) {
     // A reified row can use a live Boolean pin without inventing a bound for an open column.
     val truth = if (activator == LinearRow.ALWAYS) true else builder.liveBool(activator) ?: return
     val c = constants
@@ -140,7 +143,11 @@ private fun LinearRow.emitPinnedLpRelaxation(builder: RelaxationBuilder) {
     }
     val rhs = exactRhs.toDouble()
     if (BigFraction.ofDouble(rhs) != exactRhs) return
-    val premise = if (activator == LinearRow.ALWAYS) intArrayOf() else intArrayOf(Lit.make(activator, truth))
+    val premise = when {
+        activator != LinearRow.ALWAYS -> intArrayOf(Lit.make(activator, truth))
+        premiseLit != Lit.NONE -> intArrayOf(premiseLit)
+        else -> intArrayOf()
+    }
     if (truth) {
         builder.realRow(columns, coefficients, relation, rhs, strict, premise)
     } else {

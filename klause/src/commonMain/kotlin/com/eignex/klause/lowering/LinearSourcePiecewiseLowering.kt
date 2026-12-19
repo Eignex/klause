@@ -1,10 +1,11 @@
 package com.eignex.klause.lowering
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.LinearIndicator
+import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearSourceExtension
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -14,12 +15,12 @@ internal val LinearSourceExtension.Piecewise.segmentSelectors: Int get() = if (s
 internal fun LinearSourceExtension.Piecewise.lowerPiecewise(
     columns: IntArray,
     factors: MutableList<Factor>,
-    nextSelector: () -> Int,
+    nextBoolean: () -> Int,
     nextReal: () -> Int,
     tolerance: LinearExtensionTolerance,
     stop: ExecutionControl,
 ): Boolean {
-    val choices = IntArray(segmentSelectors)
+    val choiceLits = IntArray(segmentSelectors)
     val x = columns[input]
     val y = columns[result]
     val expected = if (tolerance.valueBandSelectors == 0) y else Term.ofRealVar(nextReal())
@@ -27,29 +28,30 @@ internal fun LinearSourceExtension.Piecewise.lowerPiecewise(
     for ((index, segment) in segments.withIndex()) {
         stop.charge(1L)
         if (stop()) return false
-        val selector = if (choices.isEmpty()) null else nextSelector().also { choices[index] = it }
-        fun emit(row: Linear) {
-            factors += if (selector == null) row else LinearIndicator(selector, true, row)
+        val lit = if (choiceLits.isEmpty()) Lit.NONE else Lit.make(nextBoolean(), true).also { choiceLits[index] = it }
+        val reification = if (lit == Lit.NONE) Linear.Reification.NONE else Linear.Reification.IMPLIED
+        fun emit(terms: IntArray, coefficients: List<BigFraction>, op: LinearOp, bound: BigFraction) {
+            factors += Linear.exact(terms, coefficients, op, bound, reification = reification, activatorLit = lit)
         }
         segment.lower?.let {
             val bound = tolerance.shift(it, upper = false)
-            emit(Linear.exact(intArrayOf(x), listOf(BigFraction.ONE), LinearOp.GE, bound))
+            emit(intArrayOf(x), listOf(BigFraction.ONE), LinearOp.GE, bound)
         }
         segment.upper?.let {
             val bound = tolerance.shift(it, upper = true)
-            emit(Linear.exact(intArrayOf(x), listOf(BigFraction.ONE), LinearOp.LE, bound))
+            emit(intArrayOf(x), listOf(BigFraction.ONE), LinearOp.LE, bound)
         }
         if (tolerance.unrestrictedValue) continue
         val terms = intArrayOf(expected, x)
         val coefficients = listOf(BigFraction.ONE, segment.slope.negated())
         if (slack.isZero) {
-            emit(Linear.exact(terms, coefficients, LinearOp.EQ, segment.offset))
+            emit(terms, coefficients, LinearOp.EQ, segment.offset)
         } else {
-            emit(Linear.exact(terms, coefficients, LinearOp.GE, segment.offset - slack))
-            emit(Linear.exact(terms, coefficients, LinearOp.LE, segment.offset + slack))
+            emit(terms, coefficients, LinearOp.GE, segment.offset - slack)
+            emit(terms, coefficients, LinearOp.LE, segment.offset + slack)
         }
     }
-    if (choices.isNotEmpty()) factors += Linear(IntArray(choices.size) { 1 }, choices, LinearOp.EQ, 1)
-    if (expected != y) tolerance.lowerValueBand(y, expected, factors, nextSelector)
+    if (choiceLits.isNotEmpty()) factors += Cardinality(choiceLits, 1, 1)
+    if (expected != y) tolerance.lowerValueBand(y, expected, factors, nextBoolean)
     return true
 }

@@ -1,10 +1,10 @@
 package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.engine.LpVerdict
@@ -76,19 +76,21 @@ class ExactRelaxationRowsTest {
     }
 
     @Test
-    fun `wide indicator should retain both pin premises when active and retract its row otherwise`() {
+    fun `wide indicator should retain boolean premise when active and retract its row otherwise`() {
         val tiny = BigFraction.of(BIG_ONE, parseBigInt("100000000000000000000"))
-        val row = Linear.exact(
+        val guard = Lit.make(0, true)
+        val factor = Linear.exact(
             intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
             listOf(BigFraction.ONE, tiny),
             LinearOp.GE,
             BigFraction.ONE,
+            reification = Linear.Reification.IMPLIED,
+            activatorLit = guard,
         )
-        val factor = LinearIndicator(1, true, row)
         val problem = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
+            1,
+            1,
+            arrayOf(IntDomain(0, 1)),
             arrayOf<Factor>(factor),
             numRealVars = 1,
             realLower = doubleArrayOf(0.0),
@@ -96,8 +98,8 @@ class ExactRelaxationRowsTest {
         )
         val relaxer = CpToLpRelaxation(problem, null)
         val pinned = object : RelaxationDomains {
-            override fun intDomain(varId: Int): IntDomain = if (varId == 1) IntDomain(1, 1) else IntDomain(0, 1)
-            override fun boolValue(varId: Int): Boolean? = null
+            override fun intDomain(varId: Int): IntDomain = IntDomain(0, 1)
+            override fun boolValue(varId: Int): Boolean? = if (varId == 0) true else null
         }
 
         val active = relaxer.build(pinned)
@@ -107,8 +109,7 @@ class ExactRelaxationRowsTest {
         assertEquals(1, exact.m)
         assertFalse(exact.row(0).global)
         val premises = assertNotNull(exact.row(0).premises)
-        assertEquals(listOf(false, true), premises.boundEntries().map { it.upper })
-        assertTrue(premises.boundEntries().all { it.variable == 1 && it.threshold.value == BigFraction.ONE })
+        assertEquals(listOf(guard), premises.literalEntries())
         assertEquals(0, retracted.model.m)
     }
 

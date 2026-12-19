@@ -6,7 +6,6 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
-import com.eignex.klause.factor.arithmetic.indicatedLinearForm
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.LinearForm
@@ -75,11 +74,8 @@ internal fun Problem.finiteRealFactorSupported(index: Int, projections: Prepared
     if (projections.capabilities(index).propagation == PropagationCapability.UNSUPPORTED) return false
     if (factor.variables.reals.isEmpty()) return true
     val encoder = projections.encoder(index, EncodingTarget.LINEAR)
-    if (factor is Linear && !factor.hasRealStorage && !factor.isImplied) {
+    if (factor is Linear && !factor.hasRealStorage) {
         return encoder.enforcesSource && factor.finiteRelaxationSupported()
-    }
-    factor.indicatedLinearForm?.let { indicator ->
-        return encoder.enforcesSource && indicator.form.rows.all { it.finiteRelaxationSupported() }
     }
     if (!encoder.enforcesSource && encoder.support != EncoderSupport.CONDITIONED) return false
     if (factor is Product && factor.isMixed) return intBounds.hasLower(factor.intOperand) &&

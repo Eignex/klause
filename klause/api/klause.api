@@ -1414,28 +1414,6 @@ public final class com/eignex/klause/factor/arithmetic/Linear$Reification : java
 	public static fun values ()[Lcom/eignex/klause/factor/arithmetic/Linear$Reification;
 }
 
-public final class com/eignex/klause/factor/arithmetic/LinearIndicator : com/eignex/klause/ir/Factor, com/eignex/klause/ir/GuardedLinearRow {
-	public fun <init> (IZLcom/eignex/klause/factor/arithmetic/Linear;)V
-	public fun canSubstituteAffine (IIII)Z
-	public fun getBoolVars ()[I
-	public fun getGuardedRow ()Lcom/eignex/klause/ir/LinearRow;
-	public final fun getIndicator ()I
-	public fun getIntVars ()[I
-	public fun getLinearForm ()Lcom/eignex/klause/ir/LinearForm;
-	public final fun getRow ()Lcom/eignex/klause/factor/arithmetic/Linear;
-	public fun getStructuralKeyWeight ()I
-	public fun getVariables ()Lcom/eignex/klause/ir/MixedVars;
-	public synthetic fun getVariables ()Lcom/eignex/klause/ir/VarList;
-	public final fun getWhenOne ()Z
-	public fun isValueAnonymous ()Z
-	public fun remap (Lcom/eignex/klause/ir/VarRemap;)Lcom/eignex/klause/ir/Factor;
-	public fun remapStructuralHash (Lcom/eignex/klause/ir/VarRemap;)I
-	public fun remapValues (Lkotlin/jvm/functions/Function1;)Lcom/eignex/klause/ir/Factor;
-	public fun structuralKey ()Lcom/eignex/klause/ir/StructuralKey;
-	public fun structuralReduce ([Lcom/eignex/klause/ir/IntDomain;)Lcom/eignex/klause/ir/FactorReduction;
-	public fun substituteAffine (IIII)Lcom/eignex/klause/ir/Factor;
-}
-
 public final class com/eignex/klause/factor/arithmetic/Power : com/eignex/klause/ir/Factor {
 	public fun <init> (III)V
 	public fun <init> (Lcom/eignex/klause/factor/arithmetic/Power$Coordinate;ILcom/eignex/klause/factor/arithmetic/Power$Coordinate;)V
@@ -2805,13 +2783,16 @@ public final class com/eignex/klause/formats/mps/Mps {
 }
 
 public final class com/eignex/klause/formats/mps/MpsColumn {
-	public fun <init> (Ljava/lang/String;ZI)V
+	public fun <init> (Ljava/lang/String;ZIZ)V
+	public synthetic fun <init> (Ljava/lang/String;ZIZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component2 ()Z
 	public final fun component3 ()I
-	public final fun copy (Ljava/lang/String;ZI)Lcom/eignex/klause/formats/mps/MpsColumn;
-	public static synthetic fun copy$default (Lcom/eignex/klause/formats/mps/MpsColumn;Ljava/lang/String;ZIILjava/lang/Object;)Lcom/eignex/klause/formats/mps/MpsColumn;
+	public final fun component4 ()Z
+	public final fun copy (Ljava/lang/String;ZIZ)Lcom/eignex/klause/formats/mps/MpsColumn;
+	public static synthetic fun copy$default (Lcom/eignex/klause/formats/mps/MpsColumn;Ljava/lang/String;ZIZILjava/lang/Object;)Lcom/eignex/klause/formats/mps/MpsColumn;
 	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBool ()Z
 	public final fun getId ()I
 	public final fun getName ()Ljava/lang/String;
 	public final fun getReal ()Z
@@ -3951,10 +3932,6 @@ public final class com/eignex/klause/ir/FloatSemantics$Continuous : com/eignex/k
 	public fun equals (Ljava/lang/Object;)Z
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
-}
-
-public abstract interface class com/eignex/klause/ir/GuardedLinearRow {
-	public abstract fun getGuardedRow ()Lcom/eignex/klause/ir/LinearRow;
 }
 
 public final class com/eignex/klause/ir/IntBounds {
@@ -6643,7 +6620,7 @@ public abstract interface class com/eignex/klause/lp/RelaxationBuilder {
 	public abstract fun boolColumn (I)I
 	public abstract fun boolRow ([I[JLcom/eignex/klause/ir/LinearOp;JLcom/eignex/klause/lp/Contribution;)V
 	public static synthetic fun boolRow$default (Lcom/eignex/klause/lp/RelaxationBuilder;[I[JLcom/eignex/klause/ir/LinearOp;JLcom/eignex/klause/lp/Contribution;ILjava/lang/Object;)V
-	public fun conditionedRow ([I[JLcom/eignex/klause/ir/LinearOp;JIJ)V
+	public fun conditionedRow ([I[JLcom/eignex/klause/ir/LinearOp;JI)V
 	public abstract fun hullEnabled ()Z
 	public abstract fun intColumn (I)I
 	public abstract fun linearRow (Lcom/eignex/klause/ir/LinearOp;[I[JJLcom/eignex/klause/lp/Contribution;)V
@@ -6668,7 +6645,7 @@ public abstract interface class com/eignex/klause/lp/RelaxationBuilder {
 public final class com/eignex/klause/lp/RelaxationBuilder$DefaultImpls {
 	public static synthetic fun auxColumn$default (Lcom/eignex/klause/lp/RelaxationBuilder;JJ[JLcom/eignex/klause/lp/LpAuxiliaryColumn;ILjava/lang/Object;)I
 	public static synthetic fun boolRow$default (Lcom/eignex/klause/lp/RelaxationBuilder;[I[JLcom/eignex/klause/ir/LinearOp;JLcom/eignex/klause/lp/Contribution;ILjava/lang/Object;)V
-	public static fun conditionedRow (Lcom/eignex/klause/lp/RelaxationBuilder;[I[JLcom/eignex/klause/ir/LinearOp;JIJ)V
+	public static fun conditionedRow (Lcom/eignex/klause/lp/RelaxationBuilder;[I[JLcom/eignex/klause/ir/LinearOp;JI)V
 	public static synthetic fun linearRow$default (Lcom/eignex/klause/lp/RelaxationBuilder;Lcom/eignex/klause/ir/LinearOp;[I[JJLcom/eignex/klause/lp/Contribution;ILjava/lang/Object;)V
 	public static fun liveBool (Lcom/eignex/klause/lp/RelaxationBuilder;I)Ljava/lang/Boolean;
 	public static fun realColumn (Lcom/eignex/klause/lp/RelaxationBuilder;I)I

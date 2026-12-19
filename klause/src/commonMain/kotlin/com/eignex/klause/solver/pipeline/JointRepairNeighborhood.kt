@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.factor.arithmetic.indicatedLinearForm
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
@@ -308,10 +308,10 @@ internal class JointRepairNeighborhood private constructor(
             val topology = Topology(entries.toInt())
             for (factor in problem.factors) {
                 if (cancellation()) return null
-                val indicator = factor.indicatedLinearForm
-                val form = indicator?.form ?: factor.linearForm ?: return null
+                val form = (if (factor is Linear && factor.isImplied) factor.guardedForm else factor.linearForm)
+                    ?: return null
                 for (row in form.rows) {
-                    val work = row.size.toLong() + if (indicator == null) 1L else 2L
+                    val work = row.size.toLong() + 1L
                     entries += work
                     cancellation.charge(work)
                     if (entries > MAX_INDEX_ENTRIES || cancellation()) return null
@@ -323,7 +323,6 @@ internal class JointRepairNeighborhood private constructor(
                             Term.isReal(reference) -> columns.add(integers + Term.realVar(reference))
                         }
                     }
-                    if (indicator != null && indicator.indicator !in columns) columns.add(indicator.indicator)
                     topology.add(columns)
                 }
             }
