@@ -7,6 +7,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -46,5 +47,16 @@ class LabRuntimeTest {
         assertTrue("-Xmx512m" in command)
         assertEquals(listOf("solve-record", input.toString(), report.toString()), command.takeLast(3))
         assertEquals("none", case.parameters["measurement"])
+    }
+
+    @Test
+    fun `harness command keeps native access without incubator vector module`() {
+        val settings = LabSettings(mapOf("measurement" to "none"))
+        val case = BenchCase("case", settings.caseParameters("cp", 1), settings.resources())
+
+        val command = LabRuntime.harnessCommand(case, Path.of("case", "input.json"), Path.of("case", "report"))
+
+        assertTrue("--enable-native-access=ALL-UNNAMED" in command)
+        assertTrue(command.none { "jdk.incubator.vector" in it })
     }
 }

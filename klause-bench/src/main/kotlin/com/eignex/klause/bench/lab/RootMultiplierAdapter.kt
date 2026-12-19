@@ -66,8 +66,7 @@ internal object RootMultiplierAdapter : BenchSuite {
         }
         val classes = profile.resolve("classes")
         val javaHome = File(System.getProperty("java.home"))
-        val javaOptions = listOf("-Xmx${parameters.getValue("heap-mib")}m", "-XX:ActiveProcessorCount=1",
-            "--enable-native-access=ALL-UNNAMED", "--add-modules=jdk.incubator.vector")
+        val javaOptions = listOf("-Xmx${parameters.getValue("heap-mib")}m", "-XX:ActiveProcessorCount=1")
         val environment = System.getenv() + ("KLAUSE_DEBUG" to "false")
         val identities = ComparisonProvenance.capture(classes, libraries)
         val provenance = BuildProvenance(

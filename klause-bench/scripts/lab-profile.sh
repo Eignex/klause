@@ -21,7 +21,7 @@ export KLAUSE_CLI_PREFLIGHT_OPTS="$KLAUSE_CLI_OPTS"
 export KLAUSE_CORPUS="$LAB_CORPUS"
 export KLAUSE_CLI="$LAB_WORKTREE/klause-cli/build/install/klause-cli-jvm/bin/klause-cli"
 export KLAUSE_BENCH="$LAB_WORKTREE/klause-bench/build/install/klause-bench/bin/klause-bench"
-exec "${JAVA_HOME:+$JAVA_HOME/bin/}java" -Xmx512m "-XX:ActiveProcessorCount=$cpus" --enable-native-access=ALL-UNNAMED --add-modules=jdk.incubator.vector \
+exec "${JAVA_HOME:+$JAVA_HOME/bin/}java" -Xmx512m "-XX:ActiveProcessorCount=$cpus" --enable-native-access=ALL-UNNAMED \
   "-Dklause.bench.corpusCache=$LAB_CORPUS" "-Dklause.workspace.root=$LAB_WORKTREE" \
   "-XX:StartFlightRecording=filename=$OUT/profile.jfr,settings=profile,dumponexit=true" \
   -cp "$LAB_WORKTREE/klause-bench/build/install/klause-bench/lib/*" "$@"

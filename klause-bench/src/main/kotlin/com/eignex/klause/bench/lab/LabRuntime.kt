@@ -13,7 +13,6 @@ internal object LabRuntime {
         add(Path.of(System.getProperty("java.home"), "bin", "java").toString())
         add("-Xmx512m")
         add("--enable-native-access=ALL-UNNAMED")
-        add("--add-modules=jdk.incubator.vector")
         if (case.parameters["harness-jfr"] == "true") {
             add("-Dklause.bench.source-events=true")
             add("-XX:StartFlightRecording=filename=$report/harness.jfr,settings=profile,maxsize=128m,dumponexit=true")

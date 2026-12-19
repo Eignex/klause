@@ -241,8 +241,6 @@ internal object FixedWorkSatSuite : BenchSuite {
         add("-Xmx${options.heapMiB}m")
         add("-XX:ActiveProcessorCount=1")
         add("-XX:+UseSerialGC")
-        add("--enable-native-access=ALL-UNNAMED")
-        add("--add-modules=jdk.incubator.vector")
         add("-cp")
         add(System.getProperty("java.class.path"))
         add("com.eignex.klause.bench.profile.FixedWorkSatMeasurementKt")

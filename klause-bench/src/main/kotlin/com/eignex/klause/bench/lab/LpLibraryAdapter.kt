@@ -107,7 +107,7 @@ internal object LpLibrarySuite : BenchSuite {
             invoke = { _, _, budget, _ ->
                 val command = if (runtime == "native") listOf(executable.absolutePath) else
                     listOf(javaHome.resolve("bin/java").absolutePath) + options + listOf(
-                        "--enable-native-access=ALL-UNNAMED", "--add-modules=jdk.incubator.vector", "-cp",
+                        "-cp",
                         (listOf(profileRoot.resolve("classes")) + profileClasspath)
                             .joinToString(File.pathSeparator) { it.absolutePath },
                         "com.eignex.klause.bench.profile.LpLifecycleProfileKt")
