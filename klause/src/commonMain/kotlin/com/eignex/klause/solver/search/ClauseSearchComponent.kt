@@ -10,8 +10,13 @@ import com.eignex.util.collections.IntArrayList
 class ClauseSearchComponent(clauses: Iterable<Clause>) :
     SearchComponent,
     ClauseWatchHost {
-    private val store = WatchedClauseStore()
-    private val sourceClauses = clauses.map(Clause::literals)
+    private var store = WatchedClauseStore(
+        deduplicate = false,
+        trackMetadata = false,
+        initialClauses = 1,
+        initialLiterals = 1,
+    )
+    private var sourceClauses: Iterable<Clause>? = clauses
 
     // Falsified literals not yet propagated through the watch index.
     private val pending = IntArrayList()
@@ -19,13 +24,60 @@ class ClauseSearchComponent(clauses: Iterable<Clause>) :
     private var unitsPending = false
 
     override fun initialize(context: SearchContext): ComponentResult = withContext(context) {
-        if (sourceClauses.any { clause -> clause.any { context.atomLiteral(SearchDecision.Bool(it)) == null } }) {
-            return@withContext ComponentResult.Indeterminate
+        val raw = sourceClauses ?: return@withContext ComponentResult.Consistent
+        sourceClauses = null
+        val clauses = if (raw is Collection<Clause>) raw else raw.toList()
+        val session = context as? SearchSession
+        var clauseCount = 0
+        var totalLiterals = 0L
+        var maxLiteral = -1
+        for (clause in clauses) {
+            if ((clauseCount and CANCEL_POLL_MASK) == 0 && context.cancelled()) {
+                return@withContext ComponentResult.Indeterminate
+            }
+            val literals = clause.literals
+            for (literal in literals) {
+                val accepted = if (session != null) {
+                    session.acceptsBooleanLiteral(literal)
+                } else {
+                    context.atomLiteral(SearchDecision.Bool(literal)) != null
+                }
+                if (!accepted) return@withContext ComponentResult.Indeterminate
+                if (literal > maxLiteral) maxLiteral = literal
+            }
+            if (literals.isNotEmpty()) {
+                clauseCount++
+                totalLiterals += literals.size
+            }
         }
-        for (literals in sourceClauses) {
-            val index = store.add(literals.copyOf(), lbd = literals.size)
+        if (clauseCount == 0) return@withContext ComponentResult.Consistent
+        val denseCapacity = if (
+            maxLiteral >= 0 &&
+            maxLiteral < MAX_DENSE_LITERAL &&
+            maxLiteral.toLong() <= clauseCount.toLong() * 4L + 1024L
+        ) {
+            maxLiteral + 1
+        } else {
+            0
+        }
+        val packed = WatchedClauseStore(
+            deduplicate = false,
+            trackMetadata = false,
+            initialClauses = clauseCount,
+            initialLiterals = minOf(totalLiterals, Int.MAX_VALUE.toLong()).toInt(),
+            denseLiteralCapacity = denseCapacity,
+        )
+        store = packed
+        var installed = 0
+        for (clause in clauses) {
+            if ((installed and CANCEL_POLL_MASK) == 0 && context.cancelled()) {
+                return@withContext ComponentResult.Indeterminate
+            }
+            val literals = clause.literals
+            val index = packed.add(literals, lbd = literals.size)
             if (index < 0) continue
-            val result = store.attach(index, this)
+            installed++
+            val result = packed.attach(index, this)
             if (result !is ComponentResult.Consistent) return@withContext result
         }
         drain()
@@ -96,5 +148,10 @@ class ClauseSearchComponent(clauses: Iterable<Clause>) :
         val result = body()
         active = previous
         return result
+    }
+
+    private companion object {
+        const val CANCEL_POLL_MASK = 4095
+        const val MAX_DENSE_LITERAL = 1 shl 24
     }
 }
