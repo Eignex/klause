@@ -379,7 +379,7 @@ internal class ExactOrderedTerms private constructor(
     private val hash: Int,
 ) {
     @Volatile
-    private var cachedNegated: List<BigFraction>? = null
+    private var cachedNegated: ExactOrderedTerms? = null
 
     constructor(columns: IntArray, coefficients: List<BigFraction>) :
         this(columns, coefficients, computeHash(columns, coefficients))
@@ -407,10 +407,15 @@ internal class ExactOrderedTerms private constructor(
         ExactRationalInequality(columns, coefficients, bound, strict)
 
     fun negatedRow(bound: BigFraction, strict: Boolean): ExactRationalInequality =
-        ExactRationalInequality(columns, negatedCoefficients(), bound, strict)
+        ExactRationalInequality(columns, negated().coefficients, bound, strict)
 
-    fun negated(): ExactOrderedTerms =
-        if (columns.isEmpty()) EMPTY else ExactOrderedTerms(columns, negatedCoefficients())
+    fun negated(): ExactOrderedTerms {
+        if (columns.isEmpty()) return EMPTY
+        cachedNegated?.let { return it }
+        val negated = ExactOrderedTerms(columns, Array(coefficients.size) { coefficients[it].fastNegated() }.asList())
+        cachedNegated = negated
+        return negated
+    }
 
     fun withAppended(column: Int, coefficient: BigFraction): ExactOrderedTerms {
         require(columns.isEmpty() || column > columns.last()) {
@@ -429,17 +434,6 @@ internal class ExactOrderedTerms private constructor(
         val out = LinkedHashMap<Int, BigFraction>(columns.size * 2)
         for (index in columns.indices) out[columns[index]] = coefficients[index]
         return out
-    }
-
-    private fun negatedCoefficients(): List<BigFraction> {
-        cachedNegated?.let { return it }
-        val negated = if (coefficients.isEmpty()) {
-            emptyList()
-        } else {
-            Array(coefficients.size) { coefficients[it].fastNegated() }.asList()
-        }
-        cachedNegated = negated
-        return negated
     }
 
     override fun hashCode(): Int = hash
