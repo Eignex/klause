@@ -7,7 +7,9 @@ import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.engine.FloatLpStatus
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.authoritativeModel
@@ -17,6 +19,7 @@ import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.SolveStatsSink
+import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -162,5 +165,82 @@ class CpLpAdapterRebuildTest {
         val relaxer =
             CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 1)), cumulative = true)
         assertFalse(relaxer.build(PropagationSession(problem)).persistentEligible)
+    }
+
+    @Test
+    fun `adapter should reproduce a mixed integer per-node rebuild bit for bit`() {
+        val problem = Problem(
+            numBoolVars = 1,
+            numIntVars = 2,
+            intDomains = arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
+            factors = arrayOf<Factor>(
+                Linear.exact(
+                    intArrayOf(Term.ofLit(Lit.make(0, true)), Term.ofIntVar(0), Term.ofRealVar(0)),
+                    listOf(BigFraction.ONE, BigFraction.ofLong(2L), assertNotNull(BigFraction.ofDouble(0.5))),
+                    LinearOp.GE,
+                    assertNotNull(BigFraction.ofDouble(3.5)),
+                ),
+                Linear(
+                    intArrayOf(1),
+                    doubleArrayOf(1.0),
+                    intArrayOf(1),
+                    doubleArrayOf(-1.0),
+                    LinearOp.LE,
+                    4.0,
+                ),
+            ),
+            numRealVars = 2,
+            realLower = doubleArrayOf(0.25, Double.NEGATIVE_INFINITY),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, 5.5),
+        )
+        val obj = LinearObjective(
+            intCoefficients = longArrayOf(1L, 2L),
+            boolWeights = longArrayOf(3L),
+            realCoefficients = doubleArrayOf(1.5, 0.0),
+        )
+        val relaxer = CpToLpRelaxation(problem, obj)
+
+        val base = relaxer.build(PropagationSession(problem))
+        assertTrue(base.persistentEligible)
+
+        val node = PropagationSession(problem)
+        node.implyBool(0, true)
+        node.implyIntAtLeast(0, 2)
+        node.implyIntAtMost(1, 6)
+
+        val fresh = relaxer.build(node)
+        val actual = LpEngine(
+            node.problem,
+            obj,
+            LpParams(),
+            SolveStatsSink(backend = "mixed-adapter"),
+        ).use { assertNotNull(it.cpAdapter.relaxation(base, node)).model }
+        val expectedAuthority = assertNotNull(fresh.model.authoritativeModel())
+        val actualAuthority = assertNotNull(actual.authoritativeModel())
+        assertEquals(expectedAuthority.n, actualAuthority.n, "n")
+        assertEquals(expectedAuthority.m, actualAuthority.m, "m")
+        for (column in 0 until expectedAuthority.numVars) {
+            val expectedCol = expectedAuthority.column(column)
+            val actualCol = actualAuthority.column(column)
+            assertEquals(expectedCol.origin.value, actualCol.origin.value, "origin $column")
+            assertEquals(expectedCol.integral, actualCol.integral, "integral $column")
+            assertEquals(expectedCol.tag, actualCol.tag, "tag $column")
+            assertEquals(expectedCol.bounds.lower?.number?.value, actualCol.bounds.lower?.number?.value, "lo $column")
+            assertEquals(expectedCol.bounds.lower?.strict, actualCol.bounds.lower?.strict, "loStrict $column")
+            assertEquals(expectedCol.bounds.upper?.number?.value, actualCol.bounds.upper?.number?.value, "hi $column")
+            assertEquals(expectedCol.bounds.upper?.strict, actualCol.bounds.upper?.strict, "hiStrict $column")
+            if (column < expectedAuthority.n) {
+                assertEquals(
+                    expectedAuthority.columnEntries(column),
+                    actualAuthority.columnEntries(column),
+                    "matrix $column",
+                )
+            }
+        }
+        for (row in 0 until expectedAuthority.m) {
+            assertEquals(expectedAuthority.rhs(row), actualAuthority.rhs(row), "rhs $row")
+            assertEquals(expectedAuthority.row(row), actualAuthority.row(row), "row $row")
+        }
+        assertEquals(expectedAuthority.objective, actualAuthority.objective, "objective")
     }
 }

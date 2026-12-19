@@ -65,7 +65,7 @@ internal class LpPreparationCache private constructor(
         onWork: (Long) -> Unit,
     ): LpPreparationTemplates? {
         val problem = selection.problem
-        if (earned && (problem.numRealVars != 0 || !selection.builtInRelaxation)) return null
+        if (problem.numRealVars != 0 || !selection.builtInRelaxation) return null
         val cache = slot(problem)
         val previous = cache.load()
         val old = (previous as? LpPreparationTemplates)?.takeIf { it.sharesScope(namespace, problem) }
