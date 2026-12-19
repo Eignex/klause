@@ -403,8 +403,11 @@ internal class SearchAssertionQueue : Iterable<PendingSearchAssertion> {
         head = 0
     }
     override fun iterator(): Iterator<PendingSearchAssertion> = object : Iterator<PendingSearchAssertion> {
-        private var offset = 0
-        override fun hasNext(): Boolean = offset < size
-        override fun next(): PendingSearchAssertion = checkNotNull(data[(head + offset++) % data.size])
+        private var position = 0
+        override fun hasNext(): Boolean = position < size
+        override fun next(): PendingSearchAssertion {
+            if (!hasNext()) throw NoSuchElementException()
+            return checkNotNull(data[(head + position++) % data.size])
+        }
     }
 }
