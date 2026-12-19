@@ -4,7 +4,6 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.compile.compile
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.checkMpsWitness
@@ -584,8 +583,8 @@ class EncoderRoutingTest {
             1,
             arrayOf(IntDomain(0, 2)),
             arrayOf<Factor>(
-                ReifiedRealLinear(
-                    0,
+                Linear.reified(
+                    Lit.make(0, true),
                     intArrayOf(0),
                     doubleArrayOf(0.5),
                     intArrayOf(),
@@ -593,8 +592,8 @@ class EncoderRoutingTest {
                     LinearOp.GE,
                     0.5,
                 ),
-                ReifiedRealLinear(
-                    0,
+                Linear.reified(
+                    Lit.make(0, true),
                     intArrayOf(0),
                     doubleArrayOf(0.5),
                     intArrayOf(),

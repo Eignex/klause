@@ -1,7 +1,6 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
@@ -118,9 +117,9 @@ class BakedProblemTest {
         numIntVars = 1,
         intDomains = arrayOf(IntDomain(0, 5)),
         factors = arrayOf(
-            ReifiedRealLinear(
-                aux = 0,
-                vars = intArrayOf(),
+            Linear.reified(
+                activatorLit = Lit.make(0, true),
+                intVars = intArrayOf(),
                 intCoeffs = doubleArrayOf(),
                 realVars = intArrayOf(0),
                 realCoeffs = doubleArrayOf(1.0),

@@ -1,7 +1,7 @@
 package com.eignex.klause.count
 
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -97,8 +97,8 @@ class ApproxMCTest {
                 intDomains = arrayOf(IntDomain(1, max)),
                 factors = arrayOf(
                     Clause(intArrayOf(Lit.make(0, true))),
-                    ReifiedRealLinear(
-                        0,
+                    Linear.reified(
+                        Lit.make(0, true),
                         intArrayOf(0),
                         doubleArrayOf(-1.0),
                         intArrayOf(0),
@@ -106,8 +106,8 @@ class ApproxMCTest {
                         LinearOp.LE,
                         0.0,
                     ),
-                    ReifiedRealLinear(
-                        0,
+                    Linear.reified(
+                        Lit.make(0, true),
                         intArrayOf(0),
                         doubleArrayOf(-1.0),
                         intArrayOf(0),

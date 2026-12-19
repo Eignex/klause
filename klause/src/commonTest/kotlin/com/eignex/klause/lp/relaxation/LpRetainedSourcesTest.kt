@@ -2,11 +2,11 @@ package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.LpAuxiliaryColumn
 import com.eignex.klause.lp.RelaxationProjection
@@ -716,8 +716,8 @@ class LpRetainedSourcesTest {
             0,
             emptyArray(),
             arrayOf<Factor>(
-                ReifiedRealLinear(
-                    0,
+                Linear.reified(
+                    Lit.make(0, true),
                     intArrayOf(),
                     doubleArrayOf(),
                     intArrayOf(0),
@@ -725,8 +725,8 @@ class LpRetainedSourcesTest {
                     LinearOp.GE,
                     1.0,
                 ),
-                ReifiedRealLinear(
-                    0,
+                Linear.reified(
+                    Lit.make(0, true),
                     intArrayOf(),
                     doubleArrayOf(),
                     intArrayOf(0),

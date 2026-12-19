@@ -83,7 +83,6 @@ internal enum class FactorKind {
     ARRAY_MIN_MAX,
     PRODUCT,
     POWER,
-    REIFIED_REAL_LINEAR,
     GAUSSIAN_XOR,
     LEX_LESS,
     INCREASING,

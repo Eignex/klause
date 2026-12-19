@@ -403,6 +403,20 @@ class Linear private constructor(
             )
         }
 
+        /** Biconditional binary64 row `activatorLit ↔ (Σ intCoeffs·intVars + Σ realCoeffs·realVars ⟨op⟩ bound)`. */
+        fun reified(
+            activatorLit: Int,
+            intVars: IntArray,
+            intCoeffs: DoubleArray,
+            realVars: IntArray,
+            realCoeffs: DoubleArray,
+            op: LinearOp,
+            bound: Double,
+            strict: Boolean = false,
+        ): Linear = real(
+            intVars, intCoeffs, realVars, realCoeffs, op, bound, strict, Reification.EQUIVALENT, activatorLit,
+        )
+
         /** One-way implied 64-bit integer row `activatorLit → (Σ coeffs·vars ⟨op⟩ bound)`. */
         fun implied(activatorLit: Int, coeffs: LongArray, vars: IntArray, op: LinearOp, bound: Long): Linear {
             val terms = coalesceLinearTerms(vars, coeffs)

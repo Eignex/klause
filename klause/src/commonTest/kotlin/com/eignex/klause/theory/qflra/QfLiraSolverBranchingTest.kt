@@ -2,7 +2,6 @@ package com.eignex.klause.theory.qflra
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
-import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -202,8 +201,8 @@ class QfLiraSolverBranchingTest {
             realUpper = doubleArrayOf(2.0),
             factors = arrayOf(
                 Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(2.0), LinearOp.GE, 0.0),
-                ReifiedRealLinear(
-                    0,
+                Linear.reified(
+                    Lit.make(0, true),
                     intArrayOf(),
                     doubleArrayOf(),
                     intArrayOf(0),
@@ -359,8 +358,8 @@ class QfLiraSolverBranchingTest {
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(1.0),
             factors = arrayOf(
-                ReifiedRealLinear(
-                    0,
+                Linear.reified(
+                    Lit.make(0, true),
                     intArrayOf(),
                     doubleArrayOf(),
                     intArrayOf(0),
@@ -478,8 +477,8 @@ class QfLiraSolverBranchingTest {
                     LinearOp.EQ,
                     0.0,
                 ),
-                ReifiedRealLinear(
-                    0,
+                Linear.reified(
+                    Lit.make(0, true),
                     intArrayOf(),
                     doubleArrayOf(),
                     intArrayOf(2),
@@ -487,8 +486,8 @@ class QfLiraSolverBranchingTest {
                     LinearOp.LE,
                     1.0,
                 ),
-                ReifiedRealLinear(
-                    1,
+                Linear.reified(
+                    Lit.make(1, true),
                     intArrayOf(),
                     doubleArrayOf(),
                     intArrayOf(1, 0),
@@ -552,8 +551,8 @@ class QfLiraSolverBranchingTest {
                 realLower = DoubleArray(2) { Double.NEGATIVE_INFINITY },
                 realUpper = DoubleArray(2) { Double.POSITIVE_INFINITY },
                 factors = arrayOf(
-                    ReifiedRealLinear(
-                        0,
+                    Linear.reified(
+                        Lit.make(0, true),
                         intArrayOf(),
                         doubleArrayOf(),
                         intArrayOf(0, 1),
@@ -561,8 +560,8 @@ class QfLiraSolverBranchingTest {
                         LinearOp.LE,
                         3.0,
                     ),
-                    ReifiedRealLinear(
-                        1,
+                    Linear.reified(
+                        Lit.make(1, true),
                         intArrayOf(),
                         doubleArrayOf(),
                         intArrayOf(1, 0),

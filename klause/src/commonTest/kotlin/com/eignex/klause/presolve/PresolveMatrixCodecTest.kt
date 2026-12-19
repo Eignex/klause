@@ -11,7 +11,6 @@ import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
-import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
@@ -73,8 +72,9 @@ class PresolveMatrixCodecTest {
                 ExactRealValue(ExactRealExpression.Pi),
             ),
             ReifiedLinear(3, longArrayOf(1L, 2L), intArrayOf(0, 1), LinearOp.GE, 3L),
-            ReifiedRealLinear(
-                4, intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(2.0), LinearOp.LE, 6.0,
+            Linear.reified(
+                Lit.make(4, true), intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(2.0),
+                LinearOp.LE, 6.0,
             ),
             PseudoBoolean(longArrayOf(3L, 2L), intArrayOf(b0, nb1), PbOp.GE, 2L),
             ReifiedPseudoBoolean(3, longArrayOf(2L, 1L), intArrayOf(b0, nb1), PbOp.LE, 2L),

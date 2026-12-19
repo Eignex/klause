@@ -1,7 +1,6 @@
 package com.eignex.klause.theory.qflra
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
@@ -69,9 +68,9 @@ class QfLiraSolverDifferenceTest {
         val model = Problem(3, intBounds = openBounds(0), numRealVars = 1,
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY), factors = arrayOf(
-                ReifiedRealLinear(0, intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
+                Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
                     LinearOp.LE, 0.0),
-                ReifiedRealLinear(1, intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
+                Linear.reified(Lit.make(1, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
                     LinearOp.LE, 1.0),
             ))
         ExactLiraSearchComponent(model).use { component ->
@@ -98,7 +97,7 @@ class QfLiraSolverDifferenceTest {
         val model = Problem(2, intBounds = openBounds(0), numRealVars = 1,
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY), factors = arrayOf(
-                ReifiedRealLinear(0, intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
+                Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
                     LinearOp.LE, 0.0),
             ))
         ExactLiraSearchComponent(model).use { component ->
@@ -140,7 +139,7 @@ class QfLiraSolverDifferenceTest {
             factors = chain + arrayOf(
                 Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0, true),
                 Linear(intArrayOf(), doubleArrayOf(), intArrayOf(129), doubleArrayOf(1.0), LinearOp.LE, 1.0, true),
-                ReifiedRealLinear(0, intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
+                Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
                     LinearOp.LE, 0.5),
             ),
         )
@@ -175,8 +174,8 @@ class QfLiraSolverDifferenceTest {
                     LinearOp.GE,
                     -2.0,
                 ),
-                ReifiedRealLinear(
-                    0,
+                Linear.reified(
+                    Lit.make(0, true),
                     intArrayOf(),
                     doubleArrayOf(),
                     intArrayOf(0),
@@ -219,8 +218,8 @@ class QfLiraSolverDifferenceTest {
                     LinearOp.GE,
                     1.0,
                 ),
-                ReifiedRealLinear(
-                    0,
+                Linear.reified(
+                    Lit.make(0, true),
                     intArrayOf(),
                     doubleArrayOf(),
                     intArrayOf(0),
@@ -255,8 +254,8 @@ class QfLiraSolverDifferenceTest {
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
             factors = arrayOf(
-                ReifiedRealLinear(
-                    0,
+                Linear.reified(
+                    Lit.make(0, true),
                     intArrayOf(),
                     doubleArrayOf(),
                     intArrayOf(0),
@@ -320,8 +319,8 @@ class QfLiraSolverDifferenceTest {
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
             factors = arrayOf(
-                ReifiedRealLinear(
-                    0,
+                Linear.reified(
+                    Lit.make(0, true),
                     intArrayOf(),
                     doubleArrayOf(),
                     intArrayOf(0),
@@ -329,8 +328,8 @@ class QfLiraSolverDifferenceTest {
                     LinearOp.LE,
                     0.0,
                 ),
-                ReifiedRealLinear(
-                    1,
+                Linear.reified(
+                    Lit.make(1, true),
                     intArrayOf(),
                     doubleArrayOf(),
                     intArrayOf(1),
@@ -338,8 +337,8 @@ class QfLiraSolverDifferenceTest {
                     LinearOp.LE,
                     0.0,
                 ),
-                ReifiedRealLinear(
-                    2,
+                Linear.reified(
+                    Lit.make(2, true),
                     intArrayOf(),
                     doubleArrayOf(),
                     intArrayOf(0, 1),
@@ -371,8 +370,8 @@ class QfLiraSolverDifferenceTest {
 
     @Test
     fun `a guarded Boolean coefficient should be resolved again in its sibling scope`() {
-        val declaration = object : Factor by ReifiedRealLinear(
-            0,
+        val declaration = object : Factor by Linear.reified(
+            Lit.make(0, true),
             intArrayOf(),
             doubleArrayOf(),
             intArrayOf(0),
@@ -399,8 +398,8 @@ class QfLiraSolverDifferenceTest {
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
             factors = arrayOf(
                 declaration,
-                ReifiedRealLinear(
-                    2,
+                Linear.reified(
+                    Lit.make(2, true),
                     intArrayOf(),
                     doubleArrayOf(),
                     intArrayOf(0),
@@ -439,8 +438,8 @@ class QfLiraSolverDifferenceTest {
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
             factors = arrayOf(
-                ReifiedRealLinear(
-                    0,
+                Linear.reified(
+                    Lit.make(0, true),
                     intArrayOf(),
                     doubleArrayOf(),
                     intArrayOf(0),
@@ -448,8 +447,8 @@ class QfLiraSolverDifferenceTest {
                     LinearOp.LE,
                     0.0,
                 ),
-                ReifiedRealLinear(
-                    0,
+                Linear.reified(
+                    Lit.make(0, true),
                     intArrayOf(),
                     doubleArrayOf(),
                     intArrayOf(0),
@@ -494,8 +493,8 @@ class QfLiraSolverDifferenceTest {
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
             factors = arrayOf(
-                ReifiedRealLinear(
-                    0,
+                Linear.reified(
+                    Lit.make(0, true),
                     intArrayOf(),
                     doubleArrayOf(),
                     intArrayOf(0),
@@ -503,8 +502,8 @@ class QfLiraSolverDifferenceTest {
                     LinearOp.LE,
                     0.0,
                 ),
-                ReifiedRealLinear(
-                    1,
+                Linear.reified(
+                    Lit.make(1, true),
                     intArrayOf(),
                     doubleArrayOf(),
                     intArrayOf(0),
@@ -541,8 +540,8 @@ class QfLiraSolverDifferenceTest {
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
             factors = arrayOf(
-                ReifiedRealLinear(
-                    0,
+                Linear.reified(
+                    Lit.make(0, true),
                     intArrayOf(),
                     doubleArrayOf(),
                     intArrayOf(0),
@@ -550,8 +549,8 @@ class QfLiraSolverDifferenceTest {
                     LinearOp.LE,
                     0.0,
                 ),
-                ReifiedRealLinear(
-                    1,
+                Linear.reified(
+                    Lit.make(1, true),
                     intArrayOf(),
                     doubleArrayOf(),
                     intArrayOf(0),
@@ -586,8 +585,8 @@ class QfLiraSolverDifferenceTest {
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
             factors = arrayOf(
-                ReifiedRealLinear(
-                    0,
+                Linear.reified(
+                    Lit.make(0, true),
                     intArrayOf(),
                     doubleArrayOf(),
                     intArrayOf(0),
@@ -595,8 +594,8 @@ class QfLiraSolverDifferenceTest {
                     LinearOp.LE,
                     0.0,
                 ),
-                ReifiedRealLinear(
-                    1,
+                Linear.reified(
+                    Lit.make(1, true),
                     intArrayOf(),
                     doubleArrayOf(),
                     intArrayOf(0),
@@ -691,8 +690,8 @@ class QfLiraSolverDifferenceTest {
                             -1.0,
                         )
                     } else {
-                        ReifiedRealLinear(
-                            0,
+                        Linear.reified(
+                            Lit.make(0, true),
                             intArrayOf(),
                             doubleArrayOf(),
                             intArrayOf(2, 0),

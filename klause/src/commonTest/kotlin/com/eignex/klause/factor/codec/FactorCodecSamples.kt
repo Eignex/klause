@@ -16,7 +16,6 @@ import com.eignex.klause.factor.arithmetic.RealFiniteDomain
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
-import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.factor.arithmetic.WideAffineInt
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
@@ -110,8 +109,9 @@ internal fun factorCodecSamples(): List<Pair<String, Factor>> = listOf(
         false,
         ExactLinearInterval.of(intArrayOf(Term.ofIntVar(1)), listOf(BigFraction.ONE), ratio(1, 3), ratio(3, 2)),
     ),
-    "reifiedRealLinear" to ReifiedRealLinear(
-        1, intArrayOf(0), doubleArrayOf(1.5), intArrayOf(0), doubleArrayOf(-0.25), LinearOp.LE, 3.75, true,
+    "linear" to Linear.reified(
+        Lit.make(1, true), intArrayOf(0), doubleArrayOf(1.5), intArrayOf(0), doubleArrayOf(-0.25),
+        LinearOp.LE, 3.75, true,
     ),
     "comparisonClause" to ComparisonClause(intArrayOf(0, 1), arrayOf(LinearOp.LE, LinearOp.GE), longArrayOf(3, -2)),
     "product" to Product(0, 1, 2),

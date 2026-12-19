@@ -168,8 +168,6 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
         }
     }
 
-    is ReifiedRealLinear -> NoPropagator
-
     is Regular -> RegularPropagator(boolVars, intVars, seq, numStates, alphabetSize, transitions, q0, accepting)
 
     is Sort -> SortPropagator(boolVars, intVars, xs, ys)

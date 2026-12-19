@@ -1,6 +1,6 @@
 package com.eignex.klause.lowering
 
-import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.util.arrays.emptyDoubleArray
@@ -34,10 +34,11 @@ internal fun CnfLowering.reifyRealLinear(
 
         LinearOp.LE, LinearOp.GE -> {
             val aux = newBool()
+            val auxLit = Lit.make(aux, true)
             factors.add(
-                ReifiedRealLinear(aux, emptyIntArray(), emptyDoubleArray(), variables, coefficients, op, bound, strict),
+                Linear.reified(auxLit, emptyIntArray(), emptyDoubleArray(), variables, coefficients, op, bound, strict),
             )
-            Lit.make(aux, true)
+            auxLit
         }
     }
 }

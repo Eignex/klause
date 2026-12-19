@@ -6,7 +6,6 @@ import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
-import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.factor.arithmetic.hasLiveLpCoefficients
 import com.eignex.klause.factor.arithmetic.indicatedLinearForm
 import com.eignex.klause.factor.bool.Cardinality
@@ -253,7 +252,7 @@ internal class CpToLpRelaxation(
 
     private fun hasLiveDomainCoefficients(factor: Factor): Boolean =
         factor is ReifiedLinear || factor is ReifiedPseudoBoolean || factor is ReifiedCardinality ||
-            factor is ReifiedRealLinear || (factor is Element && factor.isReal) || factor.indicatedLinearForm != null
+            (factor is Element && factor.isReal) || factor.indicatedLinearForm != null
 
     // Per-hull dense-tableau caps, shared with LpAutoConfig's size guard so it estimates each enabled hull
     // against the same thresholds the builders skip at.
@@ -846,7 +845,10 @@ internal class CpToLpRelaxation(
                 if (realResidual && !touchesReals(factor)) continue
                 currentFactorId = factorId
                 currentEmissionRoute = 0L
-                if (gated && factor is ReifiedRealLinear && projections?.usesBuiltInRelaxation(factorId) != false) {
+                if (gated && factor is Linear && factor.isEquivalent && factor.hasRealStorage &&
+                    factor.boolLits.isEmpty() && (factor.op == LinearOp.LE || factor.op == LinearOp.GE) &&
+                    projections?.usesBuiltInRelaxation(factorId) != false
+                ) {
                     emitGatedReified(factor)
                     attributeRows(factorId)
                     continue
@@ -973,32 +975,34 @@ internal class CpToLpRelaxation(
         // Emits both the atom row and its complement so the row set is pin-independent; a node only marks
         // which of the pair its pins enforce. Premises stay the activating literal, so certificates cite
         // exactly as on the per-node build.
-        private fun emitGatedReified(f: ReifiedRealLinear) {
-            val intVars = f.constants.intCoefficients.sourceVariables(f.vars)
-            val realVars = f.constants.realCoefficients.sourceVariables(f.realVars)
+        private fun emitGatedReified(f: Linear) {
+            val constants = f.realConstants ?: return
+            val intVars = constants.intCoefficients.sourceVariables(f.vars)
+            val realVars = constants.realCoefficients.sourceVariables(f.realVars)
             val cols = IntArray(intVars.size + realVars.size)
             val coeffs = DoubleArray(cols.size)
             for (i in intVars.indices) {
                 cols[i] = intColumn(intVars[i])
-                coeffs[i] = f.constants.intCoefficients.sourceAt(i)
+                coeffs[i] = constants.intCoefficients.sourceAt(i)
             }
             for (j in realVars.indices) {
                 val c = realColumn(realVars[j])
                 if (c < 0) return // builder has no real-column backing (e.g. a presolve fake)
                 cols[intVars.size + j] = c
-                coeffs[intVars.size + j] = f.constants.realCoefficients.sourceAt(j)
+                coeffs[intVars.size + j] = constants.realCoefficients.sourceAt(j)
             }
+            val aux = f.activatorBoolVar
             // Columns (and any lazy split-pair rows) are allocated, so each realRow below lands as exactly
             // the row index recorded before it.
             gatedRowList.add(builder.rowCount)
-            gatedAuxList.add(f.aux)
+            gatedAuxList.add(aux)
             gatedWhenTrueList.add(1)
-            realRow(cols, coeffs, f.op, f.bound, f.strict, intArrayOf(Lit.make(f.aux, true)))
+            realRow(cols, coeffs, f.op, constants.bound, f.strict, intArrayOf(Lit.make(aux, true)))
             gatedRowList.add(builder.rowCount)
-            gatedAuxList.add(f.aux)
+            gatedAuxList.add(aux)
             gatedWhenTrueList.add(0)
             val flipped = if (f.op == LinearOp.LE) LinearOp.GE else LinearOp.LE
-            realRow(cols, coeffs, flipped, f.bound, !f.strict, intArrayOf(Lit.make(f.aux, false)))
+            realRow(cols, coeffs, flipped, constants.bound, !f.strict, intArrayOf(Lit.make(aux, false)))
         }
 
         // Boolean RLT: multiplying a 0/1 knapsack row Σₖ aₖ·xₖ ≤ b (aₖ > 0) by xᵢ ≥ 0 gives the valid

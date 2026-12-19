@@ -12,7 +12,6 @@ import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
-import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.factor.arithmetic.estimatedLpRows
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
@@ -190,11 +189,6 @@ object LpAutoConfig {
                 }
 
                 is ReifiedLinear -> {
-                    lpEmittable = true
-                    rows += 2
-                }
-
-                is ReifiedRealLinear -> {
                     lpEmittable = true
                     rows += 2
                 }

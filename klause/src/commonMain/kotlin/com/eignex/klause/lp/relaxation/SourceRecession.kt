@@ -8,7 +8,6 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
-import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.factor.arithmetic.indicatedLinearForm
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
@@ -140,20 +139,6 @@ private fun keeps(factor: Factor, point: Sample, direction: List<BigFraction>): 
         is ExactLinear -> factor.keeps(point, direction)
         is ExactLinearInterval -> factor.linearForm.rows.all { it.keeps(point, direction) }
         is Linear -> factor.keepsLinear(point, direction, sided = true)
-
-        // The Boolean's pin selects the atom or its exact complement, which flips the side and the strictness.
-        is ReifiedRealLinear -> {
-            val holds = point.boolValue(factor.aux)
-            val op = when {
-                holds -> factor.op
-                factor.op == LinearOp.LE -> LinearOp.GE
-                else -> LinearOp.LE
-            }
-            rowKeeps(
-                factor.vars, factor.constants.intCoefficients, factor.realVars, factor.constants.realCoefficients,
-                op, factor.bound, if (holds) factor.strict else !factor.strict, point, direction,
-            )
-        }
 
         is Power -> {
             val base = factor.base as? Power.Coordinate.Real ?: return false
@@ -290,9 +275,10 @@ private fun Linear.keepsLinear(point: Sample, direction: List<BigFraction>, side
                 val truth = row.activator == LinearRow.ALWAYS || point.boolValue(row.activator)
                 val op = if (truth) row.relation else row.relation.complemented()
                 val strictSide = if (truth) c.strict else !c.strict
+                val rowSided = sided || (row.activator != LinearRow.ALWAYS && !truth)
                 rowKeeps(
                     vars, c.intCoefficients, realVars, c.realCoefficients,
-                    op, c.bound, strictSide, point, direction, sided,
+                    op, c.bound, strictSide, point, direction, rowSided,
                 )
             }
         }

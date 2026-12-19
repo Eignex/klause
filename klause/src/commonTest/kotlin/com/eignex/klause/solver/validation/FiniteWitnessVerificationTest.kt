@@ -2,10 +2,10 @@ package com.eignex.klause.solver.validation
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.Sample
@@ -39,9 +39,9 @@ class FiniteWitnessVerificationTest {
             numIntVars = 0,
             intDomains = emptyArray(),
             factors = arrayOf(
-                ReifiedRealLinear(
-                    aux = 0,
-                    vars = intArrayOf(),
+                Linear.reified(
+                    activatorLit = Lit.make(0, true),
+                    intVars = intArrayOf(),
                     intCoeffs = doubleArrayOf(),
                     realVars = intArrayOf(0),
                     realCoeffs = doubleArrayOf(1.0),

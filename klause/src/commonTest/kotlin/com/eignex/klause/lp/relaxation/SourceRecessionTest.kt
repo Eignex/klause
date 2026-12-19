@@ -5,7 +5,6 @@ import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FloatSemantics
@@ -68,8 +67,9 @@ class SourceRecessionTest {
     private val sum = row(doubleArrayOf(1.0, 1.0), LinearOp.EQ, 2L)
     private val capped = row(doubleArrayOf(1.0, 0.0), LinearOp.LE, 10L)
     private val product = Product.mixed(0, 0, 1)
-    private val atom =
-        ReifiedRealLinear(0, intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 5.0)
+    private val atom = Linear.reified(
+        Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 5.0,
+    )
 
     @Test
     fun `provesUnbounded should accept a product ray only when it keeps the chosen operand and exact product`() {

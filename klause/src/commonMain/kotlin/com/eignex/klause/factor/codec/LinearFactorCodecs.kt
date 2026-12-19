@@ -9,7 +9,6 @@ import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.factor.arithmetic.LinearStorage
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
-import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.factor.arithmetic.splitRealConsts
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
@@ -104,18 +103,6 @@ internal class LinearIntervalIndicatorPayload(
     val indicator: Int,
     val whenOne: Boolean,
     val row: ExactLinearIntervalPayload,
-)
-
-@Serializable
-internal class ReifiedRealLinearPayload(
-    val reified: Int,
-    val vars: IntArray,
-    val intCoefficients: DoubleArray,
-    val realVars: IntArray,
-    val realCoefficients: DoubleArray,
-    val op: LinearOp,
-    val bound: Double,
-    val strict: Boolean = false,
 )
 
 @Serializable
@@ -408,27 +395,6 @@ internal fun linearFactorCodecs(): List<FactorCodec<*, *>> = listOf(
         "linearIntervalIndicator",
         { LinearIntervalIndicatorPayload(it.indicator, it.whenOne, it.row.payload()) },
         { LinearIntervalIndicator(it.indicator, it.whenOne, it.row.toInterval()) },
-    ),
-    factorCodec<ReifiedRealLinear, ReifiedRealLinearPayload>(
-        "reifiedRealLinear",
-        { row ->
-            val c = row.constants
-            ReifiedRealLinearPayload(
-                row.aux,
-                c.intCoefficients.sourceVariables(row.vars),
-                c.intCoefficients.sourceCoefficients(),
-                c.realCoefficients.sourceVariables(row.realVars),
-                c.realCoefficients.sourceCoefficients(),
-                row.op,
-                row.bound,
-                row.strict,
-            )
-        },
-        {
-            ReifiedRealLinear(
-                it.reified, it.vars, it.intCoefficients, it.realVars, it.realCoefficients, it.op, it.bound, it.strict,
-            )
-        },
     ),
     factorCodec<ComparisonClause, ComparisonClausePayload>(
         "comparisonClause",

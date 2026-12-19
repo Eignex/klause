@@ -7,11 +7,11 @@ import com.eignex.klause.backtrack.selector.IndomainMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.Problem
@@ -140,7 +140,7 @@ class FactorPolynomialProjectionTest {
         arrayOf(
             Linear(longArrayOf(1), intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), LinearOp.EQ, 0),
             Product.real(0, 0, 1),
-            ReifiedRealLinear(0, intArrayOf(1), doubleArrayOf(-1.0), intArrayOf(1), doubleArrayOf(1.0),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), doubleArrayOf(-1.0), intArrayOf(1), doubleArrayOf(1.0),
                 LinearOp.GE, 0.0),
             NValue(4, intArrayOf(1, 2, 3)),
         ),

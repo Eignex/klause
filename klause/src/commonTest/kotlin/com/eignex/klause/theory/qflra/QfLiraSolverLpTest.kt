@@ -2,7 +2,6 @@ package com.eignex.klause.theory.qflra
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
-import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearForm
@@ -81,8 +80,10 @@ class QfLiraSolverLpTest {
             realUpper = doubleArrayOf(4.0),
             factors = arrayOf(
                 Linear(intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 0.0),
-                ReifiedRealLinear(0, intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
-                    LinearOp.LE, 4.0),
+                Linear.reified(
+                    Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
+                    LinearOp.LE, 4.0,
+                ),
             ),
         )
         ExactLiraSearchComponent(source).use { component ->
@@ -109,8 +110,10 @@ class QfLiraSolverLpTest {
             realUpper = doubleArrayOf(4.0),
             factors = arrayOf(
                 Linear(intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 0.0),
-                ReifiedRealLinear(0, intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
-                    LinearOp.LE, 4.0),
+                Linear.reified(
+                    Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
+                    LinearOp.LE, 4.0,
+                ),
                 ReifiedLinear(1, intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
             ),
         )
@@ -130,8 +133,9 @@ class QfLiraSolverLpTest {
 
     @Test
     fun `complete traversal should resolve a disequality before reusing its point`() {
-        val factor = object : Factor by ReifiedRealLinear(0, intArrayOf(), doubleArrayOf(), intArrayOf(0),
-            doubleArrayOf(1.0), LinearOp.LE, -2.5) {
+        val factor = object : Factor by Linear.reified(
+            Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, -2.5,
+        ) {
             override val linearForm = LinearForm.Conjunction(listOf(TaggedLinearRow(
                 intArrayOf(Term.ofRealVar(0)),
                 RealConstants(RealConsts(doubleArrayOf()), RealConsts(doubleArrayOf(1.0)), -2.5, false),
@@ -204,8 +208,9 @@ class QfLiraSolverLpTest {
             realUpper = doubleArrayOf(2.0, 2.0),
             factors = arrayOf(
                 Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(3.0, 5.0), LinearOp.EQ, 1.0),
-                ReifiedRealLinear(
-                    0, intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0,
+                Linear.reified(
+                    Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
+                    LinearOp.GE, 1.0,
                 ),
             ),
         )
@@ -259,8 +264,8 @@ class QfLiraSolverLpTest {
             realLower = doubleArrayOf(-2.0),
             realUpper = doubleArrayOf(2.0),
             factors = arrayOf(
-                ReifiedRealLinear(
-                    0,
+                Linear.reified(
+                    Lit.make(0, true),
                     intArrayOf(),
                     doubleArrayOf(),
                     intArrayOf(0),
@@ -374,8 +379,8 @@ class QfLiraSolverLpTest {
     @Test
     fun `Boolean substitutions should restore source thresholds and cancelled premises on siblings`() {
         for (coefficients in listOf(doubleArrayOf(1.0), doubleArrayOf(1.0, -1.0))) {
-            val factor = object : Factor by ReifiedRealLinear(
-                0,
+            val factor = object : Factor by Linear.reified(
+                Lit.make(0, true),
                 intArrayOf(),
                 doubleArrayOf(),
                 intArrayOf(0),
