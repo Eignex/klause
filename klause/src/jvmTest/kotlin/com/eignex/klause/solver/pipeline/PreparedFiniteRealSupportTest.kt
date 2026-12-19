@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
@@ -11,6 +10,7 @@ import com.eignex.klause.factor.codec.sampleWide
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.Term
@@ -44,12 +44,13 @@ class PreparedFiniteRealSupportTest(
             val samples = factorCodecSamples().filter { it.second.variables.reals.isNotEmpty() }
                 .mapIndexed { index, (key, factor) ->
                     val operations = when (key) {
-                        "linear" -> if ((factor as Linear).linearForm?.rows?.none { it.strict } == true) {
+                        "linear" -> if (!(factor as Linear).hasRealStorage ||
+                            factor.linearForm?.rows?.none { it.strict } == true
+                        ) {
                             finite
                         } else {
                             emptySet()
                         }
-                        "exactLinear",
                         "abs", "realFiniteDomain", "element",
                         -> finite
                         "product" -> when ((factor as Product).kind) {
@@ -69,11 +70,12 @@ class PreparedFiniteRealSupportTest(
                     Power.Coordinate.Real(SourceRealId(1))), finite),
                 Triple("leaf-extremum", ArrayMinMax.real(0, intArrayOf(1, 2), false).leafEnforcedCopy(), finite),
                 Triple("empty-real-membership", RealFiniteDomain(0, doubleArrayOf()), finite),
-                Triple("wide-strict-row", ExactLinear.of(intArrayOf(Term.ofRealVar(0)),
+                Triple("wide-strict-row", Linear.exact(intArrayOf(Term.ofRealVar(0)),
                     listOf(BigFraction.of(sampleWide, BIG_ONE)), LinearOp.LE, BigFraction.ONE,
                     strict = true), emptySet()),
-                Triple("reified-exact-equality", ExactLinear.of(intArrayOf(Term.ofRealVar(0)),
-                    listOf(BigFraction.ONE), LinearOp.EQ, BigFraction.ZERO, activator = 0), emptySet()),
+                Triple("reified-exact-equality", Linear.exact(intArrayOf(Term.ofRealVar(0)),
+                    listOf(BigFraction.ONE), LinearOp.EQ, BigFraction.ZERO, false,
+                    Linear.Reification.EQUIVALENT, Lit.make(0, true)), emptySet()),
             )
             return (samples + variants).flatMap { (name, factor, operations) ->
                 FiniteEngine.entries.map { arrayOf(name, factor, it, operations) }

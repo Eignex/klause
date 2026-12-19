@@ -4,7 +4,6 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.compile.compile
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
 import com.eignex.klause.factor.bool.PseudoBoolean
@@ -89,7 +88,7 @@ class NativeFactorsTest {
             ) to AllDifferent::class,
             linear(listOf(sampleWide, BIG_ONE), listOf(x, y), LinearOp.EQ, sampleWide) to Linear::class,
             exactLinear(listOf(x to ratio(1, 3)), listOf(r to BigFraction.ONE), LinearOp.LE, ratio(5, 2), true) to
-                ExactLinear::class,
+                Linear::class,
             pseudoBoolean(listOf(sampleWide, BIG_ONE), listOf(b, !c), PbOp.GE, BIG_ONE) to PseudoBoolean::class,
             realAbs(r, s) to Abs::class,
             realMin(r, listOf(s, t)) to ArrayMinMax::class,

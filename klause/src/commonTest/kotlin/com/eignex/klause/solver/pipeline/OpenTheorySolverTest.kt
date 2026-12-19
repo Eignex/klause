@@ -4,7 +4,6 @@ import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
 import com.eignex.klause.backtrack.NodeBudget
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
@@ -68,7 +67,7 @@ class OpenTheorySolverTest {
     @Test
     fun `default ordinary linear traversal should publish a strict guard consequence`() {
         val model = Problem(2, 0, emptyArray(), arrayOf(
-            ExactLinear.of(intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
+            Linear.exact(intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
                 listOf(BigFraction.ofLong(2), BigFraction.ofLong(3)), LinearOp.LE, BigFraction.ONE),
             Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
                 doubleArrayOf(2.0, -3.0), LinearOp.LE, 0.0, strict = true),

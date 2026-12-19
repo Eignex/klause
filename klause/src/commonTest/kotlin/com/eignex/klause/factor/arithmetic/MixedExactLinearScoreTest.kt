@@ -3,6 +3,8 @@ package com.eignex.klause.factor.arithmetic
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.LinearRow
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.localsearch.DefinitionalSweep
@@ -26,11 +28,19 @@ class MixedExactLinearScoreTest {
         for ((relation, strict) in listOf(LinearOp.LE to false, LinearOp.GE to false,
             LinearOp.LE to true, LinearOp.GE to true, LinearOp.EQ to false, LinearOp.NE to false)) {
             for (activator in listOf(-1, 0)) {
-                val row = ExactLinear.of(
+                val row = Linear.exact(
                     intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0), Term.ofRealVar(1),
                         Term.ofRealVar(0), Term.ofIntVar(1)),
                     listOf(2L, -2L, 1L, -1L, 1L).map(BigFraction::ofLong),
-                    relation, BigFraction.ONE, strict, activator,
+                    relation,
+                    BigFraction.ONE,
+                    strict,
+                    reification = if (activator == LinearRow.ALWAYS) {
+                        Linear.Reification.NONE
+                    } else {
+                        Linear.Reification.EQUIVALENT
+                    },
+                    activatorLit = if (activator == LinearRow.ALWAYS) Lit.NONE else Lit.make(activator, true),
                 )
                 val source = Problem(1, 2, Array(2) { IntDomain(-2, 2) }, arrayOf(row), numRealVars = 2,
                     realLower = doubleArrayOf(-2.0, -2.0), realUpper = doubleArrayOf(2.0, 2.0))
@@ -64,7 +74,7 @@ class MixedExactLinearScoreTest {
     fun `indicator transitions should retain row changes made while disabled`() {
         for (whenOne in listOf(false, true)) {
             for (aliased in listOf(false, true)) {
-                val row = ExactLinear.of(intArrayOf(Term.ofIntVar(if (aliased) 0 else 1), Term.ofRealVar(0)),
+                val row = Linear.exact(intArrayOf(Term.ofIntVar(if (aliased) 0 else 1), Term.ofRealVar(0)),
                     listOf(BigFraction.ONE, BigFraction.ONE), LinearOp.EQ, BigFraction.ONE)
                 val source = Problem(0, 2, Array(2) { IntDomain(0, 1) },
                     arrayOf<Factor>(LinearIndicator(0, whenOne, row)), numRealVars = 1,
@@ -96,7 +106,7 @@ class MixedExactLinearScoreTest {
 
     @Test
     fun `repeated probes and large cancelling terms should retain fresh scores`() {
-        val row = ExactLinear.of(IntArray(5) { Term.ofRealVar(it) }, List(5) { BigFraction.ONE },
+        val row = Linear.exact(IntArray(5) { Term.ofRealVar(it) }, List(5) { BigFraction.ONE },
             LinearOp.EQ, BigFraction.ZERO)
         val model = LocalSearchModel.open(Problem(0, 0, emptyArray(), arrayOf(row), numRealVars = 5,
             realLower = DoubleArray(5) { -1e16 }, realUpper = DoubleArray(5) { 1e16 }))
@@ -131,7 +141,7 @@ class MixedExactLinearScoreTest {
 
     @Test
     fun `restart and external writes should rebuild only the owning state activity`() {
-        val row = ExactLinear.of(intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
+        val row = Linear.exact(intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
             listOf(BigFraction.ONE, BigFraction.ONE), LinearOp.EQ, BigFraction.ZERO)
         val model = LocalSearchModel.open(Problem(0, 1, arrayOf(IntDomain(-2, 2)), arrayOf(row), numRealVars = 1,
             realLower = doubleArrayOf(-2.0), realUpper = doubleArrayOf(2.0)))
@@ -155,7 +165,7 @@ class MixedExactLinearScoreTest {
 
     @Test
     fun `cancelled compound grading should restore activity before later candidates`() {
-        val row = ExactLinear.of(intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
+        val row = Linear.exact(intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
             listOf(BigFraction.ONE, BigFraction.ONE), LinearOp.EQ, BigFraction.ZERO)
         val state = LocalSearchState(LocalSearchModel.open(Problem(1, 1, arrayOf(IntDomain(0, 1)),
             arrayOf(row), numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))), Random(3))
@@ -183,7 +193,7 @@ class MixedExactLinearScoreTest {
 
     @Test
     fun `integer endpoint proposals should preserve the sign of the replacement product`() {
-        val row = ExactLinear.of(intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
+        val row = Linear.exact(intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
             listOf(BigFraction.ONE, BigFraction.ONE), LinearOp.LE, BigFraction.ZERO)
         val state = LocalSearchState(LocalSearchModel.open(Problem(0, 1,
             arrayOf(IntDomain(Long.MIN_VALUE, Long.MAX_VALUE)), arrayOf(row), numRealVars = 1,
@@ -206,8 +216,14 @@ class MixedExactLinearScoreTest {
     @Test
     fun `nonfinite activities should stay violated for every relation and reifier`() {
         for (relation in LinearOp.entries) {
-            val row = ExactLinear.of(IntArray(3) { Term.ofRealVar(it) }, List(3) { BigFraction.ONE },
-                relation, BigFraction.ZERO, activator = 0)
+            val row = Linear.exact(
+                IntArray(3) { Term.ofRealVar(it) },
+                List(3) { BigFraction.ONE },
+                relation,
+                BigFraction.ZERO,
+                reification = Linear.Reification.EQUIVALENT,
+                activatorLit = Lit.make(0, true),
+            )
             val state = LocalSearchState(LocalSearchModel.open(Problem(1, 0, emptyArray(), arrayOf(row),
                 numRealVars = 3, realLower = DoubleArray(3) { -Double.MAX_VALUE },
                 realUpper = DoubleArray(3) { Double.MAX_VALUE })), Random(3))

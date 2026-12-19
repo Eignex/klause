@@ -1,7 +1,6 @@
 package com.eignex.klause.lp.bounding
 
 import com.eignex.klause.RuntimeInitializedTest
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FloatSemantics
@@ -38,7 +37,7 @@ class PresolveComponentProofTest : RuntimeInitializedTest() {
     }
     private val exactUnitRow = { vars: IntArray, op: LinearOp, bound: Long ->
         val refs = IntArray(vars.size) { Term.ofIntVar(vars[it]) }
-        ExactLinear.of(refs, List(vars.size) { BigFraction.ONE }, op, BigFraction.of(bigIntOf(bound), bigIntOf(1)))
+        Linear.exact(refs, List(vars.size) { BigFraction.ONE }, op, BigFraction.of(bigIntOf(bound), bigIntOf(1)))
     }
 
     // A three-column block whose pairwise sums need at least 4.5 in total under a cap of four, beside independent

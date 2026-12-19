@@ -1,7 +1,6 @@
 package com.eignex.klause.theory.qflra
 
 import com.eignex.klause.factor.arithmetic.ComparisonClause
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
@@ -173,9 +172,9 @@ class QfLiraSolverTest {
     fun `incremental root refresh should substitute a column fixed by a later source row`() {
         for (strict in listOf(false, true)) {
             val source = Problem(3, 0, emptyArray(), arrayOf(
-                ExactLinear.of(intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
+                Linear.exact(intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
                     listOf(BigFraction.ONE, BigFraction.ofLong(2)), LinearOp.LE, BigFraction.ONE, strict),
-                ExactLinear.of(intArrayOf(Term.ofRealVar(1)), listOf(BigFraction.ONE),
+                Linear.exact(intArrayOf(Term.ofRealVar(1)), listOf(BigFraction.ONE),
                     LinearOp.EQ, BigFraction.ZERO),
                 Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
                     LinearOp.LE, 1.0, strict),

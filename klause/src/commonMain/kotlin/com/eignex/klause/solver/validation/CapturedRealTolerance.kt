@@ -2,7 +2,6 @@ package com.eignex.klause.solver.validation
 
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
@@ -50,8 +49,7 @@ import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 
 internal fun Factor.hasCapturedLinearTolerance(): Boolean =
-    this is Linear || this is ExactLinear || this is LinearIndicator ||
-        this is LinearIntervalIndicator
+    this is Linear || this is LinearIndicator || this is LinearIntervalIndicator
 
 private val STRICT_REAL_MARGIN = BigFraction.of(BIG_ONE, bigIntOf(1_000_000))
 
@@ -73,11 +71,11 @@ internal fun ExactComparison.withMargin(margin: BigFraction): ExactComparison {
 }
 
 // The closed source row a strict [Linear] states under a positive [margin], over the same coordinates.
-internal fun Linear.marginRow(margin: BigFraction): ExactLinear {
+internal fun Linear.marginRow(margin: BigFraction): Linear {
     val constants = checkNotNull(realConstants) { "only a real row keeps a margin" }
     val coefficients = List(size) { index -> checkNotNull(constants.exactCoeff(index)) }
     val bound = checkNotNull(BigFraction.ofDouble(constants.bound))
-    return ExactLinear.of(IntArray(size, ::ref), coefficients, LinearOp.LE, bound - margin)
+    return Linear.exact(IntArray(size, ::ref), coefficients, LinearOp.LE, bound - margin)
 }
 
 // `max(absolute * 2^-rowExponent, relative * max(abs(bound), magnitude))`: a row of equilibrated exponent

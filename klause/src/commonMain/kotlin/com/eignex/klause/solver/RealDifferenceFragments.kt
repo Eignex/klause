@@ -2,7 +2,6 @@ package com.eignex.klause.solver
 
 import com.eignex.klause.arithmetic.difference.DifferenceEdge
 import com.eignex.klause.arithmetic.difference.DifferenceFragment
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.IntegerConstants
@@ -64,8 +63,7 @@ private class RealDifferenceFragment(
         for (factor in model.factors) {
             if (!visit()) return null
             when (factor) {
-                is ExactLinear -> if (!append(factor)) return null
-                is Linear -> if (!factor.hasRealStorage && factor.isUnconditional) {
+                is Linear -> if (!factor.hasRealStorage && !factor.isImplied) {
                     val rows = factor.linearForm?.rows.orEmpty()
                     for (row in rows) if (!append(row)) return null
                 }

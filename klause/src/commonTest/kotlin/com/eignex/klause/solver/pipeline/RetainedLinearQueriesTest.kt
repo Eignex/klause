@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.NodeBudget
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
@@ -38,7 +37,7 @@ class RetainedLinearQueriesTest {
     @Test
     fun `point checking should debit and retain its containing work allowance`() {
         val model = Problem(0, 0, emptyArray(), arrayOf(
-            ExactLinear.of(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ofLong(2)),
+            Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ofLong(2)),
                 LinearOp.EQ, BigFraction.ONE)),
             numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         val plan = model.componentPlan()
@@ -67,7 +66,7 @@ class RetainedLinearQueriesTest {
     fun `point checking should fix original Boolean integer and rational coordinates together`() {
         val third = BigFraction.ofLong(3).reciprocal()
         val model = Problem(1, 1, arrayOf(IntDomain(0, 1)), arrayOf(Clause(intArrayOf(0)),
-            ExactLinear.of(intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
+            Linear.exact(intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
                 listOf(BigFraction.ONE, BigFraction.ofLong(-3)), LinearOp.EQ, BigFraction.ZERO)),
             numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         val plan = model.componentPlan()
@@ -85,7 +84,7 @@ class RetainedLinearQueriesTest {
     @Test
     fun `point checking should reject individually feasible coordinates without a common completion`() {
         val model = Problem(0, 1, arrayOf(IntDomain(0, 1)), arrayOf(
-            ExactLinear.of(intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
+            Linear.exact(intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
                 listOf(BigFraction.ONE, BigFraction.MINUS_ONE), LinearOp.EQ, BigFraction.ZERO)),
             numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         val plan = model.componentPlan()

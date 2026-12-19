@@ -1,6 +1,5 @@
 package com.eignex.klause.presolve.linear
 
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FloatSemantics
@@ -36,7 +35,7 @@ import kotlin.test.assertTrue
 
 class DependentEqualitiesTest {
     private fun exact(refs: IntArray, coefficients: List<BigFraction>, bound: BigFraction) =
-        ExactLinear.of(refs, coefficients, LinearOp.EQ, bound)
+        Linear.exact(refs, coefficients, LinearOp.EQ, bound)
 
     private fun realProblem(factors: List<Factor>, integers: Int = 0) = Problem(
         0, integers, Array(integers) { IntDomain(0, 10) }, factors,

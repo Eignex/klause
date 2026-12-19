@@ -1,6 +1,5 @@
 package com.eignex.klause.presolve
 
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
@@ -30,7 +29,7 @@ class PreparedSourceTest {
         val budget = PresolveBudget(0L)
         val problem = Problem(
             0, 0, emptyArray(),
-            arrayOf(ExactLinear.of(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
+            arrayOf(Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
                 LinearOp.LE, BigFraction.ONE)),
             numRealVars = 1,
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),

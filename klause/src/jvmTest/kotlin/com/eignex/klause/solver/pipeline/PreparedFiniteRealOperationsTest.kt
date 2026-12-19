@@ -6,7 +6,7 @@ import com.eignex.klause.count.ApproxCountConfig
 import com.eignex.klause.count.ExactCountConfig
 import com.eignex.klause.count.SampleQuality
 import com.eignex.klause.count.SamplingConfig
-import com.eignex.klause.factor.arithmetic.ExactLinear
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
@@ -52,7 +52,7 @@ class PreparedFiniteRealOperationsTest(private val relation: String, private val
             "product" -> Product.mixed(0, 0, 0)
             "affine-power" -> Power(Power.Coordinate.Real(SourceRealId(0)), 1,
                 Power.Coordinate.Real(SourceRealId(1)))
-            "exact-row" -> ExactLinear.of(intArrayOf(Term.ofRealVar(0), Term.ofIntVar(0)),
+            "exact-row" -> Linear.exact(intArrayOf(Term.ofRealVar(0), Term.ofIntVar(0)),
                 listOf(BigFraction.ONE, BigFraction.MINUS_ONE), LinearOp.EQ, BigFraction.ZERO)
             else -> error(relation)
         }

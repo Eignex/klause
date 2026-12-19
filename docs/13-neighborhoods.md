@@ -67,7 +67,7 @@ must cover the factor. Unsupported scoring refuses construction, and returning
 
 ## Continuous arithmetic scores
 
-Mixed `ExactLinear` rows scale their exact constants into a floating heuristic.
+Mixed exact `Linear` rows scale their exact constants into a floating heuristic.
 Each state owns a balanced tree of coefficient-value products. Single-coordinate
 proposals replace one leaf and reduce its path without writing the tree; committed
 moves and probe rollback rebuild that same path. Reinitialization rebuilds all

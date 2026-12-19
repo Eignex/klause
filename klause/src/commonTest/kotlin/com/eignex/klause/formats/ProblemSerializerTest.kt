@@ -3,8 +3,8 @@ package com.eignex.klause.formats
 import com.eignex.klause.arithmetic.real.ExactRealExpression
 import com.eignex.klause.arithmetic.real.ExactRealFunction
 import com.eignex.klause.arithmetic.real.ExactRealValue
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.ExactRealEquality
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.codec.FactorCodecs
 import com.eignex.klause.factor.codec.factorCodecSamples
 import com.eignex.klause.formats.json.Parity
@@ -107,13 +107,13 @@ class ProblemSerializerTest {
     fun `binary documents should preserve empty factor collections`() {
         val source = json.decodeFromString(
             """{"factors":[
-                 {"exactLinear":{"terms":[],"coefficients":[],"bound":"0","op":"EQ"}}]}""",
+                 {"linear":{"vars":[],"coefficients":[],"bound":0,"op":"EQ"}}]}""",
         )
 
         for (format in binaryFormats) {
             val decoded = roundTrip(format, source)
 
-            assertEquals(0, (decoded.factors.single() as ExactLinear).size)
+            assertEquals(0, (decoded.factors.single() as Linear).size)
             assertEquals(json.encodeToJsonElement(source), json.encodeToJsonElement(decoded))
         }
     }

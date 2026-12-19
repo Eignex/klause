@@ -329,8 +329,8 @@ positive MPS tolerance can relax their definitions. The mapping preserves column
 names, witness values and objective units. Zero-tolerance parsing retains written integer
 coefficients and bounds beyond the consecutive-integer range of binary64.
 
-Under zero feasibility tolerance, `toProblem` keeps parsed decimals in native
-`ExactLinear` rows, clearing denominators without rounding. Real bounds become exact
+Under zero feasibility tolerance, `toProblem` keeps parsed decimals in exact
+`Linear` rows, clearing denominators without rounding. Real bounds become exact
 rows and integer columns keep integrality. `LinearIndicator` keeps each trigger and
 enabled comparison; numerical rows enabled by a finite pin retain that premise, so
 retraction removes their authority. Objectives over integer backings use an exact
@@ -767,7 +767,7 @@ empty, duplicate and complementary operands keep their meaning without extra
 gates. Comparison literals are shared within a parse only when their folded exact
 rows agree completely.
 
-Real and mixed comparisons retain `ExactLinear` rows with exact coefficients,
+Real and mixed comparisons retain exact `Linear` rows with exact coefficients,
 strictness and Boolean reification, without frontend digit columns; numerical
 projections may decline values they cannot represent. Integer-only rational
 comparisons keep exact denominator-cleared thresholds.

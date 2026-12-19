@@ -1,6 +1,5 @@
 package com.eignex.klause.lp.relaxation
 
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.ir.Factor
@@ -30,7 +29,7 @@ class ExactRelaxationRowsTest {
     @Test
     fun `wide mixed row should certify its original source equality`() {
         val tiny = BigFraction.of(BIG_ONE, parseBigInt("100000000000000000000"))
-        val row = ExactLinear.of(
+        val row = Linear.exact(
             intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
             listOf(BigFraction.ONE, tiny),
             LinearOp.EQ,
@@ -79,7 +78,7 @@ class ExactRelaxationRowsTest {
     @Test
     fun `wide indicator should retain both pin premises when active and retract its row otherwise`() {
         val tiny = BigFraction.of(BIG_ONE, parseBigInt("100000000000000000000"))
-        val row = ExactLinear.of(
+        val row = Linear.exact(
             intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
             listOf(BigFraction.ONE, tiny),
             LinearOp.GE,
@@ -116,7 +115,7 @@ class ExactRelaxationRowsTest {
     @Test
     fun `free real columns should preserve exact wide coefficients without splitting`() {
         val tiny = BigFraction.of(BIG_ONE, parseBigInt("100000000000000000000"))
-        val row = ExactLinear.of(
+        val row = Linear.exact(
             intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
             listOf(BigFraction.ONE, tiny),
             LinearOp.LE,
@@ -181,7 +180,7 @@ class ExactRelaxationRowsTest {
             numIntVars = 3,
             intDomains = arrayOf(IntDomain(0, 10), IntDomain(0, 10), IntDomain(0, 10)),
             factors = arrayOf<Factor>(
-                ExactLinear.of(
+                Linear.exact(
                     intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1), Term.ofIntVar(2)),
                     listOf(
                         BigFraction.of(bigIntOf(coeff0) * factor, BIG_ONE),

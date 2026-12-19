@@ -1,6 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.factor.arithmetic.ExactLinear
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.internals.ceilDivLong
 import com.eignex.klause.factor.arithmetic.internals.floorDivLong
 import com.eignex.klause.ir.IntBounds
@@ -116,7 +116,7 @@ internal fun Compiler.Builder.closeProductBounds() {
     val premises = Problem(settings = settings, numBoolVars = 0, intBounds = modelIntBounds(),
         factors = Array(boundPremises.size) { index ->
             val row = boundPremises[index]
-            ExactLinear.of(IntArray(row.vars.size) { Term.ofIntVar(row.vars[it]) },
+            Linear.exact(IntArray(row.vars.size) { Term.ofIntVar(row.vars[it]) },
                 row.coeffs.map { BigFraction.ofLong(it) }, row.op, BigFraction.ofLong(row.bound))
         })
     val outcome = premises.closeOpenBounds(sourceCancellation)

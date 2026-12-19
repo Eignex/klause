@@ -1,6 +1,5 @@
 package com.eignex.klause.lp.relaxation
 
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.arithmetic.indicatedLinearForm
@@ -14,7 +13,6 @@ import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.lp.LinearLpProjection
 import com.eignex.klause.lp.RelaxationBuilder
 import com.eignex.klause.lp.compactRelaxationSupported
-import com.eignex.klause.lp.emitExactLpRelaxation
 import com.eignex.klause.lp.emitLpRelaxation
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
@@ -113,15 +111,11 @@ internal enum class LpSourceRowUse { REPLAYED, IMPLIED }
 internal class LpSourceRowTemplate(
     private val row: LinearRow,
     compileBoundRows: Boolean = false,
-    private val exactSource: Boolean = row is ExactLinear,
 ) {
     private val compactInteger = !row.strict && row.activator == LinearRow.ALWAYS &&
         row.isIntegerOnly && row.constants is IntegerConstants && row.compactRelaxationSupported()
     private val integers = if (compactInteger) {
-        when (row) {
-            is ExactLinear -> row.intVars
-            else -> IntArray(row.size) { Term.intVar(row.ref(it)) }
-        }
+        IntArray(row.size) { Term.intVar(row.ref(it)) }
     } else null
     private val coefficients = integers?.let {
         LongArray(row.size) { (row.constants as IntegerConstants).coeff(it) }
@@ -166,8 +160,7 @@ internal class LpSourceRowTemplate(
             if (row.relation == LinearOp.NE) return
             val columns = IntArray(integers.size) { builder.intColumn(integers[it]) }
             builder.row(columns, requireNotNull(coefficients), row.relation, bound)
-        } else if (exactSource) row.emitExactLpRelaxation(builder)
-        else row.emitLpRelaxation(builder, projection)
+        } else row.emitLpRelaxation(builder, projection)
     }
 }
 
@@ -457,11 +450,10 @@ internal class LpPreparationTemplates private constructor(
                             factor.indicatedLinearForm != null ||
                             (factor is Linear && factor.isImplied) ||
                             factor is ReifiedPseudoBoolean
-                        ) null else if (factor is ExactLinear) listOf(factor)
-                        else factor.impliedLinearRows.takeIf { it.isNotEmpty() }
+                        ) null else factor.impliedLinearRows.takeIf { it.isNotEmpty() }
                         val rows = declared?.map { row ->
                             if (!visit(1L + row.size + if (compileBoundRows) 1L else 0L)) return null
-                            LpSourceRowTemplate(row, compileBoundRows, row is ExactLinear)
+                            LpSourceRowTemplate(row, compileBoundRows)
                         }
                         LpFactorTemplate(factor, rows)
                     }

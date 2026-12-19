@@ -4,7 +4,6 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.lp.LpHints
 import com.eignex.klause.backtrack.lp.lpBranchPick
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -949,7 +948,7 @@ class LpEngineTest {
     fun `source root bounds accept noncompact exact rows`() {
         val coefficient = BigFraction.ofLong(Long.MAX_VALUE) + BigFraction.ONE
         val problem = Problem(0, 4, Array(4) { IntDomain(0, 1) }, (0 until 2).map { block ->
-            ExactLinear.of(intArrayOf(Term.ofIntVar(2 * block), Term.ofIntVar(2 * block + 1)),
+            Linear.exact(intArrayOf(Term.ofIntVar(2 * block), Term.ofIntVar(2 * block + 1)),
                 listOf(coefficient, coefficient + BigFraction.ONE), LinearOp.GE, coefficient)
         })
         LpEngine(problem, LinearObjective(intCoefficients = LongArray(4) { 1L }),
@@ -967,7 +966,7 @@ class LpEngineTest {
     fun `retained layouts accept noncompact exact source rows`() {
         val coefficient = BigFraction.ofLong(Long.MAX_VALUE) + BigFraction.ONE
         val problem = Problem(0, 4, Array(4) { IntDomain(0, 1) }, (0 until 2).map { block ->
-            ExactLinear.of(intArrayOf(Term.ofIntVar(2 * block), Term.ofIntVar(2 * block + 1)),
+            Linear.exact(intArrayOf(Term.ofIntVar(2 * block), Term.ofIntVar(2 * block + 1)),
                 listOf(coefficient, coefficient + BigFraction.ONE), LinearOp.GE, coefficient)
         })
         val objective = LinearObjective(intCoefficients = LongArray(4) { 1L })

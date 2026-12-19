@@ -1,6 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.factor.arithmetic.ExactLinear
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -239,7 +239,7 @@ internal class SmtLibAffineRealTables(cancellation: ExecutionControl, entryLimit
         return weights
     }
 
-    private fun link(table: Table, weights: List<BigInt>, channels: List<Channel>): ExactLinear {
+    private fun link(table: Table, weights: List<BigInt>, channels: List<Channel>): Linear {
         work.spend(channels.size.toLong() + 1L)
         val deltas = channels.map { work.subtract(bigIntOf(it.positive), bigIntOf(it.negative)) }
         var scale = BIG_ONE
@@ -254,7 +254,7 @@ internal class SmtLibAffineRealTables(cancellation: ExecutionControl, entryLimit
             rhs = work.subtract(rhs, work.multiply(multiplier, bigIntOf(channels[index].negative)))
         }
         work.spend(8L * coefficients.size + 1L)
-        return ExactLinear.of(
+        return Linear.exact(
             intArrayOf(Term.ofRealVar(table.variable)) + channels.map { Term.ofRealVar(it.variable) }.toIntArray(),
             coefficients.map { BigFraction.of(it, BIG_ONE) }, LinearOp.EQ, BigFraction.of(rhs, BIG_ONE),
         )

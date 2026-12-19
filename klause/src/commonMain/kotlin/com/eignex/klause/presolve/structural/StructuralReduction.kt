@@ -1,6 +1,5 @@
 package com.eignex.klause.presolve.structural
 
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
@@ -232,7 +231,7 @@ internal object StructuralReduction {
     }
 
     private fun isPlainLinearOrigin(factor: Factor): Boolean =
-        factor is Linear || factor is ExactLinear ||
+        factor is Linear ||
             factor is ReifiedLinear ||
             factor is ReifiedPseudoBoolean || factor is ReifiedCardinality || factor is ExactSearchRow
 

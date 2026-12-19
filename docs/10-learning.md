@@ -405,9 +405,9 @@ remove it. A first row admitted at root retains ordinary lifetime, as do the
 worker's subsequent rows.
 
 Mandatory finite `Linear` inequalities and the explaining half of equalities provide integer
-rows. Mandatory `ExactLinear` rows provide the same source when every coordinate is
-integer and the complete compact or arbitrary-precision projection preserves their
-constants, term order and relation. Real or activated exact rows keep clause fallback.
+rows when every coordinate is integer and the complete compact or arbitrary-precision
+projection preserves their constants, term order and relation. Real or implied rows keep
+clause fallback.
 Reified integer rows preserve the signed indicator selecting the inequality or
 equality side, including the strict integer complement of an inequality. Each
 resolved endpoint must name a historical arithmetic source with its exact guard

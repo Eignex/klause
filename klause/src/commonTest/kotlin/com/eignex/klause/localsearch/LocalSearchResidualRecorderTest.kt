@@ -1,7 +1,6 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.arithmetic.ComparisonClause
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
@@ -33,7 +32,7 @@ class LocalSearchResidualRecorderTest {
     @Test
     fun `exact row residuals should retain a bounded signed term prefix and root bounds`() {
         val coefficients = List(18) { BigFraction.ofLong(if (it % 2 == 0) 3L else -2L) }
-        val row = ExactLinear.of(IntArray(18) { Term.ofIntVar(it) }, coefficients,
+        val row = Linear.exact(IntArray(18) { Term.ofIntVar(it) }, coefficients,
             LinearOp.EQ, BigFraction.ofLong(14))
         val problem = Problem(0, 18, Array(18) { IntDomain(0, 2) }, arrayOf<Factor>(row))
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
@@ -58,7 +57,7 @@ class LocalSearchResidualRecorderTest {
     @Test
     fun `exact row activity should preserve the committed sum after a scoring probe`() {
         for (coefficient in listOf(bigIntOf(1), bigIntOf(Long.MAX_VALUE), parseBigInt("100000000000000000001"))) {
-            val row = ExactLinear.of(intArrayOf(Term.ofIntVar(0)),
+            val row = Linear.exact(intArrayOf(Term.ofIntVar(0)),
                 listOf(BigFraction.of(coefficient, BIG_ONE)), LinearOp.EQ, BigFraction.ofLong(-1))
             val problem = Problem(0, 1, arrayOf(IntDomain(0, 3)), arrayOf<Factor>(row))
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
@@ -78,9 +77,15 @@ class LocalSearchResidualRecorderTest {
 
     @Test
     fun `mixed exact row details should distinguish coordinate namespaces and guard semantics`() {
-        val row = ExactLinear.of(intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
-            listOf(BigFraction.ONE, BigFraction.ofLong(-2)), LinearOp.LE, BigFraction.ONE,
-            strict = true, activator = 0)
+        val row = Linear.exact(
+            intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
+            listOf(BigFraction.ONE, BigFraction.ofLong(-2)),
+            LinearOp.LE,
+            BigFraction.ONE,
+            strict = true,
+            reification = Linear.Reification.EQUIVALENT,
+            activatorLit = Lit.make(0, true),
+        )
         val problem = Problem(1, 1, arrayOf(IntDomain(0, 2)), arrayOf<Factor>(row),
             numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
@@ -104,7 +109,7 @@ class LocalSearchResidualRecorderTest {
     fun `exact residual scalars should be omitted beyond the bit limit`() {
         for (bits in listOf(256, 257)) {
             val coefficient = BIG_ONE shl (bits - 1)
-            val row = ExactLinear.of(intArrayOf(Term.ofIntVar(0)),
+            val row = Linear.exact(intArrayOf(Term.ofIntVar(0)),
                 listOf(BigFraction.of(coefficient, BIG_ONE)), LinearOp.EQ,
                 BigFraction.of(coefficient * bigIntOf(3), BIG_ONE))
             val problem = Problem(0, 1, arrayOf(IntDomain(0, 4)), arrayOf<Factor>(row))
@@ -303,9 +308,10 @@ class LocalSearchResidualRecorderTest {
 
     @Test
     fun `exact row residual details should identify unsupported activity instead of a payload placeholder`() {
+        val wide = bigIntOf(Long.MAX_VALUE) + bigIntOf(1)
         for ((wideConstants, reified) in listOf(false to false, true to false, false to true, true to true)) {
+            val coeff = if (wideConstants) wide else bigIntOf(Long.MAX_VALUE)
             val factor = if (wideConstants) {
-                val wide = bigIntOf(Long.MAX_VALUE) + bigIntOf(1)
                 if (reified) {
                     ReifiedLinear(0, intArrayOf(0), arrayOf(wide), LinearOp.EQ, bigIntOf(0))
                 } else {
@@ -329,10 +335,17 @@ class LocalSearchResidualRecorderTest {
 
             val details = assertNotNull(recorder.best).factors.single().details
             assertEquals("EQ", details["op"])
-            assertEquals("unsupported-grader", details["activity"])
-            assertEquals(if (wideConstants) "unsupported-constants" else null, details["row"])
-            assertEquals(if (wideConstants) null else "${Long.MAX_VALUE}:i0", details["term.0"])
-            assertEquals(if (wideConstants) null else "0", details["bound"])
+            if (reified) {
+                assertEquals("unsupported-grader", details["activity"])
+                assertEquals(if (wideConstants) "unsupported-constants" else null, details["row"])
+                assertEquals(if (wideConstants) null else "${Long.MAX_VALUE}:i0", details["term.0"])
+                assertEquals(if (wideConstants) null else "0", details["bound"])
+            } else {
+                assertEquals(coeff.toString(), details["activity"])
+                assertEquals(null, details["row"])
+                assertEquals("$coeff:i0", details["term.0"])
+                assertEquals("0", details["bound"])
+            }
         }
     }
 

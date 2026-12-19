@@ -10,10 +10,12 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.Term
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.solver.result.PresolveLane
 import com.eignex.klause.solver.result.PresolveSizeStats
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -353,18 +355,12 @@ class MatrixParallelRowsTest {
         // Add an exact integral row (15*r0 + 30*r1 <= 4, i.e., r0 + 2*r1 <= 4/15 < 1/3, > 1/5) on a second round.
         // Slot 0 must still be indexed in exactRealBuckets so incremental reconcile merges slot 2 into slot 0.
         matrix.addRow(
-            PresolveMatrixCodec.rowFromExactLinear(
-                com.eignex.klause.factor.arithmetic.ExactLinear.of(
-                    intArrayOf(
-                        com.eignex.klause.ir.Term.ofRealVar(0),
-                        com.eignex.klause.ir.Term.ofRealVar(1),
-                    ),
-                    listOf(
-                        com.eignex.util.numbers.BigFraction.ofLong(15L),
-                        com.eignex.util.numbers.BigFraction.ofLong(30L),
-                    ),
+            PresolveMatrixCodec.rowFromLinear(
+                Linear.exact(
+                    intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
+                    listOf(BigFraction.ofLong(15L), BigFraction.ofLong(30L)),
                     LinearOp.LE,
-                    com.eignex.util.numbers.BigFraction.ofLong(4L),
+                    BigFraction.ofLong(4L),
                 ),
             ),
             foldSingleVar = false,

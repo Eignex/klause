@@ -1,7 +1,6 @@
 package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.compressViolation
-import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
@@ -23,20 +22,6 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
-
-internal fun ExactLinear.propagationView(): Propagator {
-    if (variables.reals.isNotEmpty()) return NoPropagator
-    val vars = IntArray(size) { Term.intVar(ref(it)) }
-    if (activator != LinearRow.ALWAYS) {
-        return constants.reifiedPropagationView(activator, variables.boolVars, intVars, vars, relation)
-    }
-    val integer = (constants as? IntegerConstants)?.takeIf { it.permitsCompactPropagation(reified = false) }
-    return if (integer != null) {
-        LinearPropagator(variables.boolVars, intVars, integer.coeffs, vars, relation, integer.bound)
-    } else {
-        WideLinearPropagator(intVars, vars, Array(size) { constants.exactCoeff(it) }, relation, constants.exactBound)
-    }
-}
 
 internal fun ReifiedLinear.propagationView(): Propagator =
     constants.reifiedPropagationView(auxBoolVar, boolVars, intVars, vars, op)
@@ -71,6 +56,7 @@ internal fun IntegerConstants.permitsCompactPropagation(reified: Boolean): Boole
 
 internal fun LinearIndicator.propagationView(): Propagator = if (variables.reals.isNotEmpty()) NoPropagator else
     object : Propagator {
+        private val integral = row.constants as IntegralConstants
         override fun propagate(state: PropagationState, factorId: Int): Boolean {
             val trigger = if (whenOne) 1L else 0L
             val domain = state.intDomains[indicator]
@@ -79,9 +65,9 @@ internal fun LinearIndicator.propagationView(): Propagator = if (variables.reals
             ) return true
             var activity = BIG_ZERO
             for (k in 0 until row.size) {
-                activity += row.constants.exactCoeff(k) * bigIntOf(state.intDomains[Term.intVar(row.ref(k))].min)
+                activity += integral.exactCoeff(k) * bigIntOf(state.intDomains[Term.intVar(row.ref(k))].min)
             }
-            return exactLinearResidual(activity - row.constants.exactBound, row.relation) == BIG_ZERO
+            return exactLinearResidual(activity - integral.exactBound, row.relation) == BIG_ZERO
         }
     }
 
@@ -101,16 +87,6 @@ internal fun LinearIntervalIndicator.propagationView(): Propagator =
             return intervalResidual(activity, interval) == BIG_ZERO
         }
     }
-
-internal fun ExactLinear.scoringView(domains: Array<IntDomain>? = null): Invariant {
-    if (variables.reals.isNotEmpty()) return MixedExactLinearScore(this)
-    val vars = IntArray(size) { Term.intVar(ref(it)) }
-    val integer = constants as? IntegerConstants
-    return if (integer != null && domains != null && !needsExactSum(integer, vars, domains)) {
-        if (activator == LinearRow.ALWAYS) LinearInvariant(integer.coeffs, vars, relation, integer.bound)
-        else ReifiedLinearInvariant(activator, integer.coeffs, vars, relation, integer.bound)
-    } else ExactLinearInvariant(constants, vars, relation, activator)
-}
 
 internal fun LinearIndicator.scoringView(): Invariant = if (row.variables.reals.isEmpty()) {
     IntegerIndicatorScore(row, indicator, whenOne)

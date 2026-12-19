@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.factor.arithmetic.ExactLinear
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -45,10 +45,10 @@ class PreparedEncodingFailureTest(private val route: String, private val failure
 
     @Test
     fun `arithmetic admission should retain the canonical factor and encoding failure`() {
-        val row = ExactLinear.of(intArrayOf(Term.ofRealVar(1)), listOf(BigFraction.ONE),
+        val row = Linear.exact(intArrayOf(Term.ofRealVar(1)), listOf(BigFraction.ONE),
             LinearOp.GE, BigFraction.ZERO)
         val prefix: Factor = if (route == "linear") {
-            ExactLinear.of(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
+            Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
                 LinearOp.GE, BigFraction.ZERO)
         } else Product.real(0, 0, 1)
         val source = Problem(1, 1, arrayOf(IntDomain(-1, 1)), arrayOf(prefix, row),

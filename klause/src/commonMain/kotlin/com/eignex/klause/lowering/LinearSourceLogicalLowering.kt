@@ -1,6 +1,6 @@
 package com.eignex.klause.lowering
 
-import com.eignex.klause.factor.arithmetic.ExactLinear
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.Factor
@@ -56,8 +56,12 @@ internal fun LinearSourceExtension.Logical.lower(
                 }
                 fun reify(op: LinearOp, strict: Boolean): Int {
                     val boolean = nextBoolean()
-                    factors += ExactLinear.of(references, coefficients, op, affine.constant.negated(), strict, boolean)
-                    return Lit.make(boolean, true)
+                    val lit = Lit.make(boolean, true)
+                    factors += Linear.exact(
+                        references, coefficients, op, affine.constant.negated(), strict,
+                        Linear.Reification.EQUIVALENT, lit,
+                    )
+                    return lit
                 }
                 when (node.relation) {
                     PolynomialRelation.LT -> reify(LinearOp.LE, strict = true)

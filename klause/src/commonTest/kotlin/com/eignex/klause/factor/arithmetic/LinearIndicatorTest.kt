@@ -40,7 +40,7 @@ class LinearIndicatorTest {
     @Test
     fun `integer indicators should retain both polarities across finite branches`() {
         for (whenOne in listOf(false, true)) {
-            val row = ExactLinear.of(
+            val row = Linear.exact(
                 intArrayOf(Term.ofIntVar(1)),
                 listOf(BigFraction.ONE),
                 LinearOp.EQ,
@@ -57,7 +57,7 @@ class LinearIndicatorTest {
 
     @Test
     fun `indicator score deltas should include a guard aliased with its row operand`() {
-        val row = ExactLinear.of(
+        val row = Linear.exact(
             intArrayOf(Term.ofIntVar(0)),
             listOf(BigFraction.ONE),
             LinearOp.EQ,
@@ -82,7 +82,7 @@ class LinearIndicatorTest {
     fun `retracting an indicator pin should remove its infeasible numerical row`() {
         val tiny = BigFraction.of(BIG_ONE, parseBigInt("100000000000000000000"))
         for (coefficient in listOf(BigFraction.ONE, tiny)) {
-            val row = ExactLinear.of(
+            val row = Linear.exact(
                 intArrayOf(Term.ofRealVar(0)),
                 listOf(coefficient),
                 LinearOp.GE,

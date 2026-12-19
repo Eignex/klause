@@ -1041,9 +1041,10 @@ internal fun remapLinear(
                     mappedVars, storage.coefficients.toLongArray(),
                 )
                 if (coalesced != null) {
+                    val (cleanVars, cleanCoeffs) = dropZeroLongTerms(coalesced.vars, coalesced.coeffs)
                     Linear.fromNormalized(
                         buildIntegralLongRow(
-                            coalesced.vars, coalesced.coeffs, storage.accepted.singleRelation,
+                            cleanVars, cleanCoeffs, storage.accepted.singleRelation,
                             storage.accepted.singleBound, reification, mappedActivator,
                         ),
                     )
@@ -1051,9 +1052,10 @@ internal fun remapLinear(
                     val wideTerms = com.eignex.klause.factor.coalesceWideTerms(
                         mappedVars, Array(vars.size) { storage.exactCoeff(it) },
                     )
+                    val (cleanVars, cleanCoeffs) = dropZeroWideTerms(wideTerms.vars, wideTerms.coeffs)
                     Linear.fromNormalized(
                         buildIntegralWideRow(
-                            wideTerms.vars, wideTerms.coeffs, storage.accepted.singleRelation,
+                            cleanVars, cleanCoeffs, storage.accepted.singleRelation,
                             bigIntOf(storage.accepted.singleBound), reification, mappedActivator,
                         ),
                     )
@@ -1068,9 +1070,10 @@ internal fun remapLinear(
                 val wideTerms = com.eignex.klause.factor.coalesceWideTerms(
                     mapping.ints(vars), storage.coefficients.toTypedArray(),
                 )
+                val (cleanVars, cleanCoeffs) = dropZeroWideTerms(wideTerms.vars, wideTerms.coeffs)
                 Linear.fromNormalized(
                     buildIntegralWideRow(
-                        wideTerms.vars, wideTerms.coeffs, storage.accepted.singleRelation,
+                        cleanVars, cleanCoeffs, storage.accepted.singleRelation,
                         storage.accepted.singleBound, reification, mappedActivator,
                     ),
                 )
@@ -1079,6 +1082,34 @@ internal fun remapLinear(
             }
         }
     }
+}
+
+private fun dropZeroLongTerms(vars: IntArray, coeffs: LongArray): Pair<IntArray, LongArray> {
+    if (coeffs.none { it == 0L }) return vars to coeffs
+    val keptVars = IntArray(vars.size)
+    val keptCoeffs = LongArray(coeffs.size)
+    var count = 0
+    for (i in coeffs.indices) {
+        if (coeffs[i] != 0L) {
+            keptVars[count] = vars[i]
+            keptCoeffs[count++] = coeffs[i]
+        }
+    }
+    return keptVars.copyOf(count) to keptCoeffs.copyOf(count)
+}
+
+private fun dropZeroWideTerms(vars: IntArray, coeffs: Array<BigInt>): Pair<IntArray, Array<BigInt>> {
+    if (coeffs.none { it == BIG_ZERO }) return vars to coeffs
+    val keptVars = IntArray(vars.size)
+    val keptCoeffs = ArrayList<BigInt>(coeffs.size)
+    var count = 0
+    for (i in coeffs.indices) {
+        if (coeffs[i] != BIG_ZERO) {
+            keptVars[count++] = vars[i]
+            keptCoeffs.add(coeffs[i])
+        }
+    }
+    return keptVars.copyOf(count) to keptCoeffs.toTypedArray()
 }
 
 private data class FloatBounds(

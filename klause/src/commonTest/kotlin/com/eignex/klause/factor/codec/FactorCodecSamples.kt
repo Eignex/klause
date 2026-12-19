@@ -5,7 +5,6 @@ import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.DivMod
 import com.eignex.klause.factor.arithmetic.DivisionConvention
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
@@ -81,13 +80,14 @@ internal fun factorCodecSamples(): List<Pair<String, Factor>> = listOf(
         intArrayOf(0), doubleArrayOf(0.5), intArrayOf(1), doubleArrayOf(-1.25), LinearOp.LE, 2.5, true,
     ),
     "reifiedLinear" to ReifiedLinear(4, intArrayOf(0, 1), arrayOf(wide, BIG_ONE), LinearOp.EQ, wide),
-    "exactLinear" to ExactLinear.of(
+    "linear" to Linear.exact(
         intArrayOf(Term.ofIntVar(0), Term.ofRealVar(1)),
         listOf(ratio(1, 3), BigFraction.ONE),
         LinearOp.GE,
         ratio(5, 2),
         strict = true,
-        activator = 3,
+        reification = Linear.Reification.EQUIVALENT,
+        activatorLit = Lit.make(3, true),
     ),
     "linear" to Linear.exactInterval(
         intArrayOf(Term.ofRealVar(1), Term.ofIntVar(0)),
@@ -101,7 +101,7 @@ internal fun factorCodecSamples(): List<Pair<String, Factor>> = listOf(
     "linearIndicator" to LinearIndicator(
         2,
         true,
-        ExactLinear.of(intArrayOf(Term.ofIntVar(1)), listOf(BigFraction.ONE), LinearOp.LE, BigFraction.ofLong(4)),
+        Linear.exact(intArrayOf(Term.ofIntVar(1)), listOf(BigFraction.ONE), LinearOp.LE, BigFraction.ofLong(4)),
     ),
     "linearIntervalIndicator" to LinearIntervalIndicator(
         2,

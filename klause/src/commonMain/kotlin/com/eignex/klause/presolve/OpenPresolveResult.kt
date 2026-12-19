@@ -320,7 +320,7 @@ private fun Problem.openPresolveRows(): List<Linear> {
             when {
                 f is LinearIndicator && cols.isIntFixed(f.indicator) &&
                     cols.intFixedValue(f.indicator) == (if (f.whenOne) 1L else 0L) ->
-                    emitRow(PresolveMatrixCodec.rowFromExactLinear(f.row))
+                    emitRow(PresolveMatrixCodec.rowFromLinear(f.row))
 
                 f is LinearIntervalIndicator && cols.isIntFixed(f.indicator) &&
                     cols.intFixedValue(f.indicator) == (if (f.whenOne) 1L else 0L) ->

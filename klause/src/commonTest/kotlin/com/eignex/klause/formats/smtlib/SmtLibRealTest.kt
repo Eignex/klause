@@ -1,7 +1,7 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.factor.arithmetic.ExactLinear
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
@@ -29,7 +29,7 @@ class SmtLibRealTest {
             """.trimIndent(),
         )
 
-        val predicates = source.model.factors.filterIsInstance<ExactLinear>()
+        val predicates = source.model.factors.filterIsInstance<Linear>()
             .filter { it.activator != LinearRow.ALWAYS }
 
         assertEquals(1, predicates.size)
@@ -194,7 +194,7 @@ class SmtLibRealTest {
             TheoryCompletion.parseRational(point.realValue(0)),
         )
         assertEquals(1, source.model.numRealVars)
-        assertEquals(1, source.model.factors.filterIsInstance<ExactLinear>().size)
+        assertEquals(1, source.model.factors.filterIsInstance<Linear>().size)
     }
 
     @Test

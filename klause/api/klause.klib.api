@@ -7502,32 +7502,6 @@ final class com.eignex.klause.factor.arithmetic/DivMod : com.eignex.klause.ir/Fa
     final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.arithmetic/DivMod.structuralKey|structuralKey(){}[0]
 }
 
-final class com.eignex.klause.factor.arithmetic/ExactLinear : com.eignex.klause.ir/Factor, com.eignex.klause.ir/LinearRow { // com.eignex.klause.factor.arithmetic/ExactLinear|null[0]
-    final val activator // com.eignex.klause.factor.arithmetic/ExactLinear.activator|{}activator[0]
-        final fun <get-activator>(): kotlin/Int // com.eignex.klause.factor.arithmetic/ExactLinear.activator.<get-activator>|<get-activator>(){}[0]
-    final val constants // com.eignex.klause.factor.arithmetic/ExactLinear.constants|{}constants[0]
-        final fun <get-constants>(): com.eignex.klause.ir/IntegralConstants // com.eignex.klause.factor.arithmetic/ExactLinear.constants.<get-constants>|<get-constants>(){}[0]
-    final val linearForm // com.eignex.klause.factor.arithmetic/ExactLinear.linearForm|{}linearForm[0]
-        final fun <get-linearForm>(): com.eignex.klause.ir/LinearForm // com.eignex.klause.factor.arithmetic/ExactLinear.linearForm.<get-linearForm>|<get-linearForm>(){}[0]
-    final val relation // com.eignex.klause.factor.arithmetic/ExactLinear.relation|{}relation[0]
-        final fun <get-relation>(): com.eignex.klause.ir/LinearOp // com.eignex.klause.factor.arithmetic/ExactLinear.relation.<get-relation>|<get-relation>(){}[0]
-    final val size // com.eignex.klause.factor.arithmetic/ExactLinear.size|{}size[0]
-        final fun <get-size>(): kotlin/Int // com.eignex.klause.factor.arithmetic/ExactLinear.size.<get-size>|<get-size>(){}[0]
-    final val strict // com.eignex.klause.factor.arithmetic/ExactLinear.strict|{}strict[0]
-        final fun <get-strict>(): kotlin/Boolean // com.eignex.klause.factor.arithmetic/ExactLinear.strict.<get-strict>|<get-strict>(){}[0]
-    final val variables // com.eignex.klause.factor.arithmetic/ExactLinear.variables|{}variables[0]
-        final fun <get-variables>(): com.eignex.klause.ir/MixedVars // com.eignex.klause.factor.arithmetic/ExactLinear.variables.<get-variables>|<get-variables>(){}[0]
-
-    final fun ref(kotlin/Int): kotlin/Int // com.eignex.klause.factor.arithmetic/ExactLinear.ref|ref(kotlin.Int){}[0]
-    final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.factor.arithmetic/ExactLinear // com.eignex.klause.factor.arithmetic/ExactLinear.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
-    final fun remapStructuralHash(com.eignex.klause.ir/VarRemap): kotlin/Int // com.eignex.klause.factor.arithmetic/ExactLinear.remapStructuralHash|remapStructuralHash(com.eignex.klause.ir.VarRemap){}[0]
-    final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.arithmetic/ExactLinear.structuralKey|structuralKey(){}[0]
-
-    final object Companion { // com.eignex.klause.factor.arithmetic/ExactLinear.Companion|null[0]
-        final fun of(kotlin/IntArray, kotlin.collections/List<com.eignex.util.numbers/BigFraction>, com.eignex.klause.ir/LinearOp, com.eignex.util.numbers/BigFraction, kotlin/Boolean = ..., kotlin/Int = ...): com.eignex.klause.factor.arithmetic/ExactLinear // com.eignex.klause.factor.arithmetic/ExactLinear.Companion.of|of(kotlin.IntArray;kotlin.collections.List<com.eignex.util.numbers.BigFraction>;com.eignex.klause.ir.LinearOp;com.eignex.util.numbers.BigFraction;kotlin.Boolean;kotlin.Int){}[0]
-    }
-}
-
 final class com.eignex.klause.factor.arithmetic/ExactRealEquality : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.arithmetic/ExactRealEquality|null[0]
     constructor <init>(com.eignex.klause.ir/SourceRealId, com.eignex.klause.arithmetic.real/ExactRealValue) // com.eignex.klause.factor.arithmetic/ExactRealEquality.<init>|<init>(com.eignex.klause.ir.SourceRealId;com.eignex.klause.arithmetic.real.ExactRealValue){}[0]
 
@@ -7643,14 +7617,14 @@ final class com.eignex.klause.factor.arithmetic/Linear : com.eignex.klause.ir/Fa
 }
 
 final class com.eignex.klause.factor.arithmetic/LinearIndicator : com.eignex.klause.ir/Factor, com.eignex.klause.ir/GuardedLinearRow { // com.eignex.klause.factor.arithmetic/LinearIndicator|null[0]
-    constructor <init>(kotlin/Int, kotlin/Boolean, com.eignex.klause.factor.arithmetic/ExactLinear) // com.eignex.klause.factor.arithmetic/LinearIndicator.<init>|<init>(kotlin.Int;kotlin.Boolean;com.eignex.klause.factor.arithmetic.ExactLinear){}[0]
+    constructor <init>(kotlin/Int, kotlin/Boolean, com.eignex.klause.factor.arithmetic/Linear) // com.eignex.klause.factor.arithmetic/LinearIndicator.<init>|<init>(kotlin.Int;kotlin.Boolean;com.eignex.klause.factor.arithmetic.Linear){}[0]
 
     final val guardedRow // com.eignex.klause.factor.arithmetic/LinearIndicator.guardedRow|{}guardedRow[0]
         final fun <get-guardedRow>(): com.eignex.klause.ir/LinearRow // com.eignex.klause.factor.arithmetic/LinearIndicator.guardedRow.<get-guardedRow>|<get-guardedRow>(){}[0]
     final val indicator // com.eignex.klause.factor.arithmetic/LinearIndicator.indicator|{}indicator[0]
         final fun <get-indicator>(): kotlin/Int // com.eignex.klause.factor.arithmetic/LinearIndicator.indicator.<get-indicator>|<get-indicator>(){}[0]
     final val row // com.eignex.klause.factor.arithmetic/LinearIndicator.row|{}row[0]
-        final fun <get-row>(): com.eignex.klause.factor.arithmetic/ExactLinear // com.eignex.klause.factor.arithmetic/LinearIndicator.row.<get-row>|<get-row>(){}[0]
+        final fun <get-row>(): com.eignex.klause.factor.arithmetic/Linear // com.eignex.klause.factor.arithmetic/LinearIndicator.row.<get-row>|<get-row>(){}[0]
     final val variables // com.eignex.klause.factor.arithmetic/LinearIndicator.variables|{}variables[0]
         final fun <get-variables>(): com.eignex.klause.ir/MixedVars // com.eignex.klause.factor.arithmetic/LinearIndicator.variables.<get-variables>|<get-variables>(){}[0]
     final val whenOne // com.eignex.klause.factor.arithmetic/LinearIndicator.whenOne|{}whenOne[0]

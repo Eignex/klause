@@ -1,6 +1,6 @@
 package com.eignex.klause.lp
 
-import com.eignex.klause.factor.arithmetic.ExactLinear
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Term
 import com.eignex.util.numbers.BIG_ONE
@@ -17,7 +17,7 @@ class WideLinearRelaxationTest {
     fun `wide comparisons should retain exact normalized source ratios`() {
         val tiny = BigFraction.of(BIG_ONE, parseBigInt("100000000000000000000"))
         for (relation in listOf(LinearOp.LE, LinearOp.GE, LinearOp.EQ)) {
-            val source = ExactLinear.of(
+            val source = Linear.exact(
                 intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
                 listOf(BigFraction.ONE, tiny),
                 relation,
@@ -34,7 +34,7 @@ class WideLinearRelaxationTest {
     @Test
     fun `coefficient lost by floating projection should decline admission`() {
         val tiny = BigFraction.of(BIG_ONE, parseBigInt("1" + "0".repeat(400)))
-        val source = ExactLinear.of(
+        val source = Linear.exact(
             intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
             listOf(BigFraction.ONE, tiny),
             LinearOp.LE,
@@ -49,7 +49,7 @@ class WideLinearRelaxationTest {
 
     @Test
     fun `disequality should not acquire numerical completion`() {
-        val source = ExactLinear.of(
+        val source = Linear.exact(
             intArrayOf(Term.ofRealVar(0)),
             listOf(BigFraction.ONE),
             LinearOp.NE,

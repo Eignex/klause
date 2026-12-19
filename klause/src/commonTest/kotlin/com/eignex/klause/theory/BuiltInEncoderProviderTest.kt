@@ -1,7 +1,7 @@
 package com.eignex.klause.theory
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.klause.factor.arithmetic.ExactLinear
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.compressViolation
@@ -40,8 +40,8 @@ class BuiltInEncoderProviderTest {
         for (literals in listOf(intArrayOf(0), intArrayOf(1), intArrayOf(0, 3),
             intArrayOf(0, 2, 4), intArrayOf(0, 0, 3), intArrayOf(0, 1))) {
             val source = Problem(3, 0, emptyArray(), arrayOf<Factor>(
-                ExactLinear.of(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
-                    LinearOp.GE, BigFraction.ZERO, activator = 0),
+                Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
+                    LinearOp.GE, BigFraction.ZERO, false, Linear.Reification.EQUIVALENT, Lit.make(0, true)),
                 Clause(literals),
             ), numRealVars = 1, realLower = doubleArrayOf(-1.0), realUpper = doubleArrayOf(1.0))
             val model = assertNotNull(source.preparePolynomialExecutionPlan().polynomialModel)
@@ -61,8 +61,8 @@ class BuiltInEncoderProviderTest {
     @Test
     fun `polynomial clauses retain Boolean source ownership without numeric auxiliaries`() {
         val source = Problem(3, 0, emptyArray(), arrayOf<Factor>(
-            ExactLinear.of(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
-                LinearOp.GE, BigFraction.ZERO, activator = 0),
+            Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
+                LinearOp.GE, BigFraction.ZERO, false, Linear.Reification.EQUIVALENT, Lit.make(0, true)),
             Clause(intArrayOf(0, 3, 4)),
         ), numRealVars = 1, realLower = doubleArrayOf(-1.0), realUpper = doubleArrayOf(1.0))
 

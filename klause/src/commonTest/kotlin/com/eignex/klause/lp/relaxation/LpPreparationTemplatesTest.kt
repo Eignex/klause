@@ -1,6 +1,5 @@
 package com.eignex.klause.lp.relaxation
 
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
@@ -571,7 +570,7 @@ class LpPreparationTemplatesTest {
     @Test
     fun `exact source rows should retain reusable compact emission templates`() {
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 10) }, arrayOf<Factor>(
-            ExactLinear.of(intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
+            Linear.exact(intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
                 listOf(BigFraction.ONE, BigFraction.ONE), LinearOp.GE, BigFraction.ofLong(3)),
         ))
         val captured = FactorProjectionProviders.Default.prepare(problem)
@@ -594,7 +593,7 @@ class LpPreparationTemplatesTest {
     fun `wide exact source rows should preserve the ordinary exact projection`() {
         val coefficient = BigFraction.ofLong(9_007_199_254_740_993L)
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 10) }, arrayOf<Factor>(
-            ExactLinear.of(intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
+            Linear.exact(intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
                 listOf(coefficient, BigFraction.ONE), LinearOp.LE, coefficient),
         ))
         val captured = FactorProjectionProviders.Default.prepare(problem)

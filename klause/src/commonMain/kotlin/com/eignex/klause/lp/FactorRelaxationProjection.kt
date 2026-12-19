@@ -1,7 +1,6 @@
 package com.eignex.klause.lp
 
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.factor.arithmetic.Power
@@ -33,10 +32,6 @@ internal fun Factor.emitLpRelaxation(
 internal fun Factor.buildLpRelaxation(builder: RelaxationBuilder, linearProjection: LinearLpProjection?) {
     if (this is Linear) {
         emitLpRelaxation(builder, linearProjection)
-        return
-    }
-    if (this is ExactLinear) {
-        emitExactLpRelaxation(builder)
         return
     }
     if (this is LinearIntervalIndicator) {

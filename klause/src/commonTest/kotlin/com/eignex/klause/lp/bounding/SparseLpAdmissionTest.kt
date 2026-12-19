@@ -1,7 +1,6 @@
 package com.eignex.klause.lp.bounding
 
 import com.eignex.klause.backtrack.lp.lpRoundingProbe
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -655,7 +654,7 @@ class SparseLpAdmissionTest {
     fun `strict source completion stays outside bounded root trial admission`() {
         val problem = Problem(
             0, 0, emptyArray(),
-            listOf(ExactLinear.of(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
+            listOf(Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
                 LinearOp.GE, BigFraction.ZERO, strict = true)),
             numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0),
             settings = ProblemSettings(lpCeilingTableauCells = 1L),
@@ -671,7 +670,7 @@ class SparseLpAdmissionTest {
     fun `mixed source root bounds preserve original objective units`() {
         val problem = Problem(
             0, 1, arrayOf(IntDomain(0, 1)),
-            listOf(ExactLinear.of(intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
+            listOf(Linear.exact(intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
                 listOf(BigFraction.ONE, BigFraction.ONE), LinearOp.GE, BigFraction.ONE)),
             numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0),
             settings = ProblemSettings(lpCeilingTableauCells = 1L),

@@ -1,11 +1,8 @@
 package com.eignex.klause.lp.bounding
 
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.symmetry.SymmetryHandling
-import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.exactBounds
@@ -105,18 +102,16 @@ internal suspend fun SequenceScope<Unit>.prepareSparseLpAdmission(
     for ((index, factor) in problem.factors.withIndex()) {
         if (cancellation()) return decline("Cancelled")
         inspected++
-        if ((factor is ExactLinear && factor.strict) || (factor is Linear && factor.strict)) return decline("StrictRow")
+        if (factor is Linear && factor.strict) return decline("StrictRow")
         val sides = when (factor) {
             is Linear -> factor.linearForm?.rows?.size ?: 1
             else -> 1
         }
         val size = when (factor) {
-            is Linear -> if (factor.isUnconditional && factor.isIntegerOnly && !factor.hasRealStorage &&
+            is Linear -> if (factor.isUnconditional && factor.boolLits.isEmpty() && !factor.hasRealStorage &&
                 !factor.hasWideStorage && (factor.isRange || factor.op != LinearOp.NE)
-            ) factor.vars.size
+            ) factor.size
             else return decline("Source")
-            is ExactLinear -> if (factor.constants is IntegerConstants && factor.activator == LinearRow.ALWAYS &&
-                factor.relation != LinearOp.NE) factor.size else return decline("Source")
             is SymmetryHandling -> 0
             else -> return decline("Source")
         }

@@ -2,7 +2,6 @@ package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
-import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.global.AllDifferent
@@ -138,7 +137,7 @@ class SourceRecessionTest {
 
     @Test
     fun `strict exact row rays should reject an excluded initial boundary`() {
-        val row = ExactLinear.of(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
+        val row = Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
             LinearOp.GE, BigFraction.ZERO, strict = true)
         val cases = listOf(
             Case("strict interior", listOf(row), listOf(1L, 0L), listOf(1L, 0L)) to true,
@@ -151,8 +150,11 @@ class SourceRecessionTest {
     @Test
     fun `reified exact row rays should preserve the selected complement boundary`() {
         val cases = listOf(false, true).map { strict ->
-            val row = ExactLinear.of(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
-                LinearOp.LE, BigFraction.ZERO, strict = strict, activator = 0)
+            val row = Linear.exact(
+                intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
+                LinearOp.LE, BigFraction.ZERO, strict = strict,
+                reification = Linear.Reification.EQUIVALENT, activatorLit = Lit.make(0, true),
+            )
             Case("false boundary strict $strict", listOf(row), listOf(0L, 0L), listOf(1L, 0L), aux = false) to strict
         }
 
