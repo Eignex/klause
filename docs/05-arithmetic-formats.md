@@ -745,15 +745,18 @@ index congruence and reified extensional equality. A reified comparison carries 
 disequality witness that follows one index path through nested arrays to distinct
 scalar values. Positive equality, index congruence, stores and conditionals emit
 guarded read agreements. A guarded agreement on nested values carries the same
-guard to their reads without introducing a disequality witness. Closure propagates
-store indexes, source reads and witness indexes across store, conditional and
-agreement links between arrays. Reads of base arrays enforce index congruence,
-which pointwise store and conditional equations preserve. The
-encoding does not enumerate a bitvector address space or assume that a free sort
-is infinite. Scalar indexes and elements retain their source sorts and open bounds.
+guard to their reads without introducing a disequality witness. Reads propagate
+downward through store and conditional operands, skipping provably distinct literal
+and constant-offset index pairs; store write indexes and upward support links enter
+closure only for arrays participating in an extensional agreement. Reads of base
+arrays enforce index congruence, which pointwise store and conditional equations
+preserve. The encoding does not enumerate a bitvector address space or assume that a
+free sort is infinite. Scalar indexes and elements retain their source sorts and open
+bounds.
 
-Reconstruction gives every array a total finite-store interpretation, sharing one
-typed default coordinate per element sort. Nested defaults and private arrays
+Reconstruction gives every base array a total finite-store interpretation, sharing one
+typed default coordinate per element sort, and reconstructs store and conditional
+arrays functionally from their operands. Nested defaults and private arrays
 introduced by other reductions participate in the same closure. Source checks
 validate reads, stores, conditionals and equality through certified semantic value
 comparison, including native algebraic real indexes. An unavailable comparison

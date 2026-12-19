@@ -236,7 +236,7 @@ class SmtGroundArraysTest {
     @Test
     fun `quoted numeral symbols should retain their values beside literal array stores`() {
         val source = source("(declare-const a (Array Int Bool)) (declare-const |0| Int) " +
-            "(assert (= |0| 1)) (assert (select (store a 0 true) 0))")
+            "(assert (= |0| 1)) (assert (not (select a 0))) (assert (select (store a 0 true) 0))")
 
         val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source.model).solve()).assignment
         val model = source.reconstructModel(assignment)
@@ -296,6 +296,42 @@ class SmtGroundArraysTest {
         assertEquals(setOf(SmtSort.Array(SmtSort.Bool, SmtSort.Bool), SmtSort.Array(SmtSort.Int, SmtSort.Int)),
             model.values.map { it.first.result }.toSet())
         assertTrue(model.values.all { it.first.name == "a" && it.second is SmtValue.Array })
+    }
+
+    @Test
+    fun `offset bitvector reads and store chains without equality should stay linear`() {
+        val script = buildString {
+            appendLine("(declare-const m (Array (_ BitVec 32) (_ BitVec 8)))")
+            appendLine("(declare-const p (_ BitVec 32))")
+            var current = "m"
+            repeat(64) { i ->
+                val hex = i.toString(16).padStart(8, '0')
+                current = "(store $current (bvadd p #x$hex) #x${(i and 0xff).toString(16).padStart(2, '0')})"
+            }
+            appendLine("(assert (= (select $current (bvadd p #x00000010)) #x10))")
+            appendLine("(assert (= (select m (bvadd p #x00000040)) #x00))")
+        }
+        val input = captureSmtSource(SExprReader(script).readAll(), ExecutionControl.Never)
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= 10_000 }, WorkMeter { work += it })
+
+        val reduced = reduceSmtGroundArrays(input, control)
+
+        assertTrue(work < 10_000)
+        assertTrue(reduced.commands.size < 400)
+    }
+
+    @Test
+    fun `extensional equality over stores should still enforce underlying base reads`() {
+        val source = source(
+            "(declare-const a (Array Int Int)) (declare-const b (Array Int Int)) " +
+                "(assert (= (store a 0 1) (store b 0 1))) " +
+                "(assert (= (select a 5) 10)) (assert (= (select b 5) 20))",
+        )
+
+        val result = BacktrackSolver.source(source.model).solve()
+
+        assertIs<OpenTheoryResult.Unsat>(result)
     }
 
     @Test
