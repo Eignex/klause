@@ -57,7 +57,8 @@ internal class LpRelaxation(
     val boolColOf: IntArray,
     val circuitArcs: List<CircuitArcModel> = emptyList(),
     // The layout stays fixed across nodes and column bounds follow a trail: no row's coefficients depend on
-    // live domains and every column derives from the session, through a CP domain or a colReq presence rule.
+    // live domains and every column derives from the session (through a CP domain or a colReq presence rule)
+    // or is a continuous column whose root bounds remain fixed.
     val persistentEligible: Boolean = false,
     // Flat (intVar, value) membership pairs: an auxiliary column reaches colPresentUpper only while every
     // named value stays live. Null for CP-var columns and for aux columns without a rule, which make the
@@ -156,43 +157,6 @@ internal fun LpRelaxation.gatedEnforcement(session: PropagationSession, out: Boo
     for (k in gatedRows.indices) {
         if (session.boolValue(gatedAux[k]) != gatedWhenTrue[k]) out[gatedRows[k]] = false
     }
-}
-
-internal fun LpRelaxation.columnBounds(session: PropagationSession): Pair<LongArray, LongArray> {
-    val n = model.n
-    val lo = LongArray(n)
-    val hi = LongArray(n)
-    for (j in 0 until n) {
-        val req = colReq[j]
-        when {
-            req != null -> {
-                var present = true
-                var k = 0
-                while (k < req.size) {
-                    if (!session.intDomain(req[k].toInt()).contains(req[k + 1])) {
-                        present = false
-                        break
-                    }
-                    k += 2
-                }
-                lo[j] = 0L
-                hi[j] = if (present) colPresentUpper[j] else 0L
-            }
-
-            colIsBool[j] -> {
-                val pinned = session.boolValue(colVarId[j])
-                lo[j] = if (pinned == true) 1L else 0L
-                hi[j] = if (pinned == false) 0L else 1L
-            }
-
-            else -> {
-                val d = session.intDomain(colVarId[j])
-                lo[j] = d.min
-                hi[j] = d.max
-            }
-        }
-    }
-    return lo to hi
 }
 
 internal fun LpRelaxation.withModel(

@@ -2,11 +2,13 @@ package com.eignex.klause.lp.bounding
 
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.cut.AllDifferentSeparator
 import com.eignex.klause.lp.cut.CutContext
 import com.eignex.klause.lp.cut.SourceCut
@@ -22,17 +24,22 @@ import com.eignex.klause.lp.engine.CutSourceKind
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpNumber
+import com.eignex.klause.lp.engine.LpBuilder
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.RevisedSimplex
+import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.TableauCutProvenance
 import com.eignex.klause.lp.engine.TableauCutRequest
 import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.engine.integerCertify
 import com.eignex.klause.lp.relaxation.LpExplanation
+import com.eignex.klause.lp.relaxation.LpRelaxation
+import com.eignex.klause.lp.relaxation.RootDomains
 import com.eignex.klause.propagation.CpSearchComponent
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.solver.search.SearchDecision
@@ -785,6 +792,358 @@ class CpLpAdapterTest {
             assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
             assertEquals(1, engine.cutPool.cuts().size)
             assertTrue(engine.cutPool.exportGlobalCuts().isEmpty())
+        }
+    }
+
+    @Test
+    fun `mixed integer persistent layout should reuse one owner across levels and preserve open real bounds`() {
+        val problem = Problem(
+            numBoolVars = 1,
+            numIntVars = 1,
+            intDomains = arrayOf(IntDomain(0, 10)),
+            factors = arrayOf(
+                // b + x + y0 >= 4 with y0 in [0.5, +inf), using exact rational coefficients
+                Linear.exact(
+                    intArrayOf(Term.ofLit(Lit.make(0, true)), Term.ofIntVar(0), Term.ofRealVar(0)),
+                    listOf(BigFraction.ONE, BigFraction.ONE, BigFraction.ONE),
+                    LinearOp.GE,
+                    BigFraction.ofLong(4L),
+                ),
+                // y1 - x <= 2 with y1 in (-inf, +inf)
+                Linear(
+                    intArrayOf(0),
+                    doubleArrayOf(-1.0),
+                    intArrayOf(1),
+                    doubleArrayOf(1.0),
+                    LinearOp.LE,
+                    2.0,
+                ),
+                // x - y2 >= 0.5 with y2 in (-inf, 1.5]
+                Linear(
+                    intArrayOf(0),
+                    doubleArrayOf(1.0),
+                    intArrayOf(2),
+                    doubleArrayOf(-1.0),
+                    LinearOp.GE,
+                    0.5,
+                ),
+            ),
+            numRealVars = 3,
+            realLower = doubleArrayOf(0.5, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, 1.5),
+        )
+        val objective = LinearObjective(
+            intCoefficients = longArrayOf(2L),
+            boolWeights = longArrayOf(3L),
+            realCoefficients = doubleArrayOf(1.5, 0.0, 0.0),
+        )
+        val sink = SolveStatsSink(backend = "mixed-persistent")
+        LpEngine(
+            problem,
+            objective,
+            LpParams(lpPlan = LpPlan(bounding = true)),
+            sink,
+            projections = FactorProjectionProviders.Default.prepare(problem),
+        ).use { engine ->
+            val cp = CpSearchComponent(PropagationSession(problem))
+            engine.cpAdapter.attach(cp.session, feasibility = false)
+            val shared = SearchSession(listOf(cp, engine.propagator))
+            shared.initialize()
+            val relaxer = assertNotNull(engine.lpRelaxer)
+            assertTrue(relaxer.persistentLayoutCandidate)
+            assertTrue(relaxer.build(RootDomains(problem)).persistentEligible)
+
+            val root = assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
+            assertTrue(engine.cpAdapter.hasFixedNodeLayout(cp.session))
+            val rootObj = assertNotNull(engine.solveNode(root.model, null, ExecutionControl.Never)?.second).objective
+            val ownersAfterRoot = assertNotNull(engine.propagator.metrics).createdOwners
+            assertEquals(1L, ownersAfterRoot)
+
+            // Push level 1: x >= 3
+            shared.push(SearchDecision.IntAtLeast(0, 3L))
+            val level1 = assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
+            val level1Obj = assertNotNull(
+                engine.solveNode(level1.model, null, ExecutionControl.Never)?.second,
+            ).objective
+
+            // Push level 2: b = true and x >= 5
+            shared.push(SearchDecision.Bool(Lit.make(0, true)))
+            cp.session.implyIntAtLeast(0, 5L)
+            val level2 = assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
+            val level2Obj = assertNotNull(
+                engine.solveNode(level2.model, null, ExecutionControl.Never)?.second,
+            ).objective
+
+            // Backtrack to level 1 and then root
+            shared.popTo(1)
+            val restored1 = assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
+            val restored1Obj = assertNotNull(
+                engine.solveNode(restored1.model, null, ExecutionControl.Never)?.second,
+            ).objective
+            shared.popTo(0)
+            val restored0 = assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
+            val restored0Obj = assertNotNull(
+                engine.solveNode(restored0.model, null, ExecutionControl.Never)?.second,
+            ).objective
+
+            assertEquals(ownersAfterRoot, assertNotNull(engine.propagator.metrics).createdOwners)
+            assertTrue(engine.cpAdapter.hasFixedNodeLayout(cp.session))
+
+            // Verify exact optima match fresh rebuilds:
+            // root: x=0.5 (from x - y2 >= 0.5, y2 <= 1.5 -> x >= 0.5? No, y2 is open below so x=0, b=0, y0=4 -> 6.0)
+            assertEquals(6.0, rootObj, 1e-6)
+            // level1: x=3, b=0, y0=1 -> 2*3 + 1.5*1 = 7.5
+            assertEquals(7.5, level1Obj, 1e-6)
+            // level2: x=5, b=1, y0=0.5 -> 2*5 + 3*1 + 1.5*0.5 = 13.75
+            assertEquals(13.75, level2Obj, 1e-6)
+            assertEquals(level1Obj, restored1Obj, 1e-6)
+            assertEquals(rootObj, restored0Obj, 1e-6)
+
+            // Verify open and exact real bounds remained untouched across every rebind
+            val exactModel = assertNotNull(restored0.model.exactState).model
+            val r0Col = restored0.colRealId.indexOf(0)
+            val r1Col = restored0.colRealId.indexOf(1)
+            val r2Col = restored0.colRealId.indexOf(2)
+            assertEquals(
+                BigFraction.ofDouble(0.5),
+                assertNotNull(exactModel.column(r0Col).bounds.lower).number.value,
+            )
+            assertNull(exactModel.column(r0Col).bounds.upper)
+            assertNull(exactModel.column(r1Col).bounds.lower)
+            assertNull(exactModel.column(r1Col).bounds.upper)
+            assertNull(exactModel.column(r2Col).bounds.lower)
+            assertEquals(
+                BigFraction.ofDouble(1.5),
+                assertNotNull(exactModel.column(r2Col).bounds.upper).number.value,
+            )
+            assertTrue(sink.snapshot().lp.phases.keys.none { it.startsWith("TEMPLATE_PREPARATION_") })
+        }
+    }
+
+    @Test
+    fun `split negative real columns should keep their root bounds in the fixed adapter`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 1,
+            intDomains = arrayOf(IntDomain(0, 5)),
+            factors = emptyArray(),
+            numRealVars = 1,
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
+            realUpper = doubleArrayOf(2.0),
+        )
+        val builder = LpBuilder()
+        val xCol = builder.addVar(0L, 5L, cost = 1L, tag = 0)
+        val yPos = builder.addRealVar(lower = 0.0, upper = 2.0, cost = 0.0)
+        val yNeg = builder.addRealVar(lower = 0.0, upper = null, cost = 1.0)
+        // x + yPos - yNeg >= 3
+        builder.addRealRow(intArrayOf(xCol, yPos, yNeg), doubleArrayOf(1.0, 1.0, -1.0), Relation.GE, 3.0)
+        val base = LpRelaxation(
+            model = builder.build(Sense.MINIMIZE),
+            colVarId = intArrayOf(0, -1, -1),
+            colIsBool = booleanArrayOf(false, false, false),
+            objectiveConstant = 0L,
+            intColOf = intArrayOf(0),
+            boolColOf = intArrayOf(),
+            persistentEligible = true,
+            colRealId = intArrayOf(-1, 0, 0),
+            colRealSign = intArrayOf(1, 1, -1),
+        )
+        val session = PropagationSession(problem)
+        LpEngine(
+            problem,
+            LinearObjective(intCoefficients = longArrayOf(1L)),
+            LpParams(lpPlan = LpPlan(bounding = true)),
+            SolveStatsSink(backend = "split-real-fixed"),
+        ).use { engine ->
+            val root = assertNotNull(engine.cpAdapter.relaxation(base, session))
+            session.pinIntAtLeast(0, 2L)
+            val tightened = assertNotNull(engine.cpAdapter.relaxation(base, session))
+            val negBounds = assertNotNull(tightened.model.exactState).model.column(yNeg).bounds
+
+            assertEquals(BigFraction.ZERO, assertNotNull(negBounds.lower).number.value)
+            assertNull(negBounds.upper)
+            assertEquals(BigFraction.ofLong(2L), assertNotNull(
+                assertNotNull(tightened.model.exactState).model.column(xCol).bounds.lower,
+            ).number.value)
+            assertEquals(1, root.colRealSign[yPos])
+            assertEquals(-1, root.colRealSign[yNeg])
+        }
+    }
+
+    @Test
+    fun `mixed integer model with open integer side should keep root open and tighten at live nodes`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 1,
+            intDomains = arrayOf(IntDomain(0, 100)),
+            factors = arrayOf(
+                Linear(
+                    intArrayOf(0),
+                    doubleArrayOf(1.0),
+                    intArrayOf(0),
+                    doubleArrayOf(1.0),
+                    LinearOp.GE,
+                    2.5,
+                ),
+            ),
+            numRealVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(1.0),
+            openIntHi = booleanArrayOf(true),
+        )
+        val objective = LinearObjective(intCoefficients = longArrayOf(1L), realCoefficients = doubleArrayOf(0.5))
+        LpEngine(
+            problem,
+            objective,
+            LpParams(lpPlan = LpPlan(bounding = true)),
+            SolveStatsSink(backend = "mixed-open-int"),
+        ).use { engine ->
+            val relaxer = assertNotNull(engine.lpRelaxer)
+            val root = assertNotNull(engine.sourceRootRelaxation(relaxer, emptyList(), ExecutionControl.Never))
+            val xCol = root.intColOf[0]
+            val rootExact = assertNotNull(root.model.exactState).model
+            assertNull(rootExact.column(xCol).bounds.upper)
+            assertEquals(BigFraction.ZERO, assertNotNull(rootExact.column(xCol).bounds.lower).number.value)
+
+            val cp = CpSearchComponent(PropagationSession(problem))
+            engine.cpAdapter.attach(cp.session, feasibility = false)
+            val shared = SearchSession(listOf(cp, engine.propagator))
+            shared.initialize()
+            val node0 = assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
+            val obj0Init = assertNotNull(
+                engine.solveNode(node0.model, null, ExecutionControl.Never)?.second,
+            ).objective
+            val owners = assertNotNull(engine.propagator.metrics).createdOwners
+            shared.push(SearchDecision.IntAtLeast(0, 4L))
+            val node1 = assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
+            val obj1 = assertNotNull(engine.solveNode(node1.model, null, ExecutionControl.Never)?.second).objective
+            shared.popTo(0)
+            val restored = assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
+            val obj0 = assertNotNull(engine.solveNode(restored.model, null, ExecutionControl.Never)?.second).objective
+
+            assertTrue(engine.cpAdapter.hasFixedNodeLayout(cp.session))
+            assertEquals(1L, owners)
+            assertEquals(owners, assertNotNull(engine.propagator.metrics).createdOwners)
+            assertEquals(2.0, obj0Init, 1e-6)
+            assertEquals(4.0, obj1, 1e-6)
+            assertEquals(2.0, obj0, 1e-6)
+            assertNotNull(assertNotNull(node0.model.exactState).model.column(xCol).bounds.upper)
+        }
+    }
+
+    @Test
+    fun `wide exact integer rows should use the fixed persistent layout`() {
+        val wide = BigFraction.ofLong(Long.MAX_VALUE) + BigFraction.ONE
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 2,
+            intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
+            factors = arrayOf(
+                Linear.exact(
+                    intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
+                    listOf(wide, wide),
+                    LinearOp.GE,
+                    wide * BigFraction.ofLong(3L),
+                ),
+            ),
+        )
+        val objective = LinearObjective(intCoefficients = longArrayOf(1L, 2L))
+        LpEngine(
+            problem,
+            objective,
+            LpParams(lpPlan = LpPlan(bounding = true)),
+            SolveStatsSink(backend = "wide-exact-fixed"),
+        ).use { engine ->
+            val cp = CpSearchComponent(PropagationSession(problem))
+            engine.cpAdapter.attach(cp.session, feasibility = false)
+            val shared = SearchSession(listOf(cp, engine.propagator))
+            shared.initialize()
+            val relaxer = assertNotNull(engine.lpRelaxer)
+
+            val root = assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
+            val initObj = assertNotNull(
+                engine.solveNode(root.model, null, ExecutionControl.Never)?.second,
+            ).objective
+            val owners = assertNotNull(engine.propagator.metrics).createdOwners
+            shared.push(SearchDecision.IntAtMost(0, 1L))
+            val child = assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
+            val childObj = assertNotNull(
+                engine.solveNode(child.model, null, ExecutionControl.Never)?.second,
+            ).objective
+            shared.popTo(0)
+            val restored = assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
+            val rootObj = assertNotNull(
+                engine.solveNode(restored.model, null, ExecutionControl.Never)?.second,
+            ).objective
+
+            assertTrue(engine.cpAdapter.hasFixedNodeLayout(cp.session))
+            assertNotNull(root.model.exactState)
+            assertEquals(1L, owners)
+            assertEquals(owners, assertNotNull(engine.propagator.metrics).createdOwners)
+            assertEquals(3.0, initObj, 1e-6)
+            assertEquals(5.0, childObj, 1e-6)
+            assertEquals(3.0, rootObj, 1e-6)
+        }
+    }
+
+    @Test
+    fun `mixed product factors should stay off the fixed persistent layout`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 1,
+            intDomains = arrayOf(IntDomain(0, 5)),
+            factors = arrayOf(Product.mixed(result = 0, intOperand = 0, realOperand = 1)),
+            numRealVars = 2,
+            realLower = doubleArrayOf(0.0, 0.0),
+            realUpper = doubleArrayOf(10.0, 2.0),
+        )
+        LpEngine(
+            problem,
+            LinearObjective(realCoefficients = doubleArrayOf(1.0, 0.0)),
+            LpParams(lpPlan = LpPlan(bounding = true)),
+            SolveStatsSink(backend = "mixed-product-nonpersistent"),
+        ).use { engine ->
+            val relaxer = assertNotNull(engine.lpRelaxer)
+            assertFalse(relaxer.persistentLayoutCandidate)
+            assertFalse(relaxer.build(RootDomains(problem)).persistentEligible)
+        }
+    }
+
+    @Test
+    fun `mixed integer region emission should record no template preparation declines`() {
+        val problem = Problem(
+            numBoolVars = 1,
+            numIntVars = 1,
+            intDomains = arrayOf(IntDomain(0, 10)),
+            factors = arrayOf(
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 3),
+                Linear(
+                    intArrayOf(0),
+                    doubleArrayOf(1.0),
+                    intArrayOf(0),
+                    doubleArrayOf(1.0),
+                    LinearOp.GE,
+                    2.0,
+                ),
+            ),
+            numRealVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(5.0),
+        )
+        val sink = SolveStatsSink(backend = "mixed-no-template-decline")
+        LpEngine(
+            problem,
+            LinearObjective(intCoefficients = longArrayOf(1L)),
+            LpParams(lpPlan = LpPlan(bounding = true)),
+            sink,
+            projections = FactorProjectionProviders.Default.prepare(problem),
+        ).use { engine ->
+            val session = PropagationSession(problem)
+            val relaxer = assertNotNull(engine.lpRelaxer)
+            assertFalse(relaxer.persistentLayoutCandidate)
+            assertNotNull(engine.nodeRelaxation(relaxer, session))
+
+            assertTrue(sink.snapshot().lp.phases.keys.none { it.startsWith("TEMPLATE_PREPARATION_") })
         }
     }
 

@@ -111,8 +111,9 @@ objective coefficients. Unchanged row incidence retains the component partition.
 Bound or objective changes replace affected snapshots;
 joining rows replace merged components and retain unrelated ones. Explicit namespace
 remaps, changed dimensions or semantics and source-to-finite transitions reject the
-prior binding. A foreign source cannot use a prepared template index. Continuous,
-custom and unsupported projections retain their ordinary emission paths.
+prior binding. A foreign source cannot use a prepared template index. Continuous
+and custom projections skip template preparation and retain their ordinary
+emission paths.
 
 Ordinary unchanged preparation validates ordered factor identities, integer endpoints,
 stated bound sides, the objective constant and every component cost before sharing
@@ -478,8 +479,9 @@ holding the state's matrix. Each binding replaces CP snapshots and exclusions.
 For a different exact state it captures new geometry and charges its translation
 before publication.
 The fixed CP adapter reuses each projected exact bound when the live endpoint
-and column origin agree. The current native bounds still drive each assertion
-batch, including its scope and weakening check.
+and column origin agree, while continuous columns keep their root exact bounds
+untouched across CP nodes. The current native bounds still drive each discrete
+assertion batch, including its scope and weakening check.
 
 The default `lp-component-reuse` setting requires its bounded owner setup to fit
 within a quarter of the worker's LP work horizon. A remaining node quota supplies
@@ -930,7 +932,7 @@ preferences, without a numerical query.
 Compatible masked-guide refresh preserves a paused component trial's pins during
 rounding and repair while its source, objective and root relaxation still match.
 
-Retained discrete root layouts prepare in private chunks before the first numerical
+Retained fixed root layouts prepare in private chunks before the first numerical
 consultation. A paused builder keeps only its source-root assembly buffers; no partial
 layout, point or certificate is visible. Completion prepares the layout, private
 exact state and numerical owner before the consultation's numerical clock starts,

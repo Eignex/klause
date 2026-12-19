@@ -1815,7 +1815,7 @@ internal class LpEngine(
         layoutPreparationRelaxer = relaxer
         val complete: (LpRelaxation) -> Unit = { base ->
             noteNodeOverhead((base.model.extent() - charged).coerceAtLeast(0L) * LpNodeOverhead.BUILD)
-            if (!token() && base.persistentEligible && !base.model.hasContinuous) {
+            if (!token() && base.persistentEligible) {
                 persistentRelaxation = base
                 if (!scopedSearch) {
                     preparedRootRelaxation = cpAdapter.sourceRootRelaxation(base, token)
@@ -1868,7 +1868,7 @@ internal class LpEngine(
                 noteNodeOverhead(it * LpNodeOverhead.BUILD)
             }
             if (admitted == null) noteNodeOverhead(base.model.extent() * LpNodeOverhead.BUILD)
-            if (base.persistentEligible && !base.model.hasContinuous) {
+            if (base.persistentEligible) {
                 persistentRelaxation = base
             }
             persistentRelaxer = relaxer
