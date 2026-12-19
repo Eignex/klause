@@ -216,7 +216,7 @@ internal class NumericalFrontierSnapshot(
         }
 
         fun open(
-            context: SourceProofContext, params: TheoryParams, history: Boolean = false, frontier: Boolean = false,
+            context: SourceProofContext, params: TheoryParams, frontier: Boolean = false,
             activeRows: Boolean = false, latestFeedback: Boolean = true,
             fullFeedback: Boolean = false, aggregateBranching: Boolean = false,
         ): Any {
