@@ -155,7 +155,25 @@ internal object BinaryColumnSubstitution {
                     return@runTransaction MatrixBinarySubResult(false, 0, true)
                 }
                 if (!elig.rewritable[slot] || !matrix.isLive(slot)) continue
-                val row = matrix.rowOrNull(slot) as? MatrixRow.LongRow ?: continue
+                val row = matrix.rowOrNull(slot) as? MatrixRow.LongRow
+                if (row == null) {
+                    val factor = matrix.factorOrNull(slot) as? Linear ?: continue
+                    if (factor.vars.any { valueLiterals[it] == Lit.NONE }) continue
+                    val wasImplied = matrix.isImplied(slot)
+                    matrix.tombstone(slot, control)
+                    val lowered = lowerImpliedLinear(factor, valueLiterals)
+                    for (lf in lowered) {
+                        PresolveMatrixCodec.ingestFactor(
+                            matrix = matrix,
+                            factor = lf,
+                            isImplied = wasImplied,
+                            scan = control,
+                            foldSingleVar = false,
+                            markAsModified = true,
+                        )
+                    }
+                    continue
+                }
                 var allMapped = true
                 for (k in 0 until row.size) {
                     if (valueLiterals[Term.intVar(row.refs[k])] == Lit.NONE) {
@@ -266,6 +284,11 @@ internal object BinaryColumnSubstitution {
                 if (!matrix.isLive(slot)) continue
                 if (matrix.isNonLinear(slot)) {
                     val f = matrix.factorOrNull(slot) ?: continue
+                    if (f is Linear && isRewritableImpliedLinear(f) && f.vars.all { substitutable[it] }) {
+                        if (f.vars.isNotEmpty() && !scan.visit(f.vars.size.toLong())) return null
+                        rewritable[slot] = true
+                        continue
+                    }
                     val intVars = f.intVars
                     if (intVars.isNotEmpty() && !scan.visit(intVars.size.toLong())) return null
                     for (v in intVars) disqualify(v)
@@ -307,6 +330,11 @@ internal object BinaryColumnSubstitution {
                             for (k in 0 until row.size) {
                                 val ref = row.refs[k]
                                 if (Term.isInt(ref)) disqualify(Term.intVar(ref))
+                            }
+                        } else {
+                            val factor = matrix.factorOrNull(slot)
+                            if (factor is Linear) {
+                                for (iv in factor.vars) disqualify(iv)
                             }
                         }
                     }
@@ -356,6 +384,109 @@ internal object BinaryColumnSubstitution {
             else -> return Lit.NONE
         }
         return if (holdsZero == holdsOne) Lit.NONE else Lit.make(row.activator, holdsOne)
+    }
+
+    private fun isRewritableImpliedLinear(factor: Linear): Boolean {
+        if (!factor.isImpliedIntegerRow) return false
+        val c = factor.integerConstants ?: return false
+        if (factor.vars.size <= 1) return true
+        return when (factor.op) {
+            LinearOp.LE -> normalizedSideBound(c.coeffs, c.bound, flip = true) != null
+            LinearOp.GE -> normalizedSideBound(c.coeffs, c.bound, flip = false) != null
+            LinearOp.EQ -> normalizedSideBound(c.coeffs, c.bound, flip = false) != null &&
+                normalizedSideBound(c.coeffs, c.bound, flip = true) != null
+            LinearOp.NE -> false
+        }
+    }
+
+    private fun lowerImpliedLinear(factor: Linear, valueLiterals: IntArray): List<Factor> {
+        val c = factor.integerConstants ?: return emptyList()
+        val guard = factor.activatorLit
+        val negGuard = Lit.negate(guard)
+        if (factor.vars.isEmpty()) {
+            val holds = when (factor.op) {
+                LinearOp.LE -> 0L <= c.bound
+                LinearOp.GE -> 0L >= c.bound
+                LinearOp.EQ -> 0L == c.bound
+                LinearOp.NE -> 0L != c.bound
+            }
+            return if (holds) emptyList() else listOf(Clause(intArrayOf(negGuard)))
+        }
+        if (factor.vars.size == 1) {
+            val coeff = c.coeff(0)
+            val b = c.bound
+            val holdsZero = when (factor.op) {
+                LinearOp.LE -> 0L <= b
+                LinearOp.GE -> 0L >= b
+                LinearOp.EQ -> 0L == b
+                LinearOp.NE -> 0L != b
+            }
+            val holdsOne = when (factor.op) {
+                LinearOp.LE -> coeff <= b
+                LinearOp.GE -> coeff >= b
+                LinearOp.EQ -> coeff == b
+                LinearOp.NE -> coeff != b
+            }
+            if (holdsZero && holdsOne) return emptyList()
+            if (!holdsZero && !holdsOne) return listOf(Clause(intArrayOf(negGuard)))
+            val lit = valueLiterals[factor.vars[0]]
+            val req = if (holdsOne) lit else Lit.negate(lit)
+            return when (req) {
+                guard -> emptyList()
+                negGuard -> listOf(Clause(intArrayOf(negGuard)))
+                else -> listOf(Clause(intArrayOf(negGuard, req)))
+            }
+        }
+        return when (factor.op) {
+            LinearOp.LE -> lowerImpliedSide(factor.vars, c.coeffs, c.bound, flip = true, guard, valueLiterals)
+            LinearOp.GE -> lowerImpliedSide(factor.vars, c.coeffs, c.bound, flip = false, guard, valueLiterals)
+            LinearOp.EQ -> lowerImpliedSide(factor.vars, c.coeffs, c.bound, flip = false, guard, valueLiterals) +
+                lowerImpliedSide(factor.vars, c.coeffs, c.bound, flip = true, guard, valueLiterals)
+            LinearOp.NE -> emptyList()
+        }
+    }
+
+    private fun lowerImpliedSide(
+        vars: IntArray,
+        coeffs: LongArray,
+        rhs: Long,
+        flip: Boolean,
+        guard: Int,
+        valueLiterals: IntArray,
+    ): List<Factor> {
+        val bound = normalizedSideBound(coeffs, rhs, flip) ?: return emptyList()
+        if (bound <= 0L) return emptyList()
+        val negGuard = Lit.negate(guard)
+        val weights = LongArrayList(vars.size + 1)
+        val literals = IntArrayList(vars.size + 1)
+        for (i in vars.indices) {
+            val raw = coeffs[i]
+            val a = if (flip) -raw else raw
+            if (a == 0L) continue
+            weights.add(if (a < 0L) -a else a)
+            val value = valueLiterals[vars[i]]
+            literals.add(if (a > 0L) value else Lit.negate(value))
+        }
+        if (literals.isEmpty()) return listOf(Clause(intArrayOf(negGuard)))
+        var unit = true
+        for (i in 0 until weights.size) {
+            if (weights[i] != 1L) {
+                unit = false
+                break
+            }
+        }
+        if (unit && bound == 1L) {
+            var hasNegGuard = false
+            for (i in 0 until literals.size) {
+                if (literals[i] == guard) return emptyList()
+                if (literals[i] == negGuard) hasNegGuard = true
+            }
+            if (!hasNegGuard) literals.add(negGuard)
+            return listOf(Clause(literals.toIntArray()))
+        }
+        weights.add(bound)
+        literals.add(negGuard)
+        return listOf(PseudoBoolean(weights.toLongArray(), literals.toIntArray(), PbOp.GE, bound))
     }
 
     private fun isRewritableMatrixRow(row: MatrixRow): Boolean {
