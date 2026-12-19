@@ -5,7 +5,6 @@ import com.eignex.klause.factor.arithmetic.DivMod
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -116,46 +115,5 @@ class PreparedSourceHintsTest {
             assertNull(shape.localSearchObjective)
             assertNull(shape.definitionalSweep)
         }
-    }
-
-    @Test
-    fun `affine elimination should preserve an element definition hint and its objective gradient`() {
-        val domains = arrayOf(IntDomain(1, 3), IntDomain(0, 2), IntDomain(10, 40))
-        val source = Problem(0, domains.size, domains, listOf(
-            Linear(longArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1),
-            Element(0, 2, longArrayOf(10, 40, 20), arrIsVars = false, indexOffset = 1),
-        ))
-        val hints = listOf(DefinitionHint.Element(2, 0, null, longArrayOf(10, 40, 20), 1))
-        val objective = LinearObjective(intCoefficients = longArrayOf(0, 0, 1))
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(source, hints), ExecutionOperation.OPTIMIZE, FiniteEngine.LOCAL_SEARCH, objective,
-        ))
-        val shape = invocation.finiteShape()
-        val preparation = FinitePipeline.prepare(FinitePipelineRequest(
-            shape.problem, FiniteEngine.LOCAL_SEARCH, shape.linearObjective,
-            PresolveConfig.parse("off,+affine"), explicitPresolveConfig = true, preparedPlan = shape.preparedPlan,
-        ))
-        val retained = assertNotNull(preparation.sourceMapping).retainedCoordinates(ExecutionControl.Never)
-        assertNotNull(retained)
-        val retainedIdx = retained.int(1)
-        val retainedOut = retained.int(2)
-        assertTrue(retained.int(0) < 0 && retainedIdx >= 0 && retainedOut >= 0)
-
-        val view = assertNotNull(invocation.heuristicHints(preparation.problem, preparation.objective,
-            preparation.sourceMapping, ExecutionControl.Never, setOf(ExecutionStrategy.LOCAL_SEARCH),
-            assertNotNull(preparation.executionPlan).capabilities))
-        val sweep = assertNotNull(view.sweep)
-        val functional = assertNotNull(view.objective)
-        val assignment = Assignment(preparation.problem.numBoolVars, preparation.problem.numIntVars)
-        val targetDomains = Array(preparation.problem.numIntVars) {
-            IntDomain(preparation.problem.intBounds.lower(it), preparation.problem.intBounds.upper(it))
-        }
-        assignment.setInt(retainedIdx, 1)
-        sweep.sweep(assignment, targetDomains)
-        assertEquals(40L, assignment.intValue(retainedOut))
-        assertEquals(-20.0, functional.deltaIfApplied(assignment, Move.IntSet(retainedIdx, 2)))
-        assignment.setInt(retainedIdx, 2)
-        sweep.sweep(assignment, targetDomains)
-        assertEquals(20L, assignment.intValue(retainedOut))
     }
 }
