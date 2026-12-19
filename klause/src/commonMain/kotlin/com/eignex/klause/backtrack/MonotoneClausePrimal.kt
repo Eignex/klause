@@ -20,12 +20,14 @@ internal class MonotoneClausePrimal private constructor(
     private val params: BacktrackParams,
     private val lifetime: ExecutionControl,
     private val variables: List<Int>,
-    private val occurrences: Array<List<Clause>>,
     private val clauses: List<Clause>,
+    private val totalLiterals: Int,
     private var literalWork: Long,
     private val activeBudgetMillis: Long,
     private var activeMillis: Long,
 ) : AutoCloseable {
+    private var occurrenceStarts: IntArray? = null
+    private var occurrenceClauses: IntArray? = null
     private var accepted = variables.fold(params.assumptions) { pins, variable -> pins.withBool(variable, true) }
     private var index = 0
     private var bootstrap = true
@@ -262,21 +264,65 @@ internal class MonotoneClausePrimal private constructor(
         return polarity
     }
 
+    private fun ensureOccurrences(): Boolean {
+        if (occurrenceStarts != null) return true
+        val numVars = solver.problem.numBoolVars
+        val counts = IntArray(numVars)
+        for (clause in clauses) {
+            if (lifetime()) return false
+            for (literal in clause.literals) counts[Lit.variable(literal)]++
+        }
+        val starts = IntArray(numVars + 1)
+        var offset = 0
+        for (variable in 0 until numVars) {
+            starts[variable] = offset
+            offset += counts[variable]
+            counts[variable] = starts[variable]
+        }
+        starts[numVars] = offset
+        val clauseIndices = IntArray(totalLiterals)
+        for (clauseIndex in clauses.indices) {
+            if (lifetime()) return false
+            for (literal in clauses[clauseIndex].literals) {
+                val variable = Lit.variable(literal)
+                clauseIndices[counts[variable]++] = clauseIndex
+            }
+        }
+        occurrenceStarts = starts
+        occurrenceClauses = clauseIndices
+        return true
+    }
+
     private fun finishPolishing(): Sample? {
         val candidate = checkNotNull(polishing)
+        if (!ensureOccurrences()) return null
+        val starts = checkNotNull(occurrenceStarts)
+        val clauseIndices = checkNotNull(occurrenceClauses)
         val values = candidate.bools
         val budget = if (lifetime.workScheduled()) lifetime else lifetime or ExecutionControl.after(100.milliseconds)
         while (polishingIndex < polishingVariables.size) {
             if (budget()) return null
             val pureVariable = polishingIndex < polishingPureCount
             val variable = polishingVariables[polishingIndex++]
-            if ((pureVariable || values[variable]) && occurrences[variable].all { clause ->
-                    clause.literals.any { literal ->
-                        literalWork++
-                        Lit.variable(literal) != variable && Lit.evaluate(literal, values[Lit.variable(literal)])
+            if (!pureVariable && !values[variable]) continue
+            var canFlip = true
+            for (pos in starts[variable] until starts[variable + 1]) {
+                val clause = clauses[clauseIndices[pos]]
+                var satisfiedElsewhere = false
+                for (literal in clause.literals) {
+                    literalWork++
+                    val other = Lit.variable(literal)
+                    if (other != variable && Lit.evaluate(literal, values[other])) {
+                        satisfiedElsewhere = true
+                        break
                     }
                 }
-            ) values[variable] = !values[variable]
+                if (!satisfiedElsewhere) {
+                    canFlip = false
+                    break
+                }
+            }
+            if (canFlip) values[variable] = !values[variable]
         }
         polishing = null
         val value = objective.evaluate(candidate)
@@ -293,6 +339,8 @@ internal class MonotoneClausePrimal private constructor(
         if (closed) return
         closed = true
         repair?.close()
+        occurrenceStarts = null
+        occurrenceClauses = null
     }
 
     companion object {
@@ -323,28 +371,30 @@ internal class MonotoneClausePrimal private constructor(
             ) return null
             val variables = costVariables.filter { rootPins.boolValueOrNull(it) == null }
             if (variables.isEmpty()) return null
-            val occurrences = Array(problem.numBoolVars) { mutableListOf<Clause>() }
             var literalWork = 0L
-            val clauses = mutableListOf<Clause>()
+            var totalLiterals = 0
+            val clauses = ArrayList<Clause>(problem.factors.size)
             for (factor in problem.factors) {
                 if (lifetime() || (!lifetime.workScheduled() &&
                         start.elapsedNow().inWholeMilliseconds >= activeBudgetMillis)
                 ) return null
                 val clause = factor as? Clause ?: return null
                 clauses.add(clause)
+                val size = clause.literals.size
+                if (totalLiterals > Int.MAX_VALUE - size) return null
+                totalLiterals += size
                 for (literal in clause.literals) {
                     literalWork++
                     val variable = Lit.variable(literal)
                     if (variable >= problem.numBoolVars) return null
-                    occurrences[variable].add(clause)
                     if (!Lit.isPositive(literal) &&
-                        (objective.boolWeightValues.getOrNull(Lit.variable(literal)) ?: 0L) > 0L
+                        (objective.boolWeightValues.getOrNull(variable) ?: 0L) > 0L
                     ) return null
                 }
             }
             return MonotoneClausePrimal(
                 solver, objective, scopedParams, lifetime, variables,
-                Array(occurrences.size) { occurrences[it] }, clauses, literalWork,
+                clauses, totalLiterals, literalWork,
                 activeBudgetMillis, start.elapsedNow().inWholeMilliseconds,
             )
         }
