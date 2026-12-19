@@ -44,6 +44,7 @@ internal data class BnbBranchChild(
     val branchUpper: Boolean = false,
     val branchFraction: Double = Double.NaN,
     val estimatedBound: Double = Double.NaN,
+    val dualBoundCap: Double = Double.POSITIVE_INFINITY,
 )
 
 internal data class BnbBranch(
@@ -71,6 +72,7 @@ internal class BnbNode(
     val parentLpObjective: Double,
     val estimate: Double,
     val adapterState: Any? = null,
+    val dualBoundCap: Double = Double.POSITIVE_INFINITY,
 ) {
     /** Reconstruct the path from root (index 0) to this node (last element). */
     fun pathFromRoot(): List<BnbNode> {
@@ -89,6 +91,7 @@ internal sealed interface BnbPropagationOutcome {
     data class Consistent(
         val boundChanges: List<BnbBoundChange> = emptyList(),
         val localRows: List<BnbLocalRow> = emptyList(),
+        val dualBoundCap: Double = Double.POSITIVE_INFINITY,
     ) : BnbPropagationOutcome
 
     data class Infeasible(val evidence: Any? = null) : BnbPropagationOutcome
@@ -106,6 +109,7 @@ internal sealed interface BnbNodeLpResult {
         val basis: Basis?,
         val iterations: Int,
         val exactEvidence: Any? = null,
+        val isFallback: Boolean = false,
     ) : BnbNodeLpResult
 
     data class Infeasible(
@@ -139,6 +143,8 @@ internal sealed interface BnbIncumbentCheck {
     data object Infeasible : BnbIncumbentCheck
 
     data class NeedsBranching(val branch: BnbBranch? = null) : BnbIncumbentCheck
+
+    data object Paused : BnbIncumbentCheck
 
     data class Indeterminate(val reason: TerminationReason) : BnbIncumbentCheck
 }
@@ -213,6 +219,16 @@ internal sealed interface BnbTerminal {
     ) : BnbTerminal
 
     data object Infeasible : BnbTerminal
+
+    data class ExhaustedByCutoff(
+        val cutoff: Double,
+        val dualBound: Double,
+        val exactDualBound: BigFraction?,
+        val gapClosed: Boolean = false,
+        val incumbentObjective: Double? = null,
+        val exactIncumbentObjective: BigFraction? = null,
+        val incumbentWitness: Any? = null,
+    ) : BnbTerminal
 
     data class Unbounded(val witness: Any) : BnbTerminal
 
@@ -312,8 +328,33 @@ internal interface BnbNodeAdapter {
     /** Optional extra branching candidates or pre-branching checks (e.g. unassigned Booleans outside LP). */
     fun preLpBranch(node: BnbNode, stop: ExecutionControl): BnbBranch? = null
 
+    /**
+     * Fallback branch when no fractional LP integer/Boolean columns exist yet the node cannot be
+     * closed by bound (for example, unfixed non-LP CP variables, spatial real boxes, or fallback LPs).
+     */
+    fun fallbackBranch(node: BnbNode, result: BnbNodeLpResult.Optimal, stop: ExecutionControl): BnbBranch? = null
+
+    /**
+     * Build a single tightened child for probe-discovered domain tightenings, updating any
+     * adapter-specific node state. Return `null` when the adapter cannot tighten in place and
+     * prefers falling back to a normal split.
+     */
+    fun applyDomainTightenings(node: BnbNode, boundChanges: List<BnbBoundChange>): BnbBranchChild? =
+        BnbBranchChild(
+            boundChanges = boundChanges,
+            adapterState = node.adapterState,
+            preferred = true,
+            dualBoundCap = node.dualBoundCap,
+        )
+
     /** Standing external incumbent cutoff in minimized working units, or +Infinity if none. */
     fun externalIncumbentCutoff(): Double = Double.POSITIVE_INFINITY
+
+    /** Standing exact external incumbent cutoff in minimized working units, or null if unavailable. */
+    fun externalIncumbentExactCutoff(): BigFraction? = null
+
+    /** Whether a satisfaction-only search can stop immediately once an incumbent witness is accepted. */
+    fun isSatisfactionComplete(): Boolean = false
 
     /** Notify adapter whenever the engine's persistent global dual bound improves. */
     fun onDualBoundImproved(bound: Double, exactBound: BigFraction?) {}

@@ -457,7 +457,7 @@ internal class LpHints(
         }
     }
 
-    // Fractionality score (symmetric in [0, 0.5]); route-specific reduced-cost scoring retired by #4652.
+    // Symmetric fractionality score in [0, 0.5] used by CP selectors for LP-guided branching.
     fun branchScore(varRef: VarRef): Double = branchScore(varRef.varId, varRef is VarRef.Bool)
 
     fun branchScore(id: Int, isBool: Boolean): Double {

@@ -8,9 +8,11 @@ import com.eignex.klause.lp.engine.LpBoundAssertion
 import com.eignex.klause.lp.engine.LpBoundBatchResult
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
+import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.validFor
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
 
 /**
  * Manages LCA-based synchronization of an [LpScopedSolver] with [BnbNode]s (applying Boolean, integer,
@@ -22,6 +24,7 @@ internal class BnbNodeLpDriver(
 ) : AutoCloseable {
     private var syncedPath: MutableList<BnbNode> = ArrayList()
     private var witnessSeq = 1L
+    private var nextLocalRowId = 1L
     private var lastSolvedNode: BnbNode? = null
 
     val currentDepth: Int get() = solver.state.depth
@@ -45,6 +48,11 @@ internal class BnbNodeLpDriver(
         val lcaDepth = if (lcaIdx == 0) 0 else targetPath[lcaIdx - 1].depth
         if (solver.state.depth > lcaDepth) {
             if (!solver.pop(lcaDepth, stop)) return null
+            lastSolvedNode = null
+            val retired = solver.state.rows.retiredCount
+            if (retired > 0 && (retired >= COMPACT_RETIRED_THRESHOLD || retired * 2 >= solver.state.rows.size)) {
+                if (!solver.compact(stop)) return null
+            }
         }
         while (syncedPath.size > lcaIdx) {
             syncedPath.removeAt(syncedPath.lastIndex)
@@ -76,13 +84,20 @@ internal class BnbNodeLpDriver(
         stop: ExecutionControl,
     ): Boolean? {
         if (boundChanges.isNotEmpty()) {
+            val model = solver.state.model
             val assertions = ArrayList<LpBoundAssertion>(boundChanges.size)
             for (change in boundChanges) {
+                val origin = model.column(change.column).origin.value
+                val shiftedBound = if (origin.isZero) {
+                    change.bound
+                } else {
+                    ExactLpNumber.of(change.bound.value - origin)
+                }
                 assertions.add(
                     LpBoundAssertion(
                         column = change.column,
                         upper = change.upper,
-                        side = ExactLpSide(change.bound, change.strict),
+                        side = ExactLpSide(shiftedBound, change.strict),
                         witness = witnessSeq++,
                         depth = solver.state.depth,
                     ),
@@ -95,7 +110,21 @@ internal class BnbNodeLpDriver(
             }
         }
         for (local in localRows) {
-            if (!solver.append(local.row, scoped = true, token = stop)) return null
+            val freshId = maxOf(solver.state.rows.lastId + 1L, nextLocalRowId)
+            nextLocalRowId = freshId + 1L
+            val stamped = if (local.row.id == freshId) {
+                local.row
+            } else {
+                LpScopedRow(
+                    id = freshId,
+                    terms = local.row.terms,
+                    rhs = local.row.rhs,
+                    logical = local.row.logical,
+                    metadata = local.row.metadata,
+                    cost = local.row.cost,
+                )
+            }
+            if (!solver.append(stamped, scoped = true, token = stop)) return null
         }
         return solver.state.conflict == null
     }
@@ -135,34 +164,55 @@ internal class BnbNodeLpDriver(
         parentBasis: Basis?,
         iterationLimit: Int,
         stop: ExecutionControl,
+        workLimit: Long = 0L,
     ): BnbProbeResult? {
         if (iterationLimit <= 0 || stop()) return null
         val savedDepth = solver.state.depth
-        val down = probeSide(column, upper = true, floorValue, parentBasis, iterationLimit, savedDepth, stop)
-            ?: return null
-        if (stop()) return null
-        val up = probeSide(column, upper = false, floorValue + 1L, parentBasis, iterationLimit, savedDepth, stop)
-            ?: return null
-        // Probing moved the live basis off the parent optimum; force warm-start on next node solve.
-        lastSolvedNode = null
-        return BnbProbeResult(down, up)
+        return try {
+            val down =
+                probeSide(column, upper = true, floorValue, parentBasis, iterationLimit, workLimit, savedDepth, stop)
+                    ?: return null
+            if (stop()) return null
+            val up = probeSide(
+                column,
+                upper = false,
+                floorValue + 1L,
+                parentBasis,
+                iterationLimit,
+                workLimit,
+                savedDepth,
+                stop,
+            ) ?: return null
+            BnbProbeResult(down, up)
+        } finally {
+            // Probing moved the live basis off the parent optimum; force warm-start on next node solve.
+            lastSolvedNode = null
+        }
     }
 
+    @Suppress("LongParameterList")
     private fun probeSide(
         column: Int,
         upper: Boolean,
         endpoint: Long,
         parentBasis: Basis?,
         iterationLimit: Int,
+        workLimit: Long,
         savedDepth: Int,
         stop: ExecutionControl,
     ): BnbProbeSide? {
         if (!solver.push(stop)) return null
         return try {
+            val origin = solver.state.model.column(column).origin.value
+            val shifted = if (origin.isZero) {
+                ExactLpNumber.of(endpoint)
+            } else {
+                ExactLpNumber.of(BigFraction.ofLong(endpoint) - origin)
+            }
             val ok = solver.assertBound(
                 column = column,
                 upper = upper,
-                side = ExactLpSide(ExactLpNumber.of(endpoint)),
+                side = ExactLpSide(shifted),
                 witness = witnessSeq++,
                 token = stop,
             )
@@ -171,7 +221,7 @@ internal class BnbNodeLpDriver(
                 return BnbProbeSide(objective = null, infeasible = true, iterations = 0)
             }
             val warm = adaptBasis(parentBasis)
-            val allowance = LpFloatAllowance(work = 0L, iterations = iterationLimit)
+            val allowance = LpFloatAllowance(work = workLimit, iterations = iterationLimit)
             val attempt = if (warm != null) {
                 solver.solveRefinementFloat(warm, stop, allowance)
             } else {
@@ -228,5 +278,9 @@ internal class BnbNodeLpDriver(
         syncedPath.clear()
         lastSolvedNode = null
         solver.close()
+    }
+
+    private companion object {
+        const val COMPACT_RETIRED_THRESHOLD = 32
     }
 }

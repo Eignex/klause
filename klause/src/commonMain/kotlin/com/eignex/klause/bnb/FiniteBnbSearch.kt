@@ -5,7 +5,6 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.GapBoundedSearch
 import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.Sample
@@ -37,6 +36,7 @@ internal class FiniteBnbSearch(
             BnbBranchingMode.FIRST_FRACTIONAL
         },
         rootCutRounds = lpConfig.resolved(LpTechnique.CUTS),
+        boundPruningTolerance = if (solveContext.numericalDeductions) 1e-7 else 0.0,
     ),
 ) : ResumableSearch, GapBoundedSearch {
 
@@ -50,6 +50,8 @@ internal class FiniteBnbSearch(
     private var bestSample: Sample? = null
     private var bestObjective: Double = Double.POSITIVE_INFINITY
     private var recordedExhaustionBound: Double = Double.NEGATIVE_INFINITY
+    private var terminalAppliedGap: Boolean = false
+    private var terminalGapFloor: Double = Double.POSITIVE_INFINITY
     private var cachedRootCutRounds: Long = 0L
     private var cachedRootCutsAdded: Long = 0L
     private var pendingCallback: ((MinimizeResult.WithSample) -> Unit)? = null
@@ -57,13 +59,10 @@ internal class FiniteBnbSearch(
     override val isDone: Boolean get() = result != null
 
     override val appliedOptimalityGap: Boolean
-        get() = (fallback as? GapBoundedSearch)?.appliedOptimalityGap
-            ?: ((engine?.terminal as? BnbTerminal.Optimal)?.gapClosed == true)
+        get() = (fallback as? GapBoundedSearch)?.appliedOptimalityGap ?: terminalAppliedGap
 
     override val gapFloor: Double
-        get() = (fallback as? GapBoundedSearch)?.gapFloor
-            ?: if (appliedOptimalityGap) (engine?.globalDualBound ?: Double.POSITIVE_INFINITY)
-            else Double.POSITIVE_INFINITY
+        get() = (fallback as? GapBoundedSearch)?.gapFloor ?: terminalGapFloor
 
     override val exhaustionBound: Double
         get() = (fallback as? GapBoundedSearch)?.exhaustionBound ?: recordedExhaustionBound
@@ -92,14 +91,6 @@ internal class FiniteBnbSearch(
                 if (stop()) {
                     return finish(MinimizeResult.Unknown(stopReason(stop), buildStats()))
                 }
-                // Check root infeasibility directly before building LP.
-                val rootSession = PropagationSession(problem, stop)
-                if (rootSession.isUnsatAtRoot) {
-                    rootSession.releaseRetainedState()
-                    return finish(MinimizeResult.Infeasible(stats = buildStats()))
-                }
-                rootSession.releaseRetainedState()
-
                 when (val opened = FiniteBnbAdapter.open(
                     problem = problem,
                     objective = objective,
@@ -166,10 +157,13 @@ internal class FiniteBnbSearch(
 
             val eng = checkNotNull(engine)
             val nodesBefore = eng.stats.nodesProcessed
+            if (nodesBefore > 0L && params.nodeBudget?.exhausted() == true) {
+                return finish(stopResult(TerminationReason.BudgetExhausted))
+            }
             // Always allow the root node (node 1, 0 search branches) even if a peer exhausted nodeBudget.
             val budgetedStop = if (params.nodeBudget != null) {
                 val budget = params.nodeBudget
-                ExecutionControl { stop() || (eng.stats.nodesProcessed > 1L && budget.exhausted()) }
+                stop.includingStop(ExecutionControl { eng.stats.nodesProcessed > 1L && budget.exhausted() })
             } else stop
             val effectiveSliceNodes = params.nodeBudget?.let { nb ->
                 val rem = (nb.limit - nb.spent).coerceAtLeast(if (nodesBefore == 0L) 1L else 0L)
@@ -202,30 +196,29 @@ internal class FiniteBnbSearch(
         return when (terminal) {
             is BnbTerminal.Optimal -> {
                 val sample = terminal.witness as Sample
-                recordedExhaustionBound = minOf(gapFloor, terminal.dualBound, terminal.objective)
+                terminalAppliedGap = terminal.gapClosed
+                terminalGapFloor = if (terminal.gapClosed) terminal.dualBound else Double.POSITIVE_INFINITY
+                recordedExhaustionBound = minOf(terminalGapFloor, terminal.dualBound, terminal.objective)
                 if (terminal.gapClosed) {
                     MinimizeResult.Optimal(sample, terminal.objective, snapshot, gapBound = terminal.dualBound)
                 } else {
                     MinimizeResult.Optimal(sample, terminal.objective, snapshot)
                 }
             }
-            BnbTerminal.Infeasible -> {
-                val external = minOf(
-                    readExternalBound(),
-                    params.objectiveBoundSupplier?.invoke() ?: Double.POSITIVE_INFINITY,
-                )
-                recordedExhaustionBound = minOf(gapFloor, external, bestObjective)
-                if (external.isFinite()) {
-                    // Exhausted under an external cutoff from a peer.
-                    val sample = bestSample
-                    if (sample != null) {
-                        MinimizeResult.BestFound(sample, bestObjective, TerminationReason.SearchExhausted, snapshot)
-                    } else {
-                        MinimizeResult.Unknown(TerminationReason.SearchExhausted, snapshot)
-                    }
+            is BnbTerminal.ExhaustedByCutoff -> {
+                terminalAppliedGap = terminal.gapClosed
+                terminalGapFloor = if (terminal.gapClosed) terminal.dualBound else Double.POSITIVE_INFINITY
+                recordedExhaustionBound = minOf(terminalGapFloor, terminal.dualBound, terminal.cutoff, bestObjective)
+                val sample = bestSample
+                if (sample != null) {
+                    MinimizeResult.BestFound(sample, bestObjective, TerminationReason.SearchExhausted, snapshot)
                 } else {
-                    MinimizeResult.Infeasible(stats = snapshot)
+                    MinimizeResult.Unknown(TerminationReason.SearchExhausted, snapshot)
                 }
+            }
+            BnbTerminal.Infeasible -> {
+                recordedExhaustionBound = Double.POSITIVE_INFINITY
+                MinimizeResult.Infeasible(stats = snapshot)
             }
             is BnbTerminal.Unbounded -> {
                 MinimizeResult.Unknown(TerminationReason.Unsupported, snapshot)

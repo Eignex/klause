@@ -321,7 +321,7 @@ internal class BacktrackWorkerConfig(
                 it.sharedPools = matchedPools
                 it.nativeProjection = matchedPools?.nativeProjection
                 it.sharedPropagationIndexes = matchedPools?.propagationIndexes
-                it.sharing = sharing
+                it.sharing = sharing.filterTo(HashSet()) { c -> c == Contribution.Floor }
                 it.sharingMeter = meter
                 it.optimalityGap = bnbParams.optimalityGap
             }

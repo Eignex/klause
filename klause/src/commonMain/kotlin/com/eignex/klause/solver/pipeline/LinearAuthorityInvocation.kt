@@ -254,6 +254,11 @@ internal class LinearAuthorityInvocation(
                         if (b != null) search.recordBoundClosure(b)
                         finish(null, TerminationReason.SearchExhausted, gapClosed = bnbResult.gapClosed)
                     }
+                    bnbResult is BnbTerminal.ExhaustedByCutoff -> {
+                        val b = bnbResult.exactDualBound ?: BigFraction.ofDouble(bnbResult.dualBound)
+                        if (b != null) search.recordBoundClosure(b)
+                        finish(null, TerminationReason.SearchExhausted, gapClosed = bnbResult.gapClosed)
+                    }
                     bnbResult is BnbTerminal.Infeasible ->
                         finish(null, TerminationReason.SearchExhausted)
                     bnbResult is BnbTerminal.Unbounded ->
@@ -276,7 +281,7 @@ internal class LinearAuthorityInvocation(
                         finish(null, incompleteReason())
                     } else null
                 }
-                is BnbTerminal.Optimal, BnbTerminal.Infeasible -> {
+                is BnbTerminal.Optimal, is BnbTerminal.ExhaustedByCutoff, BnbTerminal.Infeasible -> {
                     val terminal = component.completed()
                     finish(terminal, if (terminal == null) incompleteReason() else TerminationReason.SearchExhausted)
                 }

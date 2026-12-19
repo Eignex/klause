@@ -17,6 +17,7 @@ import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.ExactLpNumber
+import com.eignex.klause.lp.engine.lowerBoundDouble
 import com.eignex.klause.lp.optimization.LinearActiveRows
 import com.eignex.klause.lp.optimization.LinearApproach
 import com.eignex.klause.lp.optimization.LinearAuthority
@@ -329,7 +330,9 @@ internal class LinearAuthorityTraversal(
         val condition = conditionOf(node)
         for (id in booleanCoordinates) {
             if (!condition.bools.containsKey(id)) {
-                if (numerical == null && !reserveSplit(condition)) return null
+                if (numerical == null && !reserveSplit(condition)) {
+                    return BnbBranch(emptyList(), BnbBranchSource.ADAPTER, id)
+                }
                 val falseCond = condition.pin(id, false)
                 val trueCond = condition.pin(id, true)
                 val c0 = BnbBranchChild(
@@ -464,7 +467,7 @@ internal class LinearAuthorityTraversal(
         if (pNode.coveredBound != null) {
             observe("numericalClosedLeaves")
             pending--
-            val boundVal = exactMinBound?.toDouble() ?: Double.POSITIVE_INFINITY
+            val boundVal = exactMinBound?.lowerBoundDouble() ?: Double.POSITIVE_INFINITY
             return BnbNodeLpResult.Optimal(
                 objective = boundVal,
                 certifiedBound = boundVal,
@@ -485,7 +488,7 @@ internal class LinearAuthorityTraversal(
                 else -> null
             }
             val minExact = claimObj?.let { if (minimizes) it else it.negated() } ?: exactMinBound
-            val boundVal = minExact?.toDouble() ?: 0.0
+            val boundVal = minExact?.lowerBoundDouble() ?: 0.0
             return BnbNodeLpResult.Optimal(
                 objective = boundVal,
                 certifiedBound = boundVal,
@@ -505,7 +508,7 @@ internal class LinearAuthorityTraversal(
         for ((coord, value) in result.fractional) {
             intCoordIndex[coord]?.let { idx -> primal[idx] = value.toDouble() }
         }
-        val objVal = exactMinBound?.toDouble() ?: Double.NEGATIVE_INFINITY
+        val objVal = exactMinBound?.lowerBoundDouble() ?: Double.NEGATIVE_INFINITY
         return BnbNodeLpResult.Optimal(
             objective = objVal,
             certifiedBound = objVal,
@@ -543,12 +546,7 @@ internal class LinearAuthorityTraversal(
         }
         val payload = result.exactEvidence as? ExactNodePayload ?: return null
         val coord = integerCoordinates.getOrNull(column) ?: return null
-        val probe = authority.probeFloatDirectional(payload.branch, useCuts, coord, floorValue, iterationLimit, stop)
-            ?: return null
-        return if (minimizes) probe else BnbProbeResult(
-            down = probe.down.copy(objective = probe.down.objective?.let { -it }),
-            up = probe.up.copy(objective = probe.up.objective?.let { -it }),
-        )
+        return authority.probeFloatDirectional(payload.branch, useCuts, coord, floorValue, iterationLimit, stop)
     }
 
     override fun checkPrimalPoint(
@@ -815,8 +813,23 @@ internal class LinearAuthorityTraversal(
         }
     }
 
+    override fun applyDomainTightenings(node: BnbNode, boundChanges: List<BnbBoundChange>): BnbBranchChild? {
+        val search = numerical ?: return null
+        var condition = conditionOf(node)
+        for (change in boundChanges) {
+            val coord = search.coordinateForColumn(change.column)
+            condition = condition.bound(coord, change.bound.value, upper = change.upper)
+        }
+        return BnbBranchChild(
+            boundChanges = boundChanges,
+            adapterState = condition,
+            preferred = true,
+            dualBoundCap = node.dualBoundCap,
+        )
+    }
+
     override fun onIncumbentFound(objective: Double, exactObjective: BigFraction?, witness: Any) {
-        if (numerical == null && witness is Sample) {
+        if (numerical == null && witness is Sample && incumbent()?.first !== witness) {
             onIncumbent(witness)
         }
     }
@@ -825,6 +838,13 @@ internal class LinearAuthorityTraversal(
         val standing = incumbent()?.second ?: return Double.POSITIVE_INFINITY
         return (if (minimizes) standing else standing.negated()).toDouble()
     }
+
+    override fun externalIncumbentExactCutoff(): BigFraction? {
+        val standing = incumbent()?.second ?: return null
+        return if (minimizes) standing else standing.negated()
+    }
+
+    override fun isSatisfactionComplete(): Boolean = numerical?.satisfactionComplete == true
 
     override fun closesGap(
         incumbent: Double,

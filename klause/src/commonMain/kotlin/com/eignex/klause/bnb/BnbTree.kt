@@ -1,6 +1,24 @@
 package com.eignex.klause.bnb
 
 import com.eignex.util.numbers.BigFraction
+import kotlin.math.nextUp
+
+internal fun isBoundPruned(
+    nodeBound: Double,
+    nodeExactBound: BigFraction?,
+    cutoff: Double,
+    exactCutoff: BigFraction?,
+    tolerance: Double,
+): Boolean {
+    if (!cutoff.isFinite() && exactCutoff == null) return false
+    if (exactCutoff != null && nodeExactBound != null) {
+        return nodeExactBound >= exactCutoff
+    }
+    if (exactCutoff != null && tolerance == 0.0) {
+        return nodeBound.isFinite() && cutoff.isFinite() && nodeBound >= cutoff.nextUp()
+    }
+    return cutoff.isFinite() && nodeBound >= cutoff - tolerance
+}
 
 /**
  * Open-node frontier for branch-and-bound with a binary min-heap ordered by dual bound (best-bound),
@@ -13,6 +31,7 @@ import com.eignex.util.numbers.BigFraction
 internal class BnbTree(private val dfsTieBreak: Boolean = false) {
     private var heap = arrayOfNulls<BnbNode>(64)
     private var count = 0
+    private var exactNodesCount = 0
     private var nextId = 1L
 
     var globalDualBound: Double = Double.NEGATIVE_INFINITY
@@ -31,6 +50,7 @@ internal class BnbTree(private val dfsTieBreak: Boolean = false) {
             heap = heap.copyOf(heap.size * 2)
         }
         heap[count] = node
+        if (node.exactDualBound != null) exactNodesCount++
         siftUp(count)
         count++
     }
@@ -40,6 +60,7 @@ internal class BnbTree(private val dfsTieBreak: Boolean = false) {
     fun popBestBound(): BnbNode? {
         if (count == 0) return null
         val best = heap[0]
+        if (best?.exactDualBound != null) exactNodesCount--
         count--
         val last = heap[count]
         heap[count] = null
@@ -73,24 +94,28 @@ internal class BnbTree(private val dfsTieBreak: Boolean = false) {
                     improved = true
                 }
             }
-        } else {
-            var minExact: BigFraction? = activeExactDualBound
-            var allExact = activeExactDualBound != null || activeDualBound == Double.POSITIVE_INFINITY
-            if (allExact) {
-                for (i in 0 until count) {
-                    val exact = heap[i]?.exactDualBound
-                    if (exact == null) {
-                        allExact = false
-                        break
-                    }
-                    if (minExact == null || exact < minExact) {
+        } else if (exactNodesCount == count) {
+            val prev = globalExactDualBound
+            val allExact = activeExactDualBound != null || activeDualBound == Double.POSITIVE_INFINITY
+            val rootExact = heap[0]?.exactDualBound
+            if (allExact && rootExact != null && (prev == null || rootExact > prev) &&
+                (activeExactDualBound == null || prev == null || activeExactDualBound > prev)
+            ) {
+                var minExact: BigFraction = activeExactDualBound?.let {
+                    if (it < rootExact) it else rootExact
+                } ?: rootExact
+                var stillBetter = true
+                for (i in 1 until count) {
+                    val exact = heap[i]?.exactDualBound ?: continue
+                    if (exact < minExact) {
                         minExact = exact
+                        if (prev != null && minExact <= prev) {
+                            stillBetter = false
+                            break
+                        }
                     }
                 }
-            }
-            if (allExact && minExact != null) {
-                val prev = globalExactDualBound
-                if (prev == null || minExact > prev) {
+                if (stillBetter && (prev == null || minExact > prev)) {
                     globalExactDualBound = minExact
                     improved = true
                 }
@@ -103,14 +128,20 @@ internal class BnbTree(private val dfsTieBreak: Boolean = false) {
      * Eagerly prune open nodes whose dual bound is already at or above [cutoff] (within [tolerance]).
      * Returns the number of pruned nodes and invokes [onPruned] for each removed node.
      */
-    fun pruneByCutoff(cutoff: Double, tolerance: Double, onPruned: (BnbNode) -> Unit = {}): Int {
-        if (!cutoff.isFinite() || count == 0) return 0
+    fun pruneByCutoff(
+        cutoff: Double,
+        tolerance: Double,
+        exactCutoff: BigFraction? = null,
+        onPruned: (BnbNode) -> Unit = {},
+    ): Int {
+        if ((!cutoff.isFinite() && exactCutoff == null) || count == 0) return 0
         var pruned = 0
         var write = 0
         for (read in 0 until count) {
             val node = checkNotNull(heap[read])
-            if (node.dualBound >= cutoff - tolerance) {
+            if (isBoundPruned(node.dualBound, node.exactDualBound, cutoff, exactCutoff, tolerance)) {
                 pruned++
+                if (node.exactDualBound != null) exactNodesCount--
                 onPruned(node)
             } else {
                 heap[write++] = node
@@ -127,6 +158,7 @@ internal class BnbTree(private val dfsTieBreak: Boolean = false) {
     fun clear() {
         for (i in 0 until count) heap[i] = null
         count = 0
+        exactNodesCount = 0
     }
 
     private fun compare(a: BnbNode, b: BnbNode): Int {

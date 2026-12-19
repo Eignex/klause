@@ -14,17 +14,21 @@ import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.TableauCutRequest
+import com.eignex.klause.lp.engine.ceilLong
+import com.eignex.klause.lp.engine.floorLong
 import com.eignex.klause.lp.engine.integerTableauCuts
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SparseLongRow
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.MutableIntDoubleMap
+import com.eignex.util.collections.MutableIntLongMap
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.magnitudeBitLength
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.nextDown
 import kotlin.math.nextUp
-import kotlin.math.round
 import kotlin.math.sqrt
 
 /**
@@ -136,7 +140,7 @@ internal object ModelCutSeparator {
         // 3. Pairwise {0, 1/2}-Chvátal-Gomory cuts on integer rows sharing a fractional column.
         if (candidates.size < MAX_CANDIDATES && charge(1L)) {
             separateZeroHalfPairs(
-                exactModel, primal, globalBoundsOnly, candidates,
+                exactModel, primal, numericalMode, globalBoundsOnly, candidates,
                 charge = ::charge,
             )
         }
@@ -192,6 +196,10 @@ internal object ModelCutSeparator {
         val cols: IntArray,
         val coeffs: DoubleArray,
         val rhs: Double,
+        val exactCoeffs: List<BigFraction>?,
+        val exactRhs: BigFraction?,
+        val exactIntCoeffs: LongArray?,
+        val exactIntRhs: Long?,
         val global: Boolean,
         val pureInteger: Boolean,
     )
@@ -199,37 +207,54 @@ internal object ModelCutSeparator {
     private fun extractRows(
         model: ExactLpModel,
         primal: DoubleArray,
+        numericalMode: Boolean,
         charge: (Long) -> Boolean,
     ): List<RowData> {
         val m = model.m
         val n = model.n
         val rowCols = Array(m) { IntArrayList() }
         val rowVals = Array(m) { ArrayList<Double>() }
+        val rowExactVals = if (!numericalMode) Array(m) { ArrayList<BigFraction>() } else null
+        val rowInvalid = BooleanArray(m)
         for (col in 0 until n) {
             val entries = model.columnEntries(col)
             if (!charge(1L + entries.size)) return emptyList()
+            val hasOrigin = !model.column(col).origin.value.isZero
             for (e in entries) {
-                val a = e.number.approximation
-                if (a != 0.0 && a.isFinite()) {
-                    rowCols[e.row].add(col)
-                    rowVals[e.row].add(a)
+                if (hasOrigin) {
+                    rowInvalid[e.row] = true
+                    continue
                 }
+                if (e.number.value.isZero) continue
+                val a = e.number.approximation
+                if (a == 0.0 || !a.isFinite()) {
+                    rowInvalid[e.row] = true
+                    continue
+                }
+                rowCols[e.row].add(col)
+                rowVals[e.row].add(a)
+                rowExactVals?.get(e.row)?.add(e.number.value)
             }
         }
         val out = ArrayList<RowData>()
         for (r in 0 until m) {
             if (out.size >= MAX_MIR_ROWS) break
             if (!charge(1L)) break
+            if (rowInvalid[r]) continue
             val cols = rowCols[r]
             if (cols.size < 2 || cols.size > 128) continue
+            val rhsExact = model.rhs(r).value
             val rhsVal = model.rhs(r).approximation
             if (!rhsVal.isFinite()) continue
             val slack = model.column(n + r).bounds
+            val slackLoExact = slack.lower?.number?.value
+            val slackHiExact = slack.upper?.number?.value
             val slackLo = slack.lower?.number?.approximation ?: Double.NEGATIVE_INFINITY
             val slackHi = slack.upper?.number?.approximation ?: Double.POSITIVE_INFINITY
             if (slack.lower?.strict == true || slack.upper?.strict == true) continue
             val colArr = cols.toIntArray()
             val valArr = DoubleArray(colArr.size) { rowVals[r][it] }
+            val exactArr = rowExactVals?.get(r)
             var hasFracInt = false
             var pureInt = true
             for (col in colArr) {
@@ -243,24 +268,98 @@ internal object ModelCutSeparator {
             }
             if (!hasFracInt) continue
             val rowGlobal = model.row(r).global
+            val intCoeffsPos = if (pureInt) {
+                extractExactIntCoeffs(valArr, exactArr, numericalMode, negate = false)
+            } else null
             // Row is A_r x + s_r = b_r, with slackLo <= s_r <= slackHi:
             // s_r >= slackLo  =>  A_r x <= b_r - slackLo
-            if (slackLo.isFinite()) {
+            if (slackLo.isFinite() && slackLoExact != null) {
                 val leRhs = (rhsVal - slackLo).nextUp()
+                val leExact = if (!numericalMode) rhsExact - slackLoExact else null
+                val leIntRhs = if (intCoeffsPos != null) {
+                    exactIntDiff(rhsVal, slackLo, rhsExact, slackLoExact, numericalMode, negate = false)
+                } else null
                 if (leRhs.isFinite()) {
-                    out.add(RowData(r, colArr, valArr, leRhs, rowGlobal, pureInt))
+                    out.add(
+                        RowData(
+                            r, colArr, valArr, leRhs,
+                            exactArr, leExact, intCoeffsPos, leIntRhs,
+                            rowGlobal, pureInt,
+                        ),
+                    )
                 }
             }
             // s_r <= slackHi  =>  -A_r x <= slackHi - b_r
-            if (slackHi.isFinite() && out.size < MAX_MIR_ROWS) {
+            if (slackHi.isFinite() && slackHiExact != null && out.size < MAX_MIR_ROWS) {
                 val negVals = DoubleArray(valArr.size) { -valArr[it] }
                 val geRhs = (slackHi - rhsVal).nextUp()
+                val geExactCoeffs = exactArr?.map { it.negated() }
+                val geExactRhs = if (!numericalMode) slackHiExact - rhsExact else null
+                val intCoeffsNeg = if (pureInt) {
+                    extractExactIntCoeffs(valArr, exactArr, numericalMode, negate = true)
+                } else null
+                val geIntRhs = if (intCoeffsNeg != null) {
+                    exactIntDiff(slackHi, rhsVal, slackHiExact, rhsExact, numericalMode, negate = false)
+                } else null
                 if (geRhs.isFinite()) {
-                    out.add(RowData(r, colArr, negVals, geRhs, rowGlobal, pureInt))
+                    out.add(
+                        RowData(
+                            r, colArr, negVals, geRhs,
+                            geExactCoeffs, geExactRhs, intCoeffsNeg, geIntRhs,
+                            rowGlobal, pureInt,
+                        ),
+                    )
                 }
             }
         }
         return out
+    }
+
+    private fun extractExactIntCoeffs(
+        vals: DoubleArray,
+        exactVals: List<BigFraction>?,
+        numericalMode: Boolean,
+        negate: Boolean,
+    ): LongArray? {
+        val out = LongArray(vals.size)
+        for (i in vals.indices) {
+            val l = if (!numericalMode && exactVals != null) {
+                exactIntLong(exactVals[i], MAX_EXACT_INT_COEFF) ?: return null
+            } else {
+                val d = vals[i]
+                if (!d.isFinite() || d != floor(d) || abs(d) > MAX_EXACT_INT_COEFF.toDouble()) return null
+                d.toLong()
+            }
+            out[i] = if (negate) -l else l
+        }
+        return out
+    }
+
+    private fun exactIntDiff(
+        a: Double,
+        b: Double,
+        aExact: BigFraction,
+        bExact: BigFraction,
+        numericalMode: Boolean,
+        negate: Boolean,
+    ): Long? {
+        val diff = if (!numericalMode) {
+            val exact = aExact - bExact
+            exactIntLong(exact, MAX_EXACT_INT_RHS) ?: return null
+        } else {
+            if (!a.isFinite() || !b.isFinite() || a != floor(a) || b != floor(b)) return null
+            if (abs(a) > MAX_EXACT_INT_RHS.toDouble() || abs(b) > MAX_EXACT_INT_RHS.toDouble()) return null
+            val d = a.toLong() - b.toLong()
+            if (abs(d) > MAX_EXACT_INT_RHS) return null
+            d
+        }
+        return if (negate) -diff else diff
+    }
+
+    private fun exactIntLong(value: BigFraction, limit: Long): Long? {
+        if (value.den != BIG_ONE) return null
+        val n = value.floorLong() ?: return null
+        return if (abs(n) <= limit) n else null
     }
 
     // Standard c-MIR separation (Marchand & Wolsey, Oper. Res. 2001):
@@ -276,8 +375,13 @@ internal object ModelCutSeparator {
         out: MutableList<ModelCut>,
         charge: (Long) -> Boolean,
     ) {
-        val rows = extractRows(model, primal, charge)
+        val rows = extractRows(model, primal, numericalMode, charge)
         if (rows.isEmpty()) return
+
+        if (!numericalMode) {
+            separateRowMirExact(model, rows, primal, globalBoundsOnly, out, charge)
+            return
+        }
 
         for (row in rows) {
             if (out.size >= MAX_CANDIDATES || !charge(row.cols.size.toLong())) break
@@ -290,9 +394,20 @@ internal object ModelCutSeparator {
             var validShift = true
             for (i in 0 until k) {
                 val col = row.cols[i]
-                val cb = model.column(col).bounds
-                val lo = cb.lower?.number?.approximation ?: Double.NEGATIVE_INFINITY
-                val hi = cb.upper?.number?.approximation ?: Double.POSITIVE_INFINITY
+                val colSpec = model.column(col)
+                val cb = colSpec.bounds
+                if (cb.lower?.strict == true || cb.upper?.strict == true) {
+                    validShift = false
+                    break
+                }
+                val rawLo = cb.lower?.number?.approximation ?: Double.NEGATIVE_INFINITY
+                val rawHi = cb.upper?.number?.approximation ?: Double.POSITIVE_INFINITY
+                val lo = if (colSpec.integral && rawLo.isFinite()) ceil(rawLo) else rawLo
+                val hi = if (colSpec.integral && rawHi.isFinite()) floor(rawHi) else rawHi
+                if (lo.isFinite() && hi.isFinite() && lo > hi) {
+                    validShift = false
+                    break
+                }
                 val xVal = if (col in primal.indices) primal[col] else 0.0
                 val useUpper = when {
                     lo.isFinite() && hi.isFinite() -> abs(hi - xVal) < abs(xVal - lo)
@@ -308,13 +423,15 @@ internal object ModelCutSeparator {
                     boundVal[i] = hi
                     // x_j = hi - z_j => a_j x_j = a_j hi - a_j z_j
                     shiftedCoeff[i] = -row.coeffs[i]
-                    shiftedRhs = (shiftedRhs - row.coeffs[i] * hi).nextUp()
+                    val prodLo = (row.coeffs[i] * hi).nextDown()
+                    shiftedRhs = (shiftedRhs - prodLo).nextUp()
                 } else {
                     shiftUpper[i] = false
                     boundVal[i] = lo
                     // x_j = lo + z_j => a_j x_j = a_j lo + a_j z_j
                     shiftedCoeff[i] = row.coeffs[i]
-                    shiftedRhs = (shiftedRhs - row.coeffs[i] * lo).nextUp()
+                    val prodLo = (row.coeffs[i] * lo).nextDown()
+                    shiftedRhs = (shiftedRhs - prodLo).nextUp()
                 }
                 if (!shiftedRhs.isFinite()) {
                     validShift = false
@@ -339,10 +456,12 @@ internal object ModelCutSeparator {
 
                 val bScaled = (shiftedRhs / d).nextUp()
                 val floorB = floor(bScaled)
+                if (!floorB.isFinite() || abs(floorB) > MAX_EXACT_INT_RHS.toDouble()) continue
                 val f0 = bScaled - floorB
                 if (f0 <= 1e-4 || f0 >= 1.0 - 1e-4) continue
-                val oneMinusF0 = (1.0 - f0).nextDown()
-                if (oneMinusF0 <= 1e-4) continue
+                val oneMinusF0Up = (1.0 - f0).nextUp()
+                val oneMinusF0Down = (1.0 - f0).nextDown()
+                if (oneMinusF0Down <= 1e-4) continue
 
                 // Construct MIR cut in z-space: sum alpha_j z_j <= floor(b/d)
                 // For integer z_j: alpha_j = floor(a_j/d) + max(0, frac(a_j/d) - f0) / (1 - f0)
@@ -355,7 +474,7 @@ internal object ModelCutSeparator {
                 var ok = true
                 for (i in 0 until k) {
                     val col = row.cols[i]
-                    val scaled = shiftedCoeff[i] / d
+                    val scaled = (shiftedCoeff[i] / d).nextDown()
                     if (!scaled.isFinite()) {
                         ok = false
                         break
@@ -363,22 +482,28 @@ internal object ModelCutSeparator {
                     val alphaZ = if (model.column(col).integral) {
                         val fl = floor(scaled)
                         val frac = scaled - fl
-                        val extra = if (frac > f0) ((frac - f0) / oneMinusF0).nextDown() else 0.0
+                        val extra = if (frac > f0) {
+                            ((frac - f0).nextDown().coerceAtLeast(0.0) / oneMinusF0Up).nextDown()
+                        } else 0.0
                         (fl + extra).nextDown()
                     } else {
-                        if (scaled < 0.0) (scaled / oneMinusF0).nextDown() else 0.0
+                        if (scaled < 0.0) (scaled / oneMinusF0Down).nextDown() else 0.0
                     }
                     if (!alphaZ.isFinite()) {
                         ok = false
                         break
                     }
-                    if (abs(alphaZ) <= 1e-12) continue
+                    // For z_j >= 0, only tiny nonnegative coefficients may be dropped (weakening <=).
+                    if (alphaZ >= 0.0 && alphaZ <= 1e-12) continue
                     // Unshift back to x:
                     // if shiftUpper: z_j = hi - x_j => alphaZ * z_j = alphaZ * hi - alphaZ * x_j
                     // else:          z_j = x_j - lo => alphaZ * z_j = alphaZ * x_j - alphaZ * lo
                     val coeffX = if (shiftUpper[i]) -alphaZ else alphaZ
-                    val rhsDelta = if (shiftUpper[i]) -(alphaZ * boundVal[i]) else (alphaZ * boundVal[i])
-                    unshiftedRhs = (unshiftedRhs + rhsDelta).nextUp()
+                    unshiftedRhs = if (shiftUpper[i]) {
+                        (unshiftedRhs - (alphaZ * boundVal[i]).nextDown()).nextUp()
+                    } else {
+                        (unshiftedRhs + (alphaZ * boundVal[i]).nextUp()).nextUp()
+                    }
                     if (!coeffX.isFinite() || !unshiftedRhs.isFinite()) {
                         ok = false
                         break
@@ -393,15 +518,6 @@ internal object ModelCutSeparator {
                 if (norm <= 0.0) continue
                 val efficacy = (lhs - unshiftedRhs) / norm
                 if (!efficacy.isFinite() || efficacy <= MIN_EFFICACY) continue
-
-                // In exact mode, only admit cuts whose exact rounded coefficients/rhs are verified integral/exact.
-                if (!numericalMode) {
-                    val exactCut = verifyExactPureIntegerMir(model, row, d, outCols, outCoeffs, unshiftedRhs)
-                    if (exactCut != null) {
-                        out.add(exactCut)
-                    }
-                    continue
-                }
 
                 val colArr = outCols.toIntArray()
                 val coeffArr = DoubleArray(outCoeffs.size) { outCoeffs[it] }
@@ -421,163 +537,280 @@ internal object ModelCutSeparator {
         }
     }
 
-    private fun verifyExactPureIntegerMir(
+    @Suppress("CyclomaticComplexMethod", "LongMethod")
+    private fun separateRowMirExact(
         model: ExactLpModel,
-        row: RowData,
-        divisor: Double,
-        cols: IntArrayList,
-        coeffs: ArrayList<Double>,
-        rhs: Double,
-    ): ModelCut? {
-        if (!row.pureInteger) return null
-        val dLong = round(divisor).toLong()
-        if (dLong <= 1L || abs(divisor - dLong.toDouble()) > 1e-9) return null
-        // Integer CG cut check: if coefficients are close to integers, verify exact Chvátal-Gomory rounding.
-        val size = cols.size
-        val intCols = IntArray(size)
-        val intCoeffs = LongArray(size)
-        for (i in 0 until size) {
-            val rounded = round(coeffs[i])
-            if (abs(coeffs[i] - rounded) > 1e-9 || abs(rounded) > 1e12) return null
-            intCols[i] = cols[i]
-            intCoeffs[i] = rounded.toLong()
-        }
-        val rhsLong = floor(rhs + 1e-9).toLong()
-        if (abs(rhs - rhsLong.toDouble()) > 1e-9) return null
-        // Verify exact dominance: dLong * (sum intCoeffs * x) <= row implies valid CG cut only when all
-        // column coefficients match floor(a_j / d) for nonnegative variables.
-        for (i in 0 until size) {
-            val col = intCols[i]
-            val lo = model.column(col).bounds.lower?.number?.value ?: return null
-            if (lo.signum() < 0) return null
-        }
-        val map = MutableIntDoubleMap()
-        for (i in row.cols.indices) map.put(row.cols[i], row.coeffs[i])
-        for (i in 0 until size) {
-            val orig = map.getOrDefault(intCols[i], 0.0)
-            if (intCoeffs[i].toDouble() > floor(orig / dLong.toDouble()) + 1e-9) return null
-        }
-        if (rhsLong.toDouble() < floor(row.rhs / dLong.toDouble()) - 1e-9) return null
-        val sparse = SparseLongRow.takeSorted(intCols, intCoeffs)
-        val cut = Cut(sparse, Relation.LE, rhsLong, global = row.global, family = CutFamily.SOURCE_ROUNDING)
-        return ModelCut(
-            family = CutFamily.SOURCE_ROUNDING,
-            columns = intCols,
-            coefficients = DoubleArray(size) { intCoeffs[it].toDouble() },
-            rhs = rhsLong.toDouble(),
-            efficacy = MIN_EFFICACY * 2.0,
-            global = row.global,
-            integerCut = cut,
-            exactCoefficients = List(size) { BigFraction.ofLong(intCoeffs[it]) },
-            exactRhs = BigFraction.ofLong(rhsLong),
-            sourceRows = intArrayOf(row.rowIndex),
-        )
-    }
-
-    private fun separateZeroHalfPairs(
-        model: ExactLpModel,
+        rows: List<RowData>,
         primal: DoubleArray,
         globalBoundsOnly: Boolean,
         out: MutableList<ModelCut>,
         charge: (Long) -> Boolean,
     ) {
-        val rows = extractRows(model, primal, charge).filter { it.pureInteger }.take(MAX_PAIR_ROWS)
+        for (row in rows) {
+            if (out.size >= MAX_CANDIDATES || !charge(row.cols.size.toLong())) break
+            val exactCoeffs = row.exactCoeffs ?: continue
+            val exactRhs = row.exactRhs ?: continue
+            val k = row.cols.size
+            val shiftUpper = BooleanArray(k)
+            val boundVal = Array(k) { BigFraction.ZERO }
+            val shiftedCoeff = Array(k) { BigFraction.ZERO }
+            var shiftedRhs = exactRhs
+            var validShift = true
+            for (i in 0 until k) {
+                val col = row.cols[i]
+                val colSpec = model.column(col)
+                val cb = colSpec.bounds
+                if (cb.lower?.strict == true || cb.upper?.strict == true) {
+                    validShift = false
+                    break
+                }
+                val loExact = cb.lower?.number?.value?.let { b ->
+                    if (colSpec.integral) b.ceilLong()?.let(BigFraction::ofLong) else b
+                }
+                val hiExact = cb.upper?.number?.value?.let { b ->
+                    if (colSpec.integral) b.floorLong()?.let(BigFraction::ofLong) else b
+                }
+                if (loExact != null && hiExact != null && loExact > hiExact) {
+                    validShift = false
+                    break
+                }
+                val xVal = if (col in primal.indices) primal[col] else 0.0
+                val useUpper = when {
+                    loExact != null && hiExact != null ->
+                        abs(hiExact.toDouble() - xVal) < abs(xVal - loExact.toDouble())
+                    hiExact != null -> true
+                    loExact != null -> false
+                    else -> {
+                        validShift = false
+                        break
+                    }
+                }
+                val bnd = if (useUpper) checkNotNull(hiExact) else checkNotNull(loExact)
+                if (!withinBitBudget(bnd)) {
+                    validShift = false
+                    break
+                }
+                shiftUpper[i] = useUpper
+                boundVal[i] = bnd
+                val a = exactCoeffs[i]
+                shiftedCoeff[i] = if (useUpper) a.negated() else a
+                shiftedRhs = shiftedRhs - a * bnd
+                if (!withinBitBudget(shiftedRhs)) {
+                    validShift = false
+                    break
+                }
+            }
+            if (!validShift) continue
+
+            var divisorsTried = 0
+            for (pivot in 0 until k) {
+                if (divisorsTried >= 4 || out.size >= MAX_CANDIDATES) break
+                val pCol = row.cols[pivot]
+                if (!model.column(pCol).integral) continue
+                val pv = if (pCol in primal.indices) primal[pCol] else 0.0
+                val pf = pv - floor(pv)
+                if (pf <= FRAC_TOL || pf >= 1.0 - FRAC_TOL) continue
+                val rawD = shiftedCoeff[pivot]
+                val d = if (rawD.signum() < 0) rawD.negated() else rawD
+                if (d.isZero || !withinBitBudget(d)) continue
+                divisorsTried++
+                if (!charge(k.toLong())) break
+
+                val dInv = d.reciprocal()
+                val bScaled = shiftedRhs * dInv
+                val floorBLong = bScaled.floorLong() ?: continue
+                val floorB = BigFraction.ofLong(floorBLong)
+                val f0 = bScaled - floorB
+                if (f0 <= BigFraction.ZERO || f0 >= BigFraction.ONE || !withinBitBudget(f0)) continue
+                val oneMinusF0Inv = (BigFraction.ONE - f0).reciprocal()
+
+                val outCols = IntArrayList(k)
+                val outExact = ArrayList<BigFraction>(k)
+                val outDoubles = ArrayList<Double>(k)
+                var unshiftedRhs = floorB
+                var lhs = 0.0
+                var normSq = 0.0
+                var ok = true
+                for (i in 0 until k) {
+                    val col = row.cols[i]
+                    val scaled = shiftedCoeff[i] * dInv
+                    val alphaZ = if (model.column(col).integral) {
+                        val flLong = scaled.floorLong()
+                        if (flLong == null) {
+                            ok = false
+                            break
+                        }
+                        val fl = BigFraction.ofLong(flLong)
+                        val frac = scaled - fl
+                        if (frac > f0) fl + (frac - f0) * oneMinusF0Inv else fl
+                    } else {
+                        if (scaled.signum() < 0) scaled * oneMinusF0Inv else BigFraction.ZERO
+                    }
+                    if (!withinBitBudget(alphaZ)) {
+                        ok = false
+                        break
+                    }
+                    if (alphaZ.isZero) continue
+                    val coeffX = if (shiftUpper[i]) alphaZ.negated() else alphaZ
+                    unshiftedRhs = if (shiftUpper[i]) {
+                        unshiftedRhs - alphaZ * boundVal[i]
+                    } else {
+                        unshiftedRhs + alphaZ * boundVal[i]
+                    }
+                    val coeffD = coeffX.toDouble()
+                    if (!coeffD.isFinite() || !withinBitBudget(unshiftedRhs)) {
+                        ok = false
+                        break
+                    }
+                    outCols.add(col)
+                    outExact.add(coeffX)
+                    outDoubles.add(coeffD)
+                    if (col in primal.indices) lhs += coeffD * primal[col]
+                    normSq += coeffD * coeffD
+                }
+                if (!ok || outCols.isEmpty()) continue
+                val rhsD = unshiftedRhs.toDouble()
+                val norm = sqrt(normSq)
+                if (!rhsD.isFinite() || norm <= 0.0) continue
+                val efficacy = (lhs - rhsD) / norm
+                if (!efficacy.isFinite() || efficacy <= MIN_EFFICACY) continue
+
+                val colArr = outCols.toIntArray()
+                val coeffArr = DoubleArray(outDoubles.size) { outDoubles[it] }
+                val family = if (row.pureInteger) CutFamily.MIR else CutFamily.SOURCE_MIXED_ROUNDING
+                out.add(
+                    ModelCut(
+                        family = family,
+                        columns = colArr,
+                        coefficients = coeffArr,
+                        rhs = rhsD,
+                        efficacy = efficacy,
+                        global = globalBoundsOnly && row.global,
+                        exactCoefficients = outExact,
+                        exactRhs = unshiftedRhs,
+                        sourceRows = intArrayOf(row.rowIndex),
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun withinBitBudget(value: BigFraction): Boolean =
+        value.num.magnitudeBitLength() <= MAX_EXACT_CUT_BITS &&
+            value.den.magnitudeBitLength() <= MAX_EXACT_CUT_BITS
+
+    private fun separateZeroHalfPairs(
+        model: ExactLpModel,
+        primal: DoubleArray,
+        numericalMode: Boolean,
+        globalBoundsOnly: Boolean,
+        out: MutableList<ModelCut>,
+        charge: (Long) -> Boolean,
+    ) {
+        val rows = extractRows(model, primal, numericalMode, charge)
+            .filter { it.pureInteger && it.exactIntCoeffs != null && it.exactIntRhs != null }
+            .take(MAX_PAIR_ROWS)
         if (rows.size < 2) return
-        val agg = MutableIntDoubleMap()
+        val agg = MutableIntLongMap()
         for (i in rows.indices) {
             if (out.size >= MAX_CANDIDATES) break
             val r1 = rows[i]
-            // Verify all columns in r1 have finite lower bounds for shifting.
-            if (!allHaveFiniteLower(model, r1.cols)) continue
+            val c1 = r1.exactIntCoeffs ?: continue
+            val b1 = r1.exactIntRhs ?: continue
+            val lo1 = extractIntLowers(model, r1.cols, numericalMode) ?: continue
             for (j in i + 1 until rows.size) {
                 if (out.size >= MAX_CANDIDATES || !charge(1L)) break
                 val r2 = rows[j]
-                if (!allHaveFiniteLower(model, r2.cols)) continue
+                val c2 = r2.exactIntCoeffs ?: continue
+                val b2 = r2.exactIntRhs ?: continue
+                val lo2 = extractIntLowers(model, r2.cols, numericalMode) ?: continue
                 agg.clear()
-                var rhsY = r1.rhs + r2.rhs
-                var ok = true
+                var rhsY = b1 + b2
+                var overflow = false
                 for (t in r1.cols.indices) {
-                    val c = r1.cols[t]
-                    val a = r1.coeffs[t]
-                    val lo = model.column(c).bounds.lower?.number?.approximation ?: run {
-                        ok = false
-                        0.0
+                    val col = r1.cols[t]
+                    val a = c1[t]
+                    val prod = a * lo1[t]
+                    rhsY -= prod
+                    val next = agg.getOrDefault(col, 0L) + a
+                    if (abs(next) > MAX_EXACT_INT_COEFF || abs(rhsY) > MAX_EXACT_INT_RHS) {
+                        overflow = true
+                        break
                     }
-                    if (!ok) break
-                    agg.put(c, agg.getOrDefault(c, 0.0) + a)
-                    rhsY -= a * lo
+                    agg.put(col, next)
                 }
-                if (!ok) continue
+                if (overflow) continue
                 for (t in r2.cols.indices) {
-                    val c = r2.cols[t]
-                    val a = r2.coeffs[t]
-                    val lo = model.column(c).bounds.lower?.number?.approximation ?: run {
-                        ok = false
-                        0.0
+                    val col = r2.cols[t]
+                    val a = c2[t]
+                    val prod = a * lo2[t]
+                    rhsY -= prod
+                    val next = agg.getOrDefault(col, 0L) + a
+                    if (abs(next) > MAX_EXACT_INT_COEFF || abs(rhsY) > MAX_EXACT_INT_RHS) {
+                        overflow = true
+                        break
                     }
-                    if (!ok) break
-                    agg.put(c, agg.getOrDefault(c, 0.0) + a)
-                    rhsY -= a * lo
+                    agg.put(col, next)
                 }
-                if (!ok || !rhsY.isFinite()) continue
-                // Require odd integer rhsY for {0, 1/2}-CG tightening.
-                val rhsInt = round(rhsY)
-                if (abs(rhsY - rhsInt) > 1e-7 || (rhsInt.toLong() and 1L) == 0L) continue
-                val floorRhsY = floor(rhsInt / 2.0)
+                if (overflow || (rhsY and 1L) == 0L) continue
+                val floorRhsY = floorDiv2(rhsY)
                 val cols = IntArrayList()
-                val coeffs = ArrayList<Double>()
+                val coeffs = ArrayList<Long>()
                 var rhsX = floorRhsY
                 var lhs = 0.0
                 var normSq = 0.0
-                var integralOk = true
                 agg.forEach { col, sum ->
-                    val rounded = round(sum)
-                    if (abs(sum - rounded) > 1e-7) {
-                        integralOk = false
-                        return@forEach
-                    }
-                    val cHalf = floor(rounded / 2.0)
-                    if (cHalf != 0.0) {
-                        val lo = model.column(col).bounds.lower?.number?.approximation ?: 0.0
+                    val cHalf = floorDiv2(sum)
+                    if (cHalf != 0L) {
+                        val lo = exactColumnLowerLong(model, col, numericalMode)
+                        if (lo == null) {
+                            overflow = true
+                            return@forEach
+                        }
+                        val delta = cHalf * lo
+                        if (abs(rhsX) > MAX_EXACT_INT_RHS - abs(delta)) {
+                            overflow = true
+                            return@forEach
+                        }
+                        rhsX += delta
                         cols.add(col)
                         coeffs.add(cHalf)
-                        rhsX += cHalf * lo
-                        if (col in primal.indices) lhs += cHalf * primal[col]
-                        normSq += cHalf * cHalf
+                        val cd = cHalf.toDouble()
+                        if (col in primal.indices) lhs += cd * primal[col]
+                        normSq += cd * cd
                     }
                 }
-                if (!integralOk || cols.isEmpty()) continue
+                if (overflow || cols.isEmpty()) continue
                 val norm = sqrt(normSq)
                 if (norm <= 0.0) continue
-                val efficacy = (lhs - rhsX) / norm
+                val rhsD = rhsX.toDouble()
+                val efficacy = (lhs - rhsD) / norm
                 if (!efficacy.isFinite() || efficacy <= MIN_EFFICACY) continue
 
                 val colArr = cols.toIntArray()
                 val order = com.eignex.util.arrays.argsortBy(colArr.size) { a, b -> colArr[a].compareTo(colArr[b]) }
                 val sortedCols = IntArray(colArr.size) { colArr[order[it]] }
-                val sortedCoeffs = DoubleArray(colArr.size) { coeffs[order[it]] }
-                val longCoeffs = LongArray(colArr.size) { sortedCoeffs[it].toLong() }
-                val longRhs = round(rhsX).toLong()
-                val cut = if (abs(rhsX - longRhs.toDouble()) < 1e-7) {
-                    Cut(
-                        SparseLongRow.takeSorted(sortedCols, longCoeffs),
-                        Relation.LE,
-                        longRhs,
-                        global = globalBoundsOnly && r1.global && r2.global,
-                        family = CutFamily.AGGREGATION_MIR,
-                    )
-                } else null
+                val longCoeffs = LongArray(colArr.size) { coeffs[order[it]] }
+                val sortedCoeffs = DoubleArray(colArr.size) { longCoeffs[it].toDouble() }
+                val isGlobal = globalBoundsOnly && r1.global && r2.global
+                val cut = Cut(
+                    SparseLongRow.takeSorted(sortedCols, longCoeffs),
+                    Relation.LE,
+                    rhsX,
+                    global = isGlobal,
+                    family = CutFamily.AGGREGATION_MIR,
+                )
                 out.add(
                     ModelCut(
                         family = CutFamily.AGGREGATION_MIR,
                         columns = sortedCols,
                         coefficients = sortedCoeffs,
-                        rhs = rhsX,
+                        rhs = rhsD,
                         efficacy = efficacy,
-                        global = globalBoundsOnly && r1.global && r2.global,
+                        global = isGlobal,
                         integerCut = cut,
                         exactCoefficients = List(sortedCols.size) { BigFraction.ofLong(longCoeffs[it]) },
-                        exactRhs = BigFraction.ofLong(longRhs),
+                        exactRhs = BigFraction.ofLong(rhsX),
                         sourceRows = intArrayOf(r1.rowIndex, r2.rowIndex),
                     ),
                 )
@@ -585,12 +818,34 @@ internal object ModelCutSeparator {
         }
     }
 
-    private fun allHaveFiniteLower(model: ExactLpModel, cols: IntArray): Boolean {
-        for (c in cols) {
-            if (model.column(c).bounds.lower == null) return false
+    private fun extractIntLowers(model: ExactLpModel, cols: IntArray, numericalMode: Boolean): LongArray? {
+        val out = LongArray(cols.size)
+        for (i in cols.indices) {
+            out[i] = exactColumnLowerLong(model, cols[i], numericalMode) ?: return null
         }
-        return true
+        return out
     }
+
+    private fun exactColumnLowerLong(model: ExactLpModel, col: Int, numericalMode: Boolean): Long? {
+        val lower = model.column(col).bounds.lower ?: return null
+        if (lower.strict) return null
+        return if (!numericalMode) {
+            val ceiled = lower.number.value.ceilLong() ?: return null
+            if (abs(ceiled) <= MAX_EXACT_INT_COEFF) ceiled else null
+        } else {
+            val d = lower.number.approximation
+            if (!d.isFinite()) return null
+            val ceiled = ceil(d)
+            if (!ceiled.isFinite() || abs(ceiled) > MAX_EXACT_INT_COEFF.toDouble()) return null
+            ceiled.toLong()
+        }
+    }
+
+    private fun floorDiv2(value: Long): Long = value shr 1
+
+    private const val MAX_EXACT_INT_COEFF = 1_000_000_000L
+    private const val MAX_EXACT_INT_RHS = 1_000_000_000_000L
+    private const val MAX_EXACT_CUT_BITS = 128
 
     private fun cutCosine(a: ModelCut, b: ModelCut): Double {
         var i = 0

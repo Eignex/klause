@@ -324,7 +324,12 @@ internal class LinearAuthoritySession(
                     if (current.state.conflict != null) {
                         return BnbProbeSide(objective = null, infeasible = true, iterations = 0)
                     }
-                    val allowance = com.eignex.klause.lp.engine.LpFloatAllowance(work = 0L, iterations = iterationLimit)
+                    val available = budget.funding?.availableWork ?: 0L
+                    if (budget.funding != null && available <= 0L) return null
+                    val allowance = com.eignex.klause.lp.engine.LpFloatAllowance(
+                        work = available,
+                        iterations = iterationLimit,
+                    )
                     val attempt = current.solveRefinementFloat(basis, active, allowance)
                     budget.observe(floatWork = current.lastMetrics.workOps)
                     val iters = current.lastMetrics.pivots

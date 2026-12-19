@@ -128,7 +128,10 @@ internal class NumericalLinearLp(
                 maxCuts = NUM_MAX_CUTS_PER_ROUND,
                 workLimit = (NUM_ROOT_CUT_WORK_LIMIT - cutWork).coerceAtMost(NUM_ROOT_ROUND_WORK_LIMIT),
                 stop = cancellation,
-                onWork = { w -> cutWork += w },
+                onWork = { w ->
+                    cutWork += w
+                    budget.observe(floatWork = w)
+                },
             )
             if (cuts.isEmpty()) break
             val scopedRows = ArrayList<LpScopedRow>(cuts.size)
@@ -243,7 +246,9 @@ internal class NumericalLinearLp(
                 return BnbProbeSide(objective = null, infeasible = true, iterations = 0)
             }
             val warm = adaptBasis(owner, parentBasis)
-            val allowance = LpFloatAllowance(work = 0L, iterations = iterationLimit)
+            val available = budget.funding?.availableWork ?: policy.floating.work
+            if (budget.funding != null && available <= 0L) return null
+            val allowance = LpFloatAllowance(work = minOf(available, policy.floating.work), iterations = iterationLimit)
             val attempt = if (warm != null) {
                 owner.solveRefinementFloat(warm, active, allowance)
             } else {

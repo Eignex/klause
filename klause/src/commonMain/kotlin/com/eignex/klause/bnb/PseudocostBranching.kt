@@ -102,6 +102,7 @@ internal sealed interface BranchSelection {
     data class DomainTightening(
         val boundChanges: List<BnbBoundChange>,
         val nodeInfeasible: Boolean,
+        val fallbackSplit: Split? = null,
     ) : BranchSelection
 
     data object None : BranchSelection
@@ -185,7 +186,8 @@ internal class ReliabilityBrancher(
 
         var bestIdx = order[0]
         var bestScore = estScores[bestIdx]
-        var bestFromProbe = false
+        var bestHasMeasured = reliable[bestIdx]
+        var anyProbeScored = false
 
         val allowedProbeIters = config.initialProbeIterations +
             (config.probeIterationRatio * stats.totalLpIterations).toLong()
@@ -196,7 +198,7 @@ internal class ReliabilityBrancher(
         for (pos in 0 until count) {
             if (stop()) break
             if (probedCount >= config.maxProbeCandidates) break
-            if (noImprovement >= config.probeLookahead && bestFromProbe) break
+            if (noImprovement >= config.probeLookahead && (bestHasMeasured || anyProbeScored)) break
             if (stats.probeLpIterations >= allowedProbeIters) break
 
             val idx = order[pos]
@@ -220,7 +222,9 @@ internal class ReliabilityBrancher(
                 }
                 // In exact mode, float probe infeasibility gives highest branching priority without pruning directly.
                 bestIdx = idx
-                bestFromProbe = true
+                bestScore = Double.POSITIVE_INFINITY
+                bestHasMeasured = true
+                anyProbeScored = true
                 downGains[idx] = Double.POSITIVE_INFINITY
                 upGains[idx] = Double.POSITIVE_INFINITY
                 break
@@ -268,30 +272,14 @@ internal class ReliabilityBrancher(
             upGains[idx] = ug
             val s = store.score(dg, ug)
             estScores[idx] = s
-            if (!bestFromProbe || s > bestScore) {
+            if (!bestHasMeasured || s > bestScore) {
                 bestIdx = idx
                 bestScore = s
-                bestFromProbe = true
+                bestHasMeasured = true
+                anyProbeScored = true
                 noImprovement = 0
             } else {
                 noImprovement++
-            }
-        }
-
-        if (tightenings.isNotEmpty()) {
-            return BranchSelection.DomainTightening(tightenings, nodeInfeasible = false)
-        }
-
-        // Re-check all candidates with updated pseudocost estimates if no probe beat them.
-        if (!bestFromProbe) {
-            bestIdx = order[0]
-            bestScore = estScores[bestIdx]
-            for (pos in 1 until count) {
-                val idx = order[pos]
-                if (estScores[idx] > bestScore) {
-                    bestIdx = idx
-                    bestScore = estScores[idx]
-                }
             }
         }
 
@@ -300,7 +288,7 @@ internal class ReliabilityBrancher(
             reliable[bestIdx] || hasHist[bestIdx] -> BnbBranchSource.PSEUDOCOST
             else -> BnbBranchSource.FALLBACK
         }
-        return BranchSelection.Split(
+        val split = BranchSelection.Split(
             column = candidates[bestIdx],
             value = values[bestIdx],
             floorValue = floorLongs[bestIdx],
@@ -309,6 +297,16 @@ internal class ReliabilityBrancher(
             upGain = upGains[bestIdx],
             source = chosenSource,
         )
+
+        if (tightenings.isNotEmpty()) {
+            return BranchSelection.DomainTightening(
+                boundChanges = tightenings,
+                nodeInfeasible = false,
+                fallbackSplit = split,
+            )
+        }
+
+        return split
     }
 
     private fun collectFractionalCandidates(primal: DoubleArray, adapter: BnbNodeAdapter): IntArrayList {
