@@ -701,8 +701,10 @@ internal object MatrixRowSweep {
         if (!row.isUnconditional) return ActivityOutcome.Keep(row)
 
         var outRow = row
+        val origin = matrix.originOrNull(slot)
         val isCardinalityOrigin = row.isBoolOnly &&
-            matrix.originOrNull(slot) is com.eignex.klause.factor.bool.Cardinality
+            (origin is com.eignex.klause.factor.bool.Cardinality ||
+                origin is com.eignex.klause.factor.arithmetic.ReifiedCardinality)
         if (row.hasLower && row.hasUpper && !isCardinalityOrigin) {
             if (lowerVacuous) {
                 outRow = MatrixRow.LongRow(

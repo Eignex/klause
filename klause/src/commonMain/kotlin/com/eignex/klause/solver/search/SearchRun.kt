@@ -43,6 +43,7 @@ class SearchRun internal constructor(
     private var lastModel: AssembledSearchModel? = null
     private var pendingModel: AssembledSearchModel? = null
     private var consumedModel = false
+    internal var excludeModelAtRoot: ((AssembledSearchModel) -> SearchRunDisposition?)? = null
     private var terminal: SearchRunEvent? = null
     internal var recordComponentStops = false
     internal var componentStop: SearchComponentStop? = null
@@ -112,13 +113,32 @@ class SearchRun internal constructor(
     private fun blockRetryModel(model: AssembledSearchModel): SearchRunEvent? {
         stopBeforeModelBlock()?.let { return it }
         pendingRetryBlock = null
+        return excludeConsumedModelAtRoot(model, onConsistent = { checkNotNull(leafRetries).restartSelected() }) {
+            finish(exhausted())
+        }
+    }
+
+    private fun excludeConsumedModelAtRoot(
+        model: AssembledSearchModel,
+        onConsistent: () -> Unit,
+        onConflict: () -> SearchRunEvent,
+    ): SearchRunEvent? {
+        val custom = excludeModelAtRoot
+        if (custom != null) {
+            session.popTo(0)
+            val disposition = custom(model)
+            if (disposition != null) {
+                if (disposition == SearchRunDisposition.Continue) onConsistent()
+                return disposition.toEvent(SearchComponentStop.Site.ModelBlocked)
+            }
+        }
         return when (session.blockModelAtRoot(model)) {
             ComponentResult.Consistent -> {
-                checkNotNull(leafRetries).restartSelected()
+                onConsistent()
                 consumedModel = true
                 lifecycle.onModelBlocked(session).toEvent(SearchComponentStop.Site.ModelBlocked)
             }
-            is ComponentResult.Conflict -> finish(exhausted())
+            is ComponentResult.Conflict -> onConflict()
             ComponentResult.Indeterminate -> finish(
                 SearchRunEvent.Indeterminate.Component, SearchComponentStop.Site.ModelBlock,
             )
@@ -237,20 +257,11 @@ class SearchRun internal constructor(
             when (modelContinuation) {
                 SearchModelContinuation.Chronological -> if (!backtrack()) return stopAfterBacktrack()
 
-                SearchModelContinuation.BlockAtRoot -> when (session.blockModelAtRoot(checkNotNull(lastModel))) {
-                    ComponentResult.Consistent -> {
-                        frames.clear()
-                        consumedModel = true
-                        lifecycle.onModelBlocked(session).toEvent(SearchComponentStop.Site.ModelBlocked)
-                            ?.let { return it }
-                    }
-
-                    is ComponentResult.Conflict -> return finish(SearchRunEvent.Exhausted)
-
-                    ComponentResult.Indeterminate -> return finish(
-                        SearchRunEvent.Indeterminate.Component, SearchComponentStop.Site.ModelBlock,
-                    )
-                }
+                SearchModelContinuation.BlockAtRoot -> excludeConsumedModelAtRoot(
+                    checkNotNull(lastModel),
+                    onConsistent = { frames.clear() },
+                    onConflict = { finish(SearchRunEvent.Exhausted) },
+                )?.let { return it }
             }
         }
         while (true) {
@@ -433,22 +444,11 @@ class SearchRun internal constructor(
                         return stopAfterBacktrack()
                     }
 
-                    SearchModelContinuation.BlockAtRoot -> when (
-                        session.blockModelAtRoot(checkNotNull(lastModel))
-                    ) {
-                        ComponentResult.Consistent -> {
-                            frames.clear()
-                            consumedModel = true
-                            lifecycle.onModelBlocked(session).toEvent(SearchComponentStop.Site.ModelBlocked)
-                                ?.let { return it }
-                        }
-
-                        is ComponentResult.Conflict -> return finish(SearchRunEvent.Exhausted)
-
-                        ComponentResult.Indeterminate -> return finish(
-                            SearchRunEvent.Indeterminate.Component, SearchComponentStop.Site.ModelBlock,
-                        )
-                    }
+                    SearchModelContinuation.BlockAtRoot -> excludeConsumedModelAtRoot(
+                        checkNotNull(lastModel),
+                        onConsistent = { frames.clear() },
+                        onConflict = { finish(SearchRunEvent.Exhausted) },
+                    )?.let { return it }
                 }
             }
         }
