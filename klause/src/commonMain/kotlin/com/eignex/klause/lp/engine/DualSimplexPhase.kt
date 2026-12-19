@@ -44,6 +44,8 @@ internal class DualSimplexPhase(
         private set
     var publishStoppedBound: Boolean = false
         private set
+    var betaCurrent: Boolean = false
+        private set
     var termination: LpFloatTermination? = null
         private set
 
@@ -80,10 +82,11 @@ internal class DualSimplexPhase(
     ): DualPhaseResult {
         infeasibleRow = -1
         publishStoppedBound = false
+        betaCurrent = false
         termination = null
         var useCached = cachedValues
         var valueUpdates = 0
-        val carryValues = model.exactState != null && !artificialBounds.active
+        val carryValues = !artificialBounds.active
         leavingPricing.begin(carryValues)
         reducedPricing.clear()
         val carryPricing = !zeroObjective && enforced == null && model.m > 1
@@ -134,6 +137,7 @@ internal class DualSimplexPhase(
                 SimplexBasisRefactor.FAILED -> return DualPhaseResult.FAILED
             }
             haveBeta = true
+            betaCurrent = true
             monitor.sample(if (!artificialBounds.active) SimplexPhase.DUAL else SimplexPhase.BOXED_DUAL, beta)
             // Leaving: the most infeasible basic bound, scored by Devex — violation² / γ_i (approximate
             // dual steepest edge). Verify the chosen weight against the pivotal row which this iteration
@@ -338,6 +342,7 @@ internal class DualSimplexPhase(
             status[leaving] = leavingSide
             basicVar[r] = q
             status[q] = VarStatus.BASIC
+            betaCurrent = false
             if (carried) {
                 profiled(SimplexProfilePhase.PRICING) {
                     leavingPricing.update(spike, numerical, beta, enforced, finiteLower, finiteUpper)
@@ -351,6 +356,7 @@ internal class DualSimplexPhase(
                 PivotFold.UPDATED -> {
                     if (carried) {
                         useCached = true
+                        betaCurrent = true
                         valueUpdates++
                     }
                 }
@@ -383,7 +389,7 @@ internal class DualSimplexPhase(
         val entered = enteringSeat + step
         if (!entered.isFinite()) return false
         val next = workspace.boundChange
-        work.add(2L * beta.size + 1L)
+        work.add(2L * spike.count + 1L)
         var finite = true
         spike.forEachStored { i, coefficient ->
             if (i != row) {

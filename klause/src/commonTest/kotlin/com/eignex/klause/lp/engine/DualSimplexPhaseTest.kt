@@ -1,0 +1,189 @@
+package com.eignex.klause.lp.engine
+
+import com.eignex.klause.simplex.basis.BasisSolver
+import com.eignex.klause.simplex.basis.IndexedVector
+import com.eignex.klause.simplex.basis.KotlinBasisSolver
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class DualSimplexPhaseTest {
+
+    @Test
+    fun `compact sparse dual solve should carry basic values and match exact optimum`() {
+        val compact = compactChainModel(firstLower = 1L, lastUpper = 10L)
+        val exact = assertNotNull(LpExactState(assertNotNull(compact.authoritativeModel())).toWorkingModel())
+        assertNull(compact.exactState)
+        var ftranCalls = 0
+        val compactResult = RevisedSimplex(
+            compact,
+            basisSolverFactory = { matrix ->
+                val delegate = KotlinBasisSolver(matrix)
+                object : BasisSolver by delegate {
+                    override fun ftran(x: IndexedVector, expectedDensity: Double) {
+                        ftranCalls++
+                        delegate.ftran(x, expectedDensity)
+                    }
+                }
+            },
+        ).use { solver ->
+            val result = assertNotNull(solver.solve())
+            assertTrue(solver.lastMetrics.dualLeavingIndexedSelections > 0L)
+            assertTrue(solver.lastMetrics.dualLeavingRowsInspected < 3L * compact.m)
+            assertEquals(result.pivots + 2, ftranCalls)
+            result
+        }
+        val exactResult = RevisedSimplex(exact).use { assertNotNull(it.solve()) }
+
+        assertTrue(compactResult.optimal)
+        assertEquals(exactResult.objective, compactResult.objective, 1e-9)
+        assertContentEquals(exactResult.basis.basicVars, compactResult.basis.basicVars)
+        assertEquals(7L, integerDualLowerBoundCeil(compact, compactResult.duals))
+    }
+
+    @Test
+    fun `compact infeasible sparse dual solve should carry values and retain a valid Farkas ray`() {
+        val compact = compactChainModel(firstLower = 2L, lastUpper = 1L)
+        val exact = assertNotNull(LpExactState(assertNotNull(compact.authoritativeModel())).toWorkingModel())
+        assertNull(compact.exactState)
+
+        RevisedSimplex(compact).use { solver ->
+            assertNull(solver.solve())
+
+            assertEquals(LpFloatTermination.INFEASIBLE_CANDIDATE, solver.lastTermination)
+            assertTrue(solver.lastMetrics.dualLeavingIndexedSelections > 0L)
+            val ray = assertNotNull(solver.infeasibleRay)
+            assertNotNull(
+                integerFarkasRay(compact, ray, basis = solver.infeasibleBasis, basisRow = solver.infeasibleRow),
+            )
+            RevisedSimplex(exact).use { exactSolver ->
+                assertNull(exactSolver.solve())
+                assertEquals(LpFloatTermination.INFEASIBLE_CANDIDATE, exactSolver.lastTermination)
+                assertContentEquals(
+                    assertNotNull(exactSolver.infeasibleBasis).basicVars,
+                    assertNotNull(solver.infeasibleBasis).basicVars,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `compact dual solve with fixed columns and bound flips should stay sound`() {
+        val builder = LpBuilder()
+        val fixedCol = builder.addVar(2L, 2L, cost = 3L)
+        val x = builder.addVar(0L, 20L)
+        val flip = builder.addVar(0L, 1L, cost = 1L)
+        val finishing = builder.addVar(0L, 20L, cost = 2L)
+        builder.addRow(intArrayOf(fixedCol, x), longArrayOf(1L, 1L), Relation.EQ, 3L)
+        builder.addRow(intArrayOf(x, flip, finishing), longArrayOf(-10L, 1L, 1L), Relation.GE, 0L)
+        repeat(64) { builder.addRow(intArrayOf(finishing), longArrayOf(1L), Relation.LE, 20L + it) }
+        val model = builder.build(Sense.MINIMIZE)
+        assertNull(model.exactState)
+
+        RevisedSimplex(model).use { solver ->
+            val result = assertNotNull(solver.solve())
+
+            assertTrue(result.optimal)
+            assertTrue(solver.lastMetrics.dualLeavingIndexedSelections > 0L)
+            assertEquals(VarStatus.AT_UPPER, result.basis.status[flip])
+            assertEquals(2.0, result.primal[fixedCol], 1e-9)
+            assertEquals(1.0, result.primal[x], 1e-9)
+            assertEquals(1.0, result.primal[flip], 1e-9)
+            assertEquals(9.0, result.primal[finishing], 1e-9)
+            assertEquals(25.0, result.objective, 1e-9)
+            assertEquals(25L, integerDualLowerBoundCeil(model, result.duals))
+        }
+    }
+
+    @Test
+    fun `compact dual work limit stop should publish a sound lower bound with carried values`() {
+        val model = compactChainModel(firstLower = 1L, lastUpper = 10L)
+        assertNull(model.exactState)
+        val fullWork = RevisedSimplex(model).use { solver ->
+            assertNotNull(solver.solve())
+            solver.lastWorkOps
+        }
+
+        RevisedSimplex(model, workLimit = fullWork / 2L).use { solver ->
+            val result = assertNotNull(solver.solve())
+
+            assertFalse(result.optimal)
+            assertEquals(LpFloatTermination.WORK, solver.lastTermination)
+            assertTrue(solver.lastMetrics.dualLeavingIndexedSelections > 0L)
+            val bound = assertNotNull(integerDualLowerBoundCeil(model, result.duals))
+            assertTrue(bound <= 7L, "stopped dual bound $bound must not exceed optimum 7")
+            assertTrue(result.objective <= 7.0 + 1e-9)
+        }
+    }
+
+    @Test
+    fun `carried pivot value update should charge work proportional to spike support`() {
+        val model = compactChainModel(firstLower = 1L, lastUpper = 10L, paddingRows = 128)
+        assertNull(model.exactState)
+        val sparseWork = RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->
+            val result = assertNotNull(solver.solve())
+            assertTrue(result.optimal)
+            solver.lastWorkOps
+        }
+        val denseSpikeWork = RevisedSimplex(
+            model,
+            scalingOptions = LpScalingOptions(enabled = false),
+            basisSolverFactory = { matrix ->
+                val delegate = KotlinBasisSolver(matrix)
+                object : BasisSolver by delegate {
+                    override fun ftran(x: IndexedVector, expectedDensity: Double) {
+                        delegate.ftran(x, expectedDensity)
+                        if (x.count < x.size) {
+                            val dense = x.toDoubleArray()
+                            x.clear()
+                            for (row in dense.indices) x.store(row, dense[row])
+                        }
+                    }
+                }
+            },
+        ).use { solver ->
+            val result = assertNotNull(solver.solve())
+            assertTrue(result.optimal)
+            solver.lastWorkOps
+        }
+
+        assertTrue(
+            denseSpikeWork - sparseWork > model.m,
+            "sparse carried update ($sparseWork) should charge less than dense spike ($denseSpikeWork)",
+        )
+    }
+
+    @Test
+    fun `compact gated dual solve should carry values while skipping unenforced rows`() {
+        val model = compactChainModel(firstLower = 1L, lastUpper = 10L)
+        assertNull(model.exactState)
+        val enforced = BooleanArray(model.m) { it != 5 }
+
+        RevisedSimplex(model).use { solver ->
+            val partial = assertNotNull(solver.resolveGated(enforced))
+            assertTrue(partial.optimal)
+            assertTrue(solver.lastMetrics.dualLeavingIndexedSelections > 0L)
+            assertEquals(0.0, partial.primal[6], 1e-9)
+
+            val full = assertNotNull(solver.resolveGated(BooleanArray(model.m) { true }))
+            assertTrue(full.optimal)
+            assertTrue(abs(full.primal[6] - 1.0) <= 1e-7)
+        }
+    }
+
+    private fun compactChainModel(firstLower: Long, lastUpper: Long, paddingRows: Int = 62): LpModel =
+        LpBuilder().apply {
+            addVar(firstLower, 10L, cost = 1L)
+            repeat(5) { addVar(0L, 10L, cost = 1L) }
+            addVar(0L, lastUpper, cost = 1L)
+            repeat(6) { row ->
+                addRow(intArrayOf(row, row + 1), longArrayOf(-1L, 1L), Relation.GE, 0L)
+            }
+            repeat(paddingRows) { addRow(intArrayOf(0), longArrayOf(1L), Relation.LE, 10L + it) }
+        }.build(Sense.MINIMIZE)
+}
