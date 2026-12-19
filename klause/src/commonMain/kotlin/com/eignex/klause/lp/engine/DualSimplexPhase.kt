@@ -83,7 +83,7 @@ internal class DualSimplexPhase(
         termination = null
         var useCached = cachedValues
         var valueUpdates = 0
-        val carryValues = model.exactState != null && !artificialBounds.active
+        val carryValues = !artificialBounds.active
         leavingPricing.begin(carryValues)
         reducedPricing.clear()
         val carryPricing = !zeroObjective && enforced == null && model.m > 1
@@ -383,7 +383,7 @@ internal class DualSimplexPhase(
         val entered = enteringSeat + step
         if (!entered.isFinite()) return false
         val next = workspace.boundChange
-        work.add(2L * beta.size + 1L)
+        work.add(2L * spike.count + 1L)
         var finite = true
         spike.forEachStored { i, coefficient ->
             if (i != row) {
