@@ -13,10 +13,13 @@ import com.eignex.klause.ir.floorOrNull
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.util.arrays.argsortByIntKey
+import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntLongMap
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntLongMap
+import com.eignex.util.numbers.subExactOrNull
 
 internal fun linearHolds(sum: Long, op: LinearOp, bound: Long): Boolean = when (op) {
     LinearOp.LE -> sum <= bound
@@ -281,7 +284,169 @@ internal fun pbFalseFormAntecedents(
     return if (buf.isEmpty()) null else buf.toIntArray()
 }
 
+// Directional, slack-lifted PB explanation: cites only assigned literals pushing the violated bound
+// (`useLo` for `sumLo > bound` / `LE`, `!useLo` for `sumHi < bound` / `GE`) and drops highest-level
+// terms whose weight fits inside `slack` when variables are distinct.
+@Suppress("LongParameterList", "CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
+internal fun pbDirectionalAntecedents(
+    state: PropagationState,
+    coefficients: LongConstList,
+    literals: IntArray,
+    useLo: Boolean,
+    slack: Long,
+    excludeVar: Int,
+    extraLit: Int,
+    assignedSnapshot: ByteArray? = null,
+    snapshotHasDuplicates: Boolean = false,
+): IntArray? {
+    val seen = state.pbAntecedentSeen
+    val cited = state.pbAntecedentBuf
+    seen.clear()
+    cited.clear()
+    val extraVar = if (extraLit != Lit.NONE) Lit.variable(extraLit) else -1
+    var hasDuplicates = snapshotHasDuplicates
+    if (assignedSnapshot == null) {
+        for (k in literals.indices) {
+            if (!seen.add(Lit.variable(literals[k]))) hasDuplicates = true
+        }
+        seen.clear()
+    }
+    for (k in literals.indices) {
+        val w = coefficients.at(k)
+        if (w == 0L) continue
+        val lit = literals[k]
+        val v = Lit.variable(lit)
+        if (v == excludeVar || v == extraVar) continue
+        val assigned = if (assignedSnapshot != null) {
+            val tag = assignedSnapshot[k].toInt()
+            if (tag < 0) continue
+            tag == 1
+        } else {
+            state.boolValues[v] ?: continue
+        }
+        if (pbTighteningDelta(w, lit, assigned, useLo) == 0L) continue
+        if (seen.add(v)) cited.add(k)
+    }
+    val allowLift = slack > 0L && !hasDuplicates && cited.size > 0
+    val order = if (allowLift) {
+        argsortByIntKey(cited.size) { -state.boolLevelAt(Lit.variable(literals[cited[it]])) }
+    } else {
+        null
+    }
+    var remaining = if (allowLift) slack else 0L
+    val out = IntArrayList(cited.size + if (extraLit != Lit.NONE) 1 else 0)
+    if (extraLit != Lit.NONE) out.add(extraLit)
+    for (j in 0 until cited.size) {
+        val k = cited[order?.get(j) ?: j]
+        val lit = literals[k]
+        val v = Lit.variable(lit)
+        val assigned = if (assignedSnapshot != null) {
+            assignedSnapshot[k].toInt() == 1
+        } else {
+            checkNotNull(state.boolValues[v])
+        }
+        val w = coefficients.at(k)
+        if (remaining > 0L && w != Long.MIN_VALUE) {
+            val delta = pbTighteningDelta(w, lit, assigned, useLo)
+            if (delta in 1L..remaining) {
+                remaining -= delta
+                continue
+            }
+        }
+        out.add(Lit.make(v, !assigned))
+    }
+    return if (out.isEmpty()) null else out.toIntArray()
+}
+
+private fun pbTighteningDelta(w: Long, lit: Int, assigned: Boolean, useLo: Boolean): Long {
+    val evalTrue = Lit.evaluate(lit, assigned)
+    return if (useLo) {
+        when {
+            w > 0L -> if (evalTrue) w else 0L
+            w < 0L -> if (!evalTrue) (if (w == Long.MIN_VALUE) Long.MAX_VALUE else -w) else 0L
+            else -> 0L
+        }
+    } else {
+        when {
+            w > 0L -> if (!evalTrue) w else 0L
+            w < 0L -> if (evalTrue) (if (w == Long.MIN_VALUE) Long.MAX_VALUE else -w) else 0L
+            else -> 0L
+        }
+    }
+}
+
+internal fun pbStrictSlack(greater: Long, lesser: Long): Long {
+    val diff = subExactOrNull(greater, lesser) ?: return Long.MAX_VALUE
+    return if (diff > 0L) diff - 1L else 0L
+}
+
+internal fun pbNonStrictSlack(greaterOrEqual: Long, lesserOrEqual: Long): Long {
+    val diff = subExactOrNull(greaterOrEqual, lesserOrEqual) ?: return Long.MAX_VALUE
+    return if (diff > 0L) diff else 0L
+}
+
+internal fun pbConflictAntecedents(
+    state: PropagationState,
+    coefficients: LongConstList,
+    literals: IntArray,
+    op: PbOp,
+    bound: Long,
+    extraLit: Int = Lit.NONE,
+): IntArray? {
+    val range = pbSumRange(state, coefficients, literals)
+    return when {
+        (op == PbOp.LE || op == PbOp.EQ) && range.lo > bound ->
+            pbDirectionalAntecedents(state, coefficients, literals, useLo = true,
+                slack = pbStrictSlack(range.lo, bound), excludeVar = -1, extraLit = extraLit) ?: emptyIntArray()
+
+        (op == PbOp.GE || op == PbOp.EQ) && range.hi < bound ->
+            pbDirectionalAntecedents(state, coefficients, literals, useLo = false,
+                slack = pbStrictSlack(bound, range.hi), excludeVar = -1, extraLit = extraLit) ?: emptyIntArray()
+
+        else -> pbFalseFormAntecedents(state, literals, excludeVar = -1, extraLit = extraLit) ?: emptyIntArray()
+    }
+}
+
+@Suppress("LongParameterList")
+internal fun pbReifiedPinAntecedents(
+    state: PropagationState,
+    coefficients: LongConstList,
+    literals: IntArray,
+    op: PbOp,
+    bound: Long,
+    sumLo: Long,
+    sumHi: Long,
+    alwaysHolds: Boolean,
+    excludeVar: Int,
+): IntArray? {
+    if (!state.needsBoolPinAntecedents) return null
+    return if (alwaysHolds) {
+        when (op) {
+            PbOp.LE -> pbDirectionalAntecedents(state, coefficients, literals, useLo = false,
+                slack = pbNonStrictSlack(bound, sumHi), excludeVar = excludeVar, extraLit = Lit.NONE)
+
+            PbOp.GE -> pbDirectionalAntecedents(state, coefficients, literals, useLo = true,
+                slack = pbNonStrictSlack(sumLo, bound), excludeVar = excludeVar, extraLit = Lit.NONE)
+
+            PbOp.EQ -> pbFalseFormAntecedents(state, literals, excludeVar = excludeVar, extraLit = Lit.NONE)
+        }
+    } else {
+        when {
+            (op == PbOp.LE || op == PbOp.EQ) && sumLo > bound ->
+                pbDirectionalAntecedents(state, coefficients, literals, useLo = true,
+                    slack = pbStrictSlack(sumLo, bound), excludeVar = excludeVar, extraLit = Lit.NONE)
+
+            (op == PbOp.GE || op == PbOp.EQ) && sumHi < bound ->
+                pbDirectionalAntecedents(state, coefficients, literals, useLo = false,
+                    slack = pbStrictSlack(bound, sumHi), excludeVar = excludeVar, extraLit = Lit.NONE)
+
+            else -> pbFalseFormAntecedents(state, literals, excludeVar = excludeVar, extraLit = Lit.NONE)
+        }
+    }
+}
+
 // extraLit threads a reif-var pin into each implied propagation's antecedents (Lit.NONE = none).
+@Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
 internal fun propagatePbBounds(
     state: PropagationState,
     coefficients: LongConstList,
@@ -298,10 +463,11 @@ internal fun propagatePbBounds(
         PbOp.GE -> if (sumHi < bound) return false
         PbOp.EQ -> if (sumLo > bound || sumHi < bound) return false
     }
-    // A variable still free was also free at the start of this fire. Its contribution to the frozen
-    // range is determined by its coefficient. The pins share one reason from that starting assignment.
-    var ant: IntArray? = null
-    var buildAntecedents = state.needsBoolPinAntecedents
+    // Snapshot the pre-fire assignment lazily on the first forced literal so later pins in the same
+    // fire cite only the pre-fire state that produced [sumLo]/[sumHi].
+    var assignedSnapshot: ByteArray? = null
+    var snapshotHasDuplicates = false
+    val needsAntecedents = state.needsBoolPinAntecedents
     for (i in 0 until literals.size) {
         val w = coefficients.at(i)
         if (w == 0L) continue
@@ -313,9 +479,48 @@ internal fun propagatePbBounds(
         val falseOk = pbFeasible(op, otherLo, otherHi, bound)
         if (!trueOk && !falseOk) return false
         if (!trueOk || !falseOk) {
-            if (buildAntecedents) {
-                ant = pbFalseFormAntecedents(state, literals, excludeVar = -1, extraLit = extraLit)
-                buildAntecedents = false
+            val ant = if (needsAntecedents) {
+                if (assignedSnapshot == null) {
+                    val snap = ByteArray(literals.size)
+                    val seen = state.pbAntecedentSeen
+                    seen.clear()
+                    for (k in literals.indices) {
+                        val vk = Lit.variable(literals[k])
+                        if (!seen.add(vk)) snapshotHasDuplicates = true
+                        snap[k] = when (state.boolValues[vk]) {
+                            true -> 1
+                            false -> 0
+                            null -> -1
+                        }
+                    }
+                    assignedSnapshot = snap
+                }
+                val useLo: Boolean
+                val slack: Long
+                if (!trueOk) {
+                    if (op == PbOp.LE || (op == PbOp.EQ && otherLo + w > bound)) {
+                        useLo = true
+                        slack = pbStrictSlack(otherLo + w, bound)
+                    } else {
+                        useLo = false
+                        slack = pbStrictSlack(bound, otherHi + w)
+                    }
+                } else {
+                    if (op == PbOp.GE || (op == PbOp.EQ && otherHi < bound)) {
+                        useLo = false
+                        slack = pbStrictSlack(bound, otherHi)
+                    } else {
+                        useLo = true
+                        slack = pbStrictSlack(otherLo, bound)
+                    }
+                }
+                pbDirectionalAntecedents(
+                    state, coefficients, literals, useLo, slack,
+                    excludeVar = v, extraLit = extraLit,
+                    assignedSnapshot = assignedSnapshot, snapshotHasDuplicates = snapshotHasDuplicates,
+                )
+            } else {
+                null
             }
             val value = if (!trueOk) !Lit.isPositive(literals[i]) else Lit.isPositive(literals[i])
             if (!state.pinBool(v, value, ant)) return false

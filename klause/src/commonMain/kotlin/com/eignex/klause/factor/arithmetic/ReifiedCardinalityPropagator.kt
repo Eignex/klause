@@ -28,7 +28,23 @@ internal class ReifiedCardinalityPropagator(
     }
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? {
-        val auxLit = state.boolValues[auxBoolVar]?.let { Lit.make(auxBoolVar, !it) } ?: Lit.NONE
+        val auxVal = state.boolValues[auxBoolVar]
+        val auxLit = auxVal?.let { Lit.make(auxBoolVar, !it) } ?: Lit.NONE
+        if (auxVal == true) {
+            var trueCount = 0
+            var falseCount = 0
+            for (lit in literals) {
+                val b = state.boolValues[Lit.variable(lit)] ?: continue
+                if (Lit.evaluate(lit, b)) trueCount++ else falseCount++
+            }
+            val reason = when {
+                trueCount > max -> directionalCardReason(state, auxLit, citeTrue = true, limit = max + 1)
+                literals.size - falseCount < min ->
+                    directionalCardReason(state, auxLit, citeTrue = false, limit = literals.size - min + 1)
+                else -> null
+            }
+            if (reason != null) return reason
+        }
         return pbFalseFormAntecedents(state, literals, excludeVar = -1, extraLit = auxLit)
     }
 
@@ -53,14 +69,18 @@ internal class ReifiedCardinalityPropagator(
             pinAntecedent = { pbFalseFormAntecedents(state, literals, excludeVar = auxBoolVar, extraLit = Lit.NONE) },
             propagateTrue = { a ->
                 if (trueCount == max && unassigned > 0) {
-                    val ant = pbFalseFormAntecedents(state, literals, excludeVar = -1, extraLit = a)
+                    val ant = if (state.needsBoolPinAntecedents) {
+                        directionalCardReason(state, a, citeTrue = true, limit = max)
+                    } else null
                     for (lit in literals) {
                         val v = Lit.variable(lit)
                         if (state.boolValues[v] != null) continue
                         if (!state.pinBool(v, !Lit.isPositive(lit), ant)) return@reifiedAuxTail false
                     }
                 } else if (trueCount + unassigned == min && unassigned > 0) {
-                    val ant = pbFalseFormAntecedents(state, literals, excludeVar = -1, extraLit = a)
+                    val ant = if (state.needsBoolPinAntecedents) {
+                        directionalCardReason(state, a, citeTrue = false, limit = falseCount)
+                    } else null
                     for (lit in literals) {
                         val v = Lit.variable(lit)
                         if (state.boolValues[v] != null) continue
@@ -124,5 +144,28 @@ internal class ReifiedCardinalityPropagator(
             if (--remaining == 0) break
         }
         return reason.toIntArray()
+    }
+
+    private fun directionalCardReason(
+        state: PropagationState,
+        auxAntecedent: Int,
+        citeTrue: Boolean,
+        limit: Int,
+    ): IntArray? {
+        val seen = state.pbAntecedentSeen
+        val buf = state.pbAntecedentBuf
+        seen.clear()
+        buf.clear()
+        if (auxAntecedent != Lit.NONE) buf.add(auxAntecedent)
+        val extraVar = if (auxAntecedent != Lit.NONE) Lit.variable(auxAntecedent) else -1
+        var cited = 0
+        for (lit in literals) {
+            val v = Lit.variable(lit)
+            val b = state.boolValues[v] ?: continue
+            if (Lit.evaluate(lit, b) != citeTrue) continue
+            if (v != extraVar && seen.add(v)) buf.add(Lit.make(v, !b))
+            if (++cited >= limit) break
+        }
+        return if (buf.isEmpty()) null else buf.toIntArray()
     }
 }

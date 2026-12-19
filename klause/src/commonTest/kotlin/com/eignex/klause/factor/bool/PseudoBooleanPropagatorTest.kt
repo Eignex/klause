@@ -105,4 +105,73 @@ class PseudoBooleanPropagatorTest {
             }
         }
     }
+
+    @Test
+    fun `pseudo boolean propagation and conflicts should omit harmless-side literals and lift slack`() {
+        // 3*(~b0) + 4*(~b1) + 2*(~b2) + 5*(~b3) >= 8  (i.e. 3*b0 + 4*b1 + 2*b2 + 5*b3 <= 6)
+        val lits = IntArray(4) { Lit.make(it, false) }
+        val factor = PseudoBoolean(longArrayOf(3L, 4L, 2L, 5L), lits, PbOp.GE, 8L)
+        val problem = Problem(4, 0, emptyArray(), arrayOf(factor))
+        val state = PropagationState(problem, Assumptions.None)
+        state.currentFactor = 0
+        // b0 = false (harmless, helps GE), b1 = true (level 1, weight 4), b2 = true (level 2, weight 2).
+        // sumHi = 3 + 0 + 0 + 5 = 8 >= 8 (consistent); otherHi for b3 = 3 < 8 (slack = 4);
+        // lifting highest-level b2 (weight 2 <= 4) leaves only b1 (otherHi = 3 + 2 = 5 < 8).
+        state.currentLevel = 1
+        assertTrue(state.pinBool(0, false))
+        assertTrue(state.pinBool(1, true))
+        state.currentLevel = 2
+        assertTrue(state.pinBool(2, true))
+
+        assertTrue(state.factorAt(0).propagate(state, 0))
+
+        assertEquals(false, state.boolValues[3])
+        val reason = state.boolAntecedentsAt(3)?.toList().orEmpty()
+        assertEquals(listOf(Lit.make(1, false)), reason)
+    }
+
+    @Test
+    fun `pseudo boolean conflict reasons should be directional and slack lifted`() {
+        // 3*b0 + 4*b1 + 2*b2 + 5*b3 <= 4
+        val lits = IntArray(4) { Lit.make(it, true) }
+        val factor = PseudoBoolean(longArrayOf(3L, 4L, 2L, 5L), lits, PbOp.LE, 4L)
+        val problem = Problem(4, 0, emptyArray(), arrayOf(factor))
+        val state = PropagationState(problem, Assumptions.None)
+        state.currentFactor = 0
+        state.currentLevel = 1
+        assertTrue(state.pinBool(0, false))
+        assertTrue(state.pinBool(3, true))
+        state.currentLevel = 2
+        assertTrue(state.pinBool(2, true))
+
+        assertFalse(state.factorAt(0).propagate(state, 0))
+
+        // sumLo = 5 + 2 = 7 > 4 (slack = 2); b0=false is harmless, b2=true (level 2, weight 2 <= slack) lifts out.
+        val conflict = state.factorAt(0).conflictReason(state, 0)?.toList().orEmpty()
+        assertEquals(listOf(Lit.make(3, false)), conflict)
+    }
+
+    @Test
+    fun `directional lifted pseudo boolean reasons should remain entailed across signs and operators`() {
+        val rng = Random(0x5521)
+        repeat(6) { trial ->
+            val coeffs = LongArray(5) { rng.nextLong(-6L, 7L).let { if (it == 0L) 1L else it } }
+            val lits = IntArray(5) { Lit.make(if (trial == 5 && it == 4) 0 else it, rng.nextBoolean()) }
+            val op = PbOp.entries[trial % 3]
+            val bound = rng.nextLong(-5L, 8L)
+            val factor = PseudoBoolean(coeffs, lits, op, bound)
+            val problem = Problem(5, 0, emptyArray(), arrayOf(factor))
+
+            PropagationReasonOracle.assertReasonsImply(problem, "pb-lifted-$trial") { state ->
+                var level = 0
+                (0..4).all {
+                    if (rng.nextBoolean()) true
+                    else {
+                        if (rng.nextBoolean()) state.currentLevel = ++level
+                        state.pinBool(it, rng.nextBoolean())
+                    }
+                }
+            }
+        }
+    }
 }
