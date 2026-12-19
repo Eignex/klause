@@ -2,7 +2,7 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
-import com.eignex.koblas.SparseMatrix
+import com.eignex.klause.simplex.basis.SparseCscMatrix
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -13,7 +13,7 @@ import kotlin.test.assertTrue
 class SimplexFactorCopyTest {
     @Test
     fun `ordinary logical columns and repaired unit rows retain their heading mapping`() {
-        val matrix = SparseMatrix.ofColumns(1, 3, listOf(emptyList(), listOf(0 to 2.0), listOf(0 to 1.0)))
+        val matrix = SparseCscMatrix.ofColumns(1, 3, listOf(emptyList(), listOf(0 to 2.0), listOf(0 to 1.0)))
         for (repaired in listOf(false, true)) {
             KotlinBasisSolver(matrix).use { parent ->
                 val repair = if (repaired) {
@@ -34,7 +34,7 @@ class SimplexFactorCopyTest {
 
     @Test
     fun `copied factors install only for their immutable matrix and normalized headings`() {
-        val matrix = SparseMatrix.ofColumns(1, 2, listOf(listOf(0 to 2.0), listOf(0 to 1.0)))
+        val matrix = SparseCscMatrix.ofColumns(1, 2, listOf(listOf(0 to 2.0), listOf(0 to 1.0)))
         KotlinBasisSolver(matrix).use { parent ->
             assertTrue(parent.refactorize(intArrayOf(0)))
             val offer = assertNotNull(parent.factorCopy)
@@ -49,7 +49,7 @@ class SimplexFactorCopyTest {
                         else -> -1
                     }))
                 val target = if (mismatch == "matrix") {
-                    SparseMatrix.ofColumns(1, 2, listOf(listOf(0 to 2.0), listOf(0 to 1.0)))
+                    SparseCscMatrix.ofColumns(1, 2, listOf(listOf(0 to 2.0), listOf(0 to 1.0)))
                 } else matrix
 
                 assertFalse(copy.install(owner, target, 1,
@@ -64,7 +64,7 @@ class SimplexFactorCopyTest {
 
     @Test
     fun `installed factors own their normalized keys and outlive the producer`() {
-        val matrix = SparseMatrix.ofColumns(1, 2, listOf(listOf(0 to 2.0), listOf(0 to 1.0)))
+        val matrix = SparseCscMatrix.ofColumns(1, 2, listOf(listOf(0 to 2.0), listOf(0 to 1.0)))
         val parent = KotlinBasisSolver(matrix)
         assertTrue(parent.refactorize(intArrayOf(0)))
         val headings = intArrayOf(0)

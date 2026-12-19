@@ -4,8 +4,8 @@ import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
+import com.eignex.klause.simplex.basis.SparseCscMatrix
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.koblas.SparseMatrix
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -208,7 +208,7 @@ class RevisedSimplexPricingTest {
             addVar(0L, 10L)
             addRow(intArrayOf(0), longArrayOf(2L), Relation.LE, 10L)
         }.build(Sense.MINIMIZE)
-        lateinit var matrix: SparseMatrix
+        lateinit var matrix: SparseCscMatrix
         RevisedSimplex(
             assertNotNull(LpExactState(assertNotNull(model.authoritativeModel())).toWorkingModel()),
             scalingOptions = LpScalingOptions(enabled = false),
@@ -230,7 +230,7 @@ class RevisedSimplexPricingTest {
             addRealVar(0.0, 10.0, cost = 2.0)
             addRealRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1024.0), Relation.GE, 3072.0)
         }.build(Sense.MINIMIZE)
-        val owners = mutableListOf<SparseMatrix>()
+        val owners = mutableListOf<SparseCscMatrix>()
         RevisedSimplex(model, basisSolverFactory = { matrix ->
             owners.add(matrix)
             val delegate = KotlinBasisSolver(matrix)

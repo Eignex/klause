@@ -1,10 +1,10 @@
 package com.eignex.klause.util
 
-import com.eignex.koblas.DimensionMismatch
 import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.maxOf
 import com.eignex.util.numbers.toLong
 import kotlin.math.abs
+import kotlin.math.sqrt
 
 // Every entry point validates windows, indices and buffer aliasing before its first write, then runs an
 // allocation-free loop over the caller's slices. A workspace is a dense accumulator, a mark array and a
@@ -33,6 +33,28 @@ internal object SparseSlices {
             accumulator, marks, epoch, touched, touchedOffset, touchedCount,
         )
 
+        return scatterAxpyUnchecked(
+            alpha, indices, indexOffset, values, valueOffset, count,
+            accumulator, marks, epoch, touched, touchedOffset, touchedCount,
+        )
+    }
+
+    // Hot-path entry for callers whose slices and workspace buffers are already invariant-checked.
+    @Suppress("LongParameterList")
+    fun scatterAxpyUnchecked(
+        alpha: Double,
+        indices: IntArray,
+        indexOffset: Int,
+        values: DoubleArray,
+        valueOffset: Int,
+        count: Int,
+        accumulator: DoubleArray,
+        marks: IntArray,
+        epoch: Int,
+        touched: IntArray,
+        touchedOffset: Int,
+        touchedCount: Int,
+    ): Int {
         var total = touchedCount
         for (k in 0 until count) {
             val index = indices[indexOffset + k]
@@ -119,11 +141,62 @@ internal object SparseSlices {
         requireDistinct(touched, marks, "touched and marks")
         validateIndices(touched, touchedOffset, touchedCount, values.size, "touched")
 
+        clearTouchedUnchecked(touched, touchedOffset, touchedCount, values, marks)
+    }
+
+    fun clearTouchedUnchecked(
+        touched: IntArray,
+        touchedOffset: Int,
+        touchedCount: Int,
+        values: DoubleArray,
+        marks: IntArray,
+    ) {
         for (k in 0 until touchedCount) {
             val index = touched[touchedOffset + k]
             values[index] = 0.0
             marks[index] = 0
         }
+    }
+
+    fun nrm2(values: DoubleArray): Double {
+        val count = values.size
+        var squares = 0.0
+        var k = 0
+        if (count >= 64) {
+            var squares1 = 0.0
+            var squares2 = 0.0
+            var squares3 = 0.0
+            while (k < count - 3) {
+                val v0 = values[k]
+                val v1 = values[k + 1]
+                val v2 = values[k + 2]
+                val v3 = values[k + 3]
+                squares += v0 * v0
+                squares1 += v1 * v1
+                squares2 += v2 * v2
+                squares3 += v3 * v3
+                k += 4
+            }
+            squares += squares1 + squares2 + squares3
+        }
+        while (k < count) {
+            val v = values[k]
+            squares += v * v
+            k++
+        }
+        if (squares.isFinite() && squares >= MIN_NORMAL) return sqrt(squares)
+        var maximum = 0.0
+        for (i in 0 until count) {
+            val magnitude = abs(values[i])
+            if (magnitude > maximum) maximum = magnitude
+        }
+        if (maximum == 0.0 || maximum.isInfinite()) return sqrt(squares)
+        var scaledSquares = 0.0
+        for (i in 0 until count) {
+            val scaled = values[i] / maximum
+            scaledSquares += scaled * scaled
+        }
+        return maximum * sqrt(scaledSquares)
     }
 
     fun activeColumnMaxAbs(
@@ -331,8 +404,10 @@ private fun requireNonoverlap(
     }
 }
 
+private const val MIN_NORMAL = 2.2250738585072014e-308
+
 private inline fun requireShape(condition: Boolean, message: () -> String) {
-    if (!condition) throw DimensionMismatch(message())
+    if (!condition) throw IllegalArgumentException(message())
 }
 
 private inline fun requireIndex(condition: Boolean, message: () -> String) {

@@ -11,15 +11,12 @@ import com.eignex.klause.simplex.basis.BasisRepairStop
 import com.eignex.klause.simplex.basis.BasisSolveQuality
 import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.BasisUpdate
-import com.eignex.klause.simplex.basis.ColumnViews
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.RationalBasisOrder
+import com.eignex.klause.simplex.basis.SparseCscMatrix
 import com.eignex.klause.simplex.basis.SymbolicLu
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
-import com.eignex.koblas.DenseVector
-import com.eignex.koblas.SparseMatrix
-import com.eignex.koblas.koblas
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.math.abs
 import kotlin.time.TimeSource
@@ -71,7 +68,7 @@ internal class RevisedSimplex(
     private val iterationLimit: Int = 0,
     private val workLimit: Long = 0L,
     private val trackDegeneracy: Boolean = false,
-    private val basisSolverFactory: ((SparseMatrix) -> BasisSolver)? = null,
+    private val basisSolverFactory: ((SparseCscMatrix) -> BasisSolver)? = null,
     private val pricing: LpPricingOptions = LpPricingOptions(),
     private val reuseRationalOrder: Boolean = true,
     private val scalingOptions: LpScalingOptions = LpScalingOptions(),
@@ -195,7 +192,6 @@ internal class RevisedSimplex(
     private val dualRhs = workspace.dualRhs
     private val dualValues = workspace.dualValues
     private val qualityRhs = workspace.qualityRhs
-    private val qualityRhsVector = DenseVector.wrap(qualityRhs)
     private val basicRhs = workspace.basicRhs
     private val dualBeta = workspace.dualBeta
     private val primalBeta = workspace.primalBeta
@@ -203,7 +199,7 @@ internal class RevisedSimplex(
     private val reconcileQueue = workspace.reconcileQueue
 
     // Logical columns explicit, so [basicVar] names exactly what the basis solver factorizes.
-    private var columns: SparseMatrix = initialMatrix?.also {
+    private var columns: SparseCscMatrix = initialMatrix?.also {
         require(initialScaling != null && it.matches(numerical))
     }?.columns ?: lpColumns(numerical)
 
@@ -211,9 +207,7 @@ internal class RevisedSimplex(
     private var colPtr: IntArray = initialMatrix?.colPtr ?: columns.copyColumnPointers()
     private var rowIdx: IntArray = initialMatrix?.rowIdx ?: columns.copyRowIndices()
     private var colVal: DoubleArray = initialMatrix?.colVal ?: columns.values
-    private var columnViews = ColumnViews(columns)
     private val columnProductValues = DoubleArray(numVars)
-    private val columnProductsVector = DenseVector.wrap(columnProductValues)
 
     // `columns` by row, so the pivot row from a hypersparse ρ = B⁻ᵀeᵣ costs only the rows it touches.
     private lateinit var rowCols: Array<IntArray>
@@ -551,7 +545,9 @@ internal class RevisedSimplex(
     // Uncharged pricing reads the current owner so an unscaled fallback cannot retain a retired CSC generation.
     internal fun columnDot(y: DoubleArray, j: Int): Double {
         if (j >= n) return y[j - n]
-        return koblas.dot(columnViews[j], DenseVector.wrap(y))
+        var sum = 0.0
+        for (k in colPtr[j] until colPtr[j + 1]) sum += colVal[k] * y[rowIdx[k]]
+        return sum
     }
 
     private fun dotColumn(y: DoubleArray, j: Int): Double {
@@ -564,10 +560,15 @@ internal class RevisedSimplex(
     }
 
     // One transposed pass gives each column the bits [columnDot] would; a logical's unit entry makes it yᵢ.
-    // It also prices basic columns, which costs less than one validated dot call per priced column.
     private fun columnProducts(y: DoubleArray): DoubleArray {
-        koblas.gemv(1.0, columns, DenseVector.wrap(y), 0.0, columnProductsVector, transpose = true)
-        return columnProductValues
+        val out = columnProductValues
+        for (j in 0 until n) {
+            var sum = 0.0
+            for (k in colPtr[j] until colPtr[j + 1]) sum += colVal[k] * y[rowIdx[k]]
+            out[j] = sum
+        }
+        for (i in 0 until m) out[n + i] = y[i]
+        return out
     }
 
     private fun solver(): BasisSolver = basisLifecycle.solver(columns, basisSolverFactory,
@@ -843,11 +844,12 @@ internal class RevisedSimplex(
 
     private fun denseColumn(column: Int): DoubleArray = qualityRhs.also { dense ->
         dense.fill(0.0)
-        koblas.scatter(columnViews[column], qualityRhsVector)
+        for (k in colPtr[column] until colPtr[column + 1]) dense[rowIdx[k]] = colVal[k]
     }
 
     internal fun sparseAxpy(destination: DoubleArray, alpha: Double, column: Int) {
-        koblas.axpy(alpha, columnViews[column], DenseVector.wrap(destination))
+        if (alpha == 0.0) return
+        for (k in colPtr[column] until colPtr[column + 1]) destination[rowIdx[k]] += alpha * colVal[k]
     }
 
     private fun ftranDense(
@@ -1293,7 +1295,6 @@ internal class RevisedSimplex(
         colPtr = columns.copyColumnPointers()
         rowIdx = columns.copyRowIndices()
         colVal = columns.values
-        columnViews = ColumnViews(columns)
         rebuildRowView()
         refactorPolicy = RefactorPolicy(
             RefactorPolicyConfig(
@@ -2745,7 +2746,7 @@ internal class RevisedSimplex(
         for (j in 0 until numVars) {
             if (j % 256 == 0 && token()) return null
             if (status[j] == VarStatus.BASIC || model.fixed(j)) continue
-            val coefficient = row.dot(columnViews[j])
+            val coefficient = row.dot(columns, j)
             val reducedCost = reducedCosts?.get(j) ?: (cost(j) - columnDot(dualValues, j))
             if (!coefficient.isFinite() || !reducedCost.isFinite()) return null
             val orientation = if (status[j] == VarStatus.AT_UPPER) -1.0 else 1.0
@@ -3064,30 +3065,30 @@ private fun EngineRefactorTrigger.refactorReason(): LpRefactorReason = when (thi
 
 // Slack column n + i is materialized as e_i because the basis seam names columns by index into this matrix. Rebuilt
 // only when the unscaled fallback replaces the scaling view; anything replacing the matrix builds a fresh engine.
-private fun lpColumns(model: LpScalingView): SparseMatrix {
+private fun lpColumns(model: LpScalingView): SparseCscMatrix {
     val m = model.m
     val n = model.n
     var nnz = m // one per slack column
     for (j in 0 until n) model.forEachInColumn(j) { _, _ -> nnz++ }
+    val pointers = IntArray(n + m + 1)
     val rows = IntArray(nnz)
-    val cols = IntArray(nnz)
     val vals = DoubleArray(nnz)
     var k = 0
     for (j in 0 until n) {
         model.forEachInColumn(j) { i, v ->
             rows[k] = i
-            cols[k] = j
             vals[k] = v
             k++
         }
+        pointers[j + 1] = k
     }
     for (i in 0 until m) {
         rows[k] = i
-        cols[k] = n + i
         vals[k] = 1.0
         k++
+        pointers[n + i + 1] = k
     }
-    return SparseMatrix.ofTriplets(m, n + m, rows, cols, vals)
+    return SparseCscMatrix.wrap(m, n + m, pointers, rows, vals)
 }
 
 internal class SimplexNumericalMetrics {

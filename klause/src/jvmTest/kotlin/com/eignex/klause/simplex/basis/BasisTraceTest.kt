@@ -1,6 +1,5 @@
 package com.eignex.klause.simplex.basis
 
-import com.eignex.koblas.SparseMatrix
 import org.junit.BeforeClass
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -149,7 +148,7 @@ class BasisTraceTest {
 
     private fun replay(
         trace: BasisTrace,
-        factory: (SparseMatrix) -> BasisSolver = ::KotlinBasisSolver,
+        factory: (SparseCscMatrix) -> BasisSolver = ::KotlinBasisSolver,
     ): BasisReplayReport = BasisTraceReplay.replay(trace, factory, measureAllocations = false)
 
     private fun simpleMatrix() = BasisTraceMatrix(

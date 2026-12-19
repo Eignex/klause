@@ -1,8 +1,5 @@
 package com.eignex.klause.lp.engine
 
-import com.eignex.koblas.DenseVector
-import com.eignex.koblas.koblas
-
 internal class SimplexBasicValues {
     var values: DoubleArray? = null
         private set
@@ -95,7 +92,7 @@ internal class SimplexBasicValues {
             val change = workspace.boundChange
             solve(rhs, change)
             work.add(m)
-            koblas.axpy(1.0, DenseVector.wrap(change, size = m), DenseVector.wrap(out, size = m))
+            for (i in 0 until m) out[i] += change[i]
         }
         return out.all { it.isFinite() }
     }

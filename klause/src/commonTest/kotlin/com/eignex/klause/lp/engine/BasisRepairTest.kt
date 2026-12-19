@@ -5,8 +5,8 @@ import com.eignex.klause.simplex.basis.BasisRepair
 import com.eignex.klause.simplex.basis.BasisRepairControl
 import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
+import com.eignex.klause.simplex.basis.SparseCscMatrix
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.koblas.SparseMatrix
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -239,7 +239,7 @@ class BasisRepairTest {
         )
     }
 
-    private fun repairMatrix(): SparseMatrix = SparseMatrix.ofColumns(
+    private fun repairMatrix(): SparseCscMatrix = SparseCscMatrix.ofColumns(
         2,
         4,
         listOf(

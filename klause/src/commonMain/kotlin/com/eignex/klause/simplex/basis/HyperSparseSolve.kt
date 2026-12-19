@@ -1,8 +1,6 @@
 package com.eignex.klause.simplex.basis
 
 import com.eignex.klause.util.SparseSlices
-import com.eignex.koblas.DenseVector
-import com.eignex.koblas.SparseMatrix
 import com.eignex.util.arrays.binarySearchInt
 
 internal data class TriangularSolveWork(
@@ -19,7 +17,6 @@ internal data class TriangularSolveWork(
 // zero is below any tolerance the simplex applies.
 internal class BasisWorkspace(val size: Int) {
     val values = DoubleArray(size)
-    val dense: DenseVector = DenseVector.wrap(values)
     val indices = IntArray(size)
     private val marks = IntArray(size)
     var count = 0
@@ -34,7 +31,7 @@ internal class BasisWorkspace(val size: Int) {
     }
 
     fun clear() {
-        SparseSlices.clearTouched(indices, 0, count, values, marks)
+        SparseSlices.clearTouchedUnchecked(indices, 0, count, values, marks)
         count = 0
     }
 
@@ -60,7 +57,7 @@ internal class BasisWorkspace(val size: Int) {
     fun load(slice: BasisSlice) {
         clear()
         // Factor slices are finite by construction; identity scatter only copies them into an empty workspace.
-        count = SparseSlices.scatterAxpy(
+        count = SparseSlices.scatterAxpyUnchecked(
             1.0, slice.indices, slice.offset, slice.values, slice.offset, slice.count,
             values, marks, 1, indices, 0, count,
         )
@@ -110,7 +107,7 @@ internal class HyperSparseSolve(
     private val reachWorkspace: BasisReachWorkspace = BasisReachWorkspace(matrix.columns.size),
 ) {
     constructor(
-        matrix: SparseMatrix,
+        matrix: SparseCscMatrix,
         lower: Boolean,
         unitDiagonal: Boolean,
         densityThreshold: Double = 0.2,
@@ -231,12 +228,12 @@ internal class BasisSlice(
 }
 
 internal class BasisTriangularMatrix(val columns: Array<BasisSlice>, var order: IntArray) {
-    constructor(matrix: SparseMatrix) : this(slices(matrix), IntArray(matrix.rows) { it }) {
+    constructor(matrix: SparseCscMatrix) : this(slices(matrix), IntArray(matrix.rows) { it }) {
         require(matrix.rows == matrix.cols)
     }
 
     companion object {
-        private fun slices(matrix: SparseMatrix): Array<BasisSlice> {
+        private fun slices(matrix: SparseCscMatrix): Array<BasisSlice> {
             val pointers = matrix.copyColumnPointers()
             val indices = matrix.copyRowIndices()
             return Array(matrix.cols) { j ->

@@ -1,17 +1,12 @@
 package com.eignex.klause.simplex.basis
 
-import com.eignex.koblas.DenseMatrix
-import com.eignex.koblas.DenseVector
-import com.eignex.koblas.SparseMatrix
-import com.eignex.koblas.koblas
-import com.eignex.koblas.transpose
 import kotlin.math.abs
 
 // Dense elimination publishes the same owned triangular representation as sparse LU, so reach,
 // updates, numerical quality checks and exact ordering hints keep the sparse contracts.
-internal class DenseBasisFactors(private val source: SparseMatrix) {
+internal class DenseBasisFactors(private val source: SparseCscMatrix) {
     private val n = source.rows
-    private val matrix = DenseMatrix.zero(n)
+    private val matrix = DoubleArray(n * n)
     private val multipliers = DoubleArray(n)
     private val pivotRow = DoubleArray(n)
     private val rowOrder = IntArray(n)
@@ -21,9 +16,15 @@ internal class DenseBasisFactors(private val source: SparseMatrix) {
     private var updates = 0L
     private var visits = 0L
 
+    private fun entry(row: Int, col: Int): Double = matrix[row + col * n]
+
+    private fun setEntry(row: Int, col: Int, value: Double) {
+        matrix[row + col * n] = value
+    }
+
     fun build(columns: IntArray, policy: LuPivotPolicy): LuBuildResult {
-        matrix.values.fill(0.0)
-        visits = matrix.values.size.toLong() + n
+        matrix.fill(0.0)
+        visits = matrix.size.toLong() + n
         inputEntries = 0
         pivots = 0
         candidates = 0
@@ -34,7 +35,7 @@ internal class DenseBasisFactors(private val source: SparseMatrix) {
             source.forEachInColumn(columns[j]) { i, value ->
                 inputEntries++
                 if (!value.isFinite()) finite = false
-                matrix[i, j] = value
+                setEntry(i, j, value)
             }
             if (!finite) return rejected(LuBuildRejection.NONFINITE_INPUT)
         }
@@ -42,9 +43,9 @@ internal class DenseBasisFactors(private val source: SparseMatrix) {
             var row = k
             for (i in k until n) {
                 candidates++
-                if (abs(matrix[i, k]) > abs(matrix[row, k])) row = i
+                if (abs(entry(i, k)) > abs(entry(row, k))) row = i
             }
-            val pivot = matrix[row, k]
+            val pivot = entry(row, k)
             if (pivot == 0.0 || abs(pivot) < policy.absoluteTolerance) {
                 return rejected(LuBuildRejection.NO_USABLE_PIVOT)
             }
@@ -68,9 +69,10 @@ internal class DenseBasisFactors(private val source: SparseMatrix) {
         rowOrder[first] = rowOrder[second]
         rowOrder[second] = row
         for (j in 0 until n) {
-            val value = matrix[first, j]
-            matrix[first, j] = matrix[second, j]
-            matrix[second, j] = value
+            val offset = j * n
+            val value = matrix[first + offset]
+            matrix[first + offset] = matrix[second + offset]
+            matrix[second + offset] = value
         }
         visits += 2L * n + 2
     }
@@ -79,41 +81,43 @@ internal class DenseBasisFactors(private val source: SparseMatrix) {
         multipliers.fill(0.0)
         pivotRow.fill(0.0)
         visits += 2L * n
+        val colOffset = k * n
         for (i in k + 1 until n) {
-            val before = matrix[i, k]
+            val before = matrix[i + colOffset]
             val multiplier = before / pivot
             visits++
             if (!multiplier.isFinite()) return false
-            matrix[i, k] = multiplier
+            matrix[i + colOffset] = multiplier
             multipliers[i] = multiplier
         }
         for (j in k + 1 until n) {
-            pivotRow[j] = matrix[k, j]
+            pivotRow[j] = matrix[k + j * n]
             visits++
         }
         if (k + 1 == n) return true
         val start = k + 1
         val extent = n - start
         updates += extent.toLong() * extent
-        koblas.ger(
-            -1.0, DenseVector.wrap(multipliers, start, extent), DenseVector.wrap(pivotRow, start, extent),
-            matrix.view(start, start, extent, extent),
-        )
-        for (j in k + 1 until n) {
-            for (i in k + 1 until n) {
+        for (j in start until n) {
+            val pj = pivotRow[j]
+            val jOffset = j * n
+            for (i in start until n) {
+                val updated = matrix[i + jOffset] - multipliers[i] * pj
+                matrix[i + jOffset] = updated
                 visits++
-                if (!matrix[i, j].isFinite()) return false
+                if (!updated.isFinite()) return false
             }
         }
         return true
     }
 
-    private fun triangular(lower: Boolean): SparseMatrix {
+    private fun triangular(lower: Boolean): SparseCscMatrix {
         var entries = 0
         for (j in 0 until n) {
+            val offset = j * n
             for (i in if (lower) j + 1 until n else 0..j) {
                 visits++
-                if (matrix[i, j] != 0.0) entries++
+                if (matrix[i + offset] != 0.0) entries++
             }
         }
         val pointers = IntArray(n + 1)
@@ -121,9 +125,10 @@ internal class DenseBasisFactors(private val source: SparseMatrix) {
         val values = DoubleArray(entries)
         var at = 0
         for (j in 0 until n) {
+            val offset = j * n
             for (i in if (lower) j + 1 until n else 0..j) {
                 visits++
-                val value = matrix[i, j]
+                val value = matrix[i + offset]
                 if (value != 0.0) {
                     rows[at] = i
                     values[at++] = value
@@ -131,10 +136,10 @@ internal class DenseBasisFactors(private val source: SparseMatrix) {
             }
             pointers[j + 1] = at
         }
-        return SparseMatrix.wrap(n, n, pointers, rows, values)
+        return SparseCscMatrix.wrap(n, n, pointers, rows, values)
     }
 
-    private fun transpose(source: SparseMatrix): SparseMatrix {
+    private fun transpose(source: SparseCscMatrix): SparseCscMatrix {
         visits += 3L * n + 2L * source.nnz
         return source.transpose()
     }

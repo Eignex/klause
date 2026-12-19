@@ -4,8 +4,8 @@ import com.eignex.klause.simplex.basis.BasisOperationWork
 import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.simplex.basis.LuPivotPolicy
+import com.eignex.klause.simplex.basis.SparseCscMatrix
 import com.eignex.klause.simplex.basis.SymbolicLu
-import com.eignex.koblas.SparseMatrix
 
 internal class SimplexBasisLifecycle(m: Int, numVars: Int) {
     val basicVar = IntArray(m)
@@ -21,8 +21,8 @@ internal class SimplexBasisLifecycle(m: Int, numVars: Int) {
     private var retiredWork: BasisOperationWork? = null
 
     fun solver(
-        matrix: SparseMatrix,
-        factory: ((SparseMatrix) -> BasisSolver)?,
+        matrix: SparseCscMatrix,
+        factory: ((SparseCscMatrix) -> BasisSolver)?,
         entryLimit: Long,
         workLimit: Long,
         initialOrder: SymbolicLu? = null,

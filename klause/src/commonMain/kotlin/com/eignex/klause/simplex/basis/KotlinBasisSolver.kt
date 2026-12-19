@@ -1,8 +1,5 @@
 package com.eignex.klause.simplex.basis
 
-import com.eignex.koblas.DenseVector
-import com.eignex.koblas.SparseMatrix
-import com.eignex.koblas.koblas
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -30,7 +27,7 @@ internal class KotlinBasisSolver private constructor(
     retainedBuilder: BasisFactors? = null,
 ) : BasisSolver {
     constructor(
-        matrix: SparseMatrix,
+        matrix: SparseCscMatrix,
         policy: LuPivotPolicy = LuPivotPolicy(),
         updateLimit: Int = 50,
         fillFactor: Double = 5.0,
@@ -52,8 +49,6 @@ internal class KotlinBasisSolver private constructor(
     private val solveWorkspace = BasisWorkspace(n)
     private val mapped = BasisWorkspace(n)
     private val qualityProduct = DoubleArray(n)
-    private val qualityProductVector = DenseVector.wrap(qualityProduct)
-    private val sourceColumns = ColumnViews(source)
     private var cache: BasisSolveCache? = null
     private var columns = IntArray(0)
     private var unitRows = IntArray(0)
@@ -104,7 +99,7 @@ internal class KotlinBasisSolver private constructor(
             var smallest = Double.POSITIVE_INFINITY
             var largest = 0.0
             for (j in 0 until n) {
-                val pivot = abs(current.ft.upper.columns[j][j])
+                val pivot = abs(current.ft.diagonal[j])
                 smallest = min(smallest, pivot)
                 largest = max(largest, pivot)
             }
@@ -559,11 +554,11 @@ internal class KotlinBasisSolver private constructor(
             if (unitRow >= 0) {
                 if (transpose) product[j] = solution[unitRow] else product[unitRow] += solution[j]
             } else {
-                val column = sourceColumns[columns[j]]
+                val column = columns[j]
                 if (transpose) {
-                    product[j] = solution.dot(column)
+                    product[j] = solution.dot(source, column)
                 } else {
-                    koblas.axpy(solution[j], column, qualityProductVector)
+                    source.axpyColumn(solution[j], column, product)
                 }
             }
         }
