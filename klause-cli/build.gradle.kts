@@ -134,8 +134,10 @@ kotlin {
     // Windows uses the JVM distribution, since MinGW would need its own filesystem actuals.
     // Linux x64 plus the current host native target are always enabled; full matrix is opt-in via -Ptargets.full.
     val fullTargets = providers.gradleProperty("targets.full").isPresent
-    val hostTarget = org.jetbrains.kotlin.konan.target.HostManager.host
-    linuxX64()
+    val hostTarget = org.jetbrains.kotlin.konan.target.HostManager.hostOrNull
+    if (fullTargets || hostTarget != null) {
+        linuxX64()
+    }
     if (fullTargets || hostTarget == org.jetbrains.kotlin.konan.target.KonanTarget.LINUX_ARM64) {
         linuxArm64()
     }
@@ -298,7 +300,7 @@ tasks.named<Sync>("installJvmDist") {
 
 // Installs the host native executable as `<installDir>/klause` (default: `~/.local/bin/klause`).
 afterEvaluate {
-    val host = org.jetbrains.kotlin.konan.target.HostManager.host
+    val host = org.jetbrains.kotlin.konan.target.HostManager.hostOrNull
     val installDirProvider = providers.gradleProperty("installDir")
         .orElse(providers.systemProperty("user.home").map { "$it/.local/bin" })
 
@@ -331,11 +333,11 @@ afterEvaluate {
                     logger.lifecycle("Installed Klause ($label) to ${dest.absolutePath}")
                 }
             } else {
-                val hostName = host.name
+                val hostName = host?.name ?: "${System.getProperty("os.name")} ${System.getProperty("os.arch")}".trim()
                 doLast {
                     throw GradleException(
                         "No native executable target is available for host `$hostName`. " +
-                            "Use `:klause-cli:installJvmDist` on Windows.",
+                            "Use `:klause-cli:installJvmDist` instead.",
                     )
                 }
             }

@@ -36,13 +36,15 @@ eignexPublish {
 // Default is host-only (jvm + linuxX64): the targets whose tests run on the linux runner, so
 // local build/check and CI use the same target set. The release builds every target via -Ptargets.full.
 val fullTargets = providers.gradleProperty("targets.full").isPresent
-val hostTarget = org.jetbrains.kotlin.konan.target.HostManager.host
+val hostTarget = org.jetbrains.kotlin.konan.target.HostManager.hostOrNull
 
 val skemaPin = "0.4.1-20261215.102552-4"
 
 kotlin {
     jvm()
-    linuxX64()
+    if (fullTargets || hostTarget != null) {
+        linuxX64()
+    }
     if (fullTargets || hostTarget == org.jetbrains.kotlin.konan.target.KonanTarget.LINUX_ARM64) {
         linuxArm64()
     }
@@ -81,7 +83,9 @@ val lpProfileSources = kotlin.sourceSets.create("lpProfile") {
 kotlin.targets.withType<org.jetbrains.kotlin.gradle.targets.jvm.KotlinJvmTarget>().configureEach {
     val main = compilations.getByName("main")
     main.compileTaskProvider.configure {
-        mustRunAfter("linkLpProfileReleaseExecutableLinuxX64")
+        if (fullTargets || hostTarget != null) {
+            mustRunAfter("linkLpProfileReleaseExecutableLinuxX64")
+        }
     }
     val profile = compilations.create("lpProfile") {
         associateWith(main)
