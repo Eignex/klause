@@ -2,12 +2,12 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
-import com.eignex.klause.simplex.basis.SparseCscMatrix
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SparseLongRow
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
+import com.eignex.util.linalg.SparseMatrix
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.Int128
 import com.eignex.util.numbers.gcdMagnitude
@@ -236,7 +236,7 @@ private class FreshTableauRows private constructor(
                 }
             }
             charge(entries + m)
-            val solver = KotlinBasisSolver(SparseCscMatrix.ofColumns(m, m, columns))
+            val solver = KotlinBasisSolver(SparseMatrix.ofColumns(m, m, columns))
             var rows: FreshTableauRows? = null
             try {
                 val factorized = try {

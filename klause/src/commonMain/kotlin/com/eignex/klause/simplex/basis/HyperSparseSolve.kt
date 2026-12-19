@@ -3,6 +3,7 @@ package com.eignex.klause.simplex.basis
 import com.eignex.klause.util.SparseSlices
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.MutableIntObjectMap
+import com.eignex.util.linalg.SparseMatrix
 
 internal data class TriangularSolveWork(
     val sparse: Boolean,
@@ -116,7 +117,7 @@ internal class HyperSparseSolve(
     private val reachWorkspace: BasisReachWorkspace = BasisReachWorkspace(matrix.size),
 ) {
     constructor(
-        matrix: SparseCscMatrix,
+        matrix: SparseMatrix,
         lower: Boolean,
         unitDiagonal: Boolean,
         densityThreshold: Double = 0.2,
@@ -253,10 +254,10 @@ internal class BasisTriangularMatrix private constructor(
     private var overrides: MutableIntObjectMap<BasisSlice>?,
     private var customOrder: IntArray?,
 ) {
-    constructor(matrix: SparseCscMatrix) : this(
+    constructor(matrix: SparseMatrix) : this(
         matrix.rows,
-        matrix.rawColumnPointers,
-        matrix.rawRowIndices,
+        matrix.colPointers,
+        matrix.rowIndices,
         matrix.values,
         null,
         null,

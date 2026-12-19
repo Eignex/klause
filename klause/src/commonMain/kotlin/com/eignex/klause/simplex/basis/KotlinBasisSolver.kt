@@ -1,5 +1,6 @@
 package com.eignex.klause.simplex.basis
 
+import com.eignex.util.linalg.SparseMatrix
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -27,7 +28,7 @@ internal class KotlinBasisSolver private constructor(
     retainedBuilder: BasisFactors? = null,
 ) : BasisSolver {
     constructor(
-        matrix: SparseCscMatrix,
+        matrix: SparseMatrix,
         policy: LuPivotPolicy = LuPivotPolicy(),
         updateLimit: Int = 50,
         fillFactor: Double = 5.0,

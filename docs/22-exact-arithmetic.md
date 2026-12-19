@@ -359,11 +359,12 @@ outlive the invocation that checked them.
 
 ## Numerical dependencies
 
-Klause owns its validated CSC storage (`simplex.basis.SparseCscMatrix`), LU, reach,
+Klause owns its LU, reach,
 pivot policy, Forrest–Tomlin updates, arithmetic admission, scratch lifetime, dense
 and sparse vector norms, and the workspace scatter, gather and pivot-candidate slices
 in `util.SparseSlices`. Kumulant supplies online statistics and adaptive bandits.
-Eignex Util supplies primitive collections, array algorithms, exact integer and
+Eignex Util supplies primitive collections, array algorithms, validated CSC storage
+(`com.eignex.util.linalg.SparseMatrix`), exact integer and
 rational primitives, signed integer division, checked and saturating arithmetic, and
 synchronous locks. Checked Long operations provide throwing and nullable results;
 solver paths use nullable results when overflow declines a deduction. These
@@ -377,7 +378,7 @@ redirects to platform snapshots. Concrete versions belong to the build.
 
 | Consumer | Integration contract |
 |---|---|
-| `simplex.basis` | Zero-based sorted unique CSC (`SparseCscMatrix`), owned factor copies, explicit stored zeros, retained permutations and fixed-dimension ownership. Workspace scatter fuses index access with unchecked arithmetic under private unique-touch membership, and solves and updates check finiteness once on their result. Forrest–Tomlin updates touch only rows and columns reached by the spike and pivot row, and eliminate reached columns in order through a min-heap over cached positions and diagonals. Dense LU operates on owner-local flat column-major buffers and publishes factor transposes through `SparseCscMatrix.transpose`; arithmetic guards and failed-attempt work stay in Klause. |
+| `simplex.basis` | Zero-based sorted unique CSC (`com.eignex.util.linalg.SparseMatrix`), owned factor copies, explicit stored zeros, retained permutations and fixed-dimension ownership. Workspace scatter fuses index access with unchecked arithmetic under private unique-touch membership, and solves and updates check finiteness once on their result. Forrest–Tomlin updates touch only rows and columns reached by the spike and pivot row, and eliminate reached columns in order through a min-heap over cached positions and diagonals. Dense LU operates on owner-local flat column-major buffers and publishes factor transposes through `SparseMatrix.transpose`; arithmetic guards and failed-attempt work stay in Klause. |
 | `util.SparseSlices` | Validated slice workflows and unchecked hot-path scatter/clear helpers shared by the LP engine and basis, plus rescaled dense Euclidean norms. |
 | `lp.engine` | Selected-column and full-column pricing read the current owned CSC directly; column updates and scatters operate on the same raw column arrays. Scaling and refinement keep guarded powers of two and exact accumulation. |
 

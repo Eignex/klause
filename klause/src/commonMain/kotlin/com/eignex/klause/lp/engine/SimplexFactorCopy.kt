@@ -2,11 +2,11 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.BasisFactorCopy
 import com.eignex.klause.simplex.basis.LuPivotPolicy
-import com.eignex.klause.simplex.basis.SparseCscMatrix
+import com.eignex.util.linalg.SparseMatrix
 
 // Immutable coefficient identity and normalized headings bind the copy to its numerical source.
 internal class SimplexFactorCopy(
-    private val sourceMatrix: SparseCscMatrix,
+    private val sourceMatrix: SparseMatrix,
     private val copy: BasisFactorCopy,
     headings: IntArray,
     columns: IntArray,
@@ -18,7 +18,7 @@ internal class SimplexFactorCopy(
 
     fun install(
         owner: SimplexBasisLifecycle,
-        matrix: SparseCscMatrix,
+        matrix: SparseMatrix,
         structuralColumns: Int,
         entryLimit: Long,
         workLimit: Long,

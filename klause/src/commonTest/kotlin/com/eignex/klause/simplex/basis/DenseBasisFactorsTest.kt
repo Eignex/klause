@@ -1,5 +1,6 @@
 package com.eignex.klause.simplex.basis
 
+import com.eignex.util.linalg.SparseMatrix
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -27,7 +28,7 @@ class DenseBasisFactorsTest {
     @Test
     fun `density boundary should ignore explicit zeros in selected columns`() {
         for (entries in listOf(17, 18, 19)) {
-            val source = SparseCscMatrix.ofColumns(
+            val source = SparseMatrix.ofColumns(
                 6,
                 6,
                 List(6) { j ->
@@ -84,7 +85,7 @@ class DenseBasisFactorsTest {
     @Test
     fun `dense construction should reject overflowing arithmetic`() {
         val matrix = arrayOf(doubleArrayOf(1e308, 1e308), doubleArrayOf(1e308, -1e308))
-        val source = SparseCscMatrix.ofColumns(2, 2, List(2) { j -> List(2) { i -> i to matrix[i][j] } })
+        val source = SparseMatrix.ofColumns(2, 2, List(2) { j -> List(2) { i -> i to matrix[i][j] } })
         val builder = DenseBasisFactors(source)
         val policy = LuPivotPolicy(absoluteTolerance = 0.0)
 
@@ -101,7 +102,7 @@ class DenseBasisFactorsTest {
             arrayOf(doubleArrayOf(1.0, 1e-200), doubleArrayOf(1e-200, 1e-200)),
         )
         for (matrix in matrices) {
-            val source = SparseCscMatrix.ofColumns(2, 2, List(2) { j -> List(2) { i -> i to matrix[i][j] } })
+            val source = SparseMatrix.ofColumns(2, 2, List(2) { j -> List(2) { i -> i to matrix[i][j] } })
 
             val result = DenseBasisFactors(source).build(intArrayOf(0, 1), LuPivotPolicy(absoluteTolerance = 0.0))
 
@@ -111,7 +112,7 @@ class DenseBasisFactorsTest {
 
     @Test
     fun `dense arithmetic decline should retry sparse pivoting and retain failed work`() {
-        val source = SparseCscMatrix.ofColumns(
+        val source = SparseMatrix.ofColumns(
             2,
             2,
             listOf(listOf(0 to 1.0, 1 to 1.0), listOf(0 to 1e308, 1 to -1e308)),

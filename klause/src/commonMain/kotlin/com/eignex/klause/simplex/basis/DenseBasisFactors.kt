@@ -1,10 +1,11 @@
 package com.eignex.klause.simplex.basis
 
+import com.eignex.util.linalg.SparseMatrix
 import kotlin.math.abs
 
 // Dense elimination publishes the same owned triangular representation as sparse LU, so reach,
 // updates, numerical quality checks and exact ordering hints keep the sparse contracts.
-internal class DenseBasisFactors(private val source: SparseCscMatrix) {
+internal class DenseBasisFactors(private val source: SparseMatrix) {
     private val n = source.rows
     private val matrix = DoubleArray(n * n)
     private val multipliers = DoubleArray(n)
@@ -111,7 +112,7 @@ internal class DenseBasisFactors(private val source: SparseCscMatrix) {
         return true
     }
 
-    private fun triangular(lower: Boolean): SparseCscMatrix {
+    private fun triangular(lower: Boolean): SparseMatrix {
         var entries = 0
         for (j in 0 until n) {
             val offset = j * n
@@ -136,10 +137,10 @@ internal class DenseBasisFactors(private val source: SparseCscMatrix) {
             }
             pointers[j + 1] = at
         }
-        return SparseCscMatrix.wrap(n, n, pointers, rows, values)
+        return SparseMatrix.wrap(n, n, pointers, rows, values)
     }
 
-    private fun transpose(source: SparseCscMatrix): SparseCscMatrix {
+    private fun transpose(source: SparseMatrix): SparseMatrix {
         visits += 3L * n + 2L * source.nnz
         return source.transpose()
     }

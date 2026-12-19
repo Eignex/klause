@@ -1,5 +1,6 @@
 package com.eignex.klause.simplex.basis
 
+import com.eignex.util.linalg.SparseMatrix
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.random.Random
@@ -37,7 +38,7 @@ class ForrestTomlinFactorsTest {
 
     private fun assertAgreesWithFresh(
         shape: String,
-        source: SparseCscMatrix,
+        source: SparseMatrix,
         basis: IntArray,
         ft: KotlinBasisSolver,
         step: Int,
@@ -64,7 +65,7 @@ class ForrestTomlinFactorsTest {
 
     @Test
     fun `fill advice should request a rebuild before the update count limit`() {
-        val source = SparseCscMatrix.ofColumns(
+        val source = SparseMatrix.ofColumns(
             3,
             4,
             listOf(listOf(0 to 1.0), listOf(1 to 1.0), listOf(2 to 1.0), List(3) { it to 1.0 }),
@@ -93,7 +94,7 @@ class ForrestTomlinFactorsTest {
     fun `checked update arithmetic should decline atomically and recover scratch`() {
         // Each spike has a representable pivot and ratios; U times spike fails in scratch.
         for ((diagonal, incoming) in listOf(1e200 to 1e200, 1e-200 to 1e-200)) {
-            val matrix = SparseCscMatrix.ofColumns(2, 2, listOf(listOf(0 to diagonal), listOf(1 to 1.0)))
+            val matrix = SparseMatrix.ofColumns(2, 2, listOf(listOf(0 to diagonal), listOf(1 to 1.0)))
             val initial = assertIs<LuBuildResult.Built>(
                 BasisFactors(matrix).build(intArrayOf(0, 1), LuPivotPolicy(absoluteTolerance = 0.0)),
             ).factors
@@ -119,7 +120,7 @@ class ForrestTomlinFactorsTest {
 
     @Test
     fun `displaced row arithmetic should decline without publishing adjacency or transforms`() {
-        val matrix = SparseCscMatrix.ofColumns(
+        val matrix = SparseMatrix.ofColumns(
             2,
             2,
             listOf(listOf(0 to 1.0), listOf(0 to 1e200, 1 to 1e-200)),
@@ -173,11 +174,11 @@ class ForrestTomlinFactorsTest {
     }
 }
 
-internal fun ftSource(shape: String, n: Int = 8): SparseCscMatrix {
+internal fun ftSource(shape: String, n: Int = 8): SparseMatrix {
     val random = Random(23)
     val rows = (0 until n).shuffled(random)
     val slots = (0 until n).shuffled(random)
-    return SparseCscMatrix.ofColumns(
+    return SparseMatrix.ofColumns(
         n,
         2 * n,
         List(2 * n) { column ->
@@ -206,7 +207,7 @@ internal fun ftSource(shape: String, n: Int = 8): SparseCscMatrix {
 }
 
 internal fun ftResidual(
-    source: SparseCscMatrix,
+    source: SparseMatrix,
     basis: IntArray,
     rhs: DoubleArray,
     solution: IndexedVector,

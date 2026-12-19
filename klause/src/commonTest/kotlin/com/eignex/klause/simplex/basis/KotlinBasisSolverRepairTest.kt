@@ -1,6 +1,7 @@
 package com.eignex.klause.simplex.basis
 
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.linalg.SparseMatrix
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.test.Test
@@ -91,7 +92,7 @@ class KotlinBasisSolverRepairTest {
 
     @Test
     fun `repair should report the complete permuted source and logical basis`() {
-        val source = SparseCscMatrix.ofColumns(
+        val source = SparseMatrix.ofColumns(
             3,
             3,
             listOf(
@@ -115,7 +116,7 @@ class KotlinBasisSolverRepairTest {
 
     @Test
     fun `rejected update should preserve a repaired basis`() {
-        val source = SparseCscMatrix.ofColumns(
+        val source = SparseMatrix.ofColumns(
             2,
             4,
             listOf(
@@ -145,7 +146,7 @@ class KotlinBasisSolverRepairTest {
     }
 }
 
-internal fun assertBasisSolves(solver: BasisSolver, source: SparseCscMatrix, columns: IntArray, unitRows: IntArray) {
+internal fun assertBasisSolves(solver: BasisSolver, source: SparseMatrix, columns: IntArray, unitRows: IntArray) {
     val rhs = DoubleArray(source.rows) { (it + 1).toDouble() }
     for (transpose in listOf(false, true)) {
         val vector = IndexedVector(source.rows).also { it.scatter(rhs) }
@@ -158,7 +159,7 @@ internal fun assertBasisSolves(solver: BasisSolver, source: SparseCscMatrix, col
 }
 
 private fun describedResidual(
-    source: SparseCscMatrix,
+    source: SparseMatrix,
     columns: IntArray,
     unitRows: IntArray,
     rhs: DoubleArray,
@@ -196,7 +197,7 @@ private fun describedResidual(
     return error / scale
 }
 
-private fun matrix(values: Array<DoubleArray>): SparseCscMatrix = SparseCscMatrix.ofColumns(
+private fun matrix(values: Array<DoubleArray>): SparseMatrix = SparseMatrix.ofColumns(
     values.size,
     values.firstOrNull()?.size ?: 0,
     List(values.firstOrNull()?.size ?: 0) { column ->

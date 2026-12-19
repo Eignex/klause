@@ -1,5 +1,6 @@
 package com.eignex.klause.simplex.basis
 
+import com.eignex.util.linalg.SparseMatrix
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.random.Random
@@ -16,7 +17,7 @@ class KotlinBasisSolverTest {
     @Test
     fun `quality checks should retain short sparse column products in both directions`() {
         for (size in listOf(3, 4, 8)) {
-            val source = SparseCscMatrix.ofColumns(size, size, List(size) { column ->
+            val source = SparseMatrix.ofColumns(size, size, List(size) { column ->
                 (column until size).map { row -> row to if (row == column) 2.0 else 1.0 }
             })
             val values = DoubleArray(size) { if (it % 2 == 0) 1.0 else -2.0 }
@@ -336,7 +337,7 @@ class KotlinBasisSolverTest {
 
     @Test
     fun `factor copies preserve repaired unit row keys`() {
-        val source = SparseCscMatrix.ofColumns(3, 3, listOf(listOf(1 to 1.0), listOf(1 to 1.0), emptyList()))
+        val source = SparseMatrix.ofColumns(3, 3, listOf(listOf(1 to 1.0), listOf(1 to 1.0), emptyList()))
         KotlinBasisSolver(source).use { parent ->
             val repair = assertNotNull(parent.refactorizeRepairing(intArrayOf(0, 1, 2)))
             val offer = assertNotNull(parent.factorCopy)
@@ -437,7 +438,7 @@ class KotlinBasisSolverTest {
 
     @Test
     fun `a deficient imported hint falls back with its failed work retained`() {
-        val source = SparseCscMatrix.ofColumns(2, 4, listOf(
+        val source = SparseMatrix.ofColumns(2, 4, listOf(
             listOf(0 to 1.0), listOf(1 to 1.0), listOf(1 to 1.0), listOf(0 to 1.0, 1 to 1.0),
         ))
         val coldWork = KotlinBasisSolver(source, denseDimensionLimit = 0).use { cold ->
@@ -502,7 +503,7 @@ class KotlinBasisSolverTest {
 
     @Test
     fun `declined solve work should be retained until the next build`() {
-        val source = SparseCscMatrix.ofColumns(1, 1, listOf(listOf(0 to 1e-200)))
+        val source = SparseMatrix.ofColumns(1, 1, listOf(listOf(0 to 1e-200)))
         val solver = KotlinBasisSolver(source, LuPivotPolicy(absoluteTolerance = 0.0))
         assertTrue(solver.refactorize(intArrayOf(0)))
         val vector = IndexedVector(1).also { it.store(0, 1e200) }
@@ -528,7 +529,7 @@ class KotlinBasisSolverTest {
 
     @Test
     fun `singular update should preserve the prior basis`() {
-        val source = SparseCscMatrix.ofColumns(
+        val source = SparseMatrix.ofColumns(
             2,
             5,
             listOf(
@@ -565,7 +566,7 @@ class KotlinBasisSolverTest {
 
     @Test
     fun `failed refactorization should invalidate factors until a successful rebuild`() {
-        val source = SparseCscMatrix.ofColumns(2, 3, listOf(listOf(0 to 1.0), listOf(1 to 1.0), listOf(0 to 2.0)))
+        val source = SparseMatrix.ofColumns(2, 3, listOf(listOf(0 to 1.0), listOf(1 to 1.0), listOf(0 to 2.0)))
         val solver = KotlinBasisSolver(source)
         assertTrue(solver.refactorize(intArrayOf(0, 1)))
         val spike = IndexedVector(2).also { it.scatterColumn(source, 2) }
@@ -586,7 +587,7 @@ class KotlinBasisSolverTest {
     fun `arithmetic failure should leave the argument intact and recover scratch`() {
         val pivot = 1e-200
         val rhs = 1e200
-        val matrix = SparseCscMatrix.ofColumns(1, 1, listOf(listOf(0 to pivot)))
+        val matrix = SparseMatrix.ofColumns(1, 1, listOf(listOf(0 to pivot)))
         val solver = KotlinBasisSolver(matrix, LuPivotPolicy(absoluteTolerance = 0.0))
         assertTrue(solver.refactorize(intArrayOf(0)))
         for (transpose in listOf(false, true)) {
@@ -611,7 +612,7 @@ class KotlinBasisSolverTest {
 
     @Test
     fun `a quotient that underflows should solve to zero`() {
-        val matrix = SparseCscMatrix.ofColumns(1, 1, listOf(listOf(0 to 1e200)))
+        val matrix = SparseMatrix.ofColumns(1, 1, listOf(listOf(0 to 1e200)))
         val solver = KotlinBasisSolver(matrix, LuPivotPolicy(absoluteTolerance = 0.0))
         assertTrue(solver.refactorize(intArrayOf(0)))
         val vector = IndexedVector(1).also { it.store(0, 1e-200) }
@@ -623,7 +624,7 @@ class KotlinBasisSolverTest {
 
     @Test
     fun `tiny update pivot should solve against the entering source column`() {
-        val source = SparseCscMatrix.ofColumns(1, 2, listOf(listOf(0 to 1.0), listOf(0 to 1e-200)))
+        val source = SparseMatrix.ofColumns(1, 2, listOf(listOf(0 to 1.0), listOf(0 to 1e-200)))
         val solver = KotlinBasisSolver(source, LuPivotPolicy(absoluteTolerance = 0.0))
         assertTrue(solver.refactorize(intArrayOf(0)))
         val spike = IndexedVector(1).also { it.scatterColumn(source, 1) }
@@ -642,7 +643,7 @@ class KotlinBasisSolverTest {
     @Test
     fun `unrepresentable spike normalization should decline without changing the basis`() {
         for ((pivot, offDiagonal) in listOf(1e-200 to 1e200, 1e200 to 1e-200, 1e-320 to 1.0)) {
-            val source = SparseCscMatrix.ofColumns(
+            val source = SparseMatrix.ofColumns(
                 2,
                 3,
                 listOf(
@@ -716,7 +717,7 @@ class KotlinBasisSolverTest {
 
     @Test
     fun `repair should export logical columns and failed rebuild should retire the order`() {
-        val source = SparseCscMatrix.ofColumns(3, 3, listOf(listOf(1 to 1.0), listOf(1 to 1.0), emptyList()))
+        val source = SparseMatrix.ofColumns(3, 3, listOf(listOf(1 to 1.0), listOf(1 to 1.0), emptyList()))
         KotlinBasisSolver(source).use { solver ->
             val repair = assertNotNull(solver.refactorizeRepairing(intArrayOf(0, 1, 2)))
             val order = assertNotNull(solver.ordering())
@@ -746,7 +747,7 @@ class KotlinBasisSolverTest {
         val permutation = Random(23)
         val rows = (0 until n).shuffled(permutation)
         val slots = (0 until n).shuffled(permutation)
-        val source = SparseCscMatrix.ofColumns(
+        val source = SparseMatrix.ofColumns(
             n,
             2 * n,
             List(2 * n) { j ->
@@ -805,7 +806,7 @@ class KotlinBasisSolverTest {
     }
 
     private fun sourceResidual(
-        source: SparseCscMatrix,
+        source: SparseMatrix,
         basis: IntArray,
         rhs: DoubleArray,
         solution: IndexedVector,

@@ -149,12 +149,12 @@ kotlin {
         commonMain {
             kotlin.srcDir(generateEmbeddedMznLib)
             dependencies {
-                implementation("com.eignex:util:0.0.1-ci.49657397191.1-20261215.215943-1")
+                implementation("com.eignex:util:0.0.1-ci.50544410255.1-20261219.215402-1")
                 implementation(project(":klause"))
                 implementation("co.touchlab:kermit:2.1.0")
                 implementation("com.github.ajalt.clikt:clikt:5.2.1")
                 // SolveStats exposes kumulant summary types, rendered as %%%mzn-stat lines.
-                implementation("com.eignex:kumulant:0.3.4-20261215.110238-156")
+                implementation("com.eignex:kumulant:0.3.4-ci.50550216270.1-20261219.225216-1")
             }
         }
     }

@@ -1,11 +1,11 @@
 package com.eignex.klause.lp.engine
 
-import com.eignex.klause.simplex.basis.SparseCscMatrix
+import com.eignex.util.linalg.SparseMatrix
 
 // Matrix arrays are immutable inputs; factors and mutable solve vectors stay with each numerical owner.
 internal class SimplexMatrixView(
     numerical: LpScalingView,
-    val columns: SparseCscMatrix,
+    val columns: SparseMatrix,
     val colPtr: IntArray,
     val rowIdx: IntArray,
     val colVal: DoubleArray,
