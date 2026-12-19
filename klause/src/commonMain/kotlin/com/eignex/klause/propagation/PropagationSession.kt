@@ -2013,13 +2013,12 @@ class PropagationSession private constructor(
     // Ascending id iteration yields sorted arrays directly. Only [seed] uses it; pushes use [impliedSince].
     private fun computeImplied(): PropagationResult.Implied {
         val bKeys = IntArrayList(initialCapacity = 8)
-        val bVals = ArrayList<Boolean>()
         for (v in 0 until problem.numBoolVars) {
-            val b = state.boolValues[v] ?: continue
-            if (decisionBoolPin(v) != -1) continue
+            if (state.boolValues[v] == null || decisionBoolPin(v) != -1) continue
             bKeys.add(v)
-            bVals.add(b)
         }
+        val boolKeys = bKeys.toIntArray()
+        val boolValues = BooleanArray(boolKeys.size) { checkNotNull(state.boolValues[boolKeys[it]]) }
         val iKeys = IntArrayList(initialCapacity = 8)
         val iVals = LongArrayList(initialCapacity = 8)
         for (v in 0 until problem.numIntVars) {
@@ -2031,8 +2030,8 @@ class PropagationSession private constructor(
             }
         }
         return PropagationResult.Implied(
-            boolKeys = bKeys.toIntArray(),
-            boolValues = BooleanArray(bVals.size) { bVals[it] },
+            boolKeys = boolKeys,
+            boolValues = boolValues,
             intKeys = iKeys.toIntArray(),
             intValues = iVals.toLongArray(),
         )
@@ -2056,19 +2055,23 @@ class PropagationSession private constructor(
                 iRaw.add(v)
             }
         }
-        val bKeys = IntArrayList()
-        val bVals = ArrayList<Boolean>()
+        var boolKeys = emptyIntArray()
+        var boolValues = BooleanArray(0)
         if (bRaw.size > 0) {
             val sorted = bRaw.toIntArray()
             sorted.sort()
             var prev = -1
+            var count = 0
             for (v in sorted) {
                 if (v == prev) continue
                 prev = v
                 if (decisionBoolPin(v) != -1) continue // decision var — excluded from implied
-                val b = state.boolValues[v] ?: continue // must be determined
-                bKeys.add(v)
-                bVals.add(b)
+                if (state.boolValues[v] == null) continue // must be determined
+                sorted[count++] = v
+            }
+            if (count > 0) {
+                boolKeys = if (count == sorted.size) sorted else sorted.copyOf(count)
+                boolValues = BooleanArray(count) { checkNotNull(state.boolValues[boolKeys[it]]) }
             }
         }
         val iKeys = IntArrayList()
@@ -2108,8 +2111,8 @@ class PropagationSession private constructor(
             maxValues = maxVals.toLongArray()
         }
         return PropagationResult.Implied(
-            boolKeys = bKeys.toIntArray(),
-            boolValues = BooleanArray(bVals.size) { bVals[it] },
+            boolKeys = boolKeys,
+            boolValues = boolValues,
             intKeys = iKeys.toIntArray(),
             intValues = iVals.toLongArray(),
             intMinKeys = minKeys,
