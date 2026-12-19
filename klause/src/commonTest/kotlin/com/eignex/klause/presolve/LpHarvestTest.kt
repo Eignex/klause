@@ -165,6 +165,28 @@ class LpHarvestTest {
     }
 
     @Test
+    fun `harvest should bake pure real root infeasibility as unsat`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = arrayOf<Factor>(
+                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 6.0),
+                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 5.0),
+            ),
+            numRealVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(10.0),
+        ).bake()
+        assertTrue(problem.baked is PropagationResult.Implied)
+
+        val result = lpHarvestReporting(problem, LinearObjective(), LpPlan(bounding = true))
+
+        assertTrue(result.report.rootInfeasible)
+        assertTrue(result.problem.baked is PropagationResult.Unsat)
+    }
+
+    @Test
     fun `harvest should drop a row implied by a combination of the others`() {
         val problem = Problem(
             0,
