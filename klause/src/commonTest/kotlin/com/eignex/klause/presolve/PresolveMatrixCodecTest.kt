@@ -23,6 +23,7 @@ import com.eignex.klause.lp.OpenIntBounds
 import com.eignex.klause.lp.openRelaxation
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.model.PbOp
+import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.result.PresolveLane
 import com.eignex.klause.solver.result.PresolveSizeStats
@@ -30,6 +31,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.times
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -402,5 +404,140 @@ class PresolveMatrixCodecTest {
         assertEquals(2, cards.size)
         assertTrue(materialized.factors.none { it is PseudoBoolean })
         assertTrue(cards.all { it.min == 0 && it.max == 1 && it.literals.toList() == listOf(b0, b1) })
+    }
+
+    @Test
+    fun `modified ReifiedCardinality above weight 65536 materializes without expansion cap`() {
+        val b0 = Lit.make(0, true)
+        val b1 = Lit.make(1, true)
+        val b2 = Lit.make(2, true)
+        val lits = IntArray(70_001) { idx ->
+            when {
+                idx < 50_000 -> b0
+                idx < 70_000 -> b1
+                else -> b2
+            }
+        }
+        val problem = Problem.of(
+            numBoolVars = 4,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
+            factors = arrayOf(ReifiedCardinality(3, lits, min = 10_000, max = 60_000)),
+        )
+
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
+        matrix.pinBool(2, false)
+        assertTrue(matrix.propagateFixedColumns())
+
+        val materialized = assertNotNull(PresolveMatrixCodec.materialize(matrix))
+        val rebuilt = materialized.factors.filterIsInstance<ReifiedCardinality>().single()
+        assertEquals(3, rebuilt.auxBoolVar)
+        assertEquals(10_000, rebuilt.min)
+        assertEquals(60_000, rebuilt.max)
+        assertEquals(70_000, rebuilt.literalCount)
+
+        for (v0 in listOf(false, true)) {
+            for (v1 in listOf(false, true)) {
+                val expectedAux = (if (v0) 50_000 else 0) + (if (v1) 20_000 else 0) in 10_000..60_000
+                val session = PropagationSession(materialized)
+                assertIs<PropagationResult.Implied>(session.pinBool(0, v0))
+                assertIs<PropagationResult.Implied>(session.pinBool(1, v1))
+                assertEquals(expectedAux, session.boolValue(3))
+            }
+        }
+    }
+
+    @Test
+    fun `modified ReifiedCardinality above weight 65536 with activator in body materializes cleanly`() {
+        val b0 = Lit.make(0, true)
+        val b1 = Lit.make(1, true)
+        val actLit = Lit.make(2, true)
+        val twoSidedLits = IntArray(65_538) { idx ->
+            when {
+                idx < 65_536 -> b0
+                idx == 65_536 -> actLit
+                else -> b1
+            }
+        }
+        val twoSidedProblem = Problem.of(
+            numBoolVars = 3,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
+            factors = arrayOf(ReifiedCardinality(2, twoSidedLits, min = 1, max = 65_536)),
+        )
+        val twoSidedMatrix = assertNotNull(PresolveMatrixCodec.load(twoSidedProblem))
+        twoSidedMatrix.pinBool(1, false)
+        assertTrue(twoSidedMatrix.propagateFixedColumns())
+
+        val twoSidedOut = assertNotNull(PresolveMatrixCodec.materialize(twoSidedMatrix))
+        val rebuiltCard = twoSidedOut.factors.filterIsInstance<ReifiedCardinality>().single()
+        assertEquals(2, rebuiltCard.auxBoolVar)
+        assertEquals(65_537, rebuiltCard.literalCount)
+        assertEquals(1, rebuiltCard.min)
+        assertEquals(65_536, rebuiltCard.max)
+        val rx = CpToLpRelaxation(twoSidedOut, objective = null).build(PropagationSession(twoSidedOut))
+        assertTrue(rx.model.m >= 2)
+
+        val oneSidedLits = IntArray(70_002) { idx ->
+            when {
+                idx < 70_000 -> b0
+                idx == 70_000 -> actLit
+                else -> b1
+            }
+        }
+        val oneSidedProblem = Problem.of(
+            numBoolVars = 3,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
+            factors = arrayOf(ReifiedCardinality(2, oneSidedLits, min = 0, max = 50_000)),
+        )
+        val oneSidedMatrix = assertNotNull(PresolveMatrixCodec.load(oneSidedProblem))
+        oneSidedMatrix.pinBool(1, false)
+        assertTrue(oneSidedMatrix.propagateFixedColumns())
+
+        val oneSidedOut = assertNotNull(PresolveMatrixCodec.materialize(oneSidedMatrix))
+        val rebuiltLinear = oneSidedOut.factors.filterIsInstance<Linear>().single()
+        assertTrue(rebuiltLinear.isEquivalent)
+        assertEquals(2, rebuiltLinear.activatorBoolVar)
+        for (v0 in listOf(false, true)) {
+            for (v2 in listOf(false, true)) {
+                val sum = (if (v0) 70_000 else 0) + (if (v2) 1 else 0)
+                val expectedSat = v2 == (sum <= 50_000)
+                val session = PropagationSession(oneSidedOut)
+                val r0 = session.pinBool(0, v0)
+                val sat = r0 is PropagationResult.Implied && session.pinBool(2, v2) is PropagationResult.Implied
+                assertEquals(expectedSat, sat, "v0=$v0 v2=$v2")
+            }
+        }
+    }
+
+    @Test
+    fun `reified wide and excluded Boolean rows with activator in body materialize into Linear`() {
+        val b0 = Lit.make(0, true)
+        val b1 = Lit.make(1, true)
+        val huge = bigIntOf(1_000_000_000_000L) * bigIntOf(1_000_000_000_000L)
+        val wideRow = MatrixRow.ofWide(
+            refs = intArrayOf(Term.ofLit(b0), Term.ofLit(b1)),
+            coeffs = arrayOf(huge, bigIntOf(1)),
+            lower = null,
+            upper = huge,
+            activator = 0,
+        )
+        val wideFactor = assertIs<Linear>(PresolveMatrixCodec.materializeRow(wideRow).single())
+        assertTrue(wideFactor.isEquivalent)
+        assertTrue(wideFactor.hasWideStorage)
+        assertEquals(0, wideFactor.activatorBoolVar)
+
+        val excludedRow = MatrixRow.ofLong(
+            refs = intArrayOf(Term.ofLit(b0), Term.ofLit(b1)),
+            coeffs = longArrayOf(2L, 1L),
+            hasLower = false,
+            lower = 2L,
+            hasUpper = false,
+            upper = 0L,
+            excluded = true,
+            activator = 2,
+        )
+        val excludedFactor = assertIs<Linear>(PresolveMatrixCodec.materializeRow(excludedRow).single())
+        assertTrue(excludedFactor.isEquivalent)
+        assertEquals(LinearOp.NE, excludedFactor.op)
+        assertEquals(2, excludedFactor.activatorBoolVar)
     }
 }

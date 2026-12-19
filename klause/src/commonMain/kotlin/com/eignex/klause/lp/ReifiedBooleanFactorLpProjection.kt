@@ -5,12 +5,13 @@ import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.bool.internals.permitsLongPseudoBoolean
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.LongConstList
 import com.eignex.klause.model.PbOp
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.subExact
 
 internal fun ReifiedCardinality.emitLpRelaxation(builder: RelaxationBuilder) {
-    val sum = BoolReifiedSum.fold(builder, literals, weights = null)
+    val sum = BoolReifiedSum.fold(builder, distinctLiterals, literalWeights)
     val a = builder.boolColumn(auxBoolVar)
     val lo = subExact(min.toLong(), sum.constant)
     val hi = subExact(max.toLong(), sum.constant)
@@ -21,8 +22,8 @@ internal fun ReifiedCardinality.emitLpRelaxation(builder: RelaxationBuilder) {
 }
 
 internal fun ReifiedPseudoBoolean.emitLpRelaxation(builder: RelaxationBuilder) {
-    if (!permitsLongPseudoBoolean(constants)) return
-    val sum = BoolReifiedSum.fold(builder, literals, weights)
+    val words = integerConstants?.takeIf(::permitsLongPseudoBoolean) ?: return
+    val sum = BoolReifiedSum.fold(builder, literals, words.coefficients)
     val a = builder.boolColumn(auxBoolVar)
     val b = subExact(bound, sum.constant)
     when (op) {
@@ -63,6 +64,13 @@ private class BoolReifiedSum private constructor(
     val lMax: Long,
 ) {
     fun reifiedRow(builder: RelaxationBuilder, auxCol: Int, auxCoeff: Long, op: LinearOp, rhs: Long) {
+        val existing = cols.indexOf(auxCol)
+        if (existing >= 0) {
+            val rowVals = coeffs.copyOf()
+            rowVals[existing] = addExact(rowVals[existing], auxCoeff)
+            builder.row(cols, rowVals, op, rhs)
+            return
+        }
         val rowCols = cols.copyOf(cols.size + 1)
         val rowVals = coeffs.copyOf(coeffs.size + 1)
         rowCols[cols.size] = auxCol
@@ -71,12 +79,12 @@ private class BoolReifiedSum private constructor(
     }
 
     companion object {
-        fun fold(builder: RelaxationBuilder, literals: IntArray, weights: LongArray?): BoolReifiedSum {
+        fun fold(builder: RelaxationBuilder, literals: IntArray, weights: LongConstList): BoolReifiedSum {
             val coeffByCol = LinkedHashMap<Int, Long>()
             var constant = 0L
             for (k in literals.indices) {
                 val lit = literals[k]
-                val w = weights?.get(k) ?: 1L
+                val w = weights.at(k)
                 val col = builder.boolColumn(Lit.variable(lit))
                 val c = if (Lit.isPositive(lit)) w else -w
                 if (!Lit.isPositive(lit)) constant = addExact(constant, w)

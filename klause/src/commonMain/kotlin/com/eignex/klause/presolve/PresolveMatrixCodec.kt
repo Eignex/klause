@@ -7,6 +7,7 @@ import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
+import com.eignex.klause.factor.bool.internals.CountedLiterals
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearConstants
@@ -33,15 +34,16 @@ import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.addExactOrNull
+import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.signum
+import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
 
 // Single boundary adapter between immutable Problem factors and session-owned PresolveMatrix.
 // Isolates all linear factor subclass ingestion and materialization in one file.
 internal object PresolveMatrixCodec {
-    private const val MAX_REIFIED_CARDINALITY_WEIGHT = 65_536L
     private const val INGEST_STOPPED = Int.MIN_VALUE
 
     // Ingests Problem into a session-owned PresolveMatrix, folding unconditional 0/1-var rows when
@@ -406,9 +408,10 @@ internal object PresolveMatrixCodec {
     }
 
     internal fun rowFromReifiedCardinality(factor: ReifiedCardinality): MatrixRow {
-        val lits = factor.literals
+        val lits = factor.distinctLiterals
+        val weights = factor.literalWeights
         val refs = IntArray(lits.size) { Term.ofLit(lits[it]) }
-        val coeffs = LongArray(lits.size) { 1L }
+        val coeffs = LongArray(lits.size) { weights.at(it) }
         return MatrixRow.ofLong(
             refs = refs,
             coeffs = coeffs,
@@ -702,14 +705,14 @@ internal object PresolveMatrixCodec {
         activator: Int,
     ): List<Factor> {
         if (excluded) {
-            return listOf(
-                ExactSearchRow.of(
-                    IntArray(lits.size) { Term.ofLit(lits[it]) },
-                    List(weights.size) { BigFraction.ofLong(weights[it]) },
-                    LinearOp.NE,
-                    BigFraction.ofLong(lower),
-                ),
-            )
+            val refs = IntArray(lits.size) { Term.ofLit(lits[it]) }
+            val coeffs = List(weights.size) { BigFraction.ofLong(weights[it]) }
+            val rhs = BigFraction.ofLong(lower)
+            return if (activator == LinearRow.ALWAYS) {
+                listOf(ExactSearchRow.of(refs, coeffs, LinearOp.NE, rhs))
+            } else {
+                listOf(exactRow(refs, coeffs, LinearOp.NE, rhs, strict = false, activator = activator))
+            }
         }
         val n = lits.size
         if (allUnit && activator == LinearRow.ALWAYS && (hasLower || hasUpper)) {
@@ -735,9 +738,13 @@ internal object PresolveMatrixCodec {
                     return listOf(ReifiedPseudoBoolean(activator, weights, lits, PbOp.LE, upper))
                 }
             }
-            val lo = if (hasLower) lower else 0L
-            val hi = if (hasUpper) upper else Long.MAX_VALUE
-            return emitReifiedBoolInterval(activator, lits, weights, lo, hi)
+            return emitReifiedBoolInterval(
+                activator = activator,
+                lits = lits,
+                weights = weights,
+                lower = if (hasLower) lower else null,
+                upper = if (hasUpper) upper else null,
+            )
         }
         if (hasLower && hasUpper && lower == upper) {
             return listOf(PseudoBoolean(weights, lits, PbOp.EQ, lower))
@@ -752,50 +759,102 @@ internal object PresolveMatrixCodec {
         activator: Int,
         lits: IntArray,
         weights: LongArray,
-        lower: Long,
-        upper: Long,
+        lower: Long?,
+        upper: Long?,
     ): List<Factor> {
         var totalWeight = 0L
         var overflow = false
+        var allUnit = true
         for (w in weights) {
+            if (w != 1L) allUnit = false
             val next = addExactOrNull(totalWeight, w)
             if (next == null) {
                 overflow = true
-                break
+            } else if (!overflow) {
+                totalWeight = next
             }
-            totalWeight = next
         }
-        if (lower > upper || upper < 0L || (!overflow && lower > totalWeight)) {
+        if ((lower != null && upper != null && lower > upper) ||
+            (upper != null && upper < 0L) ||
+            (lower != null && !overflow && lower > totalWeight)
+        ) {
             return listOf(Clause(intArrayOf(Lit.make(activator, false))))
         }
-        if (!overflow && lower <= 0L && upper >= totalWeight) {
+        if ((lower == null || lower <= 0L) && (upper == null || (!overflow && upper >= totalWeight))) {
             return listOf(Clause(intArrayOf(Lit.make(activator, true))))
         }
-        val minClamped = lower.coerceAtLeast(0L)
-        val maxClamped = if (overflow) upper else upper.coerceAtMost(totalWeight)
-        val activatorInBody = lits.any { Lit.variable(it) == activator }
-        if (!overflow && totalWeight <= MAX_REIFIED_CARDINALITY_WEIGHT) {
-            val expanded = IntArray(totalWeight.toInt())
-            var pos = 0
-            for (k in lits.indices) {
-                val count = weights[k].toInt()
-                expanded.fill(lits[k], pos, pos + count)
-                pos += count
-            }
-            return listOf(ReifiedCardinality(activator, expanded, minClamped.toInt(), maxClamped.toInt()))
+        val hasEffectiveLower = lower != null && lower > 0L
+        val hasEffectiveUpper = upper != null && (overflow || upper < totalWeight)
+        val minClamped = if (hasEffectiveLower) checkNotNull(lower) else 0L
+        val maxClamped = if (hasEffectiveUpper) checkNotNull(upper) else totalWeight
+        if (allUnit) {
+            return listOf(ReifiedCardinality(activator, lits, minClamped.toInt(), maxClamped.toInt()))
         }
-        if (!activatorInBody) {
-            if (minClamped == maxClamped) {
-                return listOf(ReifiedPseudoBoolean(activator, weights, lits, PbOp.EQ, minClamped))
-            }
-            if (minClamped == 0L) {
-                return listOf(ReifiedPseudoBoolean(activator, weights, lits, PbOp.LE, maxClamped))
-            }
-            if (!overflow && maxClamped == totalWeight) {
-                return listOf(ReifiedPseudoBoolean(activator, weights, lits, PbOp.GE, minClamped))
-            }
+        val singleOp = singleIntervalOp(hasEffectiveLower, hasEffectiveUpper, minClamped == maxClamped)
+        if (singleOp != null) {
+            val rhs = if (singleOp == LinearOp.LE) maxClamped else minClamped
+            return listOf(emitSingleReifiedBoolLong(activator, lits, weights, singleOp, rhs))
         }
-        error("cannot materialize reified two-sided Boolean interval with weight sum $totalWeight")
+        if (!overflow && totalWeight <= Int.MAX_VALUE.toLong()) {
+            return listOf(
+                ReifiedCardinality(
+                    auxBoolVar = activator,
+                    terms = CountedLiterals.ofWeighted(lits, weights, totalWeight.toInt()),
+                    min = minClamped.toInt(),
+                    max = maxClamped.toInt(),
+                ),
+            )
+        }
+        error("cannot materialize reified two-sided Boolean interval with weight sum exceeding Int.MAX_VALUE")
+    }
+
+    private fun singleIntervalOp(hasLower: Boolean, hasUpper: Boolean, equal: Boolean): LinearOp? = when {
+        hasLower && hasUpper && equal -> LinearOp.EQ
+        hasLower && !hasUpper -> LinearOp.GE
+        !hasLower && hasUpper -> LinearOp.LE
+        else -> null
+    }
+
+    private fun emitSingleReifiedBoolLong(
+        activator: Int,
+        lits: IntArray,
+        weights: LongArray,
+        op: LinearOp,
+        rhs: Long,
+    ): Factor {
+        if (lits.none { Lit.variable(it) == activator }) {
+            val pbOp = when (op) {
+                LinearOp.EQ -> PbOp.EQ
+                LinearOp.LE -> PbOp.LE
+                LinearOp.GE -> PbOp.GE
+                LinearOp.NE -> error("pseudo-Boolean does not support NE")
+            }
+            return ReifiedPseudoBoolean(activator, weights, lits, pbOp, rhs)
+        }
+        val refs = IntArray(lits.size) { Term.ofLit(lits[it]) }
+        val coeffs = List(weights.size) { BigFraction.ofLong(weights[it]) }
+        return exactRow(refs, coeffs, op, BigFraction.ofLong(rhs), strict = false, activator = activator)
+    }
+
+    private fun emitSingleReifiedBoolWide(
+        activator: Int,
+        lits: IntArray,
+        weights: Array<BigInt>,
+        op: LinearOp,
+        rhs: BigInt,
+    ): Factor {
+        if (lits.none { Lit.variable(it) == activator }) {
+            val pbOp = when (op) {
+                LinearOp.EQ -> PbOp.EQ
+                LinearOp.LE -> PbOp.LE
+                LinearOp.GE -> PbOp.GE
+                LinearOp.NE -> error("pseudo-Boolean does not support NE")
+            }
+            return ReifiedPseudoBoolean(activator, weights, lits, pbOp, rhs)
+        }
+        val refs = IntArray(lits.size) { Term.ofLit(lits[it]) }
+        val coeffs = List(weights.size) { BigFraction.of(weights[it], BIG_ONE) }
+        return exactRow(refs, coeffs, op, BigFraction.of(rhs, BIG_ONE), strict = false, activator = activator)
     }
 
     private fun emitBoolWideFactors(
@@ -807,25 +866,17 @@ internal object PresolveMatrixCodec {
         activator: Int,
     ): List<Factor> {
         if (excluded) {
-            return listOf(
-                ExactSearchRow.of(
-                    IntArray(lits.size) { Term.ofLit(lits[it]) },
-                    List(weights.size) { BigFraction.of(weights[it], BIG_ONE) },
-                    LinearOp.NE,
-                    BigFraction.of(checkNotNull(lower), BIG_ONE),
-                ),
-            )
+            val refs = IntArray(lits.size) { Term.ofLit(lits[it]) }
+            val coeffs = List(weights.size) { BigFraction.of(weights[it], BIG_ONE) }
+            val rhs = BigFraction.of(checkNotNull(lower), BIG_ONE)
+            return if (activator == LinearRow.ALWAYS) {
+                listOf(ExactSearchRow.of(refs, coeffs, LinearOp.NE, rhs))
+            } else {
+                listOf(exactRow(refs, coeffs, LinearOp.NE, rhs, strict = false, activator = activator))
+            }
         }
         if (activator != LinearRow.ALWAYS) {
-            return when {
-                lower != null && upper != null && lower == upper ->
-                    listOf(ReifiedPseudoBoolean(activator, weights, lits, PbOp.EQ, lower))
-                lower != null && upper == null ->
-                    listOf(ReifiedPseudoBoolean(activator, weights, lits, PbOp.GE, lower))
-                upper != null && lower == null ->
-                    listOf(ReifiedPseudoBoolean(activator, weights, lits, PbOp.LE, upper))
-                else -> error("cannot materialize reified two-sided wide Boolean interval")
-            }
+            return emitReifiedBoolWideInterval(activator, lits, weights, lower, upper)
         }
         if (lower != null && upper != null && lower == upper) {
             return listOf(PseudoBoolean(weights, lits, PbOp.EQ, lower))
@@ -834,6 +885,50 @@ internal object PresolveMatrixCodec {
             lower?.let { add(PseudoBoolean(weights, lits, PbOp.GE, it)) }
             upper?.let { add(PseudoBoolean(weights, lits, PbOp.LE, it)) }
         }
+    }
+
+    private fun emitReifiedBoolWideInterval(
+        activator: Int,
+        lits: IntArray,
+        weights: Array<BigInt>,
+        lower: BigInt?,
+        upper: BigInt?,
+    ): List<Factor> {
+        var totalWeight = BIG_ZERO
+        for (w in weights) totalWeight += w
+        if ((lower != null && upper != null && lower > upper) ||
+            (upper != null && upper < BIG_ZERO) ||
+            (lower != null && lower > totalWeight)
+        ) {
+            return listOf(Clause(intArrayOf(Lit.make(activator, false))))
+        }
+        if ((lower == null || lower <= BIG_ZERO) && (upper == null || upper >= totalWeight)) {
+            return listOf(Clause(intArrayOf(Lit.make(activator, true))))
+        }
+        val hasEffectiveLower = lower != null && lower > BIG_ZERO
+        val hasEffectiveUpper = upper != null && upper < totalWeight
+        val minClamped = if (hasEffectiveLower) checkNotNull(lower) else BIG_ZERO
+        val maxClamped = if (hasEffectiveUpper) checkNotNull(upper) else totalWeight
+        val singleOp = singleIntervalOp(hasEffectiveLower, hasEffectiveUpper, minClamped == maxClamped)
+        if (singleOp != null) {
+            val rhs = if (singleOp == LinearOp.LE) maxClamped else minClamped
+            return listOf(emitSingleReifiedBoolWide(activator, lits, weights, singleOp, rhs))
+        }
+        if (totalWeight <= bigIntOf(Int.MAX_VALUE)) {
+            return listOf(
+                ReifiedCardinality(
+                    auxBoolVar = activator,
+                    terms = CountedLiterals.ofWeighted(
+                        lits,
+                        LongArray(weights.size) { weights[it].toLongExact() },
+                        totalWeight.toLongExact().toInt(),
+                    ),
+                    min = minClamped.toLongExact().toInt(),
+                    max = maxClamped.toLongExact().toInt(),
+                ),
+            )
+        }
+        error("cannot materialize reified two-sided wide Boolean interval with weight sum exceeding Int.MAX_VALUE")
     }
 
     private fun materializeIntRow(row: MatrixRow): List<Factor> = when (row) {

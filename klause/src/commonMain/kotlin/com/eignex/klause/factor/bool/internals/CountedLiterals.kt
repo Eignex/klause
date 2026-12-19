@@ -38,16 +38,35 @@ internal class CountedLiterals private constructor(
         return CountedLiterals(coalesced.vars, constsOf(coalesced.coeffs), count)
     }
 
-    // Keep the length-prefixed literal sequence used by cardinality keys without expanding it.
     fun emitKey(sink: KeySink) {
         sink.int(count)
+        sink.int(distinct.size)
         for (index in distinct.indices) {
-            repeat(weights.at(index).toInt()) { sink.int(distinct[index]) }
+            sink.int(distinct[index])
+            sink.long(weights.at(index))
         }
     }
 
     companion object {
         fun of(literals: IntArray): CountedLiterals = take(literals.copyOf())
+
+        fun ofWeighted(literals: IntArray, weights: LongArray, count: Int): CountedLiterals {
+            require(literals.size == weights.size) { "literals and weights size mismatch" }
+            require(count >= 0) { "literal count must be non-negative: $count" }
+            if (literals.areStrictlyIncreasing()) {
+                return if (count == literals.size) {
+                    unweighted(literals.copyOf())
+                } else {
+                    CountedLiterals(literals.copyOf(), constsOf(weights.copyOf()), count)
+                }
+            }
+            val coalesced = coalesceLinearTerms(literals, weights)
+            return if (count == coalesced.vars.size) {
+                unweighted(coalesced.vars)
+            } else {
+                CountedLiterals(coalesced.vars, constsOf(coalesced.coeffs), count)
+            }
+        }
 
         private fun take(literals: IntArray): CountedLiterals {
             if (literals.areStrictlyIncreasing()) return unweighted(literals)

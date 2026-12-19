@@ -8,6 +8,7 @@ import com.eignex.klause.ir.BoolVars
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.KeySink
+import com.eignex.klause.ir.LongConstList
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
@@ -20,7 +21,7 @@ import com.eignex.klause.localsearch.LocalSearchState
  * [com.eignex.klause.model.CardinalityExpr] / `AtMost` / `AtLeast` appears non-top-level so the
  * Tseitin lowering can treat its truth as a Boolean literal.
  */
-class ReifiedCardinality private constructor(
+class ReifiedCardinality internal constructor(
     override val auxBoolVar: Int,
     private val terms: CountedLiterals,
     val min: Int,
@@ -29,6 +30,10 @@ class ReifiedCardinality private constructor(
 
     /** The sorted input literals with multiplicity, for counting consumers. */
     val literals: IntArray get() = terms.withMultiplicity()
+
+    internal val distinctLiterals: IntArray get() = terms.distinct
+    internal val literalWeights: LongConstList get() = terms.weights
+    internal val literalCount: Int get() = terms.count
 
     constructor(auxBoolVar: Int, literals: IntArray, min: Int, max: Int) :
         this(auxBoolVar, CountedLiterals.of(literals), min, max)

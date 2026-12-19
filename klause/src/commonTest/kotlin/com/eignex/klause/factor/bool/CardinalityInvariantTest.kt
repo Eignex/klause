@@ -2,6 +2,7 @@ package com.eignex.klause.factor.bool
 
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
+import com.eignex.klause.factor.bool.internals.CountedLiterals
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -124,6 +125,35 @@ class CardinalityInvariantTest {
             bound = 4L,
         )
         assertConsistent("card + xor + pb over shared vars", Problem(6, 0, emptyArray(), listOf<Factor>(card, xor, pb)))
+    }
+
+    @Test
+    fun `reified cardinality flip deltas stay exact when aux occurs in weighted literals`() {
+        val terms = CountedLiterals.ofWeighted(
+            literals = intArrayOf(pos(0), neg(1), pos(2)),
+            weights = longArrayOf(70_000L, 20_000L, 10_000L),
+            count = 100_000,
+        )
+        val factor = ReifiedCardinality(auxBoolVar = 0, terms = terms, min = 25_000, max = 85_000)
+        val problem = Problem(3, 0, emptyArray(), listOf(factor))
+        assertConsistent("weighted self-referencing reified cardinality", problem)
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
+        state.violationSoftCap = 3
+        for (mask in 0 until 8) {
+            for (variable in 0 until 3) {
+                for (v in 0 until 3) state.assignment.setBool(v, mask and (1 shl v) != 0)
+                state.recompute()
+                val before = state.cost
+                val predicted = state.netDelta(BoolFlip(variable))
+
+                state.apply(BoolFlip(variable))
+                val applied = state.cost
+                state.recompute()
+
+                assertEquals(state.cost, applied)
+                assertEquals(state.cost - before, predicted)
+            }
+        }
     }
 }
 
