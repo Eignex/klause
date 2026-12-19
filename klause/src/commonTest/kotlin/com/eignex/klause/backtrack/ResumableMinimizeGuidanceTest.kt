@@ -630,4 +630,34 @@ class ResumableMinimizeGuidanceTest {
             }
         }
     }
+
+    @Test
+    fun `ordinary feasibility slices should bound root LP work resume one solver and publish continued bounds`() {
+        val n = 32
+        val problem = Problem(0, n, Array(n) { IntDomain(0, 1) },
+            (0 until n).map { i -> Linear(intArrayOf(1, 1), intArrayOf(i, (i + 1) % n), LinearOp.GE, 1) }).bake()
+        val objective = LinearObjective(intCoefficients = LongArray(n) { 1L })
+        val factory = RecordingLpEngineFactory()
+        val bounds = ArrayList<Double>()
+        val offered = ArrayList<Sample>()
+        val params = BacktrackParams(
+            maxDecisions = 0L,
+            lpPlan = LpPlan(bounding = true, probe = true, rootCutHarvest = false),
+            objectiveLowerBoundSink = { bounds += it },
+        )
+
+        BacktrackSolver(problem, LpSolveContext(factory, numericalDeductions = true))
+            .resumable(objective, params).use { search ->
+                val stopAtPoint = ExecutionControl { offered.isNotEmpty() }
+                search.runSlice(stopAtPoint, Long.MAX_VALUE, 1L) { offered += it.sample }
+                assertTrue(offered.isEmpty())
+                assertEquals(1, factory.calls.size)
+
+                search.runSlice(stopAtPoint, Long.MAX_VALUE, 100_000L) { offered += it.sample }
+
+                assertEquals(16L, offered.single().ints.sum())
+                assertEquals(16.0, bounds.last())
+                assertEquals(1, factory.calls.size)
+            }
+    }
 }

@@ -678,6 +678,14 @@ internal class ResumableMinimize(
                     } else
                         null
                 },
+                rootWorkAllowance = {
+                    if (scopedSearch) {
+                        scopedLpWorkRemaining()
+                    } else if (pausable && !preparationPending) {
+                        slice.remainingLpWork()
+                    } else
+                        null
+                },
             ),
         )
         lpEngine.preparation().forEach { yield(Unit) }

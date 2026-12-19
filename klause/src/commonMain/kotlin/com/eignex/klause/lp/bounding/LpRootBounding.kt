@@ -10,10 +10,16 @@ import com.eignex.klause.lp.engine.CutPremise
 import com.eignex.klause.lp.engine.CutRowKey
 import com.eignex.klause.lp.engine.FloatDeductionCertificate
 import com.eignex.klause.lp.engine.FloatLpResult
+import com.eignex.klause.lp.engine.LpFloatAllowance
+import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPhaseTimer
+import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpSolvePhase
+import com.eignex.klause.lp.engine.LpSolveStep
+import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.ReconstructionLimits
+import com.eignex.klause.lp.engine.ResumableLpSolver
 import com.eignex.klause.lp.engine.TableauCutSolver
 import com.eignex.klause.lp.engine.ceilLong
 import com.eignex.klause.lp.engine.certifiedTightObjectiveLowerBound
@@ -232,9 +238,18 @@ private fun LpEngine.standaloneRootLpRelaxationBound(
     if (relaxation.model.n == 0) return Double.NaN
     noteRootOverhead(relaxation.model.m.toLong())
     val workLimit = nodeWorkBudget()
+    val rowGenLimit = if (params.lpPlan.probe) {
+        rootSliceWorkAllowance()?.let { offered ->
+            if (offered <= 0L) return Double.NaN
+            if (workLimit > 0L) minOf(workLimit, offered) else offered
+        } ?: workLimit
+    } else workLimit
     LpRowGeneration.eligibleRows(relaxation.model, relaxation.rowFactorIds)
-        ?.takeIf { LpRowGeneration.affordable(relaxation.model, workLimit) }
-        ?.let { omissible -> return rowGenerationRootBound(relaxation, omissible, workLimit, cancellation) }
+        ?.takeIf { LpRowGeneration.affordable(relaxation.model, rowGenLimit) }
+        ?.let { omissible -> return rowGenerationRootBound(relaxation, omissible, rowGenLimit, cancellation) }
+    if (params.lpPlan.probe && !params.lpPlan.componentOwnership) {
+        return resumableStandaloneRootBound(relaxation, workLimit, cancellation)
+    }
     val simplex = dualSimplex(relaxation.model, cancellation, workLimit)
     val result = try {
         simplex.solve()
@@ -247,6 +262,101 @@ private fun LpEngine.standaloneRootLpRelaxationBound(
     }
     val bound = result?.let { checkedRootBound(relaxation, it, cancellation) } ?: Double.NaN
     retainRootPrimalGuidance(relaxation, result, cancellation)
+    return bound
+}
+
+@Suppress("TooGenericExceptionCaught") // Preserves primary failure while releasing cursor and solver.
+private fun LpEngine.resumableStandaloneRootBound(
+    relaxation: LpRelaxation,
+    workLimit: Long,
+    cancellation: ExecutionControl,
+): Double {
+    val offered = rootSliceWorkAllowance()
+    if (offered == 0L || cancellation.pollStop()) return Double.NaN
+    val rootRemaining = rootPrimalRemainingWork()
+    if (rootRemaining != null && rootRemaining <= 0L) return Double.NaN
+    val quantum = when {
+        workLimit <= 0L && offered == null -> rootRemaining ?: 0L
+        workLimit <= 0L -> minOf(checkNotNull(offered), rootRemaining ?: Long.MAX_VALUE)
+        offered == null -> if (rootRemaining != null) minOf(workLimit, rootRemaining) else workLimit
+        else -> minOf(workLimit, offered, rootRemaining ?: Long.MAX_VALUE)
+    }
+    if (quantum <= 0L && (workLimit > 0L || offered != null || rootRemaining != null)) return Double.NaN
+    val invocation = MutableExecutionControl(cancellation)
+    val simplex = dualSimplex(relaxation.model, invocation, workLimit = if (quantum > 0L) quantum else workLimit)
+    val resumable = simplex as? ResumableLpSolver
+    if (resumable == null) {
+        val result = try {
+            simplex.solve()
+        } finally {
+            try {
+                observeRootSolve(simplex)
+            } finally {
+                simplex.close()
+            }
+        }
+        val bound = result?.let { checkedRootBound(relaxation, it, cancellation) } ?: Double.NaN
+        if (result?.optimal == true) {
+            retainRootPrimalGuidance(relaxation, result, cancellation)
+        } else if (result != null &&
+            (simplex.lastTermination == LpFloatTermination.WORK ||
+                simplex.lastTermination == LpFloatTermination.CANCELLED)
+        ) {
+            rootRoundingWarmStart = RootRoundingWarmStart(objective, relaxation, result.basis, sourceProblem = problem)
+        }
+        return bound
+    }
+    val totalAllowance = rootPrimalWorkBudget()
+    val cursor = try {
+        resumable.openSolve(LpFloatAllowance(totalAllowance, 0))
+    } catch (failure: Throwable) {
+        try {
+            resumable.close()
+        } catch (closeFailure: Throwable) {
+            failure.addSuppressed(closeFailure)
+        }
+        throw failure
+    }
+    val pending = PendingRootSolve(relaxation, problem, resumable, cursor, LpSolveMetrics(), invocation)
+    val step = try {
+        pending.advance(quantum.coerceAtLeast(0L), cancellation)
+    } catch (failure: Throwable) {
+        val delta = resumable.lastMetrics - pending.reported
+        if (delta.workOps > 0L || delta.pivots > 0) observeRootWork(delta, finished = false)
+        try {
+            pending.close()
+        } catch (closeFailure: Throwable) {
+            failure.addSuppressed(closeFailure)
+        }
+        throw failure
+    }
+    val actual = resumable.lastMetrics
+    val delta = actual - pending.reported
+    pending.reported = actual
+    if (step is LpSolveStep.Paused) {
+        observeRootWork(delta, finished = false)
+        observeOrdinaryRootPause(delta.pivots)
+        val bound = checkOrdinaryRootBound(relaxation, null, resumable, cancellation, recordContinued = false)
+        retainPendingRootSolve(pending)
+        rootRoundingWarmStart = RootRoundingWarmStart(objective, relaxation, sourceProblem = problem)
+        return bound
+    }
+    val result = (step as LpSolveStep.Completed<FloatLpResult?>).value
+    val termination = resumable.lastTermination
+    try {
+        observeRootWork(delta, finished = true)
+        observeSparseTrial(resumable)
+    } finally {
+        pending.close()
+    }
+    val bound = result?.let { checkedRootBound(relaxation, it, cancellation) } ?: Double.NaN
+    if (result?.optimal == true) {
+        retainRootPrimalGuidance(relaxation, result, cancellation)
+    } else if (result != null &&
+        (termination == LpFloatTermination.WORK || termination == LpFloatTermination.CANCELLED)
+    ) {
+        rootRoundingWarmStart = RootRoundingWarmStart(objective, relaxation, result.basis, sourceProblem = problem)
+    }
     return bound
 }
 
@@ -347,6 +457,31 @@ private fun LpEngine.retainedRootLowerBound(
         checked.ceilLong()?.let(BigFraction::ofLong) ?: checked
     } else checked
     return lower.lowerBoundDouble()
+}
+
+internal fun LpEngine.checkOrdinaryRootBound(
+    relaxation: LpRelaxation,
+    result: FloatLpResult?,
+    pausedSolver: LpSolver?,
+    cancellation: ExecutionControl,
+    recordContinued: Boolean,
+): Double {
+    if (cancellation.pollStop()) return Double.NaN
+    val duals = result?.duals ?: run {
+        val snapshotWork = 8L * relaxation.model.m
+        if (lpWorkAllowanceSpent(snapshotWork)) return Double.NaN
+        noteRootOverhead(snapshotWork)
+        pausedSolver?.pausedDualProposal(cancellation) ?: return Double.NaN
+    }
+    if (duals.size != relaxation.model.m || cancellation.pollStop()) return Double.NaN
+    val lower = objectiveLowerBound(relaxation.model, duals, rootCertificationObserver(), charged = false)
+    val bound = if (cancellation.pollStop()) Double.NaN else projectCertifiedLowerBound(relaxation, lower)
+    if (!bound.isFinite()) return Double.NaN
+    if (recordContinued && bound > (continuedRootLowerBound ?: Double.NEGATIVE_INFINITY)) {
+        continuedRootLowerBound = bound
+        recordRootLowerBound(bound)
+    }
+    return bound
 }
 
 internal fun LpEngine.checkContinuedRootBound(

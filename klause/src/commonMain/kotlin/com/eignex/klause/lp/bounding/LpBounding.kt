@@ -476,7 +476,7 @@ internal fun LpEngine.sparseSafePrune(
     if (cancellation.pollStop()) return LpNodeOutcome(false, null)
     // Candidate points supply degeneracy feedback; a missing point requires an explicit termination policy.
     floatResult?.let {
-        observeNodeWork(it.optimal, simplex.lastDegenerateColumns, simplex.lastColumns, model.m)
+        observeNodeWork(it.optimal, simplex.lastDegenerateColumns, simplex.lastColumns, model.m, model.nonzeros())
     }
     if (floatResult == null) observeNodeWorkStop(simplex)
     val result = floatResult ?: run {
