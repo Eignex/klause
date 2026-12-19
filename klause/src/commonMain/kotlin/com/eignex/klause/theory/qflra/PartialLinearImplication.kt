@@ -144,10 +144,10 @@ internal class PartialImplicationArithmetic(private val stop: ExecutionControl) 
         var total = BigFraction.ZERO
         var strict = false
         val premises = ArrayList<SearchAtomPremise>()
-        for ((column, coefficient) in comparison.terms) {
+        comparison.ordered.forEach { column, coefficient ->
             stop.charge(1)
             if (!admit(coefficient)) return null
-            if (coefficient.isZero) continue
+            if (coefficient.isZero) return@forEach
             val side = bound(column, if (coefficient.signum() > 0) upper else !upper) ?: return null
             if (!admit(side.value) || side.premise === SearchAtomPremise.Unavailable) return null
             val product = coefficient * side.value

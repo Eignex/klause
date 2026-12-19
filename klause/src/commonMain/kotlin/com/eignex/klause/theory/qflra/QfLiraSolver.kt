@@ -625,7 +625,7 @@ class ExactLiraSearchComponent internal constructor(
                     partialLinearUnchanged++
                     continue
                 }
-                val affine = if (incrementalLinearPropagation && comparison.terms.size > 1) {
+                val affine = if (incrementalLinearPropagation && comparison.ordered.size > 1) {
                     affineProbes++
                     system.affineImplication(comparison, operationStop)
                 } else
@@ -706,15 +706,15 @@ class ExactLiraSearchComponent internal constructor(
             partialLinearSharedInputs[comparison.ordered] = inputs.sides
             return inputs
         }
-        val affine = if (incrementalLinearPropagation && comparison.terms.size > 1) {
+        val affine = if (incrementalLinearPropagation && comparison.ordered.size > 1) {
             system.affineInputSides(comparison, operationStop) ?: return null
         } else emptyList()
         if (previous != null && previous.bound == comparison.bound &&
-            previous.sides.size == comparison.terms.size * 2 + affine.size
+            previous.sides.size == comparison.ordered.size * 2 + affine.size
         ) {
             var unchanged = true
             var index = 0
-            for (column in comparison.terms.keys) {
+            for (column in comparison.ordered.columns) {
                 operationAccounting?.charge(3)
                 if (lpStop.poll()) return null
                 val metadata = state.model.column(column)
@@ -728,8 +728,8 @@ class ExactLiraSearchComponent internal constructor(
             for (side in affine) if (previous.sides[index++] != side) unchanged = false
             if (unchanged) return retain(previous)
         }
-        val sides = ArrayList<PartialLinearSide?>(comparison.terms.size * 2)
-        for (column in comparison.terms.keys) {
+        val sides = ArrayList<PartialLinearSide?>(comparison.ordered.size * 2)
+        for (column in comparison.ordered.columns) {
             operationAccounting?.charge(3)
             if (lpStop.poll()) return null
             val metadata = state.model.column(column)
@@ -840,7 +840,7 @@ class ExactLiraSearchComponent internal constructor(
 
     private inline fun hintTruth(comparison: ExactComparison, value: (Int) -> BigFraction?): Boolean? {
         var activity = BigFraction.ZERO
-        for ((column, coefficient) in comparison.terms) {
+        comparison.ordered.forEach { column, coefficient ->
             if (hintStop.poll()) return null
             val coordinate = value(column) ?: return null
             if (!hintPreflight(coefficient, coordinate)) return null
@@ -1114,7 +1114,7 @@ class ExactLiraSearchComponent internal constructor(
             })
             return false
         val comparison = row.exactComparison(model.numRealVars, truth = true) { false }
-        return comparison.terms.isNotEmpty() && (comparison.op == LinearOp.LE || comparison.op == LinearOp.GE)
+        return comparison.ordered.isNotEmpty() && (comparison.op == LinearOp.LE || comparison.op == LinearOp.GE)
     }
 
     private fun registerDisjunct(row: LinearRow, context: SearchContext, address: RowAddress): DisjunctAtom? {
@@ -1126,18 +1126,26 @@ class ExactLiraSearchComponent internal constructor(
             return DisjunctAtom(atom.positive, atom.negative, address)
         }
         val comparison = row.exactComparison(model.numRealVars, truth = true) { false }
-        val terms = comparison.terms.map { (column, coefficient) ->
+        val ordered = comparison.ordered
+        val terms = List(ordered.size) { index ->
+            val column = ordered.columnAt(index)
             val source = if (column < model.numRealVars) {
                 SearchRealValue(column)
             } else {
                 SearchIntValue(column - model.numRealVars)
             }
-            SourceBoundTerm(source, coefficient)
+            SourceBoundTerm(source, ordered.coefficientAt(index))
         }
         // An integral activity has no value strictly between consecutive integers, so the row and its
         // complement are both non-strict and share their names with source integer branching.
-        val integral = !comparison.strict && comparison.terms.all { (column, coefficient) ->
-            column >= model.numRealVars && coefficient.den == BIG_ONE
+        var integral = !comparison.strict
+        if (integral) {
+            for (index in 0 until ordered.size) {
+                if (ordered.columnAt(index) < model.numRealVars || ordered.coefficientAt(index).den != BIG_ONE) {
+                    integral = false
+                    break
+                }
+            }
         }
         return when (comparison.op) {
             LinearOp.LE -> {
@@ -1308,7 +1316,9 @@ class ExactLiraSearchComponent internal constructor(
             coordinate?.takeIf(::hintScalar)
         }
         var preferred = first
-        if (hintScalar(comparison.bound) && comparison.terms.values.all { !hintStop.poll() && hintScalar(it) }) {
+        if (hintScalar(comparison.bound) &&
+            comparison.ordered.coefficients.all { !hintStop.poll() && hintScalar(it) }
+        ) {
             val different = hintTruth(comparison, value)
             if (different == false) observeCompleteStage("DISEQUALITY_POINT_ON_ROW")
             if (different == true) {
@@ -1320,8 +1330,8 @@ class ExactLiraSearchComponent internal constructor(
                         sourceAtomHintComparison(atom) else {
                         val private = choice.payload as? NamedPrivateDisequality
                         if (private == null || private.owner !== disjunctOwner) continue
-                        ExactComparison(comparison.terms, comparison.bound, private.direction, true,
-                            comparison.hasReals, comparison.ordered)
+                        ExactComparison(comparison.ordered, comparison.bound, private.direction, true,
+                            comparison.hasReals)
                     }
                     if (side != null && hintTruth(side, value) == true) {
                         preferred = choice
@@ -1371,7 +1381,9 @@ class ExactLiraSearchComponent internal constructor(
                     disequalityDirections = emptyMap(),
                     directionPremises = emptyMap(),
                 )
-                if (variable !in arithmeticVariables && bools.any { it == UNASSIGNED }) {
+                if ((variable !in arithmeticVariables.indices || !arithmeticVariables[variable]) &&
+                    bools.any { it == UNASSIGNED }
+                ) {
                     nodesByLevel.put(context.decisionLevel, node)
                     dirty = wasDirty
                     if (!dirty) {
@@ -1603,7 +1615,7 @@ class ExactLiraSearchComponent internal constructor(
         var changed = false
         try {
             for ((address, comparison, premise) in disequalities) {
-                val side = if (comparison.terms.isEmpty()) {
+                val side = if (comparison.ordered.isEmpty()) {
                     DerivedDisequalitySide(LinearOp.LE, SearchAtomPremise.All(emptyList()))
                 } else {
                     directions[address]?.let {
@@ -1961,7 +1973,7 @@ class ExactLiraSearchComponent internal constructor(
             val comparison = exactForms[address.factor][address.row].comparison(truth) {
                 bools[it] == LIRA_TRUE
             }
-            if (comparison.terms.keys.any { it in sourceRealCount until model.numRealVars }) {
+            if (comparison.ordered.columns.any { it in sourceRealCount until model.numRealVars }) {
                 observeCompleteStage("DISEQUALITY_PRIVATE_BRANCH")
                 val split = context.registerAtom(
                     NamedPrivateDisequality(disjunctOwner, address, LinearOp.LE),
@@ -1974,13 +1986,15 @@ class ExactLiraSearchComponent internal constructor(
                 return split?.let { disequalityBranches(comparison, it.positive, it.negative) }
             }
             observeCompleteStage("DISEQUALITY_SOURCE_BRANCH")
-            val terms = comparison.terms.map { (column, coefficient) ->
+            val ordered = comparison.ordered
+            val terms = List(ordered.size) { index ->
+                val column = ordered.columnAt(index)
                 val source = if (column < model.numRealVars) {
                     SearchRealValue(column)
                 } else {
                     SearchIntValue(column - model.numRealVars)
                 }
-                SourceBoundTerm(source, coefficient)
+                SourceBoundTerm(source, ordered.coefficientAt(index))
             }
             val split = if (comparison.hasReals) {
                 SourceBoundAtom.rationalSplit(context, terms, comparison.bound, strict = true)

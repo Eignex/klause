@@ -174,11 +174,12 @@ internal class LiveQfLraSystem(
                 val row = rows[rowIndex]
                 preparationStop.charge(row.size.toLong() + 1L)
                 if (preparationStop.pollStop()) return@buildMap
-                val positive = SmtTermKey(form.ordered.row(BigFraction.ZERO, false))
-                val keys = shared.getOrPut(positive) {
-                    SmtRowKeys(positive, SmtTermKey(form.ordered.negatedRow(BigFraction.ZERO, false)))
+                val keys = this[form.ordered] ?: run {
+                    val positive = SmtTermKey(form.ordered.columns, form.ordered.coefficients)
+                    shared.getOrPut(positive) {
+                        SmtRowKeys(positive, SmtTermKey(form.ordered.negatedRow(BigFraction.ZERO, false)))
+                    }.also { put(form.ordered, it) }
                 }
-                put(form.ordered, keys)
                 if (marginColumn != null) {
                     keys.includeStrictSides(form.relation, form.strict, form.hasReals)
                     if (row.activator != LinearRow.ALWAYS) {
@@ -452,7 +453,7 @@ internal class LiveQfLraSystem(
     }
 
     fun affineInputSides(comparison: ExactComparison, stop: ExecutionControl): List<PartialLinearSide?>? {
-        stop.charge(comparison.terms.size.toLong() + 1L)
+        stop.charge(comparison.ordered.size.toLong() + 1L)
         if (stop.pollStop()) return null
         val key = preparedTerms[comparison.ordered]?.positive
         val slot = key?.let { it.slot ?: normalized[it] }
@@ -476,7 +477,7 @@ internal class LiveQfLraSystem(
     }
 
     fun affineImplication(comparison: ExactComparison, stop: ExecutionControl): PartialLinearImplication? {
-        stop.charge(comparison.terms.size.toLong() + 1L)
+        stop.charge(comparison.ordered.size.toLong() + 1L)
         if (stop()) return null
         val key = preparedTerms[comparison.ordered]?.positive ?: return null
         val slot = key.slot ?: normalized[key] ?: return null
@@ -504,7 +505,8 @@ internal class LiveQfLraSystem(
         ?: definitions[slot.term.coefficients]?.also { slot.column = it }
 
     fun disequalitySide(comparison: ExactComparison): DerivedDisequalitySide? {
-        val key = preparedTerms[comparison.ordered]?.positive ?: SmtTermKey.of(comparison.terms)
+        val key = preparedTerms[comparison.ordered]?.positive
+            ?: SmtTermKey(comparison.ordered.columns, comparison.ordered.coefficients)
         val fixed = rootFixedColumns(key.columns)
         val slot = if (fixed.isEmpty()) {
             key.slot ?: normalized[key] ?: return null
