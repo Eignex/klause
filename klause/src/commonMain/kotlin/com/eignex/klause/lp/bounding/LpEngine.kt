@@ -144,12 +144,15 @@ internal class RootRoundingWarmStart(
     val auxiliaryPoint: Boolean = false,
 ) {
     var pinning: PropagationSession? = null
-    var rounding: LpRounding = LpRounding.NEAREST
+    var stage: RootRoundingStage = RootRoundingStage.NEAREST
+    var seedSample: Sample? = null
     var roundingComplete: Boolean = false
     var componentRounding: RootComponentRounding? = null
 }
 
 internal enum class LpRounding { NEAREST, UP, DOWN }
+
+internal enum class RootRoundingStage { NEAREST, SEED, UP, DOWN }
 
 internal enum class LpRootQueryPolicy {
     SHARED_WORK,
