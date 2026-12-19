@@ -170,7 +170,7 @@ private fun Factor.generalExecutionCapabilities(): FactorExecutionCapabilities? 
     is Increasing -> boundRelaxation
     is Linear -> when {
         hasRealStorage || realVars.isNotEmpty() -> realArithmetic
-        isImplied || boolLits.isNotEmpty() -> filteringRelaxation
+        boolLits.isNotEmpty() || (isImplied && isRange) -> filteringRelaxation
         else -> boundRelaxation
     }
     is Circuit, is Cumulative, is Diffn -> filteringRelaxation

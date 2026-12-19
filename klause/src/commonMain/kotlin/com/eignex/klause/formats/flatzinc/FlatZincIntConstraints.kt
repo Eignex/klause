@@ -276,48 +276,90 @@ internal fun FlatZincCompiler.emitIntCmpReif(c: FznConstraint) {
     factors.add(Linear.reified(Lit.make(r, true), coeffs, vars, op, bound))
 }
 
-// guard → C: emit a biconditional cond ↔ C plus the clause ¬guard ∨ cond.
-private fun FlatZincCompiler.postHalfReified(
-    coeffs: IntArray,
-    vars: IntArray,
-    op: LinearOp,
-    bound: Int,
-    guardLit: Int,
-) {
-    val cond = allocBool("__imp_$numBoolVars")
-    factors.add(Linear.reified(Lit.make(cond, true), coeffs, vars, op, bound))
-    factors.add(Clause(intArrayOf(Lit.negate(guardLit), Lit.make(cond, true))))
-}
-
 internal fun FlatZincCompiler.emitIntCmpImp(c: FznConstraint) {
     expectArity(c, 3)
+    val guard = resolveBoolLit(c.args[2])
+    val aConst = evalIntConstOrNull(c.args[0])
+    val bConst = evalIntConstOrNull(c.args[1])
+    if (aConst != null && bConst != null) {
+        val holds = when (c.name) {
+            "int_eq_imp" -> aConst == bConst
+            "int_ne_imp" -> aConst != bConst
+            "int_le_imp" -> aConst <= bConst
+            "int_lt_imp" -> aConst < bConst
+            "int_ge_imp" -> aConst >= bConst
+            "int_gt_imp" -> aConst > bConst
+            else -> failHere("unhandled half-reified int cmp `${c.name}`")
+        }
+        if (!holds) factors.add(Clause(intArrayOf(Lit.negate(guard))))
+        return
+    }
+    if (bConst != null) {
+        val a = resolveIntVar(c.args[0])
+        val (op, bound) = when (c.name) {
+            "int_eq_imp" -> LinearOp.EQ to bConst
+            "int_ne_imp" -> LinearOp.NE to bConst
+            "int_le_imp" -> LinearOp.LE to bConst
+            "int_lt_imp" -> if (bConst == Long.MIN_VALUE) {
+                factors.add(Clause(intArrayOf(Lit.negate(guard))))
+                return
+            } else LinearOp.LE to (bConst - 1L)
+            "int_ge_imp" -> LinearOp.GE to bConst
+            "int_gt_imp" -> if (bConst == Long.MAX_VALUE) {
+                factors.add(Clause(intArrayOf(Lit.negate(guard))))
+                return
+            } else LinearOp.GE to (bConst + 1L)
+            else -> failHere("unhandled half-reified int cmp `${c.name}`")
+        }
+        factors.add(Linear.implied(guard, longArrayOf(1L), intArrayOf(a), op, bound))
+        return
+    }
+    if (aConst != null) {
+        val b = resolveIntVar(c.args[1])
+        val (op, bound) = when (c.name) {
+            "int_eq_imp" -> LinearOp.EQ to aConst
+            "int_ne_imp" -> LinearOp.NE to aConst
+            "int_le_imp" -> LinearOp.GE to aConst
+            "int_lt_imp" -> if (aConst == Long.MAX_VALUE) {
+                factors.add(Clause(intArrayOf(Lit.negate(guard))))
+                return
+            } else LinearOp.GE to (aConst + 1L)
+            "int_ge_imp" -> LinearOp.LE to aConst
+            "int_gt_imp" -> if (aConst == Long.MIN_VALUE) {
+                factors.add(Clause(intArrayOf(Lit.negate(guard))))
+                return
+            } else LinearOp.LE to (aConst - 1L)
+            else -> failHere("unhandled half-reified int cmp `${c.name}`")
+        }
+        factors.add(Linear.implied(guard, longArrayOf(1L), intArrayOf(b), op, bound))
+        return
+    }
     val a = resolveIntVar(c.args[0])
     val b = resolveIntVar(c.args[1])
-    val guard = resolveBoolLit(c.args[2])
     val (op, bound) = when (c.name) {
-        "int_eq_imp" -> LinearOp.EQ to 0
-        "int_ne_imp" -> LinearOp.NE to 0
-        "int_le_imp" -> LinearOp.LE to 0
-        "int_lt_imp" -> LinearOp.LE to -1
-        "int_ge_imp" -> LinearOp.GE to 0
-        "int_gt_imp" -> LinearOp.GE to 1
+        "int_eq_imp" -> LinearOp.EQ to 0L
+        "int_ne_imp" -> LinearOp.NE to 0L
+        "int_le_imp" -> LinearOp.LE to 0L
+        "int_lt_imp" -> LinearOp.LE to -1L
+        "int_ge_imp" -> LinearOp.GE to 0L
+        "int_gt_imp" -> LinearOp.GE to 1L
         else -> failHere("unhandled half-reified int cmp `${c.name}`")
     }
-    postHalfReified(intArrayOf(1, -1), intArrayOf(a, b), op, bound, guard)
+    factors.add(Linear.implied(guard, longArrayOf(1L, -1L), intArrayOf(a, b), op, bound))
 }
 
 internal fun FlatZincCompiler.emitIntLinearImp(c: FznConstraint) {
     expectArity(c, 4)
-    val coeffs = evalIntConstArray(c.args[0])
+    val coeffs = evalIntConstArrayLong(c.args[0])
     val vars = evalIntVarArray(c.args[1])
-    val bound = evalIntConst(c.args[2]).toInt()
+    val bound = evalIntConst(c.args[2])
     val op = when (c.name) {
         "int_lin_le_imp" -> LinearOp.LE
         "int_lin_eq_imp" -> LinearOp.EQ
         "int_lin_ne_imp" -> LinearOp.NE
         else -> failHere("unhandled half-reified int linear `${c.name}`")
     }
-    postHalfReified(coeffs, vars, op, bound, resolveBoolLit(c.args[3]))
+    factors.add(Linear.implied(resolveBoolLit(c.args[3]), coeffs, vars, op, bound))
 }
 
 internal fun FlatZincCompiler.emitArrayMinMax(c: FznConstraint, max: Boolean) {

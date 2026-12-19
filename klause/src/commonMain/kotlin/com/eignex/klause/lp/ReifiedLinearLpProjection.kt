@@ -5,10 +5,93 @@ import com.eignex.klause.factor.arithmetic.internals.successorOrNull
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
+import com.eignex.klause.ir.Lit
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.subExact
+
+internal fun LinearRow.emitImpliedIntegerLpRelaxation(builder: RelaxationBuilder, activatorLit: Int) {
+    val row = constants as? IntegerConstants ?: return
+    if (relation == LinearOp.NE || strict) return
+    try {
+        emitImpliedBigMRows(builder, row, activatorLit)
+    } catch (_: CheckedLongOverflowException) {
+        return
+    }
+}
+
+private fun LinearRow.emitImpliedBigMRows(
+    builder: RelaxationBuilder,
+    row: IntegerConstants,
+    activatorLit: Int,
+) {
+    val variables = intVars
+    val needUpper = relation == LinearOp.LE || relation == LinearOp.EQ
+    val needLower = relation == LinearOp.GE || relation == LinearOp.EQ
+    var maxStated = needUpper
+    var minStated = needLower
+    for (k in variables.indices) {
+        val c = row.coeff(k)
+        if (c == 0L) continue
+        val v = variables[k]
+        if (maxStated) maxStated = if (c > 0L) builder.statesUpperBound(v) else builder.statesLowerBound(v)
+        if (minStated) minStated = if (c > 0L) builder.statesLowerBound(v) else builder.statesUpperBound(v)
+    }
+    if (!maxStated && !minStated) return
+    var lMin = 0L
+    var lMax = 0L
+    var lMinD = 0L
+    var lMaxD = 0L
+    for (k in variables.indices) {
+        val c = row.coeff(k)
+        val v = variables[k]
+        val dom = builder.liveDomain(v)
+        val dec = builder.rootDomain(v)
+        if (maxStated) {
+            lMax = addExact(lMax, mulExact(c, if (c >= 0L) dom.max else dom.min))
+            lMaxD = addExact(lMaxD, mulExact(c, if (c >= 0L) dec.max else dec.min))
+        }
+        if (minStated) {
+            lMin = addExact(lMin, mulExact(c, if (c >= 0L) dom.min else dom.max))
+            lMinD = addExact(lMinD, mulExact(c, if (c >= 0L) dec.min else dec.max))
+        }
+    }
+    val a = builder.boolColumn(Lit.variable(activatorLit))
+    val positive = Lit.isPositive(activatorLit)
+    val b = row.bound
+
+    fun emit(auxCoeff: Long, rowOp: LinearOp, rhs: Long, global: Boolean, maxSide: Boolean) {
+        val cols = IntArray(variables.size + 1)
+        val vals = LongArray(variables.size + 1)
+        for (k in variables.indices) {
+            cols[k] = builder.intColumn(variables[k])
+            vals[k] = row.coeff(k)
+        }
+        cols[variables.size] = a
+        vals[variables.size] = auxCoeff
+        builder.bigMRow(cols, vals, rowOp, rhs, global, maxSide)
+    }
+
+    if (maxStated) {
+        val mHi = maxOf(0L, subExact(lMax, b))
+        val global = mHi == maxOf(0L, subExact(lMaxD, b))
+        if (positive) {
+            emit(mHi, LinearOp.LE, addExact(b, mHi), global, maxSide = true)
+        } else {
+            emit(subExact(0L, mHi), LinearOp.LE, b, global, maxSide = true)
+        }
+    }
+    if (minStated) {
+        val mLo = maxOf(0L, subExact(b, lMin))
+        val global = mLo == maxOf(0L, subExact(b, lMinD))
+        if (positive) {
+            emit(subExact(0L, mLo), LinearOp.GE, subExact(b, mLo), global, maxSide = false)
+        } else {
+            emit(mLo, LinearOp.GE, b, global, maxSide = false)
+        }
+    }
+}
 
 internal fun LinearRow.emitReifiedIntegerLpRelaxation(builder: RelaxationBuilder) {
     val row = constants as? IntegerConstants ?: return

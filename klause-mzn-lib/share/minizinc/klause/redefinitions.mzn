@@ -32,6 +32,27 @@ predicate int_lin_ne_reif(array[int] of int: as,
                           int: c,
                           var bool: r);
 
+% Integer linear and comparisons (half-reified).
+predicate int_eq_imp(var int: a, var int: b, var bool: r);
+predicate int_ne_imp(var int: a, var int: b, var bool: r);
+predicate int_le_imp(var int: a, var int: b, var bool: r);
+predicate int_lt_imp(var int: a, var int: b, var bool: r);
+predicate int_ge_imp(var int: a, var int: b, var bool: r);
+predicate int_gt_imp(var int: a, var int: b, var bool: r);
+
+predicate int_lin_le_imp(array[int] of int: as,
+                         array[int] of var int: bs,
+                         int: c,
+                         var bool: r);
+predicate int_lin_eq_imp(array[int] of int: as,
+                         array[int] of var int: bs,
+                         int: c,
+                         var bool: r);
+predicate int_lin_ne_imp(array[int] of int: as,
+                         array[int] of var int: bs,
+                         int: c,
+                         var bool: r);
+
 % Boolean linear (pseudo-Boolean).
 predicate bool_lin_le(array[int] of int: as,
                       array[int] of var bool: bs,

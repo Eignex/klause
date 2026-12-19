@@ -241,7 +241,10 @@ activity range once and records which side justified each inference. `IMPLIED`
 asserts `lit -> row` over a single comparison or a ranged interval and leaves the
 row unrestricted when `lit` is false. Its `linearForm` is absent so unconditional
 linear consumers never treat a guarded row as implied; LP premises, tolerance checks
-and theory encoders read the guarded form directly. `EQUIVALENT` asserts `lit <-> row`
+and theory encoders read the guarded form directly. Finite integer-only single-comparison
+implied rows keep native one-way bounds propagation (compact or wide), guarded integer
+conflict learning, incremental local-search scoring, and forward big-M LP emission when
+`lit` is unpinned. `EQUIVALENT` asserts `lit <-> row`
 in both directions over a single comparison; integer-only rows keep native
 biconditional propagation (compact when activity and complement arithmetic fit signed
 64-bit bounds, wide otherwise) rather than decomposing into two implied rows.

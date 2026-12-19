@@ -225,7 +225,7 @@ internal fun Problem.finiteRowsSupported(exactIntegerRows: Boolean): Boolean = f
 }
 
 private fun Factor.finiteRowSupported(): Boolean = when (this) {
-    is Linear -> isReifiedIntegerRow || finiteRelaxationSupported()
+    is Linear -> isReifiedIntegerRow || isImpliedIntegerRow || finiteRelaxationSupported()
     else -> true
 }
 

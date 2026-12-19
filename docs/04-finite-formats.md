@@ -293,7 +293,9 @@ linking separately declared outputs by exact equalities. A divisor domain contai
 zero keeps its nonzero alternatives.
 
 `all_different_int` and `alldifferent_except_0` retain native `AllDifferent`
-over signed-word domains. Fixed nonnegative integer powers retain `Power`; exact
+over signed-word domains. Half-reified integer comparisons (`int_*_imp`) and linear
+constraints (`int_lin_*_imp`) lower directly to implied `Linear` rows over their guard
+literal. Fixed nonnegative integer powers retain `Power`; exact
 float powers use polynomial completion.
 Variable or negative exponents decline.
 

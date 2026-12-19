@@ -2,6 +2,7 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.ExactLinearInvariant
+import com.eignex.klause.factor.arithmetic.ImpliedLinearInvariant
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearInvariant
 import com.eignex.klause.factor.arithmetic.ReifiedLinearInvariant
@@ -9,6 +10,7 @@ import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.internals.CumulativeLsState
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.LinearRow
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.solver.objective.CapturedIntegerDefinition
 import com.eignex.klause.solver.objective.FunctionalObjective
@@ -30,14 +32,15 @@ internal class LocalSearchResidualRecorder {
             val degree = state.factorDegree[fid]
             if (degree == 0) continue
             val factor = state.problem.factors[fid]
-            val kind = if (factor is Linear && factor.isReifiedIntegerRow) {
+            val kind = if (factor is Linear && (factor.isReifiedIntegerRow || factor.isImpliedIntegerRow)) {
                 val shape = if (factor.vars.size != 1) {
                     "multi"
                 } else {
                     val domain = state.rootDomains[factor.vars[0]]
                     if (domain.min >= 0L && domain.max <= 1L) "binary" else "unary"
                 }
-                "Linear.reified.${factor.op}.$shape"
+                val mode = if (factor.isImplied) "implied" else "reified"
+                "Linear.$mode.${factor.op}.$shape"
             } else {
                 factor::class.simpleName ?: "Unknown"
             }
@@ -97,7 +100,15 @@ internal class LocalSearchResidualRecorder {
         val constants = row.integralConstants ?: return
         details["op"] = row.relation.toString()
         details["strict"] = row.strict.toString()
-        details["activator"] = if (row.activator == LinearRow.ALWAYS) "always" else "b${row.activator}"
+        details["activator"] = when {
+            row.isImplied -> if (Lit.isPositive(row.activatorLit)) {
+                "b${row.activatorBoolVar}"
+            } else {
+                "!b${row.activatorBoolVar}"
+            }
+            row.activator == LinearRow.ALWAYS -> "always"
+            else -> "b${row.activator}"
+        }
         details["bound"] = scalar(constants.exactBound)
         for (k in 0 until minOf(row.size, MAX_COORDINATES)) {
             val ref = row.ref(k)
@@ -110,7 +121,7 @@ internal class LocalSearchResidualRecorder {
         }
         details["omittedTerms"] = (row.size - MAX_COORDINATES).coerceAtLeast(0).toString()
         val activity = when (val invariant = state.factors[fid]) {
-            is LinearInvariant, is ReifiedLinearInvariant -> bigIntOf(state.longPayload[fid])
+            is LinearInvariant, is ReifiedLinearInvariant, is ImpliedLinearInvariant -> bigIntOf(state.longPayload[fid])
             is ExactLinearInvariant -> invariant.exactActivity(state, fid)
             else -> null
         }

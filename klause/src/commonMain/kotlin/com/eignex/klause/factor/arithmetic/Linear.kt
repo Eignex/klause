@@ -97,6 +97,9 @@ class Linear private constructor(
     internal val isReifiedIntegerRow: Boolean
         get() = isEquivalent && isSingleComparison && isIntegerOnly && !hasRealStorage
 
+    internal val isImpliedIntegerRow: Boolean
+        get() = isImplied && isSingleComparison && isIntegerOnly && !hasRealStorage
+
     /** Whether coefficients and endpoints are stored in arbitrary-precision [BigInt] form. */
     val hasWideStorage: Boolean get() = storage is LinearStorage.Wide
 

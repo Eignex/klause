@@ -7,6 +7,7 @@ import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRowSet
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
@@ -42,10 +43,12 @@ internal class ExactLinearInvariant(
     constants: IntegralConstants,
     private val vars: IntArray,
     private val op: LinearOp,
-    // -1 for a plain row.
-    private val auxBoolVar: Int = -1,
+    private val reification: Linear.Reification = Linear.Reification.NONE,
+    private val activatorLit: Int = Lit.NONE,
     private val interval: LinearRowSet.Interval<BigInt>? = null,
 ) : Invariant {
+    private val activatorVar: Int = if (activatorLit == Lit.NONE) -1 else Lit.variable(activatorLit)
+    private val activeTruth: Boolean = activatorLit != Lit.NONE && Lit.isPositive(activatorLit)
     private val coeffs: Array<BigInt> = Array(vars.size) { constants.exactCoeff(it) }
     private val bound: BigInt = constants.exactBound
 
@@ -114,10 +117,10 @@ internal class ExactLinearInvariant(
         else -> if (holdsSign(sign)) 0 else compressViolation(magnitude, softCap)
     }
 
-    private fun degreeOf(sign: Int, magnitude: Long, aux: Boolean, softCap: Int): Int = if (auxBoolVar < 0) {
-        bodyDegree(sign, magnitude, softCap)
-    } else {
-        reifiedDegree(aux, holdsSign(sign)) { bodyDegree(sign, magnitude, softCap) }
+    private fun degreeOf(sign: Int, magnitude: Long, aux: Boolean, softCap: Int): Int = when (reification) {
+        Linear.Reification.NONE -> bodyDegree(sign, magnitude, softCap)
+        Linear.Reification.IMPLIED -> if (!aux) 0 else bodyDegree(sign, magnitude, softCap)
+        Linear.Reification.EQUIVALENT -> reifiedDegree(aux, holdsSign(sign)) { bodyDegree(sign, magnitude, softCap) }
     }
 
     private fun degree(sum: BigInt, aux: Boolean, softCap: Int): Int {
@@ -187,7 +190,8 @@ internal class ExactLinearInvariant(
         return !candidate.overflow
     }
 
-    private fun aux(state: LocalSearchState): Boolean = auxBoolVar >= 0 && state.assignment.boolValue(auxBoolVar)
+    private fun aux(state: LocalSearchState): Boolean =
+        activatorVar >= 0 && state.assignment.boolValue(activatorVar) == activeTruth
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
         var value = BIG_ZERO
@@ -202,9 +206,10 @@ internal class ExactLinearInvariant(
         currentDegree(sumOf(state, factorId), aux(state), state.violationSoftCap)
 
     override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int {
+        val aux = aux(state)
+        if (reification == Linear.Reification.IMPLIED && !aux) return 0
         val sum = sumOf(state, factorId)
         val old = state.assignment.intValue(intVar)
-        val aux = aux(state)
         val softCap = state.violationSoftCap
         val c = if (longCoeffs != null) longCoeffOf(intVar) else 0L
         val degree = when {
@@ -263,12 +268,12 @@ internal class ExactLinearInvariant(
     }
 
     override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
-        if (boolVar != auxBoolVar) return 0
+        if (boolVar != activatorVar) return 0
         return currentDegree(sumOf(state, factorId), !aux(state), state.violationSoftCap) - state.factorDegree[factorId]
     }
 
     override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
-        if (boolVar != auxBoolVar) return 0
+        if (boolVar != activatorVar) return 0
         val sum = sumOf(state, factorId)
         val aux = aux(state)
         return currentDegree(sum, aux, state.violationSoftCap) - currentDegree(sum, !aux, state.violationSoftCap)
@@ -281,9 +286,10 @@ internal class ExactLinearInvariant(
             return
         }
         val aux = aux(state)
-        val want = auxBoolVar < 0 || aux
+        if (reification == Linear.Reification.IMPLIED && !aux) return
+        val want = reification != Linear.Reification.EQUIVALENT || aux
         if (holdsSign(residualSign(sum)) == want) return
-        if (auxBoolVar >= 0) sink.addBoolFlip(auxBoolVar)
+        if (activatorVar >= 0) sink.addBoolFlip(activatorVar)
         // A wide-constant row works its targets out exactly; every other row only proposes them, and each proposal
         // is scored exactly before it is taken, so a target that lands one value off costs a candidate, not a fact.
         val exactSum = if (longCoeffs == null) exact(sum) else null
