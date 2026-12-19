@@ -75,7 +75,7 @@ leaves after restarts or external writes. The fixed reduction order bounds work
 to one coefficient and a logarithmic number of additions per proposal and avoids
 history-dependent drift, so no periodic drift correction is needed by this score.
 Its rounding can differ from a sequential row sum. Strict boundaries, reification
-and integer indicators use the resulting activity; nonfinite enabled activities
+and implied activations use the resulting activity; nonfinite enabled activities
 remain violated. These degrees grant no source acceptance authority.
 
 Real and mixed `Product`, real `Power` and real `Abs` grade floating
@@ -294,7 +294,7 @@ a checked external center supplies initial integer coordinates and the first
 connected neighborhood without a root relaxation. An unavailable center retains
 root guidance. Preparation checks spend the same cumulative LP funding as repair;
 import and consumption occur when the center supplies a proposal. Later proposals
-follow source row connectivity, including integer indicator triggers and paths through real
+follow source row connectivity, including implied rows and paths through real
 columns, to free at most 32 related integers. Each walk visits at most 8,192
 adjacency entries; its index admits at most
 1,048,576 coordinates, rows and coefficient entries in total. Other integers stay

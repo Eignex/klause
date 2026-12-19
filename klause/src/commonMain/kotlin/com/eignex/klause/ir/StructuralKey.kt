@@ -93,7 +93,6 @@ internal enum class FactorKind {
     ABS,
     GRID_ABS,
     EXACT_SEARCH_ROW,
-    MPS_SOURCE_INDICATOR,
     DIV_MOD,
     GRID_ARRAY_MIN_MAX,
     GRID_PRODUCT,

@@ -49,7 +49,7 @@ prefix and opening restrictions. Both integer alternatives remain in the source
 derivation; the implied literal alone supplies no coverage.
 
 `Problem.sourceProofContext` binds the original IR's declared bounds and rows.
-Guarded premises keep their Boolean pins and integer indicator equalities; open
+Guarded premises keep their Boolean pins; open
 integer sides provide no finite-box premise, and derived restrictions need their own
 justification. Other frontend semantics require their own checker. The native integer
 Abs checker evaluates affine magnitudes at exact source coordinates together with

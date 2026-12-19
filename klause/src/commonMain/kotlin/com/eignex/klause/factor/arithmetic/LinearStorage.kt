@@ -1177,3 +1177,7 @@ private fun remapExactStorage(
         is LinearStorage.Float64 -> error("unreachable")
     }
 }
+
+private fun exactLinearKeyDigits(value: BigInt): IntArray = value.toString().let { text ->
+    IntArray(text.length) { text[it].code }
+}

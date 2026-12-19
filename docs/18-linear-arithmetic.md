@@ -614,8 +614,8 @@ owns finite/theory decomposition; the open route is `EXACT_LIRA`.
 MPS and FlatZinc with positive feasibility tolerance can take the shared linear
 traversal. An LP at a selected Boolean branch contains the active affine rows
 and original column bounds. A missing side stays infinite. Disequalities select
-one of their two sides, and the rows of an integer indicator enter the
-relaxation when their pins are established. Fractional integer points supply
+one of their two sides, and implied rows enter the
+relaxation when their Boolean activators hold. Fractional integer points supply
 complementary floor and successor branches. A retained sparse LP can reuse its
 matrix and factors across integer branches. For a model projected into source
 bands, a rejected point can be proposed again with out-of-band declarations
