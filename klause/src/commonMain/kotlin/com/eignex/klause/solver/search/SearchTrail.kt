@@ -12,10 +12,14 @@ import com.eignex.util.collections.storage.valueStorageIdentity
 
 internal class SearchTrail {
     private val decisions = ArrayList<SearchDecision>()
+
     // Packed as (trailOrdinal << 32) | (decisionLevel << 1) | value; negative marks unassigned.
-    private val boolAssignments = MutableIntLongMap()
+    private var denseBoolAssignments = EMPTY_LONG_ARRAY
+    private var sparseBoolAssignments: MutableIntLongMap? = null
     private var boolReasons = MutableIntObjectMap<SearchExplanation>()
-    private val boolPublishers = MutableIntObjectMap<SearchComponent>()
+    private val publisherTable = ArrayList<SearchComponent>(4)
+    private var denseBoolPublishers = EMPTY_BYTE_ARRAY
+    private var sparseBoolPublishers: MutableIntObjectMap<SearchComponent>? = null
     private val intFacts = MutableIntObjectMap<IntFact>()
     private val priorIntFactsAtLevel = ArrayList<MutableIntObjectMap<IntFact?>?>().apply { add(null) }
     val pendingAssertions = SearchAssertionQueue()
@@ -47,19 +51,20 @@ internal class SearchTrail {
             premiseLevelStamps[prefix.level] == prefix.stamp && boolTrail.size >= prefix.pins
 
     fun canCiteFrom(prefix: PremisePrefix, literal: Int): Boolean {
-        val packed = boolAssignments.getOrDefault(literal ushr 1, -1L)
+        val packed = packedAssignment(literal ushr 1)
         return packed >= 0L && (packed ushr 32).toInt() < prefix.pins
     }
 
     val rootFixedCount: Int get() = levelEnd(0)
-    val booleanCount: Int get() = boolAssignments.size
+    val booleanCount: Int get() = boolTrail.size
+
     fun rawBoolValue(variable: Int): Int {
-        val packed = boolAssignments.getOrDefault(variable, -1L)
+        val packed = packedAssignment(variable)
         return if (packed < 0L) -1 else (packed and 1L).toInt()
     }
 
     fun trailPosition(variable: Int): Int {
-        val packed = boolAssignments.getOrDefault(variable, -1L)
+        val packed = packedAssignment(variable)
         return if (packed < 0L) -1 else (packed ushr 32).toInt()
     }
 
@@ -68,8 +73,9 @@ internal class SearchTrail {
     fun levelEnd(level: Int): Int = if (level < decisionLevel) trailStartAtLevel[level + 1] else boolTrail.size
 
     fun contributeModel(model: SearchModel) {
-        boolAssignments.forEach { variable, packed ->
-            model.contribute(SearchBoolValue(variable), (packed and 1L) == 1L)
+        for (position in 0 until boolTrail.size) {
+            val literal = boolTrail[position]
+            model.contribute(SearchBoolValue(literal ushr 1), (literal and 1) == 0)
         }
     }
 
@@ -78,10 +84,12 @@ internal class SearchTrail {
         1 -> true
         else -> null
     }
+
     fun levelOf(literal: Int): Int {
-        val packed = boolAssignments.getOrDefault(literal ushr 1, -1L)
+        val packed = packedAssignment(literal ushr 1)
         return if (packed < 0L) 0 else packed.toInt() ushr 1
     }
+
     internal fun reasonMemory(sample: SharingMemoryObservation) {
         val arrays = sample.seenIdentities<IntArray>()
         var payload = 0L
@@ -110,19 +118,39 @@ internal class SearchTrail {
     }
 
     fun reasonFor(variable: Int): SearchExplanation? = boolReasons[variable]
+
     internal fun releaseLearning() {
         ownershipRevision++
         boolReasons = MutableIntObjectMap()
         pendingAssertions.clear()
     }
-    fun publisherOf(variable: Int): SearchComponent? = boolPublishers[variable]
+
+    fun publisherOf(variable: Int): SearchComponent? {
+        if (variable in denseBoolPublishers.indices) {
+            val code = denseBoolPublishers[variable].toInt()
+            if (code > 0) return publisherTable[code - 1]
+        }
+        return sparseBoolPublishers?.get(variable)
+    }
+
     fun retainReason(variable: Int, reason: SearchExplanation) {
         boolReasons.put(variable, reason)
         ownershipRevision++
     }
+
     fun retainPublisher(variable: Int, publisher: SearchComponent) {
-        boolPublishers.put(variable, publisher)
+        if (variable in 0 until DENSE_BOOL_LIMIT) {
+            val code = publisherCode(publisher)
+            if (code > 0) {
+                ensureDensePublishers(variable)
+                denseBoolPublishers[variable] = code.toByte()
+                return
+            }
+        }
+        val sparse = sparseBoolPublishers ?: MutableIntObjectMap<SearchComponent>().also { sparseBoolPublishers = it }
+        sparse.put(variable, publisher)
     }
+
     fun lower(variable: Int): Long? = intFacts[variable]?.lower
     fun upper(variable: Int): Long? = intFacts[variable]?.upper
     fun lowerPremise(variable: Int): SearchAtomPremise =
@@ -141,7 +169,7 @@ internal class SearchTrail {
         ownershipRevision++
         // Pack trail ordinal, decision level, and truth so citations and conflict resolution avoid extra maps.
         val packed = (boolTrail.size.toLong() shl 32) or (decisionLevel.toLong() shl 1) or value.toLong()
-        boolAssignments.put(variable, packed)
+        putPackedAssignment(variable, packed)
         val literal = (variable shl 1) or if (value == 1) 0 else 1
         boolTrail.add(literal)
         atoms?.assertion(literal)?.let {
@@ -156,9 +184,9 @@ internal class SearchTrail {
         val targetTrailSize = trailStartAtLevel[level + 1]
         for (position in boolTrail.size - 1 downTo targetTrailSize) {
             val variable = boolTrail[position] ushr 1
-            boolAssignments.remove(variable)
+            clearPackedAssignment(variable)
             boolReasons.remove(variable)
-            boolPublishers.remove(variable)
+            clearPublisher(variable)
             listener?.onUnassign(variable)
         }
         for (current in decisionLevel downTo level + 1) {
@@ -176,9 +204,14 @@ internal class SearchTrail {
 
     fun resetRoot() {
         ownershipRevision++
-        boolAssignments.clear()
+        for (position in 0 until boolTrail.size) {
+            val variable = boolTrail[position] ushr 1
+            clearPackedAssignment(variable)
+            clearPublisher(variable)
+        }
+        sparseBoolAssignments?.clear()
+        sparseBoolPublishers?.clear()
         boolReasons = MutableIntObjectMap()
-        boolPublishers.clear()
         intFacts.clear()
         priorIntFactsAtLevel.clear()
         priorIntFactsAtLevel.add(null)
@@ -247,6 +280,63 @@ internal class SearchTrail {
         return ComponentResult.Consistent
     }
 
+    private fun packedAssignment(variable: Int): Long {
+        if (variable in denseBoolAssignments.indices) return denseBoolAssignments[variable]
+        return sparseBoolAssignments?.getOrDefault(variable, -1L) ?: -1L
+    }
+
+    private fun putPackedAssignment(variable: Int, packed: Long) {
+        if (variable in 0 until DENSE_BOOL_LIMIT) {
+            ensureDenseAssignments(variable)
+            denseBoolAssignments[variable] = packed
+            return
+        }
+        val sparse = sparseBoolAssignments ?: MutableIntLongMap().also { sparseBoolAssignments = it }
+        sparse.put(variable, packed)
+    }
+
+    private fun clearPackedAssignment(variable: Int) {
+        if (variable in denseBoolAssignments.indices) {
+            denseBoolAssignments[variable] = -1L
+        } else {
+            sparseBoolAssignments?.remove(variable)
+        }
+    }
+
+    private fun ensureDenseAssignments(variable: Int) {
+        val current = denseBoolAssignments
+        if (variable < current.size) return
+        val grown = nextDenseCapacity(current.size, variable + 1)
+        val next = current.copyOf(grown)
+        next.fill(-1L, current.size, grown)
+        denseBoolAssignments = next
+    }
+
+    private fun ensureDensePublishers(variable: Int) {
+        val current = denseBoolPublishers
+        if (variable < current.size) return
+        denseBoolPublishers = current.copyOf(nextDenseCapacity(current.size, variable + 1))
+    }
+
+    private fun clearPublisher(variable: Int) {
+        if (variable in denseBoolPublishers.indices) denseBoolPublishers[variable] = 0
+        sparseBoolPublishers?.remove(variable)
+    }
+
+    private fun publisherCode(publisher: SearchComponent): Int {
+        for (index in publisherTable.indices) {
+            if (publisherTable[index] === publisher) return index + 1
+        }
+        if (publisherTable.size >= MAX_DENSE_PUBLISHERS) return 0
+        publisherTable.add(publisher)
+        return publisherTable.size
+    }
+
+    private fun nextDenseCapacity(current: Int, required: Int): Int {
+        val grown = current + (current ushr 1) + 16
+        return maxOf(required, grown).coerceAtMost(DENSE_BOOL_LIMIT)
+    }
+
     private fun SearchDecision.intVariable(): Int = when (this) {
         is SearchDecision.IntAtMost -> variable
         is SearchDecision.IntAtLeast -> variable
@@ -260,6 +350,13 @@ internal class SearchTrail {
         val lowerPremise: SearchAtomPremise = SearchAtomPremise.Unavailable,
         val upperPremise: SearchAtomPremise = SearchAtomPremise.Unavailable,
     )
+
+    private companion object {
+        const val DENSE_BOOL_LIMIT = 4_194_304
+        const val MAX_DENSE_PUBLISHERS = 127
+        val EMPTY_LONG_ARRAY = LongArray(0)
+        val EMPTY_BYTE_ARRAY = ByteArray(0)
+    }
 }
 
 internal data class PendingSearchAssertion(val decision: SearchDecision, val source: SearchComponent?) {
@@ -306,11 +403,8 @@ internal class SearchAssertionQueue : Iterable<PendingSearchAssertion> {
         head = 0
     }
     override fun iterator(): Iterator<PendingSearchAssertion> = object : Iterator<PendingSearchAssertion> {
-        private var position = 0
-        override fun hasNext(): Boolean = position < size
-        override fun next(): PendingSearchAssertion {
-            if (!hasNext()) throw NoSuchElementException()
-            return checkNotNull(data[(head + position++) % data.size])
-        }
+        private var offset = 0
+        override fun hasNext(): Boolean = offset < size
+        override fun next(): PendingSearchAssertion = checkNotNull(data[(head + offset++) % data.size])
     }
 }
