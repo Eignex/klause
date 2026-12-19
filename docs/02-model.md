@@ -202,7 +202,7 @@ For real-valued `ArrayMinMax` and `Element`, implied inequalities form a
 relaxation and complete encoders also require the selected equality. With a
 positive feasibility tolerance, finite satisfaction and optimization use
 `lowering.lowerRealExtremum` to state each real extremum as linear rows and
-indicator rows over 0/1 selectors. The float LP enforces those rows as search
+implied `Linear` rows over Boolean selectors. The float LP enforces those rows as search
 chooses an attaining operand. Numerical enumeration over the original discrete
 coordinates keeps the real extremum leaf-enforced, so ties add no discrete
 assignments.

@@ -64,8 +64,8 @@ matrix storage.
 
 Exact-linear preparation keeps templates for every source row and original column.
 Unconditional rows are installed up front; guarded, Boolean-dependent and
-disjunctive rows materialize when asserted, and a row enabled by an integer
-indicator records both bound premises and retires when the pin retracts. Bounds
+disjunctive rows materialize when asserted, and an implied row records its Boolean
+activator premise and retires when the pin retracts. Bounds
 retract with the search scope while definitions stay available to siblings. These
 definitions supply no witness authority: publication checks the original rows.
 
@@ -220,7 +220,7 @@ complete index group together.
 
 The objective-cone relaxation follows integer, Boolean and real objective support
 through supported linear and Boolean factors. Ordinary, exact and continuous rows
-extend the same closure; pinned real atoms and integer indicators retain their
+extend the same closure; pinned real atoms and implied rows retain their
 activation premises when emitted. Integer big-M reifications and optional hull
 families stay outside this projection. Disconnected rows are omitted, while a
 connected dominant component remains subject to the ordinary size and work guards.

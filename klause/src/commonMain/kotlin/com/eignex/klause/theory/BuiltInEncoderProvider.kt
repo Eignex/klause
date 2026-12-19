@@ -66,8 +66,8 @@ object BuiltInEncoderProvider : EncoderProvider {
             else -> unsupported
         }
         factor is Linear && factor.isImplied -> when (target) {
-            EncodingTarget.LINEAR -> LinearIndicatorEncoder.linearBoolImplied
-            EncodingTarget.POLYNOMIAL -> LinearIndicatorEncoder.polynomialBoolImplied
+            EncodingTarget.LINEAR -> ImpliedLinearEncoder.linearBoolImplied
+            EncodingTarget.POLYNOMIAL -> ImpliedLinearEncoder.polynomialBoolImplied
             else -> unsupported
         }
         factor is ArrayMinMax && (!factor.isReal || target != EncodingTarget.DIFFERENCE) -> selectionEncoder

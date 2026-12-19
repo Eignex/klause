@@ -333,7 +333,7 @@ Under zero feasibility tolerance, `toProblem` keeps parsed decimals in exact
 `Linear` rows, clearing denominators without rounding. Real bounds become exact
 rows and integer columns keep integrality. Indicator rows lower to implied `Linear`
 rows over Boolean literals, lowering binary indicator columns directly to Booleans
-and channeling non-binary indicator columns through reified equality; numerical rows
+and channeling non-binary indicator columns through inequality reifications; numerical rows
 enabled by a Boolean pin retain that premise, so retraction removes their authority.
 Objectives over integer backings use an exact positive multiplier when it fits, and
 an auxiliary equality otherwise; rendering

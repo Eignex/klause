@@ -11,7 +11,7 @@ import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.lowering.polynomialRow
 
-internal object LinearIndicatorEncoder {
+internal object ImpliedLinearEncoder {
     val linearBoolImplied = Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
         val factor = view as Linear
         val lit = factor.activatorLit
@@ -32,8 +32,12 @@ internal object LinearIndicatorEncoder {
         val variable = PolynomialRealFormula.BooleanVariable(SourceBoolId(Lit.variable(lit)))
         val inactive = if (Lit.isPositive(lit)) PolynomialRealFormula.Not(variable) else variable
         val rows = checkNotNull(factor.guardedForm).rows.map { row ->
-            polynomialRow(row, { id -> encoding.integer(SourceIntId(id)) },
-                { id -> encoding.real(SourceRealId(id)) }, encoding::conditional)
+            polynomialRow(
+                row,
+                { id -> encoding.integer(SourceIntId(id)) },
+                { id -> encoding.real(SourceRealId(id)) },
+                encoding::conditional,
+            )
         }
         val enabled = if (rows.size == 1) rows.single() else PolynomialRealFormula.And(rows)
         encoding.polynomial(PolynomialRealFormula.Or(listOf(inactive, enabled)))

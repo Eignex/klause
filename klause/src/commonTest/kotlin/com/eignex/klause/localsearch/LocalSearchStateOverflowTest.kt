@@ -57,7 +57,7 @@ class LocalSearchStateOverflowTest {
     }
 
     @Test
-    fun `ReifiedLinear body sum should not overflow Int`() {
+    fun `reified Linear body sum should not overflow Int`() {
         val factor = Linear.reified(
             activatorLit = Lit.make(0, true),
             coeffs = intArrayOf(BIG),
