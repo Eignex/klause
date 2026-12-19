@@ -19,7 +19,6 @@ import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.hashRemappedKey
 import com.eignex.klause.ir.materializeKey
 import com.eignex.util.arrays.binarySearchInt
-import kotlin.concurrent.Volatile
 
 /**
  * Disjunction of Boolean [literals].
@@ -34,44 +33,58 @@ class Clause(literals: IntArray) :
     Factor,
     LinearRow {
 
-    // A descending pair can serve both views without keeping a second literal array.
-    private val reversedPair = literals.size == 2 && literals[0] > literals[1]
-    private val rowLiterals = if (reversedPair) literals.copyOf() else distinctLiterals(literals.copyOf())
-
     /** Distinct literals in the order used to seed and traverse watches. */
-    val literals: IntArray = if (reversedPair) rowLiterals else inSourceOrder(literals, rowLiterals)
+    val literals: IntArray
 
-    internal val tautological: Boolean = hasComplementaryLiterals(rowLiterals)
+    internal val tautological: Boolean
+
+    private val sorted: Boolean
+
+    // −1 unknown, 0 contains atom literals, 1 only Boolean variables. A pure-Boolean clause fires at the
+    // current decision level, so dispatch can skip its level scan; atom literals may fire below it.
+    private var pureBoolMemo: Byte = -1
 
     init {
         require(literals.isNotEmpty()) { "Clause must have at least one literal" }
+        val canonical = when {
+            literals.size == 1 -> literals.copyOf()
+            literals.size == 2 && literals[0] == literals[1] -> intArrayOf(literals[0])
+            literals.size == 2 -> literals.copyOf()
+            else -> distinctLiterals(literals.copyOf())
+        }
+        val ordered = if (literals.size <= 2) canonical else inSourceOrder(literals, canonical)
+        this.literals = ordered
+        this.sorted = if (ordered.size == 2) ordered[0] < ordered[1] else ordered === canonical
+        this.tautological = if (ordered.size == 2) {
+            Lit.negate(ordered[0]) == ordered[1]
+        } else {
+            hasComplementaryLiterals(canonical)
+        }
     }
 
+    private fun sortedLiterals(): IntArray = if (sorted) literals else literals.copyOf().apply { sort() }
+
     override fun structuralKey(): StructuralKey = materializeKey(FactorKind.CLAUSE) { key ->
-        if (reversedPair) {
+        if (!sorted && literals.size == 2) {
             key.int(2)
-            key.boolLit(rowLiterals[1])
-            key.boolLit(rowLiterals[0])
+            key.boolLit(literals[1])
+            key.boolLit(literals[0])
         } else {
-            key.boolLits(rowLiterals)
+            key.boolLits(sortedLiterals())
         }
     }
 
     override fun remapStructuralHash(mapping: VarRemap): Int = hashRemappedKey(FactorKind.CLAUSE, mapping) {
-        it.constInts(distinctLiterals(mapping.lits(rowLiterals)))
+        it.constInts(distinctLiterals(mapping.lits(literals)))
     }
 
     override fun remap(mapping: VarRemap): Factor = Clause(mapping.lits(literals))
 
-    override val variables: VarList = BoolVars(clauseVariables(this.literals, rowLiterals))
-
-    // −1 unknown, 0 contains atom literals, 1 only Boolean variables. A pure-Boolean clause fires at the
-    // current decision level, so dispatch can skip its level scan; atom literals may fire below it.
-    private var pureBoolMemo: Int = -1
+    override val variables: VarList get() = BoolVars(clauseVariables(literals, sorted, tautological))
 
     /** True iff every literal is a plain bool var (variable id `< numBoolVars`), memoised. */
     fun allLiteralsBool(numBoolVars: Int): Boolean {
-        val m = pureBoolMemo
+        val m = pureBoolMemo.toInt()
         if (m >= 0) return m == 1
         var allBool = true
         for (lit in literals) {
@@ -87,30 +100,60 @@ class Clause(literals: IntArray) :
     // The clause *is* its own exact linear row `Σ literals ≥ 1`, read by presolve with no allocation.
     override val relation: LinearOp get() = LinearOp.GE
     override val bound: Long get() = 1L
-    override val size: Int get() = rowLiterals.size
-    override fun ref(k: Int): Int = Term.ofLit(rowLiterals[if (reversedPair) 1 - k else k])
+    override val size: Int get() = literals.size
+    override fun ref(k: Int): Int {
+        val lit = when {
+            sorted -> literals[k]
+            literals.size == 2 -> literals[1 - k]
+            literals.size == 3 -> kthOfThree(literals[0], literals[1], literals[2], k)
+            else -> sortedLiterals()[k]
+        }
+        return Term.ofLit(lit)
+    }
     override fun coeff(k: Int): Long = 1L
     override val isIntegerOnly: Boolean get() = false
 
-    @Volatile
-    private var cachedConstants: IntegerConstants? = null
-
-    @Volatile
-    private var cachedForm: LinearForm? = null
-
     override val constants: IntegerConstants
-        get() = cachedConstants ?: IntegerConstants(UnitConsts(size), 1L).also { cachedConstants = it }
+        get() = IntegerConstants(UnitConsts(size), 1L)
     override val linearForm: LinearForm
-        get() = cachedForm ?: LinearForm.Conjunction(listOf(this)).also { cachedForm = it }
+        get() = LinearForm.Conjunction(listOf(this))
 
     private companion object {
-        fun clauseVariables(literals: IntArray, rowLiterals: IntArray): IntArray {
+        fun kthOfThree(a: Int, b: Int, c: Int, k: Int): Int {
+            var x = a
+            var y = b
+            var z = c
+            if (x > y) {
+                val t = x
+                x = y
+                y = t
+            }
+            if (y > z) {
+                val t = y
+                y = z
+                z = t
+            }
+            if (x > y) {
+                val t = x
+                x = y
+                y = t
+            }
+            return when (k) {
+                0 -> x
+                1 -> y
+                2 -> z
+                else -> throw IndexOutOfBoundsException("Index $k out of bounds for length 3")
+            }
+        }
+
+        fun clauseVariables(literals: IntArray, sorted: Boolean, tautological: Boolean): IntArray {
             if (literals.size == 2) {
                 val first = Lit.variable(literals[0])
                 val second = Lit.variable(literals[1])
                 return if (first == second) intArrayOf(first) else intArrayOf(first, second)
             }
-            return if (literals === rowLiterals) rowLiterals.sortedLitVars() else literals.litVars()
+            if (!tautological) return IntArray(literals.size) { Lit.variable(literals[it]) }
+            return if (sorted) literals.sortedLitVars() else literals.litVars()
         }
 
         fun inSourceOrder(source: IntArray, canonical: IntArray): IntArray {

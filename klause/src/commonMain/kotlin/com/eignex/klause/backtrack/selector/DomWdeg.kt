@@ -1,5 +1,7 @@
 package com.eignex.klause.backtrack.selector
 
+import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
@@ -32,7 +34,7 @@ internal class DomWdeg : VariableSelector {
         val numInt = problem.numIntVars
         val h = IndexedMaxHeap(numBool + numInt)
         val projection = session.projection
-        for (v in 0 until numBool) h.insert(v, projection.boolOccurrences[v].size.toDouble())
+        for (v in 0 until numBool) h.insert(v, projection.boolOccurrenceCount(v).toDouble())
         for (v in 0 until numInt) h.insert(numBool + v, projection.intOccurrences[v].size.toDouble())
         heap = h
         problemRef = problem
@@ -72,7 +74,14 @@ internal class DomWdeg : VariableSelector {
     private fun applyFactorBump(problem: Problem, fid: Int) {
         val h = heap ?: return
         val factor = problem.factors[fid]
-        for (b in factor.boolVars) h.updateKey(b, h.keyOf(b) + 1.0)
+        if (factor is Clause && !factor.tautological) {
+            for (lit in factor.literals) {
+                val b = Lit.variable(lit)
+                h.updateKey(b, h.keyOf(b) + 1.0)
+            }
+        } else {
+            for (b in factor.boolVars) h.updateKey(b, h.keyOf(b) + 1.0)
+        }
         for (i in factor.intVars) {
             val id = numBoolCached + i
             h.updateKey(id, h.keyOf(id) + 1.0)

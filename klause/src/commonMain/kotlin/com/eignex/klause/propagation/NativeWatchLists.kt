@@ -10,8 +10,12 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     val literalCount: Int get() = seed.literalCount
     private val baseCount: Int get() = seed.baseCount
     private val sizes = PagedPropagationInts(literalCount)
-    private val replacements = arrayOfNulls<LongArray>(seed.pageCount)
+    private val replacementPageCount = ((seed.postingCount + REPLACEMENT_MASK) ushr REPLACEMENT_SHIFT).toInt()
+    private val replacements = arrayOfNulls<LongArray>(replacementPageCount)
     private var replacementValues = 0L
+
+    private fun replacementPageSize(page: Int): Int =
+        minOf(REPLACEMENT_SIZE.toLong(), seed.postingCount - (page.toLong() shl REPLACEMENT_SHIFT)).toInt()
     private class ContiguousPage(size: Int) {
         val entries = arrayOfNulls<LongArray>(size)
         val states = ByteArray(size)
@@ -54,21 +58,21 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     )
 
     private fun initialAt(lit: Int, offset: Int): Long {
-        val replacement = replacements[offset ushr NATIVE_POSTING_SHIFT]?.get(offset and NATIVE_POSTING_MASK) ?: 0L
+        val replacement = replacements[offset ushr REPLACEMENT_SHIFT]?.get(offset and REPLACEMENT_MASK) ?: 0L
         return if (replacement == 0L) seed.posting(lit, offset) else replacement and Long.MAX_VALUE
     }
 
     private fun setInitial(lit: Int, offset: Int, entry: Long) {
-        val index = offset ushr NATIVE_POSTING_SHIFT
+        val index = offset ushr REPLACEMENT_SHIFT
         val page = replacements[index] ?: run {
             if (seed.posting(lit, offset) == entry) return
-            LongArray(seed.pageSize(index)).also {
+            LongArray(replacementPageSize(index)).also {
                 replacements[index] = it
                 replacementValues += it.size
             }
         }
         // Valid packed watches have a nonnegative blocker and leave the high bit free.
-        page[offset and NATIVE_POSTING_MASK] = entry or Long.MIN_VALUE
+        page[offset and REPLACEMENT_MASK] = entry or Long.MIN_VALUE
     }
 
     private fun capacity(lit: Int): Int = seed.capacity(lit)
@@ -172,8 +176,8 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
 
     fun prefixWriteScratchBytes(lit: Int, index: Int): Long {
         if (index >= capacity(lit)) return 0L
-        val page = (seed.start(lit) + index) ushr NATIVE_POSTING_SHIFT
-        return if (replacements[page] == null) seed.pageSize(page).toLong() * Long.SIZE_BYTES else 0L
+        val page = (seed.start(lit) + index) ushr REPLACEMENT_SHIFT
+        return if (replacements[page] == null) replacementPageSize(page).toLong() * Long.SIZE_BYTES else 0L
     }
 
     operator fun set(lit: Int, index: Int, entry: Long) {
@@ -267,8 +271,8 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     private fun paidPrefix(lit: Int, capacity: Int): Boolean {
         if (capacity == 0) return true
         val start = seed.start(lit)
-        val first = start ushr NATIVE_POSTING_SHIFT
-        val last = (start + capacity - 1) ushr NATIVE_POSTING_SHIFT
+        val first = start ushr REPLACEMENT_SHIFT
+        val last = (start + capacity - 1) ushr REPLACEMENT_SHIFT
         for (page in first..last) if (replacements[page] == null) return false
         return true
     }
@@ -624,6 +628,9 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     }
 
     private companion object {
+        const val REPLACEMENT_SHIFT = 7
+        const val REPLACEMENT_SIZE = 1 shl REPLACEMENT_SHIFT
+        const val REPLACEMENT_MASK = REPLACEMENT_SIZE - 1
         const val TAIL_SHIFT = 6
         const val TAIL_SIZE = 1 shl TAIL_SHIFT
         const val TAIL_MASK = TAIL_SIZE - 1

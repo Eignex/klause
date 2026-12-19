@@ -220,6 +220,17 @@ class NativeWatchListsTest {
         assertEquals(0L, watchMemory(watches, metric))
     }
 
+    @Test
+    fun `copy on write replacement pages should allocate at 128 posting granularity`() {
+        val clauses = Array(200) { Clause(intArrayOf(0, 2)) }
+        val watches = NativeWatchLists(clauses, 4)
+
+        val scratch = watches.prefixWriteScratchBytes(0, 0)
+        watches.refreshBlocker(0, 0, packNativeWatch(0, 2))
+
+        assertEquals(128L * Long.SIZE_BYTES, scratch)
+    }
+
     private fun watchMemory(watches: NativeWatchLists, metric: String = "ownedReferenceSlots"): Long {
         val sample = SharingMemoryObservation(1_000L, 32, { false }, {})
         val memory = assertNotNull(sample.snapshot { watches.sharingMemory(sample) { false } }.completeValues)

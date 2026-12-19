@@ -210,13 +210,13 @@ internal class ClausePrimalWalk(
     }
 
     private fun deriveUnits(cancellation: ExecutionControl) {
-        visits += 2L * values.size + 2L * factors.size + costs.size + pins.bools.size
+        visits += 2L * values.size + 2L * factors.size + costs.size + pins.numBools
         val assignments = IntArray(values.size) { -1 }
         val remaining = IntArray(factors.size) { (factors[it] as Clause).literals.size }
         satisfied.clear()
         val queue = IntArrayDeque()
         for (variable in costs) queue.addLast(Lit.make(variable, values[variable]))
-        for ((variable, value) in pins.bools) queue.addLast(Lit.make(variable, value))
+        pins.forEachBool { variable, value -> queue.addLast(Lit.make(variable, value)) }
         fixed.clear()
         while (queue.isNotEmpty()) {
             if (cancellation()) {
