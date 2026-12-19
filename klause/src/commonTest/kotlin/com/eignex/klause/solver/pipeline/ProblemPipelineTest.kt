@@ -2,13 +2,13 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.propagation.BakedProblem
@@ -442,9 +442,9 @@ class ProblemPipelineTest {
             numBoolVars = 1,
             intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), null, openUpper),
             factors = arrayOf(
-                ReifiedRealLinear(
-                    aux = 0,
-                    vars = intArrayOf(0),
+                Linear.reified(
+                    activatorLit = Lit.make(0, true),
+                    intVars = intArrayOf(0),
                     intCoeffs = doubleArrayOf(0.5),
                     realVars = intArrayOf(0),
                     realCoeffs = doubleArrayOf(1.0),

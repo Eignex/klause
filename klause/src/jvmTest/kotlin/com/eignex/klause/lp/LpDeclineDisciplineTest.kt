@@ -3,7 +3,6 @@ package com.eignex.klause.lp
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.formats.mps.MpsConstraint
 import com.eignex.klause.formats.mps.MpsModel
 import com.eignex.klause.formats.mps.MpsObjective
@@ -12,6 +11,7 @@ import com.eignex.klause.formats.mps.toProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpEngine
@@ -325,9 +325,9 @@ class LpDeclineDisciplineTest {
             0,
             emptyArray(),
             arrayOf<Factor>(
-                ReifiedRealLinear(
-                    aux = 0,
-                    vars = IntArray(0),
+                Linear.reified(
+                    activatorLit = Lit.make(0, true),
+                    intVars = IntArray(0),
                     intCoeffs = DoubleArray(0),
                     realVars = intArrayOf(0),
                     realCoeffs = doubleArrayOf(1.0),

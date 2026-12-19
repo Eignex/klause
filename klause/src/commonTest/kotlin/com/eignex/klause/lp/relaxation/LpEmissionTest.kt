@@ -2,10 +2,10 @@ package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
-import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.RelaxationProjection
 import com.eignex.klause.lp.RelaxationProjectionProvider
@@ -138,8 +138,8 @@ class LpEmissionTest {
             1,
             arrayOf(IntDomain(0, 10)),
             arrayOf<Factor>(
-                ReifiedRealLinear(
-                    0,
+                Linear.reified(
+                    Lit.make(0, true),
                     intArrayOf(0),
                     doubleArrayOf(1.0),
                     intArrayOf(),
@@ -201,8 +201,8 @@ class LpEmissionTest {
             2,
             arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
             arrayOf<Factor>(
-                ReifiedRealLinear(
-                    0,
+                Linear.reified(
+                    Lit.make(0, true),
                     intArrayOf(0),
                     doubleArrayOf(1.0),
                     intArrayOf(),
@@ -236,8 +236,8 @@ class LpEmissionTest {
             1,
             arrayOf(IntDomain(0, 10)),
             arrayOf<Factor>(
-                ReifiedRealLinear(
-                    0,
+                Linear.reified(
+                    Lit.make(0, true),
                     intArrayOf(0),
                     doubleArrayOf(1.0),
                     intArrayOf(),

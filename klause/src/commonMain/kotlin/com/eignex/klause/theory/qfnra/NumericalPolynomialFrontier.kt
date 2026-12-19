@@ -67,9 +67,14 @@ internal class NumericalPolynomialFrontier(
                 val value = point.value + objectiveConstant
                 if (accept(point.point)) return NumericalPolynomialCompletion.WITNESS
                 if (canClose(value)) continue
-                val interior = interiorProposal(node, costs, point.value + objectiveGap(value) * 0.5)
-                if (interior != null && accept(interior)) return NumericalPolynomialCompletion.WITNESS
-                if (interior != null && canClose(value)) continue
+                when (val interior = interiorProposal(node, costs, point.value + objectiveGap(value) * 0.5)) {
+                    InteriorProposal.Infeasible -> continue
+                    is InteriorProposal.Point -> {
+                        if (accept(interior.point)) return NumericalPolynomialCompletion.WITNESS
+                        if (canClose(value)) continue
+                    }
+                    InteriorProposal.None -> Unit
+                }
                 if (envelope.circulars.isNotEmpty() && child.boxes === root) {
                     if (circularProposal(node, costs, point.point, accept)) return NumericalPolynomialCompletion.WITNESS
                     if (canClose(value)) continue
@@ -384,8 +389,18 @@ internal class NumericalPolynomialFrontier(
         return solve(node, costs)
     }
 
-    private fun interiorProposal(node: NumericalPolynomialNode, objective: DoubleArray, cutoff: Double): DoubleArray? {
-        if (node.rows.none { it.strict }) return null
+    private sealed interface InteriorProposal {
+        class Point(val point: DoubleArray) : InteriorProposal
+        data object Infeasible : InteriorProposal
+        data object None : InteriorProposal
+    }
+
+    private fun interiorProposal(
+        node: NumericalPolynomialNode,
+        objective: DoubleArray,
+        cutoff: Double,
+    ): InteriorProposal {
+        if (node.rows.none { it.strict }) return InteriorProposal.None
         val margin = node.bounds.size
         arithmetic.matrixCells(node.rows.size.toLong(), margin.toLong() + node.rows.size + 2)
         val rows = node.rows.map { row ->
@@ -396,17 +411,21 @@ internal class NumericalPolynomialFrontier(
         val bounds = node.bounds + NumericalEnvelopeInterval(0.0, 1.0)
         val costs = DoubleArray(margin + 1)
         costs[margin] = -1.0
-        fun interior(region: List<NumericalEnvelopeRow>): DoubleArray? =
-            (solve(NumericalPolynomialNode(bounds, region), costs) as? NumericalEnvelopeResult.Optimum)
-                ?.point?.takeIf { it[margin] > 0.0 }
         val terms = objective.indices.filter { objective[it] != 0.0 }
         // A zero gap asks for a point on the float optimum's face.
         if (terms.isNotEmpty() && cutoff.isFinite()) {
             val cutoffRow = NumericalEnvelopeRow(terms.toIntArray(),
                 DoubleArray(terms.size) { objective[terms[it]] }, Relation.LE, cutoff)
-            interior(rows + cutoffRow)?.let { return it }
+            val face = solve(NumericalPolynomialNode(bounds, rows + cutoffRow), costs)
+                as? NumericalEnvelopeResult.Optimum
+            if (face != null && face.point[margin] > 0.0) return InteriorProposal.Point(face.point)
         }
-        return interior(rows)
+        return when (val full = solve(NumericalPolynomialNode(bounds, rows), costs)) {
+            NumericalEnvelopeResult.Infeasible -> InteriorProposal.Infeasible
+            is NumericalEnvelopeResult.Optimum ->
+                if (full.point[margin] > 0.0) InteriorProposal.Point(full.point) else InteriorProposal.Infeasible
+            else -> InteriorProposal.None
+        }
     }
 
     private fun solve(

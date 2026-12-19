@@ -5,7 +5,6 @@ import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
-import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
@@ -83,15 +82,15 @@ class QfLiraSolverTest {
     @Test
     fun `rows sharing coefficients should keep distinct strict implications after bound strengthening`() {
         val source = Problem(5, 0, emptyArray(), arrayOf(
-            ReifiedRealLinear(0, intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
+            Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
                 LinearOp.LE, 1.0),
-            ReifiedRealLinear(1, intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0),
+            Linear.reified(Lit.make(1, true), intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0),
                 LinearOp.GE, 2.0),
-            ReifiedRealLinear(2, intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(2.0, -3.0),
-                LinearOp.LE, -4.0, strict = true),
-            ReifiedRealLinear(3, intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(2.0, -3.0),
-                LinearOp.LE, -4.0),
-            ReifiedRealLinear(4, intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0),
+            Linear.reified(Lit.make(2, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
+                doubleArrayOf(2.0, -3.0), LinearOp.LE, -4.0, strict = true),
+            Linear.reified(Lit.make(3, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
+                doubleArrayOf(2.0, -3.0), LinearOp.LE, -4.0),
+            Linear.reified(Lit.make(4, true), intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0),
                 LinearOp.GE, 2.0, strict = true),
         ), numRealVars = 2, realLower = DoubleArray(2) { Double.NEGATIVE_INFINITY },
             realUpper = DoubleArray(2) { Double.POSITIVE_INFINITY })
@@ -114,12 +113,12 @@ class QfLiraSolverTest {
     @Test
     fun `prepared rows with shared coefficients should preserve distinct strict thresholds`() {
         val source = Problem(3, intBounds = openBounds(0), factors = arrayOf(
-            ReifiedRealLinear(0, intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, -1.0),
-                LinearOp.LE, 1.0),
-            ReifiedRealLinear(1, intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, -1.0),
-                LinearOp.GE, 2.0),
-            ReifiedRealLinear(2, intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, -1.0),
-                LinearOp.LE, 2.0, strict = true),
+            Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
+                doubleArrayOf(1.0, -1.0), LinearOp.LE, 1.0),
+            Linear.reified(Lit.make(1, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
+                doubleArrayOf(1.0, -1.0), LinearOp.GE, 2.0),
+            Linear.reified(Lit.make(2, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
+                doubleArrayOf(1.0, -1.0), LinearOp.LE, 2.0, strict = true),
         ), numRealVars = 2, realLower = DoubleArray(2) { Double.NEGATIVE_INFINITY },
             realUpper = DoubleArray(2) { Double.POSITIVE_INFINITY })
         val prepared = assertNotNull(prepareExactLiraSource(source, ExecutionControl.Never))
@@ -141,10 +140,10 @@ class QfLiraSolverTest {
     fun `affine guard implications should use current bound premises after backtracking`() {
         for (strict in listOf(false, true)) {
             val source = Problem(3, 0, emptyArray(), arrayOf(
-                ReifiedRealLinear(0, intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(2.0, -3.0),
-                    LinearOp.LE, 1.0, strict),
-                ReifiedRealLinear(1, intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(-4.0, 6.0),
-                    LinearOp.GE, -2.0, strict),
+                Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
+                    doubleArrayOf(2.0, -3.0), LinearOp.LE, 1.0, strict),
+                Linear.reified(Lit.make(1, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
+                    doubleArrayOf(-4.0, 6.0), LinearOp.GE, -2.0, strict),
             ), numRealVars = 2, realLower = DoubleArray(2) { Double.NEGATIVE_INFINITY },
                 realUpper = DoubleArray(2) { Double.POSITIVE_INFINITY })
             ExactLiraSearchComponent(source).use { component ->
@@ -178,9 +177,9 @@ class QfLiraSolverTest {
                     listOf(BigFraction.ONE, BigFraction.ofLong(2)), LinearOp.LE, BigFraction.ONE, strict),
                 ExactLinear.of(intArrayOf(Term.ofRealVar(1)), listOf(BigFraction.ONE),
                     LinearOp.EQ, BigFraction.ZERO),
-                ReifiedRealLinear(0, intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
+                Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
                     LinearOp.LE, 1.0, strict),
-                ReifiedRealLinear(1, intArrayOf(), doubleArrayOf(), intArrayOf(2), doubleArrayOf(1.0),
+                Linear.reified(Lit.make(1, true), intArrayOf(), doubleArrayOf(), intArrayOf(2), doubleArrayOf(1.0),
                     LinearOp.LE, 3.0),
             ), numRealVars = 3, realLower = DoubleArray(3) { Double.NEGATIVE_INFINITY },
                 realUpper = DoubleArray(3) { Double.POSITIVE_INFINITY })
@@ -232,13 +231,13 @@ class QfLiraSolverTest {
     @Test
     fun `incremental prepared rows should consume a strict consequence before Boolean completion`() {
         val source = Problem(5, 0, emptyArray(), arrayOf(
-            ReifiedRealLinear(0, intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
+            Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
                 LinearOp.LE, 1.0),
-            ReifiedRealLinear(1, intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0),
+            Linear.reified(Lit.make(1, true), intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0),
                 LinearOp.GE, 2.0),
-            ReifiedRealLinear(2, intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(2.0, -3.0),
-                LinearOp.LE, -4.0, strict = true),
-            ReifiedRealLinear(3, intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0),
+            Linear.reified(Lit.make(2, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
+                doubleArrayOf(2.0, -3.0), LinearOp.LE, -4.0, strict = true),
+            Linear.reified(Lit.make(3, true), intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0),
                 LinearOp.GE, 2.0, strict = true),
         ), numRealVars = 2, realLower = DoubleArray(2) { Double.NEGATIVE_INFINITY },
             realUpper = DoubleArray(2) { Double.POSITIVE_INFINITY })
@@ -287,13 +286,13 @@ class QfLiraSolverTest {
     @Test
     fun `incremental prepared rows should reuse a compatible strict comparison decline`() {
         val source = Problem(5, 0, emptyArray(), arrayOf(
-            ReifiedRealLinear(0, intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
+            Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
                 LinearOp.LE, 1.0),
-            ReifiedRealLinear(1, intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0),
+            Linear.reified(Lit.make(1, true), intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0),
                 LinearOp.GE, 2.0),
-            ReifiedRealLinear(2, intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(2.0, -3.0),
-                LinearOp.LE, -4.0, strict = true),
-            ReifiedRealLinear(3, intArrayOf(), doubleArrayOf(), intArrayOf(2), doubleArrayOf(1.0),
+            Linear.reified(Lit.make(2, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
+                doubleArrayOf(2.0, -3.0), LinearOp.LE, -4.0, strict = true),
+            Linear.reified(Lit.make(3, true), intArrayOf(), doubleArrayOf(), intArrayOf(2), doubleArrayOf(1.0),
                 LinearOp.LE, 1.0),
         ), numRealVars = 3, realLower = DoubleArray(3) { Double.NEGATIVE_INFINITY },
             realUpper = DoubleArray(3) { Double.POSITIVE_INFINITY })
@@ -316,13 +315,13 @@ class QfLiraSolverTest {
     @Test
     fun `a strict bound should enable a guard after a closed endpoint declined`() {
         val model = Problem(4, 0, emptyArray(), arrayOf(
-            ReifiedRealLinear(0, intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
+            Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
                 LinearOp.LE, 1.0),
-            ReifiedRealLinear(1, intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0),
+            Linear.reified(Lit.make(1, true), intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0),
                 LinearOp.GE, 2.0),
-            ReifiedRealLinear(2, intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(2.0, -3.0),
-                LinearOp.LE, -4.0, strict = true),
-            ReifiedRealLinear(3, intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0),
+            Linear.reified(Lit.make(2, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
+                doubleArrayOf(2.0, -3.0), LinearOp.LE, -4.0, strict = true),
+            Linear.reified(Lit.make(3, true), intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0),
                 LinearOp.GE, 2.0, strict = true),
         ), numRealVars = 2, realLower = DoubleArray(2) { Double.NEGATIVE_INFINITY },
             realUpper = DoubleArray(2) { Double.POSITIVE_INFINITY })
@@ -344,12 +343,12 @@ class QfLiraSolverTest {
     @Test
     fun `automatic partial propagation should complete the sole component after its own implication`() {
         val model = Problem(3, 0, emptyArray(), arrayOf(
-            ReifiedRealLinear(0, intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
+            Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
                 LinearOp.LE, 1.0),
-            ReifiedRealLinear(1, intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0),
+            Linear.reified(Lit.make(1, true), intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0),
                 LinearOp.GE, 2.0),
-            ReifiedRealLinear(2, intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(2.0, -3.0),
-                LinearOp.LE, -4.0),
+            Linear.reified(Lit.make(2, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
+                doubleArrayOf(2.0, -3.0), LinearOp.LE, -4.0),
         ), numRealVars = 2, realLower = DoubleArray(2) { Double.NEGATIVE_INFINITY },
             realUpper = DoubleArray(2) { Double.POSITIVE_INFINITY })
         for (cached in listOf(false, true)) {
@@ -394,12 +393,12 @@ class QfLiraSolverTest {
     @Test
     fun `partial interval propagation should publish a guard with both active bound premises`() {
         val model = Problem(3, 0, emptyArray(), arrayOf(
-            ReifiedRealLinear(0, intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
+            Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
                 LinearOp.LE, 1.0),
-            ReifiedRealLinear(1, intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0),
+            Linear.reified(Lit.make(1, true), intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0),
                 LinearOp.GE, 2.0),
-            ReifiedRealLinear(2, intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(2.0, -3.0),
-                LinearOp.LE, -4.0),
+            Linear.reified(Lit.make(2, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
+                doubleArrayOf(2.0, -3.0), LinearOp.LE, -4.0),
         ), numRealVars = 2, realLower = DoubleArray(2) { Double.NEGATIVE_INFINITY },
             realUpper = DoubleArray(2) { Double.POSITIVE_INFINITY })
         ExactLiraSearchComponent(model).use { component ->
@@ -441,7 +440,7 @@ class QfLiraSolverTest {
     fun `wide Boolean source rows should retain both reification directions in exact arithmetic`() {
         val wide = parseBigInt("18446744073709551616")
         val factor = ReifiedPseudoBoolean(0, arrayOf(wide), intArrayOf(Lit.make(1, false)), PbOp.EQ, wide)
-        val real = ReifiedRealLinear(0, intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
+        val real = Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
             LinearOp.LE, 0.0)
         val problem = Problem(2, 0, emptyArray(), arrayOf(factor, real),
             numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
@@ -689,9 +688,9 @@ class QfLiraSolverTest {
             intBounds = openBounds(2),
             factors = arrayOf(
                 ReifiedLinear(0, intArrayOf(2, -2), intArrayOf(0, 1), LinearOp.EQ, 1),
-                ReifiedRealLinear(
-                    aux = 1,
-                    vars = intArrayOf(),
+                Linear.reified(
+                    activatorLit = Lit.make(1, true),
+                    intVars = intArrayOf(),
                     intCoeffs = doubleArrayOf(),
                     realVars = intArrayOf(0),
                     realCoeffs = doubleArrayOf(1.0),
@@ -867,7 +866,7 @@ class QfLiraSolverTest {
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(0.0, 0.0),
             factors = arrayOf(
-                ReifiedRealLinear(0, intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
                     doubleArrayOf(1.0, 2.0), LinearOp.LE, 0.0, strict = true),
             ),
         )

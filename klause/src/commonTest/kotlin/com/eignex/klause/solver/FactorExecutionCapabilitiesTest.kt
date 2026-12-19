@@ -87,8 +87,8 @@ class FactorExecutionCapabilitiesTest {
                 2,
                 Power.Coordinate.Real(com.eignex.klause.ir.SourceRealId(1)),
             ),
-            ReifiedRealLinear(
-                0,
+            Linear.reified(
+                Lit.make(0, true),
                 intArrayOf(0),
                 doubleArrayOf(1.0),
                 intArrayOf(0),

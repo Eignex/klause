@@ -3,7 +3,6 @@ package com.eignex.klause.presolve
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
-import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
@@ -311,11 +310,13 @@ class MatrixBooleanPassesTest {
                 ReifiedLinear(0, intArrayOf(1), intArrayOf(0), LinearOp.GE, 4),
                 ReifiedLinear(1, intArrayOf(1), intArrayOf(0), LinearOp.GE, 9),
                 Clause(intArrayOf(pos(0), pos(1))),
-                ReifiedRealLinear(
-                    0, intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 2.5,
+                Linear.reified(
+                    Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
+                    LinearOp.GE, 2.5,
                 ),
-                ReifiedRealLinear(
-                    1, intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 6.0,
+                Linear.reified(
+                    Lit.make(1, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
+                    LinearOp.GE, 6.0,
                 ),
             ),
             numRealVars = 1,

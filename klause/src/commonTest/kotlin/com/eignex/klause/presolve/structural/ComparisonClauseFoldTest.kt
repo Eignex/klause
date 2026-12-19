@@ -5,7 +5,6 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
-import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -339,8 +338,9 @@ class ComparisonClauseFoldTest {
             numIntVars = 2,
             intDomains = Array(2) { IntDomain(0, 3) },
             factors = listOf(
-                ReifiedRealLinear(
-                    0, intArrayOf(0), doubleArrayOf(0.5), intArrayOf(), doubleArrayOf(), LinearOp.LE, 1.0,
+                Linear.reified(
+                    Lit.make(0, true), intArrayOf(0), doubleArrayOf(0.5), intArrayOf(), doubleArrayOf(),
+                    LinearOp.LE, 1.0,
                 ),
                 reif(0, 0, LinearOp.LE, 1),
                 reif(1, 1, LinearOp.LE, 1),

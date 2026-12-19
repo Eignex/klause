@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -330,8 +330,8 @@ class PreparedSearchRegistrationTest {
             numIntVars = 0,
             intDomains = emptyArray(),
             factors = arrayOf(
-                ReifiedRealLinear(
-                    0,
+                Linear.reified(
+                    Lit.make(0, true),
                     intArrayOf(),
                     doubleArrayOf(),
                     intArrayOf(0),
@@ -371,8 +371,8 @@ class PreparedSearchRegistrationTest {
             numIntVars = 0,
             intDomains = emptyArray(),
             factors = arrayOf(
-                ReifiedRealLinear(
-                    0,
+                Linear.reified(
+                    Lit.make(0, true),
                     intArrayOf(),
                     doubleArrayOf(),
                     intArrayOf(0),

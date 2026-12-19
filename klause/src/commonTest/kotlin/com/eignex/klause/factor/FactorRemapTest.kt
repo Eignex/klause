@@ -7,7 +7,6 @@ import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
-import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.GaussianXor
@@ -207,9 +206,9 @@ class FactorRemapTest {
             op = LinearOp.LE,
             bound = 7.5,
         ),
-        "ReifiedRealLinear" to ReifiedRealLinear(
-            aux = 1,
-            vars = intArrayOf(5, 0),
+        "Linear(reifiedReal)" to Linear.reified(
+            activatorLit = Lit.make(1, true),
+            intVars = intArrayOf(5, 0),
             intCoeffs = doubleArrayOf(1.5, -2.0),
             realVars = intArrayOf(3, 6),
             realCoeffs = doubleArrayOf(0.25, 4.0),

@@ -137,8 +137,6 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
 
     is RealFiniteDomain -> NoInvariant
 
-    is ReifiedRealLinear -> RealRowInvariant(vars, intCoeffs, realVars, realCoeffs, op, bound, strict, aux)
-
     is GaussianXor,
     is SymmetryHandling,
     -> NoInvariant

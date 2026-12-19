@@ -1,8 +1,8 @@
 package com.eignex.klause.lp.optimization
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.SourceLpBudget
@@ -44,7 +44,7 @@ class LinearBooleanCutsTest {
 
     private fun model(refutation: Boolean = false): Problem = Problem(1, 0, emptyArray(), buildList {
         for (id in 0..1) {
-            add(ReifiedRealLinear(0, intArrayOf(), doubleArrayOf(), intArrayOf(id),
+            add(Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(id),
                 doubleArrayOf(1.0), LinearOp.LE, 0.0))
         }
         for (sign in listOf(-1.0, 1.0)) {

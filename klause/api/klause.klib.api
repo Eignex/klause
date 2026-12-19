@@ -7636,6 +7636,7 @@ final class com.eignex.klause.factor.arithmetic/Linear : com.eignex.klause.ir/Fa
         final fun real(kotlin/IntArray, kotlin/DoubleArray, kotlin/IntArray, kotlin/DoubleArray, com.eignex.klause.ir/LinearOp, kotlin/Double, kotlin/Boolean = ..., com.eignex.klause.factor.arithmetic/Linear.Reification = ..., kotlin/Int = ..., kotlin/IntArray = ..., kotlin/DoubleArray = ...): com.eignex.klause.factor.arithmetic/Linear // com.eignex.klause.factor.arithmetic/Linear.Companion.real|real(kotlin.IntArray;kotlin.DoubleArray;kotlin.IntArray;kotlin.DoubleArray;com.eignex.klause.ir.LinearOp;kotlin.Double;kotlin.Boolean;com.eignex.klause.factor.arithmetic.Linear.Reification;kotlin.Int;kotlin.IntArray;kotlin.DoubleArray){}[0]
         final fun realInterval(kotlin/IntArray, kotlin/DoubleArray, kotlin/IntArray, kotlin/DoubleArray, kotlin/Double?, kotlin/Double?, kotlin/Boolean = ..., kotlin/Boolean = ..., com.eignex.klause.factor.arithmetic/Linear.Reification = ..., kotlin/Int = ..., kotlin/IntArray = ..., kotlin/DoubleArray = ...): com.eignex.klause.factor.arithmetic/Linear // com.eignex.klause.factor.arithmetic/Linear.Companion.realInterval|realInterval(kotlin.IntArray;kotlin.DoubleArray;kotlin.IntArray;kotlin.DoubleArray;kotlin.Double?;kotlin.Double?;kotlin.Boolean;kotlin.Boolean;com.eignex.klause.factor.arithmetic.Linear.Reification;kotlin.Int;kotlin.IntArray;kotlin.DoubleArray){}[0]
         final fun reified(kotlin/Int, kotlin/IntArray, kotlin/Array<com.ionspin.kotlin.bignum.integer/BigInteger>, com.eignex.klause.ir/LinearOp, com.ionspin.kotlin.bignum.integer/BigInteger): com.eignex.klause.factor.arithmetic/Linear // com.eignex.klause.factor.arithmetic/Linear.Companion.reified|reified(kotlin.Int;kotlin.IntArray;kotlin.Array<com.ionspin.kotlin.bignum.integer.BigInteger>;com.eignex.klause.ir.LinearOp;com.ionspin.kotlin.bignum.integer.BigInteger){}[0]
+        final fun reified(kotlin/Int, kotlin/IntArray, kotlin/DoubleArray, kotlin/IntArray, kotlin/DoubleArray, com.eignex.klause.ir/LinearOp, kotlin/Double, kotlin/Boolean = ...): com.eignex.klause.factor.arithmetic/Linear // com.eignex.klause.factor.arithmetic/Linear.Companion.reified|reified(kotlin.Int;kotlin.IntArray;kotlin.DoubleArray;kotlin.IntArray;kotlin.DoubleArray;com.eignex.klause.ir.LinearOp;kotlin.Double;kotlin.Boolean){}[0]
         final fun reified(kotlin/Int, kotlin/IntArray, kotlin/IntArray, com.eignex.klause.ir/LinearOp, kotlin/Int): com.eignex.klause.factor.arithmetic/Linear // com.eignex.klause.factor.arithmetic/Linear.Companion.reified|reified(kotlin.Int;kotlin.IntArray;kotlin.IntArray;com.eignex.klause.ir.LinearOp;kotlin.Int){}[0]
         final fun reified(kotlin/Int, kotlin/LongArray, kotlin/IntArray, com.eignex.klause.ir/LinearOp, kotlin/Long): com.eignex.klause.factor.arithmetic/Linear // com.eignex.klause.factor.arithmetic/Linear.Companion.reified|reified(kotlin.Int;kotlin.LongArray;kotlin.IntArray;com.eignex.klause.ir.LinearOp;kotlin.Long){}[0]
     }
@@ -7860,34 +7861,6 @@ final class com.eignex.klause.factor.arithmetic/ReifiedPseudoBoolean : com.eigne
     final fun remapStructuralHash(com.eignex.klause.ir/VarRemap): kotlin/Int // com.eignex.klause.factor.arithmetic/ReifiedPseudoBoolean.remapStructuralHash|remapStructuralHash(com.eignex.klause.ir.VarRemap){}[0]
     final fun residualNow(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, kotlin/Int): kotlin/Int // com.eignex.klause.factor.arithmetic/ReifiedPseudoBoolean.residualNow|residualNow(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;kotlin.Int){}[0]
     final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.arithmetic/ReifiedPseudoBoolean.structuralKey|structuralKey(){}[0]
-}
-
-final class com.eignex.klause.factor.arithmetic/ReifiedRealLinear : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.arithmetic/ReifiedRealLinear|null[0]
-    constructor <init>(kotlin/Int, kotlin/IntArray, kotlin/DoubleArray, kotlin/IntArray, kotlin/DoubleArray, com.eignex.klause.ir/LinearOp, kotlin/Double, kotlin/Boolean = ...) // com.eignex.klause.factor.arithmetic/ReifiedRealLinear.<init>|<init>(kotlin.Int;kotlin.IntArray;kotlin.DoubleArray;kotlin.IntArray;kotlin.DoubleArray;com.eignex.klause.ir.LinearOp;kotlin.Double;kotlin.Boolean){}[0]
-
-    final val aux // com.eignex.klause.factor.arithmetic/ReifiedRealLinear.aux|{}aux[0]
-        final fun <get-aux>(): kotlin/Int // com.eignex.klause.factor.arithmetic/ReifiedRealLinear.aux.<get-aux>|<get-aux>(){}[0]
-    final val bound // com.eignex.klause.factor.arithmetic/ReifiedRealLinear.bound|{}bound[0]
-        final fun <get-bound>(): kotlin/Double // com.eignex.klause.factor.arithmetic/ReifiedRealLinear.bound.<get-bound>|<get-bound>(){}[0]
-    final val intCoeffs // com.eignex.klause.factor.arithmetic/ReifiedRealLinear.intCoeffs|{}intCoeffs[0]
-        final fun <get-intCoeffs>(): kotlin/DoubleArray // com.eignex.klause.factor.arithmetic/ReifiedRealLinear.intCoeffs.<get-intCoeffs>|<get-intCoeffs>(){}[0]
-    final val linearForm // com.eignex.klause.factor.arithmetic/ReifiedRealLinear.linearForm|{}linearForm[0]
-        final fun <get-linearForm>(): com.eignex.klause.ir/LinearForm // com.eignex.klause.factor.arithmetic/ReifiedRealLinear.linearForm.<get-linearForm>|<get-linearForm>(){}[0]
-    final val op // com.eignex.klause.factor.arithmetic/ReifiedRealLinear.op|{}op[0]
-        final fun <get-op>(): com.eignex.klause.ir/LinearOp // com.eignex.klause.factor.arithmetic/ReifiedRealLinear.op.<get-op>|<get-op>(){}[0]
-    final val realCoeffs // com.eignex.klause.factor.arithmetic/ReifiedRealLinear.realCoeffs|{}realCoeffs[0]
-        final fun <get-realCoeffs>(): kotlin/DoubleArray // com.eignex.klause.factor.arithmetic/ReifiedRealLinear.realCoeffs.<get-realCoeffs>|<get-realCoeffs>(){}[0]
-    final val realVars // com.eignex.klause.factor.arithmetic/ReifiedRealLinear.realVars|{}realVars[0]
-        final fun <get-realVars>(): kotlin/IntArray // com.eignex.klause.factor.arithmetic/ReifiedRealLinear.realVars.<get-realVars>|<get-realVars>(){}[0]
-    final val strict // com.eignex.klause.factor.arithmetic/ReifiedRealLinear.strict|{}strict[0]
-        final fun <get-strict>(): kotlin/Boolean // com.eignex.klause.factor.arithmetic/ReifiedRealLinear.strict.<get-strict>|<get-strict>(){}[0]
-    final val variables // com.eignex.klause.factor.arithmetic/ReifiedRealLinear.variables|{}variables[0]
-        final fun <get-variables>(): com.eignex.klause.ir/VarList // com.eignex.klause.factor.arithmetic/ReifiedRealLinear.variables.<get-variables>|<get-variables>(){}[0]
-    final val vars // com.eignex.klause.factor.arithmetic/ReifiedRealLinear.vars|{}vars[0]
-        final fun <get-vars>(): kotlin/IntArray // com.eignex.klause.factor.arithmetic/ReifiedRealLinear.vars.<get-vars>|<get-vars>(){}[0]
-
-    final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor.arithmetic/ReifiedRealLinear.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
-    final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.arithmetic/ReifiedRealLinear.structuralKey|structuralKey(){}[0]
 }
 
 final class com.eignex.klause.factor.bool/Cardinality : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.bool/Cardinality|null[0]

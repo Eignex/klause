@@ -2,7 +2,6 @@ package com.eignex.klause.theory.qflra
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
-import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -44,9 +43,9 @@ class ExactLpInputAdapterTest {
 
     @Test
     fun `strict activated theory rows should retain their source premise`() {
-        val row = ReifiedRealLinear(
-            aux = 0,
-            vars = intArrayOf(),
+        val row = Linear.reified(
+            activatorLit = Lit.make(0, true),
+            intVars = intArrayOf(),
             intCoeffs = doubleArrayOf(),
             realVars = intArrayOf(0),
             realCoeffs = doubleArrayOf(1.0),

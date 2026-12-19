@@ -4,10 +4,10 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackRecipe
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.portfolio.BacktrackWorkerConfig
 import com.eignex.klause.portfolio.SharedObjectiveBound
@@ -38,9 +38,9 @@ class LpShavingTest {
             intDomains = arrayOf(IntDomain(0, 4)),
             factors = arrayOf<Factor>(
                 Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 4),
-                ReifiedRealLinear(
-                    aux = 0,
-                    vars = IntArray(0),
+                Linear.reified(
+                    activatorLit = Lit.make(0, true),
+                    intVars = IntArray(0),
                     intCoeffs = DoubleArray(0),
                     realVars = intArrayOf(0),
                     realCoeffs = doubleArrayOf(1.0),

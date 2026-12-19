@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
@@ -287,9 +286,9 @@ class ComponentPlanTest {
             numBoolVars = 1,
             intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(10), null, null),
             factors = arrayOf(
-                ReifiedRealLinear(
-                    aux = 0,
-                    vars = intArrayOf(0),
+                Linear.reified(
+                    activatorLit = Lit.make(0, true),
+                    intVars = intArrayOf(0),
                     intCoeffs = doubleArrayOf(0.5),
                     realVars = intArrayOf(0),
                     realCoeffs = doubleArrayOf(1.0),

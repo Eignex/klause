@@ -9,7 +9,6 @@ import com.eignex.klause.factor.arithmetic.LinearStorage
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
-import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
@@ -287,15 +286,6 @@ internal object PresolveMatrixCodec {
                 control = scan,
             )
 
-            is ReifiedRealLinear -> matrix.addRow(
-                row = rowFromReifiedRealLinear(factor),
-                implied = isImplied,
-                origin = factor,
-                foldSingleVar = foldSingleVar,
-                markAsModified = markAsModified,
-                control = scan,
-            )
-
             is PseudoBoolean -> matrix.addRow(
                 row = rowFromPseudoBoolean(factor),
                 implied = isImplied,
@@ -485,15 +475,6 @@ internal object PresolveMatrixCodec {
     internal fun rowFromReifiedLinear(factor: ReifiedLinear): MatrixRow {
         val refs = IntArray(factor.vars.size) { Term.ofIntVar(factor.vars[it]) }
         return rowFromConstants(refs, factor.constants, factor.op, strict = false, activator = factor.auxBoolVar)
-    }
-
-    internal fun rowFromReifiedRealLinear(factor: ReifiedRealLinear): MatrixRow {
-        val intCount = factor.vars.size
-        val realCount = factor.realVars.size
-        val refs = IntArray(intCount + realCount) { k ->
-            if (k < intCount) Term.ofIntVar(factor.vars[k]) else Term.ofRealVar(factor.realVars[k - intCount])
-        }
-        return rowFromConstants(refs, factor.constants, factor.op, strict = factor.strict, activator = factor.aux)
     }
 
     internal fun rowFromPseudoBoolean(factor: PseudoBoolean): MatrixRow = rowFromLinearRow(factor)
@@ -711,8 +692,8 @@ internal object PresolveMatrixCodec {
                 val bound = if (op == LinearOp.GE) row.lower else row.upper
                 val strict = if (op == LinearOp.GE) row.lowerStrict else row.upperStrict
                 listOf(
-                    ReifiedRealLinear(
-                        act, emptyIntArray(), emptyDoubleArray(), emptyIntArray(), emptyDoubleArray(),
+                    Linear.reified(
+                        Lit.make(act, true), emptyIntArray(), emptyDoubleArray(), emptyIntArray(), emptyDoubleArray(),
                         op, bound, strict,
                     ),
                 )
@@ -1027,17 +1008,18 @@ internal object PresolveMatrixCodec {
         is MatrixRow.DoubleRow -> {
             val vars = IntArray(row.size) { Term.intVar(row.refs[it]) }
             if (row.activator != LinearRow.ALWAYS) {
+                val actLit = Lit.make(row.activator, true)
                 if (row.hasLower && !row.hasUpper) {
                     listOf(
-                        ReifiedRealLinear(
-                            row.activator, vars, row.coeffs, emptyIntArray(), emptyDoubleArray(),
+                        Linear.reified(
+                            actLit, vars, row.coeffs, emptyIntArray(), emptyDoubleArray(),
                             LinearOp.GE, row.lower, row.lowerStrict,
                         ),
                     )
                 } else {
                     listOf(
-                        ReifiedRealLinear(
-                            row.activator, vars, row.coeffs, emptyIntArray(), emptyDoubleArray(),
+                        Linear.reified(
+                            actLit, vars, row.coeffs, emptyIntArray(), emptyDoubleArray(),
                             LinearOp.LE, row.upper, row.upperStrict,
                         ),
                     )
@@ -1133,17 +1115,18 @@ internal object PresolveMatrixCodec {
             val realVars = IntArray(realCount) { Term.realVar(row.refs[intCount + it]) }
             val realCoeffs = DoubleArray(realCount) { row.coeffs[intCount + it] }
             if (row.activator != LinearRow.ALWAYS) {
+                val actLit = Lit.make(row.activator, true)
                 if (row.hasLower && !row.hasUpper) {
                     listOf(
-                        ReifiedRealLinear(
-                            row.activator, intVars, intCoeffs, realVars, realCoeffs,
+                        Linear.reified(
+                            actLit, intVars, intCoeffs, realVars, realCoeffs,
                             LinearOp.GE, row.lower, row.lowerStrict,
                         ),
                     )
                 } else {
                     listOf(
-                        ReifiedRealLinear(
-                            row.activator, intVars, intCoeffs, realVars, realCoeffs,
+                        Linear.reified(
+                            actLit, intVars, intCoeffs, realVars, realCoeffs,
                             LinearOp.LE, row.upper, row.upperStrict,
                         ),
                     )

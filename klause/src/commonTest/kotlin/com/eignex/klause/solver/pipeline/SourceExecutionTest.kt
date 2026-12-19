@@ -939,6 +939,19 @@ class SourceExecutionTest {
         assertTrue(x > 0.0)
     }
 
+    @Test
+    fun `a numerical product region should prune an infeasible strict disequality`() {
+        val source = """
+            var 0.0..0.0: x; var 0.0..1.0: u; var 0.0..1.0: v; var float: p;
+            constraint float_ne(x, 0.0);
+            constraint float_times(u, v, p);
+            solve satisfy;
+        """.trimIndent()
+
+        val execution = executeFlatZinc(source, SemanticOverrides(), NodeBudget(16))
+        assertIs<OpenTheoryResult.Unsat>(assertIs<SourceExecutionResult.Polynomial>(execution).result.result)
+    }
+
     private val openSquare = """
         var float: x; var 2.0..2.0: p;
         constraint float_times(x, x, p);

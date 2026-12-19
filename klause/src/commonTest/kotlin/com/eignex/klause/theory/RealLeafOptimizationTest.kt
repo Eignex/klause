@@ -10,10 +10,10 @@ import com.eignex.klause.backtrack.selector.ValueSelector
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
-import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
@@ -232,8 +232,12 @@ class RealLeafOptimizationTest {
         // `b` holds exactly when `x > 1`: the side `b` approaches 1 without attaining it, the other side attains 0.
         val source = Problem(
             1, 0, emptyArray(),
-            arrayOf(ReifiedRealLinear(0, intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE,
-                1.0, strict = true)),
+            arrayOf(
+                Linear.reified(
+                    Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
+                    LinearOp.GE, 1.0, strict = true,
+                ),
+            ),
             numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0),
         ).bake()
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))

@@ -3,7 +3,6 @@ package com.eignex.klause.theory.qflra
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
-import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
@@ -73,8 +72,8 @@ class QfLiraSolverHintsTest {
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(0.0),
             factors = arrayOf(
-                ReifiedRealLinear(
-                    0,
+                Linear.reified(
+                    Lit.make(0, true),
                     intArrayOf(),
                     doubleArrayOf(),
                     intArrayOf(0),
@@ -121,7 +120,7 @@ class QfLiraSolverHintsTest {
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(0.0),
             factors = arrayOf(
-                ReifiedRealLinear(0, intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
+                Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
                     LinearOp.LE, 0.0),
             ),
         )
@@ -147,11 +146,11 @@ class QfLiraSolverHintsTest {
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(0.0, 2.0),
             factors = arrayOf(
-                ReifiedRealLinear(0, intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
+                Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
                     LinearOp.LE, 0.0),
-                ReifiedRealLinear(1, intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0),
+                Linear.reified(Lit.make(1, true), intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0),
                     LinearOp.LE, 0.0),
-                ReifiedRealLinear(2, intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0),
+                Linear.reified(Lit.make(2, true), intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0),
                     LinearOp.GE, 1.0),
             ),
         )
@@ -210,8 +209,8 @@ class QfLiraSolverHintsTest {
                             LinearOp.EQ,
                             0.0,
                         ),
-                        object : Factor by ReifiedRealLinear(
-                            0,
+                        object : Factor by Linear.reified(
+                            Lit.make(0, true),
                             intArrayOf(),
                             doubleArrayOf(),
                             intArrayOf(0),
@@ -297,8 +296,8 @@ class QfLiraSolverHintsTest {
                                 LinearOp.LE,
                                 1.0,
                             ),
-                            ReifiedRealLinear(
-                                0,
+                            Linear.reified(
+                                Lit.make(0, true),
                                 intArrayOf(0),
                                 doubleArrayOf(1.0),
                                 intArrayOf(0),
@@ -366,8 +365,8 @@ class QfLiraSolverHintsTest {
                             LinearOp.GE,
                             1.0,
                         ),
-                        ReifiedRealLinear(
-                            0,
+                        Linear.reified(
+                            Lit.make(0, true),
                             intArrayOf(0),
                             doubleArrayOf(1.0),
                             intArrayOf(0),
@@ -427,8 +426,8 @@ class QfLiraSolverHintsTest {
                     LinearOp.EQ,
                     5.0,
                 ),
-                ReifiedRealLinear(
-                    0,
+                Linear.reified(
+                    Lit.make(0, true),
                     intArrayOf(),
                     doubleArrayOf(),
                     intArrayOf(0, 1),
@@ -453,8 +452,8 @@ class QfLiraSolverHintsTest {
     @Test
     fun `point hints should require Boolean terms and follow their source scope`() {
         for (positive in listOf(false, true)) {
-            val declaration = object : Factor by ReifiedRealLinear(
-                1,
+            val declaration = object : Factor by Linear.reified(
+                Lit.make(1, true),
                 intArrayOf(),
                 doubleArrayOf(),
                 intArrayOf(0),
@@ -530,8 +529,8 @@ class QfLiraSolverHintsTest {
                 realLower = doubleArrayOf(0.0),
                 realUpper = doubleArrayOf(0.0),
                 factors = arrayOf(
-                    ReifiedRealLinear(
-                        0,
+                    Linear.reified(
+                        Lit.make(0, true),
                         intArrayOf(),
                         doubleArrayOf(),
                         intArrayOf(0),
@@ -567,7 +566,7 @@ class QfLiraSolverHintsTest {
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(0.0),
             factors = arrayOf(
-                ReifiedRealLinear(0, intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
+                Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
                     LinearOp.LE, 0.0),
             ),
         )
@@ -600,8 +599,8 @@ class QfLiraSolverHintsTest {
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(0.0),
             factors = arrayOf(
-                ReifiedRealLinear(
-                    0,
+                Linear.reified(
+                    Lit.make(0, true),
                     intArrayOf(),
                     doubleArrayOf(),
                     intArrayOf(0),
@@ -609,8 +608,8 @@ class QfLiraSolverHintsTest {
                     LinearOp.LE,
                     0.0,
                 ),
-                ReifiedRealLinear(
-                    0,
+                Linear.reified(
+                    Lit.make(0, true),
                     intArrayOf(),
                     doubleArrayOf(),
                     intArrayOf(0),
@@ -645,8 +644,8 @@ class QfLiraSolverHintsTest {
                     realLower = doubleArrayOf(0.0),
                     realUpper = doubleArrayOf(0.0),
                     factors = arrayOf(
-                        ReifiedRealLinear(
-                            0,
+                        Linear.reified(
+                            Lit.make(0, true),
                             intArrayOf(),
                             doubleArrayOf(),
                             intArrayOf(0),
@@ -683,8 +682,8 @@ class QfLiraSolverHintsTest {
 
     @Test
     fun `an unresolved member should not borrow another row preference for its activator`() {
-        val declaration = object : Factor by ReifiedRealLinear(
-            0,
+        val declaration = object : Factor by Linear.reified(
+            Lit.make(0, true),
             intArrayOf(),
             doubleArrayOf(),
             intArrayOf(0),
@@ -754,8 +753,8 @@ class QfLiraSolverHintsTest {
             realUpper = doubleArrayOf(1.0),
             factors = arrayOf(
                 Clause(intArrayOf(Lit.make(0, true))),
-                ReifiedRealLinear(
-                    0,
+                Linear.reified(
+                    Lit.make(0, true),
                     intArrayOf(),
                     doubleArrayOf(),
                     intArrayOf(0),
@@ -803,8 +802,8 @@ class QfLiraSolverHintsTest {
                 Clause(intArrayOf(Lit.make(0, false))),
                 Clause(intArrayOf(Lit.make(1, true))),
                 ReifiedLinear(0, intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
-                ReifiedRealLinear(
-                    1,
+                Linear.reified(
+                    Lit.make(1, true),
                     intArrayOf(),
                     doubleArrayOf(),
                     intArrayOf(0),

@@ -7,7 +7,6 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
-import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.formats.smtlib.SmtLib
@@ -52,10 +51,10 @@ class OpenTheorySolverTest {
     fun `default ordinary traversal should consume a shared affine bound`() {
         val model = Problem(3, 0, emptyArray(), arrayOf(
             Clause(intArrayOf(Lit.make(0, true))),
-            ReifiedRealLinear(0, intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(2.0, -3.0),
-                LinearOp.LE, 1.0, strict = true),
-            ReifiedRealLinear(1, intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(-4.0, 6.0),
-                LinearOp.GE, -2.0, strict = true),
+            Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
+                doubleArrayOf(2.0, -3.0), LinearOp.LE, 1.0, strict = true),
+            Linear.reified(Lit.make(1, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
+                doubleArrayOf(-4.0, 6.0), LinearOp.GE, -2.0, strict = true),
         ), numRealVars = 2, realLower = DoubleArray(2) { Double.NEGATIVE_INFINITY },
             realUpper = DoubleArray(2) { Double.POSITIVE_INFINITY })
         val engine = OpenTheoryPipeline.engineFor(OpenTheoryRequest(model).withPresolve(PresolveConfig.NONE))
@@ -71,7 +70,7 @@ class OpenTheorySolverTest {
         val model = Problem(2, 0, emptyArray(), arrayOf(
             ExactLinear.of(intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
                 listOf(BigFraction.ofLong(2), BigFraction.ofLong(3)), LinearOp.LE, BigFraction.ONE),
-            ReifiedRealLinear(0, intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
+            Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
                 doubleArrayOf(2.0, -3.0), LinearOp.LE, 0.0, strict = true),
         ), numRealVars = 2, realLower = DoubleArray(2), realUpper = DoubleArray(2))
         val engine = OpenTheoryPipeline.engineFor(OpenTheoryRequest(model).withPresolve(PresolveConfig.NONE))
@@ -540,9 +539,9 @@ class OpenTheorySolverTest {
             numBoolVars = 1,
             intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
             factors = arrayOf(
-                ReifiedRealLinear(
-                    aux = 0,
-                    vars = intArrayOf(),
+                Linear.reified(
+                    activatorLit = Lit.make(0, true),
+                    intVars = intArrayOf(),
                     intCoeffs = doubleArrayOf(),
                     realVars = intArrayOf(0),
                     realCoeffs = doubleArrayOf(1.0),

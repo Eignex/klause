@@ -2,7 +2,6 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
-import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntBounds
@@ -53,8 +52,8 @@ class PreparedSearchGuidanceTest {
                 factors = arrayOf(
                     Clause(intArrayOf(1, 2)),
                     Clause(intArrayOf(0, 4)),
-                    ReifiedRealLinear(
-                        1,
+                    Linear.reified(
+                        Lit.make(1, true),
                         intArrayOf(),
                         doubleArrayOf(),
                         intArrayOf(0),
@@ -62,8 +61,8 @@ class PreparedSearchGuidanceTest {
                         LinearOp.LE,
                         0.0,
                     ),
-                    ReifiedRealLinear(
-                        2,
+                    Linear.reified(
+                        Lit.make(2, true),
                         intArrayOf(),
                         doubleArrayOf(),
                         intArrayOf(0),
@@ -209,8 +208,8 @@ class PreparedSearchGuidanceTest {
             factors = arrayOf(
                 Clause(intArrayOf(1, 2)),
                 Clause(intArrayOf(0, 4)),
-                ReifiedRealLinear(
-                    1,
+                Linear.reified(
+                    Lit.make(1, true),
                     intArrayOf(),
                     doubleArrayOf(),
                     intArrayOf(0),
@@ -218,8 +217,8 @@ class PreparedSearchGuidanceTest {
                     LinearOp.LE,
                     0.0,
                 ),
-                ReifiedRealLinear(
-                    2,
+                Linear.reified(
+                    Lit.make(2, true),
                     intArrayOf(),
                     doubleArrayOf(),
                     intArrayOf(0),
@@ -321,8 +320,8 @@ class PreparedSearchGuidanceTest {
                 realUpper = doubleArrayOf(0.0),
                 factors = arrayOf(
                     Cardinality(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)), minimum, 1),
-                    ReifiedRealLinear(
-                        0,
+                    Linear.reified(
+                        Lit.make(0, true),
                         intArrayOf(),
                         doubleArrayOf(),
                         intArrayOf(0),
@@ -369,8 +368,8 @@ class PreparedSearchGuidanceTest {
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(0.0),
             factors = arrayOf(
-                ReifiedRealLinear(
-                    0,
+                Linear.reified(
+                    Lit.make(0, true),
                     intArrayOf(),
                     doubleArrayOf(),
                     intArrayOf(0),
@@ -594,8 +593,8 @@ class PreparedSearchGuidanceTest {
                     realLower = doubleArrayOf(0.0),
                     realUpper = doubleArrayOf(0.0),
                     factors = arrayOf(
-                        ReifiedRealLinear(
-                            0,
+                        Linear.reified(
+                            Lit.make(0, true),
                             intArrayOf(),
                             doubleArrayOf(),
                             intArrayOf(0),
@@ -652,8 +651,8 @@ class PreparedSearchGuidanceTest {
                 realLower = doubleArrayOf(0.0),
                 realUpper = doubleArrayOf(0.0),
                 factors = arrayOf(
-                    ReifiedRealLinear(
-                        0,
+                    Linear.reified(
+                        Lit.make(0, true),
                         intArrayOf(),
                         doubleArrayOf(),
                         intArrayOf(0),
@@ -747,8 +746,8 @@ class PreparedSearchGuidanceTest {
                         LinearOp.EQ,
                         0.0,
                     ),
-                    ReifiedRealLinear(
-                        2,
+                    Linear.reified(
+                        Lit.make(2, true),
                         intArrayOf(),
                         doubleArrayOf(),
                         intArrayOf(0),
@@ -756,8 +755,8 @@ class PreparedSearchGuidanceTest {
                         LinearOp.LE,
                         0.0,
                     ),
-                    ReifiedRealLinear(
-                        3,
+                    Linear.reified(
+                        Lit.make(3, true),
                         intArrayOf(),
                         doubleArrayOf(),
                         intArrayOf(0),
@@ -765,8 +764,8 @@ class PreparedSearchGuidanceTest {
                         LinearOp.GE,
                         1.0,
                     ),
-                    ReifiedRealLinear(
-                        4,
+                    Linear.reified(
+                        Lit.make(4, true),
                         intArrayOf(),
                         doubleArrayOf(),
                         intArrayOf(0),
@@ -823,8 +822,8 @@ class PreparedSearchGuidanceTest {
         factors = if (integerCount == 0) {
             arrayOf(
                 Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 2.0), LinearOp.EQ, 0.0),
-                ReifiedRealLinear(
-                    0,
+                Linear.reified(
+                    Lit.make(0, true),
                     intArrayOf(),
                     doubleArrayOf(),
                     intArrayOf(0, 1),
@@ -835,8 +834,8 @@ class PreparedSearchGuidanceTest {
             )
         } else {
             arrayOf(
-                ReifiedRealLinear(
-                    0,
+                Linear.reified(
+                    Lit.make(0, true),
                     intArrayOf(),
                     doubleArrayOf(),
                     intArrayOf(0),

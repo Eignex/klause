@@ -1,7 +1,6 @@
 package com.eignex.klause.theory.qflra
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
@@ -94,7 +93,7 @@ class QfLraSystemTest {
 
     @Test
     fun `affine input sides should omit bounds on direct source columns`() {
-        val factor = ReifiedRealLinear(0, intArrayOf(), doubleArrayOf(), intArrayOf(0),
+        val factor = Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0),
             doubleArrayOf(1.0), LinearOp.LE, 1.0)
         val source = source().withFactors(arrayOf(factor))
         val form = factor.linearRows.single().exactForm(2)
@@ -113,7 +112,7 @@ class QfLraSystemTest {
     @Test
     fun `affine input sides should follow strict bounds across sibling scopes`() {
         val factors = Array<Factor>(2) { guard ->
-            ReifiedRealLinear(guard, intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
+            Linear.reified(Lit.make(guard, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
                 doubleArrayOf(1.0, -1.0), LinearOp.LE, (guard + 1).toDouble(), guard == 1)
         }
         val source = source().withFactors(factors)
@@ -148,7 +147,7 @@ class QfLraSystemTest {
     fun `shared strict terms should retain source thresholds across retraction`() {
         for (op in listOf(LinearOp.LE, LinearOp.GE)) {
             val factors = Array<Factor>(2) { guard ->
-                ReifiedRealLinear(guard, intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
+                Linear.reified(Lit.make(guard, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
                     doubleArrayOf(1.0, -1.0), op, guard.toDouble(), true)
             }
             val source = source().withFactors(factors)
@@ -274,7 +273,7 @@ class QfLraSystemTest {
 
     @Test
     fun `retained points should follow strict affine bounds and their retraction`() {
-        val factor = ReifiedRealLinear(0, intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
+        val factor = Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
             doubleArrayOf(1.0, -1.0), LinearOp.LE, 0.0, true)
         val source = source().withFactors(arrayOf(factor))
         val form = factor.linearRows.single().exactForm(2)
@@ -889,7 +888,7 @@ class QfLraSystemTest {
 
     @Test
     fun `an unresolved guarded term should retain source columns without a numerical definition`() {
-        val factor = ReifiedRealLinear(0, intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
+        val factor = Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
             doubleArrayOf(1.0, 2.0), LinearOp.LE, 3.0)
         val source = source().withFactors(arrayOf(factor))
         LpPropagator(object : LpSearchPolicy {}).use { lp ->
@@ -905,7 +904,7 @@ class QfLraSystemTest {
 
     @Test
     fun `a guarded definition should survive retraction while its strict bound retracts`() {
-        val factor = ReifiedRealLinear(0, intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
+        val factor = Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
             doubleArrayOf(1.0, 2.0), LinearOp.LE, 0.0, strict = true)
         val source = source().withFactors(arrayOf(factor))
         val form = factor.linearRows.single().exactForm(2)
@@ -935,7 +934,7 @@ class QfLraSystemTest {
 
     @Test
     fun `a deferred definition should retain the numerical row limit across siblings`() {
-        val factor = ReifiedRealLinear(0, intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
+        val factor = Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
             doubleArrayOf(1.0, 2.0), LinearOp.LE, 3.0)
         val source = source().withFactors(arrayOf(factor))
         val form = factor.linearRows.single().exactForm(2)
