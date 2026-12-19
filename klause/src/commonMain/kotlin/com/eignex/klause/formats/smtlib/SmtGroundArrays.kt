@@ -11,6 +11,7 @@ import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.remainderOf
 import com.eignex.util.numbers.shl
+import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.unaryMinus
 
 internal fun reduceSmtGroundArrays(input: SmtReduction, cancellation: ExecutionControl): SmtReduction {
