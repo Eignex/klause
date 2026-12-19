@@ -111,7 +111,7 @@ internal class BnbEngine(
     ): BnbTerminal? {
         terminal?.let { return it }
         val sliceDeadline = if (sliceMillis == Long.MAX_VALUE) null else clock.markNow() + sliceMillis.milliseconds
-        val sliceStop = if (sliceDeadline == null) {
+        val sliceStop = if (sliceDeadline == null || !config.preemptOnSliceDeadline) {
             stop
         } else {
             stop.includingStop(ExecutionControl.until(sliceDeadline))

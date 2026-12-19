@@ -145,6 +145,7 @@ internal class LinearAuthorityInvocation(
             rootCutRounds = if (numericalSearch != null) params.sourceCuts else false,
             boundPruningTolerance = 0.0,
             dfsTieBreak = numericalSearch == null && !boundOrdered,
+            preemptOnSliceDeadline = false,
             plungeLimit = when {
                 numericalSearch != null -> 16
                 boundOrdered -> 0

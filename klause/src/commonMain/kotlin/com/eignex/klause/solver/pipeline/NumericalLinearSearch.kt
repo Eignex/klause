@@ -272,13 +272,16 @@ internal class NumericalLinearSearch(
         }
         // Check if an incumbent was accepted during interior recovery.
         val standing = best
+        if (satisfactionComplete && standing != null) {
+            return BnbIncumbentCheck.Feasible(0.0, BigFraction.ZERO, standing.first)
+        }
         if (standing != null && closes(bound, standing.second)) {
             recordBoundClosure(bound)
-            return BnbIncumbentCheck.NeedsBranching(null)
+            return BnbIncumbentCheck.Infeasible
         }
         // Integral node could not produce a valid witness -> retire with bound.
         recordBoundClosure(bound)
-        return BnbIncumbentCheck.NeedsBranching(null)
+        return BnbIncumbentCheck.Infeasible
     }
 
     fun confirmUnboundedForBnb(

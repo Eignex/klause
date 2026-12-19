@@ -182,6 +182,7 @@ internal data class BnbConfig(
     val integralityTolerance: Double = 1e-6,
     val boundPruningTolerance: Double = 1e-7,
     val dfsTieBreak: Boolean = false,
+    val preemptOnSliceDeadline: Boolean = true,
 )
 
 internal class BnbStats {
