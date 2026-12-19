@@ -1,9 +1,6 @@
 package com.eignex.klause.simplex.basis
 
-import com.eignex.klause.util.SparseSlices
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntHashSet
-import com.eignex.util.collections.MutableIntDoubleMap
 import kotlin.math.abs
 
 internal data class LuPivotPolicy(
@@ -117,13 +114,13 @@ internal class BasisFactors private constructor(private val ownedSource: BasisSo
             buildDiagonal(columns, units, policy.absoluteTolerance)?.let { return it }
         }
         val buffers = LuBuffers(dimension)
-        var incidence: LuIncidence? = null
+        var incidence: PackedLuIncidence? = null
         fun attempt(order: SymbolicLu?): LuAttemptResult {
-            val active = incidence ?: LuIncidence(dimension)
+            val active = incidence ?: PackedLuIncidence(dimension, buffers.compactScratch)
             incidence = null
             val result = LuConstruction(source, columns, units, policy, order, active, buffers).build()
             if (order != null && result is LuAttemptResult.Rejected) {
-                active.clearToInitialCapacity()
+                active.reset()
                 incidence = active
             }
             return result
@@ -205,22 +202,12 @@ internal class BasisFactors private constructor(private val ownedSource: BasisSo
 }
 
 private class LuBuffers(size: Int) {
-    val stagedRows = IntArray(size)
-    val stagedValues = DoubleArray(size)
-    val candidatePositions = IntArray(size)
     val affectedRows = IntArray(size)
     val affectedColumns = IntArray(size)
     val multipliers = DoubleArray(size)
-}
-
-private class LuIncidence(size: Int) {
-    val columns = Array(size) { MutableIntDoubleMap(initialCapacity = 2) }
-    val rows = Array(size) { IntHashSet(initialCapacity = 2) }
-
-    fun clearToInitialCapacity() {
-        for (column in columns) column.clearToInitialCapacity()
-        for (row in rows) row.clearToInitialCapacity()
-    }
+    val pivotMark = IntArray(size) { -1 }
+    val seenEpoch = IntArray(size)
+    val compactScratch = IntArray(size)
 }
 
 private val EMPTY_LU_BUILD_WORK = LuBuildWork(0, 0, 0, 0, 0, 0, 0, 0, 0)
@@ -260,12 +247,10 @@ private class LuConstruction(
     private val unitRows: IntArray,
     private val policy: LuPivotPolicy,
     private val proposedOrder: SymbolicLu?,
-    incidence: LuIncidence,
+    private val storage: PackedLuIncidence,
     buffers: LuBuffers,
 ) {
     private val n = source.rows
-    private val columns = incidence.columns
-    private val rows = incidence.rows
     private val rowBuckets = LuCountBuckets(n)
     private val columnBuckets = LuCountBuckets(n)
     private val columnMax = DoubleArray(n) { -1.0 }
@@ -273,13 +258,18 @@ private class LuConstruction(
     private val columnOrder = IntArray(n)
     private val lower = LuEntries()
     private val upper = LuEntries()
-    private val activeRows = BooleanArray(n) { true }
-    private val stagedRows = buffers.stagedRows
-    private val stagedValues = buffers.stagedValues
-    private val candidatePositions = buffers.candidatePositions
     private val affectedRows = buffers.affectedRows
     private val affectedColumns = buffers.affectedColumns
     private val multipliers = buffers.multipliers
+    private val pivotMark = buffers.pivotMark
+    private val seenEpoch = buffers.seenEpoch
+    private var seenEpochCounter = 0
+    private var pivotRow = -1
+    private var pivotCol = -1
+    private var bestRow = -1
+    private var bestCol = -1
+    private var bestMerit = Long.MAX_VALUE
+    private var bestMagnitude = 0.0
     private var inputEntries = 0
     private var pivots = 0
     private var singletonPivots = 0
@@ -327,22 +317,28 @@ private class LuConstruction(
         var inKernel = false
         while (pivots < n) {
             if (!permitted()) return rejected(stopReason(LuBuildRejection.WORK))
-            val proposed = proposedOrder?.let {
-                LuPivot(it.rowOrder[pivots], it.columnOrder[pivots]).takeIf { pivot ->
-                    acceptable(pivot.row, pivot.column)
-                } ?: return rejected(stopReason(LuBuildRejection.NO_USABLE_PIVOT))
+            var isSingleton = false
+            if (proposedOrder != null) {
+                val row = proposedOrder.rowOrder[pivots]
+                val col = proposedOrder.columnOrder[pivots]
+                if (acceptableMagnitude(row, col) <= 0.0) {
+                    return rejected(stopReason(LuBuildRejection.NO_USABLE_PIVOT))
+                }
+                pivotRow = row
+                pivotCol = col
+            } else if (singleton()) {
+                isSingleton = true
+            } else {
+                if (!inKernel) {
+                    inKernel = true
+                    kernelDimension = n - pivots
+                }
+                if (!markowitz()) return rejected(stopReason(LuBuildRejection.NO_USABLE_PIVOT))
             }
-            val singleton = if (proposed == null) singleton() else null
-            if (proposed == null && singleton == null && !inKernel) {
-                inKernel = true
-                kernelDimension = n - pivots
-            }
-            val pivot = proposed ?: singleton ?: markowitz()
-                ?: return rejected(stopReason(LuBuildRejection.NO_USABLE_PIVOT))
-            if (!eliminate(pivot)) return rejected(stopReason(LuBuildRejection.ARITHMETIC_BREAKDOWN))
-            if (singleton != null) singletonPivots++
-            rowOrder[pivots] = pivot.row
-            columnOrder[pivots] = pivot.column
+            if (!eliminate(pivotRow, pivotCol)) return rejected(stopReason(LuBuildRejection.ARITHMETIC_BREAKDOWN))
+            if (isSingleton) singletonPivots++
+            rowOrder[pivots] = pivotRow
+            columnOrder[pivots] = pivotCol
             pivots++
         }
         val symbolic = SymbolicLu(rowOrder, columnOrder)
@@ -354,248 +350,455 @@ private class LuConstruction(
     }
 
     private fun load(): Boolean {
+        val totalNnz = countLoadEntries()
+        if (totalNnz < 0) return false
+        storage.prepareForLoad(totalNnz)
+        fillLoadedEntries()
+        for (i in n - 1 downTo 0) {
+            rowBuckets.move(i, storage.rowLength(i))
+            columnBuckets.move(i, storage.colLength(i))
+        }
+        return true
+    }
+
+    private fun countLoadEntries(): Int {
+        val colCounts = storage.colEnd
+        val rowCounts = storage.rowEnd
+        colCounts.fill(0)
+        rowCounts.fill(0)
+        val srcPointers = source.rawColumnPointers
+        val srcRows = source.rawRowIndices
+        val srcVals = source.values
         var finite = true
+        var totalNnz = 0
         for (j in 0 until n) {
             val unitRow = unitRows[j]
             if (unitRow >= 0) {
                 inputEntries++
-                if (!reserveEntry()) return false
-                columns[j].put(unitRow, 1.0)
-                rows[unitRow].add(j)
+                if (!reserveEntry()) return -1
+                colCounts[j] = 1
+                rowCounts[unitRow]++
+                totalNnz++
             } else {
-                source.forEachInColumn(basisColumns[j]) { i, value ->
+                val col = basisColumns[j]
+                var count = 0
+                for (k in srcPointers[col] until srcPointers[col + 1]) {
+                    val value = srcVals[k]
                     inputEntries++
                     if (!value.isFinite()) finite = false
-                    if (value != 0.0 && reserveEntry()) {
-                        columns[j].put(i, value)
-                        rows[i].add(j)
+                    if (value != 0.0) {
+                        if (!reserveEntry()) break
+                        count++
+                        rowCounts[srcRows[k]]++
                     }
                 }
+                colCounts[j] = count
+                totalNnz += count
             }
-            if (storageStopped || !permitted()) return false
+            if (storageStopped || !permitted()) return -1
         }
-        for (i in n - 1 downTo 0) {
-            rowBuckets.move(i, rows[i].size)
-            columnBuckets.move(i, columns[i].size)
-        }
-        return finite
+        return if (finite) totalNnz else -1
     }
 
-    private fun singleton(): LuPivot? {
+    private fun fillLoadedEntries() {
+        val srcPointers = source.rawColumnPointers
+        val srcRows = source.rawRowIndices
+        val srcVals = source.values
+        for (j in 0 until n) {
+            val unitRow = unitRows[j]
+            if (unitRow >= 0) {
+                storage.appendLoaded(unitRow, j, 1.0)
+            } else {
+                val col = basisColumns[j]
+                for (k in srcPointers[col] until srcPointers[col + 1]) {
+                    val value = srcVals[k]
+                    if (value != 0.0) storage.appendLoaded(srcRows[k], j, value)
+                }
+            }
+        }
+    }
+
+    private fun singleton(): Boolean {
         var j = columnBuckets.first(1)
         while (j >= 0) {
-            var row = -1
-            columns[j].forEach { i, _ -> row = i }
-            if (acceptable(row, j)) return LuPivot(row, j)
+            val pos = storage.colStart[j]
+            val row = storage.colRows[pos]
+            val magnitude = abs(storage.colVals[pos])
+            candidates++
+            if (magnitude > 0.0 && magnitude >= policy.absoluteTolerance) {
+                pivotRow = row
+                pivotCol = j
+                return true
+            }
             j = columnBuckets.next(j)
         }
         var i = rowBuckets.first(1)
         while (i >= 0) {
-            var column = -1
-            rows[i].forEach { column = it }
-            if (acceptable(i, column)) return LuPivot(i, column)
+            val column = storage.rowCols[storage.rowStart[i]]
+            if (acceptableMagnitude(i, column) > 0.0) {
+                pivotRow = i
+                pivotCol = column
+                return true
+            }
             i = rowBuckets.next(i)
         }
-        return null
+        return false
     }
 
-    private fun acceptable(row: Int, column: Int): Boolean {
+    private fun acceptableMagnitude(row: Int, column: Int): Double {
         candidates++
-        val magnitude = abs(columns[column].getOrDefault(row, 0.0))
-        if (!(magnitude > 0.0 && magnitude >= policy.absoluteTolerance)) return false
-        if (columns[column].size == 1) return true
+        val magnitude = abs(storage.columnValue(column, row))
+        if (!(magnitude > 0.0 && magnitude >= policy.absoluteTolerance)) return 0.0
+        if (storage.colLength(column) == 1) return magnitude
         val cached = columnMax[column]
-        if (cached >= 0.0) return magnitude >= policy.relativeThreshold * cached
-        if (!permitted()) return false
-        return magnitude >= policy.relativeThreshold * columnMaximum(column, stageColumn(column))
+        if (cached >= 0.0) return if (magnitude >= policy.relativeThreshold * cached) magnitude else 0.0
+        if (!permitted()) return 0.0
+        return if (magnitude >= policy.relativeThreshold * columnMaximum(column)) magnitude else 0.0
     }
 
     // Markowitz pivot selection with threshold pivoting: minimise (r - 1)(c - 1) over a bounded search of the
     // sparsest columns and rows. H. M. Markowitz, "The elimination form of the inverse and its application to
     // linear programming", Management Science 3(3), 1957, https://doi.org/10.1287/mnsc.3.3.255.
-    private fun markowitz(): LuPivot? {
-        var best: LuPivot? = null
-        var bestMerit = Long.MAX_VALUE
-        var bestMagnitude = 0.0
+    private fun markowitz(): Boolean {
+        bestRow = -1
+        bestCol = -1
+        bestMerit = Long.MAX_VALUE
+        bestMagnitude = 0.0
         var searched = 0
-        fun considerAccepted(i: Int, j: Int) {
-            val merit = (rows[i].size - 1).toLong() * (columns[j].size - 1)
-            val magnitude = abs(columns[j].getOrDefault(i, 0.0))
-            val previous = best
-            val better = when {
-                merit != bestMerit -> merit < bestMerit
-                magnitude != bestMagnitude -> magnitude > bestMagnitude
-                previous == null -> true
-                j != previous.column -> j < previous.column
-                else -> i < previous.row
-            }
-            if (better) {
-                best = LuPivot(i, j)
-                bestMerit = merit
-                bestMagnitude = magnitude
-            }
-        }
-        fun consider(i: Int, j: Int) {
-            if (acceptable(i, j)) considerAccepted(i, j)
-        }
         for (count in 2..n) {
             var j = columnBuckets.first(count)
             while (j >= 0) {
-                if (!permitted()) return null
-                val entries = stageColumn(j)
-                val eligible = SparseSlices.pivotCandidatePositions(
-                    stagedRows, 0, stagedValues, 0, entries, activeRows,
-                    columnMaximum(j, entries), policy.absoluteTolerance, policy.relativeThreshold,
-                    candidatePositions, 0,
-                )
-                candidates = saturatedAdd(candidates, entries.toLong())
-                for (k in 0 until eligible) considerAccepted(stagedRows[candidatePositions[k]], j)
+                if (!permitted()) return false
+                scanMarkowitzColumn(j)
                 searched++
-                if (best != null && searched >= policy.searchLimit) return best
+                if (bestRow >= 0 && searched >= policy.searchLimit) return selectBest()
                 j = columnBuckets.next(j)
             }
             var i = rowBuckets.first(count)
             while (i >= 0) {
-                rows[i].forEach { column -> consider(i, column) }
+                if (!scanMarkowitzRow(i, count)) return false
                 searched++
-                if (best != null && searched >= policy.searchLimit) return best
+                if (bestRow >= 0 && searched >= policy.searchLimit) return selectBest()
                 i = rowBuckets.next(i)
             }
             // All smaller counts were inspected. Unvisited entries have merit at least count squared.
-            if (best != null && bestMerit <= count.toLong() * count) return best
+            if (bestRow >= 0 && bestMerit <= count.toLong() * count) return selectBest()
         }
-        return best
+        return selectBest()
+    }
+
+    private fun scanMarkowitzColumn(j: Int) {
+        val start = storage.colStart[j]
+        val end = storage.colEnd[j]
+        val maxAbs = columnMaximum(j)
+        val relativeCutoff = policy.relativeThreshold * maxAbs
+        val colRows = storage.colRows
+        val colVals = storage.colVals
+        candidates = saturatedAdd(candidates, (end - start).toLong())
+        for (k in start until end) {
+            val value = colVals[k]
+            if (!value.isFinite() || value == 0.0) continue
+            val magnitude = abs(value)
+            if (magnitude >= policy.absoluteTolerance && magnitude >= relativeCutoff) {
+                considerAccepted(colRows[k], j, magnitude)
+            }
+        }
+    }
+
+    private fun scanMarkowitzRow(i: Int, count: Int): Boolean {
+        val rowCols = storage.rowCols
+        val rowEnd = storage.rowEnd[i]
+        for (p in storage.rowStart[i] until rowEnd) {
+            val column = rowCols[p]
+            val merit = (count - 1).toLong() * (storage.colLength(column) - 1)
+            if (bestRow >= 0 && merit > bestMerit) continue
+            val magnitude = acceptableMagnitude(i, column)
+            if (workStopped || cancelled) return false
+            if (magnitude > 0.0) considerAccepted(i, column, magnitude)
+        }
+        return true
+    }
+
+    private fun considerAccepted(i: Int, j: Int, magnitude: Double) {
+        val merit = (storage.rowLength(i) - 1).toLong() * (storage.colLength(j) - 1)
+        val better = when {
+            merit != bestMerit -> merit < bestMerit
+            magnitude != bestMagnitude -> magnitude > bestMagnitude
+            bestRow < 0 -> true
+            j != bestCol -> j < bestCol
+            else -> i < bestRow
+        }
+        if (better) {
+            bestRow = i
+            bestCol = j
+            bestMerit = merit
+            bestMagnitude = magnitude
+        }
+    }
+
+    private fun selectBest(): Boolean {
+        if (bestRow < 0) return false
+        pivotRow = bestRow
+        pivotCol = bestCol
+        return true
     }
 
     // Each pass of [eliminate] is its own method: in one body, the per-column Schur loop and the collection loops
     // make C2 compile the whole elimination again on-stack for each loop it enters.
-    private fun eliminate(pivot: LuPivot): Boolean {
-        val i = pivot.row
-        val j = pivot.column
-        val diagonal = columns[j].getOrDefault(i, 0.0)
-        if (columns[j].size == 1 && rows[i].size == 1) {
+    private fun eliminate(i: Int, j: Int): Boolean {
+        val colLen = storage.colLength(j)
+        val rowLen = storage.rowLength(i)
+        if (colLen == 1 && rowLen == 1) {
+            val diagonal = storage.colVals[storage.colStart[j]]
             retirePivot(i, j)
             if (!reserveEntry()) return false
             upper.add(pivots, j, diagonal)
-            columns[j].clear()
-            rows[i].clear()
+            storage.clearColumn(j)
+            storage.clearRow(i)
             return true
         }
-        val affectedRowCount = collectAffectedRows(i, j)
-        val affectedColumnCount = collectAffectedColumns(i)
-        if (!recordMultipliers(j, diagonal, affectedRowCount)) return false
-        retirePivot(i, j)
-        for (position in 0 until affectedColumnCount) {
-            val column = affectedColumns[position]
-            val top = columns[column].getOrDefault(i, 0.0)
+        if (colLen == 1) return eliminateColumnSingleton(i, j)
+        val diagonal = storage.columnValue(j, i)
+        val affectedRowCount = recordMultipliers(i, j, diagonal)
+        if (affectedRowCount < 0) return false
+        if (rowLen == 1) {
+            retirePivot(i, j)
             if (!reserveEntry()) return false
-            upper.add(pivots, column, top)
-            columns[column].remove(i)
-            if (column == j) continue
-            if (!schurUpdate(column, top, affectedRowCount)) return false
-            columnBuckets.move(column, columns[column].size)
-            // Singleton elimination can retire several entries before any pivot tests this column.
-            columnMax[column] = -1.0
+            upper.add(pivots, j, diagonal)
+            detachPivotColumn(j, affectedRowCount)
+            storage.clearColumn(j)
+            storage.clearRow(i)
+            return true
         }
+        val affectedColumnCount = collectAffectedColumns(i)
+        markAffectedRows(affectedRowCount)
+        retirePivot(i, j)
+        storage.clearRow(i)
+        storage.clearColumn(j)
+        val ok = applySchurUpdates(i, j, diagonal, affectedRowCount, affectedColumnCount)
+        clearAffectedRowMarks(affectedRowCount)
+        if (!ok) return false
         detachPivotColumn(j, affectedRowCount)
-        columns[j].clear()
-        rows[i].clear()
+        return true
+    }
+
+    private fun eliminateColumnSingleton(i: Int, j: Int): Boolean {
+        val diagonal = storage.colVals[storage.colStart[j]]
+        retirePivot(i, j)
+        val rowCols = storage.rowCols
+        val end = storage.rowEnd[i]
+        for (p in storage.rowStart[i] until end) {
+            val column = rowCols[p]
+            if (!reserveEntry()) return false
+            if (column == j) {
+                upper.add(pivots, j, diagonal)
+            } else {
+                val top = storage.removeRowFromColumn(column, i)
+                upper.add(pivots, column, top)
+                columnBuckets.move(column, storage.colLength(column))
+                columnMax[column] = -1.0
+            }
+        }
+        storage.clearColumn(j)
+        storage.clearRow(i)
         return true
     }
 
     private fun retirePivot(row: Int, column: Int) {
         rowBuckets.remove(row)
-        activeRows[row] = false
         columnBuckets.remove(column)
     }
 
-    private fun collectAffectedRows(i: Int, j: Int): Int {
-        var count = 0
-        columns[j].forEach { row, _ -> if (row != i) affectedRows[count++] = row }
-        affectedRows.sort(0, count)
-        return count
-    }
-
     private fun collectAffectedColumns(i: Int): Int {
-        var count = 0
-        rows[i].forEach { column -> affectedColumns[count++] = column }
-        affectedColumns.sort(0, count)
+        val start = storage.rowStart[i]
+        val end = storage.rowEnd[i]
+        val count = end - start
+        storage.rowCols.copyInto(affectedColumns, 0, start, end)
         return count
     }
 
-    // Each affected row's multiplier into [multipliers] and the lower factor; false on a nonfinite one.
-    private fun recordMultipliers(j: Int, diagonal: Double, affectedRowCount: Int): Boolean {
-        for (k in 0 until affectedRowCount) {
-            val multiplier = columns[j].getOrDefault(affectedRows[k], 0.0) / diagonal
-            if (!multiplier.isFinite()) return false
-            multipliers[k] = multiplier
+    private fun markAffectedRows(affectedRowCount: Int) {
+        for (k in 0 until affectedRowCount) pivotMark[affectedRows[k]] = k
+    }
+
+    private fun clearAffectedRowMarks(affectedRowCount: Int) {
+        for (k in 0 until affectedRowCount) pivotMark[affectedRows[k]] = -1
+    }
+
+    // Collects off-diagonal pivot-column rows, writes their multipliers into [multipliers] and the lower factor;
+    // returns -1 on a nonfinite multiplier or resource stop.
+    private fun recordMultipliers(i: Int, j: Int, diagonal: Double): Int {
+        val colRows = storage.colRows
+        val colVals = storage.colVals
+        val end = storage.colEnd[j]
+        var count = 0
+        for (p in storage.colStart[j] until end) {
+            val row = colRows[p]
+            if (row == i) continue
+            val multiplier = colVals[p] / diagonal
+            if (!multiplier.isFinite()) return -1
+            if (!reserveEntry()) return -1
+            affectedRows[count] = row
+            multipliers[count] = multiplier
+            lower.add(row, pivots, multiplier)
+            count++
+        }
+        return count
+    }
+
+    private fun applySchurUpdates(
+        i: Int,
+        j: Int,
+        diagonal: Double,
+        affectedRowCount: Int,
+        affectedColumnCount: Int,
+    ): Boolean {
+        for (position in 0 until affectedColumnCount) {
+            val column = affectedColumns[position]
+            if (column == j) {
+                if (!reserveEntry()) return false
+                upper.add(pivots, j, diagonal)
+                continue
+            }
+            val top = storage.removeRowFromColumn(column, i)
             if (!reserveEntry()) return false
-            lower.add(affectedRows[k], pivots, multiplier)
+            upper.add(pivots, column, top)
+            if (!schurUpdate(column, top, affectedRowCount)) return false
+            columnBuckets.move(column, storage.colLength(column))
+            // Singleton elimination can retire several entries before any pivot tests this column.
+            columnMax[column] = -1.0
         }
         return true
     }
 
     // Subtract the pivot row's [top] entry times each multiplier from [column]; false on a nonfinite update.
     private fun schurUpdate(column: Int, top: Double, affectedRowCount: Int): Boolean {
-        for (k in 0 until affectedRowCount) {
-            if (!permitted()) return false
-            val row = affectedRows[k]
-            val product = multipliers[k] * top
-            val before = columns[column].getOrDefault(row, 0.0)
-            val after = before - product
-            schurUpdates++
-            if (!product.isFinite() || !after.isFinite()) return false
-            when {
-                after == 0.0 -> {
-                    columns[column].remove(row)
-                    rows[row].remove(column)
-                }
+        val epoch = nextSeenEpoch()
+        val matched = updateExistingEntries(column, top, epoch)
+        if (matched < 0) return false
+        val fillCount = affectedRowCount - matched
+        if (fillCount == 0) return true
+        return appendFillEntries(column, top, affectedRowCount, fillCount, epoch)
+    }
 
-                else -> {
-                    if (before == 0.0 && !reserveEntry()) return false
-                    columns[column].put(row, after)
-                    if (before == 0.0) {
-                        rows[row].add(column)
-                        fillCreated++
-                    }
+    private fun updateExistingEntries(column: Int, top: Double, epoch: Int): Int {
+        val colRows = storage.colRows
+        val colVals = storage.colVals
+        val start = storage.colStart[column]
+        val end = storage.colEnd[column]
+        var write = start
+        var matched = 0
+        for (read in start until end) {
+            val row = colRows[read]
+            val value = colVals[read]
+            val k = pivotMark[row]
+            if (k >= 0) {
+                if (!permitted()) return -1
+                seenEpoch[k] = epoch
+                matched++
+                val product = multipliers[k] * top
+                val after = value - product
+                schurUpdates++
+                if (!product.isFinite() || !after.isFinite()) return -1
+                if (after == 0.0) {
+                    storage.removeColumnFromRow(row, column)
+                    storage.colLive--
+                    continue
                 }
+                colRows[write] = row
+                colVals[write] = after
+                write++
+            } else {
+                if (write != read) {
+                    colRows[write] = row
+                    colVals[write] = value
+                }
+                write++
             }
         }
+        for (p in write until end) colRows[p] = -1
+        if (write == start) {
+            storage.colStart[column] = 0
+            storage.colEnd[column] = 0
+        } else {
+            storage.colEnd[column] = write
+        }
+        return matched
+    }
+
+    private fun appendFillEntries(
+        column: Int,
+        top: Double,
+        affectedRowCount: Int,
+        fillCount: Int,
+        epoch: Int,
+    ): Boolean {
+        storage.prepareColumnAppend(column, fillCount)
+        val colRows = storage.colRows
+        val colVals = storage.colVals
+        var pos = storage.colEnd[column]
+        for (k in 0 until affectedRowCount) {
+            if (seenEpoch[k] == epoch) continue
+            if (!permitted()) return false
+            val product = multipliers[k] * top
+            val after = 0.0 - product
+            schurUpdates++
+            if (!product.isFinite() || !after.isFinite()) return false
+            if (after == 0.0) continue
+            if (!reserveEntry()) return false
+            val row = affectedRows[k]
+            colRows[pos] = row
+            colVals[pos] = after
+            pos++
+            storage.colLive++
+            storage.addColumnToRow(row, column)
+            fillCreated++
+        }
+        if (pos > storage.colTail) storage.colTail = pos
+        if (storage.colStart[column] == pos) {
+            storage.colStart[column] = 0
+            storage.colEnd[column] = 0
+        } else {
+            storage.colEnd[column] = pos
+        }
         return true
+    }
+
+    private fun nextSeenEpoch(): Int {
+        val next = ++seenEpochCounter
+        if (next != 0) return next
+        seenEpoch.fill(0)
+        seenEpochCounter = 1
+        return 1
     }
 
     private fun detachPivotColumn(j: Int, affectedRowCount: Int) {
         for (position in 0 until affectedRowCount) {
             val row = affectedRows[position]
-            rows[row].remove(j)
-            rowBuckets.move(row, rows[row].size)
+            storage.removeColumnFromRow(row, j)
+            rowBuckets.move(row, storage.rowLength(row))
         }
     }
 
-    private fun columnMaximum(column: Int, entries: Int): Double {
+    private fun columnMaximum(column: Int): Double {
         val cached = columnMax[column]
         if (cached >= 0.0) return cached
-        maximumEntries = saturatedAdd(maximumEntries, entries.toLong())
-        val computed = SparseSlices.activeColumnMaxAbs(
-            stagedRows,
-            0,
-            stagedValues,
-            0,
-            entries,
-            activeRows,
-        )
-        columnMax[column] = computed
-        return computed
-    }
-
-    private fun stageColumn(column: Int): Int {
-        var count = 0
-        columns[column].forEach { row, value ->
-            stagedRows[count] = row
-            stagedValues[count] = value
-            count++
+        val start = storage.colStart[column]
+        val end = storage.colEnd[column]
+        maximumEntries = saturatedAdd(maximumEntries, (end - start).toLong())
+        val colVals = storage.colVals
+        var maximum = 0.0
+        for (k in start until end) {
+            val value = colVals[k]
+            if (!value.isFinite()) {
+                columnMax[column] = Double.NaN
+                return Double.NaN
+            }
+            val mag = abs(value)
+            if (mag > maximum) maximum = mag
         }
-        return count
+        columnMax[column] = maximum
+        return maximum
     }
 
     private fun work() = LuBuildWork(
@@ -615,8 +818,6 @@ internal fun LuFactors.copyOwned(): LuFactors = LuFactors(
     lowerTranspose.copyOwned(),
     upperTranspose.copyOwned(),
 )
-
-private class LuPivot(val row: Int, val column: Int)
 
 private class LuEntries {
     private val rows = IntArrayList()
