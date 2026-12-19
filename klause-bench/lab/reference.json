@@ -8,8 +8,7 @@
   ],
   "jvmArgs": [
     "-Xmx512m",
-    "--enable-native-access=ALL-UNNAMED",
-    "--add-modules=jdk.incubator.vector"
+    "--enable-native-access=ALL-UNNAMED"
   ],
   "runtime": {
     "java": 25

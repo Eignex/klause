@@ -13,7 +13,7 @@ export LAB_CORPUS_KEEP_PACKED=true
 
 java="${JAVA_HOME:+$JAVA_HOME/bin/}java"
 jvm=(
-  --enable-native-access=ALL-UNNAMED --add-modules=jdk.incubator.vector
+  --enable-native-access=ALL-UNNAMED
   -Xmx512m -XX:ActiveProcessorCount=1
   "-Dklause.workspace.root=$LAB_WORKTREE"
   "-Dklause.bench.corpusCache=$capture_cache"

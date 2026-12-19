@@ -59,8 +59,7 @@ internal object ClausePrimalBuffersSuite : BenchSuite {
         Files.createDirectories(out)
         val report = out.resolve("buffers.json")
         val java = File(System.getProperty("java.home"), "bin/java").absolutePath
-        val argv = listOf(java, "-Xms512m", "-Xmx512m", "-XX:ActiveProcessorCount=1",
-            "--enable-native-access=ALL-UNNAMED", "--add-modules=jdk.incubator.vector", "-cp", classpath,
+        val argv = listOf(java, "-Xms512m", "-Xmx512m", "-XX:ActiveProcessorCount=1", "-cp", classpath,
             "com.eignex.klause.bench.profile.ClausePrimalBuffersProfile", case.parameters.getValue("groups"),
             case.parameters.getValue("costs"), case.parameters.getValue("seed"), report.toAbsolutePath().toString())
         val process = ProcessBuilder(argv).redirectErrorStream(true).redirectOutput(out.resolve("profile.log").toFile())

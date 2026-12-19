@@ -88,8 +88,7 @@ internal object IntegerAuthorityCutsSuite : BenchSuite {
         val classpath = listOf(profile.resolve("classes"), profile.resolve("lib/*")).joinToString(File.pathSeparator)
         val java = File(System.getProperty("java.home"), "bin/java").absolutePath
         val result = report.resolve("$phase.json")
-        val args = listOf(java, "-Xmx512m", "-XX:ActiveProcessorCount=1", "--enable-native-access=ALL-UNNAMED",
-            "--add-modules=jdk.incubator.vector", "-cp", classpath,
+        val args = listOf(java, "-Xmx512m", "-XX:ActiveProcessorCount=1", "-cp", classpath,
             "com.eignex.klause.bench.profile.IntegerAuthorityCutsProfile", phase, result.toString()) + parameters
         val process = ProcessBuilder(args).redirectErrorStream(true)
             .redirectOutput(report.resolve("$phase.log").toFile()).start()

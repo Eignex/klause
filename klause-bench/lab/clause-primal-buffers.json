@@ -9,9 +9,7 @@
   ],
   "jvmArgs": [
     "-Xmx256m",
-    "-XX:ActiveProcessorCount=1",
-    "--enable-native-access=ALL-UNNAMED",
-    "--add-modules=jdk.incubator.vector"
+    "-XX:ActiveProcessorCount=1"
   ],
   "runtime": {
     "java": 25,
