@@ -9,7 +9,9 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.complemented
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.lp.ExactComparison
+import com.eignex.klause.lp.ExactOrderedTerms
 import com.eignex.klause.lp.ExactRowForm
+import com.eignex.klause.lp.ExactRowTermPool
 import com.eignex.klause.lp.asFraction
 import com.eignex.klause.lp.bounding.LpPremisedBound
 import com.eignex.klause.lp.bounding.LpPropagator
@@ -39,7 +41,6 @@ import com.eignex.klause.solver.search.SearchRealValue
 import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
-import com.eignex.klause.util.sortedRowColumns
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
@@ -163,76 +164,67 @@ internal class LiveQfLraSystem(
         if (lower.value != upper.value) return@mapIndexedNotNull null
         index to FixedSmtColumn(lower.value + column.origin.value, SearchAtomPremise.All(emptyList()))
     }.toMap()
-    private val canonicalTerms = HashMap<Map<Int, BigFraction>, Map<Int, BigFraction>>()
-    private val initialTerms = if (strictMargin) null else HashSet<SmtTermKey>()
-    private val preparedTerms = buildMap {
-        val shared = HashMap<SmtTermKey, SmtRowKeys>()
+    private val canonicalTerms = ExactRowTermPool()
+    private val normalized = HashMap<ExactOrderedTerms, SmtTermSlot>()
+    private val terms = buildList {
+        val seen = HashSet<ExactOrderedTerms>()
+        val strictSeen = if (marginColumn != null) HashSet<ExactOrderedTerms>() else null
+        fun addStrict(ordered: ExactOrderedTerms, positive: ExactOrderedTerms, reversed: Boolean) {
+            val margin = marginColumn ?: return
+            val seenStrict = strictSeen ?: return
+            if (ordered.isEmpty() || !seenStrict.add(ordered)) return
+            preparationStop.charge(16L * (ordered.size + 1L))
+            if (preparationStop.pollStop()) return
+            val interior = ordered.withAppended(margin, BigFraction.ONE)
+            val slot = normalized.getOrPut(interior) {
+                val baseTerm = normalized[positive]?.term?.withMargin(margin, reversed = reversed)
+                SmtTermSlot(baseTerm?.let(::intern) ?: intern(interior, declaredFixed))
+            }
+            val canonical = slot.term.ordered
+            if (canonical.size != 1 && seen.add(canonical)) add(canonical)
+        }
         for ((factorIndex, forms) in rowForms.withIndex()) {
             val linearForm = source.factors[factorIndex].linearForm
             val rows = linearForm?.rows.orEmpty()
             for ((rowIndex, form) in forms.withIndex()) {
                 val row = rows[rowIndex]
                 preparationStop.charge(row.size.toLong() + 1L)
-                if (preparationStop.pollStop()) return@buildMap
-                val positive = SmtTermKey(form.ordered.row(BigFraction.ZERO, false))
-                val keys = shared.getOrPut(positive) {
-                    SmtRowKeys(positive, SmtTermKey(form.ordered.negatedRow(BigFraction.ZERO, false)))
-                }
-                put(form.ordered, keys)
-                if (marginColumn != null) {
-                    keys.includeStrictSides(form.relation, form.strict, form.hasReals)
-                    if (row.activator != LinearRow.ALWAYS) {
-                        keys.includeStrictSides(form.relation.complemented(), !form.strict, form.hasReals)
-                    }
-                }
-                if (initialTerms != null && linearForm !is LinearForm.Disjunction &&
-                    row.activator == LinearRow.ALWAYS && !form.hasBooleanTerms
-                ) {
-                    initialTerms += keys.positive
-                }
-            }
-        }
-    }
-    private val normalized = HashMap<SmtTermKey, SmtTermSlot>().apply {
-        for (keys in preparedTerms.values) {
-            preparationStop.charge(1L)
-            if (preparationStop.pollStop()) return@apply
-            getOrPut(keys.positive) {
-                preparationStop.charge(16L * (keys.positive.columns.size + 1L))
-                SmtTermSlot(intern(keys.positive.expression(), declaredFixed))
-            }
-        }
-    }
-    private val terms = buildList {
-        for ((key, slot) in normalized) {
-            if (initialTerms == null || key in initialTerms) add(slot.term.coefficients)
-        }
-        if (marginColumn != null) {
-            val installed = HashSet<SmtTermKey>()
-            for (keys in preparedTerms.values) {
-                preparationStop.charge(1L)
                 if (preparationStop.pollStop()) return@buildList
-                for (key in keys.strictSides()) {
-                    if (!installed.add(key)) continue
-                    preparationStop.charge(16L * (key.columns.size + 1L))
-                    if (preparationStop.pollStop()) return@buildList
-                    val interior = key.withMargin(marginColumn, true)
-                    val slot = normalized.getOrPut(interior) {
-                        val term = normalized[keys.positive]?.term?.withMargin(
-                            marginColumn, reversed = key !== keys.positive,
-                        )
-                        SmtTermSlot(term?.let(::intern) ?: intern(interior.expression(), declaredFixed))
+                val includeInitial = marginColumn != null ||
+                    (linearForm !is LinearForm.Disjunction && row.activator == LinearRow.ALWAYS &&
+                        !form.hasBooleanTerms)
+                if (!includeInitial) continue
+                val ordered = form.ordered
+                val slot = normalized.getOrPut(ordered) {
+                    preparationStop.charge(16L * (ordered.size + 1L))
+                    SmtTermSlot(intern(ordered, declaredFixed))
+                }
+                val canonical = slot.term.ordered
+                if (canonical.size != 1 && seen.add(canonical)) add(canonical)
+                if (marginColumn != null && ordered.isNotEmpty()) {
+                    fun includeSide(relation: LinearOp, strict: Boolean, hasReals: Boolean) {
+                        when (relation) {
+                            LinearOp.LE -> if (strict) addStrict(ordered, ordered, reversed = false)
+                            LinearOp.GE -> if (strict) addStrict(ordered.negated(), ordered, reversed = true)
+                            LinearOp.NE -> if (hasReals) {
+                                addStrict(ordered, ordered, reversed = false)
+                                addStrict(ordered.negated(), ordered, reversed = true)
+                            }
+                            LinearOp.EQ -> Unit
+                        }
                     }
-                    interior.slot = slot
-                    add(slot.term.coefficients)
+                    includeSide(form.relation, form.strict, form.hasReals)
+                    if (row.activator != LinearRow.ALWAYS) {
+                        includeSide(form.relation.complemented(), !form.strict, form.hasReals)
+                    }
                 }
             }
         }
-    }.filter { it.size != 1 }.distinct()
-    private val appendedDefinitions = HashMap<Int, Map<Int, BigFraction>>()
-    private val definitions = terms.withIndex().associate { (index, term) ->
-        term to pointColumns + index
-    }.toMutableMap()
+    }
+    private val appendedDefinitions = MutableIntObjectMap<ExactOrderedTerms>()
+    private val definitions = HashMap<ExactOrderedTerms, Int>(terms.size * 2 + 1).apply {
+        for (index in terms.indices) put(terms[index], pointColumns + index)
+    }
     var batchSourceBounds = true
     var observeAssertionCost = false
     val assertionCost = SmtSourceAssertionCost()
@@ -241,7 +233,7 @@ internal class LiveQfLraSystem(
     private class PendingPointProof(val point: List<BigFraction>, val state: LpExactState)
     private var pendingPointProof: PendingPointProof? = null
     private var definitionPoint = HashMap<Int, BigFraction>()
-    private var sourcePoint = HashMap<SmtTermKey, BigFraction>()
+    private var sourcePoint = HashMap<ExactOrderedTerms, BigFraction>()
 
     fun releasePoint() {
         checkedPoint = null
@@ -313,8 +305,12 @@ internal class LiveQfLraSystem(
             val term = terms.getOrNull(column - pointColumns) ?: appendedDefinitions[column] ?: return false
             val value = definitionPoint[column] ?: run {
                 var negative = BigFraction.ZERO
-                for ((sourceColumn, coefficient) in term) {
-                    negative = arithmetic.subtractProduct(negative, coefficient, point[sourceColumn]) ?: return false
+                for (index in 0 until term.size) {
+                    negative = arithmetic.subtractProduct(
+                        negative,
+                        term.coefficientAt(index),
+                        point[term.columnAt(index)],
+                    ) ?: return false
                 }
                 negative.negated().also { definitionPoint[column] = it }
             }
@@ -335,10 +331,11 @@ internal class LiveQfLraSystem(
         stop: ExecutionControl,
     ): Boolean {
         val point = checkedPoint ?: return false
-        val key = preparedTerms[comparison.ordered]?.positive ?: return false
+        val ordered = comparison.ordered
         val arithmetic = MixedPointArithmetic(stop)
         if (!arithmetic.admitted(comparison.bound)) return false
-        val value = sourcePoint[key] ?: key.valueAt(point, arithmetic)?.also { sourcePoint[key] = it } ?: return false
+        val value = sourcePoint[ordered] ?: ordered.valueAt(point, arithmetic)?.also { sourcePoint[ordered] = it }
+            ?: return false
         return when (comparison.op) {
             LinearOp.LE -> if (comparison.strict) value < comparison.bound else value <= comparison.bound
             LinearOp.GE -> if (comparison.strict) value > comparison.bound else value >= comparison.bound
@@ -369,7 +366,7 @@ internal class LiveQfLraSystem(
         val logical = List(terms.size) { ExactLpColumn(ExactLpBounds(), integral = false) }
         val entries = List(pointColumns) { ArrayList<ExactLpEntry>() }
         terms.forEachIndexed { row, term ->
-            for ((column, coefficient) in term) {
+            term.forEach { column, coefficient ->
                 if (column in entries.indices && !coefficient.isZero) {
                     entries[column] += ExactLpEntry(row, ExactLpNumber.of(coefficient.negated()))
                 }
@@ -390,7 +387,7 @@ internal class LiveQfLraSystem(
     }
 
     fun assertRow(row: ExactRationalInequality, premise: SearchAtomPremise): Boolean = assertTerms(
-        SmtTermKey(row.columns, row.coefficients),
+        ExactOrderedTerms(row.columns, row.coefficients),
         true,
         row.rhs,
         row.strict,
@@ -398,16 +395,14 @@ internal class LiveQfLraSystem(
     )
 
     fun assertComparison(comparison: ExactComparison, direction: LinearOp?, premise: SearchAtomPremise): Boolean {
-        // Only source layouts are retained; transient comparisons must not grow a search-wide cache.
-        val keys = preparedTerms[comparison.ordered] ?: SmtRowKeys(comparison)
         val rows = ArrayList<ExactRationalInequality>(2)
         comparison.rowsInto(rows, direction)
         for ((index, row) in rows.withIndex()) {
             val negated = comparison.op == LinearOp.GE ||
                 (comparison.op == LinearOp.NE && direction == LinearOp.GE) ||
                 (comparison.op == LinearOp.EQ && index == 1)
-            val key = if (negated) keys.negative else keys.positive
-            if (!assertTerms(key, true, row.rhs, row.strict, premise)) return false
+            val ordered = if (negated) comparison.ordered.negated() else comparison.ordered
+            if (!assertTerms(ordered, true, row.rhs, row.strict, premise)) return false
         }
         return true
     }
@@ -431,14 +426,14 @@ internal class LiveQfLraSystem(
             // Direct source bounds can expose root fixings to the next comparison's normalization.
             if (lp.state?.depth == 0 && batch.hasBoundsBelow(pointColumns) && !batch.flush()) return batch.conflict
             val comparison = input.comparison
-            val keys = preparedTerms[comparison.ordered] ?: SmtRowKeys(comparison)
             val rows = ArrayList<ExactRationalInequality>(2)
             comparison.rowsInto(rows)
             for ((side, row) in rows.withIndex()) {
                 if (stop.pollStop()) return false
                 val negated = comparison.op == LinearOp.GE || (comparison.op == LinearOp.EQ && side == 1)
-                val bounds = prepareBounds(if (negated) keys.negative else keys.positive,
-                    true, row.rhs, row.strict, input.premise, { !stop() && batch.flush() })
+                val ordered = if (negated) comparison.ordered.negated() else comparison.ordered
+                val bounds = prepareBounds(ordered, true, row.rhs, row.strict, input.premise,
+                    { !stop() && batch.flush() })
                     ?: return batch.conflict
                 val consistent = bounds.all(batch::add)
                 if (!consistent) {
@@ -451,11 +446,21 @@ internal class LiveQfLraSystem(
         return !stop() && (batch.flush() || batch.conflict)
     }
 
+    private fun preparedAffineSlot(ordered: ExactOrderedTerms): SmtTermSlot? {
+        normalized[ordered]?.let { return it }
+        if (definitions.isEmpty() || ordered.size < 2) return null
+        val term = intern(ordered, declaredFixed)
+        val column = definitions[term.ordered] ?: return null
+        return SmtTermSlot(term).also {
+            it.column = column
+            normalized[ordered] = it
+        }
+    }
+
     fun affineInputSides(comparison: ExactComparison, stop: ExecutionControl): List<PartialLinearSide?>? {
-        stop.charge(comparison.terms.size.toLong() + 1L)
+        stop.charge(comparison.ordered.size.toLong() + 1L)
         if (stop.pollStop()) return null
-        val key = preparedTerms[comparison.ordered]?.positive
-        val slot = key?.let { it.slot ?: normalized[it] }
+        val slot = preparedAffineSlot(comparison.ordered)
         val column = slot?.let(::affineColumn)
         val state = lp.state ?: return null
         if (column == null) return EMPTY_AFFINE_INPUTS
@@ -476,13 +481,12 @@ internal class LiveQfLraSystem(
     }
 
     fun affineImplication(comparison: ExactComparison, stop: ExecutionControl): PartialLinearImplication? {
-        stop.charge(comparison.terms.size.toLong() + 1L)
+        stop.charge(comparison.ordered.size.toLong() + 1L)
         if (stop()) return null
-        val key = preparedTerms[comparison.ordered]?.positive ?: return null
-        val slot = key.slot ?: normalized[key] ?: return null
+        val slot = preparedAffineSlot(comparison.ordered) ?: return null
         val term = slot.term
-        if (term.coefficients.size < 2) return null
-        stop.charge(term.coefficients.size.toLong() + 1L)
+        if (term.ordered.size < 2) return null
+        stop.charge(term.ordered.size.toLong() + 1L)
         if (stop()) return null
         val column = affineColumn(slot) ?: return null
         val state = lp.state ?: return null
@@ -501,19 +505,28 @@ internal class LiveQfLraSystem(
     }
 
     private fun affineColumn(slot: SmtTermSlot): Int? = slot.column.takeIf { it >= pointColumns }
-        ?: definitions[slot.term.coefficients]?.also { slot.column = it }
+        ?: definitions[slot.term.ordered]?.also { slot.column = it }
 
     fun disequalitySide(comparison: ExactComparison): DerivedDisequalitySide? {
-        val key = preparedTerms[comparison.ordered]?.positive ?: SmtTermKey.of(comparison.terms)
-        val fixed = rootFixedColumns(key.columns)
+        val ordered = comparison.ordered
+        val fixed = rootFixedColumns(ordered.columns)
         val slot = if (fixed.isEmpty()) {
-            key.slot ?: normalized[key] ?: return null
+            normalized[ordered] ?: run {
+                val term = intern(ordered, declaredFixed)
+                val resolved = term.ordered.takeIf { it.size == 1 }?.columnAt(0) ?: definitions[term.ordered]
+                    ?: return null
+                SmtTermSlot(term).also {
+                    it.column = resolved
+                    normalized[ordered] = it
+                }
+            }
         } else {
-            SmtTermSlot(intern(key.expression(), declaredFixed + fixed))
+            SmtTermSlot(intern(ordered, declaredFixed + fixed))
         }
         val term = slot.term
-        val column = slot.column.takeIf { it >= 0 } ?: term.coefficients.keys.singleOrNull()
-            ?: definitions[term.coefficients] ?: return null
+        val column = slot.column.takeIf { it >= 0 }
+            ?: term.ordered.takeIf { it.size == 1 }?.columnAt(0)
+            ?: definitions[term.ordered] ?: return null
         val threshold = term.bound(comparison.bound)
         val state = lp.state ?: return null
         for (sourceUpper in listOf(true, false)) {
@@ -554,7 +567,13 @@ internal class LiveQfLraSystem(
             columns[index] = column
             coefficients[index] = term.coefficient
         }
-        return assertTerms(SmtTermKey(columns, coefficients), atom.upper, atom.threshold, atom.strict, premise)
+        return assertTerms(
+            ExactOrderedTerms(columns, coefficients),
+            atom.upper,
+            atom.threshold,
+            atom.strict,
+            premise,
+        )
     }
 
     fun sourceTerms(atom: SourceBoundAtom): Map<Int, BigFraction>? {
@@ -577,13 +596,13 @@ internal class LiveQfLraSystem(
     }
 
     private fun assertTerms(
-        key: SmtTermKey,
+        ordered: ExactOrderedTerms,
         upper: Boolean,
         threshold: BigFraction,
         strict: Boolean,
         premise: SearchAtomPremise,
     ): Boolean {
-        val bounds = prepareBounds(key, upper, threshold, strict, premise) ?: return false
+        val bounds = prepareBounds(ordered, upper, threshold, strict, premise) ?: return false
         return assertBounds(bounds) !is LpBoundBatchResult.Declined
     }
 
@@ -597,23 +616,22 @@ internal class LiveQfLraSystem(
         }
 
     private fun prepareBound(
-        key: SmtTermKey,
+        ordered: ExactOrderedTerms,
         upper: Boolean,
         threshold: BigFraction,
         strict: Boolean,
         premise: SearchAtomPremise,
         beforeDefinition: () -> Boolean = { true },
     ): LpPremisedBound? {
-        val fixed = rootFixedColumns(key.columns)
+        val fixed = rootFixedColumns(ordered.columns)
         val slot = if (fixed.isEmpty()) {
-            key.slot ?: normalized.getOrPut(key) { SmtTermSlot(intern(key.expression(), declaredFixed)) }
-                .also { key.slot = it }
+            normalized.getOrPut(ordered) { SmtTermSlot(intern(ordered, declaredFixed)) }
         } else {
-            SmtTermSlot(intern(key.expression(), declaredFixed + fixed))
+            SmtTermSlot(intern(ordered, declaredFixed + fixed))
         }
         val term = slot.term
         val column = slot.column.takeIf { it >= 0 }
-            ?: (definitionColumn(term.coefficients, beforeDefinition) ?: return null)
+            ?: (definitionColumn(term.ordered, beforeDefinition) ?: return null)
         slot.column = column
         return LpPremisedBound(
             column,
@@ -624,23 +642,24 @@ internal class LiveQfLraSystem(
     }
 
     private fun prepareBounds(
-        key: SmtTermKey,
+        ordered: ExactOrderedTerms,
         upper: Boolean,
         threshold: BigFraction,
         strict: Boolean,
         premise: SearchAtomPremise,
         beforeDefinition: () -> Boolean = { true },
     ): List<LpPremisedBound>? {
-        val original = prepareBound(key, upper, threshold, strict, premise, beforeDefinition) ?: return null
+        val original = prepareBound(ordered, upper, threshold, strict, premise, beforeDefinition) ?: return null
         val margin = marginColumn ?: return listOf(original)
         if (!strict) return listOf(original)
-        val interior = prepareBound(key.withMargin(margin, upper), upper, threshold, false, premise, beforeDefinition)
+        val interior = ordered.withAppended(margin, if (upper) BigFraction.ONE else BigFraction.MINUS_ONE)
+        val interiorBound = prepareBound(interior, upper, threshold, false, premise, beforeDefinition)
             ?: return null
-        return listOf(original, interior)
+        return listOf(original, interiorBound)
     }
 
-    private fun definitionColumn(coefficients: Map<Int, BigFraction>, beforeAppend: () -> Boolean): Int? =
-        coefficients.keys.singleOrNull() ?: definitions[coefficients] ?: run {
+    private fun definitionColumn(ordered: ExactOrderedTerms, beforeAppend: () -> Boolean): Int? =
+        ordered.takeIf { it.size == 1 }?.columnAt(0) ?: definitions[ordered] ?: run {
             if (!beforeAppend()) return null
             val state = lp.state ?: return null
             val id = state.rows.lastId + 1L
@@ -648,7 +667,7 @@ internal class LiveQfLraSystem(
             val appended = measureAssertion({ assertionCost.definitionNs += it }) {
                 if (observeAssertionCost) assertionCost.definitionAppends++
                 val terms = ExactLpRowTerms.Builder()
-                for ((column, coefficient) in coefficients) terms.add(column, ExactLpNumber.of(coefficient.negated()))
+                ordered.forEach { column, coefficient -> terms.add(column, ExactLpNumber.of(coefficient.negated())) }
                 lp.append(
                     LpScopedRow(
                         id,
@@ -660,8 +679,8 @@ internal class LiveQfLraSystem(
                 )
             }
             if (!appended) return null
-            appendedDefinitions[next] = coefficients
-            definitions[coefficients] = next
+            appendedDefinitions.put(next, ordered)
+            definitions[ordered] = next
             next
         }
 
@@ -675,11 +694,11 @@ internal class LiveQfLraSystem(
         }
     }
 
-    private fun intern(expression: Map<Int, BigFraction>, fixed: Map<Int, FixedSmtColumn>): NormalizedSmtTerm =
-        intern(normalizeSmtTerm(expression, fixed))
+    private fun intern(ordered: ExactOrderedTerms, fixed: Map<Int, FixedSmtColumn>): NormalizedSmtTerm =
+        intern(normalizeSmtTerm(ordered, fixed))
 
     private fun intern(term: NormalizedSmtTerm): NormalizedSmtTerm =
-        term.copy(coefficients = canonicalTerms.getOrPut(term.coefficients) { term.coefficients })
+        term.copy(ordered = canonicalTerms.intern(term.ordered))
 
     private fun rootFixedColumns(columns: IntArray): Map<Int, FixedSmtColumn> {
         val state = lp.state ?: return emptyMap()
@@ -773,70 +792,12 @@ private class SmtSourceBoundBatch(
 
 internal data class DerivedDisequalitySide(val direction: LinearOp, val premise: SearchAtomPremise)
 
-// A term as a lookup key: columns ascending, with the hash taken once, since every theory check reasserts the same
-// rows and a map-keyed lookup pays a hash probe per entry to compare.
-private class SmtTermKey(val columns: IntArray, private val coefficients: List<BigFraction>) {
-    constructor(row: ExactRationalInequality) : this(row.columns, row.coefficients)
-
-    private val hash = 31 * columns.contentHashCode() + coefficients.hashCode()
-    var slot: SmtTermSlot? = null
-    private var upperMargin: SmtTermKey? = null
-    private var lowerMargin: SmtTermKey? = null
-
-    fun withMargin(column: Int, upper: Boolean): SmtTermKey = if (upper) {
-        upperMargin ?: of(expression() + (column to BigFraction.ONE)).also { upperMargin = it }
-    } else {
-        lowerMargin ?: of(expression() + (column to BigFraction.MINUS_ONE)).also { lowerMargin = it }
+private fun ExactOrderedTerms.valueAt(point: List<BigFraction>, arithmetic: MixedPointArithmetic): BigFraction? {
+    var negative = BigFraction.ZERO
+    for (index in 0 until size) {
+        negative = arithmetic.subtractProduct(negative, coefficientAt(index), point[columnAt(index)]) ?: return null
     }
-
-    fun expression(): Map<Int, BigFraction> = columns.indices.associate { columns[it] to coefficients[it] }
-
-    fun valueAt(point: List<BigFraction>, arithmetic: MixedPointArithmetic): BigFraction? {
-        var negative = BigFraction.ZERO
-        for (index in columns.indices) {
-            negative = arithmetic.subtractProduct(negative, coefficients[index], point[columns[index]]) ?: return null
-        }
-        return negative.negated()
-    }
-
-    override fun hashCode(): Int = hash
-
-    override fun equals(other: Any?): Boolean = other is SmtTermKey && hash == other.hash &&
-        columns.contentEquals(other.columns) && coefficients == other.coefficients
-
-    companion object {
-        fun of(expression: Map<Int, BigFraction>): SmtTermKey {
-            val columns = sortedRowColumns(expression)
-            return SmtTermKey(columns, List(columns.size) { expression.getValue(columns[it]) })
-        }
-    }
-}
-
-private class SmtRowKeys(val positive: SmtTermKey, val negative: SmtTermKey) {
-    constructor(comparison: ExactComparison) : this(
-        SmtTermKey(comparison.ordered.row(BigFraction.ZERO, false)),
-        SmtTermKey(comparison.ordered.negatedRow(BigFraction.ZERO, false)),
-    )
-
-    private val strictKeys = ArrayList<SmtTermKey>(2)
-
-    fun includeStrictSides(relation: LinearOp, strict: Boolean, hasReals: Boolean) {
-        if (positive.columns.isEmpty()) return
-        fun include(key: SmtTermKey) {
-            if (key !in strictKeys) strictKeys += key
-        }
-        when (relation) {
-            LinearOp.LE -> if (strict) include(positive)
-            LinearOp.GE -> if (strict) include(negative)
-            LinearOp.NE -> if (hasReals) {
-                include(positive)
-                include(negative)
-            }
-            LinearOp.EQ -> Unit
-        }
-    }
-
-    fun strictSides(): List<SmtTermKey> = strictKeys
+    return negative.negated()
 }
 
 private class SmtTermSlot(val term: NormalizedSmtTerm) {

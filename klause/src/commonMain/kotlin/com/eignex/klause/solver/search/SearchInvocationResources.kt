@@ -20,16 +20,19 @@ internal class SearchInvocationResources : AutoCloseable {
     fun closeAfter(primary: Throwable?) {
         if (closed) return
         closed = true
-        val pending = resources.toList()
-        resources.clear()
         var failure = primary
-        for (resource in pending.asReversed()) {
+        while (resources.isNotEmpty()) {
+            val resource = resources.removeAt(resources.lastIndex)
             try {
                 resource.close()
             } catch (cleanup: Throwable) {
                 val previous = failure
                 if (previous == null) failure = cleanup
-                else if (previous !== cleanup) previous.addSuppressed(cleanup)
+                else if (previous !== cleanup) try {
+                    previous.addSuppressed(cleanup)
+                } catch (_: Throwable) {
+                    // Keep the primary failure intact when recording a suppressed error fails under heap exhaustion.
+                }
             }
         }
         if (primary == null) failure?.let { throw it }

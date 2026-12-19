@@ -61,8 +61,7 @@ internal fun Factor.statesStrictMargin(margin: BigFraction): Boolean =
 // The closed row a strict row states under a positive [margin]: `a·x <= b - margin`, or `a·x >= b + margin`.
 internal fun ExactComparison.withMargin(margin: BigFraction): ExactComparison {
     require(strict && (op == LinearOp.LE || op == LinearOp.GE)) { "only a strict inequality keeps a margin" }
-    return ExactComparison(terms, if (op == LinearOp.LE) bound - margin else bound + margin, op, false, hasReals,
-        ordered)
+    return ExactComparison(ordered, if (op == LinearOp.LE) bound - margin else bound + margin, op, false, hasReals)
 }
 
 // The closed source row a strict [Linear] states under a positive [margin], over the same coordinates.

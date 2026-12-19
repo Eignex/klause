@@ -9,9 +9,11 @@ import com.eignex.klause.ir.TaggedLinearRow
 import com.eignex.klause.ir.Term
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class ExactFactorComparisonTest {
@@ -53,5 +55,34 @@ class ExactFactorComparisonTest {
         val comparison = form.hintComparison({ null }, { it != BigFraction.ofLong(2) }, { _, _ -> true })
 
         assertNull(comparison)
+    }
+
+    @Test
+    fun `term pool should merge unsorted duplicate columns and share ordered terms`() {
+        val pool = ExactRowTermPool()
+        val canonical = LinearRow.ofInts(intArrayOf(0, 2), longArrayOf(3L, -1L), LinearOp.LE, 5L)
+        val duplicate = LinearRow.ofInts(intArrayOf(2, 0, 1, 0, 1), longArrayOf(-1L, 1L, 4L, 2L, -4L), LinearOp.GE, 7L)
+
+        val first = canonical.exactForm(realColumns = 1, pool = pool)
+        val second = duplicate.exactForm(realColumns = 1, pool = pool)
+
+        assertSame(first.ordered, second.ordered)
+        assertContentEquals(intArrayOf(1, 3), second.ordered.columns)
+        assertEquals(listOf(BigFraction.ofLong(3), BigFraction.MINUS_ONE), second.ordered.coefficients)
+        assertEquals(
+            listOf(BigFraction.ofLong(-3), BigFraction.ONE),
+            second.ordered.negatedRow(BigFraction.ZERO, false).coefficients,
+        )
+    }
+
+    @Test
+    fun `term pool should share empty ordered terms when coefficients cancel`() {
+        val pool = ExactRowTermPool()
+        val cancelling = LinearRow.ofInts(intArrayOf(0, 0), longArrayOf(1L, -1L), LinearOp.EQ, 0L)
+
+        val form = cancelling.exactForm(realColumns = 0, pool = pool)
+
+        assertSame(ExactOrderedTerms.EMPTY, form.ordered)
+        assertTrue(form.ordered.isEmpty())
     }
 }
