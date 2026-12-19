@@ -65,7 +65,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.bigIntOf
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.nextUp
@@ -965,20 +964,20 @@ internal class FiniteBnbAdapter(
     }
 
     private fun exactIntegralObjective(sample: Sample): BigFraction {
-        var total = bigIntOf(objective.constant)
+        var total = BigFraction.ofLong(objective.constant)
         val bw = objective.boolWeightValues
         for (i in bw.indices) {
             if (i < sample.bools.size && sample.bools[i] && bw[i] != 0L) {
-                total += bigIntOf(bw[i])
+                total += BigFraction.ofLong(bw[i])
             }
         }
         val ic = objective.intCoefficientValues
         for (i in ic.indices) {
             if (i < sample.ints.size && ic[i] != 0L && sample.ints[i] != 0L) {
-                total += bigIntOf(ic[i]) * bigIntOf(sample.ints[i])
+                total += BigFraction.ofLong(ic[i]) * BigFraction.ofLong(sample.ints[i])
             }
         }
-        return BigFraction.of(total, BIG_ONE)
+        return total
     }
 
     private fun findUnfixedCpBranch(): BnbBranch? {
