@@ -307,9 +307,12 @@ internal class LeafRealSolver(
         sources.prepareCompaction(trail.state, cancellation)?.let { compaction ->
             if (compaction.isCurrent() && trail.compact(compaction.remap, cancellation)) compaction.commit()
         }
-        return sources.relaxation(trail.state, domains, onWork?.let { charge ->
-            { work -> charge(saturatedAdd(work.structural, work.exact)) }
-        })
+        return sources.relaxation(
+            trail.state,
+            domains,
+            includeSourceMap = false,
+            onWork = onWork?.let { charge -> { work -> charge(saturatedAdd(work.structural, work.exact)) } },
+        )
     }
 
     fun releaseSolvers() = release(false)
