@@ -186,14 +186,13 @@ internal class PendingRootSolve(
             cursor.close()
         } catch (primary: Throwable) {
             failure = primary
-            throw primary
-        } finally {
-            try {
-                solver.close()
-            } catch (closeFailure: Throwable) {
-                if (failure != null) failure.addSuppressed(closeFailure) else throw closeFailure
-            }
         }
+        try {
+            solver.close()
+        } catch (closeFailure: Throwable) {
+            if (failure != null) failure.addSuppressed(closeFailure) else failure = closeFailure
+        }
+        if (failure != null) throw failure
     }
 }
 
