@@ -15,8 +15,6 @@ internal class DomWdeg : VariableSelector {
 
     override fun fresh() = DomWdeg()
 
-    private var factorWeights: DoubleArray = DoubleArray(0)
-
     // Keyed on `wdeg(v)`; the dom(v) divider applies at pick time.
     private var heap: IndexedMaxHeap? = null
     private var problemRef: Problem? = null
@@ -30,32 +28,21 @@ internal class DomWdeg : VariableSelector {
     private fun ensureInitialized(session: PropagationSession) {
         val problem = session.problem
         if (heap != null && problemRef === problem) return
-        val numFactors = problem.numFactors
-        if (factorWeights.size != numFactors) factorWeights = DoubleArray(numFactors) { 1.0 }
         val numBool = problem.numBoolVars
         val numInt = problem.numIntVars
         val h = IndexedMaxHeap(numBool + numInt)
         val projection = session.projection
-        for (v in 0 until numBool) {
-            var sum = 0.0
-            for (fid in projection.boolOccurrences[v]) sum += factorWeights[fid]
-            h.insert(v, sum)
-        }
-        for (v in 0 until numInt) {
-            var sum = 0.0
-            for (fid in projection.intOccurrences[v]) sum += factorWeights[fid]
-            h.insert(numBool + v, sum)
-        }
+        for (v in 0 until numBool) h.insert(v, projection.boolOccurrences[v].size.toDouble())
+        for (v in 0 until numInt) h.insert(numBool + v, projection.intOccurrences[v].size.toDouble())
         heap = h
         problemRef = problem
         numBoolCached = numBool
         numIntCached = numInt
         if (pendingBumps.size > 0) {
+            val numFactors = problem.numFactors
             for (i in 0 until pendingBumps.size) {
                 val fid = pendingBumps[i]
-                if (fid !in factorWeights.indices) continue
-                factorWeights[fid] += 1.0
-                applyFactorBump(problem, fid)
+                if (fid in 0 until numFactors) applyFactorBump(problem, fid)
             }
             pendingBumps.clear()
         }
@@ -76,8 +63,7 @@ internal class DomWdeg : VariableSelector {
         for (fid in unsat.conflictFactors) {
             if (problem == null) {
                 pendingBumps.add(fid)
-            } else if (fid in factorWeights.indices) {
-                factorWeights[fid] += 1.0
+            } else if (fid in 0 until problem.numFactors) {
                 applyFactorBump(problem, fid)
             }
         }
