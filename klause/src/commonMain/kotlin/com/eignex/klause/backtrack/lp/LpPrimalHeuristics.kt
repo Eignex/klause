@@ -24,6 +24,7 @@ import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.ResumableLpSolver
+import com.eignex.klause.lp.engine.RevisedSimplex
 import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.newTableauCutSolver
 import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
@@ -814,7 +815,7 @@ private fun LpEngine.solvePrimalRelaxation(
         }
         return null
     }
-    val quantum = rootPrimalQuantumBudget() ?: 0L
+    val quantum = rootPrimalQueryWorkBudget() ?: 0L
     val existing = pendingRootSolve?.takeIf { !primal && retainCursor && it.relaxation.model === model }
     if (existing != null || (!primal && warm == null && retainCursor)) {
         return solveOrdinaryResumablePrimal(
@@ -903,6 +904,7 @@ private fun LpEngine.solveOrdinaryResumablePrimal(
             }
         }
         val totalAllowance = rootPrimalWorkBudget()
+        (resumable as? RevisedSimplex)?.enableProgressTrace()
         val cursor = try {
             resumable.openSolve(LpFloatAllowance(totalAllowance, 0))
         } catch (failure: Throwable) {
@@ -913,7 +915,9 @@ private fun LpEngine.solveOrdinaryResumablePrimal(
             }
             throw failure
         }
-        PendingRootSolve(relaxation, sourceProblem, resumable, cursor, LpSolveMetrics(), invocation)
+        PendingRootSolve(
+            relaxation, sourceProblem, resumable, cursor, LpSolveMetrics(), invocation, nextPendingRootContinuation(),
+        )
     }
     val solver = pending.solver
     val step = try {
@@ -935,11 +939,13 @@ private fun LpEngine.solveOrdinaryResumablePrimal(
     val delta = actual - pending.reported
     pending.reported = actual
     if (step is LpSolveStep.Paused) {
-        observeRootWork(delta, finished = false)
-        observeOrdinaryRootPause(delta.pivots)
-        endRootPointQuery(model, null)
-        if (sameRootScope) {
-            checkOrdinaryRootBound(relaxation, null, solver, cancellation, recordContinued = true)
+        try {
+            endRootPointQuery(model, null)
+            if (sameRootScope) {
+                checkOrdinaryRootBound(relaxation, null, solver, cancellation, recordContinued = true)
+            }
+        } finally {
+            observeRootWork(delta, finished = false)
         }
         retainPendingRootSolve(pending)
         if (rootRoundingWarmStart?.relaxation !== relaxation || rootRoundingWarmStart?.objective !== targetObjective) {

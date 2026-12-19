@@ -1559,11 +1559,12 @@ internal class ResumableMinimize(
 
     private fun handoffSparseRootBound(afterQuery: Boolean = false): Boolean {
         val plan = lpEngine.params.lpPlan
+        val ordinaryHandoff = lpEngine.ordinaryRootHandoffActive
         if (!pausable || decisionLimit <= 0L || problem.numRealVars != 0 || plan.componentOwnership ||
-            plan.lbTreeSearch || !lpEngine.sparseTrialActive || !lpEngine.rootRoundingQueryPaused ||
-            lpEngine.measuredRootLowerBound == null
+            plan.lbTreeSearch || (!lpEngine.sparseTrialActive && !ordinaryHandoff) ||
+            !lpEngine.rootRoundingQueryPaused || lpEngine.measuredRootLowerBound == null
         ) return false
-        if (lpEngine.automaticSparseTrial) {
+        if (lpEngine.automaticSparseTrial || ordinaryHandoff) {
             val defer = lpEngine.deferAutomaticRootHandoff(afterQuery)
             if (!rootBoundHandoffFloorCaptured) return false
             val baseline = rootBoundHandoffBaseline ?: return false
@@ -1686,7 +1687,7 @@ internal class ResumableMinimize(
     // Harvest the global cut pool and capture the root relaxation bound; search bounds only from level 1 down, so
     // this is the sole root capture.
     private fun initRootLp(token: ExecutionControl): Boolean {
-        if (lpEngine.automaticSparseTrial && rootBoundHandoffBaseline == null) {
+        if (lpEngine.rootBoundHandoffTracked && rootBoundHandoffBaseline == null) {
             val domain = lpEngine.linearLowerBound(objective, session).takeUnless { it == Long.MIN_VALUE }?.toDouble()
             val shared = params.objectiveLowerBoundSupplier?.invoke()?.takeIf { it.isFinite() }
             rootBoundHandoffBaseline = listOfNotNull(domain, shared).maxOrNull() ?: Double.NaN
@@ -1703,7 +1704,7 @@ internal class ResumableMinimize(
     }
 
     private fun captureRootHandoffFloor(rootBound: Double) {
-        if (!lpEngine.automaticSparseTrial || rootBoundHandoffFloorCaptured || !rootBound.isFinite()) return
+        if (!lpEngine.rootBoundHandoffTracked || rootBoundHandoffFloorCaptured || !rootBound.isFinite()) return
         rootBoundHandoffBaseline = maxOf(rootBound, rootBoundHandoffBaseline?.takeIf { it.isFinite() } ?: rootBound)
         rootBoundHandoffFloorCaptured = true
     }

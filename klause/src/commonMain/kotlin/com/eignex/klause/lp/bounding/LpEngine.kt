@@ -169,8 +169,19 @@ internal class PendingRootSolve(
     val cursor: LpSolveCursor<FloatLpResult?>,
     var reported: LpSolveMetrics,
     private val invocation: MutableExecutionControl,
+    val continuation: Long,
 ) : AutoCloseable {
+    var attempts: Long = 0L
+        private set
+
+    val pausedTrialAttempt: Long?
+        get() = attempts.takeIf { it > 0L && it < Long.MAX_VALUE }
+
+    val pausedTrialContinuation: Long?
+        get() = pausedTrialAttempt?.let { continuation }
+
     fun advance(quantum: Long, cancellation: ExecutionControl): LpSolveStep<FloatLpResult?> {
+        if (attempts < Long.MAX_VALUE) attempts++
         invocation.delegate = cancellation
         return try {
             cursor.advance(quantum) { cancellation() }
@@ -298,6 +309,20 @@ internal class LpEngine(
     internal var rootRoundingInterrupted: Boolean = false
     internal var pendingRootSolve: PendingRootSolve? = null
         private set
+    private var nextRootContinuation = 0L
+
+    internal fun nextPendingRootContinuation(): Long {
+        if (nextRootContinuation < Long.MAX_VALUE) nextRootContinuation++
+        return nextRootContinuation
+    }
+
+    internal val ordinaryRootHandoffActive: Boolean
+        get() = !sparseTrialActive && !params.lpPlan.componentOwnership && params.lpPlan.probe &&
+            pendingRootSolve != null
+
+    internal val rootBoundHandoffTracked: Boolean
+        get() = automaticSparseTrial ||
+            (!sparseTrialActive && !params.lpPlan.componentOwnership && params.lpPlan.probe)
 
     internal fun retainPendingRootSolve(pending: PendingRootSolve) {
         if (pendingRootSolve !== pending) closePendingRootSolve()
@@ -324,6 +349,8 @@ internal class LpEngine(
         rootProgress = null
         rootBoundHandedOff = false
         sparseRootWork = sparseTrialActive
+        continuedRootLowerBound = null
+        measuredRootLowerBound = null
         closePendingRootSolve()
     }
 
@@ -337,18 +364,30 @@ internal class LpEngine(
 
     internal fun deferAutomaticRootHandoff(afterQuery: Boolean): Boolean {
         val guidance = rootRoundingWarmStart
-        if (!automaticSparseTrial || guidance == null || guidance.objective !== objective ||
+        val pending = pendingRootSolve
+        val usesOrdinary = ordinaryRootHandoffActive && pending != null && guidance != null &&
+            pending.relaxation === guidance.relaxation
+        val usesAutomatic = automaticSparseTrial
+        if ((!usesAutomatic && !usesOrdinary) || guidance == null || guidance.objective !== objective ||
             guidance.sourceProblem !== problem || !rootRoundingQueryPaused ||
-            retainedRootCumulativeWork() <= ROOT_PROGRESS_CHECK_WORK ||
             lpWorkAllowanceSpent(ROOT_PROGRESS_CHECK_WORK)
         ) {
             rootProgress = null
             return false
         }
+        val remainingBefore = if (usesOrdinary) {
+            rootPrimalRemainingWork() ?: Long.MAX_VALUE
+        } else {
+            retainedRootCumulativeWork()
+        }
+        if (remainingBefore <= ROOT_PROGRESS_CHECK_WORK) {
+            rootProgress = null
+            return false
+        }
         noteNodeOverhead(ROOT_PROGRESS_CHECK_WORK)
-        val continuation = propagator.pausedTrialContinuation
-        val attempt = propagator.pausedTrialAttempt
-        val progress = propagator.pausedTrialProgress
+        val continuation = if (usesOrdinary) pending.pausedTrialContinuation else propagator.pausedTrialContinuation
+        val attempt = if (usesOrdinary) pending.pausedTrialAttempt else propagator.pausedTrialAttempt
+        val progress = if (usesOrdinary) pending.solver.trialProgress else propagator.pausedTrialProgress
         val work = progress["NumericalWork"]
         val samples = progress["ProgressSamples"]
         val violated = progress["LastViolatedBasics"]
@@ -374,7 +413,12 @@ internal class LpEngine(
                 violated < previous.violated
         }
         rootProgress = RootProgress(continuation, attempt, work, samples, violated, phase, defer)
-        return defer && retainedRootCumulativeWork() > 0L
+        val remainingAfter = if (usesOrdinary) {
+            rootPrimalRemainingWork() ?: Long.MAX_VALUE
+        } else {
+            retainedRootCumulativeWork()
+        }
+        return defer && remainingAfter > 0L
     }
     private val selectedSourceRelaxation: CpToLpRelaxation? by lazy {
         if (projections?.builtInRelaxation == false) {
@@ -1590,20 +1634,8 @@ internal class LpEngine(
         }
     }
 
-    internal fun rootPrimalQuantumBudget(additionalWork: Long = 0L): Long? {
-        val remaining = rootPrimalRemainingWork(additionalWork)
-        val offered = rootSliceWorkAllowance() ?: return remaining
-        val adaptive = if (adaptiveWork) lpWorkBudget.ops() else Long.MAX_VALUE
-        val cap = minOf(offered, adaptive)
-        return remaining?.let { minOf(it, cap) } ?: cap
-    }
-
     internal fun rootPumpRemainingWork(additionalWork: Long = 0L): Long? =
         rootPrimalRemainingWork(saturatedAdd(additionalWork, sink.lp.standaloneWork))
-
-    internal fun observeOrdinaryRootPause(pivots: Int) {
-        if (adaptiveWork && pivots > 0) lpWorkBudget.observeWorkStop()
-    }
 
     internal fun isEngineRootScope(targetObjective: LinearObjective, sourceProblem: Problem?): Boolean =
         targetObjective === objective && sourceProblem === problem
@@ -1720,6 +1752,12 @@ internal class LpEngine(
 
     internal fun recordRootLowerBound(lower: Double) {
         if (measuresRootQueries && lower.isFinite()) {
+            measuredRootLowerBound = maxOf(measuredRootLowerBound ?: Double.NEGATIVE_INFINITY, lower)
+        }
+    }
+
+    internal fun recordOrdinaryRootLowerBound(lower: Double) {
+        if (lower.isFinite()) {
             measuredRootLowerBound = maxOf(measuredRootLowerBound ?: Double.NEGATIVE_INFINITY, lower)
         }
     }

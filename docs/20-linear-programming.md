@@ -890,11 +890,15 @@ supplies a target, never witness authority. Interrupted rounding keeps its layou
 basis, resumable solver cursor and completed coordinates for later slices without
 restarting cold. On the ordinary path, root bounding and original-objective
 rounding share that cursor across discrete, mixed-integer and cut-augmented
-relaxations: each sliced query caps its quantum to the smallest remaining slice,
-adaptive and root allowance, checks paused and completed dual proposals under
-the active certification policy to publish stronger global root bounds, and
-retains the warm basis on work or cancellation stops when the solver cannot
-suspend. An original-objective probe can also reuse a prepared root owner while
+relaxations: each sliced query caps its quantum to the smaller of the remaining
+slice and root allowances without inflating the per-node adaptive work budget,
+checks paused and completed dual proposals under the active certification policy
+to publish stronger global root bounds, and retains the warm basis on work or
+cancellation stops when the solver cannot suspend. On sliced discrete models
+without component ownership, a paused ordinary cursor that improves its checked
+bound above the captured root floor defers handoff while basic violations
+strictly decrease and retires to discrete search once progress stalls. An
+original-objective probe can also reuse a prepared root owner while
 its exact model and root scope stay current, spending the smallest remaining
 primal, root and worker grant.
 

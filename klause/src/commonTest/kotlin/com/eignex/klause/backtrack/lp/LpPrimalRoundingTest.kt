@@ -936,21 +936,25 @@ class LpPrimalRoundingTest {
             engine.use {
                 val relaxer = assertNotNull(it.lpRelaxer)
                 val token = ExecutionControl { it.totalSolveWork() >= sliceEnd }
+                val initialNodeBudget = it.nodeWorkBudget()
 
                 sliceEnd = it.totalSolveWork() + 300L
                 it.rootLpRelaxationBound(relaxer, emptyList(), token)
                 assertTrue(it.rootRoundingQueryPaused)
+                assertEquals(initialNodeBudget, it.nodeWorkBudget())
 
                 sliceEnd = it.totalSolveWork() + 300L
                 assertNull(it.lpRoundingProbe(objective, token))
                 assertTrue(it.rootRoundingInterrupted)
                 assertTrue(it.rootRoundingQueryPaused)
+                assertEquals(initialNodeBudget, it.nodeWorkBudget())
 
                 sliceEnd = it.totalSolveWork() + 1_000_000L
                 val sample = it.lpRoundingProbe(objective, token)
 
                 assertEquals(16L, assertNotNull(sample).ints.sum())
                 assertEquals(16.0, it.continuedRootLowerBound)
+                assertEquals(initialNodeBudget, it.nodeWorkBudget())
                 assertEquals(1, factory.calls.size)
             }
         }

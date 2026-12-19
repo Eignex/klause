@@ -20,6 +20,7 @@ import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.ReconstructionLimits
 import com.eignex.klause.lp.engine.ResumableLpSolver
+import com.eignex.klause.lp.engine.RevisedSimplex
 import com.eignex.klause.lp.engine.TableauCutSolver
 import com.eignex.klause.lp.engine.ceilLong
 import com.eignex.klause.lp.engine.certifiedTightObjectiveLowerBound
@@ -307,6 +308,7 @@ private fun LpEngine.resumableStandaloneRootBound(
         return bound
     }
     val totalAllowance = rootPrimalWorkBudget()
+    (resumable as? RevisedSimplex)?.enableProgressTrace()
     val cursor = try {
         resumable.openSolve(LpFloatAllowance(totalAllowance, 0))
     } catch (failure: Throwable) {
@@ -317,7 +319,9 @@ private fun LpEngine.resumableStandaloneRootBound(
         }
         throw failure
     }
-    val pending = PendingRootSolve(relaxation, problem, resumable, cursor, LpSolveMetrics(), invocation)
+    val pending = PendingRootSolve(
+        relaxation, problem, resumable, cursor, LpSolveMetrics(), invocation, nextPendingRootContinuation(),
+    )
     val step = try {
         pending.advance(quantum.coerceAtLeast(0L), cancellation)
     } catch (failure: Throwable) {
@@ -334,9 +338,11 @@ private fun LpEngine.resumableStandaloneRootBound(
     val delta = actual - pending.reported
     pending.reported = actual
     if (step is LpSolveStep.Paused) {
-        observeRootWork(delta, finished = false)
-        observeOrdinaryRootPause(delta.pivots)
-        val bound = checkOrdinaryRootBound(relaxation, null, resumable, cancellation, recordContinued = false)
+        val bound = try {
+            checkOrdinaryRootBound(relaxation, null, resumable, cancellation, recordContinued = false)
+        } finally {
+            observeRootWork(delta, finished = false)
+        }
         retainPendingRootSolve(pending)
         rootRoundingWarmStart = RootRoundingWarmStart(objective, relaxation, sourceProblem = problem)
         return bound
@@ -477,9 +483,9 @@ internal fun LpEngine.checkOrdinaryRootBound(
     val lower = objectiveLowerBound(relaxation.model, duals, rootCertificationObserver(), charged = false)
     val bound = if (cancellation.pollStop()) Double.NaN else projectCertifiedLowerBound(relaxation, lower)
     if (!bound.isFinite()) return Double.NaN
+    recordOrdinaryRootLowerBound(bound)
     if (recordContinued && bound > (continuedRootLowerBound ?: Double.NEGATIVE_INFINITY)) {
         continuedRootLowerBound = bound
-        recordRootLowerBound(bound)
     }
     return bound
 }
