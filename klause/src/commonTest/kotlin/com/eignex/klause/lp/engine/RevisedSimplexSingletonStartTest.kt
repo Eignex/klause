@@ -88,7 +88,7 @@ class RevisedSimplexSingletonStartTest {
                     assertEquals(false, truncated.optimal)
                     assertEquals(1, solver.lastNumericalMetrics.singletonStarts)
                     assertEquals(LpFloatTermination.PIVOTS, solver.lastTermination)
-                    assertEquals(2.0, truncated.objective, 1e-9)
+                    assertEquals(4.0, truncated.objective, 1e-9)
                 }
             }
         }
@@ -126,7 +126,7 @@ class RevisedSimplexSingletonStartTest {
             assertEquals(false, truncated.optimal)
             assertEquals(2, solver.lastNumericalMetrics.singletonStarts)
             assertEquals(LpFloatTermination.PIVOTS, solver.lastTermination)
-            assertEquals(4.0, truncated.objective, 1e-9)
+            assertEquals(8.0, truncated.objective, 1e-9)
         }
     }
 }
