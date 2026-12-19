@@ -147,6 +147,26 @@ class PropagationProblem private constructor(
         return ready?.get(variable)
     }
 
+    private val boolOccurrenceCountIndex = lazy {
+        val ready = preparedIndexes?.boolOccurrences ?: boolOccurrenceIndex.takeIf { it.isInitialized() }?.value
+        if (ready != null) {
+            IntArray(problem.numBoolVars) { ready[it].size }
+        } else {
+            val counts = IntArray(problem.numBoolVars)
+            val allIncluded = isNativeSatEligible
+            for (fid in problem.factors.indices) {
+                if (!allIncluded && enginePropagators[fid] === NoPropagator) continue
+                for (v in problem.factors[fid].boolVars) counts[v]++
+            }
+            counts
+        }
+    }
+
+    internal fun boolOccurrenceCount(variable: Int): Int {
+        val ready = preparedIndexes?.boolOccurrences ?: boolOccurrenceIndex.takeIf { it.isInitialized() }?.value
+        return ready?.get(variable)?.size ?: boolOccurrenceCountIndex.value[variable]
+    }
+
     /**
      * Borrowed read-only integer occurrences by variable.
      * Rows may be shared with [nonIntEventWatcherIntOccurrences].

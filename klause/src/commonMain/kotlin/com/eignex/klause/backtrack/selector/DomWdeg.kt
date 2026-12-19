@@ -32,7 +32,7 @@ internal class DomWdeg : VariableSelector {
         val numInt = problem.numIntVars
         val h = IndexedMaxHeap(numBool + numInt)
         val projection = session.projection
-        for (v in 0 until numBool) h.insert(v, projection.boolOccurrences[v].size.toDouble())
+        for (v in 0 until numBool) h.insert(v, projection.boolOccurrenceCount(v).toDouble())
         for (v in 0 until numInt) h.insert(numBool + v, projection.intOccurrences[v].size.toDouble())
         heap = h
         problemRef = problem
