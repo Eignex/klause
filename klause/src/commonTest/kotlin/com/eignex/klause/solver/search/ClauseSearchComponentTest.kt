@@ -116,4 +116,24 @@ class ClauseSearchComponentTest {
 
         assertIs<BooleanSearchResult.Exhausted>(session.solveBoolean(2))
     }
+
+    @Test
+    fun `duplicate source clauses should propagate and conflict cleanly without signature maps`() {
+        val session = SearchSession(
+            listOf(
+                ClauseSearchComponent(
+                    listOf(
+                        Clause(intArrayOf(0, 2)),
+                        Clause(intArrayOf(2, 0)),
+                        Clause(intArrayOf(0, 3)),
+                    ),
+                ),
+            ),
+        )
+        assertIs<ComponentResult.Consistent>(session.initialize())
+
+        val conflict = assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(1)))
+
+        assertEquals(setOf(0, 3), conflict.explanation?.literals?.toSet())
+    }
 }
