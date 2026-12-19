@@ -12,10 +12,8 @@ data class ProblemSettings(
     val storage: DomainStorageSettings = defaultDomainStorageSettings,
     /** Span above which preparation attempts exact LP bounds before root propagation. */
     val largeSpanThreshold: Long = 1_000_000,
-    /** Base relaxation-size budget for automatically admitted hulls. */
+    /** Relaxation-size budget for automatically admitted global-constraint hulls. */
     val lpMaxTableauCells: Long = 1L shl 20,
-    /** Absolute relaxation-size budget for automatic LP planning. */
-    val lpCeilingTableauCells: Long = 1L shl 26,
 )
 
 internal val defaultDomainStorageSettings: DomainStorageSettings = DomainStorageSettings()

@@ -61,12 +61,11 @@ class LpConfigTest {
     }
 
     @Test
-    fun `sparse trials require an explicit per invocation option`() {
-        for (emphasis in LpEmphasis.entries) {
-            assertFalse(LpConfig(emphasis).resolved(LpTechnique.SPARSE_TRIAL))
-        }
-        assertFalse(LpConfig.parse("all").resolved(LpTechnique.SPARSE_TRIAL))
-        assertTrue(LpConfig.parse("default,+sparse-trial").resolved(LpTechnique.SPARSE_TRIAL))
+    fun `all enables every technique and removed sparse tokens are rejected`() {
+        val all = LpConfig.parse("all")
+        assertTrue(LpTechnique.entries.all { all.resolved(it) })
+        assertFailsWith<IllegalStateException> { LpConfig.parse("default,+sparse-trial") }
+        assertFailsWith<IllegalStateException> { LpConfig.parse("default,+automatic-sparse") }
     }
 
     @Test

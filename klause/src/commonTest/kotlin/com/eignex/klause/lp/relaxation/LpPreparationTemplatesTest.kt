@@ -111,7 +111,7 @@ class LpPreparationTemplatesTest {
     fun `post debit cancellation should withhold completed construction admission`() {
         selection.recordLpConstruction(1L, ExecutionControl.Never) {}
         var cancelled = false
-        selection.recordLpConstruction(LpPreparationTemplates.MAX_UNITS, ExecutionControl { cancelled }) {
+        selection.recordLpConstruction(262_144L, ExecutionControl { cancelled }) {
             cancelled = true
         }
 
@@ -124,7 +124,7 @@ class LpPreparationTemplatesTest {
     @Test
     fun `foreign source scopes should not spend prior construction admission`() {
         repeat(2) {
-            selection.recordLpConstruction(LpPreparationTemplates.MAX_UNITS, ExecutionControl.Never) {}
+            selection.recordLpConstruction(262_144L, ExecutionControl.Never) {}
         }
         val finite = source.bake(selection)
         val remapped = selection.projected(source, IntArray(source.numFactors) { it },
@@ -806,7 +806,7 @@ class LpPreparationTemplatesTest {
     }
 
     @Test
-    fun `bound heavy preparation should decline within its storage allowance`() {
+    fun `bound heavy preparation should retain templates past 262144 storage units`() {
         val count = 12_000
         val problem = Problem(0, count, Array(count) { IntDomain(0, 1) }, arrayOf<Factor>(
             Linear(IntArray(count) { 1 }, IntArray(count) { it }, LinearOp.GE, 1),
@@ -814,14 +814,17 @@ class LpPreparationTemplatesTest {
         val captured = FactorProjectionProviders.Default.prepare(problem)
         var work = 0L
 
-        val result = captured.prepareLpTemplates(null, ExecutionControl.Never) { work = it }
+        val result = assertNotNull(captured.prepareLpTemplates(null, ExecutionControl.Never, reuseMetadata = true) {
+            work = it
+        })
 
-        assertNull(result)
-        assertTrue(work < 262_144L)
+        assertTrue(result.storageUnits > 262_144L)
+        assertEquals(count, result.bounds.size)
+        assertTrue(work > 0L)
     }
 
     @Test
-    fun `oversized preparation should decline before reading the factor payload`() {
+    fun `budgeted preparation should decline before reading the factor payload`() {
         var payloadRead = false
         val expensive = object : Factor by source.factors[0] {
             override val structuralKeyWeight: Int = 262_144
@@ -833,8 +836,14 @@ class LpPreparationTemplatesTest {
         val problem = source.withFactors(arrayOf(expensive))
         val captured = FactorProjectionProviders.Default.prepare(problem)
         payloadRead = false
+        var charged = 0L
+        val meter = WorkMeter { charged += it }
+        val token = object : ExecutionControl() {
+            override fun isCancelled(): Boolean = charged >= 1_000L
+            override val accounting: WorkMeter get() = meter
+        }
 
-        val result = captured.prepareLpTemplates(objective, ExecutionControl.Never)
+        val result = captured.prepareLpTemplates(objective, token)
 
         assertNull(result)
         assertTrue(!payloadRead)

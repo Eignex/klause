@@ -303,19 +303,16 @@ class SolveStatsTest {
             solves = SumResult(3.0), phases = mapOf("PRESOLVE" to
                 LpPhaseStats(calls = 1L, outcomes = mapOf("ACCEPTED" to 1L)))))
         for (presolveLp in prepared) {
-            for (sparse in listOf(emptyMap(), mapOf("Pending" to -1L, "Rows" to 3L))) {
-                val sink = SolveStatsSink("backtrack")
-                repeat(2) { sink.lp.observeSolve() }
-                sink.lp.observeDirectionalBranch("PASSIVE_VARIABLE_COMMITTED")
-                sink.lp.observeTemplateUse(rows = 2, bounds = 3, exactBounds = 1)
-                sink.lp.sparseTrial = sparse
-                sink.presolve = presolveLp?.let { PresolveStats(lpStats = it) }
-                val expected = sink.lp.snapshot().mergedWith(presolveLp ?: LpStats())
+            val sink = SolveStatsSink("backtrack")
+            repeat(2) { sink.lp.observeSolve() }
+            sink.lp.observeDirectionalBranch("PASSIVE_VARIABLE_COMMITTED")
+            sink.lp.observeTemplateUse(rows = 2, bounds = 3, exactBounds = 1)
+            sink.presolve = presolveLp?.let { PresolveStats(lpStats = it) }
+            val expected = sink.lp.snapshot().mergedWith(presolveLp ?: LpStats())
 
-                val observed = sink.snapshot().lp
+            val observed = sink.snapshot().lp
 
-                assertEquals(expected, observed)
-            }
+            assertEquals(expected, observed)
         }
     }
 

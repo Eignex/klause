@@ -245,7 +245,7 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
             parsed.boolVarNames,
             smtLibSemantics.resolve(),
         )
-        val settings = ProblemSettings(lpMaxTableauCells = 8192, lpCeilingTableauCells = 16384)
+        val settings = ProblemSettings(lpMaxTableauCells = 8192)
         val attachment = SourceAttachment(source, settings)
         val invocation = SourceSetup.prepare(
             SourceSetupRequest(

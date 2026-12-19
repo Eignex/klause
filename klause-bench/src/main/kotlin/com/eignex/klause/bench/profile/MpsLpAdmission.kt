@@ -111,7 +111,6 @@ internal object MpsLpAdmission {
                     .forEach { (kind, count) -> put(kind, count) }
             })
             put("lpMaxTableauCells", problem.settings.lpMaxTableauCells)
-            put("lpCeilingTableauCells", problem.settings.lpCeilingTableauCells)
             put("defaultAdmission", admission(problem, LpConfig.AUTO))
             put("aggressiveAdmission", admission(problem, LpConfig.AGGRESSIVE))
             put("mixedRecipes", recipes(problem as BakedProblem, objective, EngineMix.MIXED))
@@ -190,7 +189,7 @@ internal object MpsLpAdmission {
             for (name in listOf("EstimatedRows", "EstimatedColumns", "EstimatedCells")) {
                 put(name.replaceFirstChar { it.lowercase() }, get(observed, name) as Long)
             }
-            for (name in listOf("StructurallyApplicable", "BoundingPermitted", "WithinCeiling", "ExplicitBounding")) {
+            for (name in listOf("StructurallyApplicable", "BoundingPermitted", "ExplicitBounding")) {
                 put(name.replaceFirstChar { it.lowercase() }, get(observed, name) as Boolean)
             }
             put("plan", get(observed, "Plan").toString())

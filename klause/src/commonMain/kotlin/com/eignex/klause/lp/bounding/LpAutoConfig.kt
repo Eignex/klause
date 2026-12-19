@@ -41,7 +41,7 @@ import com.eignex.klause.lp.relaxation.prepareSchedulingViews
 import com.eignex.klause.lp.rootDomainOf
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
-import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.saturatedAdd
 
 internal data class LpAdmission(
     val estimatedRows: Long,
@@ -49,11 +49,9 @@ internal data class LpAdmission(
     val estimatedCells: Long,
     val structurallyApplicable: Boolean,
     val boundingPermitted: Boolean,
-    val withinCeiling: Boolean,
     val explicitBounding: Boolean,
     val plan: LpPlan,
     val elementIndexes: Set<Int>? = null,
-    val sparseTrial: SparseLpAdmission? = null,
     val observation: LpRootAdmissionObservation? = null,
 )
 
@@ -73,13 +71,10 @@ internal data class LpAdmission(
  *    [ENERGETIC_OPS_PER_CHECK] per check.
  *  - **[LpPlan.cumulative]**: [CumulativeRelaxation] proves a makespan link for a scheduling global.
  *
- * A **size guard** bounds per-node solve cost. LP is declined once the estimated relaxation size
- * (`rows × (cols + rows + 1)`) exceeds [KlauseConfig.lpCeilingTableauCells]. The gated hulls then compete
- * smallest-first for a hull budget: [KlauseConfig.lpMaxTableauCells] when the base relaxation fits it, else
- * the ceiling. The Lagrangian and energetic bounds have their own caps. Every flag is OR-ed onto `base`, so
- * an explicit caller setting bypasses the guard and is never turned off. An explicit
- * [LpTechnique.SPARSE_TRIAL] request can instead select a resource-bounded root plan after inspecting the
- * emitted linear relaxation.
+ * Optional expanded hulls compete smallest-first for [KlauseConfig.lpMaxTableauCells]; linear rows
+ * are admitted regardless of this hull budget. The Lagrangian and energetic bounds have their own
+ * caps. Every flag is OR-ed onto `base`, so an explicit caller setting bypasses the guard and is
+ * never turned off.
  */
 object LpAutoConfig {
 
@@ -132,13 +127,8 @@ object LpAutoConfig {
         config: LpConfig,
         base: LpPlan,
         objective: LinearObjective? = null,
-        cancellation: ExecutionControl = ExecutionControl.Never,
-        sparseTrialAllowed: Boolean = true,
-        sparseTrialWork: Long = SPARSE_LP_MAX_WORK,
-        sparseTrialQueryWork: Long = SPARSE_LP_MAX_WORK,
         sourcePreparation: LpSourcePreparation = config.sourcePreparation ?: base.sourcePreparation,
-        allowAutomaticSparse: Boolean = false,
-        captureSparseAdmission: Boolean = false,
+        captureAdmission: Boolean = false,
         observe: ((LpAdmission) -> Unit)? = null,
     ): LpPlan {
         var visits = 0
@@ -263,10 +253,7 @@ object LpAutoConfig {
         }
         rows += diffnPlans.toLong()
         val baseCols = problem.numIntVars.toLong() + problem.numBoolVars.toLong() + problem.numRealVars.toLong()
-        // The base cap bounds the hull budget of a small base relaxation; the ceiling is the size past
-        // which LP is declined.
         val baseCap = problem.settings.lpMaxTableauCells
-        val ceilingCap = problem.settings.lpCeilingTableauCells
         val cells = tableauCells(rows, baseCols)
 
         val cutEligible = allDifferent || globalCardinality
@@ -279,14 +266,16 @@ object LpAutoConfig {
                 arrayMinMax || product ||
                 (schedulingCutEligible && objective != null && hasSchedulingObjectivePair(problem, objective))
         val baseFits = cells <= baseCap
-        val lpActive = structApplicable && config.resolved(LpTechnique.BOUNDING) && cells <= ceilingCap
+        val boundingPermitted = config.resolved(LpTechnique.BOUNDING)
+        val lpActive = structApplicable && boundingPermitted
 
         val makespanLp = lpActive && makespanPlans > 0
         val diffnLp = lpActive && diffnPlans > 0
-        val hullCap = if (baseFits) baseCap else ceilingCap
+        val hullCap = baseCap
 
-        // Each estimate honours its hull's own MAX_* cap exactly as the builder does.
-        val candidates = if (!lpActive) {
+        // Each estimate honours its hull's own MAX_* cap exactly as the builder does. Skip root-box
+        // materialization whenever the base relaxation already exceeds the optional hull budget.
+        val candidates = if (!lpActive || !baseFits) {
             emptyList()
         } else {
             buildList {
@@ -314,7 +303,7 @@ object LpAutoConfig {
         val cuts = lpActive && config.resolved(LpTechnique.CUTS)
         val structuralCuts = cuts && (cutEligible || pseudoBoolean)
         val energetic = cumulative && config.resolved(LpTechnique.ENERGETIC)
-        var plan = base.copy(
+        val plan = base.copy(
             sourcePreparation = sourcePreparation,
             bounding = base.bounding || lpActive,
             cuts = base.cuts || cuts,
@@ -353,74 +342,41 @@ object LpAutoConfig {
                 base.energeticEvery
             },
         )
-        val sparseOverride = config.overrides[LpTechnique.SPARSE_TRIAL]
-        val explicitSparse = sparseOverride == true
-        val sparsePermitted = explicitSparse || (allowAutomaticSparse && config.permitsAutomaticSparse())
-        val trace = if (captureSparseAdmission) SparseAdmissionTrace() else null
-        val automaticSparse = sparseGuard(trace, true, 0, !explicitSparse) &&
-            sparseGuard(trace, true, 1, sparsePermitted) &&
-            sparseGuard(trace, true, 2, !base.bounding) &&
-            sparseGuard(trace, true, 3, objective != null) &&
-            sparseGuard(trace, true, 4, problem.numRealVars == 0) &&
-            sparseGuard(trace, true, 5, !problem.intBounds.hasOpenSides) &&
-            sparseGuard(trace, true, 6, !base.componentOwnership) &&
-            sparseGuard(trace, true, 7, !base.lbTreeSearch) &&
-            sparseGuard(trace, true, 8, cells > baseCap) &&
-            sparseGuard(trace, true, 9, !plan.cuts) &&
-            sparseGuard(trace, true, 10, !plan.booleanRlt) &&
-            sparseGuard(trace, true, 11, !plan.impliedBoundCuts) &&
-            sparseGuard(trace, true, 12, !plan.flowCoverCuts) &&
-            sparseGuard(trace, true, 13, config.overrides.none { (technique, enabled) ->
-                enabled && technique.timing == LpTiming.EXHAUSTIVE
-            })
-        val sparse = if (sparseGuard(trace, false, 0, true) &&
-            sparseGuard(trace, false, 1, sparsePermitted) &&
-            sparseGuard(trace, false, 2, !base.bounding) &&
-            sparseGuard(trace, false, 3, explicitSparse || automaticSparse) &&
-            sparseGuard(trace, false, 4, structApplicable) &&
-            sparseGuard(trace, false, 5, config.resolved(LpTechnique.BOUNDING))
-        ) {
-            if (sparseTrialAllowed) prepareSparseLpAdmission(problem, objective, cancellation,
-                minOf(sparseTrialWork, base.rootMaxWork.takeIf { it > 0L } ?: SPARSE_LP_MAX_WORK).also {
-                    trace?.helperPreparationWork = it
-                }, sourcePreparation, automatic = automaticSparse,
-                queryWorkAllowance = minOf(sparseTrialQueryWork,
-                    base.rootMaxWork.takeIf { it > 0L } ?: SPARSE_LP_MAX_WORK).also {
-                    trace?.helperQueryWork = it
-                }).also {
-                trace?.disposition = if (it.admitted) LpRootAdmissionDisposition.ADMITTED
-                else LpRootAdmissionDisposition.ATTEMPTED_DECLINED
-            }
-            else SparseLpAdmission(mapOf("DeclineProjection" to 1L,
-                "Automatic" to if (automaticSparse) 1L else 0L)).also {
-                trace?.disposition = LpRootAdmissionDisposition.PROJECTION_SKIPPED
-            }
-        } else null
-        if (sparse?.admitted == true) {
-            plan = (if (explicitSparse) LpPlan() else plan).copy(
-                bounding = true, boundMaxDepth = if (automaticSparse && plan.bounding) plan.boundMaxDepth else 0,
-                learn = true, probe = true, rootCutHarvest = false,
-                rootMaxWork = minOf(base.rootMaxWork.takeIf { it > 0L } ?: SPARSE_LP_MAX_WORK, SPARSE_LP_MAX_WORK,
-                    if (automaticSparse) sparseTrialQueryWork else SPARSE_LP_MAX_WORK),
-                rootBudgetFraction = base.rootBudgetFraction, rootBudgetMillis = base.rootBudgetMillis,
-                lpWorkBudgetFraction = base.lpWorkBudgetFraction,
-                boundEvery = base.boundEvery, warmStart = base.warmStart, branching = base.branching,
-                componentOwnership = base.componentOwnership, componentReuse = base.componentReuse,
-                sourcePreparation = sourcePreparation,
+        val observation = if (captureAdmission) {
+            LpRootAdmissionObservation(
+                disposition = if (plan.bounding) LpRootAdmissionDisposition.ADMITTED
+                else LpRootAdmissionDisposition.NOT_CONSIDERED,
+                emphasis = config.emphasis,
+                estimatedRows = rows,
+                estimatedColumns = baseCols,
+                estimatedCells = cells,
+                baseCellCap = baseCap,
+                boundingPermitted = boundingPermitted,
+                structurallyApplicable = structApplicable,
+                resolvedBounding = plan.bounding,
+                resolvedProbe = plan.probe,
+                resolvedBranching = plan.branching,
+                resolvedComponentOwnership = plan.componentOwnership,
+                resolvedLbTreeSearch = plan.lbTreeSearch,
+                resolvedRootMaxWork = plan.rootMaxWork,
+                resolvedBoundMaxDepth = plan.boundMaxDepth,
+                resolvedRootBudgetMillis = plan.rootBudgetMillis,
+                resolvedRootBudgetFraction = plan.rootBudgetFraction,
+                resolvedLpWorkBudgetFraction = plan.lpWorkBudgetFraction,
             )
-        }
-        observe?.invoke(LpAdmission(rows, baseCols, cells, structApplicable,
-            config.resolved(LpTechnique.BOUNDING).also { trace?.boundingPermitted = it },
-            (cells <= ceilingCap).also { trace?.withinCeiling = it }, base.bounding, plan,
-            if (base.element) null else selection.elementIndexes.toSet(), sparse,
-            trace?.snapshot(config.emphasis, sparseOverride, sparsePermitted, automaticSparse,
-                rows, baseCols, cells, baseCap, ceilingCap, structApplicable, sparseTrialAllowed,
-                sparseTrialQueryWork, sparseTrialWork, plan, sparse?.metrics.orEmpty())))
+        } else null
+        observe?.invoke(LpAdmission(rows, baseCols, cells, structApplicable, boundingPermitted, base.bounding, plan,
+            if (base.element) null else selection.elementIndexes.toSet(), observation))
         return plan
     }
 
     // Size proxy, not an allocation: m rows times n structural columns plus m slacks and the rhs.
-    private fun tableauCells(rows: Long, cols: Long): Long = rows * (cols + rows + 1L)
+    private fun tableauCells(rows: Long, cols: Long): Long {
+        if (rows <= 0L) return 0L
+        val width = saturatedAdd(saturatedAdd(cols, rows), 1L)
+        if (width <= 0L || rows > Long.MAX_VALUE / width) return Long.MAX_VALUE
+        return rows * width
+    }
 
     private suspend fun SequenceScope<Unit>.hasSchedulingObjectivePair(
         problem: Problem,
@@ -480,9 +436,11 @@ object LpAutoConfig {
         val accepted = HashSet<LpTechnique>()
         val elementIndexes = LinkedHashSet<Int>()
         for (h in candidates.sortedWith(compareBy<HullEstimate> { it.cols + it.rows }.thenBy { it.elementIndex })) {
-            if (tableauCells(r + h.rows, c + h.cols) <= maxCells) {
-                r += h.rows
-                c += h.cols
+            val nextRows = saturatedAdd(r, h.rows)
+            val nextCols = saturatedAdd(c, h.cols)
+            if (tableauCells(nextRows, nextCols) <= maxCells) {
+                r = nextRows
+                c = nextCols
                 accepted.add(h.key)
                 h.elementIndex?.let(elementIndexes::add)
             }
@@ -603,50 +561,4 @@ object LpAutoConfig {
         }
         return if (any) HullEstimate(LpTechnique.CUMULATIVE_TIME_INDEXED, cols, rows) else null
     }
-}
-
-private class SparseAdmissionTrace {
-    var disposition = LpRootAdmissionDisposition.NOT_CONSIDERED
-    var automaticEvaluated = 0L
-    var automaticPassed = 0L
-    var outerEvaluated = 0L
-    var outerPassed = 0L
-    var helperQueryWork: Long? = null
-    var helperPreparationWork: Long? = null
-    var boundingPermitted: Boolean? = null
-    var withinCeiling: Boolean? = null
-
-    fun snapshot(emphasis: LpEmphasis, sparseOverride: Boolean?, sparsePermitted: Boolean,
-        automaticEligible: Boolean, rows: Long, columns: Long, cells: Long, baseCap: Long, ceilingCap: Long,
-        structurallyApplicable: Boolean, projectionAllowed: Boolean, producerQueryWork: Long,
-        producerPreparationWork: Long, plan: LpPlan, metrics: Map<String, Long>): LpRootAdmissionObservation =
-        LpRootAdmissionObservation(disposition, emphasis = emphasis, sparseOverride = sparseOverride,
-            sparsePermitted = sparsePermitted, automaticEligible = automaticEligible,
-            automaticEvaluated = automaticEvaluated, automaticPassed = automaticPassed,
-            outerEvaluated = outerEvaluated, outerPassed = outerPassed,
-            estimatedRows = rows, estimatedColumns = columns, estimatedCells = cells,
-            baseCellCap = baseCap, ceilingCellCap = ceilingCap, boundingPermitted = boundingPermitted,
-            withinCeiling = withinCeiling, structurallyApplicable = structurallyApplicable,
-            projectionAllowed = projectionAllowed, producerQueryWork = producerQueryWork,
-            producerPreparationWork = producerPreparationWork, helperQueryWork = helperQueryWork,
-            helperPreparationWork = helperPreparationWork, resolvedBounding = plan.bounding,
-            resolvedProbe = plan.probe, resolvedBranching = plan.branching,
-            resolvedComponentOwnership = plan.componentOwnership, resolvedLbTreeSearch = plan.lbTreeSearch,
-            resolvedRootMaxWork = plan.rootMaxWork, resolvedBoundMaxDepth = plan.boundMaxDepth,
-            resolvedRootBudgetMillis = plan.rootBudgetMillis, resolvedRootBudgetFraction = plan.rootBudgetFraction,
-            resolvedLpWorkBudgetFraction = plan.lpWorkBudgetFraction, metrics = metrics)
-}
-
-private fun sparseGuard(trace: SparseAdmissionTrace?, automatic: Boolean, index: Int, result: Boolean): Boolean {
-    if (trace != null) {
-        val bit = 1L shl index
-        if (automatic) {
-            trace.automaticEvaluated = trace.automaticEvaluated or bit
-            if (result) trace.automaticPassed = trace.automaticPassed or bit
-        } else {
-            trace.outerEvaluated = trace.outerEvaluated or bit
-            if (result) trace.outerPassed = trace.outerPassed or bit
-        }
-    }
-    return result
 }

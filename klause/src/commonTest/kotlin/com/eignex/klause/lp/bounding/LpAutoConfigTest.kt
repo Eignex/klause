@@ -111,37 +111,54 @@ class LpAutoConfigTest {
     )
 
     @Test
-    fun `admission should distinguish size refusal from disabled bounding`() {
-        for ((ceiling, spec, expected) in listOf(
-            Triple(1L, "default", false to true),
-            Triple(64L, "off", true to false),
-            Triple(64L, "default", true to true),
+    fun `admission should distinguish structural applicability from disabled bounding`() {
+        for ((spec, expected) in listOf(
+            "off" to false,
+            "default" to true,
         )) {
             val p = Problem(0, 2, Array(2) { IntDomain(0, 5) },
-                listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2)),
-                settings = ProblemSettings(lpCeilingTableauCells = ceiling))
+                listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2)))
             val config = LpConfig.parse(spec)
 
             val admission = LpAutoConfig.admission(p, config, LpPlan())
 
-            assertEquals(expected.first, admission.withinCeiling)
-            assertEquals(expected.second, admission.boundingPermitted)
-            assertEquals(expected.first && expected.second, admission.plan.bounding)
+            assertTrue(admission.structurallyApplicable)
+            assertEquals(expected, admission.boundingPermitted)
+            assertEquals(expected, admission.plan.bounding)
             assertEquals(LpAutoConfig.resolve(p, config), admission.plan)
         }
     }
 
     @Test
-    fun `admission should retain explicit bounding above the ceiling`() {
+    fun `admission should retain explicit bounding when config disables it`() {
         val p = Problem(0, 2, Array(2) { IntDomain(0, 5) },
-            listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2)),
-            settings = ProblemSettings(lpCeilingTableauCells = 1L))
+            listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2)))
 
         val admission = LpAutoConfig.admission(p, LpConfig.parse("off"), LpPlan(bounding = true))
 
         assertTrue(admission.explicitBounding)
         assertTrue(admission.plan.bounding)
-        assertFalse(admission.withinCeiling)
+        assertFalse(admission.boundingPermitted)
+    }
+
+    @Test
+    fun `large sparse linear models above former ceilings and caps are admitted by default`() {
+        val n = 35_000
+        val domains = Array(n) { IntDomain(0, 1) }
+        val factors = Array<Factor>(n) { i ->
+            Linear(intArrayOf(1, 1), intArrayOf(i, (i + 1) % n), LinearOp.GE, 1)
+        }
+        val problem = Problem(0, n, domains, factors)
+
+        val admission = LpAutoConfig.admission(problem, LpConfig.AUTO, LpPlan())
+
+        assertTrue(admission.estimatedRows + admission.estimatedColumns > 65_536L)
+        assertTrue(admission.estimatedCells > (1L shl 26))
+        assertTrue(admission.structurallyApplicable)
+        assertTrue(admission.boundingPermitted)
+        assertTrue(admission.plan.bounding)
+        assertTrue(admission.plan.learn)
+        assertTrue(admission.plan.probe)
     }
 
     @Test
@@ -271,37 +288,47 @@ class LpAutoConfigTest {
     }
 
     @Test
-    fun `the relaxation-size ceiling should gate auto bounding`() {
-        val p = problem(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2))
-        var config = KlauseConfig.DEFAULT.copy(lpCeilingTableauCells = Long.MAX_VALUE)
-        assertTrue(LpAutoConfig.recommend(p.withSettings(config.problemSettings())).bounding)
-        config = KlauseConfig.DEFAULT.copy(lpMaxTableauCells = 1L, lpCeilingTableauCells = Long.MAX_VALUE)
-        assertTrue(
-            LpAutoConfig.recommend(p.withSettings(config.problemSettings())).bounding,
-            "over the base cap but within the ceiling, LP stays on",
+    fun `hull budget should gate optional hulls while keeping base LP bounding active`() {
+        val p = problem(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2),
+            Table(intArrayOf(0, 1), longArrayOf(0, 0, 1, 1)),
         )
-        config = KlauseConfig.DEFAULT.copy(lpCeilingTableauCells = 1L)
-        assertFalse(LpAutoConfig.recommend(p.withSettings(config.problemSettings())).bounding)
-        assertFalse(LpAutoConfig.recommend(p.withSettings(config.problemSettings())).cuts)
+        val tinyHullBudget = KlauseConfig.DEFAULT.copy(lpMaxTableauCells = 1L)
+        val generousHullBudget = KlauseConfig.DEFAULT.copy(lpMaxTableauCells = Long.MAX_VALUE)
+
+        val constrained = LpAutoConfig.recommend(p.withSettings(tinyHullBudget.problemSettings()))
+        val unconstrained = LpAutoConfig.recommend(p.withSettings(generousHullBudget.problemSettings()))
+
+        assertTrue(constrained.bounding)
+        assertTrue(constrained.cuts)
+        assertFalse(constrained.table)
+        assertTrue(unconstrained.bounding)
+        assertTrue(unconstrained.table)
     }
 
     @Test
-    fun `continuous columns should count toward the relaxation-size ceiling`() {
+    fun `continuous columns should count toward the optional hull budget without disabling LP`() {
         val row = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2)
-        val discrete = problem(row)
+        val tbl = Table(intArrayOf(0, 1), longArrayOf(0, 0, 1, 1))
+        val discrete = problem(row, tbl)
         val mixed = Problem(
             0,
             3,
             Array(3) { IntDomain(0, 5) },
-            arrayOf<Factor>(row),
+            arrayOf<Factor>(row, tbl),
             numRealVars = 100,
             realLower = DoubleArray(100),
             realUpper = DoubleArray(100) { 1.0 },
         )
-        val config = KlauseConfig.DEFAULT.copy(lpCeilingTableauCells = 50L)
+        val config = KlauseConfig.DEFAULT.copy(lpMaxTableauCells = 200L)
 
-        assertTrue(LpAutoConfig.recommend(discrete.withSettings(config.problemSettings())).bounding)
-        assertFalse(LpAutoConfig.recommend(mixed.withSettings(config.problemSettings())).bounding)
+        val discretePlan = LpAutoConfig.recommend(discrete.withSettings(config.problemSettings()))
+        val mixedPlan = LpAutoConfig.recommend(mixed.withSettings(config.problemSettings()))
+
+        assertTrue(discretePlan.bounding)
+        assertTrue(discretePlan.table)
+        assertTrue(mixedPlan.bounding)
+        assertFalse(mixedPlan.table)
     }
 
     @Test
@@ -410,7 +437,6 @@ class LpAutoConfigTest {
     @Test
     fun `retained hull planning should preserve the eager plan across checkpoints`() {
         val settings = KlauseConfig.DEFAULT.copy(
-            lpCeilingTableauCells = Long.MAX_VALUE,
             lpMaxTableauCells = Long.MAX_VALUE,
         ).problemSettings()
         val p = Problem(
@@ -432,25 +458,5 @@ class LpAutoConfigTest {
 
         assertEquals(expected, actual)
         assertTrue(expected.nValue)
-    }
-
-    private fun linearProblem(n: Int): Problem {
-        val domains = Array(n) { IntDomain(0, 4) }
-        val factors = arrayOf<Factor>(Linear(IntArray(n) { 1 }, IntArray(n) { it }, LinearOp.GE, n))
-        return Problem(0, n, domains, factors)
-    }
-
-    @Test
-    fun `relaxation size ceiling should gate LP bounding`() {
-        val p = linearProblem(4)
-        val overCapWithinCeiling =
-            KlauseConfig.DEFAULT.copy(lpMaxTableauCells = 1L, lpCeilingTableauCells = Long.MAX_VALUE)
-        val overCeiling = KlauseConfig.DEFAULT.copy(lpCeilingTableauCells = 1L)
-
-        val on = LpAutoConfig.resolve(p.withSettings(overCapWithinCeiling.problemSettings()), LpConfig.AGGRESSIVE)
-        val off = LpAutoConfig.resolve(p.withSettings(overCeiling.problemSettings()), LpConfig.AGGRESSIVE)
-
-        assertTrue(on.bounding)
-        assertFalse(off.bounding)
     }
 }

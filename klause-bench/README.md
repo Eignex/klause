@@ -1079,37 +1079,16 @@ For Native profiles, request `:klause:linkLpProfileReleaseExecutableLinuxX64`.
 Prepare only the target used by a separate runtime job. Combined preparation links
 Native before staging JVM profiles.
 
-### Bounded sparse admission trials
-
-`lp=default,+sparse-trial` selects the ordinary model-facing LP route's bounded
-root trial. Compare it with `lp=default` at the identical revision, source,
-preparation policy, seed and allowance. Admission emits `lpSparse*` statistics for
-nonzeros, component dimensions, scalar width, row-intersection risk, reserved
-storage and decline reasons. Ordinary LP work, pivots, factor fill, certification,
-root bound, prunes and fixings establish progress and consumption. An admitted
-trial or completed lab job alone establishes no useful deduction or source proof.
-Keep physical RSS separate from modeled storage reservations. Source checking and
-all preparation, failed work and retirement belong to the containing comparison.
+### Root lifecycle diagnostics
 
 For a bounded lifecycle diagnostic, run `FinitePortfolioLpCapture` with
 `capture-root-points=true capture-worker=any portfolio-policy=ordinary handoff=false
-portfolio-progress=false captures=0 lp-ceiling=default`. The separate
-`automatic-sparse=true` treatment probes automatic admission within the same
-portfolio allocation. Single-core root lifecycle capture allows up to 60,000 ms and limits
-source input to 2 MiB and 6,000 rows and columns. It checks the decoded source
-hash and journals admission,
-query, handoff and consumer events. An optional `source-archive-sha256` binds the
-committed corpus entry and records the worker's stored encoding separately.
-Reuse receipts retain the reader's current preparation charge and the original
-preparation work in separate fields. They distinguish the funded source pass
-from the compact query forecast, which can still decline.
-Guard masks cover evaluated operands only. Missing or interrupted events leave
-the corresponding outcome unknown. The journal associates a committed integer
-split with the full root target that supplied its preferred value when it can
-trace the split through ordinary search. Checked continuation bounds carry their
-root model identity, and an applied bound records the prior shared objective floor.
-The benchmark JVM profile and observer
-overhead have a separate cost scope from ordinary CLI solves.
+portfolio-progress=false captures=0 lp-ceiling=default`. Single-core root lifecycle capture
+allows up to 60,000 ms and limits source input to 2 MiB and 6,000 rows and columns. It checks
+the decoded source hash and journals admission, query, handoff and consumer events. An optional
+`source-archive-sha256` binds the committed corpus entry and records the worker's stored encoding
+separately. Missing or interrupted events leave the corresponding outcome unknown. The benchmark
+JVM profile and observer overhead have a separate cost scope from ordinary CLI solves.
 
 `ROOT_ADMISSION_ROOT` distinguishes duty-cycle skips, declined relaxers and queries.
 `ROOT_LAYOUT_PREPARATION_ROOT` records active cold construction and exact-state

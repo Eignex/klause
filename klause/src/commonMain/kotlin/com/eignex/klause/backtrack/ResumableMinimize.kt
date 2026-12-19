@@ -16,8 +16,6 @@ import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpRootPointDisposition
 import com.eignex.klause.lp.bounding.LpRootPointObserver
 import com.eignex.klause.lp.bounding.LpRootPointStage
-import com.eignex.klause.lp.bounding.LpRootValueCommit
-import com.eignex.klause.lp.bounding.RootPrimalTargets
 import com.eignex.klause.lp.bounding.harvestRootRelaxation
 import com.eignex.klause.lp.bounding.linearLowerBound
 import com.eignex.klause.lp.bounding.rootLpRelaxationBound
@@ -1522,7 +1520,7 @@ internal class ResumableMinimize(
             lpEngine.rootRoundingWarmStart = null
             return null
         }
-        if (handoffSparseRootBound()) return null
+        if (handoffRootBound()) return null
         if (handoffRootTargets(rootToken)) return null
         var installed: MinimizeResult.WithSample? = null
 
@@ -1540,16 +1538,9 @@ internal class ResumableMinimize(
             }
         }
         val initial = if (problem.numRealVars > 0) params.pooledIncumbents?.current()?.assignment else null
-        var pointHandedOff = false
-        val rounded = lpEngine.lpRoundingProbe(objective, rootToken, initial = initial,
-            handoffRootPoint = {
-                pointHandedOff = lpEngine.automaticSparseTrial && !lpEngine.params.lpPlan.componentOwnership &&
-                    handoffRootTargets(rootToken)
-                pointHandedOff
-            }, accept = ::accept)
+        val rounded = lpEngine.lpRoundingProbe(objective, rootToken, initial = initial, accept = ::accept)
         lpEngine.continuedRootLowerBound?.let(::publishRootLpBound)
-        if (pointHandedOff) return installed
-        if (handoffSparseRootBound(afterQuery = true)) return installed
+        if (handoffRootBound(afterQuery = true)) return installed
         rootRoundingPending = rounded == null && canResumeRootRounding()
         if (rootRoundingPending) return null
         lpEngine.rootRoundingWarmStart = null
@@ -1557,23 +1548,20 @@ internal class ResumableMinimize(
         return installed
     }
 
-    private fun handoffSparseRootBound(afterQuery: Boolean = false): Boolean {
+    private fun handoffRootBound(afterQuery: Boolean = false): Boolean {
         val plan = lpEngine.params.lpPlan
-        val ordinaryHandoff = lpEngine.ordinaryRootHandoffActive
         if (!pausable || decisionLimit <= 0L || problem.numRealVars != 0 || plan.componentOwnership ||
-            plan.lbTreeSearch || (!lpEngine.sparseTrialActive && !ordinaryHandoff) ||
+            plan.lbTreeSearch || !lpEngine.ordinaryRootHandoffActive ||
             !lpEngine.rootRoundingQueryPaused || lpEngine.measuredRootLowerBound == null
         ) return false
-        if (lpEngine.automaticSparseTrial || ordinaryHandoff) {
-            val defer = lpEngine.deferAutomaticRootHandoff(afterQuery)
-            if (!rootBoundHandoffFloorCaptured) return false
-            val baseline = rootBoundHandoffBaseline ?: return false
-            val lower = lpEngine.measuredRootLowerBound ?: return false
-            if (!baseline.isFinite() || ceil(lower) <= ceil(baseline)) return false
-            if (defer) {
-                sink.lp.observePrimalPhase("PRIMAL_CONTINUATION", "PROGRESS_DEFERRED", 0L)
-                return false
-            }
+        val defer = lpEngine.deferRootHandoff(afterQuery)
+        if (!rootBoundHandoffFloorCaptured) return false
+        val baseline = rootBoundHandoffBaseline ?: return false
+        val lower = lpEngine.measuredRootLowerBound ?: return false
+        if (!baseline.isFinite() || ceil(lower) <= ceil(baseline)) return false
+        if (defer) {
+            sink.lp.observePrimalPhase("PRIMAL_CONTINUATION", "PROGRESS_DEFERRED", 0L)
+            return false
         }
         // A checked global bound survives retirement of its unfinished numerical cursor.
         rootRoundingPending = false
@@ -1581,7 +1569,6 @@ internal class ResumableMinimize(
         sink.lp.observePrimalPhase("PRIMAL_CONTINUATION", "BOUND_SEARCH_HANDOFF", 0L)
         return true
     }
-
     private fun handoffRootTargets(rootToken: ExecutionControl): Boolean {
         val plan = lpEngine.params.lpPlan
         val declined = when {
@@ -1621,17 +1608,6 @@ internal class ResumableMinimize(
             }
             return false
         }
-        val directAutomaticHandoff = lpEngine.automaticSparseTrial && !plan.componentOwnership
-        if (directAutomaticHandoff &&
-            (guide.auxiliaryPoint || guide.knownColumns != null || guide.sourceProblem !== problem)
-        ) {
-            if (lpEngine.rootPointObservationEnabled) {
-                lpEngine.observeRootPoint(LpRootPointStage.HANDOFF, LpRootPointDisposition.OWNER,
-                    guide.relaxation.model, guide.primal, auxiliary = guide.auxiliaryPoint,
-                    partial = guide.knownColumns != null)
-            }
-            return false
-        }
         if (rootToken()) {
             if (lpEngine.rootPointObservationEnabled) {
                 lpEngine.observeRootPoint(LpRootPointStage.HANDOFF, LpRootPointDisposition.CANCELLED,
@@ -1643,7 +1619,7 @@ internal class ResumableMinimize(
             !lpEngine.retainRootPrimalTargets(rootToken)
         )
             return false
-        if (!directAutomaticHandoff && lpEngine.prepareRootComponentTrial(objective, rootToken)) {
+        if (lpEngine.prepareRootComponentTrial(objective, rootToken)) {
             if (lpEngine.rootPointObservationEnabled) {
                 lpEngine.observeRootPoint(LpRootPointStage.HANDOFF, LpRootPointDisposition.COMPONENT_TRIAL,
                     guide.relaxation.model, guide.primal)
@@ -1713,19 +1689,9 @@ internal class ResumableMinimize(
         captureRootHandoffFloor(rootBound)
         if (!rootBound.isFinite() || rootBound <= provedRootBound) return
         sink.lp.observeRootBound(0, rootBound)
-        val observedModel = if (lpEngine.automaticSparseTrial && lpEngine.rootPointObservationEnabled)
-            lpEngine.sourceRootBoundLayout?.model else null
-        val before = if (observedModel != null) params.objectiveLowerBoundSupplier?.invoke() else null
         params.objectiveLowerBoundSink?.invoke(rootBound)
         provedRootBound = rootBound
         LpClaim.BOUND.consumed(sink.lp.certificationObserver(LpRoute.ROOT))
-        if (observedModel != null && before != null && before < rootBound &&
-            params.objectiveLowerBoundSupplier?.invoke() == rootBound
-        ) {
-            lpEngine.observeRootPoint(LpRootPointStage.BOUND, LpRootPointDisposition.BOUND_APPLIED,
-                observedModel, sourceRoot = true, bound = rootBound,
-                priorSharedBound = before.takeIf { it.isFinite() })
-        }
     }
 
     // Root LP budget: the run's cancellation OR-ed with rootBudgetFraction of the time remaining, capped at
@@ -1776,24 +1742,13 @@ internal class ResumableMinimize(
         return false
     }
 
-    private fun preferFullRootValue(session: PropagationSession): Boolean =
-        session.decisionLevel == 0 && lpEngine.automaticSparseTrial && !lpEngine.params.lpPlan.componentOwnership &&
-            lpEngine.rootPrimalTargets?.let { !it.auxiliary && it.knownColumns == null } == true
-
     // LP guidance affects only branch order; the shared runner still owns every frame and retraction.
     private inner class LpGuidedBranching : BacktrackBranching {
-        private var sourcePreference: Pair<RootPrimalTargets, Long>? = null
-        private var sourceDecision: SearchDecision? = null
-        private var sourceValueObserved = false
-
         override fun onBranch(variable: VarRef) {
-            sourcePreference = null
-            sourceDecision = null
             lpHints?.branch(variable)
         }
 
         override fun onCommit(decision: SearchDecision, depth: Int) {
-            if (decision === sourceDecision) observeRootValueCommit(decision, depth)
             lpHints?.commit(decision, depth, params.cancellation)
         }
 
@@ -1805,7 +1760,7 @@ internal class ResumableMinimize(
         }
 
         override fun pick(session: PropagationSession): VarRef? {
-            if (incumbents.current() == null && !preferFullRootValue(session)) {
+            if (incumbents.current() == null) {
                 lpEngine.pickRootComponent(session, params.cancellation)?.let {
                     lpHints?.selected(null)
                     return it
@@ -1818,42 +1773,13 @@ internal class ResumableMinimize(
             lpHints?.pickCheckedHistory(lpEngine, session, baseline) ?: baseline
 
         override fun orderValues(variable: VarRef, values: Sequence<Long>): Sequence<Long> {
-            val rooted = if (!sourceValueObserved && variable is VarRef.IntVar && lpEngine.automaticSparseTrial &&
-                lpEngine.rootPrimalTargets?.let { !it.auxiliary && it.knownColumns == null } == true
-            ) {
-                lpEngine.orderRootValues(variable, values) { targets, preferred ->
-                    sourcePreference = targets to preferred
-                }
-            } else lpEngine.orderRootValues(variable, values)
+            val rooted = lpEngine.orderRootValues(variable, values)
             return lpHints?.order(variable, rooted) ?: rooted
         }
 
         override fun orderAlternatives(variable: VarRef, alternatives: List<SearchDecision>): List<SearchDecision> {
             val passive = lpHints?.orderAlternatives(variable, alternatives, params.cancellation) ?: alternatives
-            val ordered = lpHints?.orderCheckedHistory(lpEngine, variable, passive) ?: passive
-            if (sourcePreference != null) {
-                val first = ordered.firstOrNull()
-                if (first === alternatives.firstOrNull()) sourceDecision = first
-            }
-            return ordered
-        }
-
-        private fun observeRootValueCommit(decision: SearchDecision, depth: Int) {
-            val (targets, preferred) = sourcePreference ?: return
-            sourcePreference = null
-            sourceDecision = null
-            sourceValueObserved = true
-            sink.lp.observePrimalPhase("PRIMAL_VALUE_GUIDANCE", "SOURCE_ROOT_VALUE_COMMITTED", 0L)
-            if (!lpEngine.rootPointObservationEnabled) return
-            val commit = when (decision) {
-                is SearchDecision.IntAtMost ->
-                    LpRootValueCommit(decision.variable, preferred, decision.upper, true, depth)
-                is SearchDecision.IntAtLeast ->
-                    LpRootValueCommit(decision.variable, preferred, decision.lower, false, depth)
-                else -> return
-            }
-            lpEngine.observeRootPoint(LpRootPointStage.CONSUMER, LpRootPointDisposition.VALUE_COMMITTED,
-                point = targets.coordinates, sourceRoot = true, valueCommit = commit)
+            return lpHints?.orderCheckedHistory(lpEngine, variable, passive) ?: passive
         }
     }
 
@@ -1895,12 +1821,10 @@ internal class ResumableMinimize(
                 lpEngine.refreshRootPrimalTargets(session, params.cancellation)
             }
             val noIncumbent = incumbents.current() == null
-            val directRootValue = noIncumbent && preferFullRootValue(session)
-            val deferSimplex = directRootValue || (noIncumbent &&
-                lpEngine.prepareRootComponentOrder(session, params.cancellation) != null)
+            val deferSimplex = noIncumbent &&
+                lpEngine.prepareRootComponentOrder(session, params.cancellation) != null
             if (deferSimplex) {
-                val stage = if (directRootValue) "PRIMAL_VALUE_GUIDANCE" else "PRIMAL_COMPONENT_ORDER"
-                sink.lp.observePrimalPhase(stage, "NODE_QUERY_DEFERRED", 0L)
+                sink.lp.observePrimalPhase("PRIMAL_COMPONENT_ORDER", "NODE_QUERY_DEFERRED", 0L)
             }
             val pruned = lpEngine.pruneNode(session, lpBound, singleObj?.varId ?: -1,
                 singleObj?.ascending ?: true, deferSimplex = deferSimplex)

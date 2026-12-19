@@ -77,10 +77,9 @@ class LpRootPointObservationTest {
     @Test
     fun `admission observation preserves preparation work and poll order`() {
         val problem = boundedLpEngineProblem().withSettings(
-            ProblemSettings(lpMaxTableauCells = 1L, lpCeilingTableauCells = 1L)).bake()
+            ProblemSettings(lpMaxTableauCells = 1L)).bake()
         val objective = LinearObjective(intCoefficients = LongArray(3) { 2L })
         val plans = mutableListOf<LpPlan>()
-        val metrics = mutableListOf<Map<String, Long>>()
         val work = mutableListOf<Long>()
         val polling = mutableListOf<List<String>>()
         for (observed in listOf(false, true)) {
@@ -90,7 +89,7 @@ class LpRootPointObservationTest {
                 if (event.stage == LpRootPointStage.ADMISSION) decisions.add(assertNotNull(event.admission))
             } else null
             val sink = SolveStatsSink("admission-conservation")
-            val params = LpParams(lpConfig = LpConfig.parse("default,+automatic-sparse"),
+            val params = LpParams(lpConfig = LpConfig.AUTO,
                 lpPlan = LpPlan(rootMaxWork = 100L),
                 cancellation = ExecutionControl {
                     polls.add("cancel")
@@ -102,22 +101,18 @@ class LpRootPointObservationTest {
                 1_000_000L
             }, rootPointObserver = observer).use { engine ->
                 plans.add(engine.params.lpPlan)
-                metrics.add(sink.lp.snapshot().sparseTrial)
                 work.add(engine.totalSolveWork())
                 polling.add(polls.toList())
             }
 
             if (observed) {
                 val decision = decisions.single()
-                assertEquals(LpRootAdmissionDisposition.ATTEMPTED_DECLINED, decision.disposition)
-                assertEquals(100L, decision.helperPreparationWork)
-                assertEquals(100L, decision.helperQueryWork)
-                assertTrue(assertNotNull(decision.producerPreparationWork) >= 100L)
-                assertTrue(assertNotNull(decision.producerQueryWork) >= 100L)
+                assertEquals(LpRootAdmissionDisposition.ADMITTED, decision.disposition)
+                assertEquals(true, decision.resolvedBounding)
+                assertEquals(1L, decision.baseCellCap)
             } else assertTrue(decisions.isEmpty())
         }
         assertEquals(plans[0], plans[1])
-        assertEquals(metrics[0], metrics[1])
         assertEquals(work[0], work[1])
         assertEquals(polling[0], polling[1])
     }
@@ -156,11 +151,8 @@ class LpRootPointObservationTest {
 
         val decision = decisions.single()
         assertEquals(LpRootAdmissionDisposition.NOT_CONFIGURED, decision.disposition)
-        assertEquals(0L, decision.automaticEvaluated)
-        assertEquals(0L, decision.outerEvaluated)
-        assertNull(decision.automaticEligible)
-        assertNull(decision.producerPreparationWork)
-        assertNull(decision.helperPreparationWork)
+        assertNull(decision.emphasis)
+        assertNull(decision.estimatedRows)
         assertNull(decision.resolvedBounding)
     }
 
@@ -348,13 +340,13 @@ class LpRootPointObservationTest {
     }
 
     @Test
-    fun `automatic point events connect query output to private target coordinates`() {
-        val problem = boundedLpEngineProblem().withSettings(
-            ProblemSettings(lpMaxTableauCells = 1L, lpCeilingTableauCells = 1L)).bake()
+    fun `retained component point events connect query output to private target coordinates`() {
+        val problem = boundedLpEngineProblem().bake()
         val objective = LinearObjective(intCoefficients = LongArray(3) { 2L })
         val events = mutableListOf<LpRootPointObservation>()
-        LpEngine(problem, objective, LpParams(lpConfig = LpConfig.parse("default,+automatic-sparse")),
-            SolveStatsSink("automatic-point-events"),
+        LpEngine(problem, objective,
+            LpParams(lpConfig = LpConfig.AUTO, lpPlan = LpPlan(componentOwnership = true)),
+            SolveStatsSink("component-point-events"),
             nodeWorkAllowance = { 1_000_000L }, rootPointObserver = LpRootPointObserver { events.add(it) })
             .use { engine ->
                 assertTrue(engine.prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never))
@@ -380,17 +372,17 @@ class LpRootPointObservationTest {
     }
 
     @Test
-    fun `default ceilings keep automatic sparse admission disabled without the treatment`() {
+    fun `disabled LP config reports not considered admission`() {
         val problem = boundedLpEngineProblem().withSettings(
-            ProblemSettings(lpMaxTableauCells = 1L, lpCeilingTableauCells = 1L)).bake()
+            ProblemSettings(lpMaxTableauCells = 1L)).bake()
         val objective = LinearObjective(intCoefficients = LongArray(3) { 2L })
         val decisions = mutableListOf<LpRootAdmissionObservation>()
 
-        LpEngine(problem, objective, LpParams(lpConfig = LpConfig.AUTO), SolveStatsSink("ordinary-admission"),
+        LpEngine(problem, objective, LpParams(lpConfig = LpConfig.OFF), SolveStatsSink("off-admission"),
             nodeWorkAllowance = { 1_000_000L }, rootPointObserver = LpRootPointObserver {
                 it.admission?.let(decisions::add)
             }).use {
-            assertFalse(it.sparseTrialActive)
+            assertFalse(it.params.lpPlan.bounding)
         }
 
         assertEquals(LpRootAdmissionDisposition.NOT_CONSIDERED, decisions.single().disposition)

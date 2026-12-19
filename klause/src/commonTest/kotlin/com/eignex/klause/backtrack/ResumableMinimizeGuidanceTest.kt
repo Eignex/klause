@@ -8,8 +8,6 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.ProblemSettings
-import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.FloatLpResult
@@ -456,115 +454,6 @@ class ResumableMinimizeGuidanceTest {
                 ?.outcomes?.get("SEARCH_HANDOFF"))
             assertEquals(1L, search.stats.lp.phases["PRIMAL_VALUE_GUIDANCE_ROOT"]
                 ?.outcomes?.get("VALUE_ORDER_OFFERED"))
-        }
-    }
-
-    @Test
-    fun `paused root queries finish before the worker starts discrete traversal`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) },
-            listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1)),
-            settings = ProblemSettings(lpCeilingTableauCells = 1L)).bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
-        var constructions = 0
-        var queries = 0
-        val published = ArrayList<Double>()
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel, cancellation: ExecutionControl, refactorUpdateLimit: Int, iterationLimit: Int,
-                workLimit: Long, trackDegeneracy: Boolean, pricing: LpPricingOptions,
-            ): PersistentLpSolver {
-                constructions++
-                val delegate = ProductionLpEngineFactory.newPersistentSolver(model, cancellation,
-                    refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing)
-                return object : PersistentLpSolver by delegate, ResumableLpSolver {
-                    private var pausedWork = 0L
-                    override val currentWork: Long get() = pausedWork + delegate.lastMetrics.workOps
-                    override val lastMetrics: LpSolveMetrics get() =
-                        delegate.lastMetrics.copy(workOps = currentWork)
-                    override fun openSolve(
-                        allowance: LpFloatAllowance?, retainFundingStop: Boolean,
-                    ): LpSolveCursor<FloatLpResult?> = LpSolveCursor {
-                        queries++
-                        repeat(2) {
-                            pausedWork += 5_000L * LP_WORK_PER_NODE
-                            pauseAt(pausedWork)
-                        }
-                        delegate.resolveBounds(allowance)
-                    }
-                }
-            }
-        }
-        val params = BacktrackParams(maxDecisions = 0L,
-            objectiveLowerBoundSink = published::add,
-            lpConfig = LpConfig.parse("default,+sparse-trial"),
-            lpPlan = LpPlan(rootCutHarvest = false))
-        val offered = ArrayList<Sample>()
-        val stopAtWitness = ExecutionControl { offered.isNotEmpty() }
-        val accept: (MinimizeResult.WithSample) -> Unit = {
-            assertEquals(1, queries)
-            assertEquals(1, constructions)
-            offered += it.sample
-        }
-
-        BacktrackSolver(problem, LpSolveContext(factory)).resumable(objective, params).use { search ->
-            search.runSlice(stopAtWitness, Long.MAX_VALUE, 5_000L, accept)
-            search.runSlice(stopAtWitness, Long.MAX_VALUE, 100_000L, accept)
-            search.runSlice(stopAtWitness, Long.MAX_VALUE, 100_000L, accept)
-            assertEquals(1L, search.stats.lp.phases["CLAIM_CONSUMPTION_ROOT"]?.outcomes?.get("BOUND"))
-        }
-
-        assertEquals(listOf(1L, 0L), offered.single().ints.toList())
-        assertEquals(1, queries)
-        assertEquals(1, constructions)
-        assertEquals(listOf(1.0), published)
-    }
-
-    @Test
-    fun `checked sparse root bounds allow discrete search before a primal point`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) },
-            listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1)),
-            settings = ProblemSettings(lpCeilingTableauCells = 1L)).bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel, cancellation: ExecutionControl, refactorUpdateLimit: Int, iterationLimit: Int,
-                workLimit: Long, trackDegeneracy: Boolean, pricing: LpPricingOptions,
-            ): PersistentLpSolver {
-                val delegate = ProductionLpEngineFactory.newPersistentSolver(model, cancellation,
-                    refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing)
-                return object : PersistentLpSolver by delegate, ResumableLpSolver {
-                    private var pausedWork = 0L
-                    override val currentWork: Long get() = pausedWork
-                    override val lastMetrics: LpSolveMetrics get() = LpSolveMetrics(workOps = pausedWork)
-                    override fun pausedDualProposal(cancellation: ExecutionControl): DoubleArray? =
-                        if (cancellation()) null else DoubleArray(model.m)
-                    override fun openSolve(
-                        allowance: LpFloatAllowance?, retainFundingStop: Boolean,
-                    ): LpSolveCursor<FloatLpResult?> = LpSolveCursor {
-                        while (true) {
-                            pausedWork += 5_000L * LP_WORK_PER_NODE
-                            pauseAt(pausedWork)
-                        }
-                        @Suppress("UNREACHABLE_CODE")
-                        null
-                    }
-                }
-            }
-        }
-        val params = BacktrackParams(maxDecisions = 16L, variableSelector = InputOrder,
-            valueSelector = IndomainMin, lpConfig = LpConfig.parse("default,+sparse-trial"),
-            lpPlan = LpPlan(rootCutHarvest = false))
-        val offered = ArrayList<Sample>()
-        BacktrackSolver(problem, LpSolveContext(factory)).resumable(objective, params).use { search ->
-            var result: MinimizeResult? = null
-            repeat(3) {
-                result = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 5_000L) { offered += it.sample }
-            }
-
-            assertEquals(1L, search.stats.lp.phases.getValue("PRIMAL_CONTINUATION_ROOT")
-                .outcomes["BOUND_SEARCH_HANDOFF"])
-            assertEquals(listOf(listOf(0L, 1L), listOf(1L, 0L)), offered.map { it.ints.toList() })
-            assertTrue(result is MinimizeResult.Optimal)
         }
     }
 

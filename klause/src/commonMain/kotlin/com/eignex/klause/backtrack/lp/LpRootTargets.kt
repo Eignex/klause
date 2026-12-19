@@ -80,18 +80,11 @@ private fun LpEngine.observeRootValuePreference(
     }
     if (!saved && targets != null && !targets.valueOrderOffered) {
         targets.valueOrderOffered = true
-        var sourceRootOffer = false
         sink.lp.observePrimalPhase("PRIMAL_VALUE_GUIDANCE", "VALUE_ORDER_OFFERED", 0L)
-        if (automaticSparseTrial && targets === rootPrimalTargets && !targets.auxiliary &&
-            targets.knownColumns == null
-        ) {
-            sink.lp.observePrimalPhase("PRIMAL_VALUE_GUIDANCE", "SOURCE_ROOT_VALUE_ORDER_OFFERED", 0L)
-            sourceRootOffer = true
-        }
         if (rootPointObservationEnabled) {
             observeRootPoint(LpRootPointStage.CONSUMER, LpRootPointDisposition.VALUE_OFFERED,
                 point = targets.coordinates, auxiliary = targets.auxiliary, partial = targets.knownColumns != null,
-                sourceRoot = sourceRootOffer)
+                sourceRoot = false)
         }
         if (targets.auxiliary) {
             sink.lp.observePrimalPhase("PRIMAL_VALUE_GUIDANCE", "AUXILIARY_ROOT_VALUE_ORDER_OFFERED", 0L)
