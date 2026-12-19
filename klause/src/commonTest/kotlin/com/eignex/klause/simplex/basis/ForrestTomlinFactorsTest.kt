@@ -98,17 +98,17 @@ class ForrestTomlinFactorsTest {
                 BasisFactors(matrix).build(intArrayOf(0, 1), LuPivotPolicy(absoluteTolerance = 0.0)),
             ).factors
             val ft = ForrestTomlinFactors(initial)
-            val before = ft.upper.columns.copyOf()
-            val beforeTranspose = ft.transpose.columns.copyOf()
-            val beforeOrder = ft.upper.order.copyOf()
+            val before = List(2) { j -> List(2) { i -> ft.upper.entry(j, i) } }
+            val beforeTranspose = List(2) { j -> List(2) { i -> ft.transpose.entry(j, i) } }
+            val beforeOrder = ft.upper.orderArray().copyOf()
             val spike = BasisWorkspace(2)
             spike.set(initial.symbolic.columnPosition[0], incoming)
 
             assertFalse(ft.update(initial.symbolic.columnPosition[0], spike, 0.0))
 
-            assertContentEquals(before, ft.upper.columns)
-            assertContentEquals(beforeTranspose, ft.transpose.columns)
-            assertContentEquals(beforeOrder, ft.upper.order)
+            assertEquals(before, List(2) { j -> List(2) { i -> ft.upper.entry(j, i) } })
+            assertEquals(beforeTranspose, List(2) { j -> List(2) { i -> ft.transpose.entry(j, i) } })
+            assertContentEquals(beforeOrder, ft.upper.orderArray())
             assertEquals(0, ft.updateCount)
             spike.clear()
             spike.set(initial.symbolic.columnPosition[0], 1.0)
@@ -128,16 +128,16 @@ class ForrestTomlinFactorsTest {
             BasisFactors(matrix).build(intArrayOf(0, 1), LuPivotPolicy(absoluteTolerance = 0.0)),
         ).factors
         val ft = ForrestTomlinFactors(initial)
-        val before = ft.upper.columns.copyOf()
-        val rows = ft.transpose.columns.copyOf()
+        val before = List(2) { j -> List(2) { i -> ft.upper.entry(j, i) } }
+        val rows = List(2) { j -> List(2) { i -> ft.transpose.entry(j, i) } }
         val spike = BasisWorkspace(2)
         spike.set(0, 1.0)
         spike.set(1, 1.0)
 
         assertFalse(ft.update(initial.symbolic.columnPosition[0], spike, 0.0))
 
-        assertContentEquals(before, ft.upper.columns)
-        assertContentEquals(rows, ft.transpose.columns)
+        assertEquals(before, List(2) { j -> List(2) { i -> ft.upper.entry(j, i) } })
+        assertEquals(rows, List(2) { j -> List(2) { i -> ft.transpose.entry(j, i) } })
         assertEquals(0, ft.updateCount)
         assertEquals(0, ft.transformEntries)
         assertTrue(assertNotNull(ft.lastUpdateWork).units > 0)
@@ -160,7 +160,7 @@ class ForrestTomlinFactorsTest {
 
         assertEquals(1, original.updateCount)
         assertEquals(0, forked.updateCount)
-        assertContentEquals(IntArray(12) { it }, forked.upper.order)
+        assertContentEquals(IntArray(12) { it }, forked.upper.orderArray())
         assertEquals(initial.upper[0, 0], forked.diagonal[0])
 
         spike.clear()
@@ -168,8 +168,8 @@ class ForrestTomlinFactorsTest {
         spike.set(7, 0.25)
         assertTrue(forked.update(3, spike, 1e-10))
         assertEquals(1, forked.updateCount)
-        assertEquals(3, forked.upper.order.last())
-        assertEquals(0, original.upper.order.last())
+        assertEquals(3, forked.upper.orderArray().last())
+        assertEquals(0, original.upper.orderArray().last())
     }
 }
 

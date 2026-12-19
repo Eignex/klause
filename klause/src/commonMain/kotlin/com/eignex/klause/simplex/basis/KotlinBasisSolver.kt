@@ -48,6 +48,7 @@ internal class KotlinBasisSolver private constructor(
     override val n = source.rows
     private val solveWorkspace = BasisWorkspace(n)
     private val mapped = BasisWorkspace(n)
+    private val reachWorkspace = BasisReachWorkspace(n)
     private val qualityProduct = DoubleArray(n)
     private var cache: BasisSolveCache? = null
     private var columns = IntArray(0)
@@ -267,7 +268,7 @@ internal class KotlinBasisSolver private constructor(
                 owner.retainedOrder,
             ) ?: return null
             val result = BasisRepair(repairedColumns, repairedUnits)
-            val installed = BasisSolveCache(final.factors, densityThreshold)
+            val installed = BasisSolveCache(final.factors, densityThreshold, reachWorkspace = reachWorkspace)
             val installedColumns = repairedColumns.copyOf()
             val installedUnits = repairedUnits.copyOf()
             val installedOrder = SymbolicLu(
@@ -609,7 +610,7 @@ internal class KotlinBasisSolver private constructor(
             try {
                 val factors = observed.factors
                 val ft = observed.ft.fork { !valid() } ?: return null
-                copied.cache = BasisSolveCache(factors, densityThreshold, ft)
+                copied.cache = BasisSolveCache(factors, densityThreshold, ft, copied.reachWorkspace)
                 copied.columns = this@KotlinBasisSolver.columns.copyOf()
                 copied.unitRows = this@KotlinBasisSolver.unitRows.copyOf()
                 copied.retainedOrder = factors.symbolic
@@ -656,7 +657,6 @@ internal class KotlinBasisSolver private constructor(
         closed = true
         generation++
         denseBuilder = null
-        builder.releaseIncidence()
         cache = null
         columns = IntArray(0)
         unitRows = IntArray(0)
@@ -681,7 +681,7 @@ internal class KotlinBasisSolver private constructor(
     }
 
     private fun install(result: LuBuildResult.Built, columns: IntArray, unitRows: IntArray) {
-        cache = BasisSolveCache(result.factors, densityThreshold)
+        cache = BasisSolveCache(result.factors, densityThreshold, reachWorkspace = reachWorkspace)
         this.columns = columns.copyOf()
         this.unitRows = unitRows.copyOf()
         retainedOrder = SymbolicLu(
@@ -718,9 +718,8 @@ internal class BasisSolveCache(
     val factors: LuFactors,
     threshold: Double,
     val ft: ForrestTomlinFactors = ForrestTomlinFactors(factors),
+    reachWorkspace: BasisReachWorkspace = BasisReachWorkspace(factors.lower.rows),
 ) {
-
-    private val reachWorkspace = BasisReachWorkspace(factors.lower.rows)
     val lower = HyperSparseSolve(factors.lower, lower = true, unitDiagonal = true, threshold, reachWorkspace)
     val upper = HyperSparseSolve(ft.upper, lower = false, unitDiagonal = false, threshold, reachWorkspace)
     val lowerTranspose = HyperSparseSolve(factors.lowerTranspose, lower = false, unitDiagonal = true, threshold,

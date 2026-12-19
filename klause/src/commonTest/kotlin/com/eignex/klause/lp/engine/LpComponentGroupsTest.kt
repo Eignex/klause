@@ -79,4 +79,23 @@ class LpComponentGroupsTest {
         assertEquals(2, equalCost.blocks)
         assertEquals(1, lowerCost.blocks)
     }
+
+    @Test
+    fun `packing excess blocks should bound component count while preserving coordinates`() {
+        val builder = LpBuilder()
+        repeat(20) {
+            val column = builder.addVar(0L, 5L)
+            builder.addRow(intArrayOf(column), longArrayOf(1L), Relation.GE, 1L)
+        }
+        val model = builder.build(Sense.MINIMIZE)
+        val groups = LpComponentGroups(Array(20) { IntArrayList().apply { add(it) } },
+            Array(20) { IntArrayList().apply { add(it) } }, 20)
+        val rows = model.rowIndex()
+
+        val packed = assertNotNull(groups.packExcessBlocks(model, rows, maxBlocks = 4, ExecutionControl.Never, null))
+
+        assertTrue(packed.blocks <= 4)
+        assertEquals((0 until 20).toList(), packed.columns.flatMap { it.toIntArray().toList() }.sorted())
+        assertEquals((0 until 20).toList(), packed.rows.flatMap { it.toIntArray().toList() }.sorted())
+    }
 }

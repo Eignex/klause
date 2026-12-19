@@ -1,5 +1,7 @@
 package com.eignex.klause.simplex.basis
 
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.MutableIntObjectMap
 import kotlin.math.abs
 
 internal data class ForrestTomlinWork(
@@ -23,7 +25,7 @@ internal class ForrestTomlinFactors private constructor(
     upperEntries: Int,
     transformEntries: Int,
     val diagonal: DoubleArray,
-    private val positionOf: IntArray,
+    private var customPositionOf: IntArray?,
 ) {
     constructor(factors: LuFactors) : this(
         BasisTriangularMatrix(factors.upper),
@@ -33,17 +35,18 @@ internal class ForrestTomlinFactors private constructor(
         factors.upper.nnz,
         0,
         DoubleArray(factors.upper.rows) { j -> factors.upper[j, j] },
-        IntArray(factors.upper.rows) { it },
+        null,
     )
 
-    private val n = upper.columns.size
-    private val column = BasisWorkspace(n)
-    private val row = BasisWorkspace(n)
-    private val multipliers = BasisWorkspace(n)
-    private val heap = IntArray(n)
+    private val n = upper.size
+    private val column by lazy(LazyThreadSafetyMode.NONE) { BasisWorkspace(n) }
+    private val row by lazy(LazyThreadSafetyMode.NONE) { BasisWorkspace(n) }
+    private val multipliers by lazy(LazyThreadSafetyMode.NONE) { BasisWorkspace(n) }
+    private val heap by lazy(LazyThreadSafetyMode.NONE) { IntArray(n) }
     private var heapSize = 0
-    private val rowEdits by lazy(LazyThreadSafetyMode.NONE) { SliceEdits(transpose.columns) }
-    private val columnEdits by lazy(LazyThreadSafetyMode.NONE) { SliceEdits(upper.columns) }
+    private val rowEdits by lazy(LazyThreadSafetyMode.NONE) { SliceEdits(transpose) }
+    private val columnEdits by lazy(LazyThreadSafetyMode.NONE) { SliceEdits(upper) }
+    private fun positionAt(col: Int): Int = customPositionOf?.get(col) ?: col
     var upperEntries = upperEntries
         private set
     var transformEntries = transformEntries
@@ -56,38 +59,28 @@ internal class ForrestTomlinFactors private constructor(
 
     fun fork(cancelled: () -> Boolean): ForrestTomlinFactors? {
         if (cancelled()) return null
-        val copiedOrder = upper.order.copyOf()
-        if (!copiedOrder.contentEquals(transpose.order)) return null
-        return try {
-            fun copy(columns: Array<BasisSlice>): Array<BasisSlice> = Array(columns.size) { i ->
-                if (i % 128 == 0 && cancelled()) throw CopyStopped()
-                columns[i]
-            }
-            val copiedUpper = BasisTriangularMatrix(copy(upper.columns), copiedOrder)
-            val copiedTranspose = BasisTriangularMatrix(copy(transpose.columns), copiedOrder)
-            val copiedTransforms = mutableListOf<ForrestTomlinRow>()
-            for (i in transforms.indices) {
-                if (i % 128 == 0 && cancelled()) return null
-                val transform = transforms[i]
-                copiedTransforms.add(ForrestTomlinRow(transform.pivot, transform.entries))
-            }
-            if (cancelled()) return null
-            ForrestTomlinFactors(
-                copiedUpper,
-                copiedTranspose,
-                initialEntries,
-                copiedTransforms,
-                upperEntries,
-                transformEntries,
-                diagonal.copyOf(),
-                positionOf.copyOf(),
-            )
-        } catch (_: CopyStopped) {
-            null
+        if (!upper.orderEquals(transpose)) return null
+        val copiedOrder = upper.orderCopy()
+        val copiedUpper = upper.fork(cancelled, copiedOrder) ?: return null
+        val copiedTranspose = transpose.fork(cancelled, copiedOrder) ?: return null
+        val copiedTransforms = mutableListOf<ForrestTomlinRow>()
+        for (i in transforms.indices) {
+            if (i % 128 == 0 && cancelled()) return null
+            val transform = transforms[i]
+            copiedTransforms.add(ForrestTomlinRow(transform.pivot, transform.entries))
         }
+        if (cancelled()) return null
+        return ForrestTomlinFactors(
+            copiedUpper,
+            copiedTranspose,
+            initialEntries,
+            copiedTransforms,
+            upperEntries,
+            transformEntries,
+            diagonal.copyOf(),
+            customPositionOf?.copyOf(),
+        )
     }
-
-    private class CopyStopped : RuntimeException()
 
     fun forward(work: BasisWorkspace): Long {
         lastSolveEntries = 0
@@ -157,8 +150,8 @@ internal class ForrestTomlinFactors private constructor(
         scatterSpike(spike)
         stageRowsWithSpike(pivot)
         row.load(rowEdits[pivot])
-        val order = upper.order
-        val position = positionOf[pivot]
+        val order = upper.orderArray()
+        val position = positionAt(pivot)
         eliminateSpikeRow(position)
         column.requireFinite()
         multipliers.requireFinite()
@@ -180,13 +173,14 @@ internal class ForrestTomlinFactors private constructor(
             entries,
             transformEntries + transform.entries.count,
         )
-        // Forks share the slices but own their index arrays. Replacements become visible together.
+        // Forks share immutable slices and base CSC arrays, and own their override maps and orders.
         transforms.add(transform)
         columnEdits.publish()
         rowEdits.publish()
-        upper.order = nextOrder
-        transpose.order = nextOrder
-        for (k in position until n) positionOf[nextOrder[k]] = k
+        upper.setOrder(nextOrder)
+        transpose.setOrder(nextOrder)
+        val positions = customPositionOf ?: IntArray(n) { it }.also { customPositionOf = it }
+        for (k in position until n) positions[nextOrder[k]] = k
         diagonal[pivot] = diag
         upperEntries = entries
         transformEntries = report.transformEntries
@@ -200,19 +194,31 @@ internal class ForrestTomlinFactors private constructor(
             val j = spike.indices[k]
             val value = spike.values[j]
             if (value == 0.0) continue
-            column.scatter(value, upper.columns[j])
-            columnProducts += upper.columns[j].count
+            val override = upper.overrideOrNull(j)
+            val colCount = override?.count ?: upper.baseCount(j)
+            column.scatter(
+                value,
+                override?.indices ?: upper.baseIndices,
+                override?.values ?: upper.baseValues,
+                override?.offset ?: upper.baseOffset(j),
+                colCount,
+            )
+            columnProducts += colCount
         }
     }
 
     // The row view with [pivot]'s entry in every touched row replaced by the spike's.
     private fun stageRowsWithSpike(pivot: Int) {
-        val oldColumn = upper.columns[pivot]
-        for (k in oldColumn.offset until oldColumn.offset + oldColumn.count) {
-            val i = oldColumn.indices[k]
+        val oldOverride = upper.overrideOrNull(pivot)
+        val oldIndices = oldOverride?.indices ?: upper.baseIndices
+        val oldValues = oldOverride?.values ?: upper.baseValues
+        val oldOffset = oldOverride?.offset ?: upper.baseOffset(pivot)
+        val oldCount = oldOverride?.count ?: upper.baseCount(pivot)
+        for (k in oldOffset until oldOffset + oldCount) {
+            val i = oldIndices[k]
             val next = column.values[i]
-            if (oldColumn.values[k] != next) {
-                val replacement = replace(transpose.columns[i], pivot, next)
+            if (oldValues[k] != next) {
+                val replacement = replace(transpose.slice(i), pivot, next)
                 rowEdits[i] = replacement
                 copiedEntries += replacement.count
             }
@@ -221,9 +227,8 @@ internal class ForrestTomlinFactors private constructor(
             val i = column.indices[k]
             val next = column.values[i]
             if (next == 0.0 || rowEdits.contains(i)) continue
-            val existing = transpose.columns[i]
-            if (existing[pivot] != next) {
-                val replacement = replace(existing, pivot, next)
+            if (transpose.entry(i, pivot) != next) {
+                val replacement = replace(transpose.slice(i), pivot, next)
                 rowEdits[i] = replacement
                 copiedEntries += replacement.count
             }
@@ -235,7 +240,7 @@ internal class ForrestTomlinFactors private constructor(
         heapSize = 0
         for (k in 0 until row.count) {
             val j = row.indices[k]
-            if (positionOf[j] > position) pushHeap(j)
+            if (positionAt(j) > position) pushHeap(j)
         }
         while (heapSize > 0) {
             val j = popHeap()
@@ -251,18 +256,18 @@ internal class ForrestTomlinFactors private constructor(
             row.set(j, 0.0)
             for (idx in beforeCount until row.count) {
                 val added = row.indices[idx]
-                if (positionOf[added] > position) pushHeap(added)
+                if (positionAt(added) > position) pushHeap(added)
             }
         }
     }
 
     private fun pushHeap(column: Int) {
         var child = heapSize++
-        val key = positionOf[column]
+        val key = positionAt(column)
         while (child > 0) {
             val parent = (child - 1) ushr 1
             val parentCol = heap[parent]
-            if (positionOf[parentCol] <= key) break
+            if (positionAt(parentCol) <= key) break
             heap[child] = parentCol
             child = parent
         }
@@ -273,17 +278,17 @@ internal class ForrestTomlinFactors private constructor(
         val top = heap[0]
         val last = heap[--heapSize]
         if (heapSize > 0) {
-            val key = positionOf[last]
+            val key = positionAt(last)
             var parent = 0
             val half = heapSize ushr 1
             while (parent < half) {
                 var child = (parent shl 1) + 1
                 val right = child + 1
-                if (right < heapSize && positionOf[heap[right]] < positionOf[heap[child]]) {
+                if (right < heapSize && positionAt(heap[right]) < positionAt(heap[child])) {
                     child = right
                 }
                 val childCol = heap[child]
-                if (key <= positionOf[childCol]) break
+                if (key <= positionAt(childCol)) break
                 heap[parent] = childCol
                 parent = child
             }
@@ -297,52 +302,53 @@ internal class ForrestTomlinFactors private constructor(
         val compacted = compact(column)
         columnEdits[pivot] = compacted
         copiedEntries += compacted.count
-        val oldPivotRow = transpose.columns[pivot]
-        for (k in oldPivotRow.offset until oldPivotRow.offset + oldPivotRow.count) {
-            val j = oldPivotRow.indices[k]
+        val rowOverride = transpose.overrideOrNull(pivot)
+        val rowIndices = rowOverride?.indices ?: transpose.baseIndices
+        val rowOffset = rowOverride?.offset ?: transpose.baseOffset(pivot)
+        val rowCount = rowOverride?.count ?: transpose.baseCount(pivot)
+        for (k in rowOffset until rowOffset + rowCount) {
+            val j = rowIndices[k]
             if (j == pivot) continue
-            val previous = upper.columns[j]
-            if (previous[pivot] != 0.0) {
-                val replacement = replace(previous, pivot, 0.0)
+            if (upper.entry(j, pivot) != 0.0) {
+                val replacement = replace(upper.slice(j), pivot, 0.0)
                 columnEdits[j] = replacement
                 copiedEntries += replacement.count
             }
         }
     }
 
-    private class SliceEdits(private val published: Array<BasisSlice>) {
-        private val replacements = arrayOfNulls<BasisSlice>(published.size)
-        private val touched = IntArray(published.size)
-        private var size = 0
+    private class SliceEdits(private val published: BasisTriangularMatrix) {
+        private val replacements = MutableIntObjectMap<BasisSlice>(4)
+        private val touched = IntArrayList()
 
         fun contains(index: Int): Boolean = replacements[index] != null
 
-        operator fun get(index: Int): BasisSlice = replacements[index] ?: published[index]
+        operator fun get(index: Int): BasisSlice = replacements[index] ?: published.slice(index)
 
         operator fun set(index: Int, slice: BasisSlice) {
-            if (replacements[index] == null) touched[size++] = index
-            replacements[index] = slice
+            if (replacements[index] == null) touched.add(index)
+            replacements.put(index, slice)
         }
 
         fun entryChange(): Int {
             var change = 0
-            for (slot in 0 until size) {
+            for (slot in 0 until touched.size) {
                 val index = touched[slot]
-                change += get(index).count - published[index].count
+                change += checkNotNull(replacements[index]).count - published.columnCount(index)
             }
             return change
         }
 
         fun publish() {
-            for (slot in 0 until size) {
+            for (slot in 0 until touched.size) {
                 val index = touched[slot]
-                published[index] = get(index)
+                published[index] = checkNotNull(replacements[index])
             }
         }
 
         fun clear() {
-            for (slot in 0 until size) replacements[touched[slot]] = null
-            size = 0
+            replacements.clear()
+            touched.clear()
         }
     }
 

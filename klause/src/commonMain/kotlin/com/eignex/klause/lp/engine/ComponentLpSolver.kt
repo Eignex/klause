@@ -13,6 +13,8 @@ import com.eignex.util.numbers.BigFraction
 // preferred bound makes the LP unbounded, reported as a null result with an unbounded-candidate termination.
 // External warm-start handles are not split across blocks. Retained children keep their own bases; compatible
 // unchanged blocks also keep their result authority.
+private const val MAX_UNADMITTED_COMPONENT_OWNERS = 128
+
 internal class ComponentLpSolver(
     private var model: LpModel,
     private var parts: List<LpNeighborhood>,
@@ -1133,9 +1135,13 @@ internal fun <T : ComponentLpSolverCapability> componentLpSolverOrNull(
         blockRows[block].add(i)
     }
     projection?.reserve(1L, 64L, matrix = true)
-    val groups = LpComponentGroups(blockCols, blockRows, blocks).coarsen(
+    val coarsened = LpComponentGroups(blockCols, blockRows, blocks).coarsen(
         model, rowIndex, accept?.ownerMergeWork ?: 0L, cancellation, projection,
     ) ?: return null
+    val groups = if (accept == null) {
+        coarsened.packExcessBlocks(model, rowIndex, MAX_UNADMITTED_COMPONENT_OWNERS, cancellation, projection)
+            ?: return null
+    } else coarsened
     if (accept != null) {
         projection?.reserve(groups.columns.size.toLong() + 1L, 64L, matrix = false)
         val cells = groups.rows.indices.sumOf { index ->
