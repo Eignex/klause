@@ -91,13 +91,8 @@ internal class BasisFactors private constructor(private val ownedSource: BasisSo
 
     private val source = ownedSource.matrix
     val dimension: Int = source.rows
-    private val buffers = LuBuffers(dimension)
 
     fun fork(): BasisFactors = BasisFactors(ownedSource)
-
-    fun releaseIncidence() {
-        buffers.incidence = null
-    }
 
     fun build(basisColumns: IntArray, policy: LuPivotPolicy = LuPivotPolicy()): LuBuildResult =
         build(basisColumns, IntArray(dimension) { -1 }, policy)
@@ -118,17 +113,18 @@ internal class BasisFactors private constructor(private val ownedSource: BasisSo
         val columns = basisColumns.copyOf()
         val units = unitRows.copyOf()
         val unlimited = policy.maxEntries == Long.MAX_VALUE && policy.maxWork == Long.MAX_VALUE
-        if (!unlimited) releaseIncidence()
         if (proposedOrder == null && unlimited) {
             buildDiagonal(columns, units, policy.absoluteTolerance)?.let { return it }
         }
+        val buffers = LuBuffers(dimension)
+        var incidence: LuIncidence? = null
         fun attempt(order: SymbolicLu?): LuAttemptResult {
-            val incidence = buffers.incidence ?: LuIncidence(dimension)
-            buffers.incidence = null
-            val result = LuConstruction(source, columns, units, policy, order, incidence, buffers).build()
-            if (unlimited) {
-                incidence.clearToInitialCapacity()
-                buffers.incidence = incidence
+            val active = incidence ?: LuIncidence(dimension)
+            incidence = null
+            val result = LuConstruction(source, columns, units, policy, order, active, buffers).build()
+            if (order != null && result is LuAttemptResult.Rejected) {
+                active.clearToInitialCapacity()
+                incidence = active
             }
             return result
         }
@@ -209,7 +205,6 @@ internal class BasisFactors private constructor(private val ownedSource: BasisSo
 }
 
 private class LuBuffers(size: Int) {
-    var incidence: LuIncidence? = null
     val stagedRows = IntArray(size)
     val stagedValues = DoubleArray(size)
     val candidatePositions = IntArray(size)
@@ -219,8 +214,8 @@ private class LuBuffers(size: Int) {
 }
 
 private class LuIncidence(size: Int) {
-    val columns = Array(size) { MutableIntDoubleMap() }
-    val rows = Array(size) { IntHashSet() }
+    val columns = Array(size) { MutableIntDoubleMap(initialCapacity = 2) }
+    val rows = Array(size) { IntHashSet(initialCapacity = 2) }
 
     fun clearToInitialCapacity() {
         for (column in columns) column.clearToInitialCapacity()

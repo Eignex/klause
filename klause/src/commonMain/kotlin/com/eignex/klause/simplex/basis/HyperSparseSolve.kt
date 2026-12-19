@@ -2,6 +2,7 @@ package com.eignex.klause.simplex.basis
 
 import com.eignex.klause.util.SparseSlices
 import com.eignex.util.arrays.binarySearchInt
+import com.eignex.util.collections.MutableIntObjectMap
 
 internal data class TriangularSolveWork(
     val sparse: Boolean,
@@ -39,12 +40,18 @@ internal class BasisWorkspace(val size: Int) {
         require(start >= 0 && length >= 0 && start.toLong() + length <= slice.count)
         val offset = slice.offset.toLong() + start
         require(offset >= 0 && offset + length <= slice.indices.size && offset + length <= slice.values.size)
-        require(slice.values !== values && slice.indices !== indices)
+        scatter(alpha, slice.indices, slice.values, offset.toInt(), length)
+    }
+
+    fun scatter(alpha: Double, colIndices: IntArray, colValues: DoubleArray, offset: Int, length: Int) {
+        require(offset >= 0 && length >= 0 && offset.toLong() + length <= colIndices.size &&
+            offset.toLong() + length <= colValues.size)
+        require(colValues !== values && colIndices !== indices)
         // Bounds are checked on access, not cached for mutable slice buffers. Private marks register each
         // slot once, so dimension-sized support cannot overflow, even after cancellation or repeated indices.
-        for (k in offset.toInt() until offset.toInt() + length) {
-            val i = slice.indices[k]
-            set(i, values[i] + alpha * slice.values[k])
+        for (k in offset until offset + length) {
+            val i = colIndices[k]
+            set(i, values[i] + alpha * colValues[k])
         }
     }
 
@@ -54,12 +61,14 @@ internal class BasisWorkspace(val size: Int) {
         }
     }
 
-    fun load(slice: BasisSlice) {
+    fun load(slice: BasisSlice) = load(slice.indices, slice.values, slice.offset, slice.count)
+
+    fun load(colIndices: IntArray, colValues: DoubleArray, offset: Int, count: Int) {
         clear()
         // Factor slices are finite by construction; identity scatter only copies them into an empty workspace.
-        count = SparseSlices.scatterAxpyUnchecked(
-            1.0, slice.indices, slice.offset, slice.values, slice.offset, slice.count,
-            values, marks, 1, indices, 0, count,
+        this.count = SparseSlices.scatterAxpyUnchecked(
+            1.0, colIndices, offset, colValues, offset, count,
+            values, marks, 1, indices, 0, this.count,
         )
     }
 
@@ -104,7 +113,7 @@ internal class HyperSparseSolve(
     private val lower: Boolean,
     private val unitDiagonal: Boolean,
     private val densityThreshold: Double = 0.2,
-    private val reachWorkspace: BasisReachWorkspace = BasisReachWorkspace(matrix.columns.size),
+    private val reachWorkspace: BasisReachWorkspace = BasisReachWorkspace(matrix.size),
 ) {
     constructor(
         matrix: SparseCscMatrix,
@@ -114,7 +123,7 @@ internal class HyperSparseSolve(
         reachWorkspace: BasisReachWorkspace = BasisReachWorkspace(matrix.rows),
     ) : this(BasisTriangularMatrix(matrix), lower, unitDiagonal, densityThreshold, reachWorkspace)
 
-    private val n = matrix.columns.size
+    private val n = matrix.size
     private var reachCount = 0
     private var postCount = 0
     private var reachEntries = 0L
@@ -146,7 +155,7 @@ internal class HyperSparseSolve(
             } else {
                 for (k in 0 until n) {
                     visits++
-                    arithmetic += eliminate(matrix.order[if (lower) k else n - 1 - k], work)
+                    arithmetic += eliminate(matrix.orderAt(if (lower) k else n - 1 - k), work)
                 }
             }
             return TriangularSolveWork(sparse, reachCount, reachEntries, visits, arithmetic).also { lastWork = it }
@@ -174,16 +183,17 @@ internal class HyperSparseSolve(
                 while (depth >= 0) {
                     if (reachCount > densityThreshold * n) return false
                     val j = stack[depth]
-                    if (cursor[depth] == matrix.columns[j].count) {
+                    val override = matrix.overrideOrNull(j)
+                    val colCount = override?.count ?: matrix.baseCount(j)
+                    if (cursor[depth] == colCount) {
                         postorder[postCount++] = j
                         depth--
                         continue
                     }
-                    val column = matrix.columns[j]
-                    val entry = column.offset + cursor[depth]++
+                    val entry = (override?.offset ?: matrix.baseOffset(j)) + cursor[depth]++
                     reachEntries++
-                    val i = column.indices[entry]
-                    if (i == j || column.values[entry] == 0.0 || seen[i]) continue
+                    val i = (override?.indices ?: matrix.baseIndices)[entry]
+                    if (i == j || (override?.values ?: matrix.baseValues)[entry] == 0.0 || seen[i]) continue
                     seen[i] = true
                     reached[reachCount++] = i
                     depth++
@@ -200,17 +210,24 @@ internal class HyperSparseSolve(
     private fun eliminate(j: Int, work: BasisWorkspace): Long {
         val rhs = work.values[j]
         if (rhs == 0.0) return 0
-        val column = matrix.columns[j]
-        val pivot = if (unitDiagonal) 1.0 else column[j]
+        val override = matrix.overrideOrNull(j)
+        val colIndices = override?.indices ?: matrix.baseIndices
+        val colValues = override?.values ?: matrix.baseValues
+        val colOffset = override?.offset ?: matrix.baseOffset(j)
+        val colCount = override?.count ?: matrix.baseCount(j)
+        val pivot = if (unitDiagonal) 1.0 else {
+            val found = colIndices.binarySearchInt(j, colOffset, colOffset + colCount)
+            if (found < 0) 0.0 else colValues[found]
+        }
         val value = rhs / pivot
         // The diagonal is a solve, not a scatter contribution. CSC support is sorted.
         var diagonal = 0
-        while (diagonal < column.count && column.indices[column.offset + diagonal] < j) diagonal++
-        work.scatter(-value, column, length = diagonal)
-        val after = diagonal + if (diagonal < column.count && column.indices[column.offset + diagonal] == j) 1 else 0
-        work.scatter(-value, column, start = after, length = column.count - after)
+        while (diagonal < colCount && colIndices[colOffset + diagonal] < j) diagonal++
+        work.scatter(-value, colIndices, colValues, colOffset, diagonal)
+        val after = diagonal + if (diagonal < colCount && colIndices[colOffset + diagonal] == j) 1 else 0
+        work.scatter(-value, colIndices, colValues, colOffset + after, colCount - after)
         work.set(j, value)
-        val entries = (diagonal + column.count - after).toLong()
+        val entries = (diagonal + colCount - after).toLong()
         return entries
     }
 }
@@ -227,18 +244,80 @@ internal class BasisSlice(
     }
 }
 
-internal class BasisTriangularMatrix(val columns: Array<BasisSlice>, var order: IntArray) {
-    constructor(matrix: SparseCscMatrix) : this(slices(matrix), IntArray(matrix.rows) { it }) {
+// Reads immutable base CSC directly and allocates column overrides and custom orders only on Forrest-Tomlin edits.
+internal class BasisTriangularMatrix private constructor(
+    val size: Int,
+    private val basePointers: IntArray,
+    val baseIndices: IntArray,
+    val baseValues: DoubleArray,
+    private var overrides: MutableIntObjectMap<BasisSlice>?,
+    private var customOrder: IntArray?,
+) {
+    constructor(matrix: SparseCscMatrix) : this(
+        matrix.rows,
+        matrix.rawColumnPointers,
+        matrix.rawRowIndices,
+        matrix.values,
+        null,
+        null,
+    ) {
         require(matrix.rows == matrix.cols)
     }
 
-    companion object {
-        private fun slices(matrix: SparseCscMatrix): Array<BasisSlice> {
-            val pointers = matrix.copyColumnPointers()
-            val indices = matrix.copyRowIndices()
-            return Array(matrix.cols) { j ->
-                BasisSlice(indices, matrix.values, pointers[j], pointers[j + 1] - pointers[j])
+    fun overrideOrNull(j: Int): BasisSlice? = overrides?.get(j)
+    fun baseOffset(j: Int): Int = basePointers[j]
+    fun baseCount(j: Int): Int = basePointers[j + 1] - basePointers[j]
+    fun columnCount(j: Int): Int = overrides?.get(j)?.count ?: baseCount(j)
+
+    fun entry(j: Int, row: Int): Double {
+        val slice = overrides?.get(j)
+        if (slice != null) return slice[row]
+        val from = basePointers[j]
+        val found = baseIndices.binarySearchInt(row, from, basePointers[j + 1])
+        return if (found < 0) 0.0 else baseValues[found]
+    }
+
+    fun slice(j: Int): BasisSlice = overrides?.get(j)
+        ?: BasisSlice(baseIndices, baseValues, basePointers[j], baseCount(j))
+
+    operator fun set(j: Int, slice: BasisSlice) {
+        val map = overrides ?: MutableIntObjectMap<BasisSlice>(4).also { overrides = it }
+        map.put(j, slice)
+    }
+
+    fun orderAt(k: Int): Int = customOrder?.get(k) ?: k
+
+    fun orderArray(): IntArray = customOrder ?: IntArray(size) { it }
+
+    fun orderCopy(): IntArray? = customOrder?.copyOf()
+
+    fun orderEquals(other: BasisTriangularMatrix): Boolean {
+        val a = customOrder
+        val b = other.customOrder
+        if (a === b) return true
+        if (a == null || b == null) return false
+        return a.contentEquals(b)
+    }
+
+    fun setOrder(next: IntArray) {
+        customOrder = next
+    }
+
+    fun fork(cancelled: () -> Boolean, copiedOrder: IntArray?): BasisTriangularMatrix? {
+        val source = overrides
+        var copiedOverrides: MutableIntObjectMap<BasisSlice>? = null
+        if (source != null && !source.isEmpty()) {
+            val target = MutableIntObjectMap<BasisSlice>(source.size)
+            var seen = 0
+            var stopped = false
+            source.forEach { key, value ->
+                if (!stopped) {
+                    if (seen++ % 128 == 0 && cancelled()) stopped = true else target.put(key, value)
+                }
             }
+            if (stopped) return null
+            copiedOverrides = target
         }
+        return BasisTriangularMatrix(size, basePointers, baseIndices, baseValues, copiedOverrides, copiedOrder)
     }
 }

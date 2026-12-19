@@ -51,7 +51,7 @@ internal class LpSolveSession(
             try {
                 releaseSolvers()
             } catch (cleanup: Throwable) {
-                if (cleanup !== primary) primary.addSuppressed(cleanup)
+                addSuppressedSafe(primary, cleanup)
             }
             throw primary
         }
@@ -98,7 +98,7 @@ internal class LpSolveSession(
                 try {
                     releaseSolvers()
                 } catch (cleanup: Throwable) {
-                    if (cleanup !== primary) primary.addSuppressed(cleanup)
+                    addSuppressedSafe(primary, cleanup)
                 }
                 throw primary
             }
@@ -133,7 +133,7 @@ internal class LpSolveSession(
                 try {
                     releaseSolvers()
                 } catch (cleanup: Throwable) {
-                    if (cleanup !== primary) primary.addSuppressed(cleanup)
+                    addSuppressedSafe(primary, cleanup)
                 }
                 throw primary
             }
@@ -178,7 +178,7 @@ internal class LpSolveSession(
             try {
                 report(true)
             } catch (cleanup: Throwable) {
-                if (primary !== cleanup) primary.addSuppressed(cleanup)
+                addSuppressedSafe(primary, cleanup)
             }
             throw primary
         }
@@ -253,7 +253,7 @@ internal class LpSolveSession(
             try {
                 owner.close()
             } catch (cleanup: Throwable) {
-                if (failure == null) failure = cleanup else if (failure !== cleanup) failure.addSuppressed(cleanup)
+                if (failure == null) failure = cleanup else addSuppressedSafe(failure, cleanup)
             }
         }
         failure?.let { throw it }
@@ -263,5 +263,15 @@ internal class LpSolveSession(
         if (closed) return
         closed = true
         releaseSolvers()
+    }
+}
+
+@Suppress("TooGenericExceptionCaught")
+private fun addSuppressedSafe(primary: Throwable, secondary: Throwable) {
+    if (secondary === primary) return
+    try {
+        primary.addSuppressed(secondary)
+    } catch (_: Throwable) {
+        // Keep the primary failure intact under heap exhaustion.
     }
 }

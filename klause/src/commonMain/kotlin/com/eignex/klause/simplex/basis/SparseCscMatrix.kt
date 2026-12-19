@@ -12,6 +12,10 @@ internal class SparseCscMatrix private constructor(
 ) {
     val nnz: Int get() = colPointers[cols]
 
+    // Borrowed read-only views for internal basis and simplex indexing without copying CSC structure.
+    internal val rawColumnPointers: IntArray get() = colPointers
+    internal val rawRowIndices: IntArray get() = rowIndices
+
     fun copyColumnPointers(): IntArray = colPointers.copyOf()
 
     fun copyRowIndices(): IntArray = rowIndices.copyOf()
