@@ -244,7 +244,7 @@ class BnbEngineTest {
         val opt = assertIs<OpenTheoryOptimum.Optimal>(
             assertIs<com.eignex.klause.solver.pipeline.OpenTheoryExecution.Optimize>(result.result).result,
         )
-        // R1: 2*(X0+X1+X2) >= 3 requires at least two of {X0,X1,X2} = 1 (min 3+4=7); R4: 2*X3 + Y0 >= 3 -> Y0=3 (cost 3).
+        // R1: 2*(X0+X1+X2) >= 3 requires two of {X0,X1,X2} = 1 (cost 7); R4: 2*X3 + Y0 >= 3 -> Y0=3 (cost 3).
         assertEquals(BigFraction.ofLong(10L), result.linearSource?.incumbent?.objective)
         val stages = opt.stats.smt.completeSearchStages.orEmpty()
         assertTrue((stages["bnbNodes"] ?: 0L) >= 1L)

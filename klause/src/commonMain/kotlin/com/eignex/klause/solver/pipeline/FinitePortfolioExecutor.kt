@@ -201,7 +201,6 @@ internal fun FinitePipeline.portfolioExecutor(
         preparationStages = companionArms.preparationStages,
         objectiveBound = companionArms.objectiveBound,
     ) { workers ->
-        companionArms.bindWorkers(workers)
         val proofShares = clausalProofShares(scenario, profile, workers.map { it.label }, privateRebuildBudgetOnly)
         val shares = if (proofShares.isEmpty()) {
             continuousLpShares(

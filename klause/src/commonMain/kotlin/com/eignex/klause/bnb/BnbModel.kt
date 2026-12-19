@@ -175,6 +175,7 @@ internal data class BnbConfig(
     val maxOpenNodes: Int = 1_000_000,
     val integralityTolerance: Double = 1e-6,
     val boundPruningTolerance: Double = 1e-7,
+    val dfsTieBreak: Boolean = false,
 )
 
 internal class BnbStats {

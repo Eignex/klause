@@ -10,7 +10,7 @@ import com.eignex.util.numbers.BigFraction
  * and selects the global best-bound node. The persistent global dual bound is the minimum over all open
  * nodes (and any active node), updated monotonically and retained across restarts and incumbents.
  */
-internal class BnbTree {
+internal class BnbTree(private val dfsTieBreak: Boolean = false) {
     private var heap = arrayOfNulls<BnbNode>(64)
     private var count = 0
     private var nextId = 1L
@@ -136,9 +136,12 @@ internal class BnbTree {
         val estB = if (b.estimate.isFinite()) b.estimate else b.dualBound
         val eb = estA.compareTo(estB)
         if (eb != 0) return eb
-        val dd = b.depth.compareTo(a.depth)
-        if (dd != 0) return dd
-        return b.id.compareTo(a.id)
+        if (dfsTieBreak) {
+            val dd = b.depth.compareTo(a.depth)
+            if (dd != 0) return dd
+            return b.id.compareTo(a.id)
+        }
+        return a.id.compareTo(b.id)
     }
 
     private fun siftUp(start: Int) {

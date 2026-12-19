@@ -10,7 +10,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Shared pseudocost store for branch-and-bound (#4652).
+ * Shared pseudocost store for branch-and-bound.
  *
  * Maintains running averages of objective gain per unit of fractionality, per column and direction
  * (down = `x <= floor`, up = `x >= ceil`), with no visit expiry and no agreement test, persisting
@@ -108,7 +108,7 @@ internal sealed interface BranchSelection {
 }
 
 /**
- * Reliability pseudocost branching with LP-iteration-budgeted strong-branching probes (#4652).
+ * Reliability pseudocost branching with LP-iteration-budgeted strong-branching probes.
  *
  * Works identically for exact and numerical (float) modes: probing delegates to [BnbNodeAdapter.probeColumn],
  * which runs warm-started float dual simplex under an iteration cap without exact certification.
@@ -256,7 +256,7 @@ internal class ReliabilityBrancher(
                 else -> store.estimatedUpGain(col, fractions[idx])
             }
 
-            // Count every completed probe side as a pseudocost observation (#4652).
+            // Count every completed probe side as a pseudocost observation.
             if (!downInf && probe.down.objective != null) {
                 store.observe(col, upper = true, dg, fractions[idx])
             }

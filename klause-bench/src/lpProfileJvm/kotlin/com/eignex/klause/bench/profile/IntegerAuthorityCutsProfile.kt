@@ -55,7 +55,7 @@ object IntegerAuthorityCutsProfile {
         val source = bindIntegerSource(document, hash)
         val aggregate = args[4].toBooleanStrict()
         val report = when (args[0]) {
-            "root" -> root(source, aggregate)
+            "root" -> root(source)
             "search" -> {
                 val seed = args[5].toLong()
                 val limit = args[6].toLong()
@@ -68,7 +68,7 @@ object IntegerAuthorityCutsProfile {
         Files.writeString(Path.of(args[1]), "$report\n")
     }
 
-    private fun root(source: SourceProofContext, aggregate: Boolean): JsonObject {
+    private fun root(source: SourceProofContext): JsonObject {
         val started = System.nanoTime()
         val (root, stats) = LinearAuthority(SourceLpBudget(), retainLp = true).use {
             it.advance(source, ExecutionControl.Never, cuts = true) to it.cutObservations()

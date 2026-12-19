@@ -7,7 +7,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
 /**
- * Modular branch-and-bound engine (#3824).
+ * Modular branch-and-bound engine.
  *
  * Owns:
  * - open-node tree ([BnbTree]) with persistent global dual bound across restarts and incumbents;
@@ -23,7 +23,7 @@ internal class BnbEngine(
     val pseudocosts: PseudocostStore = PseudocostStore(config.reliabilityThreshold),
     private val clock: TimeSource.WithComparableMarks = TimeSource.Monotonic,
 ) {
-    val tree = BnbTree()
+    val tree = BnbTree(config.dfsTieBreak)
     val stats = BnbStats()
     private val brancher = ReliabilityBrancher(pseudocosts, config)
 

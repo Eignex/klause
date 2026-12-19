@@ -500,7 +500,7 @@ internal object ModelCutSeparator {
                     val c = r1.cols[t]
                     val a = r1.coeffs[t]
                     val lo = model.column(c).bounds.lower?.number?.approximation ?: run {
-                        ok = false;
+                        ok = false
                         0.0
                     }
                     if (!ok) break
@@ -512,7 +512,7 @@ internal object ModelCutSeparator {
                     val c = r2.cols[t]
                     val a = r2.coeffs[t]
                     val lo = model.column(c).bounds.lower?.number?.approximation ?: run {
-                        ok = false;
+                        ok = false
                         0.0
                     }
                     if (!ok) break

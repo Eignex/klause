@@ -525,7 +525,7 @@ internal class LinearAuthorityTraversal(
     ): BnbNodeLpResult {
         numerical?.let { search ->
             if (!useCuts) return initial
-            return search.separateRootCutsForBnb(conditionOf(node), initial, stop)
+            return search.separateRootCutsForBnb(initial, stop)
         }
         return initial
     }
@@ -539,7 +539,7 @@ internal class LinearAuthorityTraversal(
         stop: ExecutionControl,
     ): BnbProbeResult? {
         numerical?.let { search ->
-            return search.probeColumnForBnb(conditionOf(node), result, column, floorValue, iterationLimit, stop)
+            return search.probeColumnForBnb(result, column, floorValue, iterationLimit, stop)
         }
         val payload = result.exactEvidence as? ExactNodePayload ?: return null
         val coord = integerCoordinates.getOrNull(column) ?: return null

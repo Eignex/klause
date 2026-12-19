@@ -358,10 +358,6 @@ internal class LinearAuthority(
         return recovered
     }
 
-    private fun checkUnselectedCuts(mask: Set<Int>?): Boolean = true
-
-    private fun retainMaskedCuts(mask: Set<Int>?): Boolean = false
-
     private fun prepareQuery(
         source: SourceProofContext, cancellation: ExecutionControl, cuts: Boolean, cutMask: Set<Int>?,
     ): LinearAuthorityQuery? {
@@ -419,8 +415,8 @@ internal class LinearAuthority(
                 cutLifecycle.observe(family, "ProofVerificationWork", work)
             }
         }, cutMask = cutMask, onCut = cutLifecycle::observe,
-            checkUnselectedCuts = checkUnselectedCuts(cutMask),
-            retainMaskedCuts = retainMaskedCuts(cutMask))?.also {
+            checkUnselectedCuts = true,
+            retainMaskedCuts = false)?.also {
             cutLifecycle.families = it.cutFamilies.values.toSet()
             activeCutPeak = maxOf(activeCutPeak, it.activeCuts.toLong())
             activeMixedCutPeak = maxOf(activeMixedCutPeak, it.activeMixedCuts.toLong())
@@ -447,7 +443,7 @@ internal class LinearAuthority(
         checkedChild: SourceEvidence? = null,
     ): LinearAuthorityResult {
         val cached = if (retainLp || guidance) query?.takeIf {
-            it.matches(source, cuts, cutMask, checkUnselectedCuts(cutMask), retainMaskedCuts(cutMask))
+            it.matches(source, cuts, cutMask, checkUnselectedCuts = true, retainMaskedCuts = false)
         } else null
         val prepared = cached ?: prepareQuery(source, cancellation, cuts, cutMask)?.also {
             if (retainLp || guidance) query = it

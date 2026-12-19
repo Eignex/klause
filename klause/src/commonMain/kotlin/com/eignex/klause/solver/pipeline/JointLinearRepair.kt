@@ -250,7 +250,7 @@ internal class JointLinearRepair(
             maximumMoves = params.maxFlips, maximumInstructions = params.maxInstructions ?: Long.MAX_VALUE,
             maximumImprovementMoves = if (adaptive) params.alnsIterations.toLong() else null,
             nativeWork = { work }, completionStats = { stats }, onClose = ::close,
-            prepareBooleanCenter = { prepare(it, bootstrap = !adaptive) }, rootCoordinateValue = ::center,
+            prepareBooleanCenter = { prepare(it) }, rootCoordinateValue = ::center,
             rootCoordinateCount = model.numIntVars,
             completionExhausted = { exhausted },
             centerPreparationPending = { rootPreparationPending },
@@ -350,7 +350,7 @@ internal class JointLinearRepair(
         )
     }
 
-    private fun prepare(cancellation: ExecutionControl, bootstrap: Boolean): Boolean {
+    private fun prepare(cancellation: ExecutionControl): Boolean {
         check(!closed)
         if (stop() || exhausted || cancellation()) return false
         if (selection == null) {

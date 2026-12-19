@@ -144,6 +144,7 @@ internal class LinearAuthorityInvocation(
             branchingMode = branchingMode,
             rootCutRounds = if (numericalSearch != null) params.sourceCuts else false,
             boundPruningTolerance = 0.0,
+            dfsTieBreak = numericalSearch == null && !boundOrdered,
             plungeLimit = when {
                 numericalSearch != null -> 16
                 boundOrdered -> 0

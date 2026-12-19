@@ -64,8 +64,6 @@ internal class FiniteCompanionArms private constructor(
         return additional.take(1) + finite + additional.drop(1)
     }
 
-    fun bindWorkers(workers: List<PortfolioWorker>) = Unit
-
     // Joint repair keeps 30% of scheduled search time before the first incumbent.
     fun reserve(workers: List<PortfolioWorker>, finite: DoubleArray): DoubleArray {
         if (companions == null && numericalRepair == null) return finite

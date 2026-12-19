@@ -169,7 +169,6 @@ internal class NumericalLinearSearch(
     }
 
     fun separateRootCutsForBnb(
-        condition: SourceCondition,
         initial: BnbNodeLpResult.Optimal,
         stop: ExecutionControl,
     ): BnbNodeLpResult {
@@ -181,7 +180,6 @@ internal class NumericalLinearSearch(
     }
 
     fun probeColumnForBnb(
-        condition: SourceCondition,
         result: BnbNodeLpResult.Optimal,
         column: Int,
         floorValue: Long,
@@ -263,7 +261,7 @@ internal class NumericalLinearSearch(
                         } else BnbIncumbentCheck.Infeasible
                     }
                     is NumericalLinearStep.Split ->
-                    return BnbIncumbentCheck.NeedsBranching(splitToBnbBranch(condition, step))
+                        return BnbIncumbentCheck.NeedsBranching(splitToBnbBranch(condition, step))
                     is NumericalLinearStep.Stopped -> {
                         stopReason = step.reason
                         return BnbIncumbentCheck.Indeterminate(step.reason)
