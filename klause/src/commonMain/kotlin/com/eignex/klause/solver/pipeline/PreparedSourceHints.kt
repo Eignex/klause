@@ -122,6 +122,7 @@ private fun PreparedSourceInvocation.projectDefinitionHints(
             when (val original = hint.remap(planned)) {
                 is DefinitionHint.Linear -> original.reconstructed(reconstructions)
                 is DefinitionHint.Comparison -> original.reconstructed(reconstructions, stop)
+                is DefinitionHint.Element -> original.reconstructed(reconstructions)
                 else -> null
             }
         }
