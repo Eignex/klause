@@ -833,7 +833,7 @@ class PropagationState private constructor(
     internal var retractingListener: ((Int) -> Unit)? = null
 
     internal val undo: UndoLog = UndoLog(
-        pagedBool = (!usesNativeSat || rebindable) && problem.numIntVars == 0 && problem.numRealVars == 0,
+        pagedBool = problem.numIntVars == 0 && problem.numRealVars == 0,
     )
 
     // Shared by marks taken with no live payload; read-only.
