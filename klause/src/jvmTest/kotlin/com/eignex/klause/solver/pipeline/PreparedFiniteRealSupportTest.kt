@@ -44,7 +44,12 @@ class PreparedFiniteRealSupportTest(
             val samples = factorCodecSamples().filter { it.second.variables.reals.isNotEmpty() }
                 .mapIndexed { index, (key, factor) ->
                     val operations = when (key) {
-                        "exactLinear", "exactLinearInterval", "realLinearInterval",
+                        "linear" -> if ((factor as Linear).linearForm?.rows?.none { it.strict } == true) {
+                            finite
+                        } else {
+                            emptySet()
+                        }
+                        "exactLinear", "exactLinearInterval",
                         "abs", "realFiniteDomain", "element",
                         -> finite
                         "product" -> when ((factor as Product).kind) {

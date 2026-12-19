@@ -3,7 +3,6 @@ package com.eignex.klause.portfolio
 import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.RealLinearInterval
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.Sample
@@ -25,7 +24,7 @@ internal class LinearCompletionEncoding(private val encoders: PreparedFactorProj
             for (factor in encoders.problem.factors) {
                 if (cancellation()) return null
                 if (factor.variables.reals.isNotEmpty() && (factor !is Linear || !factor.isUnconditional) &&
-                    factor !is ExactLinear && factor !is ExactLinearInterval && factor !is RealLinearInterval
+                    factor !is ExactLinear && factor !is ExactLinearInterval
                 ) {
                     independent = false
                 }

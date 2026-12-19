@@ -5,7 +5,6 @@ import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
-import com.eignex.klause.factor.arithmetic.RealLinearInterval
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearObjectiveSpec
@@ -21,6 +20,8 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.Term
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.FloatInterval
+import com.eignex.util.arrays.emptyDoubleArray
+import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -174,7 +175,9 @@ internal fun lowerLinearSource(
             add(original.lower.fraction(), LinearOp.EQ)
         } else if (original.lower != null && original.upper != null) {
             val terms = original.termValues
-            val interval = if (floating && terms.isNotEmpty()) RealLinearInterval.of(
+            val interval = if (floating && terms.isNotEmpty()) Linear.realInterval(
+                emptyIntArray(),
+                emptyDoubleArray(),
                 IntArray(terms.size) { Term.realVar(columns[terms[it].column]) },
                 DoubleArray(terms.size) { projected(terms[it].coefficient.fraction()) },
                 projected(original.lower.fraction()),

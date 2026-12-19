@@ -2,7 +2,6 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.RealLinearInterval
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
@@ -110,8 +109,13 @@ class MatrixSessionTest {
                 PseudoBoolean(longArrayOf(2L), intArrayOf(Lit.make(0, true)), PbOp.GE, 2L),
                 Linear(intArrayOf(2), intArrayOf(0), LinearOp.LE, 9),
                 Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 12),
-                RealLinearInterval.of(intArrayOf(0), doubleArrayOf(2.0), lower = 1.0, upper = 5.0),
-                RealLinearInterval.of(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), lower = null, upper = 10.0),
+                Linear.realInterval(
+                    intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(2.0), lower = 1.0, upper = 5.0,
+                ),
+                Linear.realInterval(
+                    intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0),
+                    lower = null, upper = 10.0,
+                ),
             ),
             numRealVars = 2,
             realLower = doubleArrayOf(0.0, 0.0),
@@ -154,8 +158,13 @@ class MatrixSessionTest {
             numIntVars = 0,
             intDomains = emptyArray(),
             factors = listOf(
-                RealLinearInterval.of(intArrayOf(0), doubleArrayOf(2.0), lower = 1.0, upper = 5.0),
-                RealLinearInterval.of(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), lower = null, upper = 10.0),
+                Linear.realInterval(
+                    intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(2.0), lower = 1.0, upper = 5.0,
+                ),
+                Linear.realInterval(
+                    intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0),
+                    lower = null, upper = 10.0,
+                ),
             ),
             numRealVars = 2,
             realLower = doubleArrayOf(0.0, 0.0),

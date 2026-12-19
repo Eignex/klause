@@ -1,7 +1,6 @@
 package com.eignex.klause.lp
 
 import com.eignex.klause.factor.arithmetic.ExactLinearInterval
-import com.eignex.klause.factor.arithmetic.RealLinearInterval
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.Term
 import com.eignex.util.numbers.BIG_ONE
@@ -68,20 +67,4 @@ private fun ExactLinearInterval.numericalRange(lower: BigInt, upper: BigInt): Nu
     val scaled = List(size) { BigFraction.of(coefficient(it), scale) }
     if (scaled.any { !it.projectsToDouble() }) return null
     return NumericalLinearRange(scaled, scaledLower, scaledUpper)
-}
-
-internal fun RealLinearInterval.emitLpRelaxation(builder: RelaxationBuilder, projection: LinearLpProjection?) {
-    val lower = interval.lower
-    val upper = interval.upper
-    if (builder is ExactRelaxationBuilder && lower != null && upper != null && lower < upper &&
-        !interval.lowerStrict && !interval.upperStrict
-    ) {
-        val variables = realCoefficients.sourceVariables(realVars)
-        val columns = IntArray(variables.size) { builder.realColumn(variables[it]) }
-        if (columns.all { it >= 0 }) {
-            builder.realRange(columns, realCoefficients.sourceCoefficients(), lower, upper)
-            return
-        }
-    }
-    for (row in linearForm.rows) row.emitLpRelaxation(builder, projection)
 }

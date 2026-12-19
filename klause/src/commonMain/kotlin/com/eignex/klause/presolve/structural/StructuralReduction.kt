@@ -3,7 +3,6 @@ package com.eignex.klause.presolve.structural
 import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.RealLinearInterval
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
@@ -236,7 +235,7 @@ internal object StructuralReduction {
 
     private fun isPlainLinearOrigin(factor: Factor): Boolean =
         factor is Linear || factor is ExactLinear || factor is ExactLinearInterval ||
-            factor is RealLinearInterval || factor is ReifiedLinear || factor is ReifiedRealLinear ||
+            factor is ReifiedLinear || factor is ReifiedRealLinear ||
             factor is ReifiedPseudoBoolean || factor is ReifiedCardinality || factor is ExactSearchRow
 
     private val OPEN_PLACEHOLDER = IntDomain(0, 0)

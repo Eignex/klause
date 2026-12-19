@@ -7,7 +7,6 @@ import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
-import com.eignex.klause.factor.arithmetic.RealLinearInterval
 import com.eignex.klause.factor.arithmetic.indicatedLinearForm
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.table.Element
@@ -88,7 +87,7 @@ internal fun Problem.finiteRealFactorSupported(index: Int, projections: Prepared
         intBounds.lower(factor.intOperand) >= -9007199254740992L &&
         intBounds.upper(factor.intOperand) <= 9007199254740992L
     return (factor is Abs && factor.isReal) || (factor is Element && factor.isReal) ||
-        factor is RealFiniteDomain || factor is RealLinearInterval ||
+        factor is RealFiniteDomain ||
         (factor is ArrayMinMax && factor.isReal && factor.leafEnforced) ||
         (factor is Product && factor.isReal &&
             (factor.hasCompleteLpCompletion() || factor.finiteChoices?.hasGuards == false)) ||

@@ -178,7 +178,7 @@ private fun Factor.generalExecutionCapabilities(): FactorExecutionCapabilities? 
     }
     is Circuit, is Cumulative, is Diffn -> filteringRelaxation
     is ComparisonClause, is Xor, is LexLess, is Sort, is AllDifferentTuples -> finiteFiltering
-    is ReifiedRealLinear, is RealLinearInterval -> realArithmetic
+    is ReifiedRealLinear -> realArithmetic
     is RealFiniteDomain -> if (size == 0) realArithmetic.copy(
         propagation = PropagationCapability.SOUND_FILTERING,
         propagationCheck = AssignmentCheckCapability.EXACT,

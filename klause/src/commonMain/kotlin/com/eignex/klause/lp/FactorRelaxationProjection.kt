@@ -7,7 +7,6 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.arithmetic.RealLinearInterval
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.arithmetic.indicatedLinearForm
@@ -43,10 +42,6 @@ internal fun Factor.buildLpRelaxation(builder: RelaxationBuilder, linearProjecti
     }
     if (this is ExactLinearInterval) {
         emitExactLpRelaxation(builder)
-        return
-    }
-    if (this is RealLinearInterval) {
-        emitLpRelaxation(builder, linearProjection)
         return
     }
     if (this is LinearIntervalIndicator) {

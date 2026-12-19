@@ -13,7 +13,6 @@ import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
-import com.eignex.klause.factor.arithmetic.RealLinearInterval
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
@@ -98,8 +97,8 @@ internal fun factorCodecSamples(): List<Pair<String, Factor>> = listOf(
         ratio(1, 2),
         ratio(5, 2),
     ),
-    "realLinearInterval" to RealLinearInterval.of(
-        intArrayOf(2, 0, 2), doubleArrayOf(0.5, -1.25, 0.125), -2.0, 3.0,
+    "linear" to Linear.realInterval(
+        intArrayOf(), doubleArrayOf(), intArrayOf(2, 0, 2), doubleArrayOf(0.5, -1.25, 0.125), -2.0, 3.0,
     ),
     "linearIndicator" to LinearIndicator(
         2,
