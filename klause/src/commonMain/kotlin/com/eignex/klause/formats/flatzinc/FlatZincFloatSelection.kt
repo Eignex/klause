@@ -47,7 +47,7 @@ private fun FlatZincCompiler.postRealExtremum(operands: List<FloatRef>, result: 
             ?.let { requireNotNull(BigFraction.ofDouble(it)) }
         val columns = operands.filterIsInstance<FloatRef.Var>().map { it.bk.varId }.toIntArray()
         val resultId = resolveFloatElement(result, "__real_extremum_${floatVars.size}").varId
-        lowerRealExtremum(resultId, columns, constant, max, factors, ::newSelectorColumn)
+        lowerRealExtremum(resultId, columns, constant, max, factors, ::newBool)
         return
     }
     val columns = operands.map { operand ->

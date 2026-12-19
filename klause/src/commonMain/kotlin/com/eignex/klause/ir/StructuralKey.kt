@@ -98,12 +98,10 @@ internal enum class FactorKind {
     GRID_ARRAY_MIN_MAX,
     GRID_PRODUCT,
     GRID_POWER,
-    LINEAR_INDICATOR,
     REAL_FINITE_DOMAIN,
     ALL_DIFFERENT_TUPLES,
     EXACT_REAL_EQUALITY,
     ROOTED_TREE,
-    LINEAR_INTERVAL_INDICATOR,
 }
 
 // Payload builder for `StructuralKey.of`. Appends scalars and length-prefixed array segments into a

@@ -168,8 +168,6 @@ private fun Factor.generalExecutionCapabilities(): FactorExecutionCapabilities? 
             realArithmetic.copy(relaxation = RelaxationCapability.NONE)
     }
     is Increasing -> boundRelaxation
-    is LinearIndicator, is LinearIntervalIndicator ->
-        if (variables.reals.isNotEmpty()) realArithmetic else filteringRelaxation
     is Linear -> when {
         hasRealStorage || realVars.isNotEmpty() -> realArithmetic
         isImplied || boolLits.isNotEmpty() -> filteringRelaxation

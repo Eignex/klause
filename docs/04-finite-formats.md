@@ -414,10 +414,11 @@ the defining float rows admit slack, so their affine image need not be exact.
 `float_min`, `float_max` and the native `array_float_minimum` and `array_float_maximum`
 state one extremum over all their operands. A positive tolerance states it in selector
 form, through `lowering.lowerRealExtremum`, instead of as real `ArrayMinMax`. The result
-bounds every operand. One 0/1 selector column per operand picks the operand the result
-equals through a `LinearIndicator` row, and the selectors sum to one. Search branches on
-the selectors while the float LP enforces the rows, so no extremum is left for a leaf to
-settle. Zero tolerance keeps real `ArrayMinMax` for the exact routes.
+bounds every operand. One Boolean selector per operand picks the operand the result
+equals through an implied `Linear` row, and a `Cardinality` constraint requires exactly one
+selector to hold. Search branches on the selectors while the float LP enforces the rows, so
+no extremum is left for a leaf to settle. Zero tolerance keeps real `ArrayMinMax` for the
+exact routes.
 
 The [FlatZinc transcendental builtins](https://docs.minizinc.dev/en/stable/lib-flatzinc-float.html)
 `float_exp`, `float_ln`, `float_log2`, `float_log10`, `float_sin`, `float_cos`,

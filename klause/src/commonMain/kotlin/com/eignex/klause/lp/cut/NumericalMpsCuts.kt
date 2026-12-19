@@ -1,6 +1,7 @@
 package com.eignex.klause.lp.cut
 
 import com.eignex.klause.ir.LinearSourceProblem
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.Term
@@ -129,13 +130,27 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
             if (j >= base.n) return@List original
             val bound = input.columns[j]
             val reference = source.columns[j]
-            val scoped = if (bound.integral && reference != UNMAPPED_TERM && Term.isInt(reference)) {
-                session?.intDomain(Term.intVar(reference))
-            } else null
             val low = if (bound.integral) ceil(bound.lower) else bound.lower
             val high = if (bound.integral) floor(bound.upper) else bound.upper
-            lower[j] = maxOf(low, scoped?.let { outwardLong(it.min, lower = true) } ?: Double.NEGATIVE_INFINITY)
-            upper[j] = minOf(high, scoped?.let { outwardLong(it.max, lower = false) } ?: Double.POSITIVE_INFINITY)
+            val (scopedLow, scopedHigh) = when {
+                !bound.integral || reference == UNMAPPED_TERM || session == null ->
+                    Double.NEGATIVE_INFINITY to Double.POSITIVE_INFINITY
+                Term.isInt(reference) -> {
+                    val domain = session.intDomain(Term.intVar(reference))
+                    outwardLong(domain.min, lower = true) to outwardLong(domain.max, lower = false)
+                }
+                Term.isBool(reference) -> {
+                    val lit = Term.lit(reference)
+                    when (session.boolValue(Lit.variable(lit))?.let { Lit.evaluate(lit, it) }) {
+                        true -> 1.0 to 1.0
+                        false -> 0.0 to 0.0
+                        null -> 0.0 to 1.0
+                    }
+                }
+                else -> Double.NEGATIVE_INFINITY to Double.POSITIVE_INFINITY
+            }
+            lower[j] = maxOf(low, scopedLow)
+            upper[j] = minOf(high, scopedHigh)
             if (lower[j] > upper[j]) return null
             original.copy(bounds = ExactLpBounds(side(lower[j]), side(upper[j])))
         }
@@ -306,11 +321,20 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
         for (index in modelColumns.indices) {
             val reference = modelColumns[index]
             if (reference == UNMAPPED_TERM) continue
-            if (Term.isInt(reference)) {
-                positions[index] = relaxation.intColOf.getOrNull(Term.intVar(reference)) ?: -1
-            } else {
-                val real = Term.realVar(reference)
-                if (real in originalReals.indices) originalReals[real] = index
+            when {
+                Term.isBool(reference) -> {
+                    val lit = Term.lit(reference)
+                    if (Lit.isPositive(lit)) {
+                        positions[index] = relaxation.boolColOf.getOrNull(Lit.variable(lit)) ?: -1
+                    }
+                }
+                Term.isInt(reference) -> {
+                    positions[index] = relaxation.intColOf.getOrNull(Term.intVar(reference)) ?: -1
+                }
+                else -> {
+                    val real = Term.realVar(reference)
+                    if (real in originalReals.indices) originalReals[real] = index
+                }
             }
         }
         for (col in relaxation.colRealId.indices) {

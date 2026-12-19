@@ -1,6 +1,6 @@
 package com.eignex.klause.formats.mps
 
-import com.eignex.klause.factor.arithmetic.LinearIndicator
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceTolerance
@@ -25,9 +25,10 @@ class MpsCompilerRoutingTest {
             Triple("0.123456789012345678901", "1", "INDICATORS\n IF R I 1\n"),
         )) {
             val compiled = Mps.parse(
-                "ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST $objective R 1\n" +
+                "ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST $objective R 1\n J COST 0\n" +
                     " M1 'MARKER' 'INTEND'\n X R $coefficient\nRHS\n RHS R 0.1\n" +
-                    "BOUNDS\n LI B I 0\n UI B I 1\n LO B X 0\n UP B X 1\n" + indicator + "ENDATA",
+                    "BOUNDS\n LI B I 0\n UI B I 1\n LI B J 0\n UI B J 1\n LO B X 0\n UP B X 1\n" +
+                    indicator + "ENDATA",
                 SemanticOverrides(feasibilityTolerance = SourceTolerance()),
             ).toProblem()
 
@@ -45,14 +46,14 @@ class MpsCompilerRoutingTest {
                     " M1 'MARKER' 'INTEND'\nRHS\n RHS R 2\nBOUNDS\n FX B I $trigger\n LI B X 0\n" +
                     "INDICATORS\n IF R I $trigger\nENDATA",
             ).toProblem()
-            val indicator = compiled.model.factors.filterIsInstance<LinearIndicator>().single()
+            val indicator = compiled.model.factors.filterIsInstance<Linear>().single { it.isImplied }
 
             val route = assertIs<SourceProblemRoute.Finite>(compiled.model.pipelineRoute())
 
             assertTrue(compiled.model.intBounds.isOpenUpper(1))
             assertEquals(2L, route.problem.intBounds.upper(1))
             assertEquals(IntVariableOwner.CP, route.componentPlan.intOwner(1))
-            assertSame(indicator, route.problem.factors.filterIsInstance<LinearIndicator>().single())
+            assertSame(indicator, route.problem.factors.filterIsInstance<Linear>().single { it.isImplied })
         }
     }
 
@@ -125,7 +126,8 @@ class MpsCompilerRoutingTest {
             ),
         ).toProblem()
 
-        assertEquals(1, compiled.model.factors.count { it is LinearIndicator })
-        assertEquals(0, compiled.model.numBoolVars)
+        assertEquals(1, compiled.model.factors.count { it is Linear && it.isImplied })
+        assertEquals(1, compiled.model.numBoolVars)
+        assertEquals(0, compiled.model.numIntVars)
     }
 }

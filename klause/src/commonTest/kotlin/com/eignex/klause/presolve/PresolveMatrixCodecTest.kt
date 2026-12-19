@@ -4,8 +4,6 @@ import com.eignex.klause.arithmetic.real.ExactRealExpression
 import com.eignex.klause.arithmetic.real.ExactRealValue
 import com.eignex.klause.factor.arithmetic.ExactRealEquality
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.LinearIndicator
-import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.bool.Cardinality
@@ -77,25 +75,21 @@ class PresolveMatrixCodecTest {
             ReifiedPseudoBoolean(3, longArrayOf(2L, 1L), intArrayOf(b0, nb1), PbOp.LE, 2L),
             Cardinality(intArrayOf(b0, nb1, b2), min = 1, max = 2),
             ReifiedCardinality(4, intArrayOf(b0, nb1, b2), min = 1, max = 2),
-            LinearIndicator(
-                indicator = 2,
-                whenOne = true,
-                row = Linear.exact(
-                    intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
-                    listOf(BigFraction.ONE, BigFraction.ONE),
-                    LinearOp.LE,
-                    BigFraction.ofLong(4L),
-                ),
+            Linear.exact(
+                intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
+                listOf(BigFraction.ONE, BigFraction.ONE),
+                LinearOp.LE,
+                BigFraction.ofLong(4L),
+                reification = Linear.Reification.IMPLIED,
+                activatorLit = b2,
             ),
-            LinearIntervalIndicator(
-                indicator = 2,
-                whenOne = false,
-                row = Linear.exactInterval(
-                    intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
-                    listOf(BigFraction.ONE, BigFraction.ONE),
-                    BigFraction.ofLong(1L),
-                    BigFraction.ofLong(3L),
-                ),
+            Linear.exactInterval(
+                intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
+                listOf(BigFraction.ONE, BigFraction.ONE),
+                BigFraction.ofLong(1L),
+                BigFraction.ofLong(3L),
+                reification = Linear.Reification.IMPLIED,
+                activatorLit = Lit.negate(b2),
             ),
             Clause(intArrayOf(b0, nb1)),
             Table(intArrayOf(0, 1), longArrayOf(0L, 1L, 1L, 0L)),
@@ -138,36 +132,32 @@ class PresolveMatrixCodecTest {
 
     @Test
     fun `indicators specialize when trigger is fixed and tombstone when trigger is excluded`() {
-        val triggered = LinearIndicator(
-            indicator = 0,
-            whenOne = true,
-            row = Linear.exact(
-                intArrayOf(Term.ofIntVar(1)),
-                listOf(BigFraction.ONE),
-                LinearOp.GE,
-                BigFraction.ofLong(4L),
-            ),
+        val triggered = Linear.exact(
+            intArrayOf(Term.ofIntVar(0)),
+            listOf(BigFraction.ONE),
+            LinearOp.GE,
+            BigFraction.ofLong(4L),
+            reification = Linear.Reification.IMPLIED,
+            activatorLit = Lit.make(0, true),
         )
-        val inactive = LinearIntervalIndicator(
-            indicator = 0,
-            whenOne = false,
-            row = Linear.exactInterval(
-                intArrayOf(Term.ofIntVar(1), Term.ofIntVar(2)),
-                listOf(BigFraction.ONE, BigFraction.ONE),
-                BigFraction.ofLong(0L),
-                BigFraction.ofLong(1L),
-            ),
+        val inactive = Linear.exactInterval(
+            intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
+            listOf(BigFraction.ONE, BigFraction.ONE),
+            BigFraction.ofLong(0L),
+            BigFraction.ofLong(1L),
+            reification = Linear.Reification.IMPLIED,
+            activatorLit = Lit.make(0, false),
         )
         val problem = Problem.of(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(1L, 0L, 0L), longArrayOf(1L, 10L, 10L), null, null),
-            factors = arrayOf(triggered, inactive),
+            numBoolVars = 1,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(0L, 0L), longArrayOf(10L, 10L), null, null),
+            factors = arrayOf(Clause(intArrayOf(Lit.make(0, true))), triggered, inactive),
         )
 
         val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         assertTrue(matrix.modified)
-        assertEquals(0, matrix.liveSlotCount)
-        assertEquals(4L, matrix.columns.intLower(1))
+        assertEquals(1, matrix.liveSlotCount)
+        assertEquals(4L, matrix.columns.intLower(0))
     }
 
     @Test

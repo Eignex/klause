@@ -151,11 +151,11 @@ interface RelaxationBuilder {
     )
 
     /**
-     * Emit an exact integer-coefficient row under the current equality pin of [integer] to [value].
-     * The receiver retains both sides of that source condition as certificate premises. A receiver
-     * without conditional-row support omits the row, weakening its relaxation.
+     * Emit an exact integer-coefficient row under the current Boolean pin of [activatorLit].
+     * The receiver retains that literal as a certificate premise. A receiver without
+     * conditional-row support omits the row, weakening its relaxation.
      */
-    fun conditionedRow(columns: IntArray, coeffs: LongArray, op: LinearOp, rhs: Long, integer: Int, value: Long) {}
+    fun conditionedRow(columns: IntArray, coeffs: LongArray, op: LinearOp, rhs: Long, activatorLit: Int) {}
 
     /**
      * Emit a CORE big-M row whose constants bake in the live bounds. [global] must be true exactly when the

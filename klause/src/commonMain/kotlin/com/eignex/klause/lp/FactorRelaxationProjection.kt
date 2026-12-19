@@ -2,12 +2,10 @@ package com.eignex.klause.lp
 
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
-import com.eignex.klause.factor.arithmetic.indicatedLinearForm
 import com.eignex.klause.factor.global.GlobalCardinality
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.table.Element
@@ -32,18 +30,6 @@ internal fun Factor.emitLpRelaxation(
 internal fun Factor.buildLpRelaxation(builder: RelaxationBuilder, linearProjection: LinearLpProjection?) {
     if (this is Linear) {
         emitLpRelaxation(builder, linearProjection)
-        return
-    }
-    if (this is LinearIntervalIndicator) {
-        val trigger = indicatedForm.trigger
-        val domain = builder.liveDomain(indicator)
-        if (domain.min == trigger && domain.max == trigger) {
-            row.emitConditionedLpRelaxation(builder, indicator, trigger)
-        }
-        return
-    }
-    indicatedLinearForm?.let {
-        it.emitExactLpRelaxation(builder)
         return
     }
     if (this is ReifiedPseudoBoolean) {

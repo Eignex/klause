@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.factor.arithmetic.indicatedLinearForm
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
@@ -49,8 +49,9 @@ internal fun Problem.linearAuthorityContext(
 ): SourceProofContext? {
     for (factor in factors) {
         if (cancellation()) return null
-        val indicated = if (numericalIndicators) factor.indicatedLinearForm?.form else null
-        val form = indicated ?: (factor.linearForm as? LinearForm.Conjunction) ?: return null
+        val implied = if (numericalIndicators && factor is Linear && factor.isImplied) factor.guardedForm else null
+        val form = implied ?: (factor.linearForm as? LinearForm.Conjunction) ?: return null
+        val fixedBool = if (implied != null) Lit.variable((factor as Linear).activatorLit) else -1
         for (row in form.rows) {
             if (row.relation == LinearOp.NE ||
                 (row.relation == LinearOp.EQ && row.activator != LinearRow.ALWAYS)
@@ -58,9 +59,12 @@ internal fun Problem.linearAuthorityContext(
                 return null
             }
             val booleans = linkedSetOf<Int>()
-            if (row.activator != LinearRow.ALWAYS) booleans += row.activator
+            if (row.activator != LinearRow.ALWAYS && row.activator != fixedBool) booleans += row.activator
             for (id in 0 until row.size) {
-                if (Term.isBool(row.ref(id))) booleans += Lit.variable(Term.lit(row.ref(id)))
+                if (Term.isBool(row.ref(id))) {
+                    val v = Lit.variable(Term.lit(row.ref(id)))
+                    if (v != fixedBool) booleans += v
+                }
             }
             if (booleans.size > 8) return null
         }

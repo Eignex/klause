@@ -1,10 +1,10 @@
 package com.eignex.klause.formats.mps
 
-import com.eignex.klause.factor.arithmetic.LinearIndicator
-import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.SemanticOverrides
@@ -372,12 +372,16 @@ class MpsCompilerLoweringTest {
                 "RHS\n RHS C 5\nRANGES\n RG C 2\nBOUNDS\n BV B B\n UP B X 7\nINDICATORS\n IF C B 1\nENDATA",
         )
 
-        val guarded = source.toProblem().model.factors.filterIsInstance<LinearIntervalIndicator>().single()
+        val compiled = source.toProblem()
+        val guarded = compiled.model.factors.filterIsInstance<Linear>().single { it.isImplied && it.isRange }
 
-        assertEquals(1L, guarded.indicatedForm.trigger)
+        assertEquals(Lit.make(0, true), guarded.activatorLit)
+        assertTrue(compiled.columns[0].bool)
         assertEquals(
             mapOf(LinearOp.GE to "3", LinearOp.LE to "5"),
-            guarded.guardedRows.associate { it.relation to (it.constants as IntegralConstants).exactBound.toString() },
+            checkNotNull(guarded.guardedForm).rows.associate {
+                it.relation to (it.constants as IntegralConstants).exactBound.toString()
+            },
         )
     }
 
@@ -391,15 +395,14 @@ class MpsCompilerLoweringTest {
 
         val compiled = source.toProblem()
 
-        val guarded = compiled.model.factors.filterIsInstance<LinearIndicator>()
-        assertEquals(listOf(false, true), guarded.map { it.whenOne })
+        val guarded = compiled.model.factors.filterIsInstance<Linear>().filter { it.isImplied }
+        assertEquals(2, guarded.size)
         for (factor in guarded) {
-            assertEquals(0, factor.indicator)
-            assertEquals(Term.ofIntVar(1), factor.row.ref(0))
-            val constants = assertNotNull(factor.row.integralConstants)
+            assertEquals(Term.ofIntVar(1), factor.ref(0))
+            val constants = assertNotNull(factor.integralConstants)
             assertEquals("1", constants.exactCoeff(0).toString())
             assertEquals("3", constants.exactBound.toString())
-            assertEquals(LinearOp.LE, factor.row.relation)
+            assertEquals(LinearOp.LE, factor.relation)
         }
         val linear = assertNotNull(source.toLinearSourceProblem())
         assertNotNull(linear.checkMpsWitness(listOf(BigFraction.ofLong(2), BigFraction.ofLong(5))))

@@ -82,13 +82,21 @@ private fun LinearSourceProblem.absoluteToleranceLeaf(stop: ExecutionControl): L
     val scale = toleranceRowScale(stop) ?: return null
     val residual = variableValues.size
     val rows = ArrayList<LinearSourceRow>()
+    val indicatorColumns = BooleanArray(variableValues.size)
+    for (row in rowValues) row.indicator?.let { indicatorColumns[it.column] = true }
     val variables = variableValues.mapIndexed { id, variable ->
         stop.charge(1L)
         if (stop()) return null
-        val declaration = LinearSourceRow(listOf(LinearSourceTerm(id, SemanticRational.ONE)),
-            variable.lower, variable.upper)
-        rows.addToleranceResidual(declaration, residual, SemanticRational.of(cap.num, cap.den))
-        variable.copy(name = id.toString(), lower = null, upper = null).withinBinaryDomain(id in binaryColumns)
+        val binaryIndicator = cap < BigFraction.ONE && indicatorColumns[id] && variable.integer &&
+            variable.lower == SemanticRational.ZERO && variable.upper == SemanticRational.ONE
+        if (binaryIndicator) {
+            variable.copy(name = id.toString())
+        } else {
+            val declaration = LinearSourceRow(listOf(LinearSourceTerm(id, SemanticRational.ONE)),
+                variable.lower, variable.upper)
+            rows.addToleranceResidual(declaration, residual, SemanticRational.of(cap.num, cap.den))
+            variable.copy(name = id.toString(), lower = null, upper = null).withinBinaryDomain(id in binaryColumns)
+        }
     } + LinearSourceVariable(residual.toString(), integer = false, SemanticRational.ZERO, SemanticRational.ONE)
     for ((id, row) in rowValues.withIndex()) {
         stop.charge(1L + row.termValues.size)

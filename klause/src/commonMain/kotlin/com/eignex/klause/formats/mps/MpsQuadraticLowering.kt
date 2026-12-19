@@ -4,6 +4,7 @@ import com.eignex.klause.formats.MipExpressionSections
 import com.eignex.klause.formats.MipFunctionalConstraint
 import com.eignex.klause.formats.finishMipFunctionSource
 import com.eignex.klause.ir.EffectiveSourceSemantics
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.QuadraticSourceProblem
@@ -51,7 +52,11 @@ internal fun MpsModel.compileQuadratics(
     val view = checkNotNull(lowerQuadraticSource(source, source.linearized, settings, ExecutionControl.Never))
     val columns = source.variables.mapIndexed { index, column ->
         val term = view.columns[index]
-        MpsColumn(column.name, Term.isReal(term), if (Term.isReal(term)) Term.realVar(term) else Term.intVar(term))
+        when {
+            Term.isReal(term) -> MpsColumn(column.name, real = true, id = Term.realVar(term))
+            Term.isBool(term) -> MpsColumn(column.name, real = false, id = Lit.variable(Term.lit(term)), bool = true)
+            else -> MpsColumn(column.name, real = false, id = Term.intVar(term))
+        }
     }
     return MpsCompiled(view.model, view.objective, source.linearized.objective?.sense == ObjectiveSense.MAXIMIZE,
         columns, 1L, columns.count { it.real }).withLinearSource(view.source, null)

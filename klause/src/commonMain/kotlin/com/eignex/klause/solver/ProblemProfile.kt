@@ -1,8 +1,6 @@
 package com.eignex.klause.solver
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.LinearIndicator
-import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
@@ -79,9 +77,7 @@ data class ProblemProfile(
             return problem.factors.any {
                 (it is Linear && it.hasWideStorage) ||
                     (it is PseudoBoolean && it.constants is WideConstants) ||
-                    (it is ReifiedPseudoBoolean && it.constants is WideConstants) ||
-                    (it is LinearIndicator && it.row.hasWideStorage) ||
-                    (it is LinearIntervalIndicator && it.row.hasWideStorage)
+                    (it is ReifiedPseudoBoolean && it.constants is WideConstants)
             }
         }
 

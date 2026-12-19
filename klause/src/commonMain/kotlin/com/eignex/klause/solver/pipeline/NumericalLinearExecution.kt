@@ -62,9 +62,11 @@ internal fun executeNumericalOpenLinear(
     }
     fun originalDirection(direction: List<BigFraction>): List<BigFraction> =
         checkNotNull(linear).view.columns.map { reference ->
-            val column = if (Term.isReal(reference)) Term.realVar(reference)
-            else problem.numRealVars + Term.intVar(reference)
-            direction[column]
+            when {
+                Term.isBool(reference) -> BigFraction.ZERO
+                Term.isReal(reference) -> direction[Term.realVar(reference)]
+                else -> direction[problem.numRealVars + Term.intVar(reference)]
+            }
         }
     fun checkedRay(sample: Sample, direction: List<BigFraction>, checking: ExecutionControl): Boolean =
         if (linear != null) {

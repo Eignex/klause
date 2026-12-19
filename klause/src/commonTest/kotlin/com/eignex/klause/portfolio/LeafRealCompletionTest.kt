@@ -262,19 +262,21 @@ class LeafRealCompletionTest {
             val objective = source.objective!!.toLinearObjective().negated()
             val check: (Sample) -> Boolean = { sample ->
                 linear.checkMpsWitness(source.columns.map {
-                    if (it.real) {
-                        sample.exactReals?.get(it.id)
+                    when {
+                        it.real -> sample.exactReals?.get(it.id)
                             ?: checkNotNull(BigFraction.ofDouble(sample.approximateRealValue(it.id)))
-                    } else BigFraction.ofLong(sample.intValue(it.id))
+                        it.bool -> if (sample.boolValue(it.id)) BigFraction.ONE else BigFraction.ZERO
+                        else -> BigFraction.ofLong(sample.intValue(it.id))
+                    }
                 }) != null
             }
             for (pin in listOf(0L, 1L, 0L)) {
-                val sample = Sample(booleanArrayOf(), longArrayOf(pin), doubleArrayOf(0.5))
+                val sample = Sample(booleanArrayOf(pin == 1L), longArrayOf(), doubleArrayOf(0.5))
                 val completion = LeafRealCompletion(source.model, objective, check.takeIf { tolerance })
                     .complete(sample, ExecutionControl.Never)
 
                 val witness = assertIs<Completion.Witness>(completion).sample
-                assertEquals(pin, witness.ints.single())
+                assertEquals(pin == 1L, witness.bools.single())
                 assertEquals(
                     if (pin == 0L) 1.0 else 0.2,
                     witness.approximateRealValue(source.columns.single { it.real }.id),
@@ -285,7 +287,11 @@ class LeafRealCompletionTest {
                 } else {
                     val reals = assertNotNull(witness.exactReals)
                     val values = source.columns.map {
-                        if (it.real) reals[it.id] else BigFraction.ofLong(witness.ints[it.id])
+                        when {
+                            it.real -> reals[it.id]
+                            it.bool -> if (witness.bools[it.id]) BigFraction.ONE else BigFraction.ZERO
+                            else -> BigFraction.ofLong(witness.ints[it.id])
+                        }
                     }
                     assertEquals(
                         if (pin == 0L) BigFraction.ONE else BigFraction.of(bigIntOf(1), bigIntOf(5)),

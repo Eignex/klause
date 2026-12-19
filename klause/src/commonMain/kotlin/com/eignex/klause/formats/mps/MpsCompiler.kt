@@ -6,6 +6,7 @@ import com.eignex.klause.formats.mipFunctionSource
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearObjectiveSpec
 import com.eignex.klause.ir.LinearSourceProblem
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
@@ -27,10 +28,12 @@ class MpsLoweringException(msg: String) : IllegalArgumentException("MPS: $msg")
 data class MpsColumn(
     /** The column's declared name. */
     val name: String,
-    /** True when the column is an LP-only continuous (real) variable, false for an integer variable. */
+    /** True when the column is an LP-only continuous (real) variable, false for a discrete variable. */
     val real: Boolean,
-    /** The backing variable id — a real var id when [real], else an integer var id. */
+    /** The backing variable id — a real var id when [real], a Boolean var id when [bool], else an integer var id. */
     val id: Int,
+    /** True when the column is backed by a Boolean variable. */
+    val bool: Boolean = false,
 )
 
 /** An [MpsModel] lowered to a klause model. */
@@ -134,24 +137,33 @@ internal fun MpsModel.compileMpsView(
     settings: ProblemSettings,
     allowProjection: Boolean,
     allowIntegralRealBounds: Boolean = true,
+    allowBooleanIndicators: Boolean = true,
 ): MpsCompiled {
     val declarations = source.variables
     // Rational zero has one value; the fresh compatibility view retains explicit binary64 bound signs.
     val negativeZero = (-0.0).toRawBits()
-    val view = checkNotNull(lowerLinearSource(source, settings, allowProjection,
-        ExecutionControl.Never, allowIntegralRealBounds) { index, upper ->
-        val declaration = declarations[index]
-        val literal = variables[index]
-        if (upper) declaration.upper == SemanticRational.ZERO && literal.upper?.toRawBits() == negativeZero
-        else declaration.lower == SemanticRational.ZERO && literal.lower?.toRawBits() == negativeZero
-    })
+    val view = checkNotNull(
+        lowerLinearSource(
+            source, settings, allowProjection, ExecutionControl.Never, allowIntegralRealBounds,
+            allowBooleanIndicators = allowBooleanIndicators,
+        ) { index, upper ->
+            val declaration = declarations[index]
+            val literal = variables[index]
+            if (upper) declaration.upper == SemanticRational.ZERO && literal.upper?.toRawBits() == negativeZero
+            else declaration.lower == SemanticRational.ZERO && literal.lower?.toRawBits() == negativeZero
+        },
+    )
     check(view.objectiveScale.den == BIG_ONE && view.objectiveScale.num.fitsLong()) {
         "shared MPS objective multiplier does not fit a signed word"
     }
     val columns = declarations.mapIndexed { index, variable ->
         val reference = view.columns[index]
-        val real = Term.isReal(reference)
-        MpsColumn(variable.name, real, if (real) Term.realVar(reference) else Term.intVar(reference))
+        when {
+            Term.isReal(reference) -> MpsColumn(variable.name, real = true, id = Term.realVar(reference))
+            Term.isBool(reference) ->
+                MpsColumn(variable.name, real = false, id = Lit.variable(Term.lit(reference)), bool = true)
+            else -> MpsColumn(variable.name, real = false, id = Term.intVar(reference))
+        }
     }
     return MpsCompiled(
         view.model,
@@ -203,7 +215,8 @@ fun MpsModel.functionSource(
     if (policy.relaxesFeasibility) throw MpsLoweringException("function constraints require zero feasibility tolerance")
     val compiled = quadratics?.let { compileQuadratics(it, settings, overrides) } ?: run {
         val source = checkNotNull(captureLinearSource(policy, ExecutionControl.Never))
-        compileMpsView(source, settings, allowProjection = false, allowIntegralRealBounds = false)
+        compileMpsView(source, settings, allowProjection = false, allowIntegralRealBounds = false,
+            allowBooleanIndicators = false)
     }
     val columns = compiled.columns.associate { column ->
         column.name to (if (column.real) Term.ofRealVar(column.id) else Term.ofIntVar(column.id))

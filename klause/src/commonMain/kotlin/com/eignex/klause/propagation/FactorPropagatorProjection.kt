@@ -104,10 +104,6 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
 
     is LexLess -> LexLessPropagator(boolVars, intVars, xs, ys, strict)
 
-    is LinearIndicator -> propagationView()
-
-    is LinearIntervalIndicator -> propagationView()
-
     is Linear -> propagationView()
 
     is Mdd -> MddPropagator(

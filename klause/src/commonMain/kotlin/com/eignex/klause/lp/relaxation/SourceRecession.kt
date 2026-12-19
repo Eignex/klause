@@ -6,7 +6,6 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
-import com.eignex.klause.factor.arithmetic.indicatedLinearForm
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
@@ -29,7 +28,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.bigIntOf
 
 // direction moves only reals, so integrality holds along the ray. Reads the factors, not an LP built from
 // them: every real bound and factor over a moved real must hold exactly at point and along point + t·direction
@@ -96,10 +94,6 @@ private fun Problem.descends(objective: LinearObjective, direction: List<BigFrac
 
 private fun keepsWithinTolerance(factor: Factor, point: Sample, direction: List<BigFraction>): Boolean {
     val reals = checkNotNull(point.exactReals)
-    factor.indicatedLinearForm?.let { indicator ->
-        return point.exactIntValue(indicator.indicator) != bigIntOf(indicator.trigger) ||
-            indicator.form.rows.all { it.keeps(point, direction, sided = false) }
-    }
     return when (factor) {
         is Linear -> factor.keepsLinear(point, direction, sided = false)
         is Abs -> {
@@ -126,10 +120,6 @@ private fun within(value: BigFraction, lower: Double, upper: Double): Boolean {
 
 private fun keeps(factor: Factor, point: Sample, direction: List<BigFraction>): Boolean {
     val reals = checkNotNull(point.exactReals)
-    factor.indicatedLinearForm?.let { indicator ->
-        return point.exactIntValue(indicator.indicator) != bigIntOf(indicator.trigger) ||
-            indicator.form.rows.all { it.keeps(point, direction) }
-    }
     return when (factor) {
         is AllDifferent -> factor.isAffine && factor.keeps(point, direction)
         is Linear -> factor.keepsLinear(point, direction, sided = true)
@@ -289,15 +279,22 @@ private fun LinearRow.keeps(point: Sample, direction: List<BigFraction>, sided: 
     for (index in 0 until size) {
         val coefficient = BigFraction.of(constants.exactCoeff(index), BIG_ONE)
         val reference = ref(index)
-        if (Term.isInt(reference)) {
-            activity += coefficient * BigFraction.of(point.exactIntValue(Term.intVar(reference)), BIG_ONE)
-        } else {
-            val id = Term.realVar(reference)
-            val rate = coefficient * direction[id]
-            activity += coefficient * reals[id]
-            movement += rate
-            magnitude += rate.magnitude()
-            moving++
+        when {
+            Term.isBool(reference) -> {
+                val lit = Term.lit(reference)
+                if (Lit.evaluate(lit, point.boolValue(Lit.variable(lit)))) activity += coefficient
+            }
+            Term.isInt(reference) -> {
+                activity += coefficient * BigFraction.of(point.exactIntValue(Term.intVar(reference)), BIG_ONE)
+            }
+            else -> {
+                val id = Term.realVar(reference)
+                val rate = coefficient * direction[id]
+                activity += coefficient * reals[id]
+                movement += rate
+                magnitude += rate.magnitude()
+                moving++
+            }
         }
     }
     val bound = BigFraction.of(constants.exactBound, BIG_ONE)

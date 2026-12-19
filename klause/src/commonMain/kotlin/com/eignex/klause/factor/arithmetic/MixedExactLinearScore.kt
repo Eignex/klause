@@ -21,8 +21,6 @@ import kotlin.math.ceil
 
 internal class MixedExactLinearScore(
     private val row: LinearRow,
-    private val indicator: Int = -1,
-    private val whenOne: Boolean = true,
     interval: LinearRowSet.Interval<BigInt>? = null,
     private val impliedLit: Int = Lit.NONE,
 ) : Invariant {
@@ -100,14 +98,8 @@ internal class MixedExactLinearScore(
     private fun score(
         state: LocalSearchState,
         activity: Double,
-        changedInt: Int = -1,
-        integer: Long = 0L,
         flippedBool: Int = -1,
     ): Int {
-        if (indicator >= 0) {
-            val value = if (indicator == changedInt) integer else state.assignment.intValue(indicator)
-            if (value != (if (whenOne) 1L else 0L)) return 0
-        }
         if (impliedLit != Lit.NONE) {
             val v = Lit.variable(impliedLit)
             val actual = state.assignment.boolValue(v)
@@ -151,7 +143,7 @@ internal class MixedExactLinearScore(
     override fun isViolated(state: LocalSearchState, factorId: Int): Boolean = violationDegree(state, factorId) != 0
 
     override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int =
-        score(state, activity(state, factorId, Term.ofIntVar(intVar), newValue.toDouble()), intVar, newValue) -
+        score(state, activity(state, factorId, Term.ofIntVar(intVar), newValue.toDouble())) -
             state.factorDegree[factorId]
 
     override fun deltaIfRealSet(state: LocalSearchState, factorId: Int, realVar: Int, newValue: Double): Int =

@@ -4,6 +4,7 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.PooledGuidanceObservation
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.factor.table.Element
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.NumericAuthority
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
@@ -854,9 +855,17 @@ private fun FiniteSolveRequest.lpConfigForNumericalMpsCuts(
     val retained = mapping.retainedCoordinates(cancellation) ?: return lpConfig
     val columns = IntArray(source.columns.size) { index ->
         val term = source.columns[index]
-        if (Term.isReal(term)) term else {
-            val target = retained.int(Term.intVar(term))
-            if (target >= 0) Term.ofIntVar(target) else NumericalMpsCuts.UNMAPPED_TERM
+        when {
+            Term.isReal(term) -> term
+            Term.isBool(term) -> {
+                val lit = Term.lit(term)
+                val target = retained.bool(Lit.variable(lit))
+                if (target >= 0) Term.ofLit(Lit.make(target, Lit.isPositive(lit))) else NumericalMpsCuts.UNMAPPED_TERM
+            }
+            else -> {
+                val target = retained.int(Term.intVar(term))
+                if (target >= 0) Term.ofIntVar(target) else NumericalMpsCuts.UNMAPPED_TERM
+            }
         }
     }
     val fullMir = options[ExecutionOption.sourceFractionalMir] == true

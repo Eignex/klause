@@ -2,6 +2,7 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
 import com.eignex.klause.ir.LinearSourceProblem
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.QuadraticSourceProblem
@@ -99,14 +100,23 @@ internal fun PreparedLinearSource.check(sample: Sample, stop: ExecutionControl):
         stop.charge(1L)
         if (stop()) return LinearSourceCheck.Declined
         val reference = view.columns[index]
-        val value = if (Term.isInt(reference)) {
-            val id = Term.intVar(reference)
-            if (id >= sample.numIntVars) return LinearSourceCheck.Rejected
-            BigFraction.of(sample.exactIntValue(id), BIG_ONE)
-        } else {
-            val id = Term.realVar(reference)
-            if (id >= sample.numRealVars) return LinearSourceCheck.Rejected
-            sample.linearSourceReal(id) ?: return LinearSourceCheck.Declined
+        val value = when {
+            Term.isBool(reference) -> {
+                val lit = Term.lit(reference)
+                val id = Lit.variable(lit)
+                if (id >= sample.numBoolVars) return LinearSourceCheck.Rejected
+                if (Lit.evaluate(lit, sample.boolValue(id))) BigFraction.ONE else BigFraction.ZERO
+            }
+            Term.isInt(reference) -> {
+                val id = Term.intVar(reference)
+                if (id >= sample.numIntVars) return LinearSourceCheck.Rejected
+                BigFraction.of(sample.exactIntValue(id), BIG_ONE)
+            }
+            else -> {
+                val id = Term.realVar(reference)
+                if (id >= sample.numRealVars) return LinearSourceCheck.Rejected
+                sample.linearSourceReal(id) ?: return LinearSourceCheck.Declined
+            }
         }
         values += value
     }
@@ -133,26 +143,34 @@ internal fun PreparedLinearSource.check(assignment: OpenTheoryAssignment, stop: 
         stop.charge(1L)
         if (stop()) return LinearSourceCheck.Declined
         val reference = view.columns[index]
-        val value = if (Term.isInt(reference)) {
-            BigFraction.of(parseBigInt(assignment.intValue(Term.intVar(reference))), BIG_ONE)
-        } else {
-            val id = Term.realVar(reference)
-            if (realSample != null) {
-                if (id >= realSample.numRealVars) return LinearSourceCheck.Rejected
-                values += realSample.linearSourceReal(id) ?: return LinearSourceCheck.Declined
-                continue
+        val value = when {
+            Term.isBool(reference) -> {
+                val lit = Term.lit(reference)
+                val id = Lit.variable(lit)
+                if (Lit.evaluate(lit, assignment.boolValue(id))) BigFraction.ONE else BigFraction.ZERO
             }
-            val algebraic = realAssignment.algebraicRealValue(id)
-            if (algebraic != null) {
-                values += algebraic.linearRational() ?: return LinearSourceCheck.Declined
-                continue
+            Term.isInt(reference) -> {
+                BigFraction.of(parseBigInt(assignment.intValue(Term.intVar(reference))), BIG_ONE)
             }
-            val text = realAssignment.realValue(id)
-            val parts = text.split('/')
-            if (parts.size !in 1..2 || parts.any { !it.matches(Regex("-?[0-9]+")) }) {
-                return LinearSourceCheck.Declined
+            else -> {
+                val id = Term.realVar(reference)
+                if (realSample != null) {
+                    if (id >= realSample.numRealVars) return LinearSourceCheck.Rejected
+                    values += realSample.linearSourceReal(id) ?: return LinearSourceCheck.Declined
+                    continue
+                }
+                val algebraic = realAssignment.algebraicRealValue(id)
+                if (algebraic != null) {
+                    values += algebraic.linearRational() ?: return LinearSourceCheck.Declined
+                    continue
+                }
+                val text = realAssignment.realValue(id)
+                val parts = text.split('/')
+                if (parts.size !in 1..2 || parts.any { !it.matches(Regex("-?[0-9]+")) }) {
+                    return LinearSourceCheck.Declined
+                }
+                BigFraction.of(parseBigInt(parts[0]), if (parts.size == 1) BIG_ONE else parseBigInt(parts[1]))
             }
-            BigFraction.of(parseBigInt(parts[0]), if (parts.size == 1) BIG_ONE else parseBigInt(parts[1]))
         }
         values += value
     }
@@ -643,10 +661,11 @@ private fun PreparedLinearSource.sourceRay(direction: List<BigFraction>): List<B
 private fun PreparedLinearSource.sourceRay(claim: SourceClaim.Ray): List<BigFraction> {
     val direction = claim.direction
     return view.columns.map { reference ->
-        val coordinate = if (Term.isInt(reference)) {
-            SourceCoordinate(SourceCoordinate.Kind.Integer, Term.intVar(reference))
-        } else {
-            SourceCoordinate(SourceCoordinate.Kind.Real, Term.realVar(reference))
+        val coordinate = when {
+            Term.isBool(reference) ->
+                SourceCoordinate(SourceCoordinate.Kind.Boolean, Lit.variable(Term.lit(reference)))
+            Term.isInt(reference) -> SourceCoordinate(SourceCoordinate.Kind.Integer, Term.intVar(reference))
+            else -> SourceCoordinate(SourceCoordinate.Kind.Real, Term.realVar(reference))
         }
         direction[coordinate] ?: BigFraction.ZERO
     }

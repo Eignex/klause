@@ -1,8 +1,6 @@
 package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.LinearIndicator
-import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -282,8 +280,7 @@ internal class PresolveMatrix internal constructor(
 
     fun isIndicatorSlot(slot: Int): Boolean {
         val factor = factorOrNull(slot) ?: return false
-        return factor is LinearIndicator || factor is LinearIntervalIndicator ||
-            (factor is Linear && factor.isImplied)
+        return factor is Linear && factor.isImplied
     }
 
     fun isImplied(slot: Int): Boolean = slot in 0 until slotCount && impliedFlags[slot]
@@ -630,7 +627,7 @@ internal class PresolveMatrix internal constructor(
         }
     }
 
-    // Substitutes fixed columns into a single live slot (or specializes a LinearIndicator/LinearIntervalIndicator).
+    // Substitutes fixed columns into a single live slot (or specializes an implied Linear).
     // Returns true if the slot was modified or tombstoned.
     fun substituteFixedInSlot(slot: Int, control: ExecutionControl = ExecutionControl.Never): Boolean {
         if (!isLive(slot)) return false
@@ -646,83 +643,26 @@ internal class PresolveMatrix internal constructor(
         return specializeIndicatorSlot(slot, factor, control)
     }
 
-    private fun specializeIndicatorSlot(slot: Int, factor: Factor, control: ExecutionControl): Boolean = when (factor) {
-        is Linear -> if (factor.isImplied) {
-            control.charge(1L)
-            val lit = factor.activatorLit
-            val pinned = columns.boolValueOrNull(Lit.variable(lit))
-            when {
-                pinned != null && pinned == Lit.isPositive(lit) -> {
-                    val wasImplied = isImplied(slot)
-                    tombstone(slot, control)
-                    addRow(
-                        row = PresolveMatrixCodec.rowFromLinearUnconditional(factor),
-                        implied = wasImplied,
-                        origin = null,
-                        foldSingleVar = true,
-                        control = control,
-                    )
-                    true
-                }
-                pinned != null && pinned != Lit.isPositive(lit) -> {
-                    tombstone(slot, control)
-                    true
-                }
-                else -> false
-            }
+    private fun specializeIndicatorSlot(slot: Int, factor: Factor, control: ExecutionControl): Boolean {
+        if (factor !is Linear || !factor.isImplied) return false
+        control.charge(1L)
+        val lit = factor.activatorLit
+        val pinned = columns.boolValueOrNull(Lit.variable(lit)) ?: return false
+        return if (pinned == Lit.isPositive(lit)) {
+            val wasImplied = isImplied(slot)
+            tombstone(slot, control)
+            addRow(
+                row = PresolveMatrixCodec.rowFromLinearUnconditional(factor),
+                implied = wasImplied,
+                origin = null,
+                foldSingleVar = true,
+                control = control,
+            )
+            true
         } else {
-            false
+            tombstone(slot, control)
+            true
         }
-
-        is LinearIndicator -> {
-            control.charge(1L)
-            val trigger = if (factor.whenOne) 1L else 0L
-            when {
-                columns.isIntFixed(factor.indicator) && columns.intFixedValue(factor.indicator) == trigger -> {
-                    val wasImplied = isImplied(slot)
-                    tombstone(slot, control)
-                    addRow(
-                        row = PresolveMatrixCodec.rowFromLinear(factor.row),
-                        implied = wasImplied,
-                        origin = null,
-                        foldSingleVar = true,
-                        control = control,
-                    )
-                    true
-                }
-                columns.isIntValueExcluded(factor.indicator, trigger) -> {
-                    tombstone(slot, control)
-                    true
-                }
-                else -> false
-            }
-        }
-
-        is LinearIntervalIndicator -> {
-            control.charge(1L)
-            val trigger = if (factor.whenOne) 1L else 0L
-            when {
-                columns.isIntFixed(factor.indicator) && columns.intFixedValue(factor.indicator) == trigger -> {
-                    val wasImplied = isImplied(slot)
-                    tombstone(slot, control)
-                    addRow(
-                        row = PresolveMatrixCodec.rowFromLinear(factor.row),
-                        implied = wasImplied,
-                        origin = null,
-                        foldSingleVar = true,
-                        control = control,
-                    )
-                    true
-                }
-                columns.isIntValueExcluded(factor.indicator, trigger) -> {
-                    tombstone(slot, control)
-                    true
-                }
-                else -> false
-            }
-        }
-
-        else -> false
     }
 
     // Cascades fixed-column substitution and 0/1-variable bound folding until fixpoint or cancellation.
@@ -744,9 +684,7 @@ internal class PresolveMatrix internal constructor(
             }
 
             fun enqueueInt(v: Int) {
-                if (!queuedInt[v] && occurrences.intDegree(v) > 0 &&
-                    (columns.isIntFixed(v) || columns.isIntValueExcluded(v, 0L) || columns.isIntValueExcluded(v, 1L))
-                ) {
+                if (!queuedInt[v] && occurrences.intDegree(v) > 0 && columns.isIntFixed(v)) {
                     queuedInt.set(v)
                     intQueue.add(v)
                 }

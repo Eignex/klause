@@ -90,10 +90,6 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
 
     is LexLess -> LexLessInvariant(xs, ys, strict)
 
-    is LinearIndicator -> scoringView()
-
-    is LinearIntervalIndicator -> scoringView()
-
     is Linear -> scoringView(domains)
 
     is Mdd -> MddInvariant(seq, numStatesPerLayer, layerStarts, transitions, initial, accepting, recordStride, cost)

@@ -130,12 +130,6 @@ internal fun LinearSourceProblem.equilibratedRowScale(control: ExecutionControl)
         for (term in rowValues[group].termValues) entry(term.column, term.coefficient.toDouble())
     }
 
-/** A factor that enforces one linear row under a guard held outside the row, so the row is not a [LinearForm]. */
-interface GuardedLinearRow {
-    /** The row the guard enables. */
-    val guardedRow: LinearRow
-}
-
 internal interface GuardedLinearRows {
     val guardedToleranceRows: List<LinearRow>
 }
@@ -143,7 +137,6 @@ internal interface GuardedLinearRows {
 // An inactive guard consumes no allowance but maintains the same side indexes as an active one.
 internal val Factor.toleranceRows: List<LinearRow>
     get() = when (this) {
-        is GuardedLinearRow -> listOf(guardedRow)
         is GuardedLinearRows -> guardedToleranceRows
         else -> when (val form = linearForm) {
             is LinearForm.Conjunction -> form.rowsForTolerance()

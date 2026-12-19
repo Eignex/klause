@@ -1,8 +1,6 @@
 package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.LinearIndicator
-import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.factor.arithmetic.LinearStorage
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
@@ -289,56 +287,6 @@ internal object PresolveMatrixCodec {
                 markAsModified = markAsModified,
                 control = scan,
             )
-
-            is LinearIndicator -> {
-                val trigger = if (factor.whenOne) 1L else 0L
-                when {
-                    foldSingleVar && columns.isIntFixed(factor.indicator) &&
-                        columns.intFixedValue(factor.indicator) == trigger -> {
-                        matrix.addRow(
-                            row = rowFromLinear(factor.row),
-                            implied = isImplied,
-                            origin = null,
-                            foldSingleVar = true,
-                            markAsModified = true,
-                            control = scan,
-                        )
-                    }
-                    foldSingleVar && columns.isIntValueExcluded(factor.indicator, trigger) -> {
-                        scan.charge(1L)
-                        matrix.markModified()
-                        -1
-                    }
-                    else -> matrix.addFactor(
-                        factor, implied = isImplied, markAsModified = markAsModified, control = scan,
-                    )
-                }
-            }
-
-            is LinearIntervalIndicator -> {
-                val trigger = if (factor.whenOne) 1L else 0L
-                when {
-                    foldSingleVar && columns.isIntFixed(factor.indicator) &&
-                        columns.intFixedValue(factor.indicator) == trigger -> {
-                        matrix.addRow(
-                            row = rowFromLinear(factor.row),
-                            implied = isImplied,
-                            origin = null,
-                            foldSingleVar = true,
-                            markAsModified = true,
-                            control = scan,
-                        )
-                    }
-                    foldSingleVar && columns.isIntValueExcluded(factor.indicator, trigger) -> {
-                        scan.charge(1L)
-                        matrix.markModified()
-                        -1
-                    }
-                    else -> matrix.addFactor(
-                        factor, implied = isImplied, markAsModified = markAsModified, control = scan,
-                    )
-                }
-            }
 
             is ExactSearchRow -> matrix.addRow(
                 row = rowFromLinearRow(factor),

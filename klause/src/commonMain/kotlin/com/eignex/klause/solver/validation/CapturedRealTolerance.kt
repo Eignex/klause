@@ -3,12 +3,9 @@ package com.eignex.klause.solver.validation
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.LinearIndicator
-import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
-import com.eignex.klause.factor.arithmetic.indicatedLinearForm
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
@@ -27,7 +24,6 @@ import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.absoluteRowSlack
 import com.eignex.klause.ir.authoredSize
-import com.eignex.klause.ir.toleranceRows
 import com.eignex.klause.lp.ExactComparison
 import com.eignex.klause.lp.exactComparison
 import com.eignex.klause.solver.Sample
@@ -48,8 +44,7 @@ import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 
-internal fun Factor.hasCapturedLinearTolerance(): Boolean =
-    this is Linear || this is LinearIndicator || this is LinearIntervalIndicator
+internal fun Factor.hasCapturedLinearTolerance(): Boolean = this is Linear
 
 private val STRICT_REAL_MARGIN = BigFraction.of(BIG_ONE, bigIntOf(1_000_000))
 
@@ -291,7 +286,7 @@ internal fun Factor.toleranceReading(): ToleranceReading? = when (this) {
     is Element -> if (isReal) ToleranceReading.COORDINATES else null
     is Product -> if (!isInteger) ToleranceReading.COORDINATES else null
     is Power -> if (base is Power.Coordinate.Real) ToleranceReading.COORDINATES else null
-    is Linear, is LinearIndicator, is LinearIntervalIndicator -> ToleranceReading.ROWS
+    is Linear -> ToleranceReading.ROWS
     else -> when (val form = linearForm) {
         is LinearForm.Conjunction -> ToleranceReading.ROWS
         is LinearForm.Disjunction ->
@@ -372,11 +367,7 @@ private class ToleranceWitness(
     }
 
     fun rows(id: Int, factor: Factor): Verification<Nothing, Nothing>? {
-        val indicator = factor.indicatedLinearForm
-        val valid = if (indicator != null) {
-            point.exactIntValue(indicator.indicator) != bigIntOf(indicator.trigger) ||
-                factor.toleranceRows.withIndex().all { (index, row) -> holds(row, exponent(id, index)) }
-        } else if (factor is Linear && factor.isImplied) {
+        val valid = if (factor is Linear && factor.isImplied) {
             val lit = factor.activatorLit
             !Lit.evaluate(lit, exactPoint.truth(Lit.variable(lit))) ||
                 factor.toleranceRows().withIndex().all { (index, row) -> holds(row, exponent(id, index)) }

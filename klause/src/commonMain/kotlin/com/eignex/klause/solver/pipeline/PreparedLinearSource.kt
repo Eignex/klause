@@ -1,8 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.LinearIndicator
-import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceProblem
@@ -57,16 +55,17 @@ internal class PreparedLinearSource(
     fun originalNumericalSample(sample: Sample): Sample {
         if (!hasNumericalAuxiliaries) return sample
         // Declarations use the leading IDs of each coordinate type, before selectors and lifted terms.
+        val boolCount = view.columns.count(Term::isBool)
         val integerCount = view.columns.count(Term::isInt)
-        val realCount = view.columns.size - integerCount
+        val realCount = view.columns.size - boolCount - integerCount
         val exactInts = sample.exactInts?.take(integerCount)
         val integers = when {
             exactInts == null -> LongArray(integerCount, sample::intValue)
             exactInts.all { it.fitsLong() } -> LongArray(integerCount) { exactInts[it].toLongExact() }
             else -> LongArray(0)
         }
-        return Sample(BooleanArray(0), integers, DoubleArray(realCount, sample::approximateRealValue),
-            sample.exactReals?.take(realCount), exactInts)
+        return Sample(BooleanArray(boolCount, sample::boolValue), integers,
+            DoubleArray(realCount, sample::approximateRealValue), sample.exactReals?.take(realCount), exactInts)
     }
 }
 
@@ -227,8 +226,6 @@ internal fun Problem.finiteRowsSupported(exactIntegerRows: Boolean): Boolean = f
 
 private fun Factor.finiteRowSupported(): Boolean = when (this) {
     is Linear -> isReifiedIntegerRow || finiteRelaxationSupported()
-    is LinearIndicator -> row.finiteRelaxationSupported()
-    is LinearIntervalIndicator -> row.finiteRelaxationSupported()
     else -> true
 }
 

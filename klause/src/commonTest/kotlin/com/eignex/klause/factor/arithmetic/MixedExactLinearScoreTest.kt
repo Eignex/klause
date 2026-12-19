@@ -72,21 +72,29 @@ class MixedExactLinearScoreTest {
 
     @Test
     fun `indicator transitions should retain row changes made while disabled`() {
-        for (whenOne in listOf(false, true)) {
+        for (whenTrue in listOf(false, true)) {
             for (aliased in listOf(false, true)) {
-                val row = Linear.exact(intArrayOf(Term.ofIntVar(if (aliased) 0 else 1), Term.ofRealVar(0)),
-                    listOf(BigFraction.ONE, BigFraction.ONE), LinearOp.EQ, BigFraction.ONE)
-                val source = Problem(0, 2, Array(2) { IntDomain(0, 1) },
-                    arrayOf<Factor>(LinearIndicator(0, whenOne, row)), numRealVars = 1,
+                val guard = Lit.make(0, whenTrue)
+                val firstRef = if (aliased) Term.ofLit(Lit.make(0, true)) else Term.ofIntVar(0)
+                val row = Linear.exact(
+                    intArrayOf(firstRef, Term.ofRealVar(0)),
+                    listOf(BigFraction.ONE, BigFraction.ONE),
+                    LinearOp.EQ,
+                    BigFraction.ONE,
+                    reification = Linear.Reification.IMPLIED,
+                    activatorLit = guard,
+                )
+                val source = Problem(1, 1, arrayOf(IntDomain(0, 1)),
+                    arrayOf<Factor>(row), numRealVars = 1,
                     realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))
                 val model = LocalSearchModel.open(source)
                 val state = LocalSearchState(model, Random(3))
                 val fresh = LocalSearchState(model, Random(3), projection = state.projection)
-                state.assignment.setInt(0, if (whenOne) 0 else 1)
+                state.assignment.setBool(0, !whenTrue)
                 state.recompute()
-                val moves = listOf(Move.RealSet(0, 2.0), Move.IntSet(1, 1),
-                    Move.IntSet(0, if (whenOne) 1 else 0), Move.RealSet(0, 0.0),
-                    Move.Compound(listOf(Move.IntSet(0, 0), Move.RealSet(0, 1.0), Move.IntSet(0, 1))))
+                val moves = listOf(Move.RealSet(0, 2.0), Move.IntSet(0, 1),
+                    Move.BoolFlip(0), Move.RealSet(0, 0.0),
+                    Move.Compound(listOf(Move.BoolFlip(0), Move.RealSet(0, 1.0), Move.BoolFlip(0))))
 
                 for (move in moves) {
                     state.assignment.copyInto(fresh.assignment)
@@ -97,7 +105,7 @@ class MixedExactLinearScoreTest {
                     fresh.recompute()
                     state.apply(move)
 
-                    assertEquals(fresh.cost - before, delta, "$whenOne $aliased $move")
+                    assertEquals(fresh.cost - before, delta, "$whenTrue $aliased $move")
                     assertEquals(fresh.cost, state.cost)
                 }
             }
