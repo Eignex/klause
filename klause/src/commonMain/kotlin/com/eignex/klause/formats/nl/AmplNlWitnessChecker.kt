@@ -285,11 +285,13 @@ internal object AmplNlWitnessChecker {
 
         // 3. Check algebraic rows C_i + J_i against r_i.
         val rBounds = rowBounds
+        val absTolFrac = BigFraction.ofDouble(absTol) ?: BigFraction.ZERO
+        val relTolFrac = BigFraction.ofDouble(relTol) ?: BigFraction.ZERO
         for (i in 0 until header.rows) {
             val body = bodies[i]
-            var activity = if (body != null) {
+            val bodyVal = if (body != null) {
                 when (val res = evalExpr(body, coordBoxes, coordExact, coordNegZero, absTol)) {
-                    is EvalResult.Value -> res.value.box
+                    is EvalResult.Value -> res.value
                     EvalResult.Indeterminate -> return AmplNlWitnessCheck.Unsupported(
                         "row C$i is indeterminate under outward enclosures",
                     )
@@ -298,9 +300,14 @@ internal object AmplNlWitnessChecker {
                         Double.POSITIVE_INFINITY,
                     )
                 }
-            } else RealBox.ZERO
+            } else DirectVal(RealBox.ZERO, BigFraction.ZERO)
+            var activity = bodyVal.box
+            var exactAct = bodyVal.exact
             for ((col, c) in jacobian[i].orEmpty()) {
-                if (c != 0.0) activity = activity.plusOutward(RealBox.point(c).timesOutward(coordBoxes[col]))
+                if (c != 0.0) {
+                    activity = activity.plusOutward(RealBox.point(c).timesOutward(coordBoxes[col]))
+                    exactAct = exactAdd(exactAct, exactMul(BigFraction.ofDouble(c), coordExact[col]))
+                }
             }
             if (activity.isEmpty || !activity.isBounded) {
                 return AmplNlWitnessCheck.Rejected("row C$i is non-finite", Double.POSITIVE_INFINITY)
@@ -308,44 +315,50 @@ internal object AmplNlWitnessChecker {
             val rb = rBounds?.getOrNull(i) ?: continue
             when (rb) {
                 is DirectBound.Range -> {
-                    val mag = maxOf(abs(activity.lower), abs(activity.upper))
-                    if (rb.lower.isFinite()) {
-                        val slack = absTol + relTol * maxOf(mag, abs(rb.lower))
-                        if (activity.upper < rb.lower - slack) {
-                            return AmplNlWitnessCheck.Rejected(
-                                "row $i activity [${activity.lower}, ${activity.upper}] < lower ${rb.lower}",
-                                rb.lower - activity.upper,
-                            )
-                        }
-                        if (activity.upper < rb.lower) maxViol = maxOf(maxViol, rb.lower - activity.upper)
-                    }
-                    if (rb.upper.isFinite()) {
-                        val slack = absTol + relTol * maxOf(mag, abs(rb.upper))
-                        if (activity.lower > rb.upper + slack) {
-                            return AmplNlWitnessCheck.Rejected(
-                                "row $i activity [${activity.lower}, ${activity.upper}] > upper ${rb.upper}",
-                                activity.lower - rb.upper,
-                            )
-                        }
-                        if (activity.lower > rb.upper) maxViol = maxOf(maxViol, activity.lower - rb.upper)
-                    }
+                    val rangeRes = checkAlgebraicRange(
+                        i,
+                        activity,
+                        exactAct,
+                        rb,
+                        absTol,
+                        relTol,
+                        absTolFrac,
+                        relTolFrac,
+                    )
+                    if (rangeRes.failure != null) return rangeRes.failure
+                    maxViol = maxOf(maxViol, rangeRes.violation)
                 }
                 is DirectBound.Complementarity -> {
                     val v = values[rb.column]
                     val vb = vBounds?.getOrNull(rb.column) as? DirectBound.Range
                     val atLower = rb.lower && vb != null && vb.lower.isFinite() && abs(v - vb.lower) <= absTol
                     val atUpper = rb.upper && vb != null && vb.upper.isFinite() && abs(v - vb.upper) <= absTol
-                    val actLo = activity.lower
-                    val actHi = activity.upper
-                    val ok = when {
-                        rb.lower && rb.upper -> (atLower && actHi >= -absTol) || (atUpper && actLo <= absTol) ||
-                            (actLo <= absTol && actHi >= -absTol)
-                        rb.lower -> (atLower && actHi >= -absTol) || (actLo <= absTol && actHi >= -absTol)
-                        rb.upper -> (atUpper && actLo <= absTol) || (actLo <= absTol && actHi >= -absTol)
-                        else -> true
+                    val zeroVal = DirectVal(RealBox.ZERO, BigFraction.ZERO)
+                    val actVal = DirectVal(activity, exactAct)
+                    val actNonneg = compareLe(zeroVal, actVal, absTol)
+                    val actNonpos = compareLe(actVal, zeroVal, absTol)
+                    val actZero = kleeneAnd(actNonneg, actNonpos)
+                    val compTruth = when {
+                        rb.lower && rb.upper -> kleeneOr(
+                            kleeneOr(
+                                if (atLower) actNonneg else CondTruth.FALSE,
+                                if (atUpper) actNonpos else CondTruth.FALSE,
+                            ),
+                            actZero,
+                        )
+                        rb.lower -> kleeneOr(if (atLower) actNonneg else CondTruth.FALSE, actZero)
+                        rb.upper -> kleeneOr(if (atUpper) actNonpos else CondTruth.FALSE, actZero)
+                        else -> CondTruth.TRUE
                     }
-                    if (!ok) {
-                        return AmplNlWitnessCheck.Rejected("complementarity row $i violated", Double.POSITIVE_INFINITY)
+                    when (compTruth) {
+                        CondTruth.TRUE -> Unit
+                        CondTruth.FALSE, CondTruth.UNDEFINED -> return AmplNlWitnessCheck.Rejected(
+                            "complementarity row $i violated",
+                            Double.POSITIVE_INFINITY,
+                        )
+                        CondTruth.INDETERMINATE -> return AmplNlWitnessCheck.Unsupported(
+                            "complementarity row $i is indeterminate under outward enclosures",
+                        )
                     }
                 }
             }
@@ -393,6 +406,102 @@ internal object AmplNlWitnessChecker {
         } else null
 
         return AmplNlWitnessCheck.Accepted(objVal, maxViol)
+    }
+
+    private data class RangeCheckResult(val failure: AmplNlWitnessCheck?, val violation: Double)
+
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "ReturnCount")
+    private fun checkAlgebraicRange(
+        rowIndex: Int,
+        activity: RealBox,
+        exactAct: BigFraction?,
+        rb: DirectBound.Range,
+        absTol: Double,
+        relTol: Double,
+        absTolFrac: BigFraction,
+        relTolFrac: BigFraction,
+    ): RangeCheckResult {
+        var viol = 0.0
+        val mag = maxOf(abs(activity.lower), abs(activity.upper))
+        if (rb.lower.isFinite()) {
+            val loFrac = BigFraction.ofDouble(rb.lower)
+            if (exactAct != null && loFrac != null) {
+                val actMag = if (exactAct.signum() < 0) exactAct.negated() else exactAct
+                val loMag = if (loFrac.signum() < 0) loFrac.negated() else loFrac
+                val scale = if (actMag >= loMag) actMag else loMag
+                val slackFrac = absTolFrac + relTolFrac * scale
+                if (exactAct < loFrac - slackFrac) {
+                    val diff = (loFrac - exactAct).toDouble()
+                    return RangeCheckResult(
+                        AmplNlWitnessCheck.Rejected("row $rowIndex activity $exactAct < lower ${rb.lower}", diff),
+                        diff,
+                    )
+                }
+                if (exactAct < loFrac) viol = maxOf(viol, (loFrac - exactAct).toDouble())
+            } else {
+                val slack = absTol + relTol * maxOf(mag, abs(rb.lower))
+                val limit = outwardAddLower(rb.lower, -slack)
+                if (activity.upper < limit) {
+                    val diff = rb.lower - activity.upper
+                    return RangeCheckResult(
+                        AmplNlWitnessCheck.Rejected(
+                            "row $rowIndex activity [${activity.lower}, ${activity.upper}] < lower ${rb.lower}",
+                            diff,
+                        ),
+                        diff,
+                    )
+                }
+                if (activity.lower < limit) {
+                    return RangeCheckResult(
+                        AmplNlWitnessCheck.Unsupported(
+                            "row $rowIndex lower bound is indeterminate under outward enclosures",
+                        ),
+                        0.0,
+                    )
+                }
+                if (activity.lower < rb.lower) viol = maxOf(viol, rb.lower - activity.lower)
+            }
+        }
+        if (rb.upper.isFinite()) {
+            val hiFrac = BigFraction.ofDouble(rb.upper)
+            if (exactAct != null && hiFrac != null) {
+                val actMag = if (exactAct.signum() < 0) exactAct.negated() else exactAct
+                val hiMag = if (hiFrac.signum() < 0) hiFrac.negated() else hiFrac
+                val scale = if (actMag >= hiMag) actMag else hiMag
+                val slackFrac = absTolFrac + relTolFrac * scale
+                if (exactAct > hiFrac + slackFrac) {
+                    val diff = (exactAct - hiFrac).toDouble()
+                    return RangeCheckResult(
+                        AmplNlWitnessCheck.Rejected("row $rowIndex activity $exactAct > upper ${rb.upper}", diff),
+                        diff,
+                    )
+                }
+                if (exactAct > hiFrac) viol = maxOf(viol, (exactAct - hiFrac).toDouble())
+            } else {
+                val slack = absTol + relTol * maxOf(mag, abs(rb.upper))
+                val limit = outwardAddUpper(rb.upper, slack)
+                if (activity.lower > limit) {
+                    val diff = activity.lower - rb.upper
+                    return RangeCheckResult(
+                        AmplNlWitnessCheck.Rejected(
+                            "row $rowIndex activity [${activity.lower}, ${activity.upper}] > upper ${rb.upper}",
+                            diff,
+                        ),
+                        diff,
+                    )
+                }
+                if (activity.upper > limit) {
+                    return RangeCheckResult(
+                        AmplNlWitnessCheck.Unsupported(
+                            "row $rowIndex upper bound is indeterminate under outward enclosures",
+                        ),
+                        0.0,
+                    )
+                }
+                if (activity.upper > rb.upper) viol = maxOf(viol, activity.upper - rb.upper)
+            }
+        }
+        return RangeCheckResult(null, viol)
     }
 
     private sealed interface DirectBound {

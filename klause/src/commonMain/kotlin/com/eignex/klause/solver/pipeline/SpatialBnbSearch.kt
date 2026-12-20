@@ -877,6 +877,7 @@ internal fun solveNumericalPolynomialRegions(
             val config = SpatialBnbConfig(
                 numericalMode = true,
                 feasibilityTolerance = feasibilityTol,
+                operatorResidualAbsTol = feasibilityTol,
                 satisfactionOnly = true,
             )
             val checker = SpatialWitnessChecker { point, _, _ ->

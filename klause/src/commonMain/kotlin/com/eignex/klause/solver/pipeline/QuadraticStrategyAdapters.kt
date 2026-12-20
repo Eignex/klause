@@ -19,11 +19,10 @@ internal class QuadraticStrategyAdapters(
     fun execute(): QuadraticOptimizationResult {
         val assumptions = quadraticAssumptions(params, engine)
         if (engine == FiniteEngine.FIXED || (engine != FiniteEngine.MIXED && cores == 1)) {
-            return NonlinearRealWorkerAdapter.Quadratic(request, model, objective, sense, params, native, engine).also {
-                    worker
-                ->
-                worker.onAccepted = publication?.let { observer -> { point -> observer.accepted(point) } }
-            }.execute()
+            return NonlinearRealWorkerAdapter.Quadratic(request, model, objective, sense, params, native, engine)
+                .also { worker ->
+                    worker.onAccepted = publication?.let { observer -> { point -> observer.accepted(point) } }
+                }.execute()
         }
         val plan = request.preparedPlan.withObjective(objective, sense)
         val invocation = request.preparedPlan.quadraticEngineInvocation(objective, sense, assumptions)

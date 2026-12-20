@@ -108,6 +108,9 @@ private class NumericalPolynomialExecution(
     private val absoluteFeasibility by lazy(LazyThreadSafetyMode.NONE) {
         BigFraction.of(feasibility.absolute.numerator, feasibility.absolute.denominator).toDouble()
     }
+    private val relativeFeasibility by lazy(LazyThreadSafetyMode.NONE) {
+        BigFraction.of(feasibility.relative.numerator, feasibility.relative.denominator).toDouble()
+    }
     private var incumbent: Sample? = null
     private var value = Double.POSITIVE_INFINITY
     private var exactValue: BigFraction? = null
@@ -134,6 +137,8 @@ private class NumericalPolynomialExecution(
                 val config = SpatialBnbConfig(
                     numericalMode = true,
                     feasibilityTolerance = absoluteFeasibility,
+                    operatorResidualAbsTol = if (quadraticSource == null) absoluteFeasibility else 0.0,
+                    operatorResidualRelTol = if (quadraticSource == null) relativeFeasibility else 0.0,
                     absoluteGap = absoluteGap,
                     relativeGap = relativeGap,
                     satisfactionOnly = objective == null,

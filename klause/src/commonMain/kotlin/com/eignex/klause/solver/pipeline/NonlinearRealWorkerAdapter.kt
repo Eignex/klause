@@ -557,12 +557,15 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
         private fun backtrackParams(): BacktrackParams = params.backtrack.withAssumptions(params.assumptions).copy(
             cancellation = params.backtrack.cancellation.withAccounting(cancellation) or cancellation,
             valueSelector = params.backtrack.valueSelector.let { values ->
-                if (values is SolutionGuided) values else PolynomialWitnessValues(values, SearchCandidateHints {
-                        variable
-                    ->
-                    invocation.preferredBool(variable,
-                        params.backtrack.cancellation.withAccounting(cancellation) or cancellation)
-                })
+                if (values is SolutionGuided) values else PolynomialWitnessValues(
+                    values,
+                    SearchCandidateHints { variable ->
+                        invocation.preferredBool(
+                            variable,
+                            params.backtrack.cancellation.withAccounting(cancellation) or cancellation,
+                        )
+                    },
+                )
             },
             componentFactory = {
                 params.backtrack.componentFactory?.invoke().orEmpty() + PolynomialSearchComponent(

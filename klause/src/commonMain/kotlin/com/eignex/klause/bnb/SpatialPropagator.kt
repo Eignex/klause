@@ -18,6 +18,7 @@ import com.eignex.util.numbers.unaryMinus
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.nextUp
 
 /** Premise recorded for a column bound change during spatial FBBT or branching. */
 internal sealed interface SpatialPremise {
@@ -137,6 +138,8 @@ internal object SpatialPropagator {
         premiseLog: SpatialPremiseLog? = null,
         integralityTol: Double = 1e-7,
         activeGuardedRows: List<SpatialLinearRow> = emptyList(),
+        operatorAbsTol: Double = 0.0,
+        operatorRelTol: Double = 0.0,
         stop: ExecutionControl = ExecutionControl.Never,
     ): SpatialPropagationResult {
         val n = graph.numColumns
@@ -240,9 +243,18 @@ internal object SpatialPropagator {
                 val effectiveOp = refineStrictOperator(op, boxes, strictLower, strictUpper)
                 val argBoxes = List(op.arguments.size) { boxes[op.arguments[it]] }
                 val fwd = NonlinearFunctionTable.forwardNumerical(effectiveOp, argBoxes) { stop.charge(1L) }
+                if (fwd.isEmpty) {
+                    val expl = premiseLog?.explainConflict(
+                        op.result,
+                        SpatialPremise.Operator(opIdx, collectOpPremises(op, premiseLog)),
+                        numericalSessionOnly = true,
+                    ) ?: SpatialConflictExplanation(op.result, emptyList(), true, true)
+                    return SpatialPropagationResult.Conflict(expl)
+                }
+                val relaxedFwd = relaxImageBox(fwd, operatorAbsTol, operatorRelTol)
                 val nextRes = tightenDiscreteNumerical(
                     graph.columns[op.result].kind,
-                    boxes[op.result].intersect(fwd),
+                    boxes[op.result].intersect(relaxedFwd),
                     integralityTol,
                 )
                 val nextResStrictLo = if (nextRes.lower > boxes[op.result].lower) false else strictLower[op.result]
@@ -269,7 +281,8 @@ internal object SpatialPropagator {
                     enqueue(op.result)
                 }
 
-                val bwd = NonlinearFunctionTable.backwardNumerical(effectiveOp, argBoxes, boxes[op.result]) {
+                val targetImg = relaxImageBox(boxes[op.result], operatorAbsTol, operatorRelTol)
+                val bwd = NonlinearFunctionTable.backwardNumerical(effectiveOp, argBoxes, targetImg) {
                     stop.charge(1L)
                 }
                 if (bwd == null) {
@@ -656,6 +669,25 @@ internal object SpatialPropagator {
             }
         }
         return -1
+    }
+
+    private fun relaxImageBox(box: RealBox, absTol: Double, relTol: Double): RealBox {
+        if (box.isEmpty || (absTol <= 0.0 && relTol <= 0.0)) return box
+        if (relTol >= 1.0) return RealBox.UNBOUNDED
+        val effRel = if (relTol > 0.0) ((2.0 * relTol) / (1.0 - relTol)).nextUp() else 0.0
+        val lo = if (box.lower.isFinite()) {
+            val slack = maxOf(absTol, (effRel * abs(box.lower)).nextUp())
+            outwardAddLower(box.lower, -slack)
+        } else {
+            Double.NEGATIVE_INFINITY
+        }
+        val hi = if (box.upper.isFinite()) {
+            val slack = maxOf(absTol, (effRel * abs(box.upper)).nextUp())
+            outwardAddUpper(box.upper, slack)
+        } else {
+            Double.POSITIVE_INFINITY
+        }
+        return RealBox(lo, hi)
     }
 
     private fun tightenDiscreteNumerical(kind: BnbColumnKind, box: RealBox, tol: Double): RealBox {

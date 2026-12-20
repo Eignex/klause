@@ -720,7 +720,7 @@ class SpatialCarriedCasesTest {
 
     @Test
     fun `wide rational power and tightly bounded nested quotient and pinned real extrema solve`() {
-        // Wide mixed-analytic rational power: minimize v0^(3/2) + exp(v1) on v0 in [1, 100], v1 in [-2, 2], v0 + v1 >= 4.
+        // Wide mixed-analytic power: minimize v0^(3/2) + exp(v1) on v0 in [1, 100], v1 in [-2, 2], v0 + v1 >= 4.
         val nlRatPow = """
             g3 1 1 0
              2 1 1 0 0 0
@@ -913,13 +913,13 @@ class SpatialCarriedCasesTest {
         // Logical constraint L0: v0 * v0 < v0 * v0, tested at v0 = 2.0 with zero tolerance.
         val nlSquareSelfLt = """
             g3 1 1 0
-             1 0 0 0 1
+             1 0 0 0 0 1
              0 0
              0 0
-             0 0 0 0
+             0 0 0
              0 0 0 1
              0 0 0 0 0
-             0 0 0 0 0
+             0 0
              0 0
              0 0 0 0 0
             L0
@@ -936,16 +936,16 @@ class SpatialCarriedCasesTest {
         val sqCheck = AmplNl.checkWitness(nlSquareSelfLt, doubleArrayOf(2.0), absoluteTolerance = 0.0)
         assertIs<AmplNlWitnessCheck.Rejected>(sqCheck)
 
-        // Logical constraint L0: sin(v0) < sin(v0), tested at v0 = 1.0 -> overlapping outward enclosures must decline.
+        // Logical constraint L0: sin(v0) < sin(v0) at v0 = 1.0 -> overlapping enclosures must decline.
         val nlSinSelfLt = """
             g3 1 1 0
-             1 0 0 0 1
+             1 0 0 0 0 1
              0 0
              0 0
-             0 0 0 0
+             0 0 0
              0 0 0 1
              0 0 0 0 0
-             0 0 0 0 0
+             0 0
              0 0
              0 0 0 0 0
             L0
@@ -959,5 +959,41 @@ class SpatialCarriedCasesTest {
         """.trimIndent()
         val sinCheck = AmplNl.checkWitness(nlSinSelfLt, doubleArrayOf(1.0), absoluteTolerance = 0.0)
         assertIs<AmplNlWitnessCheck.Unsupported>(sinCheck)
+
+        // Algebraic row C0: v0 * v0 <= 3.9999999999999996 at v0 = 2.0 with zero tolerance must reject.
+        val nlSquareRowViolation = """
+            g3 1 1 0
+             1 1 0 0 0
+             1 0
+             0 0
+             0 0 0
+             0 0 0 1
+             0 0 0 0 0
+             0 0
+             0 0
+             0 0 0 0 0
+            C0
+            o2
+            v0
+            v0
+            r
+            1 3.9999999999999996
+            b
+            3
+        """.trimIndent()
+        val rowCheck = AmplNl.checkWitness(nlSquareRowViolation, doubleArrayOf(2.0), absoluteTolerance = 0.0)
+        assertIs<AmplNlWitnessCheck.Rejected>(rowCheck)
+    }
+
+    @Test
+    fun `flatzinc tolerance relaxed real function accepts point within feasibility slack`() {
+        val fzn = """
+            var 0.0..0.0: x;
+            var 1.00000001..1.00000001: y;
+            constraint float_exp(x, y);
+            solve satisfy;
+        """.trimIndent()
+        val res = assertIs<SourceExecutionResult.Polynomial>(executeFlatZinc(fzn, ExecutionOperation.SATISFY))
+        assertIs<OpenTheoryResult.Sat>(res.result.result)
     }
 }

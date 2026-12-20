@@ -233,9 +233,9 @@ class NonlinearFunctionTableTest {
         assertEquals(4, pCuts.size)
         for (x in doubleArrayOf(-1.0, 0.5, 2.0)) {
             for (z in doubleArrayOf(0.5, 1.5, 3.0)) {
-            assertTrue(x * z in pFwd)
-            for (c in pCuts) assertTrue(c.violation(doubleArrayOf(x, z), x * z) <= 1e-9)
-        }
+                assertTrue(x * z in pFwd)
+                for (c in pCuts) assertTrue(c.violation(doubleArrayOf(x, z), x * z) <= 1e-9)
+            }
         }
 
         // Quotient
@@ -245,9 +245,9 @@ class NonlinearFunctionTableTest {
         assertEquals(4, qCuts.size)
         for (u in doubleArrayOf(-2.0, 1.0, 4.0)) {
             for (v in doubleArrayOf(0.5, 1.0, 2.0)) {
-            assertTrue(u / v in qFwd)
-            for (c in qCuts) assertTrue(c.violation(doubleArrayOf(u, v), u / v) <= 1e-9)
-        }
+                assertTrue(u / v in qFwd)
+                for (c in qCuts) assertTrue(c.violation(doubleArrayOf(u, v), u / v) <= 1e-9)
+            }
         }
 
         // VariablePower
@@ -259,10 +259,10 @@ class NonlinearFunctionTableTest {
         assertTrue(vpCuts.isNotEmpty())
         for (x in doubleArrayOf(1.5, 2.0, 3.0)) {
             for (z in doubleArrayOf(0.5, 1.0, 2.0)) {
-            val y = x.pow(z)
-            assertTrue(y in vpFwd)
-            for (c in vpCuts) assertTrue(c.violation(doubleArrayOf(x, z), y) <= 1e-9)
-        }
+                val y = x.pow(z)
+                assertTrue(y in vpFwd)
+                for (c in vpCuts) assertTrue(c.violation(doubleArrayOf(x, z), y) <= 1e-9)
+            }
         }
         val vpBwd = NonlinearFunctionTable.backwardNumerical(
             NonlinearOperator.VariablePower, vpArgs, RealBox(3.99, 4.01),
@@ -278,10 +278,10 @@ class NonlinearFunctionTableTest {
         assertTrue(a2Cuts.isNotEmpty())
         for (y in doubleArrayOf(0.5, 1.0, 2.0)) {
             for (x in doubleArrayOf(0.5, 1.0, 2.0)) {
-            val ang = atan2(y, x)
-            assertTrue(ang in a2Fwd)
-            for (c in a2Cuts) assertTrue(c.violation(doubleArrayOf(y, x), ang) <= 1e-9)
-        }
+                val ang = atan2(y, x)
+                assertTrue(ang in a2Fwd)
+                for (c in a2Cuts) assertTrue(c.violation(doubleArrayOf(y, x), ang) <= 1e-9)
+            }
         }
 
         // EuclideanNorm
@@ -292,10 +292,10 @@ class NonlinearFunctionTableTest {
         assertTrue(nCuts.size >= 5)
         for (x in doubleArrayOf(-2.0, 0.0, 3.0)) {
             for (z in doubleArrayOf(1.0, 2.0, 4.0)) {
-            val r = hypot(x, z)
-            assertTrue(r in nFwd)
-            for (c in nCuts) assertTrue(c.violation(doubleArrayOf(x, z), r) <= 1e-9)
-        }
+                val r = hypot(x, z)
+                assertTrue(r in nFwd)
+                for (c in nCuts) assertTrue(c.violation(doubleArrayOf(x, z), r) <= 1e-9)
+            }
         }
 
         // Minimum and Maximum

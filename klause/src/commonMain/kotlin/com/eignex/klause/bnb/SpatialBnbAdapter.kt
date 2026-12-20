@@ -68,6 +68,8 @@ internal fun interface SpatialWitnessChecker {
 internal data class SpatialBnbConfig(
     val numericalMode: Boolean = true,
     val feasibilityTolerance: Double = 1e-6,
+    val operatorResidualAbsTol: Double = 0.0,
+    val operatorResidualRelTol: Double = 0.0,
     val absoluteGap: Double = 0.0,
     val relativeGap: Double = 0.0,
     val integralityTolerance: Double = 1e-6,
@@ -208,6 +210,8 @@ internal class SpatialBnbAdapter(
                 boxes = nodeBoxes,
                 premiseLog = premiseLog,
                 integralityTol = config.integralityTolerance,
+                operatorAbsTol = config.operatorResidualAbsTol,
+                operatorRelTol = config.operatorResidualRelTol,
                 stop = stop,
             )
         } else {
@@ -1156,7 +1160,26 @@ internal class SpatialBnbAdapter(
             if (next.isZero) merged.remove(col) else merged[col] = next
         }
         if (merged.isEmpty()) return null
-        val rhsBf = BigFraction.ofDouble(cut.rhs) ?: return null
+        val relaxedRhs = if (cut.resultCoeff != 0.0 &&
+            (config.operatorResidualAbsTol > 0.0 || config.operatorResidualRelTol > 0.0)
+        ) {
+            if (config.operatorResidualRelTol >= 1.0) return null
+            val yBox = nodeBoxes[op.result]
+            if (config.operatorResidualRelTol > 0.0 && !yBox.isBounded) return null
+            val yMag = if (yBox.isBounded) maxOf(abs(yBox.lower), abs(yBox.upper)) else 0.0
+            val effRel = if (config.operatorResidualRelTol > 0.0) {
+                ((2.0 * config.operatorResidualRelTol) / (1.0 - config.operatorResidualRelTol)).nextUp()
+            } else {
+                0.0
+            }
+            val slack = maxOf(config.operatorResidualAbsTol, (effRel * yMag).nextUp())
+            val delta = (abs(cut.resultCoeff) * slack).nextUp()
+            if (!delta.isFinite()) return null
+            (cut.rhs + delta).nextUp()
+        } else {
+            cut.rhs
+        }
+        val rhsBf = BigFraction.ofDouble(relaxedRhs) ?: return null
         if (!rhsBf.fitsSpatialLp() || merged.values.any { !it.fitsSpatialLp() }) return null
         val terms = merged.entries.sortedBy { it.key }.map { (col, v) -> col to ExactLpNumber.of(v) }
         val slack = ExactLpColumn(
