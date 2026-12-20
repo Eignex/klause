@@ -692,7 +692,7 @@ internal class ResumableMinimize(
         lpEngine.hasComponentHintIncumbent = { incumbents.current() != null }
         yield(Unit)
         brancher = BacktrackBrancher(
-            session, params, sink, restart, LpGuidedBranching(), nativeConflict = { cp.lastConflict },
+            session, params, sink, LpGuidedBranching(), nativeConflict = { cp.lastConflict },
             leafColumns = params.leafColumns(session, objective),
             preferCompactDiffnEnds = true,
         ).also {

@@ -45,7 +45,7 @@ class SearchTest {
         for (replay in listOf(false, true)) {
             val params = BacktrackParams(variableSelector = InputOrder, valueSelector = IndomainMin)
             val brancher = BacktrackBrancher(PropagationSession(problemOf(IntDomain(0, 10))), params,
-                sink = null, restart = RestartSchedule.from(params), branching = object : BacktrackBranching {
+                sink = null, branching = object : BacktrackBranching {
                     override fun orderAlternatives(
                         variable: VarRef,
                         alternatives: List<SearchDecision>,
@@ -202,7 +202,7 @@ class SearchTest {
     fun `a value probe that sees the deadline should ask the run to poll before it commits`() {
         val session = PropagationSession(problemOf(IntDomain(0, 3)), ExecutionControl { true })
         val params = BacktrackParams(variableSelector = SmallestDomain, valueSelector = Impact(), randomSeed = 0L)
-        val brancher = BacktrackBrancher(session, params, sink = null, restart = RestartSchedule.from(params))
+        val brancher = BacktrackBrancher(session, params, sink = null)
         val context = SearchSession(emptyList())
 
         val alternatives = brancher.nextBranch(context)
@@ -241,7 +241,7 @@ class SearchTest {
     fun `LP value ordering should take precedence over a compact linked end`() {
         val params = BacktrackCatalog.byLabel("satOptimized").build(3L, null).copy(variableSelector = InputOrder)
         val brancher = BacktrackBrancher(PropagationSession(positiveLinkedEndProblem()), params,
-            sink = null, restart = RestartSchedule.from(params), preferCompactDiffnEnds = true,
+            sink = null, preferCompactDiffnEnds = true,
             branching = object : BacktrackBranching {
                 override fun orderValues(variable: VarRef, values: Sequence<Long>): Sequence<Long> =
                     sequenceOf(11L) + values
@@ -256,7 +256,7 @@ class SearchTest {
     fun `a replayed linked end should keep precedence over the compact fallback`() {
         val params = BacktrackCatalog.byLabel("satOptimized").build(3L, null).copy(variableSelector = InputOrder)
         val brancher = BacktrackBrancher(PropagationSession(positiveLinkedEndProblem()), params,
-            sink = null, restart = RestartSchedule.from(params), preferCompactDiffnEnds = true)
+            sink = null, preferCompactDiffnEnds = true)
         brancher.importPooledSolution(Sample(booleanArrayOf(), longArrayOf(10, 6, 30, 4, 2, 0)), replay = true)
 
         val alternatives = brancher.nextBranch(SearchSession(emptyList()))
@@ -270,7 +270,7 @@ class SearchTest {
         assertIs<PropagationResult.Implied>(session.seed(Assumptions.None))
         val params = BacktrackCatalog.byLabel("satOptimized").build(3L, null).copy(variableSelector = InputOrder)
         fun first(): SearchDecision? = BacktrackBrancher(session, params,
-            sink = null, restart = RestartSchedule.from(params), preferCompactDiffnEnds = true)
+            sink = null, preferCompactDiffnEnds = true)
             .nextBranch(SearchSession(emptyList()))?.firstOrNull()
         val withoutPositiveWidth = assertIs<SearchDecision.IntAtMost>(first()).upper
         assertTrue(withoutPositiveWidth > 7)
@@ -380,7 +380,6 @@ class SearchTest {
 
     private fun minFirstBrancher(problem: Problem): BacktrackBrancher {
         val params = BacktrackParams(variableSelector = InputOrder, valueSelector = IndomainMin, randomSeed = 0L)
-        return BacktrackBrancher(PropagationSession(problem), params, sink = null,
-            restart = RestartSchedule.from(params))
+        return BacktrackBrancher(PropagationSession(problem), params, sink = null)
     }
 }

@@ -46,7 +46,6 @@ class PhaseSavingTest {
                 native,
                 BacktrackParams(variableSelector = selector, valueSelector = IndomainMin, phaseSaving = true),
                 null,
-                NoRestartSchedule,
             )
             assertIs<ComponentResult.Consistent>(session.initialize())
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
@@ -82,21 +81,11 @@ class PhaseSavingTest {
     }
 
     @Test
-    fun `managed STABLE mode should dive on the solution phase`() {
-        val phase = PhaseSaving(1, 0, BacktrackParams(solutionPhasing = true))
+    fun `rephase rotation into SOLUTION mode should prefer the incumbent phase`() {
+        val phase = PhaseSaving(1, 0, BacktrackParams(targetPhasing = true, solutionPhasing = true, rephaseInterval = 1))
         phase.onSolution(Sample(booleanArrayOf(true), longArrayOf()))
-        phase.setManagedMode(PhaseMode.STABLE)
+        phase.onConflictTick()
         assertEquals(listOf(1L, 0L), phase.applyPhase(VarRef.Bool(0), sequenceOf(0, 1)).toList())
-    }
-
-    @Test
-    fun `managed FOCUSED mode should ignore the target phase`() {
-        val session = boolSession(1)
-        session.pinBool(0, true)
-        val phase = PhaseSaving(1, 0, BacktrackParams(targetPhasing = true))
-        phase.captureTargetIfDeeper(session, trailSize = 1)
-        phase.setManagedMode(PhaseMode.FOCUSED)
-        assertEquals(listOf(0L, 1L), phase.applyPhase(VarRef.Bool(0), sequenceOf(0, 1)).toList())
     }
 
     @Test

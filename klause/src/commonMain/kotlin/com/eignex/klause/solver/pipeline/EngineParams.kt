@@ -133,7 +133,7 @@ class EngineParams(pairs: List<String>) {
 
 /** The backtrack override keys consumed by [backtrackOverride]; `seed` is owned by the caller. */
 val BACKTRACK_OVERRIDE_KEYS = listOf(
-    "max-decisions", "luby", "adaptive-restart", "ema-restart", "mode-switching-restart", "phase-saving",
+    "max-decisions", "luby", "adaptive-restart", "ema-restart", "phase-saving",
     "target-phasing", "solution-phasing", "rephase-interval", "max-learned", "lbd-glue", "tiered-db",
     "learned-memory-bytes", "learned-memory-work", "learned-memory-scratch-bytes",
     "mid-lbd", "vivification", "vivify-batch", "subsumption", "subsume-batch", "inprocessing-cadence",
@@ -170,7 +170,6 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
     val luby = p[ExecutionOption.luby]
     val adaptiveRestart = p[ExecutionOption.adaptiveRestart]
     val emaRestart = p[ExecutionOption.emaRestart]
-    val modeSwitchingRestart = p[ExecutionOption.modeSwitchingRestart]
     val phaseSaving = p[ExecutionOption.phaseSaving]
     val targetPhasing = p[ExecutionOption.targetPhasing]
     val solutionPhasing = p[ExecutionOption.solutionPhasing]
@@ -228,7 +227,7 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
     val varKind = if (allowSelectors) p[ExecutionOption.variableSelector] else null
     val valKind = if (allowSelectors) p[ExecutionOption.valueSelector] else null
     val scalars = listOf(
-        maxDecisions, luby, adaptiveRestart, emaRestart, modeSwitchingRestart, phaseSaving, targetPhasing,
+        maxDecisions, luby, adaptiveRestart, emaRestart, phaseSaving, targetPhasing,
         solutionPhasing, rephaseInterval, maxLearned, lbdGlue, tieredDb, midLbd, vivification, vivifyBatch,
         learnedMemoryBytes, learnedMemoryWork, learnedMemoryScratchBytes,
         subsumption, subsumeBatch, inprocessingCadence, rootSimplification, rootSimplifyBatch, rootProbeBatch, rootProbeWork,
@@ -252,7 +251,6 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
         luby?.let { out = out.copy(lubyRestartBase = it) }
         adaptiveRestart?.let { out = out.copy(adaptiveRestart = it) }
         emaRestart?.let { out = out.copy(emaRestart = it) }
-        modeSwitchingRestart?.let { out = out.copy(modeSwitchingRestart = it) }
         phaseSaving?.let { out = out.copy(phaseSaving = it) }
         targetPhasing?.let { out = out.copy(targetPhasing = it) }
         solutionPhasing?.let { out = out.copy(solutionPhasing = it) }

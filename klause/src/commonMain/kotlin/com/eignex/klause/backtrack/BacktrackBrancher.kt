@@ -37,7 +37,6 @@ internal class BacktrackBrancher(
     private val session: PropagationSession,
     params: BacktrackParams,
     private val sink: SolveStatsSink?,
-    private val restart: RestartSchedule,
     private val branching: BacktrackBranching = BacktrackBranching.Selectors,
     private val nativeConflict: () -> PropagationResult.Unsat? = { null },
     leafColumns: LeafColumns? = null,
@@ -82,7 +81,6 @@ internal class BacktrackBrancher(
             ?: return null
         val variable = if (hint == null) branching.refineVariable(session, baseline).takeIf(::isOpen) ?: baseline
         else baseline
-        if (restart.phaseMode() != PhaseMode.UNMANAGED) phase.setManagedMode(restart.phaseMode())
         branching.onBranch(variable)
         val preferred = branching.orderValues(
             variable,
@@ -143,12 +141,13 @@ internal class BacktrackBrancher(
         variables.onCommit(variable)
         values.onCommit(variable, value)
         phase.capture(variable, session)
-        phase.captureTargetIfDeeper(session, decisionLevel)
         sink?.search?.observeNode(decisionLevel)
     }
 
     override fun onConflict(decision: SearchDecision?) {
         sink?.search?.observeFail()
+        // Snapshot the deepest conflict-free prefix once at the peak of a descent rather than on every commit.
+        phase.captureTargetIfDeeper(session, session.decisionLevel)
         // A prune without a decision, or a refuted hinted decision, shows the replayed point cannot lead further.
         if (decision == null || decision in hinted) clearHint()
         val (variable, value) = decision?.asSelectorDecision() ?: return
@@ -160,6 +159,7 @@ internal class BacktrackBrancher(
 
     fun onCascadeConflict(conflict: PropagationResult.Unsat) {
         sink?.search?.observeFail()
+        phase.captureTargetIfDeeper(session, session.decisionLevel)
         clearHint()
         variables.onConflict(null, BranchingConflict(conflict.conflictBools, conflict.conflictInts))
         phase.onConflictTick()

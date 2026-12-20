@@ -8,7 +8,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.SolveResult
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
@@ -58,81 +57,6 @@ class RestartScheduleTest {
         val restart = RestartSchedule.from(BacktrackParams())
         restart.beginRun()
         assertFalse(restart.shouldRestart(1_000_000L))
-    }
-
-    private object AlwaysRestart : RestartSchedule {
-        override fun shouldRestart(decisionsThisRun: Long): Boolean = true
-    }
-
-    // switchBase 3, so segment budgets follow lubyN(seg)*3: 3 (focused), 3 (stable), 6 (focused), ...
-    private fun schedule() = ModeSwitchingRestartSchedule(
-        stages = listOf(
-            RestartStage(AlwaysRestart, PhaseMode.FOCUSED),
-            RestartStage(NoRestartSchedule, PhaseMode.STABLE),
-        ),
-        switchBase = 3,
-    )
-
-    private fun RestartSchedule.recordConflicts(n: Int) = repeat(n) { recordConflict(lbd = 2, trailSize = 10) }
-
-    @Test
-    fun `schedule should switch to the stable dive mode after the focused budget`() {
-        val s = schedule()
-        s.recordConflicts(2)
-        assertTrue(s.shouldRestart(0), "still focused within the first segment")
-        s.recordConflicts(1)
-        assertFalse(s.shouldRestart(0), "the stable dive mode suppresses restarts after the focused budget")
-    }
-
-    @Test
-    fun `schedule should cycle through more than two stages and wrap to the first`() {
-        val s = ModeSwitchingRestartSchedule(
-            stages = listOf(
-                RestartStage(NoRestartSchedule, PhaseMode.STABLE),
-                RestartStage(AlwaysRestart, PhaseMode.FOCUSED),
-                RestartStage(NoRestartSchedule, PhaseMode.STABLE),
-            ),
-            switchBase = 2,
-        )
-        // Segment budgets follow lubyN(seg)*2: 2, 2, 4, ...
-        s.recordConflicts(2)
-        assertTrue(s.shouldRestart(0), "advanced to the restart-heavy second stage")
-        s.recordConflicts(2)
-        assertFalse(s.shouldRestart(0), "advanced to the third, no-restart stage")
-        s.recordConflicts(4)
-        assertFalse(s.shouldRestart(0), "wrapped back to the first, no-restart stage")
-    }
-
-    @Test
-    fun `phase mode should track the active segment`() {
-        val s = schedule()
-        assertEquals(PhaseMode.FOCUSED, s.phaseMode(), "the focused segment runs the focused phase")
-        s.recordConflicts(3)
-        assertEquals(PhaseMode.STABLE, s.phaseMode(), "the stable dive segment runs the stable phase")
-        s.recordConflicts(3)
-        assertEquals(PhaseMode.FOCUSED, s.phaseMode(), "focused again after the stable segment")
-    }
-
-    private object AlwaysRestartFocused : RestartSchedule {
-        override fun shouldRestart(decisionsThisRun: Long): Boolean = true
-        override fun phaseMode(): PhaseMode = PhaseMode.FOCUSED
-    }
-
-    @Test
-    fun `schedule should dive without restarting until the first solution`() {
-        val s = DiveUntilFeasibleRestartSchedule(AlwaysRestartFocused)
-        s.beginRun()
-        s.recordConflict(lbd = 3, trailSize = 40)
-        assertFalse(s.shouldRestart(1_000_000L))
-        assertEquals(PhaseMode.STABLE, s.phaseMode())
-    }
-
-    @Test
-    fun `schedule should delegate to the inner schedule once a solution is found`() {
-        val s = DiveUntilFeasibleRestartSchedule(AlwaysRestartFocused)
-        s.onSolution()
-        assertTrue(s.shouldRestart(0))
-        assertEquals(PhaseMode.FOCUSED, s.phaseMode())
     }
 
     @Test

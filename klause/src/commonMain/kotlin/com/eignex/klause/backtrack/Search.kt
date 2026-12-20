@@ -530,7 +530,7 @@ private class CpSatisfactionTraversalPolicy(
 
     private val session: PropagationSession get() = cp.session
     val brancher = BacktrackBrancher(
-        session, params, sink, restart,
+        session, params, sink,
         nativeConflict = { cp.lastConflict },
         leafColumns = leafColumns,
     ).also {
