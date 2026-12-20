@@ -149,17 +149,14 @@ Quadratic, polynomial and transcendental real models share one nonlinear worker
 adapter (`NonlinearRealWorkerAdapter`) for standalone execution, portfolio worker
 scheduling, slice/cancellation plumbing and local-search / ALNS neighborhood repair.
 
-Numerical nonlinear real execution (`NumericalPolynomialExecution`) and numerical
-nonlinear integer satisfaction (`NumericalNonlinearInteger`) both run through
-`SpatialExpressionGraph` and `SpatialBnbAdapter` in `BnbEngine`, using the unified
-`NonlinearFunctionTable` directly for products, powers, roots, exponentials,
+Both numerical nonlinear real execution (`NumericalPolynomialExecution`, numerical
+nonlinear integer satisfaction) and exact nonlinear LP pruning/relaxation
+(`PolynomialLpPruning`, `PolynomialTheoryService`, `TranscendentalLpSearch`) run
+through the shared `SpatialExpressionGraph`, `SpatialBnbAdapter`, and `BnbEngine`,
+consuming `NonlinearFunctionTable` directly for products, powers, roots, exponentials,
 logarithms, circulars, `atan2`, hyperbolic/inverse-hyperbolic/logistic functions,
-norms and extrema. Exact transcendental mode retains `TranscendentalLpSearch`
-and `TranscendentalObjectiveQuery` alongside the unified function table
-(`TranscendentalLpEnvelope` delegates certified forward enclosures and linear
-estimators to `NonlinearFunctionTable`) because exact symbolic cutoff ordering,
-algebraic root sharing and CAD completion interleave exact polynomial completion
-slices with exact symbolic cutoffs.
+norms and extrema. Exact polynomial and transcendental services interleave single-node
+`BnbEngine` spatial slices with exact CAD completion and symbolic cutoff ordering.
 
 ## Nonlinear integer arithmetic
 

@@ -144,6 +144,10 @@ internal class SpatialBnbAdapter(
         private set
     var fbbtConflicts: Long = 0L
         private set
+    var lpQueries: Long = 0L
+        private set
+    var lpRefutations: Long = 0L
+        private set
 
     override val numColumns: Int get() = graph.numColumns
     override val integralObjective: Boolean = false
@@ -366,6 +370,7 @@ internal class SpatialBnbAdapter(
 
     @Suppress("ReturnCount")
     private fun solveExactNodeLp(node: BnbNode, warm: Basis?, stop: ExecutionControl): BnbNodeLpResult {
+        lpQueries++
         val observer = sink.lp.certificationObserver(LpRoute.NODE)
         val certified = driver.solver.solve(
             warm = warm,
@@ -384,6 +389,7 @@ internal class SpatialBnbAdapter(
         }
         return when (certified.verdict) {
             LpVerdict.INFEASIBLE -> {
+                lpRefutations++
                 sink.lp.observeInfeasiblePrune()
                 BnbNodeLpResult.Infeasible(exactCertified = true, evidence = certified, iterations = iters)
             }
@@ -557,108 +563,7 @@ internal class SpatialBnbAdapter(
         val discreteInfo = inspectDiscreteFractionality(currentPrimal)
         if (!currentRes.isFallback && currentPrimal.size >= graph.numColumns) {
             if (discreteInfo.allIntegral) {
-                // Prefer a centered point on narrow tolerance-band boxes when it matches the LP objective,
-                // so fixed tolerance bands like [-1e-7, +1e-7] propose 0.0 instead of a band-edge vertex.
-                val centered = buildNarrowBandCenteredPoint(currentPrimal)
-                if (centered != null && centeredMatchesObjective(centered, currentPrimal)) {
-                    tryWitness(centered, null, stop)?.let { accepted ->
-                        return buildFeasibleOutcome(accepted, currentRes, isExactPoint = false)
-                    }
-                }
-                tryWitness(currentPrimal, currentExactPrimal, stop)?.let { accepted ->
-                    return buildFeasibleOutcome(accepted, currentRes, isExactPoint = !numericalMode)
-                }
-                val inward = if (numericalMode) clampInwardToExactBounds(currentPrimal) else null
-                val basePrimal = inward ?: currentPrimal
-                if (inward != null) {
-                    tryWitness(inward, null, stop)?.let { accepted ->
-                        return buildFeasibleOutcome(accepted, currentRes, isExactPoint = false)
-                    }
-                }
-                if (centered != null) {
-                    tryWitness(centered, null, stop)?.let { accepted ->
-                        return buildFeasibleOutcome(accepted, currentRes, isExactPoint = false)
-                    }
-                }
-                val repaired = graph.repairForwardNumerical(basePrimal, stop)
-                val bandAdjusted = if (numericalMode) pullOperatorsIntoResidualBand(basePrimal, repaired) else null
-                if (bandAdjusted != null) {
-                    tryWitness(bandAdjusted, null, stop)?.let { accepted ->
-                        return buildFeasibleOutcome(accepted, currentRes, isExactPoint = false)
-                    }
-                }
-                tryWitness(repaired, null, stop)?.let { accepted ->
-                    return buildFeasibleOutcome(accepted, currentRes, isExactPoint = false)
-                }
-                if (numericalMode) {
-                    val inverseRepaired = repairInverseNumerical(basePrimal, stop)
-                    if (inverseRepaired != null) {
-                        tryWitness(inverseRepaired, null, stop)?.let { accepted ->
-                            return buildFeasibleOutcome(accepted, currentRes, isExactPoint = false)
-                        }
-                    }
-                    val rowProjected = projectOntoRelaxedLinearRows(basePrimal, slackFactor = 0.85)
-                    if (rowProjected != null) {
-                        val projRep = graph.repairForwardNumerical(rowProjected, stop)
-                        val projBand = pullOperatorsIntoResidualBand(rowProjected, projRep)
-                        if (projBand != null) {
-                            tryWitness(projBand, null, stop)?.let { accepted ->
-                                return buildFeasibleOutcome(accepted, currentRes, isExactPoint = false)
-                            }
-                        }
-                        tryWitness(projRep, null, stop)?.let { accepted ->
-                            return buildFeasibleOutcome(accepted, currentRes, isExactPoint = false)
-                        }
-                    }
-                    val rowNominal = projectOntoRelaxedLinearRows(basePrimal, slackFactor = 0.0)
-                    if (rowNominal != null) {
-                        val nomRep = graph.repairForwardNumerical(rowNominal, stop)
-                        val nomBand = pullOperatorsIntoResidualBand(rowNominal, nomRep)
-                        if (nomBand != null) {
-                            tryWitness(nomBand, null, stop)?.let { accepted ->
-                                return buildFeasibleOutcome(accepted, currentRes, isExactPoint = false)
-                            }
-                        }
-                        tryWitness(nomRep, null, stop)?.let { accepted ->
-                            return buildFeasibleOutcome(accepted, currentRes, isExactPoint = false)
-                        }
-                    }
-                }
-                val nudged = nudgeOffStrictBoundaries(basePrimal)
-                if (nudged != null) {
-                    tryWitness(nudged, null, stop)?.let { accepted ->
-                        return buildFeasibleOutcome(accepted, currentRes, isExactPoint = false)
-                    }
-                    val nudgedRepaired = graph.repairForwardNumerical(nudged, stop)
-                    tryWitness(nudgedRepaired, null, stop)?.let { accepted ->
-                        return buildFeasibleOutcome(accepted, currentRes, isExactPoint = false)
-                    }
-                }
-                val nominal = if (numericalMode) clampToNominalBounds(currentPrimal) else null
-                if (nominal != null) {
-                    tryWitness(nominal, null, stop)?.let { accepted ->
-                        return buildFeasibleOutcome(accepted, currentRes, isExactPoint = false)
-                    }
-                    val nominalRepaired = graph.repairForwardNumerical(nominal, stop)
-                    tryWitness(nominalRepaired, null, stop)?.let { accepted ->
-                        return buildFeasibleOutcome(accepted, currentRes, isExactPoint = false)
-                    }
-                    val nominalNudged = nudgeOffStrictBoundaries(nominal)
-                    if (nominalNudged != null) {
-                        tryWitness(nominalNudged, null, stop)?.let { accepted ->
-                            return buildFeasibleOutcome(accepted, currentRes, isExactPoint = false)
-                        }
-                        val nominalNudgedRepaired = graph.repairForwardNumerical(nominalNudged, stop)
-                        tryWitness(nominalNudgedRepaired, null, stop)?.let { accepted ->
-                            return buildFeasibleOutcome(accepted, currentRes, isExactPoint = false)
-                        }
-                    }
-                }
-                extraPrimalProposals?.invoke(currentPrimal, stop)?.forEach { proposal ->
-                    tryWitness(proposal, null, stop)?.let { accepted ->
-                        return buildFeasibleOutcome(accepted, currentRes, isExactPoint = false)
-                    }
-                }
+                tryIntegralPrimalCandidates(currentPrimal, currentExactPrimal, currentRes, stop)?.let { return it }
             } else {
                 // Even when discrete variables are fractional, try a fast rounded + forward-repaired primal point.
                 val rounded = roundDiscreteAndRepair(currentPrimal, stop)
@@ -840,6 +745,61 @@ internal class SpatialBnbAdapter(
             witness = accepted.witness,
             canCloseLeaf = canClose,
         )
+    }
+
+    @Suppress("CyclomaticComplexMethod", "ReturnCount")
+    private fun tryIntegralPrimalCandidates(
+        primal: DoubleArray,
+        exactPrimal: List<BigFraction>?,
+        lpResult: BnbNodeLpResult.Optimal,
+        stop: ExecutionControl,
+    ): BnbIncumbentCheck.Feasible? {
+        fun tryPoint(pt: DoubleArray, exact: List<BigFraction>? = null): BnbIncumbentCheck.Feasible? =
+            tryWitness(pt, exact, stop)?.let { buildFeasibleOutcome(it, lpResult, isExactPoint = exact != null) }
+
+        fun tryRepaired(base: DoubleArray, withBand: Boolean = true): BnbIncumbentCheck.Feasible? {
+            val repaired = graph.repairForwardNumerical(base, stop)
+            if (withBand && numericalMode) {
+                pullOperatorsIntoResidualBand(base, repaired)?.let { tryPoint(it)?.let { ok -> return ok } }
+            }
+            return tryPoint(repaired)
+        }
+
+        // Prefer a centered point on narrow tolerance-band boxes when it matches the LP objective.
+        val centered = buildNarrowBandCenteredPoint(primal)
+        if (centered != null && centeredMatchesObjective(centered, primal)) {
+            tryPoint(centered)?.let { return it }
+        }
+        tryPoint(primal, if (numericalMode) null else exactPrimal)?.let { return it }
+        val inward = if (numericalMode) clampRealBounds(primal, nominal = false) else null
+        val base = inward ?: primal
+        if (inward != null) tryPoint(inward)?.let { return it }
+        if (centered != null) tryPoint(centered)?.let { return it }
+        tryRepaired(base)?.let { return it }
+        if (numericalMode) {
+            repairInverseNumerical(base, stop)?.let { tryPoint(it)?.let { ok -> return ok } }
+            for (slack in doubleArrayOf(0.85, 0.0)) {
+                projectOntoRelaxedLinearRows(base, slack)?.let { tryRepaired(it)?.let { ok -> return ok } }
+            }
+        }
+        nudgeOffStrictBoundaries(base)?.let { nudged ->
+            tryPoint(nudged)?.let { return it }
+            tryRepaired(nudged, withBand = false)?.let { return it }
+        }
+        if (numericalMode) {
+            clampRealBounds(primal, nominal = true)?.let { nominal ->
+                tryPoint(nominal)?.let { return it }
+                tryRepaired(nominal, withBand = false)?.let { return it }
+                nudgeOffStrictBoundaries(nominal)?.let { nudged ->
+                    tryPoint(nudged)?.let { return it }
+                    tryRepaired(nudged, withBand = false)?.let { return it }
+                }
+            }
+        }
+        extraPrimalProposals?.invoke(primal, stop)?.forEach { proposal ->
+            tryPoint(proposal)?.let { return it }
+        }
+        return null
     }
 
     private fun tryWitness(
@@ -1419,6 +1379,42 @@ internal class SpatialBnbAdapter(
      * Run OBBT on open nonlinear arguments using the live LP solver. Returns `null` if OBBT proves
      * infeasibility, or a list of newly closed bound changes otherwise.
      */
+    fun currentExactMidpoint(count: Int): List<BigFraction>? {
+        val twoInv = BigFraction.ofLong(2L).reciprocal()
+        val out = ArrayList<BigFraction>(count)
+        for (c in 0 until count) {
+            val box = nodeExactBoxes[c]
+            val lo = box.lower ?: return null
+            val hi = box.upper ?: return null
+            out.add((lo + hi) * twoInv)
+        }
+        return out
+    }
+
+    @Suppress("ReturnCount")
+    fun probeExactBound(col: Int, upper: Boolean, stop: ExecutionControl): Pair<Boolean, BigFraction?> {
+        val solver = driver.solver
+        val originalObj = solver.state.model.objective
+        val numVars = solver.state.model.numVars
+        val zero = ExactLpNumber.of(0L)
+        val sign = if (upper) ExactLpNumber.of(-1L) else ExactLpNumber.of(1L)
+        val probeObj = ExactLpObjective(List(numVars) { if (it == col) sign else zero }, Sense.MINIMIZE)
+        return try {
+            if (!solver.replaceObjective(probeObj, stop)) return false to null
+            lpQueries++
+            val certified = solver.solve(warm = null, token = stop, claim = LpClaim.BOUND)
+            if (certified?.verdict == LpVerdict.INFEASIBLE) {
+                lpRefutations++
+                return true to null
+            }
+            val value = certified?.bound?.value ?: certified?.witness?.objective
+            false to if (upper) value?.negated() else value
+        } finally {
+            solver.replaceObjective(originalObj, ExecutionControl.Never)
+            driver.resetSyncTracking()
+        }
+    }
+
     private fun runObbtOnOpenNonlinearColumns(stop: ExecutionControl): List<BnbBoundChange>? {
         val changes = ArrayList<BnbBoundChange>()
         var probed = 0
@@ -1830,7 +1826,7 @@ internal class SpatialBnbAdapter(
         return RealBox(lo, hi)
     }
 
-    private fun clampInwardToExactBounds(point: DoubleArray): DoubleArray? {
+    private fun clampRealBounds(point: DoubleArray, nominal: Boolean): DoubleArray? {
         var copy: DoubleArray? = null
         val limit = minOf(point.size, graph.numColumns)
         for (c in 0 until limit) {
@@ -1838,34 +1834,11 @@ internal class SpatialBnbAdapter(
             if (col.kind != BnbColumnKind.REAL) continue
             val v = point[c]
             if (!v.isFinite()) continue
-            var clamped = v
-            val exactLo = col.exactLower
-            if (exactLo != null) {
-                val inwardLo = exactLo.toInwardLowerDouble()
-                if (clamped < inwardLo) clamped = inwardLo
-            }
-            val exactHi = col.exactUpper
-            if (exactHi != null) {
-                val inwardHi = exactHi.toInwardUpperDouble()
-                if (clamped > inwardHi) clamped = inwardHi
-            }
-            if (clamped != v) {
-                if (copy == null) copy = point.copyOf()
-                copy[c] = clamped
-            }
-        }
-        return copy
-    }
-
-    private fun clampToNominalBounds(point: DoubleArray): DoubleArray? {
-        var copy: DoubleArray? = null
-        val limit = minOf(point.size, graph.numColumns)
-        for (c in 0 until limit) {
-            val col = graph.columns[c]
-            if (col.kind != BnbColumnKind.REAL) continue
-            val v = point[c]
-            if (!v.isFinite()) continue
-            val clamped = v.coerceIn(col.nominalLower, col.nominalUpper)
+            val lo = if (nominal) col.nominalLower
+            else (col.exactLower?.toInwardLowerDouble() ?: Double.NEGATIVE_INFINITY)
+            val hi = if (nominal) col.nominalUpper
+            else (col.exactUpper?.toInwardUpperDouble() ?: Double.POSITIVE_INFINITY)
+            val clamped = v.coerceIn(lo, hi)
             if (clamped != v) {
                 if (copy == null) copy = point.copyOf()
                 copy[c] = clamped

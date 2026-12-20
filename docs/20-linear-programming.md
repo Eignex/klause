@@ -132,20 +132,14 @@ form.
 
 ## Consumers, explanations and cuts
 
-Polynomial adapters use the envelope rows of `LinearEnvelopes.kt` and
-`CertifiedEnvelopeLp` to assemble exact square and bilinear relaxations outside the
-engine. An owner retains its matrix for coordinate objectives and tangent additions
-inside one immutable query scope. Certified row deductions can narrow its bounds.
-Private proposal trials cannot narrow the retained scope. Spatial child boxes
-create separate owners. Certified LP infeasibility refutes the relaxed scope.
-Objective certificates bound source coordinates, while LP points require the
-caller's original nonlinear witness check. Shared search owns rounding,
-antecedents and retraction.
-
-The transcendental adapter uses the same scoped owner for private function
-arguments and results. It spends the invocation's cumulative allowance on row
-generation, projections, numerical solves and exact certification. Only checked
-refutations and source-validated witnesses can decide a scope.
+Polynomial and transcendental theories assemble exact square, bilinear and elementary
+function relaxations through `SpatialExpressionGraph`, `NonlinearFunctionTable` and
+exact `SpatialBnbAdapter` on `BnbEngine`. Each node owns scoped local rows and
+certified deductions over `LpScopedSolver`, retracting cleanly across sibling boxes.
+Certified LP infeasibility refutes the relaxed scope, coordinate bound probes certify
+variable bounds, and LP points require the caller's original nonlinear witness check.
+Transcendental search interleaves exact `BnbEngine` spatial slices with exact CAD
+completion, spending the invocation's cumulative work allowance.
 
 Consumers decide when to request certified bounds, fixings, conflicts or witnesses
 and how to apply and retract them. Their policy stays outside the engine. Floating

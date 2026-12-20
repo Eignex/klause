@@ -11,7 +11,6 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.requireVariableCounts
-import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -339,12 +338,7 @@ internal class QfNraQuery(
                 val beforeLp = work.spentWork
                 val infeasible = try {
                     work.envelope(envelopeAllowance()) {
-                        PolynomialLpRelaxation.prepare(regionalAtoms, realCount, arithmetic, work)?.use {
-                            val solved = it.solve()
-                            work.envelopeQueries++
-                            arithmetic.step()
-                            solved?.verdict == LpVerdict.INFEASIBLE
-                        }
+                        checkExactPolynomialRegionInfeasible(regionalAtoms, realCount, arithmetic, work)
                     } == true
                 } finally {
                     envelopeSpent += work.spentWork - beforeLp

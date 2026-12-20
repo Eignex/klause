@@ -1,10 +1,10 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
-import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.arithmetic.nonlinear.toNonlinearOperator
-import com.eignex.klause.arithmetic.polynomial.Monomial
+import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
+import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.transcendental.CircularFunction
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.bnb.BnbColumnKind
@@ -34,7 +34,6 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.LinearRowSet
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.PolynomialRealFormula
-import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.absoluteRowSlack
@@ -43,17 +42,23 @@ import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.incumbent.Candidate
+import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.result.LpRoute
+import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.SolveStatsSink
+import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.validation.FinitePointCheck
 import com.eignex.klause.solver.validation.RealToleranceScope
 import com.eignex.klause.solver.validation.marginRow
+import com.eignex.klause.solver.validation.readsRealSlack
 import com.eignex.klause.solver.validation.statesStrictMargin
 import com.eignex.klause.solver.validation.strictMargin
-import com.eignex.klause.theory.qfnra.PolynomialAtom
-import com.eignex.klause.theory.qfnra.PolynomialBooleanCondition
-import com.eignex.klause.theory.qfnra.PolynomialEnvelopeColumns
-import com.eignex.klause.theory.qfnra.PolynomialFormula
+import com.eignex.klause.theory.qfnia.checkNonlinearSource
+import com.eignex.klause.theory.qfnra.QfNraAssignment
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -834,7 +839,7 @@ internal object SpatialBnbGraphBuilder {
 
 internal fun runNumericalSpatialBnb(
     build: SpatialBnbGraphBuild,
-    bakedFinite: BakedProblem,
+    bakedFinite: BakedProblem?,
     backtrack: BacktrackParams,
     sink: SolveStatsSink,
     config: SpatialBnbConfig,
@@ -843,16 +848,17 @@ internal fun runNumericalSpatialBnb(
     extraPrimalProposals: ((DoubleArray, ExecutionControl) -> List<DoubleArray>)?,
     stop: ExecutionControl,
 ): BnbTerminal? {
-    val session = PropagationSession(bakedFinite, stop)
-    if (session.isUnsatAtRoot) {
-        session.releaseRetainedState()
-        return BnbTerminal.Infeasible
+    val session = if (bakedFinite != null) {
+        val s = PropagationSession(bakedFinite, stop)
+        if (s.isUnsatAtRoot || s.seed(backtrack.assumptions) is PropagationResult.Unsat) {
+            s.releaseRetainedState()
+            return BnbTerminal.Infeasible
+        }
+        s
+    } else {
+        null
     }
-    if (session.seed(backtrack.assumptions) is PropagationResult.Unsat) {
-        session.releaseRetainedState()
-        return BnbTerminal.Infeasible
-    }
-    val rootCpLevel = session.decisionLevel
+    val rootCpLevel = session?.decisionLevel ?: 0
     val adapter = SpatialBnbAdapter.open(
         graph = build.graph,
         config = config,
@@ -865,7 +871,7 @@ internal fun runNumericalSpatialBnb(
         extraPrimalProposals = extraPrimalProposals,
         stop = stop,
     ) ?: run {
-        session.releaseRetainedState()
+        session?.releaseRetainedState()
         return null
     }
     return adapter.use {
@@ -881,7 +887,7 @@ internal fun runNumericalSpatialBnb(
             val remaining = (nodeBudget.limit - nodeBudget.spent).coerceAtLeast(0L)
             if (remaining <= 0L) {
                 BnbTerminal.Stopped(
-                    com.eignex.klause.solver.result.TerminationReason.BudgetExhausted,
+                    TerminationReason.BudgetExhausted,
                     null, null, null, Double.NEGATIVE_INFINITY, null,
                 )
             } else {
@@ -890,7 +896,7 @@ internal fun runNumericalSpatialBnb(
                 val delta = (engine.stats.nodesProcessed - nodesBefore).coerceAtLeast(0L)
                 repeat(delta.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) { nodeBudget.spend() }
                 terminal ?: BnbTerminal.Stopped(
-                    com.eignex.klause.solver.result.TerminationReason.BudgetExhausted,
+                    TerminationReason.BudgetExhausted,
                     engine.incumbentObjective.takeIf { v -> v.isFinite() },
                     engine.exactIncumbentObjective,
                     engine.incumbentWitness,
@@ -902,206 +908,150 @@ internal fun runNumericalSpatialBnb(
     }
 }
 
-internal enum class NumericalSpatialOutcome {
-    WITNESS,
-    EXHAUSTED,
-    UNDECIDED,
-}
-
-/**
- * Satisfies or refutes a conditioned [PolynomialRealFormula] under positive feasibility tolerance
- * by decomposing each Boolean region and disequality side into a [SpatialExpressionGraph] solved
- * by the shared [BnbEngine] + [SpatialBnbAdapter].
- */
-@Suppress("LongParameterList", "ReturnCount")
-internal fun solveNumericalPolynomialRegions(
-    formula: PolynomialRealFormula,
-    numericCount: Int,
-    bools: Map<Int, Boolean>,
-    boxes: List<RealBox>,
-    arithmetic: PolynomialArithmetic,
-    feasibilityTol: Double,
-    sink: SolveStatsSink,
-    stop: ExecutionControl,
-    remainingNodes: () -> Long,
-    spendNodes: (Long) -> Unit,
-    accept: (DoubleArray) -> Boolean,
-): NumericalSpatialOutcome {
-    val conditioned = PolynomialBooleanCondition.apply(formula, bools, arithmetic::step)
-    val normalized = PolynomialFormula.normalize(conditioned, arithmetic, sharePredicates = false)
-    val regions = normalized.booleanRegions(arithmetic, arithmeticPruning = false)
-    var undecided = false
-    while (regions.hasNext()) {
-        if (stop() || remainingNodes() <= 0L) return NumericalSpatialOutcome.UNDECIDED
-        val region = regions.next() ?: continue
-        val atoms = region.atoms.map { (id, positive) ->
-            arithmetic.step()
-            normalized.atoms[id].let { if (positive) it else it.complemented() }
-        }
-        for (side in disequalitySides(atoms, arithmetic)) {
-            if (stop() || remainingNodes() <= 0L) return NumericalSpatialOutcome.UNDECIDED
-            val graph = when (val built = buildPolynomialRegionGraph(side, numericCount, boxes, arithmetic)) {
-                is RegionGraphBuild.Ready -> built.graph
-                RegionGraphBuild.Infeasible -> continue
-                RegionGraphBuild.Unsupported -> {
-                    undecided = true
-                    continue
+@Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
+internal fun executeNumericalNonlinearInteger(
+    projection: FactorPolynomialProjection,
+    params: NonlinearIntegerTheoryParams,
+): PolynomialTheoryExecution {
+    val polynomial = params.polynomial
+    val backtrack = polynomial.strategy.backtrack.withAssumptions(polynomial.strategy.assumptions)
+    val budget = params.nodeBudget ?: backtrack.nodeBudget ?: polynomial.strategy.localSearch.nodeBudget
+    val scope = QuadraticNativeScope(polynomial, concurrent = false)
+    val stop = scope.numerical or backtrack.cancellation
+    val source = projection.original
+    val owner = projection.finiteOwnership ?: ComponentPlan(
+        projection.model, Array(projection.model.numIntVars) { IntVariableOwner.THEORY },
+        Array(projection.model.numFactors) { FactorOwner.THEORY }, ProblemPipeline.UNSUPPORTED_OPEN,
+        factorProjections = projection.projections,
+    )
+    val cp = owner.cpProjection(projection.model, emptyMap(), stop)
+    if (cp == null || stop() || budget?.exhausted() == true) {
+        return PolynomialTheoryExecution(
+            OpenTheoryResult.Unknown(
+                if (stop()) scope.reason() else TerminationReason.BudgetExhausted,
+                SolveStats.EMPTY,
+            ),
+            scope.polynomialStats,
+            nativeWorkScope = "numerical-nonlinear-integer",
+        )
+    }
+    val hasOpenRestrictions = with(backtrack.assumptions.deductions) {
+        intMinKeys.any { cp.cpId(it) < 0 } || intMaxKeys.any { cp.cpId(it) < 0 } ||
+            intHoleVarIds.any { cp.cpId(it) < 0 } || intSetKeys.any { cp.cpId(it) < 0 }
+    }
+    if (hasOpenRestrictions) {
+        return PolynomialTheoryExecution(
+            OpenTheoryResult.Unknown(TerminationReason.Unsupported, SolveStats.EMPTY),
+            scope.polynomialStats,
+            nativeWorkScope = "numerical-nonlinear-integer",
+        )
+    }
+    val refutesNumerically = projection.refutesSource && !source.readsRealSlack()
+    val sink = SolveStatsSink("numerical-nonlinear-integer", LpRoute.STANDALONE).apply { start() }
+    val built = SpatialBnbGraphBuilder.build(
+        problem = source,
+        objective = null,
+        maximize = false,
+        assumptions = backtrack.assumptions,
+        quadraticSource = null,
+        stop = stop,
+    )
+    val terminal = when (built) {
+        SpatialBnbGraphResult.Infeasible -> BnbTerminal.Infeasible
+        SpatialBnbGraphResult.Unsupported -> null
+        is SpatialBnbGraphResult.Ready -> {
+            val build = built.build
+            val tol = requireNotNull(source.semantics.effective.feasibilityTolerance)
+            val absTol = BigFraction.of(tol.absolute.numerator, tol.absolute.denominator).toDouble()
+            val relTol = BigFraction.of(tol.relative.numerator, tol.relative.denominator).toDouble()
+            val realScope = RealToleranceScope.of(source)
+            val cpAssumptions = backtrack.assumptions.forFiniteNonlinearPeer(cp)
+            val cpCheck = if (cp.problem.numFactors > 0) FinitePointCheck(cp.problem) else null
+            val identityCp = projection.finiteOwnership != null && cp.problem.numIntVars == source.numIntVars &&
+                (0 until source.numIntVars).all { cp.sourceId(it) == it }
+            val bakedFinite = if (identityCp) cp.problem.bake(stop) else null
+            val discreteFormula = projection.discreteWitnessFormula
+                ?.takeUnless { it is PolynomialRealFormula.Constant && it.value }
+            val checker = SpatialWitnessChecker { point, _, checkStop ->
+                val sample = build.toSample(point) ?: return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
+                if (cpCheck != null) {
+                    val cpInts = LongArray(cp.problem.numIntVars) { sample.intValue(cp.sourceId(it)) }
+                    val cpSample = Sample(
+                        BooleanArray(cp.problem.numBoolVars) { sample.boolValue(it) },
+                        cpInts,
+                        DoubleArray(0),
+                    )
+                    if (cpCheck.check(Candidate(cpSample, Unit), checkStop, cpAssumptions) !is Verification.Accepted) {
+                        return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
+                    }
                 }
-            }
-            val config = SpatialBnbConfig(
-                numericalMode = true,
-                feasibilityTolerance = feasibilityTol,
-                operatorResidualAbsTol = feasibilityTol,
-                satisfactionOnly = true,
-            )
-            val checker = SpatialWitnessChecker { point, _, _ ->
-                if (accept(point.copyOf(numericCount))) {
-                    SpatialWitnessOutcome.Accepted(0.0, null, Unit)
-                } else {
-                    SpatialWitnessOutcome.Rejected
+                if (discreteFormula != null) {
+                    val arith = PolynomialArithmetic(
+                        scope.polynomial or checkStop,
+                        PolynomialLimits(polynomial.maximumDenseCoefficients, polynomial.maximumMatrixCells),
+                    )
+                    val alg = AlgebraicArithmetic(arith)
+                    val vals = List(projection.formula.numericCount) { col ->
+                        if (col < source.numIntVars) alg.rational(BigFraction.ofLong(sample.intValue(col)))
+                        else alg.rational(
+                            BigFraction.ofDouble(sample.approximateRealValue(col - source.numIntVars))
+                                ?: return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected,
+                        )
+                    }
+                    val bools = BooleanArray(source.numBoolVars) { sample.boolValue(it) }
+                    if (!checkNonlinearSource(discreteFormula, QfNraAssignment(bools, vals), arith) || checkStop()) {
+                        return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
+                    }
                 }
+                if (realScope.verify(source, sample, tol, checkStop, integerRows = true) !is Verification.Accepted) {
+                    return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
+                }
+                SpatialWitnessOutcome.Accepted(0.0, null, sample)
             }
-            val adapter = SpatialBnbAdapter.open(
-                graph = graph,
-                config = config,
-                witnessChecker = checker,
-                solveContext = LpSolveContext(numericalDeductions = true),
+            runNumericalSpatialBnb(
+                build = build,
+                bakedFinite = bakedFinite,
+                backtrack = backtrack.copy(nodeBudget = budget, cancellation = stop),
                 sink = sink,
+                config = SpatialBnbConfig(
+                    numericalMode = true,
+                    feasibilityTolerance = absTol,
+                    operatorResidualAbsTol = absTol,
+                    operatorResidualRelTol = relTol,
+                    satisfactionOnly = true,
+                ),
+                witnessChecker = checker,
+                checkUnboundedRay = null,
+                extraPrimalProposals = null,
                 stop = stop,
             )
-            if (adapter == null) {
-                undecided = true
-                continue
-            }
-            val terminal = adapter.use {
-                val budget = remainingNodes()
-                if (budget <= 0L) return NumericalSpatialOutcome.UNDECIDED
-                val engine = BnbEngine(it, BnbConfig(boundPruningTolerance = 1e-7))
-                val before = engine.stats.nodesProcessed
-                val res = engine.runSlice(stop, Long.MAX_VALUE, budget)
-                val delta = (engine.stats.nodesProcessed - before).coerceAtLeast(1L)
-                spendNodes(delta)
-                res
-            }
-            when (terminal) {
-                is BnbTerminal.Optimal -> return NumericalSpatialOutcome.WITNESS
-                BnbTerminal.Infeasible -> Unit
-                else -> undecided = true
-            }
         }
     }
-    return if (undecided || stop()) NumericalSpatialOutcome.UNDECIDED else NumericalSpatialOutcome.EXHAUSTED
-}
-
-private sealed interface RegionGraphBuild {
-    data class Ready(val graph: SpatialExpressionGraph) : RegionGraphBuild
-    data object Infeasible : RegionGraphBuild
-    data object Unsupported : RegionGraphBuild
-}
-
-private fun buildPolynomialRegionGraph(
-    atoms: List<PolynomialAtom>,
-    numericCount: Int,
-    boxes: List<RealBox>,
-    arithmetic: PolynomialArithmetic,
-): RegionGraphBuild {
-    arithmetic.matrixCells(1, numericCount.toLong())
-    val columns = ArrayList<SpatialColumnSpec>(numericCount + 8)
-    for (i in 0 until numericCount) {
-        val b = boxes[i]
-        if (b.isEmpty) return RegionGraphBuild.Infeasible
-        columns.add(SpatialColumnSpec("x$i", BnbColumnKind.REAL, b.lower, b.upper))
-    }
-    val ops = ArrayList<SpatialOpNode>()
-    val lifts = PolynomialEnvelopeColumns(numericCount, arithmetic) { left, right, _ ->
-        val resCol = columns.size
-        columns.add(
-            SpatialColumnSpec("_p$resCol", BnbColumnKind.REAL, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY),
-        )
-        val op = if (left == right) {
-            SpatialOpNode(ops.size, NonlinearOperator.Square, intArrayOf(left), resCol)
-        } else {
-            SpatialOpNode(ops.size, NonlinearOperator.Product, intArrayOf(left, right), resCol)
-        }
-        ops.add(op)
-        resCol
-    }
-    val rows = ArrayList<SpatialLinearRow>(atoms.size)
-    for (atom in atoms) {
-        arithmetic.step()
-        val cols = IntArray(atom.polynomial.terms.size)
-        val coeffs = DoubleArray(cols.size)
-        var rhs = 0.0
-        var used = 0
-        for ((monomial, coefficient) in atom.polynomial.terms) {
-            arithmetic.step()
-            val v = coefficient.toDouble()
-            if (!v.isFinite() || (v == 0.0 && !coefficient.isZero)) return RegionGraphBuild.Unsupported
-            if (monomial == Monomial.ONE) {
-                rhs = -v
-            } else {
-                cols[used] = lifts.column(monomial)
-                coeffs[used++] = v
-            }
-        }
-        val lo = when (atom.relation) {
-            PolynomialRelation.GE, PolynomialRelation.GT, PolynomialRelation.EQ -> rhs
-            PolynomialRelation.LE, PolynomialRelation.LT -> Double.NEGATIVE_INFINITY
-            PolynomialRelation.NE -> return RegionGraphBuild.Unsupported
-        }
-        val hi = when (atom.relation) {
-            PolynomialRelation.LE, PolynomialRelation.LT, PolynomialRelation.EQ -> rhs
-            PolynomialRelation.GE, PolynomialRelation.GT -> Double.POSITIVE_INFINITY
-            PolynomialRelation.NE -> return RegionGraphBuild.Unsupported
-        }
-        val strictLo = atom.relation == PolynomialRelation.GT
-        val strictHi = atom.relation == PolynomialRelation.LT
-        if (used == 0) {
-            if ((lo.isFinite() && (0.0 < lo || (strictLo && 0.0 == lo))) ||
-                (hi.isFinite() && (0.0 > hi || (strictHi && 0.0 == hi)))
-            ) {
-                return RegionGraphBuild.Infeasible
-            }
-            continue
-        }
-        rows.add(
-            SpatialLinearRow(
-                columns = cols.copyOf(used),
-                coefficients = coeffs.copyOf(used),
-                lower = lo,
-                upper = hi,
-                strictLower = strictLo,
-                strictUpper = strictHi,
-            ),
+    sink.stop()
+    val stats = sink.snapshot()
+    val result = when {
+        terminal is BnbTerminal.Optimal && !stop() ->
+            OpenTheoryResult.Sat(OpenTheoryAssignment.Sampled(terminal.witness as Sample), stats)
+        terminal is BnbTerminal.Infeasible && !stop() && refutesNumerically ->
+            OpenTheoryResult.Unsat(stats)
+        else -> OpenTheoryResult.Unknown(
+            when {
+                polynomial.timeout() || stop.deadline()?.hasPassedNow() == true -> TerminationReason.Timeout
+                polynomial.cancellation() || backtrack.cancellation() -> TerminationReason.Cancelled
+                scope.resource != null -> TerminationReason.RepresentationDeclined
+                scope.stopped -> scope.reason()
+                stop() -> TerminationReason.Cancelled
+                budget?.exhausted() == true -> TerminationReason.BudgetExhausted
+                terminal is BnbTerminal.Stopped -> terminal.reason
+                else -> TerminationReason.RepresentationDeclined
+            },
+            stats,
         )
     }
-    return RegionGraphBuild.Ready(SpatialExpressionGraph(columns, rows, ops, objective = null))
-}
-
-private fun disequalitySides(
-    atoms: List<PolynomialAtom>,
-    arithmetic: PolynomialArithmetic,
-): Sequence<List<PolynomialAtom>> = sequence {
-    val disequalities = atoms.indices.filter { atoms[it].relation == PolynomialRelation.NE }
-    val sides = BooleanArray(disequalities.size)
-    val current = atoms.toMutableList()
-    for (index in disequalities) {
-        arithmetic.step()
-        current[index] = atoms[index].copy(relation = PolynomialRelation.LT)
-    }
-    while (true) {
-        arithmetic.step()
-        yield(current)
-        var cursor = sides.lastIndex
-        while (cursor >= 0 && sides[cursor]) {
-            arithmetic.step()
-            sides[cursor] = false
-            val index = disequalities[cursor--]
-            current[index] = atoms[index].copy(relation = PolynomialRelation.LT)
-        }
-        if (cursor < 0) break
-        sides[cursor] = true
-        val index = disequalities[cursor]
-        current[index] = atoms[index].copy(relation = PolynomialRelation.GT)
-    }
+    return PolynomialTheoryExecution(
+        result,
+        PolynomialTheoryStats(workSpent = scope.work),
+        scope.resource,
+        nativeWorkScope = "numerical-nonlinear-integer",
+    )
 }

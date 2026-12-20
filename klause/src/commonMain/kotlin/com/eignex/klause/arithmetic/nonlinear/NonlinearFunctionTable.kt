@@ -922,19 +922,6 @@ internal object NonlinearFunctionTable {
         if (args.any { it.isEmpty } || image.isEmpty) return emptyList()
         arithmetic.step()
         val a0 = anchor?.getOrNull(0)
-        fun boundedLine(
-            domain: RationalEnclosure,
-            slope: BigFraction,
-            intercept: BigFraction,
-            upper: Boolean,
-        ): ExactLinearCut? =
-            if (roundCoefficients) arithmetic.exactBoundedLine(domain, slope, intercept, upper)
-            else ExactLinearCut(
-                intArrayOf(0),
-                listOf(if (upper) slope.negated() else slope),
-                if (upper) BigFraction.ONE else BigFraction.MINUS_ONE,
-                if (upper) intercept else intercept.negated(),
-            )
         return when (op) {
             NonlinearOperator.Square -> {
                 val box = args[0]
@@ -1014,13 +1001,8 @@ internal object NonlinearFunctionTable {
                 // Global supporting line exp(x) >= x + 1
                 cuts +=
                     ExactLinearCut(intArrayOf(0), listOf(BigFraction.ONE), BigFraction.MINUS_ONE, BigFraction.MINUS_ONE)
-                val domain = args[0].toEnclosure()
-                if (domain != null && !domain.isPoint) {
-                    val mid = arithmetic.divide(arithmetic.add(domain.lower, domain.upper), BigFraction.ofLong(2L))
-                    val at = a0?.takeIf { domain.contains(it) } ?: mid
-                    val rel = arithmetic.expRelaxation(domain, at, terms)
-                    boundedLine(domain, rel.lowerSlope, rel.lowerIntercept, upper = false)?.let(cuts::add)
-                    boundedLine(domain, rel.upperSlope, rel.upperIntercept, upper = true)?.let(cuts::add)
+                addExactRelaxationCuts(cuts, args[0], a0, arithmetic, roundCoefficients) { d, at ->
+                    arithmetic.expRelaxation(d, at, terms)
                 }
                 cuts
             }
@@ -1050,12 +1032,10 @@ internal object NonlinearFunctionTable {
                 cuts +=
                     ExactLinearCut(intArrayOf(0), listOf(BigFraction.MINUS_ONE), BigFraction.ONE, BigFraction.MINUS_ONE)
                 val domain = args[0].toEnclosure()
-                if (domain != null && !domain.isPoint && domain.lower.signum() > 0) {
-                    val mid = arithmetic.divide(arithmetic.add(domain.lower, domain.upper), BigFraction.ofLong(2L))
-                    val at = a0?.takeIf { domain.contains(it) } ?: mid
-                    val rel = arithmetic.logRelaxation(domain, at, terms)
-                    boundedLine(domain, rel.lowerSlope, rel.lowerIntercept, upper = false)?.let(cuts::add)
-                    boundedLine(domain, rel.upperSlope, rel.upperIntercept, upper = true)?.let(cuts::add)
+                if (domain != null && domain.lower.signum() > 0) {
+                    addExactRelaxationCuts(cuts, args[0], a0, arithmetic, roundCoefficients) { d, at ->
+                        arithmetic.logRelaxation(d, at, terms)
+                    }
                 }
                 cuts
             }
@@ -1085,30 +1065,14 @@ internal object NonlinearFunctionTable {
                     arithmetic.multiply(s, oneMinusS)
                 },
             )
-            NonlinearOperator.Sin -> {
-                val domain = args[0].toEnclosure() ?: return emptyList()
-                if (domain.isPoint) emptyList()
-                else {
-                    val at = a0?.takeIf { domain.contains(it) }
-                        ?: arithmetic.divide(arithmetic.add(domain.lower, domain.upper), BigFraction.ofLong(2L))
-                    val rel = arithmetic.trigRelaxation(domain, at, terms, cosine = false)
-                    listOfNotNull(
-                        boundedLine(domain, rel.lowerSlope, rel.lowerIntercept, upper = false),
-                        boundedLine(domain, rel.upperSlope, rel.upperIntercept, upper = true),
-                    )
+            NonlinearOperator.Sin -> buildList(2) {
+                addExactRelaxationCuts(this, args[0], a0, arithmetic, roundCoefficients) { d, at ->
+                    arithmetic.trigRelaxation(d, at, terms, cosine = false)
                 }
             }
-            NonlinearOperator.Cos -> {
-                val domain = args[0].toEnclosure() ?: return emptyList()
-                if (domain.isPoint) emptyList()
-                else {
-                    val at = a0?.takeIf { domain.contains(it) }
-                        ?: arithmetic.divide(arithmetic.add(domain.lower, domain.upper), BigFraction.ofLong(2L))
-                    val rel = arithmetic.trigRelaxation(domain, at, terms, cosine = true)
-                    listOfNotNull(
-                        boundedLine(domain, rel.lowerSlope, rel.lowerIntercept, upper = false),
-                        boundedLine(domain, rel.upperSlope, rel.upperIntercept, upper = true),
-                    )
+            NonlinearOperator.Cos -> buildList(2) {
+                addExactRelaxationCuts(this, args[0], a0, arithmetic, roundCoefficients) { d, at ->
+                    arithmetic.trigRelaxation(d, at, terms, cosine = true)
                 }
             }
             NonlinearOperator.Tan -> {
@@ -1155,17 +1119,9 @@ internal object NonlinearFunctionTable {
                     },
                 )
             }
-            NonlinearOperator.Atan -> {
-                val domain = args[0].toEnclosure() ?: return emptyList()
-                if (domain.isPoint) emptyList()
-                else {
-                    val at = a0?.takeIf { domain.contains(it) }
-                        ?: arithmetic.divide(arithmetic.add(domain.lower, domain.upper), BigFraction.ofLong(2L))
-                    val rel = arithmetic.atanRelaxation(domain, at, terms)
-                    listOfNotNull(
-                        boundedLine(domain, rel.lowerSlope, rel.lowerIntercept, upper = false),
-                        boundedLine(domain, rel.upperSlope, rel.upperIntercept, upper = true),
-                    )
+            NonlinearOperator.Atan -> buildList(2) {
+                addExactRelaxationCuts(this, args[0], a0, arithmetic, roundCoefficients) { d, at ->
+                    arithmetic.atanRelaxation(d, at, terms)
                 }
             }
             is NonlinearOperator.Atan2 -> exactAtan2Estimators(args[0], args[1], anchor, arithmetic, terms)
@@ -1813,6 +1769,36 @@ internal object NonlinearFunctionTable {
             }
         }
         return listOf(newBase, newExp)
+    }
+
+    private inline fun addExactRelaxationCuts(
+        out: MutableList<ExactLinearCut>,
+        box: ExactBox,
+        anchor: BigFraction?,
+        arithmetic: TranscendentalArithmetic,
+        roundCoefficients: Boolean,
+        relax: (RationalEnclosure, BigFraction) -> com.eignex.klause.arithmetic.transcendental.LinearRelaxation,
+    ) {
+        val domain = box.toEnclosure() ?: return
+        if (domain.isPoint) return
+        val at = anchor?.takeIf { domain.contains(it) }
+            ?: arithmetic.divide(arithmetic.add(domain.lower, domain.upper), BigFraction.ofLong(2L))
+        val rel = relax(domain, at)
+        fun emit(slope: BigFraction, intercept: BigFraction, upper: Boolean) {
+            val cut = if (roundCoefficients) {
+                arithmetic.exactBoundedLine(domain, slope, intercept, upper)
+            } else {
+                ExactLinearCut(
+                    intArrayOf(0),
+                    listOf(if (upper) slope.negated() else slope),
+                    if (upper) BigFraction.ONE else BigFraction.MINUS_ONE,
+                    if (upper) intercept else intercept.negated(),
+                )
+            }
+            cut?.let(out::add)
+        }
+        emit(rel.lowerSlope, rel.lowerIntercept, upper = false)
+        emit(rel.upperSlope, rel.upperIntercept, upper = true)
     }
 
     private fun exactIntPowerEstimators(
