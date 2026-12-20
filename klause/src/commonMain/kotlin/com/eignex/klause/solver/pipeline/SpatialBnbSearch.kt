@@ -627,9 +627,8 @@ internal object SpatialBnbGraphBuilder {
             is LinearStorage.Float64 -> {
                 val discCount = factor.boolLits.size + factor.vars.size
                 if (!fillTerms { k ->
-                        val d = if (k < discCount) storage.discreteCoefficients.at(k)
-                        else storage.realCoefficients.at(k - discCount)
-                        BigFraction.ofDouble(d)
+                        if (k < discCount) storage.discreteCoefficients.exactAt(k)
+                        else storage.realCoefficients.exactAt(k - discCount)
                     }
                 ) return false
                 when (val acc = storage.accepted) {
