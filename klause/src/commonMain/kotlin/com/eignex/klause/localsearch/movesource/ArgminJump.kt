@@ -49,9 +49,10 @@ class ArgminJump(
         repeat(candidateVars) {
             val fid = state.violated.random(state.rng)
             val scope = state.problem.factors[fid]
+            val reals = scope.variables.reals
             val sInt = scope.intVars.size
             val sBool = scope.boolVars.size
-            val sReal = scope.realVars.size
+            val sReal = reals.size
             val total = sInt + sBool + sReal
             if (total == 0) return@repeat
             val pick = state.rng.nextInt(total)
@@ -68,7 +69,7 @@ class ArgminJump(
                     candidates.addChannelingBoolFlip(state, v)
                 }
                 else -> {
-                    val r = scope.realVars[pick - sInt - sBool]
+                    val r = reals[pick - sInt - sBool]
                     if (!visited.add(nBool + nInt + r)) return@repeat
                     collectRealJumps(state, r, candidates)
                 }

@@ -85,9 +85,10 @@ class StallPerturbation(private val perturbAfter: Int) : (LocalSearchState) -> M
         if (state.violated.isEmpty()) return null
         val fid = state.violated.random(state.rng)
         val scope = state.problem.factors[fid]
+        val reals = scope.variables.reals
         val nInt = scope.intVars.size
         val nBool = scope.boolVars.size
-        val nReal = scope.realVars.size
+        val nReal = reals.size
         val total = nInt + nBool + nReal
         if (total == 0) return null
         val pick = state.rng.nextInt(total)
@@ -105,7 +106,7 @@ class StallPerturbation(private val perturbAfter: Int) : (LocalSearchState) -> M
             if (!state.moveSink.allowsBool(v)) return null
             return Move.BoolFlip(v)
         }
-        val r = scope.realVars[pick - nInt - nBool]
+        val r = reals[pick - nInt - nBool]
         val lo = state.problem.realLower[r]
         val hi = state.problem.realUpper[r]
         if (lo == hi) return null
