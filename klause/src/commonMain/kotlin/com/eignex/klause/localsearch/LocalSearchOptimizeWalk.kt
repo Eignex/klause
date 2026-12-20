@@ -107,11 +107,6 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
         )
     }
 
-    suspend fun restartWalk() {
-        val anchor = restartAnchor()
-        restartAndRepair(state, anchor, params, checkpoint, ::reportProgress, freshRootLpSeed(anchor))
-    }
-
     while (totalFlips < maxFlips) {
         progress.observeResidual()
         while (checkpoint?.shouldPause(totalFlips) == true) {
@@ -252,7 +247,10 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                         cancelCountdown = 0
                         continue
                     }
-                    restartWalk()
+                    val anchor = restartAnchor()
+                    restartAndRepair(
+                        state, anchor, params, checkpoint, ::reportProgress, freshRootLpSeed(anchor),
+                    )
                     checkInitialCompletion = bestSample == null && completesStarts
                     restartCount++
                     flipsSinceRestart = 0
@@ -296,7 +294,10 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                     }
                     restarts.onLocalOptimum(state, state.assignment.snapshot(), obj)
                     traceEnd(RepairEndpoint.FeasibleStall, state)
-                    restartWalk()
+                    val anchor = restartAnchor()
+                    restartAndRepair(
+                        state, anchor, params, checkpoint, ::reportProgress, freshRootLpSeed(anchor),
+                    )
                     checkInitialCompletion = bestSample == null && completesStarts
                     stallCount++
                     restartCount++
@@ -346,7 +347,10 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                     feasibleMisses = 0
                     restarts.onLocalOptimum(state, state.assignment.snapshot(), obj)
                     traceEnd(RepairEndpoint.PolicyLocalOptimum, state)
-                    restartWalk()
+                    val anchor = restartAnchor()
+                    restartAndRepair(
+                        state, anchor, params, checkpoint, ::reportProgress, freshRootLpSeed(anchor),
+                    )
                     checkInitialCompletion = bestSample == null && completesStarts
                     stallCount++
                     restartCount++
@@ -357,7 +361,8 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
             }
         }
         if (restarts.shouldRestart(flipsSinceRestart)) {
-            restartWalk()
+            val anchor = restartAnchor()
+            restartAndRepair(state, anchor, params, checkpoint, ::reportProgress, freshRootLpSeed(anchor))
             checkInitialCompletion = bestSample == null && completesStarts
             restartCount++
             flipsSinceRestart = 0
@@ -375,7 +380,8 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                 cancelCountdown = 0
                 continue
             }
-            restartWalk()
+            val anchor = restartAnchor()
+            restartAndRepair(state, anchor, params, checkpoint, ::reportProgress, freshRootLpSeed(anchor))
             checkInitialCompletion = bestSample == null && completesStarts
             restartCount++
             flipsSinceRestart = 0
