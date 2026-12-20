@@ -284,4 +284,19 @@ class RealDifferenceFragmentsTest {
         assertSame(problem, prepared)
         assertFalse(prepared.factors.any { it is DifferenceSystem })
     }
+
+    @Test
+    fun `real difference extraction should skip element guards outside admitted integers`() {
+        val problem = Problem(0, 1, arrayOf(IntDomain(0, 1)), arrayOf(
+            Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
+                LinearOp.LE, BigFraction.ONE),
+            Element.real(0, 0, doubleArrayOf(0.0, 2.0), indexOffset = 0),
+        ), numRealVars = 1, realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY))
+
+        val system = assertNotNull(problem.realDifferenceSystem(ExecutionControl.Never, admitsIndexVar = { false }))
+
+        assertTrue(system.indexGuards.isEmpty())
+        assertEquals(1, system.edges.size)
+    }
 }

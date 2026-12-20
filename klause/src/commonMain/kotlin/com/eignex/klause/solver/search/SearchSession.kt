@@ -472,10 +472,11 @@ class SearchSession(
                 }
                 trail.pendingAssertions.removeFirst()
             }
-            val result = runComponents { it.propagate(this) }
-            if (result !is ComponentResult.Consistent) return result
             val learned = propagateLearnedClauses()
             if (learned !is ComponentResult.Consistent) return learned
+            if (trail.pendingAssertions.isNotEmpty()) continue
+            val result = runComponents(stopOnPublication = true) { it.propagate(this) }
+            if (result !is ComponentResult.Consistent) return result
             if (trail.pendingAssertions.isEmpty() && !selfPublicationsPending) return ComponentResult.Consistent
         }
     }
@@ -879,7 +880,10 @@ class SearchSession(
         learning.learn(literals, this)
     }
 
-    private fun runComponents(call: (SearchComponent) -> ComponentResult): ComponentResult {
+    private fun runComponents(
+        stopOnPublication: Boolean = false,
+        call: (SearchComponent) -> ComponentResult,
+    ): ComponentResult {
         singleComponent?.let { component ->
             activeComponent = component
             val result = call(component)
@@ -895,6 +899,9 @@ class SearchSession(
             val result = call(component)
             activeComponent = null
             if (result !is ComponentResult.Consistent) return recordConflict(component, result)
+            if (stopOnPublication && (trail.pendingAssertions.isNotEmpty() || selfPublicationsPending)) {
+                break
+            }
         }
         return ComponentResult.Consistent
     }

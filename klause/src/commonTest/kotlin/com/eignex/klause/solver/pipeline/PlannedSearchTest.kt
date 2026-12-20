@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.NValue
+import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -232,6 +233,26 @@ class PlannedSearchTest {
                 assertEquals(0L, sibling.session.intLowerBound(HYBRID_Z))
                 assertEquals(6L, sibling.session.intUpperBound(HYBRID_Z))
             }
+        }
+    }
+
+    @Test
+    fun `open linear search should attach exact real difference propagation to its finite component`() {
+        val parsed = SmtLib.parse(
+            """
+            (set-logic QF_LRA)
+            (declare-const b Bool)
+            (declare-const x Real)
+            (declare-const y Real)
+            (assert b)
+            (assert (< (ite b x y) x))
+            """.trimIndent(),
+        )
+        val model = parsed.model
+        val plan = model.componentPlan()
+
+        plan.search(model, plan.cpSourceDomains(model), maxChecks = 0).use { planned ->
+            assertIs<ComponentResult.Conflict>(planned.session.initialize())
         }
     }
 
