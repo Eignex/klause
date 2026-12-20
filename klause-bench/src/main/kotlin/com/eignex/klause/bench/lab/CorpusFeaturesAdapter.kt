@@ -44,8 +44,14 @@ internal object CorpusFeaturesSuite : BenchSuite {
         val index = requireNotNull(CommittedCorpusIndexes.load(collection)) {
             "no committed corpus index for '$collection'"
         }
+        val filterPaths = request.parameters["paths"]
+            ?.split(',')
+            ?.map(String::trim)
+            ?.filter(String::isNotEmpty)
+            ?.toSet()
         val inputs = index.files
             .filter { !it.path.endsWith(CorpusFiles.SUFFIX) }
+            .filter { filterPaths == null || it.path in filterPaths }
             .filter { entry ->
                 val ext = entry.path.substringAfterLast('.', "")
                 val format = CommittedCorpusFeatures.formatForExtension(ext)
