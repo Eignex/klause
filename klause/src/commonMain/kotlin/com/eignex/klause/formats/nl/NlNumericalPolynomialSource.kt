@@ -12,6 +12,7 @@ import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceElementaryFunction
 import com.eignex.klause.ir.SourceSemanticsOwner
 import com.eignex.klause.lowering.PolynomialQuadraticLifting
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.and
@@ -138,6 +139,15 @@ internal class NlNumericalPolynomialSource(
                                 select(scopedPredicate(guard), argument, zero)
                             } ?: argument
                             graph.circular(definition.function, selected)
+                        }
+
+                        is NlNumericalDefinition.Elementary -> {
+                            val argument = lifting.coordinate(capture(definition.argument))
+                            val safeDefault = if (definition.function == SourceElementaryFunction.ACOSH) unit else zero
+                            val selected = definition.activeWhen?.let { guard ->
+                                select(scopedPredicate(guard), argument, safeDefault)
+                            } ?: argument
+                            graph.elementary(definition.function, selected)
                         }
 
                         is NlNumericalDefinition.Atan2 -> {
@@ -309,6 +319,16 @@ internal sealed interface NlNumericalDefinition {
     data class Circular(
         override val id: Int,
         val function: CircularFunction,
+        val argument: PolynomialExpression,
+        override val activeWhen: NlEvaluationGuard? = null,
+    ) : Partial {
+        override val operands: List<PolynomialExpression> get() = listOf(argument)
+        override fun guardedBy(guard: NlEvaluationGuard): Partial = copy(activeWhen = guard)
+    }
+
+    data class Elementary(
+        override val id: Int,
+        val function: SourceElementaryFunction,
         val argument: PolynomialExpression,
         override val activeWhen: NlEvaluationGuard? = null,
     ) : Partial {

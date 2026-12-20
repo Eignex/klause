@@ -48,7 +48,7 @@ internal fun prepareNumericalQuadraticSource(
         it is SourceExponentialFunction && it.base == BigFraction.ONE
     }
     val hasSpatialFunctions = view.exponentialCoordinates.isNotEmpty() || view.circularCoordinates.isNotEmpty() ||
-        view.atan2Coordinates.isNotEmpty()
+        view.atan2Coordinates.isNotEmpty() || view.elementaryCoordinates.isNotEmpty()
     val prepared = PreparedLinearSource(view, objective, claimsCoverTolerance = false,
         acceptedObjectiveBound = null, quadratic = quadratic, functionReals = functionReals,
         workingToleranceDeclarations = bands.variableValues.takeIf {

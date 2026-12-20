@@ -28,7 +28,8 @@ class QuadraticSourceProblem internal constructor(
     }
     internal val hasSourceAnalyticFunction = this.definitions.any {
         (it is QuadraticSourceDefinition.Exponential || it is QuadraticSourceDefinition.Logarithm ||
-            it is QuadraticSourceDefinition.Circular || it is QuadraticSourceDefinition.Atan2) &&
+            it is QuadraticSourceDefinition.Circular || it is QuadraticSourceDefinition.Atan2 ||
+            it is QuadraticSourceDefinition.Elementary) &&
             it.result < linearized.variableValues.size
     }
 
@@ -108,6 +109,16 @@ internal class SourceCircularFunction(
     override val base: BigFraction? get() = null
 }
 
+internal enum class SourceElementaryFunction {
+    LOGISTIC,
+    SINH,
+    COSH,
+    TANH,
+    ASINH,
+    ACOSH,
+    ATANH,
+}
+
 internal sealed interface QuadraticSourceDefinition {
     val result: Int
 
@@ -123,6 +134,12 @@ internal sealed interface QuadraticSourceDefinition {
 
     data class Circular(val function: CircularFunction, val argument: Int, override val result: Int) :
         QuadraticSourceDefinition
+
+    data class Elementary(
+        val function: SourceElementaryFunction,
+        val argument: Int,
+        override val result: Int,
+    ) : QuadraticSourceDefinition
 
     data class Atan2(
         val ordinate: Int,

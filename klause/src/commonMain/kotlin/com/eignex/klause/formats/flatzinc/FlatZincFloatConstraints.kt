@@ -266,6 +266,13 @@ internal fun FlatZincCompiler.emitFloatAbs(c: FznConstraint) {
     factors.add(Abs.real(x.varId, y.varId))
 }
 
+internal fun FlatZincCompiler.emitFloatUnaryFunction(c: FznConstraint, kind: RealFunction.Kind) {
+    expectArity(c, 2)
+    val x = resolveFloatElement(c.args[0], "__float_fn_arg_${floatVars.size}")
+    val y = resolveFloatElement(c.args[1], "__float_fn_res_${floatVars.size}")
+    factors.add(RealFunction(kind, x.varId, y.varId))
+}
+
 internal fun FlatZincCompiler.emitArrayFloatElement(c: FznConstraint) = emitFloatSelection(c)
 
 internal fun FlatZincCompiler.evalFloatVarArray(e: FznExpr): List<FloatCoordinate> = when (e) {

@@ -1,10 +1,167 @@
 # 19. Nonlinear arithmetic
 
-Nonlinear services meet at certified linear envelopes and exact polynomial real
-completion. Nonlinear integer search fixes integer candidates before completing
-reals; the polynomial theory interleaves envelope refinement with cylindrical
-algebraic decomposition (CAD); the transcendental theory weakens
-functions into polynomial constraints and checks proposals against the originals.
+Nonlinear services meet at spatial branch-and-bound over a shared expression-graph
+function table, certified linear envelopes and exact polynomial real completion.
+Nonlinear integer search fixes integer candidates before completing reals; spatial
+branch-and-bound narrows real boxes alongside Boolean and integer decisions in the
+shared [modular branch-and-bound engine](09-search.md#modular-branch-and-bound); the
+polynomial theory interleaves envelope refinement with cylindrical algebraic
+decomposition (CAD); the transcendental theory weakens functions into polynomial and
+linear constraints and checks proposals against the originals.
+
+## Spatial branch-and-bound
+
+Nonlinear real constraints run as a spatial module of `BnbEngine`. Real coordinates
+involved in nonlinear relations carry live box bounds `[l, u]` in the shared tree;
+purely linear real columns remain LP-only and are never branched on.
+
+### Expression graph and function table
+
+Every nonlinear expression from LP, MPS, AMPL NL, FlatZinc or SMT-LIB lowers to a DAG
+of elementary operations over real columns (sums, products, squares, fixed integer and
+rational powers, variable powers, signed powers, reciprocals and quotients, principal
+roots, `exp`, `log`, `log2`, `log10`, `loga`, `logistic`, circular functions `sin`,
+`cos`, `tan`, inverse circular `asin`, `acos`, `atan`, `atan2`, hyperbolic `sinh`,
+`cosh`, `tanh`, inverse hyperbolic `asinh`, `acosh`, `atanh`, and norms).
+
+One operator table supplies three uniform operations per function, parameterized by
+arithmetic mode (outward binary64 intervals in numerical mode; certified
+`RationalEnclosure` intervals in exact mode):
+
+1. **Forward interval evaluation.** Given operand boxes, returns a sound outward
+   enclosure of the function image, or an empty conflict when the operand boxes lie
+   outside the function's defined domain (for example, nonpositive arguments to `log`,
+   zero divisor in a reciprocal or quotient, negative radicands in even roots, or
+   arguments outside `[-1, 1]` for `asin` and `acos`).
+2. **Backward bound propagation.** Given operand boxes and the live result box,
+   intersects each operand box with an outward enclosure of its preimage restricted to
+   the function's domain. An empty intersection refutes the node.
+3. **Linear estimator.** Given operand boxes, the result box and an optional LP point,
+   emits valid affine under- and over-estimators of the operator over the active box
+   (McCormick envelopes for bilinear products, endpoint tangents and secants for convex
+   or concave operators, piecewise or mean-value affine strips for nonconvex operators,
+   and separating tangents at an infeasible LP point). Every row is valid over the
+   current box and attached as a scoped `BnbLocalRow` that retracts on node exit.
+
+Adding a function adds one table entry and its enclosure tests, not a new search path.
+Exact and numerical modes read the same table.
+
+### Shared tree search and node propagation
+
+Boolean, integer and nonlinear real coordinates share one `BnbEngine` tree. At each
+node, before solving the warm-started node LP:
+
+1. Finite-domain propagation narrows Boolean and integer coordinates from the node's
+   discrete bound changes.
+2. Forward and backward bound tightening (FBBT) iterates over the expression graph to a
+   bounded fixpoint, propagating tighter bounds between discrete coordinates, real
+   operands and auxiliary expression nodes.
+3. The operator table refreshes each active operator's scoped linear estimators for the
+   node's tightened box and installs them as `BnbLocalRow` entries in the node LP.
+4. The node LP solves warm-started from its parent basis. When an active nonlinear
+   operator has an unbounded operand that blocks splitting, optimization-based bound
+   tightening (OBBT) minimizes and maximizes that column over the current relaxation.
+
+Branching selects between fractional discrete columns and violated nonlinear real
+columns in the same tree, using reliability pseudocosts and operator violation scores.
+No spatial split waits for Boolean or integer coordinates to be pinned; a real-bound
+split can prune an infeasible or dominated integer subtree immediately. Each real split
+partitions an operand box `[l, u]` at a split point `m` into closed children `[l, m]`
+and `[m, u]` that cover the parent, keeping any strict inequality semantics on the
+separating predicate.
+
+### Real-bound explanations and conflict learning
+
+A real-bound decision (`x <= m` or `x >= m`) or FBBT tightening is represented as a
+`SourceBoundAtom` when it participates in shared conflict analysis. Each FBBT
+deduction or conflict records the premises it read: active Boolean guards, discrete
+bounds and the exact real-column endpoints that produced the empty box or narrowed
+interval. LP bound prunes and Farkas infeasibility cite the active real and discrete
+box endpoints with nonzero dual multipliers.
+
+Conflict analysis distinguishes clausal learning from cutting-planes integer row
+learning:
+
+- **Clausal learning.** A conflict that rests on real-bound premises may learn a clause
+  over explainable `SearchAtom`s (Boolean literals, integer bound atoms and registered
+  real-bound atoms). When every real-bound premise in a refutation is root-valid or
+  resolved away through FBBT reasons, the learned clause names only discrete atoms and
+  prunes sibling discrete subtrees directly. If any required premise cannot be named as
+  an atom (for example, an unnameable tolerance slack or an unexplained heuristic
+  prune), the conflict steps back chronologically and learns nothing.
+- **Integer row learning.** Cutting-planes row learning divides and rounds row
+  coefficients and right-hand sides using integrality, which is sound only when every
+  column in the combined row is integer or Boolean. Any conflict whose premise chain
+  includes a real-column bound or a real-valued nonlinear or LP reason must not enter
+  integer-row rounding or seed an integer cutting-planes derivation; it declines
+  arithmetic row derivation and falls back to clausal learning or chronological
+  backtracking.
+- **Numerical-mode scope.** Under positive feasibility tolerance, float FBBT and float
+  LP refutations use outward-rounded enclosures of the tolerance-widened model and
+  never call exact certification. Any clause derived from those refutations stays local
+  to the numerical session and is never exported as an exact source proof.
+
+### Bisection termination under feasibility tolerance
+
+In numerical mode (positive `SourceTolerance`), a spatial node closes without further
+bisection when any of the following holds:
+
+1. **Infeasibility.** Outward FBBT empties a box or violates a hard domain condition,
+   or the float node LP is infeasible.
+2. **Bound or optimality-gap closure.** The node LP dual bound reaches or closes the
+   declared `OptimalityTolerance` (absolute or relative) against the best source-checked
+   incumbent.
+3. **Source-verified witness.** The node LP point, or a primal repair evaluated through
+   the expression graph, passes the original-source check under the declared
+   `SourceTolerance`, updating the incumbent (and closing a satisfaction query or a leaf
+   whose gap is now closed).
+4. **Minimum box width or uncloseable open side.** Every real operand of every violated
+   nonlinear operator has shrunk to a box whose width falls at or below the tolerance
+   floor `max(eps_width, ulp_floor)` (where `eps_width` scales with the feasibility
+   tolerance and `max(1, |m|)` and `ulp_floor` prevents splitting when the midpoint
+   equals an endpoint in binary64), or an unbounded side cannot be closed by FBBT/OBBT
+   and admits no verified improving recession ray.
+
+Stopping under rule 4 never silently prunes an unrefuted box: the engine marks the
+node indeterminate, withholds UNSAT and global optimality proofs, and returns `UNKNOWN`
+(or the best source-checked incumbent found so far).
+
+### Exact mode
+
+Under zero feasibility tolerance (`--exact`, zero source tolerance,
+`--source-tolerance-envelope true` or SMT-LIB), spatial branch-and-bound reads the same
+operator table through certified `RationalEnclosure` arithmetic (`TranscendentalArithmetic`
+and `BigFraction`). Every forward box, backward preimage and dyadic-rounded linear
+estimator is mathematically certified outward without floating-point arithmetic, and
+every node LP is solved and certified by the exact LP engine.
+
+Exact mode never stops bisection on a positive width floor: a box is refuted only by an
+exact empty interval intersection or a certified exact LP Farkas/dual bound proof, and
+a witness is accepted only after exact original-source verification (rational,
+`AlgebraicReal` or symbolic `ExactRealValue` through symbolic repair or CAD completion).
+If exact spatial refinement exhausts its work, coefficient-bit or node allowance on a
+polynomial subproblem, it delegates the remaining region to exact CAD completion; any
+still-unresolved node withholds UNSAT and global optimality claims.
+
+### Unified nonlinear worker adapter
+
+Quadratic, polynomial and transcendental real models share one nonlinear worker
+adapter (`NonlinearRealWorkerAdapter`) for standalone execution, portfolio worker
+scheduling, slice/cancellation plumbing and local-search / ALNS neighborhood repair.
+
+Numerical nonlinear real execution (`NumericalPolynomialExecution`) runs through
+`SpatialBnbGraphBuilder` and `SpatialBnbAdapter` in `BnbEngine` using the unified
+`NonlinearFunctionTable` directly for products, powers, roots, exponentials,
+logarithms, circulars, `atan2`, hyperbolic/inverse-hyperbolic/logistic functions,
+norms and extrema. Exact transcendental mode retains `TranscendentalLpSearch`
+and `TranscendentalObjectiveQuery` alongside the unified function table
+(`TranscendentalLpEnvelope` delegates certified forward enclosures and linear
+estimators to `NonlinearFunctionTable`) because exact symbolic cutoff ordering,
+algebraic root sharing and CAD completion require exact symbolic comparison and
+exact-only cutoff semantics that numerical tolerances do not share. Numerical
+nonlinear integer satisfaction (`NumericalNonlinearInteger`) retains a slim
+polynomial-only `NumericalPolynomialSearch` over arbitrary `PolynomialRealFormula`
+Boolean regions for fixed open-integer tuples.
 
 ## Nonlinear integer arithmetic
 
@@ -210,22 +367,23 @@ retains the combined polynomial value. The witness checks products and functions
 from the original coordinates and evaluates the objective in source units. Wide
 polynomial values use outward bounds for the source residual check.
 Function envelopes retain private argument and image coordinates. Their outward
-bounds and affine strips respect each function's domain and evaluation guard.
-The original-source check rebuilds principal algebraic and symbolic values from
-the reported declarations and certifies residuals with outward enclosures under
-its witness-check allowance. Objectives use their source values and outward
-endpoints to check the numerical gap.
+bounds and affine strips respect each function's domain and evaluation guard,
+with Payne-Hanek multi-precision quarter-turn reduction for large circular
+arguments. The original-source check rebuilds principal algebraic and symbolic
+values from the reported declarations and certifies residuals with outward
+enclosures under its witness-check allowance. Objectives use their source values
+and outward endpoints to check the numerical gap.
 
-The frontier tightens open sides by optimizing individual columns over the envelope.
-For a square, an upper bound on the lifted result also gives a radius for its operand.
-For a product, bounds on the result and an operand bounded away from zero
-can bound the other operand.
-A finite corner gives a product envelope plane even when the box has an open side.
-Each split covers its parent with two closed intervals and rebuilds the envelopes over
-the child boxes. An incumbent closes a box when its LP bound reaches the source
-optimality gap. A box that needs an open side the LP cannot close, or a stop that
-leaves boxes in the frontier, withholds a completed verdict unless a checked
-improving ray establishes unboundedness.
+`SpatialBnbAdapter` runs FBBT across linear rows, active guarded rows and all
+`NonlinearFunctionTable` operators at every node, adds scoped linear estimators
+and tangent cuts to the warm-started `BnbNodeLpDriver`, and tightens open
+nonlinear arguments through OBBT before splitting.
+Each split covers its parent with two closed intervals and rebuilds scoped
+estimators over the child boxes. An incumbent closes a node when its float LP
+dual bound (`FloatDeductionCertificate`) reaches the source optimality gap.
+A node that hits the minimum box width floor, needs an open side the LP cannot
+close, or stops early marks an unresolved leaf and withholds a completed verdict
+unless a checked improving ray establishes unboundedness.
 
 A numerical ray for a source with direct logistic constraints needs original-source
 qualification, including fixed discrete coordinates, source affine slopes and the
@@ -435,7 +593,8 @@ of matching functions to argument comparisons, and polynomial arguments use the
 shared product envelopes. Exact source argument identities and certified ranges
 can strengthen the relaxation.
 
-Rejected LP points can trigger affine cuts from
+Rejected LP points can trigger affine cuts from the unified
+[nonlinear function table](#unified-nonlinear-function-table) backed by
 [certified enclosures](22-exact-arithmetic.md#certified-transcendental-enclosures).
 Each cut uses the argument bounds proved in its LP scope. Bounded lines can use
 coefficients rounded outward over that interval. Refinement tries the original

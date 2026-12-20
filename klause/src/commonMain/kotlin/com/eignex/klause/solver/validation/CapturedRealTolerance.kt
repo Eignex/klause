@@ -1,11 +1,14 @@
 package com.eignex.klause.solver.validation
 
+import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
+import com.eignex.klause.arithmetic.nonlinear.outwardRealBox
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
+import com.eignex.klause.factor.arithmetic.RealFunction
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
@@ -285,6 +288,7 @@ internal fun Factor.toleranceReading(): ToleranceReading? = when (this) {
     is Element -> if (isReal) ToleranceReading.COORDINATES else null
     is Product -> if (!isInteger) ToleranceReading.COORDINATES else null
     is Power -> if (base is Power.Coordinate.Real) ToleranceReading.COORDINATES else null
+    is RealFunction -> ToleranceReading.COORDINATES
     is Linear -> ToleranceReading.ROWS
     else -> when (val form = linearForm) {
         is LinearForm.Conjunction -> ToleranceReading.ROWS
@@ -349,6 +353,7 @@ private class ToleranceWitness(
                 product(factor) ?: return Verification.Indeterminate("tolerance choice check cancelled")
             } else return rows(id, factor)
             is Power -> power(factor) ?: return Verification.Indeterminate("tolerance power check unavailable")
+            is RealFunction -> realFunction(factor) ?: return Verification.Indeterminate("tolerance function check cancelled")
             else -> return rows(id, factor)
         }
         if (cancellation()) return Verification.Indeterminate("tolerance relation check cancelled")
@@ -459,6 +464,21 @@ private class ToleranceWitness(
             1 -> residual(result, base)
             else -> powerResidual(result, base, factor.exponent)
         }
+    }
+
+    private fun realFunction(factor: RealFunction): Boolean? {
+        val args = List(factor.arguments.size) { reals[factor.arguments[it]].outwardRealBox() }
+        val img = NonlinearFunctionTable.forwardNumerical(factor.toNonlinearOperator(), args) {
+            cancellation.charge(1)
+        }
+        if (cancellation()) return null
+        if (img.isEmpty || !img.isBounded) return false
+        val actual = reals[factor.result]
+        val imgLo = BigFraction.ofDouble(img.lower) ?: return false
+        val imgHi = BigFraction.ofDouble(img.upper) ?: return false
+        val slackLo = capturedSourceSlack(policy, imgLo)
+        val slackHi = capturedSourceSlack(policy, imgHi)
+        return actual >= imgLo - slackLo && actual <= imgHi + slackHi
     }
 
     // `result = base^exponent` read as a residual row. Beyond `EXACT_WITNESS_POWER_BITS`, bit lengths can resolve

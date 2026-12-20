@@ -73,9 +73,10 @@ class LpTest {
             SemanticOverrides(feasibilityTolerance = tolerance),
         )
 
-        val error = assertFailsWith<IllegalArgumentException> { model.numericalFunctionSource() }
+        val source = assertNotNull(model.numericalFunctionSource())
 
-        assertEquals("nonlinear POW requires a constant operand", error.message)
+        assertTrue(source.definitions.any { it is com.eignex.klause.ir.QuadraticSourceDefinition.Logarithm })
+        assertTrue(source.definitions.any { it is com.eignex.klause.ir.QuadraticSourceDefinition.Exponential })
     }
 
     @Test

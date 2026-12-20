@@ -1,8 +1,6 @@
 package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.klause.arithmetic.transcendental.inverseNear
-import com.eignex.klause.arithmetic.transcendental.numericalLogarithmEndpoint
 import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.relaxation.NumericalEnvelopeInterval
@@ -11,7 +9,6 @@ import com.eignex.klause.lp.relaxation.NumericalEnvelopeResult
 import com.eignex.klause.lp.relaxation.NumericalEnvelopeRow
 import com.eignex.klause.util.ExecutionControl
 import kotlin.math.abs
-import kotlin.math.atan2
 import kotlin.math.nextDown
 import kotlin.math.nextUp
 import kotlin.math.sqrt
@@ -75,16 +72,6 @@ internal class NumericalPolynomialFrontier(
                     }
                     InteriorProposal.None -> Unit
                 }
-                if (envelope.circulars.isNotEmpty() && child.boxes === root) {
-                    if (circularProposal(node, costs, point.point, accept)) return NumericalPolynomialCompletion.WITNESS
-                    if (canClose(value)) continue
-                }
-                if (envelope.angles.isNotEmpty() && child.boxes === root) {
-                    if (angleCornerProposal(node, costs, point.point, accept)) {
-                        return NumericalPolynomialCompletion.WITNESS
-                    }
-                    if (canClose(value)) continue
-                }
             }
             if (openSplitColumns(active.bounds).isNotEmpty()) {
                 when (val tightened = tighten(active)) {
@@ -102,12 +89,6 @@ internal class NumericalPolynomialFrontier(
                         if (accept(point.point)) return NumericalPolynomialCompletion.WITNESS
                         val value = point.bound(objectiveConstant)
                         if (canClose(value)) continue
-                        if (envelope.angles.isNotEmpty() && child.boxes === root) {
-                            if (angleCornerProposal(active, costs, point.point, accept)) {
-                                return NumericalPolynomialCompletion.WITNESS
-                            }
-                            if (canClose(value)) continue
-                        }
                     }
                     is NumericalEnvelopeResult.Recession -> {
                         if (acceptRay?.invoke(tightened) == true) return NumericalPolynomialCompletion.UNBOUNDED
@@ -126,9 +107,6 @@ internal class NumericalPolynomialFrontier(
                 val at = proposal[product.left]
                 if (at * at <= proposal[product.result]) return@mapNotNull null
                 numericalSquareTangent(product, at).takeIf { it.rhs.isFinite() && it.coefficients[0].isFinite() }
-            } + envelope.exponentials.mapNotNull { exponential ->
-                arithmetic.step()
-                exponential.refineExponential(proposal, arithmetic::step)
             }
             if (tangentRows.isNotEmpty()) {
                 val refinedNode = NumericalPolynomialNode(active.bounds, active.rows + tangentRows)
@@ -185,7 +163,6 @@ internal class NumericalPolynomialFrontier(
             val open = openSplitColumns(node.bounds)
             if (open.isEmpty()) return Tightening.Box(node)
             val tightened = node.bounds.toMutableList()
-            if (!tightenExponentialInputs(node, tightened)) return Tightening.Infeasible
             if (!tightenOpenProductInputs(node, tightened)) return Tightening.Infeasible
             for (product in envelope.products.asReversed()) {
                 arithmetic.step()
@@ -217,44 +194,10 @@ internal class NumericalPolynomialFrontier(
                 }
                 tightened[column] = NumericalEnvelopeInterval(lo, hi)
             }
-            if (tightened == node.bounds) {
-                return if (node !== root && envelope.exponentials.isNotEmpty()) Tightening.Box(node)
-                else Tightening.Unavailable
-            }
+            if (tightened == node.bounds) return Tightening.Unavailable
             node = envelope.node(tightened, arithmetic) ?: return Tightening.Unavailable
         }
         return Tightening.Unavailable
-    }
-
-    private fun tightenExponentialInputs(
-        node: NumericalPolynomialNode,
-        tightened: MutableList<NumericalEnvelopeInterval>,
-    ): Boolean {
-        for (exponential in envelope.exponentials.asReversed()) {
-            arithmetic.step()
-            val column = exponential.argument
-            val current = tightened[column]
-            var lower = current.lower
-            var upper = current.upper
-            if (!lower.isFinite()) when (val query = endpoint(node, exponential.result, upper = false)) {
-                NumericalEnvelopeResult.Infeasible -> return false
-                is NumericalEnvelopeResult.Optimum -> {
-                    val bound = query.value.nextDown()
-                    numericalLogarithmEndpoint(bound, upper = false, arithmetic::step)?.let { lower = it }
-                }
-                else -> Unit
-            }
-            if (!upper.isFinite()) when (val query = endpoint(node, exponential.result, upper = true)) {
-                NumericalEnvelopeResult.Infeasible -> return false
-                is NumericalEnvelopeResult.Optimum -> {
-                    val bound = (-query.value).nextUp()
-                    numericalLogarithmEndpoint(bound, upper = true, arithmetic::step)?.let { upper = it }
-                }
-                else -> Unit
-            }
-            tightened[column] = NumericalEnvelopeInterval(lower, upper)
-        }
-        return true
     }
 
     private fun tightenOpenProductInputs(
@@ -300,87 +243,7 @@ internal class NumericalPolynomialFrontier(
             if (bounds[product.left].fixed || bounds[product.right].fixed) continue
             for (column in product.variables) if (!bounds[column].bounded) open.add(column)
         }
-        for (exponential in envelope.exponentials) {
-            arithmetic.step()
-            if (!bounds[exponential.argument].bounded) open.add(exponential.argument)
-        }
-        for (circular in envelope.circulars) {
-            arithmetic.step()
-            if (!bounds[circular.argument].bounded) open.add(circular.argument)
-        }
-        for (angle in envelope.angles) {
-            arithmetic.step()
-            if (!bounds[angle.ordinate].bounded) open.add(angle.ordinate)
-            if (!bounds[angle.abscissa].bounded) open.add(angle.abscissa)
-        }
         return open
-    }
-
-    private fun circularProposal(
-        node: NumericalPolynomialNode,
-        costs: DoubleArray,
-        point: DoubleArray,
-        accept: (DoubleArray) -> Boolean,
-    ): Boolean {
-        for (circular in envelope.circulars) {
-            arithmetic.step()
-            val column = circular.argument
-            val box = node.bounds[column]
-            if (box.fixed) continue
-            val angle = circular.function.inverseNear(point[circular.result], point[column], box.lower, box.upper)
-            if (!angle.isFinite() || angle == point[column]) continue
-            arithmetic.matrixCells(1, node.bounds.size.toLong())
-            val fixed = node.bounds.toMutableList()
-            fixed[column] = NumericalEnvelopeInterval(angle, angle)
-            // Only the source checker can use the solution on this slice as evidence.
-            val proposal = solve(NumericalPolynomialNode(fixed, node.rows), costs) as? NumericalEnvelopeResult.Optimum
-            if (proposal != null && accept(proposal.point)) return true
-        }
-        return false
-    }
-
-    private fun angleCornerProposal(
-        node: NumericalPolynomialNode,
-        costs: DoubleArray,
-        point: DoubleArray,
-        accept: (DoubleArray) -> Boolean,
-    ): Boolean {
-        for (angle in envelope.angles) {
-            arithmetic.step()
-            if (angle.ordinate == angle.abscissa) continue
-            val y = node.bounds[angle.ordinate]
-            val x = node.bounds[angle.abscissa]
-            if (y.fixed && x.fixed) continue
-            val target = point[angle.result]
-            val candidates = buildList {
-                if (y.lower <= 0.0 && y.upper >= 0.0 && x.lower < 0.0) {
-                    // The negative axis can attain the principal maximum even when both sides are open.
-                    add(0.0 to (-1.0).coerceIn(x.lower, minOf(x.upper, -Double.MIN_VALUE)))
-                }
-                if (y.bounded && x.bounded) {
-                    // A projected endpoint may extend one float beyond the source tolerance band.
-                    val lowY = if (y.fixed) y.lower else y.lower.nextUp()
-                    val highY = if (y.fixed) y.upper else y.upper.nextDown()
-                    val lowX = if (x.fixed) x.lower else x.lower.nextUp()
-                    val highX = if (x.fixed) x.upper else x.upper.nextDown()
-                    add(lowY to lowX)
-                    add(lowY to highX)
-                    add(highY to lowX)
-                    add(highY to highX)
-                }
-            }
-            for ((ordinate, abscissa) in candidates.distinct().sortedBy { (a, b) -> abs(atan2(a, b) - target) }) {
-                arithmetic.matrixCells(1, node.bounds.size.toLong())
-                val fixed = node.bounds.toMutableList()
-                fixed[angle.ordinate] = NumericalEnvelopeInterval(ordinate, ordinate)
-                fixed[angle.abscissa] = NumericalEnvelopeInterval(abscissa, abscissa)
-                // A corner slice can propose a point but cannot close the enclosing box.
-                val slice = NumericalPolynomialNode(fixed, node.rows)
-                val proposal = solve(slice, costs) as? NumericalEnvelopeResult.Optimum
-                if (proposal != null && accept(proposal.point)) return true
-            }
-        }
-        return false
     }
 
     private fun endpoint(node: NumericalPolynomialNode, column: Int, upper: Boolean): NumericalEnvelopeResult {
@@ -456,18 +319,6 @@ internal class NumericalPolynomialFrontier(
             arithmetic.step()
             if (point[product.left] * point[product.right] == point[product.result]) continue
             for (column in product.variables) consider(column)
-        }
-        for (exponential in envelope.exponentials) consider(exponential.argument)
-        for (circular in envelope.circulars) consider(circular.argument)
-        for (angle in envelope.angles) {
-            consider(angle.ordinate)
-            consider(angle.abscissa)
-            if (bounds[angle.ordinate].lower <= 0.0 && bounds[angle.ordinate].upper >= 0.0) {
-                angle.negativeZeroOrdinate?.let(::consider)
-                if (bounds[angle.abscissa].lower <= 0.0 && bounds[angle.abscissa].upper >= 0.0) {
-                    angle.negativeZeroAbscissa?.let(::consider)
-                }
-            }
         }
         return selected
     }

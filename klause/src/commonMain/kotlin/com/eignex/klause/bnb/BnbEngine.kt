@@ -40,6 +40,9 @@ internal class BnbEngine(
     private var minExternalCutoffApplied: Double = Double.POSITIVE_INFINITY
     private var lastPrunedCutoff: Double = Double.POSITIVE_INFINITY
     private var lastPrunedExactCutoff: BigFraction? = null
+    private var unresolvedBound: Double = Double.POSITIVE_INFINITY
+    private var unresolvedExactBound: BigFraction? = null
+    private var unresolvedReason: TerminationReason = TerminationReason.RepresentationDeclined
 
     var incumbentObjective: Double = Double.POSITIVE_INFINITY
         private set
@@ -321,12 +324,27 @@ internal class BnbEngine(
                 if (confirmed != null) {
                     return NodeOutcome.Done(BnbTerminal.Unbounded(confirmed).also { terminal = it })
                 }
+                val relaxationBranch = adapter.onUnboundedRelaxation(node, lpResult, sliceStop)
+                if (relaxationBranch != null && relaxationBranch.children.isNotEmpty()) {
+                    stats.adapterDecisions++
+                    enqueueBranch(
+                        node,
+                        relaxationBranch,
+                        node.dualBound,
+                        node.exactDualBound,
+                        null,
+                        node.parentLpObjective,
+                        node.dualBoundCap,
+                    )
+                    return NodeOutcome.Continue
+                }
                 if (sliceStop() && !stop()) {
                     tree.push(node)
                     return NodeOutcome.PauseSlice
                 }
-                stats.unresolvedLeaves++
-                return NodeOutcome.Done(finishStopped(TerminationReason.Unsupported))
+                recordUnresolvedLeaf(node.dualBound, node.exactDualBound, TerminationReason.Unsupported)
+                adapter.onNodeClosed(node, prunedByBound = false, exactEvidence = null)
+                return NodeOutcome.Continue
             }
 
             is BnbNodeLpResult.Indeterminate -> {
@@ -500,6 +518,16 @@ internal class BnbEngine(
                         }
                         stats.unresolvedLeaves++
                         return NodeOutcome.Done(finishStopped(check.reason))
+                    }
+
+                    is BnbIncumbentCheck.UnresolvedLeaf -> {
+                        recordUnresolvedLeaf(
+                            minOf(nodeBound, check.bound),
+                            check.exactBound ?: nodeExactBound,
+                            check.reason,
+                        )
+                        adapter.onNodeClosed(node, prunedByBound = false, exactEvidence = null)
+                        return NodeOutcome.Continue
                     }
 
                     is BnbIncumbentCheck.NeedsBranching -> {
@@ -778,17 +806,47 @@ internal class BnbEngine(
         }
     }
 
+    private fun recordUnresolvedLeaf(bound: Double, exactBound: BigFraction?, reason: TerminationReason) {
+        stats.unresolvedLeaves++
+        unresolvedReason = reason
+        if (bound < unresolvedBound) {
+            unresolvedBound = bound
+            unresolvedExactBound = exactBound
+        } else if (bound == unresolvedBound) {
+            val prev = unresolvedExactBound
+            unresolvedExactBound = when {
+                prev == null || exactBound == null -> null
+                exactBound < prev -> exactBound
+                else -> prev
+            }
+        }
+    }
+
     private fun refreshDualBound() {
         val plunge = plungeNode
         val activeDualBound = activeNodeDualBound
         val activeExactDualBound = activeNodeExactDualBound
-        val combinedActive = if (plunge != null) minOf(activeDualBound, plunge.dualBound) else activeDualBound
+        var combinedActive = if (plunge != null) minOf(activeDualBound, plunge.dualBound) else activeDualBound
         val activeIsFinite = activeDualBound.isFinite()
-        val combinedExact = when {
+        var combinedExact = when {
             plunge == null -> if (activeIsFinite) activeExactDualBound else null
             !activeIsFinite -> plunge.exactDualBound
             activeExactDualBound == null || plunge.exactDualBound == null -> null
             else -> if (plunge.exactDualBound < activeExactDualBound) plunge.exactDualBound else activeExactDualBound
+        }
+        if (stats.unresolvedLeaves > 0L) {
+            if (unresolvedBound < combinedActive) {
+                combinedActive = unresolvedBound
+                combinedExact = unresolvedExactBound
+            } else if (unresolvedBound == combinedActive) {
+                val prev = combinedExact
+                val unres = unresolvedExactBound
+                combinedExact = when {
+                    prev == null || unres == null -> null
+                    unres < prev -> unres
+                    else -> prev
+                }
+            }
         }
         if (tree.refreshDualBound(combinedActive, combinedExact)) {
             adapter.onDualBoundImproved(tree.globalDualBound, tree.globalExactDualBound)
@@ -836,15 +894,52 @@ internal class BnbEngine(
         val externalDominates = prunedByExternalCutoff && (
             !incumbentObjective.isFinite() || minExternalCutoffApplied < incumbentObjective
             )
+        val unresolvedClosedByIncumbent = stats.unresolvedLeaves > 0L && witness != null &&
+            incumbentObjective.isFinite() && unresolvedBound.isFinite() && !externalDominates && (
+                isBoundPruned(
+                    unresolvedBound,
+                    unresolvedExactBound,
+                    incumbentObjective,
+                    exactIncumbentObjective,
+                    config.boundPruningTolerance,
+                ) || adapter.closesGap(incumbentObjective, exactIncumbentObjective, unresolvedBound, unresolvedExactBound)
+                )
         val result = when {
-            stats.unresolvedLeaves > 0L -> BnbTerminal.Stopped(
-                reason = TerminationReason.RepresentationDeclined,
+            stats.unresolvedLeaves > 0L && !unresolvedClosedByIncumbent -> BnbTerminal.Stopped(
+                reason = unresolvedReason,
                 incumbentObjective = incumbentObjective.takeIf { it.isFinite() },
                 exactIncumbentObjective = exactIncumbentObjective,
                 incumbentWitness = witness,
-                dualBound = tree.globalDualBound,
-                exactDualBound = tree.globalExactDualBound,
+                dualBound = minOf(tree.globalDualBound, unresolvedBound),
+                exactDualBound = if (unresolvedBound < tree.globalDualBound) {
+                    unresolvedExactBound
+                } else {
+                    tree.globalExactDualBound
+                },
             )
+            stats.unresolvedLeaves > 0L && unresolvedClosedByIncumbent -> {
+                val bestWitness = requireNotNull(witness)
+                val effDual = minOf(
+                    unresolvedBound,
+                    if (appliedGapPrune) gapFloor else incumbentObjective,
+                    incumbentObjective,
+                )
+                val viaGap = appliedGapPrune || !isBoundPruned(
+                    unresolvedBound,
+                    unresolvedExactBound,
+                    incumbentObjective,
+                    exactIncumbentObjective,
+                    config.boundPruningTolerance,
+                )
+                BnbTerminal.Optimal(
+                    objective = incumbentObjective,
+                    exactObjective = exactIncumbentObjective,
+                    witness = bestWitness,
+                    dualBound = effDual,
+                    exactDualBound = if (effDual < incumbentObjective) unresolvedExactBound else exactIncumbentObjective,
+                    gapClosed = viaGap,
+                )
+            }
             externalDominates -> BnbTerminal.ExhaustedByCutoff(
                 cutoff = minExternalCutoffApplied,
                 dualBound = if (appliedGapPrune) {
@@ -873,7 +968,11 @@ internal class BnbEngine(
                     objective = incumbentObjective,
                     exactObjective = exactIncumbentObjective,
                     witness = witness,
-                    dualBound = maxOf(tree.globalDualBound, incumbentObjective),
+                    dualBound = if (tree.globalDualBound.isFinite()) {
+                        minOf(tree.globalDualBound, incumbentObjective)
+                    } else {
+                        incumbentObjective
+                    },
                     exactDualBound = exactIncumbentObjective ?: tree.globalExactDualBound,
                     gapClosed = false,
                 )

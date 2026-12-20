@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.factor.arithmetic.RealFunction
 import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.Lit
@@ -515,7 +516,8 @@ internal fun Problem.requiresPolynomialCompletion(
         if (hasDiscretePropagation && !openInteger) return@any false
         !projections.encoder(index, EncodingTarget.LINEAR).enforcesSource &&
             !(openInteger && projections.conditionedLinearSupported(index)) &&
-            projections.encoder(index, EncodingTarget.POLYNOMIAL).enforcesSource &&
+            (projections.encoder(index, EncodingTarget.POLYNOMIAL).enforcesSource ||
+                (factor is RealFunction && semantics.effective.feasibilityTolerance?.isExact == false)) &&
             (!hasDiscretePropagation || factor.intVars.any { !intBounds.hasLower(it) || !intBounds.hasUpper(it) }) &&
             (!preferFinite || !finiteRealFactorSupported(index, projections))
     }

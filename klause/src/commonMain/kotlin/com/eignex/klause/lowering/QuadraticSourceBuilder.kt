@@ -8,6 +8,7 @@ import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.QuadraticSourceDefinition
+import com.eignex.klause.ir.SourceElementaryFunction
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFunctionResult
@@ -55,6 +56,9 @@ internal class QuadraticSourceBuilder(private val source: LinearSourceProblem) {
 
     fun circular(function: CircularFunction, argument: Int): Int =
         add(QuadraticSourceDefinition.Circular(function, argument, columns.size))
+
+    fun elementary(function: SourceElementaryFunction, argument: Int): Int =
+        add(QuadraticSourceDefinition.Elementary(function, argument, columns.size))
 
     fun atan2(ordinate: Int, abscissa: Int, negativeZeroOrdinate: Int?, negativeZeroAbscissa: Int?): Int =
         add(QuadraticSourceDefinition.Atan2(

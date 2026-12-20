@@ -1,13 +1,11 @@
 package com.eignex.klause.theory.transcendental
 
+import com.eignex.klause.arithmetic.nonlinear.ExactBox
+import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
+import com.eignex.klause.arithmetic.nonlinear.toNonlinearOperator
 import com.eignex.klause.arithmetic.transcendental.RationalEnclosure
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
-import com.eignex.klause.arithmetic.transcendental.TranscendentalRelaxation
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
-import com.eignex.klause.arithmetic.transcendental.atanRelaxation
-import com.eignex.klause.arithmetic.transcendental.expRelaxation
-import com.eignex.klause.arithmetic.transcendental.logRelaxation
-import com.eignex.klause.arithmetic.transcendental.trigRelaxation
 import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.lp.relaxation.EnvelopeInterval
 import com.eignex.klause.lp.relaxation.envelopeRow
@@ -26,6 +24,7 @@ internal class TranscendentalLpEnvelope(
     private val positive: Boolean,
 ) {
     private val function = application.function
+    private val operator = function.toNonlinearOperator()
     private val unitDomain = function == TranscendentalFunction.ASIN || function == TranscendentalFunction.ACOS
     private val lo = interval.lower
     private val hi = interval.upper
@@ -88,9 +87,21 @@ internal class TranscendentalLpEnvelope(
             if (!domain.isPoint) {
                 val rounded = round(x, upper = false)
                 val anchor = if (rounded < domain.lower) domain.lower else rounded
-                lines(domain, anchor)?.let { line ->
-                    addBoundedLine(line.lowerSlope, line.lowerIntercept, upper = false, domain)
-                    addBoundedLine(line.upperSlope, line.upperIntercept, upper = true, domain)
+                val cuts = NonlinearFunctionTable.estimatorsExact(
+                    operator,
+                    listOf(ExactBox.fromEnclosure(domain)),
+                    ExactBox.fromEnclosure(range),
+                    listOf(anchor),
+                    arithmetic,
+                    ENCLOSURE_TERMS,
+                    roundCoefficients = false,
+                )
+                for (cut in cuts) {
+                    if (cut.argIndices.size != 1 || cut.argIndices[0] != 0) continue
+                    when (cut.resultCoeff) {
+                        BigFraction.ONE -> addBoundedLine(cut.argCoeffs[0].negated(), cut.rhs, upper = true, domain)
+                        BigFraction.MINUS_ONE -> addBoundedLine(cut.argCoeffs[0], cut.rhs.negated(), upper = false, domain)
+                    }
                 }
             }
         } else if (function == TranscendentalFunction.EXP || log) {
@@ -126,25 +137,14 @@ internal class TranscendentalLpEnvelope(
         }
     }
 
-    private fun lines(domain: RationalEnclosure, anchor: BigFraction): TranscendentalRelaxation? =
-        when (function) {
-            TranscendentalFunction.EXP -> arithmetic.expRelaxation(domain, anchor, ENCLOSURE_TERMS)
-            TranscendentalFunction.LOG -> arithmetic.logRelaxation(domain, anchor, ENCLOSURE_TERMS)
-            TranscendentalFunction.SIN -> arithmetic.trigRelaxation(domain, anchor, ENCLOSURE_TERMS, cosine = false)
-            TranscendentalFunction.COS -> arithmetic.trigRelaxation(domain, anchor, ENCLOSURE_TERMS, cosine = true)
-            TranscendentalFunction.ATAN -> arithmetic.atanRelaxation(domain, anchor, ENCLOSURE_TERMS)
-            TranscendentalFunction.ASIN, TranscendentalFunction.ACOS, TranscendentalFunction.LOGISTIC -> null
-        }
-
-    private fun evaluate(box: RationalEnclosure): RationalEnclosure = when (function) {
-        TranscendentalFunction.EXP -> arithmetic.exp(box, ENCLOSURE_TERMS)
-        TranscendentalFunction.LOG -> arithmetic.log(box, ENCLOSURE_TERMS)
-        TranscendentalFunction.SIN -> arithmetic.sin(box, ENCLOSURE_TERMS)
-        TranscendentalFunction.COS -> arithmetic.cos(box, ENCLOSURE_TERMS)
-        TranscendentalFunction.ATAN -> arithmetic.atan(box, ENCLOSURE_TERMS)
-        TranscendentalFunction.ASIN -> arithmetic.asin(box, ENCLOSURE_TERMS)
-        TranscendentalFunction.ACOS -> arithmetic.acos(box, ENCLOSURE_TERMS)
-        TranscendentalFunction.LOGISTIC -> arithmetic.logistic(box, ENCLOSURE_TERMS)
+    private fun evaluate(box: RationalEnclosure): RationalEnclosure {
+        val fwd = NonlinearFunctionTable.forwardExact(
+            operator,
+            listOf(ExactBox.fromEnclosure(box)),
+            arithmetic,
+            ENCLOSURE_TERMS,
+        )
+        return RationalEnclosure(requireNotNull(fwd.lower), requireNotNull(fwd.upper))
     }
 
     private fun defined(argument: BigFraction): Boolean = when {

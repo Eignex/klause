@@ -2496,6 +2496,53 @@ sealed interface com.eignex.klause.formats.flatzinc/SolveDirective { // com.eign
     }
 }
 
+sealed interface com.eignex.klause.formats.nl/AmplNlWitnessCheck { // com.eignex.klause.formats.nl/AmplNlWitnessCheck|null[0]
+    final class Accepted : com.eignex.klause.formats.nl/AmplNlWitnessCheck { // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Accepted|null[0]
+        constructor <init>(kotlin/Double?, kotlin/Double) // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Accepted.<init>|<init>(kotlin.Double?;kotlin.Double){}[0]
+
+        final val maxViolation // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Accepted.maxViolation|{}maxViolation[0]
+            final fun <get-maxViolation>(): kotlin/Double // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Accepted.maxViolation.<get-maxViolation>|<get-maxViolation>(){}[0]
+        final val objective // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Accepted.objective|{}objective[0]
+            final fun <get-objective>(): kotlin/Double? // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Accepted.objective.<get-objective>|<get-objective>(){}[0]
+
+        final fun component1(): kotlin/Double? // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Accepted.component1|component1(){}[0]
+        final fun component2(): kotlin/Double // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Accepted.component2|component2(){}[0]
+        final fun copy(kotlin/Double? = ..., kotlin/Double = ...): com.eignex.klause.formats.nl/AmplNlWitnessCheck.Accepted // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Accepted.copy|copy(kotlin.Double?;kotlin.Double){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Accepted.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Accepted.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Accepted.toString|toString(){}[0]
+    }
+
+    final class Rejected : com.eignex.klause.formats.nl/AmplNlWitnessCheck { // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Rejected|null[0]
+        constructor <init>(kotlin/String, kotlin/Double) // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Rejected.<init>|<init>(kotlin.String;kotlin.Double){}[0]
+
+        final val maxViolation // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Rejected.maxViolation|{}maxViolation[0]
+            final fun <get-maxViolation>(): kotlin/Double // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Rejected.maxViolation.<get-maxViolation>|<get-maxViolation>(){}[0]
+        final val reason // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Rejected.reason|{}reason[0]
+            final fun <get-reason>(): kotlin/String // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Rejected.reason.<get-reason>|<get-reason>(){}[0]
+
+        final fun component1(): kotlin/String // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Rejected.component1|component1(){}[0]
+        final fun component2(): kotlin/Double // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Rejected.component2|component2(){}[0]
+        final fun copy(kotlin/String = ..., kotlin/Double = ...): com.eignex.klause.formats.nl/AmplNlWitnessCheck.Rejected // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Rejected.copy|copy(kotlin.String;kotlin.Double){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Rejected.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Rejected.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Rejected.toString|toString(){}[0]
+    }
+
+    final class Unsupported : com.eignex.klause.formats.nl/AmplNlWitnessCheck { // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Unsupported|null[0]
+        constructor <init>(kotlin/String) // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Unsupported.<init>|<init>(kotlin.String){}[0]
+
+        final val reason // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Unsupported.reason|{}reason[0]
+            final fun <get-reason>(): kotlin/String // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Unsupported.reason.<get-reason>|<get-reason>(){}[0]
+
+        final fun component1(): kotlin/String // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Unsupported.component1|component1(){}[0]
+        final fun copy(kotlin/String = ...): com.eignex.klause.formats.nl/AmplNlWitnessCheck.Unsupported // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Unsupported.copy|copy(kotlin.String){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Unsupported.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Unsupported.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Unsupported.toString|toString(){}[0]
+    }
+}
+
 sealed interface com.eignex.klause.formats.opb/OpbStatement { // com.eignex.klause.formats.opb/OpbStatement|null[0]
     final class Constraint : com.eignex.klause.formats.opb/OpbStatement { // com.eignex.klause.formats.opb/OpbStatement.Constraint|null[0]
         constructor <init>(kotlin/Long?, com.eignex.klause.formats.opb/OpbRelation) // com.eignex.klause.formats.opb/OpbStatement.Constraint.<init>|<init>(kotlin.Long?;com.eignex.klause.formats.opb.OpbRelation){}[0]
@@ -7659,6 +7706,54 @@ final class com.eignex.klause.factor.arithmetic/RealFiniteDomain : com.eignex.kl
     final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor.arithmetic/RealFiniteDomain.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
     final fun remapStructuralHash(com.eignex.klause.ir/VarRemap): kotlin/Int // com.eignex.klause.factor.arithmetic/RealFiniteDomain.remapStructuralHash|remapStructuralHash(com.eignex.klause.ir.VarRemap){}[0]
     final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.arithmetic/RealFiniteDomain.structuralKey|structuralKey(){}[0]
+}
+
+final class com.eignex.klause.factor.arithmetic/RealFunction : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.arithmetic/RealFunction|null[0]
+    constructor <init>(com.eignex.klause.factor.arithmetic/RealFunction.Kind, kotlin/Int, kotlin/Int) // com.eignex.klause.factor.arithmetic/RealFunction.<init>|<init>(com.eignex.klause.factor.arithmetic.RealFunction.Kind;kotlin.Int;kotlin.Int){}[0]
+    constructor <init>(com.eignex.klause.factor.arithmetic/RealFunction.Kind, kotlin/Int, kotlin/Int, kotlin/Int) // com.eignex.klause.factor.arithmetic/RealFunction.<init>|<init>(com.eignex.klause.factor.arithmetic.RealFunction.Kind;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+    constructor <init>(com.eignex.klause.factor.arithmetic/RealFunction.Kind, kotlin/IntArray, kotlin/Int) // com.eignex.klause.factor.arithmetic/RealFunction.<init>|<init>(com.eignex.klause.factor.arithmetic.RealFunction.Kind;kotlin.IntArray;kotlin.Int){}[0]
+
+    final val arguments // com.eignex.klause.factor.arithmetic/RealFunction.arguments|{}arguments[0]
+        final fun <get-arguments>(): kotlin/IntArray // com.eignex.klause.factor.arithmetic/RealFunction.arguments.<get-arguments>|<get-arguments>(){}[0]
+    final val kind // com.eignex.klause.factor.arithmetic/RealFunction.kind|{}kind[0]
+        final fun <get-kind>(): com.eignex.klause.factor.arithmetic/RealFunction.Kind // com.eignex.klause.factor.arithmetic/RealFunction.kind.<get-kind>|<get-kind>(){}[0]
+    final val result // com.eignex.klause.factor.arithmetic/RealFunction.result|{}result[0]
+        final fun <get-result>(): kotlin/Int // com.eignex.klause.factor.arithmetic/RealFunction.result.<get-result>|<get-result>(){}[0]
+    final val variables // com.eignex.klause.factor.arithmetic/RealFunction.variables|{}variables[0]
+        final fun <get-variables>(): com.eignex.klause.ir/VarList // com.eignex.klause.factor.arithmetic/RealFunction.variables.<get-variables>|<get-variables>(){}[0]
+
+    final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor.arithmetic/RealFunction.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
+    final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.arithmetic/RealFunction.structuralKey|structuralKey(){}[0]
+
+    final enum class Kind : kotlin/Enum<com.eignex.klause.factor.arithmetic/RealFunction.Kind> { // com.eignex.klause.factor.arithmetic/RealFunction.Kind|null[0]
+        enum entry ACOS // com.eignex.klause.factor.arithmetic/RealFunction.Kind.ACOS|null[0]
+        enum entry ACOSH // com.eignex.klause.factor.arithmetic/RealFunction.Kind.ACOSH|null[0]
+        enum entry ASIN // com.eignex.klause.factor.arithmetic/RealFunction.Kind.ASIN|null[0]
+        enum entry ASINH // com.eignex.klause.factor.arithmetic/RealFunction.Kind.ASINH|null[0]
+        enum entry ATAN // com.eignex.klause.factor.arithmetic/RealFunction.Kind.ATAN|null[0]
+        enum entry ATANH // com.eignex.klause.factor.arithmetic/RealFunction.Kind.ATANH|null[0]
+        enum entry COS // com.eignex.klause.factor.arithmetic/RealFunction.Kind.COS|null[0]
+        enum entry COSH // com.eignex.klause.factor.arithmetic/RealFunction.Kind.COSH|null[0]
+        enum entry EXP // com.eignex.klause.factor.arithmetic/RealFunction.Kind.EXP|null[0]
+        enum entry LN // com.eignex.klause.factor.arithmetic/RealFunction.Kind.LN|null[0]
+        enum entry LOG10 // com.eignex.klause.factor.arithmetic/RealFunction.Kind.LOG10|null[0]
+        enum entry LOG2 // com.eignex.klause.factor.arithmetic/RealFunction.Kind.LOG2|null[0]
+        enum entry LOGISTIC // com.eignex.klause.factor.arithmetic/RealFunction.Kind.LOGISTIC|null[0]
+        enum entry POW // com.eignex.klause.factor.arithmetic/RealFunction.Kind.POW|null[0]
+        enum entry SIN // com.eignex.klause.factor.arithmetic/RealFunction.Kind.SIN|null[0]
+        enum entry SINH // com.eignex.klause.factor.arithmetic/RealFunction.Kind.SINH|null[0]
+        enum entry SQRT // com.eignex.klause.factor.arithmetic/RealFunction.Kind.SQRT|null[0]
+        enum entry TAN // com.eignex.klause.factor.arithmetic/RealFunction.Kind.TAN|null[0]
+        enum entry TANH // com.eignex.klause.factor.arithmetic/RealFunction.Kind.TANH|null[0]
+
+        final val arity // com.eignex.klause.factor.arithmetic/RealFunction.Kind.arity|{}arity[0]
+            final fun <get-arity>(): kotlin/Int // com.eignex.klause.factor.arithmetic/RealFunction.Kind.arity.<get-arity>|<get-arity>(){}[0]
+        final val entries // com.eignex.klause.factor.arithmetic/RealFunction.Kind.entries|#static{}entries[0]
+            final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.factor.arithmetic/RealFunction.Kind> // com.eignex.klause.factor.arithmetic/RealFunction.Kind.entries.<get-entries>|<get-entries>#static(){}[0]
+
+        final fun valueOf(kotlin/String): com.eignex.klause.factor.arithmetic/RealFunction.Kind // com.eignex.klause.factor.arithmetic/RealFunction.Kind.valueOf|valueOf#static(kotlin.String){}[0]
+        final fun values(): kotlin/Array<com.eignex.klause.factor.arithmetic/RealFunction.Kind> // com.eignex.klause.factor.arithmetic/RealFunction.Kind.values|values#static(){}[0]
+    }
 }
 
 final class com.eignex.klause.factor.arithmetic/ReifiedCardinality : com.eignex.klause.factor/ReifiedFactor { // com.eignex.klause.factor.arithmetic/ReifiedCardinality|null[0]
@@ -19345,6 +19440,8 @@ final object com.eignex.klause.formats.mps/Mps { // com.eignex.klause.formats.mp
 }
 
 final object com.eignex.klause.formats.nl/AmplNl { // com.eignex.klause.formats.nl/AmplNl|null[0]
+    final fun checkWitness(kotlin/ByteArray, kotlin/DoubleArray, kotlin/Double = ..., kotlin/Double = ...): com.eignex.klause.formats.nl/AmplNlWitnessCheck // com.eignex.klause.formats.nl/AmplNl.checkWitness|checkWitness(kotlin.ByteArray;kotlin.DoubleArray;kotlin.Double;kotlin.Double){}[0]
+    final fun checkWitness(kotlin/String, kotlin/DoubleArray, kotlin/Double = ..., kotlin/Double = ...): com.eignex.klause.formats.nl/AmplNlWitnessCheck // com.eignex.klause.formats.nl/AmplNl.checkWitness|checkWitness(kotlin.String;kotlin.DoubleArray;kotlin.Double;kotlin.Double){}[0]
     final fun parse(com.eignex.util.io/ByteSource, com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.nl/AmplNlModel // com.eignex.klause.formats.nl/AmplNl.parse|parse(com.eignex.util.io.ByteSource;com.eignex.klause.ir.SemanticOverrides){}[0]
     final fun parse(com.eignex.util.io/CharSource, com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.nl/AmplNlModel // com.eignex.klause.formats.nl/AmplNl.parse|parse(com.eignex.util.io.CharSource;com.eignex.klause.ir.SemanticOverrides){}[0]
     final fun parse(kotlin/ByteArray, com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.nl/AmplNlModel // com.eignex.klause.formats.nl/AmplNl.parse|parse(kotlin.ByteArray;com.eignex.klause.ir.SemanticOverrides){}[0]

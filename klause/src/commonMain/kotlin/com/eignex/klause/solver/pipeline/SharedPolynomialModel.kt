@@ -3,6 +3,7 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.RealFunction
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
@@ -129,7 +130,10 @@ internal class SharedPolynomialModel private constructor(
                     }
                 }
             }
-            val selectedFactors = participating.indices.filter { participating[it] }
+            val numericalTolerance = source.semantics.effective.feasibilityTolerance?.isExact == false
+            val selectedFactors = participating.indices.filter {
+                participating[it] && !(numericalTolerance && source.factors[it] is RealFunction)
+            }
             val request = projections.requestEncoders(EncodingTarget.POLYNOMIAL,
                 selectedFactors, cancellation = stop,
                 onFailure = onFailure, onDecline = onDecline)
@@ -153,6 +157,10 @@ internal class SharedPolynomialModel private constructor(
                 stop.charge(1)
                 if (projections.hasFinitePeer(index)) kept += index
                 if (!participating[index]) continue
+                if (numericalTolerance && factor is RealFunction) {
+                    formulas += PolynomialRealFormula.Constant(true)
+                    continue
+                }
                 val selected = request.encoders[selectedIndex++]
                 val encoding = PolynomialEncodingContext(index, factor, lowering, installationStop,
                     integerCoordinate = { integerIds.getOrPut(it) { lowering.opaqueReal().id.index } },

@@ -450,7 +450,7 @@ class QuadraticOptimizationExecutionTest {
         val params = PolynomialTheoryParams()
         val whole = OpenTheoryPipeline.minimize(request, objective, params, FiniteEngine.BACKTRACK)
         val native = QuadraticNativeScope(params)
-        val adapter = QuadraticWorkerAdapter(
+        val adapter = NonlinearRealWorkerAdapter.Quadratic(
             request,
             request.resolvedModel(),
             objective,
@@ -490,7 +490,7 @@ class QuadraticOptimizationExecutionTest {
         val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x, x)))
         val request = source.pipelineRequest()
         val params = PolynomialTheoryParams()
-        val adapter = QuadraticWorkerAdapter(
+        val adapter = NonlinearRealWorkerAdapter.Quadratic(
             request,
             request.resolvedModel(),
             objective,
@@ -522,7 +522,7 @@ class QuadraticOptimizationExecutionTest {
         val request = source.pipelineRequest()
         val params = PolynomialTheoryParams()
         val native = QuadraticNativeScope(params)
-        val adapter = QuadraticWorkerAdapter(
+        val adapter = NonlinearRealWorkerAdapter.Quadratic(
             request,
             request.resolvedModel(),
             objective,

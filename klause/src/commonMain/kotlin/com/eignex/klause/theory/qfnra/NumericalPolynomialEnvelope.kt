@@ -3,9 +3,6 @@ package com.eignex.klause.theory.qfnra
 import com.eignex.klause.arithmetic.polynomial.Monomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.ir.PolynomialRelation
-import com.eignex.klause.ir.QuadraticSourceDefinition.Atan2
-import com.eignex.klause.ir.QuadraticSourceDefinition.Circular
-import com.eignex.klause.ir.QuadraticSourceDefinition.Exponential
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.relaxation.NumericalEnvelopeInterval
 import com.eignex.klause.lp.relaxation.NumericalEnvelopeRow
@@ -13,18 +10,10 @@ import com.eignex.klause.lp.relaxation.forEachMcCormickPlane
 import kotlin.math.nextDown
 import kotlin.math.nextUp
 
-internal val NUMERICAL_DOMAIN_CONFLICT = NumericalEnvelopeRow(intArrayOf(), doubleArrayOf(), Relation.GE, 1.0)
-
-internal enum class StrictZeroSide { NEGATIVE, POSITIVE, CONFLICT }
-
 internal class NumericalPolynomialEnvelope private constructor(
     private val sourceColumns: Int,
     private val baseRows: List<NumericalEnvelopeRow>,
     val products: List<PolynomialEnvelopeProduct>,
-    val exponentials: List<Exponential>,
-    val circulars: List<Circular>,
-    val angles: List<Atan2>,
-    private val strictAngleSides: Map<Int, StrictZeroSide>,
 ) {
     val columns: Int get() = sourceColumns + products.size
 
@@ -34,20 +23,8 @@ internal class NumericalPolynomialEnvelope private constructor(
     ): NumericalPolynomialNode? {
         val bounds = scope.toMutableList()
         val rows = baseRows.toMutableList()
-        val extraRows = 4L * products.size + 5L * exponentials.size + 2L * circulars.size + angles.size
+        val extraRows = 4L * products.size
         arithmetic.matrixCells(rows.size.toLong() + extraRows + 1L, columns.toLong() + rows.size + extraRows + 2L)
-        for (exponential in exponentials) {
-            arithmetic.step()
-            exponential.appendEnvelope(bounds, rows, arithmetic::step)
-        }
-        for (circular in circulars) {
-            arithmetic.step()
-            circular.appendEnvelope(bounds, rows, arithmetic::step)
-        }
-        for (angle in angles) {
-            arithmetic.step()
-            angle.appendEnvelope(bounds, rows, strictAngleSides, arithmetic::step)
-        }
         for (product in products) {
             arithmetic.step()
             val left = bounds[product.left]
@@ -70,9 +47,6 @@ internal class NumericalPolynomialEnvelope private constructor(
             atoms: List<PolynomialAtom>,
             variables: Int,
             arithmetic: PolynomialArithmetic,
-            exponentials: List<Exponential> = emptyList(),
-            circulars: List<Circular> = emptyList(),
-            angles: List<Atan2> = emptyList(),
         ): NumericalPolynomialEnvelope? {
             arithmetic.matrixCells(1, variables.toLong())
             val products = ArrayList<PolynomialEnvelopeProduct>()
@@ -108,53 +82,8 @@ internal class NumericalPolynomialEnvelope private constructor(
                 val strict = atom.relation == PolynomialRelation.LT || atom.relation == PolynomialRelation.GT
                 rows.add(NumericalEnvelopeRow(columns.copyOf(used), coefficients.copyOf(used), relation, rhs, strict))
             }
-            if (exponentials.isNotEmpty()) {
-                val images = exponentials.mapTo(HashSet()) { it.result }
-                if (rows.any { it.excludesPositiveImage(images, arithmetic) }) rows += NUMERICAL_DOMAIN_CONFLICT
-            }
-            val sides = strictAngleSides(rows, angles, arithmetic)
-            return NumericalPolynomialEnvelope(variables, rows, products, exponentials, circulars, angles, sides)
+            return NumericalPolynomialEnvelope(variables, rows, products)
         }
-    }
-}
-
-private fun strictAngleSides(
-    rows: List<NumericalEnvelopeRow>,
-    angles: List<Atan2>,
-    arithmetic: PolynomialArithmetic,
-): Map<Int, StrictZeroSide> {
-    if (angles.isEmpty()) return emptyMap()
-    val coordinates = HashSet<Int>()
-    for (angle in angles) {
-        arithmetic.step()
-        coordinates += angle.ordinate
-        coordinates += angle.abscissa
-    }
-    val sides = HashMap<Int, StrictZeroSide>()
-    for (row in rows) {
-        arithmetic.step()
-        if (!row.strict || row.rhs != 0.0 || row.columns.size != 1) continue
-        val coordinate = row.columns[0]
-        if (coordinate !in coordinates) continue
-        val positive = when (row.relation) {
-            Relation.GE -> row.coefficients[0] > 0.0
-            Relation.LE -> row.coefficients[0] < 0.0
-            Relation.EQ -> continue
-        }
-        val side = if (positive) StrictZeroSide.POSITIVE else StrictZeroSide.NEGATIVE
-        val previous = sides[coordinate]
-        sides[coordinate] = if (previous == null || previous == side) side else StrictZeroSide.CONFLICT
-    }
-    return sides
-}
-
-private fun NumericalEnvelopeRow.excludesPositiveImage(images: Set<Int>, arithmetic: PolynomialArithmetic): Boolean {
-    arithmetic.step()
-    if (rhs != 0.0 || columns.size != 1 || columns[0] !in images) return false
-    return when (relation) {
-        Relation.EQ -> true
-        Relation.LE -> coefficients[0] > 0.0
-        Relation.GE -> coefficients[0] < 0.0
     }
 }
 

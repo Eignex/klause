@@ -1,5 +1,8 @@
 package com.eignex.klause.lowering
 
+import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
+import com.eignex.klause.arithmetic.nonlinear.RealBox
+import com.eignex.klause.arithmetic.nonlinear.toNonlinearOperator
 import com.eignex.klause.arithmetic.transcendental.atan2Image
 import com.eignex.klause.arithmetic.transcendental.circularImage
 import com.eignex.klause.arithmetic.transcendental.numericalExponential
@@ -7,6 +10,7 @@ import com.eignex.klause.arithmetic.transcendental.numericalLogarithmEndpoint
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceElementaryFunction
 import com.eignex.klause.ir.SourceLogisticFunction
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.FloatInterval
@@ -64,6 +68,13 @@ internal class QuadraticSourceRanges(private val columns: List<LinearSourceVaria
                 val argument = range(definition.argument)
                 circularImage(definition.function, argument?.lo ?: Double.NEGATIVE_INFINITY,
                     argument?.hi ?: Double.POSITIVE_INFINITY) { stop.charge(1L) }
+            }
+            is QuadraticSourceDefinition.Elementary -> {
+                val argument = range(definition.argument)
+                val box = if (argument != null) RealBox(argument.lo, argument.hi) else RealBox.ENTIRE
+                val op = definition.function.toNonlinearOperator()
+                val img = NonlinearFunctionTable.forwardNumerical(op, listOf(box)) { stop.charge(1L) }
+                if (!img.isEmpty && img.isBounded) FloatInterval(img.lower, img.upper) else null
             }
             is QuadraticSourceDefinition.Atan2 -> {
                 val ordinate = range(definition.ordinate)

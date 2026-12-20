@@ -19,7 +19,7 @@ internal class QuadraticStrategyAdapters(
     fun execute(): QuadraticOptimizationResult {
         val assumptions = quadraticAssumptions(params, engine)
         if (engine == FiniteEngine.FIXED || (engine != FiniteEngine.MIXED && cores == 1)) {
-            return QuadraticWorkerAdapter(request, model, objective, sense, params, native, engine).also { worker ->
+            return NonlinearRealWorkerAdapter.Quadratic(request, model, objective, sense, params, native, engine).also { worker ->
                 worker.onAccepted = publication?.let { observer -> { point -> observer.accepted(point) } }
             }.execute()
         }
@@ -32,12 +32,8 @@ internal class QuadraticStrategyAdapters(
                     strategy = params.strategy.copy(
                         backtrack = slot.backtrack(params.strategy.backtrack),
                         localSearch = slot.localSearch(params.strategy.localSearch)))
-                val selected = when (arm) {
-                    0 -> FiniteEngine.BACKTRACK
-                    1 -> FiniteEngine.LOCAL_SEARCH
-                    else -> FiniteEngine.ALNS
-                }
-                val worker = slot.own(QuadraticWorkerAdapter(request, model, objective, sense, controls, scope,
+                val selected = NonlinearRealWorkerAdapter.armEngine(arm)
+                val worker = slot.own(NonlinearRealWorkerAdapter.Quadratic(request, model, objective, sense, controls, scope,
                     selected))
                 worker.readIncumbent = read
                 worker.worker(arm, plan)

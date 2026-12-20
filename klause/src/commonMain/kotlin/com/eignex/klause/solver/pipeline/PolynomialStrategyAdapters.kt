@@ -2,7 +2,6 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.localsearch.LocalSearchParams
-import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.propagation.Assumptions
@@ -52,7 +51,7 @@ internal class PolynomialStrategyAdapters(
     private fun <T> standalone(
         engine: FiniteEngine,
         objective: LinearObjective? = null,
-        action: (PolynomialWorkerAdapter) -> T,
+        action: (NonlinearRealWorkerAdapter.Polynomial) -> T,
     ): T {
         val complete = engine == FiniteEngine.BACKTRACK || engine == FiniteEngine.FIXED
         val budget = if (complete) params.backtrack.nodeBudget else params.localSearch.nodeBudget
@@ -63,7 +62,7 @@ internal class PolynomialStrategyAdapters(
             else params.localSearch.withAssumptions(params.assumptions).assumptions
             val binding = EngineInvocation(plan, ModelIdentity.of(model.source, objective), objective,
                 params.assumptions, execution)
-            action(PolynomialWorkerAdapter(model, scope.worker(slot), params, binding, scope.workerCancellation(slot)))
+            action(NonlinearRealWorkerAdapter.Polynomial(model, scope.worker(slot), params, binding, scope.workerCancellation(slot)))
         }
     }
 
@@ -83,11 +82,7 @@ internal class PolynomialStrategyAdapters(
                 ExecutionStrategy.ALNS -> 2
                 ExecutionStrategy.MIXED -> error("admission supplies participating arms")
             }
-            val family = when (arm) {
-                0 -> ArmFamily.Backtrack
-                1 -> ArmFamily.LocalSearch
-                else -> ArmFamily.Lns
-            }
+            val family = NonlinearRealWorkerAdapter.armFamily(arm)
             val executionAssumptions = if (arm == 0) {
                 params.backtrack.withAssumptions(params.assumptions).assumptions
             } else params.localSearch.withAssumptions(params.assumptions).assumptions
@@ -96,7 +91,7 @@ internal class PolynomialStrategyAdapters(
                 SourceWorkerBinding(workerBinding, provesResults = it.permitsSourceProofs)
             }) { slot ->
                 val controls = workerParams(slot)
-                PolynomialWorkerAdapter(model, scope.worker(slot), controls, workerBinding,
+                NonlinearRealWorkerAdapter.Polynomial(model, scope.worker(slot), controls, workerBinding,
                     scope.workerCancellation(slot)).worker(arm, objective, slot)
             }
         }

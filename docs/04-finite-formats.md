@@ -326,8 +326,8 @@ and the tree edge count as implied rows.
 Set universes and constant members require signed 32-bit values; ordering excludes
 `Int.MIN_VALUE`. Automaton indexes, inverse offsets and constant GCC occurrence
 bounds also require signed 32-bit parameters. Window sums and counted values keep
-signed-word bounds. Open integers in CP-only globals, variable/negative powers and
-arbitrary real functions remain unsupported. The advertised predicate list lives in
+signed-word bounds. Open integers in CP-only globals and integer negative/variable powers remain
+unsupported. The advertised predicate list lives in
 [redefinitions.mzn](../klause-mzn-lib/share/minizinc/klause/redefinitions.mzn).
 
 ### FlatZinc floats
@@ -340,7 +340,12 @@ without an admitted strategy returns undecided.
 
 Supported float operations retain exact relations: strict and reified comparisons,
 real `Abs`, real `ArrayMinMax`, constant-array real `Element`, constant scaling,
-products and division, a product with a nonzero divisor. Finite float choices
+products and division (a product with a nonzero divisor), integer and variable
+powers (`float_pow`), and the standard transcendental builtins (`float_sqrt`,
+`float_exp`, `float_ln`, `float_log2`, `float_log10`, `float_sin`, `float_cos`,
+`float_tan`, `float_asin`, `float_acos`, `float_atan`, `float_sinh`, `float_cosh`,
+`float_tanh`, `float_asinh`, `float_acosh`, `float_atanh`) as `RealFunction`
+factors routed to numerical spatial branch-and-bound. Finite float choices
 become `RealFiniteDomain` memberships, products with a finite operand keep
 real `Product` with the declared values, and
 unrestricted products go to [polynomial completion](19-nonlinear-arithmetic.md#polynomial-real-arithmetic). Linear

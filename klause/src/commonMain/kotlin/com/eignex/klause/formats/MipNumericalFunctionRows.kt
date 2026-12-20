@@ -8,6 +8,7 @@ import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceCircularFunction
+import com.eignex.klause.ir.SourceElementaryFunction
 import com.eignex.klause.ir.SourceEuclideanNorm
 import com.eignex.klause.ir.SourceExponentialFunction
 import com.eignex.klause.ir.SourceFunctionResult
@@ -119,17 +120,8 @@ private fun QuadraticSourceBuilder.logisticRow(function: MipAnalyticFunction): M
     return functionRow(SourceLogisticFunction(input, result, logistic(input)))
 }
 
-internal fun QuadraticSourceBuilder.logistic(input: Int): Int {
-    val zero = affine(emptyList(), SemanticRational.ZERO)
-    val reflected = affine(listOf(LinearSourceTerm(input, SemanticRational.ofLong(-1L))), SemanticRational.ZERO)
-    // At least one exponent is zero, so the normalized denominator is always at least one.
-    val direct = exponential(extremum(listOf(input, zero), maximum = false))
-    val reverse = exponential(extremum(listOf(reflected, zero), maximum = false))
-    val denominator = affine(listOf(LinearSourceTerm(direct, SemanticRational.ONE),
-        LinearSourceTerm(reverse, SemanticRational.ONE)), SemanticRational.ZERO)
-    constrain(denominator, SemanticRational.ONE, SemanticRational.ofLong(2L))
-    return product(direct, reciprocal(denominator))
-}
+internal fun QuadraticSourceBuilder.logistic(input: Int): Int =
+    elementary(SourceElementaryFunction.LOGISTIC, input)
 
 private fun QuadraticSourceBuilder.circularRow(function: MipCircularFunction): MipNumericalFunctionRow {
     val input = requireNotNull(column(function.input))
