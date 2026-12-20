@@ -3,48 +3,70 @@ package com.eignex.klause.formats.smtlib
 import com.eignex.klause.util.ExecutionControl
 
 internal fun validateSmtSessionSource(commands: List<SExpr>, control: ExecutionControl) {
-    smtSessionScope(commands, control)
+    smtSessionScope(commands, control, retainTerms = false)
 }
 
 internal fun prepareSmtSessionCommand(
-    commands: List<SExpr>, command: SExpr.SList, control: ExecutionControl,
+    scope: SmtLibScope,
+    command: SExpr.SList,
+    control: ExecutionControl,
 ): List<SExpr.SList> {
     if ((command.items.firstOrNull() as? SExpr.Atom)?.text in setOf("define-fun-rec", "define-funs-rec")) {
-        return prepareRecursiveCommand(commands, command, control)
+        return prepareRecursiveCommand(scope, command, control)
     }
-    val scope = smtSessionScope(commands, control)
     return normalizeSmtSourceCommands(listOf(command), scope, control).map { it as SExpr.SList }
 }
 
 private fun prepareRecursiveCommand(
-    commands: List<SExpr>, command: SExpr.SList, control: ExecutionControl,
+    scope: SmtLibScope,
+    command: SExpr.SList,
+    control: ExecutionControl,
 ): List<SExpr.SList> {
     val fields = recursiveFields(command)
-    val scope = smtSessionScope(commands, control)
-    val used = sessionSymbols(commands + command)
+    val used = sessionSymbols(listOf(command))
     var next = 0
     fun fresh(): SExpr.Atom {
         var name: String
         do {
             name = "klause-session-recursive-${next++}"
-        } while (!used.add(name))
+        } while (scope.hasGlobal(name) || !used.add(name))
         return SExpr.Atom(name)
     }
-    for (definition in fields) {
-        normalizeSmtSourceCommands(listOf(recursiveDeclaration(definition)), scope, control)
-    }
     val labels = ArrayList<SExpr.SList>()
-    val bodies = fields.map { definition ->
-        val wrapper = SExpr.SList(listOf(SExpr.Atom("define-fun"), fresh()) + definition.drop(1))
-        val normalized = normalizeSmtSourceCommands(listOf(wrapper), scope, control)
-        labels += normalized.dropLast(1).map { it as SExpr.SList }
-        (normalized.last() as SExpr.SList).items[4]
+    val mark = scope.mark()
+    val bodies = try {
+        for (definition in fields) {
+            normalizeSmtSourceCommands(listOf(recursiveDeclaration(definition)), scope, control)
+        }
+        fields.map { definition ->
+            val wrapper = SExpr.SList(listOf(SExpr.Atom("define-fun"), fresh()) + definition.drop(1))
+            val normalized = normalizeSmtSourceCommands(listOf(wrapper), scope, control)
+            labels += normalized.dropLast(1).map { it as SExpr.SList }
+            (normalized.last() as SExpr.SList).items[4]
+        }
+    } finally {
+        scope.rollback(mark)
     }
     val normalized = if ((command.items[0] as SExpr.Atom).text == "define-fun-rec") {
         SExpr.SList(command.items.take(4) + bodies.single())
     } else SExpr.SList(command.items.take(2) + SExpr.SList(bodies))
     val result = labels + normalized
-    validateSmtSessionSource(commands + result, control)
+    for (label in labels) {
+        normalizeSmtSourceCommands(listOf(label), scope, control)
+    }
+    val normalizedFields = recursiveFields(normalized)
+    for (definition in normalizedFields) {
+        normalizeSmtSourceCommands(listOf(recursiveDeclaration(definition)), scope, control)
+    }
+    val bodyMark = scope.mark()
+    try {
+        for (definition in normalizedFields) {
+            val check = SExpr.SList(listOf(SExpr.Atom("define-fun"), fresh()) + definition.drop(1))
+            normalizeSmtSourceCommands(listOf(check), scope, control)
+        }
+    } finally {
+        scope.rollback(bodyMark)
+    }
     return result
 }
 
@@ -73,15 +95,20 @@ private fun recursiveFields(command: SExpr.SList): List<List<SExpr>> = when (
     else -> emptyList()
 }
 
-internal fun smtSessionScope(commands: List<SExpr>, control: ExecutionControl): SmtLibScope {
-    val scope = SmtLibScope(control)
-    val used = sessionSymbols(commands)
+internal fun smtSessionScope(
+    commands: List<SExpr>,
+    control: ExecutionControl,
+    retainTerms: Boolean = true,
+): SmtLibScope {
+    val scope = SmtLibScope(control, retainTerms = retainTerms)
+    var used: MutableSet<String>? = null
     var next = 0
     fun fresh(): SExpr.Atom {
+        val names = used ?: sessionSymbols(commands).also { used = it }
         var name: String
         do {
             name = "klause-session-check-${next++}"
-        } while (!used.add(name))
+        } while (scope.hasGlobal(name) || !names.add(name))
         return SExpr.Atom(name)
     }
     for (expression in commands) {
@@ -135,7 +162,15 @@ internal fun prepareSmtSessionQueries(
 ): SmtSessionQueries {
     val scope = smtSessionScope(commands, control)
     abstractValues.forEach { (name, sort) -> scope.modelValue(name, sort) }
-    val used = sessionSymbols(commands + queries)
+    return prepareSmtSessionQueries(scope, queries, control)
+}
+
+internal fun prepareSmtSessionQueries(
+    scope: SmtLibScope,
+    queries: List<SExpr>,
+    control: ExecutionControl,
+): SmtSessionQueries {
+    val used = sessionSymbols(queries)
     val terms = ArrayList<SExpr>()
     val definitions = ArrayList<SExpr.SList>()
     var next = 0
@@ -143,7 +178,7 @@ internal fun prepareSmtSessionQueries(
         var name: String
         do {
             name = "klause-session-query-${next++}"
-        } while (!used.add(name))
+        } while (scope.hasGlobal(name) || !used.add(name))
         val binding = SExpr.SList(listOf(SExpr.Atom(name), query))
         val wrapper = SExpr.SList(listOf(SExpr.Atom("assert"), SExpr.SList(listOf(SExpr.Atom("let"),
             SExpr.SList(listOf(binding)), SExpr.Atom("true")))))

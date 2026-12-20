@@ -9,8 +9,25 @@ internal class SmtExpressionIdentity(val expression: SExpr) {
     override fun hashCode(): Int = identityHash(expression)
 }
 
-internal class SmtLibScope(private val cancellation: ExecutionControl,
-    private val allowSolverSymbols: Boolean = false) {
+internal class SmtLibScope(
+    private val cancellation: ExecutionControl,
+    private val allowSolverSymbols: Boolean = false,
+    private val retainTerms: Boolean = true,
+) {
+    internal class ScopeMark(
+        val undoSize: Int,
+        val objectiveSeen: Boolean,
+        val querySeen: Boolean,
+        val exited: Boolean,
+        val symbolIdentity: Int,
+        val sortParameterIdentity: Int,
+    )
+    private sealed interface UndoEntry {
+        class Global(val name: String, val previous: Signature?) : UndoEntry
+        class SortParameter(val name: String) : UndoEntry
+        class FreeSort(val name: String) : UndoEntry
+        class SortAliasEntry(val name: String) : UndoEntry
+    }
     private class Signature(val parameters: List<SmtSort>, val result: SmtSort, val identity: Int)
     private class Locals private constructor(val values: Map<String, Int>?, val name: String?, val value: Int,
         val parent: Locals?) {
@@ -52,6 +69,9 @@ internal class SmtLibScope(private val cancellation: ExecutionControl,
     private var sortParameterIdentity = 0
     private val originalDeclarations = ArrayList<SmtSourceDeclaration>()
     val declarations: List<SmtSourceDeclaration> get() = originalDeclarations.toList()
+    private val trackUndo = !retainTerms
+    private val undoLog = ArrayList<UndoEntry>()
+    private val nodeSorts = ArrayList<SmtSort>()
     private val nodes = ArrayList<SmtTypedTerm>()
     private val interned = HashMap<SmtTypedTerm, Int>()
     private val assertionNodes = ArrayList<Int>()
@@ -59,8 +79,53 @@ internal class SmtLibScope(private val cancellation: ExecutionControl,
     val terms: List<SmtTypedTerm> get() = nodes.toList()
     val assertions: List<Int> get() = assertionNodes.toList()
 
+    private fun nodeSort(id: Int): SmtSort = if (retainTerms) nodes[id].sort else nodeSorts[id]
+
+    private fun recordGlobal(name: String, signature: Signature) {
+        val previous = globals.put(name, signature)
+        if (trackUndo) undoLog += UndoEntry.Global(name, previous)
+    }
+
+    internal fun hasGlobal(name: String): Boolean = name in globals
+
+    internal fun clearObjectiveSeen() {
+        objectiveSeen = false
+    }
+
+    internal fun mark(): ScopeMark {
+        check(trackUndo) { "scope mark requires undo tracking" }
+        return ScopeMark(undoLog.size, objectiveSeen, querySeen, exited, symbolIdentity, sortParameterIdentity)
+    }
+
+    internal fun rollback(mark: ScopeMark) {
+        check(trackUndo) { "scope rollback requires undo tracking" }
+        for (index in undoLog.lastIndex downTo mark.undoSize) {
+            when (val entry = undoLog.removeAt(index)) {
+                is UndoEntry.Global -> {
+                    if (entry.previous == null) globals.remove(entry.name) else globals[entry.name] = entry.previous
+                }
+                is UndoEntry.SortParameter -> globalSortParameters.remove(entry.name)
+                is UndoEntry.FreeSort -> {
+                    freeSorts.remove(entry.name)
+                    freeSortNames.remove(entry.name)
+                }
+                is UndoEntry.SortAliasEntry -> sortAliases.remove(entry.name)
+            }
+        }
+        objectiveSeen = mark.objectiveSeen
+        querySeen = mark.querySeen
+        exited = mark.exited
+        symbolIdentity = mark.symbolIdentity
+        sortParameterIdentity = mark.sortParameterIdentity
+    }
+
     private fun term(operator: String, arguments: List<Int>, sort: SmtSort): Int {
         sort.checkpointStructure(cancellation)
+        if (!retainTerms) {
+            cancellation.polynomialSourceCheckpoint(1)
+            nodeSorts.add(sort)
+            return nodeSorts.lastIndex
+        }
         val node = SmtTypedTerm(operator, arguments, sort)
         return interned.getOrPut(node) {
             cancellation.polynomialSourceCheckpoint(1)
@@ -73,7 +138,13 @@ internal class SmtLibScope(private val cancellation: ExecutionControl,
     private var querySeen = false
     private var exited = false
 
-    fun command(expression: SExpr): Boolean {
+    fun command(expression: SExpr): Boolean = try {
+        executeCommand(expression)
+    } finally {
+        if (!retainTerms) nodeSorts.clear()
+    }
+
+    private fun executeCommand(expression: SExpr): Boolean {
         val command = expression as? SExpr.SList ?: return false
         val head = command.polynomialHead()
         if (head == "declare-datatype" || head == "declare-datatypes") smtUnsupported("unsupported command '$head'")
@@ -85,6 +156,7 @@ internal class SmtLibScope(private val cancellation: ExecutionControl,
                 if (name in freeSorts || name in sortAliases || name in globalSortParameters ||
                     theorySort(name) || reservedName(name)) return false
                 globalSortParameters += name
+                if (trackUndo) undoLog += UndoEntry.SortParameter(name)
                 true
             }
             "declare-sort" -> {
@@ -97,6 +169,7 @@ internal class SmtLibScope(private val cancellation: ExecutionControl,
                 } else {
                     freeSorts[name] = arity
                     freeSortNames[name] = (command.items[1] as SExpr.Atom).text
+                    if (trackUndo) undoLog += UndoEntry.FreeSort(name)
                     true
                 }
             }
@@ -115,6 +188,7 @@ internal class SmtLibScope(private val cancellation: ExecutionControl,
                 val body = sourceSort(command.items[3], parameters.toSet(),
                     allowGlobalParameters = false, localBindings = bindings)
                 sortAliases[name] = SortAlias(bindings.values.map { it.name }, body)
+                if (trackUndo) undoLog += UndoEntry.SortAliasEntry(name)
                 true
             }
             "declare-const", "declare-fun" -> {
@@ -128,11 +202,14 @@ internal class SmtLibScope(private val cancellation: ExecutionControl,
                 if (name in globals || theoryFunction(name) || reservedName(name)) {
                     smtUnsupported("duplicate declaration of '$name'")
                 } else {
-                    globals[name] = Signature(parameters, result, symbolIdentity++)
-                    val spelling = (command.items[1] as SExpr.Atom).text
-                    val declaration = SmtSourceDeclaration(spelling, parameters, result)
-                    originalDeclarations += declaration
-                    typedSymbols += SmtTypedSymbol(globals.getValue(name).identity, declaration)
+                    val identity = symbolIdentity++
+                    recordGlobal(name, Signature(parameters, result, identity))
+                    if (retainTerms) {
+                        val spelling = (command.items[1] as SExpr.Atom).text
+                        val declaration = SmtSourceDeclaration(spelling, parameters, result)
+                        originalDeclarations += declaration
+                        typedSymbols += SmtTypedSymbol(identity, declaration)
+                    }
                     true
                 }
             }
@@ -166,12 +243,12 @@ internal class SmtLibScope(private val cancellation: ExecutionControl,
                 command.polynomialSize(2)
                 if (head != "assert" && objectiveSeen) smtUnsupported("multiple active objectives are unsupported")
                 val result = sort(command.items[1], null) ?: return false
-                sourceObligations += head to result
+                if (retainTerms) sourceObligations += head to result
                 if (head == "assert") {
-                    assertionNodes += result
-                    nodes[result].sort == SmtSort.Bool
+                    if (retainTerms) assertionNodes += result
+                    nodeSort(result) == SmtSort.Bool
                 } else {
-                    if (!numeric(nodes[result].sort)) return false
+                    if (!numeric(nodeSort(result))) return false
                     objectiveSeen = true
                     true
                 }
@@ -191,9 +268,11 @@ internal class SmtLibScope(private val cancellation: ExecutionControl,
                 val assumptions = command.items[1] as? SExpr.SList ?: return false
                 for (assumption in assumptions.items) {
                     val node = sort(assumption, null) ?: return false
-                    if (nodes[node].sort != SmtSort.Bool) return false
-                    assertionNodes += node
-                    sourceObligations += "assert" to node
+                    if (nodeSort(node) != SmtSort.Bool) return false
+                    if (retainTerms) {
+                        assertionNodes += node
+                        sourceObligations += "assert" to node
+                    }
                 }
                 querySeen = true
                 true
@@ -227,38 +306,48 @@ internal class SmtLibScope(private val cancellation: ExecutionControl,
 
     private fun registerDefinition(name: String, declaration: SmtSourceDeclaration,
         parameters: List<Int>, body: Int): Boolean {
-        if (!accepts(declaration.result, nodes[body].sort)) return false
+        if (!accepts(declaration.result, nodeSort(body))) return false
         val identity = symbolIdentity++
-        globals[name] = Signature(declaration.parameters, declaration.result, identity)
-        typedSymbols += SmtTypedSymbol(identity, declaration, SmtTypedDefinition(parameters, body))
+        recordGlobal(name, Signature(declaration.parameters, declaration.result, identity))
+        if (retainTerms) typedSymbols += SmtTypedSymbol(identity, declaration, SmtTypedDefinition(parameters, body))
         return true
     }
 
-    internal fun defineClosedConstant(label: SExpr.Atom, body: SExpr): SmtSort? {
-        if (!acceptsCommand("define-fun")) return null
-        val name = definitionName(label) ?: return null
-        val node = sort(body, null) ?: return null
-        val result = nodes[node].sort
-        if (!registerDefinition(name, SmtSourceDeclaration(label.text, emptyList(), result), emptyList(), node)) {
-            return null
+    internal fun defineClosedConstant(label: SExpr.Atom, body: SExpr): SmtSort? = try {
+        if (!acceptsCommand("define-fun")) null else {
+            val name = definitionName(label)
+            val node = if (name != null) sort(body, null) else null
+            if (name == null || node == null) null else {
+                val result = nodeSort(node)
+                if (registerDefinition(name, SmtSourceDeclaration(label.text, emptyList(), result), emptyList(), node)) {
+                    result
+                } else null
+            }
         }
-        return result
+    } finally {
+        if (!retainTerms) nodeSorts.clear()
     }
 
-    internal fun termSort(expression: SExpr): SmtSort? = sort(expression, null)?.let { nodes[it].sort }
+    internal fun termSort(expression: SExpr): SmtSort? = try {
+        sort(expression, null)?.let(::nodeSort)
+    } finally {
+        if (!retainTerms) nodeSorts.clear()
+    }
 
     internal fun termSort(expression: SExpr, locals: Map<String, SmtSort>,
         resultSorts: MutableMap<SmtExpressionIdentity, SmtSort>,
-        substitution: Map<String, SmtSort> = emptyMap()): SmtSort? {
+        substitution: Map<String, SmtSort> = emptyMap()): SmtSort? = try {
         val parameters = locals.mapValues { (_, type) ->
             term("parameter:${symbolIdentity++}", emptyList(), type)
         }
-        return sort(expression, Locals(parameters, null), resultSorts, substitution)?.let { nodes[it].sort }
+        sort(expression, Locals(parameters, null), resultSorts, substitution)?.let(::nodeSort)
+    } finally {
+        if (!retainTerms) nodeSorts.clear()
     }
 
     internal fun modelValue(name: String, sort: SmtSort) {
         require(name.startsWith('@'))
-        globals[polynomialSymbol(name)] = Signature(emptyList(), sort, symbolIdentity++)
+        recordGlobal(polynomialSymbol(name), Signature(emptyList(), sort, symbolIdentity++))
     }
 
     internal fun sourceSort(expression: SExpr, localParameters: Set<String> = emptySet(),
@@ -481,7 +570,7 @@ internal class SmtLibScope(private val cancellation: ExecutionControl,
                     }
                 }
                 is Frame.Record -> {
-                    val sourceSort = nodes[values.last()].sort
+                    val sourceSort = nodeSort(values.last())
                     val result = if (substitution.isEmpty()) sourceSort else {
                         sourceSort.checkpointStructure(cancellation)
                         specialized.getOrPut(sourceSort) { substituteSmtSort(sourceSort, substitution, cancellation) }
@@ -499,7 +588,7 @@ internal class SmtLibScope(private val cancellation: ExecutionControl,
                 }
                 is Frame.Combine -> {
                     val arguments = pop(frame.count)
-                    val args = arguments.map { nodes[it].sort }
+                    val args = arguments.map(::nodeSort)
                     val signature = frame.signature
                     val result = if (frame.indexed != null) {
                         val indexed = frame.indexed

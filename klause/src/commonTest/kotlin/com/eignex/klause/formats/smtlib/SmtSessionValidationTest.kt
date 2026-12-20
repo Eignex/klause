@@ -1,5 +1,8 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.util.Cancellation
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -234,5 +237,83 @@ class SmtSessionValidationTest {
 
         assertEquals(listOf("(:name \"klause\")", "(:version \"1.2.3\")",
             "(:authors \"Example Authors\")", "unsupported", "0", "unsupported", "0"), replies)
+    }
+
+    @Test
+    fun `many declarations and assertions stay within a linear work budget`() {
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= 25_000L }, WorkMeter { work += it })
+        val replies = ArrayList<String>()
+        val session = SmtLibSession({ SmtSessionResult("sat") }, replies::add, control)
+        val script = buildString {
+            append("(set-logic QF_LRA)\n")
+            for (index in 0 until 300) {
+                append("(declare-const x$index Real)\n")
+            }
+            for (index in 0 until 300) {
+                append("(assert (>= x$index 0.0))\n")
+            }
+            append("(check-sat)\n")
+        }
+
+        session.execute(SExprReader(script))
+
+        assertEquals(listOf("sat"), replies)
+    }
+
+    @Test
+    fun `failed commands roll back partial named definitions`() {
+        val replies = ArrayList<String>()
+        val session = SmtLibSession({ SmtSessionResult("sat") }, replies::add)
+
+        session.execute(SExprReader("""
+            (assert (and (! true :named temp) 1))
+            (declare-const temp Bool)
+            (assert temp)
+            (check-sat-assuming ((! 1 :named bad_assume)))
+            (declare-const bad_assume Bool)
+            (assert bad_assume)
+            (check-sat)
+        """.trimIndent()))
+
+        assertEquals(3, replies.size)
+        assertTrue(replies[0].startsWith("(error "))
+        assertTrue(replies[1].startsWith("(error "))
+        assertEquals("sat", replies[2])
+    }
+
+    @Test
+    fun `recursive definitions reject named labels referencing the recursive symbol`() {
+        val replies = ArrayList<String>()
+        val session = SmtLibSession({ SmtSessionResult("sat") }, replies::add)
+
+        session.execute(SExprReader("""
+            (define-fun-rec f ((x Int)) Int (+ (! (f 0) :named bad) x))
+            (declare-const f Int)
+            (declare-const bad Int)
+            (assert (= f bad))
+            (check-sat)
+        """.trimIndent()))
+
+        assertEquals(2, replies.size)
+        assertTrue(replies[0].startsWith("(error "))
+        assertEquals("sat", replies[1])
+    }
+
+    @Test
+    fun `popped named definitions can be redeclared when declarations are scoped`() {
+        val replies = ArrayList<String>()
+        val session = SmtLibSession({ SmtSessionResult("sat") }, replies::add)
+
+        session.execute(SExprReader("""
+            (push 1)
+            (assert (! true :named label))
+            (pop 1)
+            (declare-const label Int)
+            (assert (= label 1))
+            (check-sat)
+        """.trimIndent()))
+
+        assertEquals(listOf("sat"), replies)
     }
 }
