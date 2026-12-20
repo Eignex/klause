@@ -334,7 +334,7 @@ class PreparedSearchGuidanceTest {
             try {
                 val component = assertIs<ExactLiraSearchComponent>(factory(opening).single())
 
-                assertSame(SearchCandidateHints.None, opening.candidateHints(source, component))
+                assertSame(SearchCandidateHints.None, opening.candidateHints(component))
 
                 assertTrue(charged > 0L)
                 assertTrue(stopped)

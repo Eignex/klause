@@ -26,7 +26,7 @@ internal class SearchComponentOpening(
 ) {
     private val proposals = ArrayList<SearchBranchProposal>()
 
-    fun candidateHints(source: Problem, defaultComponent: SearchComponent? = null): SearchCandidateHints {
+    fun candidateHints(defaultComponent: SearchComponent? = null): SearchCandidateHints {
         var accounted = false
         try {
             val component = defaultComponent as? ExactLiraSearchComponent
@@ -132,7 +132,7 @@ internal class PreparedSearchRegistrations(
                 cp,
                 theory,
                 resources,
-                opening.candidateHints(source, theory.takeIf {
+                opening.candidateHints(theory.takeIf {
                     arithmetic.size == 1 && (source.numRealVars > 0 || source.numIntVars > 0)
                 }),
             )
