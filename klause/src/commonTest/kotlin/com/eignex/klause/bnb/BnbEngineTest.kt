@@ -46,6 +46,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class BnbEngineTest {
@@ -192,6 +193,52 @@ class BnbEngineTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun `finite bnb search pauses when lp work exhausts slice budget and retains work on close`() {
+        val factors = buildList {
+            for (cycle in 0 until 2) {
+                val base = cycle * 7
+                for (i in 0 until 7) {
+                    add(Linear(intArrayOf(1, 1), intArrayOf(base + i, base + (i + 1) % 7), LinearOp.LE, 1))
+                }
+            }
+        }
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 14,
+            intDomains = Array(14) { IntDomain(0, 1) },
+            factors = factors,
+        ).bake()
+        val objective = LinearObjective(intCoefficients = LongArray(14) { -1L })
+        val search = FiniteBnbSearch(
+            problem = problem,
+            objective = objective,
+            params = BacktrackParams(lpConfig = LpConfig(LpEmphasis.DEFAULT)),
+            lpConfig = LpConfig(LpEmphasis.DEFAULT),
+            solveContext = LpSolveContext.finite(true),
+            readExternalBound = { Double.POSITIVE_INFINITY },
+            bnbConfig = BnbConfig(rootCutRounds = false),
+        )
+        val pausedWork: Long
+        val finalResult = search.use {
+            val firstSlice = it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceNodes = 5L) {}
+            assertNull(firstSlice, "expected LP work to exhaust the 5-node slice budget before finishing")
+            val pausedNodes = it.stats.search.nodes.sum.toLong()
+            assertTrue(pausedNodes < 5L, "expected LP work to pause before 5 B&B nodes, got $pausedNodes")
+            pausedWork = it.work
+            assertTrue(pausedWork >= 5L, "expected charged work ($pausedWork) to reach the 5-node slice budget")
+            val done = it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceNodes = -1L) {}
+            val opt = assertIs<MinimizeResult.Optimal>(done)
+            assertEquals(-6.0, opt.objective, 1e-6)
+            opt
+        }
+        assertTrue(search.work >= pausedWork, "expected retained work (${search.work}) to survive close")
+        assertTrue(
+            search.work > finalResult.stats.search.nodes.sum.toLong(),
+            "expected retained work (${search.work}) to include LP work beyond search nodes",
+        )
     }
 
     @Test

@@ -102,6 +102,7 @@ internal class BnbEngine(
         stop: ExecutionControl,
         sliceMillis: Long = Long.MAX_VALUE,
         sliceNodes: Long = -1L,
+        workExpired: (() -> Boolean)? = null,
     ): BnbTerminal? {
         terminal?.let { return it }
         val sliceDeadline = if (sliceMillis == Long.MAX_VALUE) null else clock.markNow() + sliceMillis.milliseconds
@@ -140,6 +141,7 @@ internal class BnbEngine(
             }
             if (sliceProcessed > 0L) {
                 if (sliceNodes >= 0L && sliceProcessed >= sliceNodes) return null
+                if (workExpired?.invoke() == true) return null
                 if (sliceDeadline != null && sliceDeadline.hasPassedNow()) return null
             }
 

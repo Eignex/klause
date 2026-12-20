@@ -308,8 +308,11 @@ Branching estimates directional objective gains through
 Where observations are insufficient, strong-branching probes spend LP work and
 can establish checked bounds or fixings under the solve's arithmetic policy.
 Finite LP workers plug [FiniteBnbAdapter](../klause/src/commonMain/kotlin/com/eignex/klause/bnb/FiniteBnbAdapter.kt)
-into the engine for incremental finite-domain propagation, bounded root cuts through `lp/cut`,
-reduced-cost fixing and LP-guided rounding.
+into the engine on linear and Boolean-linear models (whose factors are exact linear
+conjunctions) for incremental finite-domain propagation, bounded root cuts through `lp/cut`,
+reduced-cost fixing and LP-guided rounding, while accounting node, LP and propagation work in
+node-equivalents through `SliceBudget`. Models containing non-linear CP globals stay on
+CDCL `BacktrackSolver` with LP bounding and clause sharing.
 
 ### Leaf-completed columns
 

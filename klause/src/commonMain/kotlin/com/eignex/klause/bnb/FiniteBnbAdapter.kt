@@ -65,6 +65,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.saturatedAdd
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.nextUp
@@ -114,6 +115,10 @@ internal class FiniteBnbAdapter(
         private set
     var rootCutsAddedCount: Int = 0
         private set
+    val totalLpWork: Long
+        get() = saturatedAdd(sink.lp.totalWork, driver.probeLpWork)
+    val propagationWork: Long
+        get() = session.work
 
     override fun columnKind(column: Int): BnbColumnKind {
         if (column !in 0 until relaxation.colVarId.size) return BnbColumnKind.REAL
