@@ -302,11 +302,11 @@ object Mps {
         inMarker: Boolean,
         keepDecimals: Boolean,
     ): Boolean {
-        if (fields.any { it.equals("'MARKER'", true) || it == "MARKER" }) {
-            return when {
-                fields.any { it.contains("INTORG", true) } -> true
-                fields.any { it.contains("INTEND", true) } -> false
-                else -> inMarker
+        // A numeric entry for a row named MARKER is an ordinary coefficient.
+        if (fields.size in 2..3 && fields[fields.size - 2].removeSurrounding("'").equals("MARKER", true)) {
+            when (fields.last().removeSurrounding("'").uppercase()) {
+                "INTORG" -> return true
+                "INTEND" -> return false
             }
         }
         val colName = fields[0]

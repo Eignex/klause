@@ -19,7 +19,9 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.Term
+import com.eignex.klause.lp.ExactWitness
 import com.eignex.klause.lp.OpenIntBounds
+import com.eignex.klause.lp.exactComparison
 import com.eignex.klause.lp.openRelaxation
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.model.PbOp
@@ -130,6 +132,35 @@ class PresolveMatrixCodecTest {
         val rebuiltReifiedCard = rebuilt.factors.filterIsInstance<ReifiedCardinality>().single()
         assertEquals(1, rebuiltReifiedCard.min)
         assertEquals(2, rebuiltReifiedCard.max)
+    }
+
+    @Test
+    fun `fixed column substitution preserves reified floating equality and disequality`() {
+        for (op in listOf(LinearOp.EQ, LinearOp.NE)) {
+            val comparison = Linear.reified(
+                Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), op, 2.0,
+            )
+            val problem = Problem.of(
+                numBoolVars = 1,
+                numIntVars = 1,
+                intDomains = arrayOf(IntDomain(1, 1)),
+                factors = arrayOf(comparison),
+                numRealVars = 1,
+                realLower = doubleArrayOf(0.0),
+                realUpper = doubleArrayOf(2.0),
+            )
+            val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
+
+            matrix.propagateFixedColumns()
+            val reduced = assertNotNull(PresolveMatrixCodec.materialize(matrix))
+
+            val row = assertIs<Linear>(reduced.factors.single())
+            val witness = object : ExactWitness {
+                override fun truth(boolVar: Int) = true
+                override fun at(column: Int) = if (column == 0) BigFraction.ZERO else BigFraction.ONE
+            }
+            assertEquals(op == LinearOp.NE, row.exactComparison(1, true, witness::truth).holdsAt(witness))
+        }
     }
 
     @Test

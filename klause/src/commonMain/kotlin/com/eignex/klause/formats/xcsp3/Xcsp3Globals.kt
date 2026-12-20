@@ -202,7 +202,7 @@ internal fun Compiler.Builder.channel(e: XmlElement) {
 // XCSP3 Semantics 33: exactly one `xs[i]` is 1, the one at `v = i + start`.
 internal fun Compiler.Builder.channelValue(xs: IntArray, v: Int, start: Int) {
     for (i in xs.indices) {
-        val selected = reifyLinear(intArrayOf(1), intArrayOf(v), LinearOp.EQ, i + start)
+        val selected = reifyLinear(longArrayOf(1L), intArrayOf(v), LinearOp.EQ, i.toLong() + start)
         val one = reifyLinear(intArrayOf(1), intArrayOf(xs[i]), LinearOp.EQ, 1)
         factors.add(Clause(intArrayOf(Lit.negate(selected), one)))
         factors.add(Clause(intArrayOf(selected, Lit.negate(one))))
@@ -553,7 +553,7 @@ internal fun Compiler.Builder.binPacking(e: XmlElement) {
             val loadVars = IntArray(loadNames.size) { termVar(loadNames[it]) }
             val coefficients = LongArray(sizes.size + 1) { if (it < sizes.size) sizes[it].toLong() else -1L }
             for (b in loadVars.indices) {
-                val ind = IntArray(items.size) { i -> eqValue01(items[i], (b + offset).toLong()) }
+                val ind = IntArray(items.size) { i -> eqValue01(items[i], b.toLong() + offset) }
                 val terms = ind + loadVars[b]
                 factors.add(Linear(sizes + -1, terms, LinearOp.EQ, 0))
                 // A materialized load expression already has its own definer; only a declared load is oriented.
@@ -566,7 +566,7 @@ internal fun Compiler.Builder.binPacking(e: XmlElement) {
             val limits = parseInts(e.child("limits")?.textContent)
                 ?: throw UnsupportedXcsp3Exception("binPacking: non-constant <limits>")
             for (b in limits.indices) {
-                val ind = IntArray(items.size) { i -> eqValue01(items[i], (b + offset).toLong()) }
+                val ind = IntArray(items.size) { i -> eqValue01(items[i], b.toLong() + offset) }
                 factors.add(Linear(sizes.copyOf(), ind, LinearOp.LE, limits[b]))
             }
         }
@@ -692,10 +692,15 @@ internal fun Compiler.Builder.noOverlapMulti(e: XmlElement, originsText: String)
         )
         return
     }
-    // Past two dimensions there is no k-D global to post, so the pairwise separation stands.
+    // A zero length exempts the entire box, even when it lies strictly inside another box.
+    val zeroLengths = lengths.map { sides ->
+        sides.filter { 0L in domains[it] }.map { reifyLinear(intArrayOf(1), intArrayOf(it), LinearOp.EQ, 0) }
+    }
     for (i in origins.indices) {
         for (j in i + 1 until origins.size) {
-            val seps = ArrayList<Int>(2 * nDim)
+            val seps = ArrayList<Int>(2 * nDim + zeroLengths[i].size + zeroLengths[j].size)
+            seps.addAll(zeroLengths[i])
+            seps.addAll(zeroLengths[j])
             for (k in 0 until nDim) {
                 // box i entirely before box j in dim k: x[i,k] + len[i,k] ≤ x[j,k]
                 seps.add(reifyLe3(origins[i][k], lengths[i][k], origins[j][k]))

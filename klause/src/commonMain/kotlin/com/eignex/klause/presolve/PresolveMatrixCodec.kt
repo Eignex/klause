@@ -517,11 +517,37 @@ internal object PresolveMatrixCodec {
 
     // Materializes a single canonical MatrixRow back into one or more immutable IR Factors.
     fun materializeRow(row: MatrixRow): List<Factor> = when {
+        row is MatrixRow.DoubleRow && !row.isUnconditional -> listOf(materializeReifiedDouble(row))
         row.size == 0 -> materializeEmptyRow(row)
         row.isBoolOnly && row !is MatrixRow.DoubleRow -> materializeBoolRow(row)
         row.isIntOnly -> materializeIntRow(row)
         !row.hasBools -> materializeIntRealRow(row)
         else -> materializeMixedRow(row)
+    }
+
+    private fun materializeReifiedDouble(row: MatrixRow.DoubleRow): Linear {
+        val op = when {
+            row.excluded -> LinearOp.NE
+            row.hasLower && row.hasUpper && row.lower == row.upper -> LinearOp.EQ
+            row.hasUpper && !row.hasLower -> LinearOp.LE
+            row.hasLower && !row.hasUpper -> LinearOp.GE
+            else -> error("reified floating row requires a single comparison")
+        }
+        val intStart = row.boolCount
+        val realStart = intStart + row.intCount
+        return Linear.real(
+            intVars = IntArray(row.intCount) { Term.intVar(row.refs[intStart + it]) },
+            intCoeffs = row.coeffs.copyOfRange(intStart, realStart),
+            realVars = IntArray(row.realCount) { Term.realVar(row.refs[realStart + it]) },
+            realCoeffs = row.coeffs.copyOfRange(realStart, row.size),
+            op = op,
+            bound = if (op == LinearOp.LE) row.upper else row.lower,
+            strict = row.lowerStrict || row.upperStrict,
+            reification = Linear.Reification.EQUIVALENT,
+            activatorLit = Lit.make(row.activator, true),
+            boolLits = IntArray(row.boolCount) { Term.lit(row.refs[it]) },
+            boolCoeffs = row.coeffs.copyOfRange(0, intStart),
+        )
     }
 
     private fun exactRow(
@@ -577,33 +603,21 @@ internal object PresolveMatrixCodec {
         }
         is MatrixRow.DoubleRow -> {
             val act = row.activator
-            if (act != LinearRow.ALWAYS) {
-                val op = if (row.hasLower && !row.hasUpper) LinearOp.GE else LinearOp.LE
-                val bound = if (op == LinearOp.GE) row.lower else row.upper
-                val strict = if (op == LinearOp.GE) row.lowerStrict else row.upperStrict
-                listOf(
-                    Linear.reified(
-                        Lit.make(act, true), emptyIntArray(), emptyDoubleArray(), emptyIntArray(), emptyDoubleArray(),
-                        op, bound, strict,
-                    ),
-                )
-            } else {
-                buildList {
-                    if (row.excluded) {
-                        add(emptyExactRow(LinearOp.NE, checkNotNull(BigFraction.ofDouble(row.lower)), false, act))
-                    } else if (row.hasLower && row.hasUpper && row.lower == row.upper &&
-                        !row.lowerStrict && !row.upperStrict
-                    ) {
-                        add(emptyExactRow(LinearOp.EQ, checkNotNull(BigFraction.ofDouble(row.lower)), false, act))
-                    } else {
-                        if (row.hasLower) {
-                            val rhs = checkNotNull(BigFraction.ofDouble(row.lower))
-                            add(emptyExactRow(LinearOp.GE, rhs, row.lowerStrict, act))
-                        }
-                        if (row.hasUpper) {
-                            val rhs = checkNotNull(BigFraction.ofDouble(row.upper))
-                            add(emptyExactRow(LinearOp.LE, rhs, row.upperStrict, act))
-                        }
+            buildList {
+                if (row.excluded) {
+                    add(emptyExactRow(LinearOp.NE, checkNotNull(BigFraction.ofDouble(row.lower)), false, act))
+                } else if (row.hasLower && row.hasUpper && row.lower == row.upper &&
+                    !row.lowerStrict && !row.upperStrict
+                ) {
+                    add(emptyExactRow(LinearOp.EQ, checkNotNull(BigFraction.ofDouble(row.lower)), false, act))
+                } else {
+                    if (row.hasLower) {
+                        val rhs = checkNotNull(BigFraction.ofDouble(row.lower))
+                        add(emptyExactRow(LinearOp.GE, rhs, row.lowerStrict, act))
+                    }
+                    if (row.hasUpper) {
+                        val rhs = checkNotNull(BigFraction.ofDouble(row.upper))
+                        add(emptyExactRow(LinearOp.LE, rhs, row.upperStrict, act))
                     }
                 }
             }
@@ -991,68 +1005,49 @@ internal object PresolveMatrixCodec {
         }
 
         is MatrixRow.DoubleRow -> {
-            val vars = IntArray(row.size) { Term.intVar(row.refs[it]) }
-            if (row.activator != LinearRow.ALWAYS) {
-                val actLit = Lit.make(row.activator, true)
-                if (row.hasLower && !row.hasUpper) {
-                    listOf(
-                        Linear.reified(
-                            actLit, vars, row.coeffs, emptyIntArray(), emptyDoubleArray(),
-                            LinearOp.GE, row.lower, row.lowerStrict,
-                        ),
-                    )
-                } else {
-                    listOf(
-                        Linear.reified(
-                            actLit, vars, row.coeffs, emptyIntArray(), emptyDoubleArray(),
-                            LinearOp.LE, row.upper, row.upperStrict,
-                        ),
-                    )
-                }
+            // Integer-only double rows materialize through exact rational Linear rows.
+            val coeffs = List(row.size) { checkNotNull(BigFraction.ofDouble(row.coeffs[it])) }
+            if (row.excluded) {
+                listOf(
+                    Linear.exact(
+                        row.refs, coeffs, LinearOp.NE,
+                        checkNotNull(BigFraction.ofDouble(row.lower)), false,
+                    ),
+                )
+            } else if (row.hasLower && row.hasUpper && row.lower == row.upper && !row.lowerStrict &&
+                !row.upperStrict
+            ) {
+                listOf(
+                    Linear.exact(
+                        row.refs, coeffs, LinearOp.EQ,
+                        checkNotNull(BigFraction.ofDouble(row.lower)), false,
+                    ),
+                )
+            } else if (row.hasLower && row.hasUpper && !row.lowerStrict && !row.upperStrict) {
+                listOf(
+                    Linear.exactInterval(
+                        row.refs, coeffs,
+                        checkNotNull(BigFraction.ofDouble(row.lower)),
+                        checkNotNull(BigFraction.ofDouble(row.upper)),
+                    ),
+                )
             } else {
-                // Integer-only double rows materialize through exact rational Linear rows.
-                val coeffs = List(row.size) { checkNotNull(BigFraction.ofDouble(row.coeffs[it])) }
-                if (row.excluded) {
-                    listOf(
-                        Linear.exact(
-                            row.refs, coeffs, LinearOp.NE,
-                            checkNotNull(BigFraction.ofDouble(row.lower)), false,
-                        ),
-                    )
-                } else if (row.hasLower && row.hasUpper && row.lower == row.upper && !row.lowerStrict &&
-                    !row.upperStrict) {
-                    listOf(
-                        Linear.exact(
-                            row.refs, coeffs, LinearOp.EQ,
-                            checkNotNull(BigFraction.ofDouble(row.lower)), false,
-                        ),
-                    )
-                } else if (row.hasLower && row.hasUpper && !row.lowerStrict && !row.upperStrict) {
-                    listOf(
-                        Linear.exactInterval(
-                            row.refs, coeffs,
-                            checkNotNull(BigFraction.ofDouble(row.lower)),
-                            checkNotNull(BigFraction.ofDouble(row.upper)),
-                        ),
-                    )
-                } else {
-                    buildList {
-                        if (row.hasLower) {
-                            add(
-                                Linear.exact(
-                                    row.refs, coeffs, LinearOp.GE,
-                                    checkNotNull(BigFraction.ofDouble(row.lower)), row.lowerStrict,
-                                ),
-                            )
-                        }
-                        if (row.hasUpper) {
-                            add(
-                                Linear.exact(
-                                    row.refs, coeffs, LinearOp.LE,
-                                    checkNotNull(BigFraction.ofDouble(row.upper)), row.upperStrict,
-                                ),
-                            )
-                        }
+                buildList {
+                    if (row.hasLower) {
+                        add(
+                            Linear.exact(
+                                row.refs, coeffs, LinearOp.GE,
+                                checkNotNull(BigFraction.ofDouble(row.lower)), row.lowerStrict,
+                            ),
+                        )
+                    }
+                    if (row.hasUpper) {
+                        add(
+                            Linear.exact(
+                                row.refs, coeffs, LinearOp.LE,
+                                checkNotNull(BigFraction.ofDouble(row.upper)), row.upperStrict,
+                            ),
+                        )
                     }
                 }
             }
@@ -1099,24 +1094,7 @@ internal object PresolveMatrixCodec {
             val intCoeffs = DoubleArray(intCount) { row.coeffs[it] }
             val realVars = IntArray(realCount) { Term.realVar(row.refs[intCount + it]) }
             val realCoeffs = DoubleArray(realCount) { row.coeffs[intCount + it] }
-            if (row.activator != LinearRow.ALWAYS) {
-                val actLit = Lit.make(row.activator, true)
-                if (row.hasLower && !row.hasUpper) {
-                    listOf(
-                        Linear.reified(
-                            actLit, intVars, intCoeffs, realVars, realCoeffs,
-                            LinearOp.GE, row.lower, row.lowerStrict,
-                        ),
-                    )
-                } else {
-                    listOf(
-                        Linear.reified(
-                            actLit, intVars, intCoeffs, realVars, realCoeffs,
-                            LinearOp.LE, row.upper, row.upperStrict,
-                        ),
-                    )
-                }
-            } else if (intCount == 0 && row.hasLower && row.hasUpper && row.lower < row.upper &&
+            if (intCount == 0 && row.hasLower && row.hasUpper && row.lower < row.upper &&
                 !row.lowerStrict && !row.upperStrict
             ) {
                 listOf(

@@ -1,12 +1,16 @@
 package com.eignex.klause.formats.xcsp3
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.table.Element
 import com.eignex.klause.factor.table.Regular
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.lowering.LayeredMddData
 import com.eignex.klause.lowering.packLayeredMdd
+import com.eignex.util.arrays.binarySearchLong
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.LongArrayList
+import com.eignex.util.collections.LongHashSet
 
 // Assigns ids `1..n` in first-occurrence order, keyed on char ranges of the transitions text so a repeated state
 // name allocates nothing. The range hash is our own because String.hashCode is not guaranteed identical across
@@ -91,7 +95,7 @@ private class InternedTransitions(
     val numStates: Int,
     val idOf: (String) -> Int,
     val srcIds: IntArray,
-    val symbols: IntArray,
+    val symbols: LongArray,
     val dstIds: IntArray,
 )
 
@@ -107,21 +111,6 @@ private fun trimEnd(s: String, from: Int, to: Int): Int {
     return b
 }
 
-private fun parseSym(s: String, from: Int, to: Int): Int {
-    var a = from
-    val neg = a < to && s[a] == '-'
-    if (neg || (a < to && s[a] == '+')) a++
-    require(a < to) { "empty symbol in transition" }
-    var v = 0
-    while (a < to) {
-        val c = s[a]
-        require(c in '0'..'9') { "non-digit '$c' in transition symbol" }
-        v = v * 10 + (c - '0')
-        a++
-    }
-    return if (neg) -v else v
-}
-
 // Allocates neither a per-transition object nor a String per repeated state, which would dominate ingestion of a
 // multi-million-transition MDD.
 private fun internTransitions(text: String, firstState: String? = null): InternedTransitions {
@@ -129,7 +118,7 @@ private fun internTransitions(text: String, firstState: String? = null): Interne
     val interner = StateInterner(n / 8) // ~1 state per short transition tuple, an over-estimate
     if (firstState != null) interner.internWhole(firstState) // the start state must hold id 1
     val srcIds = IntArrayList()
-    val symbols = IntArrayList()
+    val symbols = LongArrayList()
     val dstIds = IntArrayList()
     var i = 0
     while (true) {
@@ -141,7 +130,7 @@ private fun internTransitions(text: String, firstState: String? = null): Interne
         val dstEnd = text.indexOf(')', symEnd + 1)
         require(srcEnd in 0 until symEnd && dstEnd > symEnd) { "malformed transition near $i" }
         srcIds.add(interner.intern(text, trimStart(text, i, srcEnd), trimEnd(text, i, srcEnd)))
-        symbols.add(parseSym(text, trimStart(text, srcEnd + 1, symEnd), trimEnd(text, srcEnd + 1, symEnd)))
+        symbols.add(parseLongIn(text, trimStart(text, srcEnd + 1, symEnd), trimEnd(text, srcEnd + 1, symEnd)))
         dstIds.add(interner.intern(text, trimStart(text, symEnd + 1, dstEnd), trimEnd(text, symEnd + 1, dstEnd)))
         i = dstEnd + 1
     }
@@ -149,21 +138,23 @@ private fun internTransitions(text: String, firstState: String? = null): Interne
         interner.size,
         interner::idOf,
         srcIds.toIntArray(),
-        symbols.toIntArray(),
+        symbols.toLongArray(),
         dstIds.toIntArray(),
     )
 }
 
-// Independent of the sequence it constrains, so a group's rows share it. `offset` shifts symbols to the 1-based
-// `transitions` table.
+// Each 1-based transition column names a source symbol, independent of the sequence a group row constrains.
 internal class RegularAutomaton(
     val numStates: Int,
-    val alphabetSize: Int,
-    val offset: Int,
+    val alphabet: LongArray,
     val transitions: LongArray,
     val q0: Int,
     val accepting: IntArray,
-)
+) {
+    val offset: Long? = alphabet.first().let { first ->
+        if (first + alphabet.lastIndex == alphabet.last() && first >= 1L - Long.MAX_VALUE) 1L - first else null
+    }
+}
 
 // Group rows share one `<transitions>` String object and distinct constraints hold distinct objects, so `===`
 // reuses within a group and never conflates unrelated text. A throw is not cached.
@@ -176,22 +167,17 @@ private inline fun Compiler.Builder.automatonFor(text: String, compute: () -> Re
     return built
 }
 
-// Assemble the transition table from interned transitions (symbols shifted to 1-based columns).
+// The table spans the distinct symbols, even when two labels are a signed word apart.
 private fun buildAutomaton(trs: InternedTransitions, numStates: Int, q0: Int, accepting: IntArray): RegularAutomaton {
-    var minSym = trs.symbols[0]
-    var maxSym = trs.symbols[0]
-    for (k in 1 until trs.symbols.size) {
-        val v = trs.symbols[k]
-        if (v < minSym) minSym = v
-        if (v > maxSym) maxSym = v
-    }
-    val offset = 1 - minSym
-    val s = maxSym - minSym + 1
-    val table = LongArray(numStates * s) // 0 = dead state
+    val distinct = LongHashSet()
+    for (symbol in trs.symbols) distinct.add(symbol)
+    val alphabet = distinct.toLongArray().also { it.sort() }
+    val table = LongArray(numStates * alphabet.size) // 0 = dead state
     for (k in trs.symbols.indices) {
-        table[(trs.srcIds[k] - 1) * s + (trs.symbols[k] + offset - 1)] = trs.dstIds[k].toLong()
+        val column = alphabet.binarySearchLong(trs.symbols[k])
+        table[(trs.srcIds[k] - 1) * alphabet.size + column] = trs.dstIds[k].toLong()
     }
-    return RegularAutomaton(numStates, s, offset, table, q0, accepting)
+    return RegularAutomaton(numStates, alphabet, table, q0, accepting)
 }
 
 internal fun Compiler.Builder.regular(e: XmlElement) {
@@ -326,27 +312,29 @@ private fun layerMdd(trs: InternedTransitions): LayeredMddData? {
     val nodeLayer = IntArray(q) { layer[it + 1] }
     val edgeSrc = IntArray(nEdges) { trs.srcIds[it] - 1 }
     val edgeDst = IntArray(nEdges) { trs.dstIds[it] - 1 }
-    val edgeSym = LongArray(nEdges) { trs.symbols[it].toLong() }
     val accepting = IntArrayList()
     for (id in 1..q) if (layer[id] == nLayers) accepting.add(id - 1)
     return packLayeredMdd(
         nLayers, countPerLayer, localIdx, nodeLayer,
-        edgeSrc, edgeSym, edgeDst, root - 1, accepting.toIntArray(),
+        edgeSrc, trs.symbols, edgeDst, root - 1, accepting.toIntArray(),
     )
 }
 
-// Only the offset-shifted sequence and its channels are per constraint; the automaton is shared.
+// Contiguous labels admit an affine shift unless moving the first label to 1 overflows.
 private fun Compiler.Builder.emitRegular(seqVars: IntArray, automaton: RegularAutomaton) {
     if (seqVars.isEmpty()) throw UnsupportedXcsp3Exception("regular/mdd: empty sequence list")
     val offset = automaton.offset
-    val seq = if (offset == 0) {
+    val seq = if (offset == 0L) {
         seqVars
     } else {
         IntArray(seqVars.size) { i ->
             val sv = seqVars[i]
-            val d = domains[sv]
-            val c = newAuxVar(d.min + offset, d.max + offset)
-            factors.add(Linear(intArrayOf(1, -1), intArrayOf(c, sv), LinearOp.EQ, offset)) // c - sv = offset
+            val c = newAuxVar(1L, automaton.alphabet.size.toLong())
+            if (offset == null) {
+                factors.add(Element(c, sv, automaton.alphabet, arrIsVars = false, indexOffset = 1))
+            } else {
+                factors.add(Linear(longArrayOf(1, -1), intArrayOf(c, sv), LinearOp.EQ, offset))
+            }
             c
         }
     }
@@ -354,7 +342,7 @@ private fun Compiler.Builder.emitRegular(seqVars: IntArray, automaton: RegularAu
         Regular(
             seq = seq,
             numStates = automaton.numStates,
-            alphabetSize = automaton.alphabetSize,
+            alphabetSize = automaton.alphabet.size,
             transitions = automaton.transitions,
             q0 = automaton.q0,
             accepting = automaton.accepting,

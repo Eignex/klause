@@ -95,6 +95,11 @@ class Xcsp3TableTest {
     }
 
     @Test
+    fun `a table tuple wider than the variable list should raise a format error`() {
+        assertFailsWith<UnsupportedXcsp3Exception> { rows("(0,1,2)", 2) }
+    }
+
+    @Test
     fun `table cells should reject reversed intervals`() {
         assertFailsWith<IllegalArgumentException> { rows("2..1", 1) }
     }

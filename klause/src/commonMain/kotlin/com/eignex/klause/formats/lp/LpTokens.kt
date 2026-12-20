@@ -20,6 +20,17 @@ internal class LpTokens(lines: Sequence<String>) {
 
     fun take(): LpToken = peek()?.let { pending.removeFirst() } ?: error("unexpected end of file")
 
+    // Only the operation position distinguishes MAX(x,y) from an indexed column like x(a,1).
+    fun takeOperation(): LpToken {
+        val token = take()
+        val open = token.text.indexOf('(')
+        if (open <= 0) return token
+        val arguments = ArrayDeque<LpToken>()
+        tokenize(token.text.substring(open), token.line, arguments)
+        while (arguments.isNotEmpty()) pending.addFirst(arguments.removeLast().copy(firstOnLine = false))
+        return token.copy(text = token.text.substring(0, open))
+    }
+
     fun accept(text: String): Boolean {
         if (peek()?.text?.equals(text, ignoreCase = true) != true) return false
         take()
