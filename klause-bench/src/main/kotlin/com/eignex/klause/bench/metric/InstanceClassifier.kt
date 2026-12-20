@@ -107,8 +107,10 @@ internal object InstanceClassifier {
         "general", "generals", "gen", "integer", "integers", "binary", "binaries", "bin",
         "semi-continuous", "semicontinuous", "semis", "semi",
     )
-    private val LP_NONLINEAR_HEADERS = setOf("nonlinear objective", "nonlinear constraints")
-    private val LP_GENCON_HEADERS = setOf("general constraints", "general constraint", "gencons", "g.c.")
+    private val LP_SECTION_BREAKERS = setOf(
+        "end", "bounds", "bound", "s.t.", "st", "maximize", "minimize", "max", "min", "sos", "pwl",
+    )
+    private val LP_CONSTRAINT_OPERATORS = setOf("<=", ">=", "=", "+", "-")
     private val LP_NONLINEAR_OP_REGEX = Regex(
         """\b(?:POW|EXP|EXPA|LOG|LOGA|LOG_\d+(?:\.\d+)?|SIN|COS|TAN|SQRT|POLY|LOGISTIC|NORM)\b|\^""",
         RegexOption.IGNORE_CASE,
@@ -454,18 +456,28 @@ internal object InstanceClassifier {
         for (raw in text.lineSequence()) {
             val line = raw.substringBefore('\\').trim()
             if (line.isEmpty()) continue
-            val lower = line.lowercase()
+            val tokens = line.lowercase().split(WHITESPACE_REGEX)
+            val first = tokens[0]
+            val second = tokens.getOrNull(1)
+            val third = tokens.getOrNull(2)
+            val isConstraintLine = tokens.any { it.endsWith(":") || it in LP_CONSTRAINT_OPERATORS }
             when {
-                lower in LP_INTEGER_HEADERS -> {
-                    hasIntegerSection = true
-                    inGenCon = false
-                }
-                lower in LP_NONLINEAR_HEADERS -> {
+                first == "general" && (second == "constraints" || second == "constraint") -> inGenCon = true
+                first == "gencons" || first == "g.c." -> inGenCon = true
+                first == "nonlinear" && (second == "objective" || second == "constraints") -> {
                     hasNonlinear = true
                     inGenCon = false
                 }
-                lower in LP_GENCON_HEADERS -> inGenCon = true
-                lower == "end" || lower == "bounds" || lower == "bound" || lower == "subject to" -> inGenCon = false
+                first == "subject" && second == "to" -> inGenCon = false
+                first == "semi" && second == "-" && third == "continuous" -> {
+                    hasIntegerSection = true
+                    inGenCon = false
+                }
+                !isConstraintLine && first in LP_INTEGER_HEADERS -> {
+                    hasIntegerSection = true
+                    inGenCon = false
+                }
+                !isConstraintLine && first in LP_SECTION_BREAKERS -> inGenCon = false
                 inGenCon && LP_NONLINEAR_OP_REGEX.containsMatchIn(line) -> hasNonlinear = true
             }
         }

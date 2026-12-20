@@ -262,8 +262,14 @@ class InstanceClassifierTest {
         val mixedInt = """
             Maximize
             Subject To
-            Generals
-             x
+            Generals x
+            End
+        """.trimIndent()
+        val namedRowLp = """
+            Minimize
+             x + y
+            Subject To
+             gen: x + y >= 1
             End
         """.trimIndent()
         val nonlinearMip = """
@@ -280,6 +286,8 @@ class InstanceClassifierTest {
         assertEquals(setOf("nonlinear-real"), InstanceClassifier.fromSource(Format.LP, nonlinearLp).themes)
         assertEquals("LP", InstanceClassifier.fromSource(Format.LP, linearLp).logic)
         assertEquals(setOf("linear-real"), InstanceClassifier.fromSource(Format.LP, linearLp).themes)
+        assertEquals("LP", InstanceClassifier.fromSource(Format.LP, namedRowLp).logic)
+        assertEquals(setOf("linear-real"), InstanceClassifier.fromSource(Format.LP, namedRowLp).themes)
         assertEquals("MIP", InstanceClassifier.fromSource(Format.LP, mixedInt).logic)
         assertEquals(setOf("mip", "linear-real"), InstanceClassifier.fromSource(Format.LP, mixedInt).themes)
         assertEquals("MIP", InstanceClassifier.fromSource(Format.LP, nonlinearMip).logic)
