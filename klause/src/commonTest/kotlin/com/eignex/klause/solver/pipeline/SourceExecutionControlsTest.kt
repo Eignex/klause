@@ -195,6 +195,63 @@ class SourceExecutionControlsTest {
     }
 
     @Test
+    fun `portfolio progress control should leave non finite source solving available`() {
+        val cases = listOf(
+            SourceAttachment(
+                LinearSourceProblem(listOf(LinearSourceVariable("x", true)), emptyList()),
+                ProblemSettings(),
+            ) to SourceExecutionKind.LINEAR,
+            SmtLib.parse("(declare-const x Real) (assert (> x 0))").source to SourceExecutionKind.LINEAR,
+            SmtLib.parse("(declare-const x Real) (assert (= (* x x) 2))").source to SourceExecutionKind.POLYNOMIAL,
+            SmtLib.parse("(declare-const x Int) (assert (= (* x x) 2))").source to
+                SourceExecutionKind.NONLINEAR_INTEGER,
+            SmtLib.parse("(declare-const x Real) (assert (= (sin x) 0))").source to SourceExecutionKind.FUNCTIONS,
+        )
+        for ((source, expectedKind) in cases) {
+            for (enabled in listOf(false, true)) {
+                val invocation = SourceSetup.prepare(SourceSetupRequest(
+                    source, ExecutionOperation.SATISFY, FiniteEngine.MIXED,
+                ))
+                val options = ExecutionOptions.parse(listOf("node-limit=5000", "portfolio-progress=$enabled"))
+
+                val request = SourceExecutionRequest(invocation, options)
+
+                assertEquals(expectedKind, SourceSetup.executionKind(invocation))
+                assertEquals(5000L, request.nodeBudget?.limit)
+            }
+        }
+        val linear = SourceAttachment(
+            LinearSourceProblem(listOf(LinearSourceVariable("x", true)), emptyList()),
+            ProblemSettings(),
+        )
+        val invocation = SourceSetup.prepare(SourceSetupRequest(
+            linear, ExecutionOperation.SATISFY, FiniteEngine.MIXED,
+        ))
+        val request = SourceExecutionRequest(
+            invocation, ExecutionOptions.parse(listOf("node-limit=5000", "portfolio-progress=false")),
+        )
+
+        assertIs<SourceExecutionResult.Linear>(SourceSetup.execute(request))
+    }
+
+    @Test
+    fun `open linear execution should reject malformed portfolio progress controls`() {
+        val source = SourceAttachment(
+            LinearSourceProblem(listOf(LinearSourceVariable("x", true)), emptyList()), ProblemSettings(),
+        )
+        val invocation = SourceSetup.prepare(SourceSetupRequest(
+            source, ExecutionOperation.SATISFY, FiniteEngine.MIXED,
+        ))
+        assertEquals(SourceExecutionKind.LINEAR, SourceSetup.executionKind(invocation))
+
+        val failure = assertFailsWith<PipelineConfigException> {
+            SourceExecutionRequest(invocation, ExecutionOptions.parse(listOf("portfolio-progress=invalid")))
+        }
+
+        assertTrue("portfolio-progress" in assertNotNull(failure.message))
+    }
+
+    @Test
     fun `source option binding should retain the containing ledger across native families`() {
         val sources = listOf(
             "(declare-const x Real) (assert (> x 0))",

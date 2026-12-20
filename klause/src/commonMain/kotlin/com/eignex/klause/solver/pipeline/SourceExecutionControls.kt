@@ -107,6 +107,7 @@ internal fun bindSourceExecutionControls(
             prepareOnly,
         )
     }
+    reader[ExecutionOption.portfolioProgress]
     val decisions = reader[ExecutionOption.maxDecisions] ?: BacktrackParams().maxDecisions
     val flips = reader[ExecutionOption.maxFlips] ?: LocalSearchParams().maxFlips
     val instructions = reader[ExecutionOption.maxInstructions]
