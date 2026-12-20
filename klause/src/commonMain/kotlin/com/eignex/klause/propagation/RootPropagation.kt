@@ -231,9 +231,12 @@ internal fun rootBake(
     seedDeductions: PropagationResult,
     cancellation: ExecutionControl,
 ): PropagationResult {
-    if (seedDeductions is PropagationResult.Unsat) return seedDeductions
-    val seed = seedDeductions as PropagationResult.Implied
-    val assumptions = if (seed === PropagationResult.Implied.EMPTY) Assumptions.None else seed.toAssumptions()
+    val seed = seedDeductions as? PropagationResult.Implied
+    val assumptions = if (seed == null || seed === PropagationResult.Implied.EMPTY) {
+        Assumptions.None
+    } else {
+        seed.toAssumptions()
+    }
     return when (
         val capture = captureRootPropagation(
             problem = problem,
@@ -243,11 +246,12 @@ internal fun rootBake(
             skipExpensiveBake = true,
         )
     ) {
-        null -> seed
+        null -> seedDeductions
 
         is RootPropagationCapture.Conflict ->
             if (capture.result.conflictLevels.isEmpty()) capture.result else PropagationResult.Unsat()
 
-        is RootPropagationCapture.Deductions -> capture.export(Assumptions.None)
+        is RootPropagationCapture.Deductions ->
+            if (seedDeductions is PropagationResult.Unsat) seedDeductions else capture.export(Assumptions.None)
     }
 }
