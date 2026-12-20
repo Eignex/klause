@@ -1488,6 +1488,7 @@ internal object NonlinearFunctionTable {
             if (intExp != null && intExp in Int.MIN_VALUE..Int.MAX_VALUE) {
                 return intPowerNumericalEstimators(box, intExp.toInt(), anchor, step)
             }
+            if (box.lower < 0.0) return emptyList()
         }
         val valid = box.intersect(RealBox.NONNEGATIVE)
         if (valid.isEmpty || valid.isPoint) return emptyList()
@@ -1868,6 +1869,7 @@ internal object NonlinearFunctionTable {
             if (intExp != null && intExp in Int.MIN_VALUE..Int.MAX_VALUE) {
                 return exactIntPowerEstimators(box, intExp.toInt(), anchor, arithmetic)
             }
+            if (box.lower == null || box.lower.signum() < 0) return emptyList()
         }
         val valid = box.intersect(ExactBox.NONNEGATIVE)
         val enc = valid.toEnclosure() ?: return emptyList()

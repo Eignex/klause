@@ -16,6 +16,8 @@ import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
+import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.nextDown
 import kotlin.math.nextUp
@@ -395,7 +397,7 @@ internal class SpatialExpressionGraph(
     init {
         val opLists = Array(columns.size) { IntArrayList() }
         for ((idx, op) in ops.withIndex()) {
-            val seen = HashSet<Int>()
+            val seen = IntHashSet()
             for (arg in op.arguments) {
                 if (arg in opLists.indices && seen.add(arg)) opLists[arg].add(idx)
             }
@@ -426,7 +428,7 @@ internal class SpatialExpressionGraph(
         val inDegree = IntArray(nOps)
         val dependents = Array(nOps) { IntArrayList() }
         for ((idx, op) in ops.withIndex()) {
-            val seen = HashSet<Int>()
+            val seen = IntHashSet()
             for (arg in op.arguments) {
                 val prod = if (arg in producer.indices) producer[arg] else -1
                 if (prod >= 0 && prod != idx && seen.add(prod)) {
@@ -506,18 +508,21 @@ internal class SpatialExpressionGraph(
             slackBounds: ExactLpBounds,
             strict: Boolean,
         ): Boolean {
-            val merged = LinkedHashMap<Int, BigFraction>()
+            val merged = MutableIntObjectMap<BigFraction>(cols.size)
             for (k in cols.indices) {
                 val c = cols[k]
                 val v = coeffs[k]
                 if (v.isZero) continue
                 val prev = merged[c]
                 val next = if (prev == null) v else prev + v
-                if (next.isZero) merged.remove(c) else merged[c] = next
+                if (next.isZero) merged.remove(c) else merged.put(c, next)
             }
             if (merged.isEmpty()) return true
             val rowIdx = rhsList.size
-            val sortedCols = merged.keys.sorted()
+            val sortedCols = IntArray(merged.size)
+            var idx = 0
+            merged.forEach { c, _ -> sortedCols[idx++] = c }
+            sortedCols.sort()
             for (c in sortedCols) {
                 colBuilders[c].add(ExactLpEntry(rowIdx, ExactLpNumber.of(merged.getValue(c))))
             }

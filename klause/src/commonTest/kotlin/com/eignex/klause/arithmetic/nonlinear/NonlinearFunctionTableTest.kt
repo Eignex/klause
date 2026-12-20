@@ -441,11 +441,24 @@ class NonlinearFunctionTableTest {
             NonlinearOperator.IntPower(Int.MIN_VALUE),
             listOf(RealBox(1.0, 1.000000001)),
             RealBox(0.0, 2.0),
-            listOf(1.0000000005),
+            doubleArrayOf(1.0000000005),
         )
         assertTrue(numCuts.isNotEmpty())
         for (cut in numCuts) {
             assertTrue(cut.violation(doubleArrayOf(1.0), 1.0) <= 1e-9, "Cut $cut violated at (1, 1)")
+        }
+
+        val largeOddCuts = NonlinearFunctionTable.estimatorsNumerical(
+            NonlinearOperator.VariablePower,
+            listOf(RealBox(-1.0, 1.0), RealBox.point(2147483649.0)),
+            RealBox(-1.0, 1.0),
+            doubleArrayOf(0.0, 2147483649.0),
+        )
+        for (cut in largeOddCuts) {
+            assertTrue(
+                cut.violation(doubleArrayOf(-1.0, 2147483649.0), -1.0) <= 1e-9,
+                "Cut $cut excluded valid point (-1, -1)",
+            )
         }
     }
 }

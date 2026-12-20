@@ -37,6 +37,7 @@ import com.eignex.klause.solver.result.LpRoute
 import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.magnitudeBitLength
@@ -1337,29 +1338,22 @@ internal class SpatialBnbAdapter(
 
     private fun numericalCutToLocalRow(op: SpatialOpNode, cut: NumericalLinearCut): BnbLocalRow? {
         if (!cut.isFinite()) return null
-        val merged = LinkedHashMap<Int, BigFraction>()
+        val merged = MutableIntObjectMap<BigFraction>(cut.argIndices.size + 1)
         for (k in cut.argIndices.indices) {
             val c = cut.argCoeffs[k]
             if (c == 0.0) continue
             val bf = BigFraction.ofDouble(c) ?: return null
-            val col = op.arguments[cut.argIndices[k]]
-            val prev = merged[col]
-            val next = if (prev == null) bf else prev + bf
-            if (next.isZero) merged.remove(col) else merged[col] = next
+            accumulateCoeff(merged, op.arguments[cut.argIndices[k]], bf)
         }
         if (cut.resultCoeff != 0.0) {
             val bf = BigFraction.ofDouble(cut.resultCoeff) ?: return null
-            val col = op.result
-            val prev = merged[col]
-            val next = if (prev == null) bf else prev + bf
-            if (next.isZero) merged.remove(col) else merged[col] = next
+            accumulateCoeff(merged, op.result, bf)
         }
-        if (merged.isEmpty()) return null
         val delta = cutRelaxationDelta(op, cut) ?: return null
         val relaxedRhs = if (delta > 0.0) (cut.rhs + delta).nextUp() else cut.rhs
         val rhsBf = BigFraction.ofDouble(relaxedRhs) ?: return null
-        if (!rhsBf.fitsSpatialLp() || merged.values.any { !it.fitsSpatialLp() }) return null
-        val terms = merged.entries.sortedBy { it.key }.map { (col, v) -> col to ExactLpNumber.of(v) }
+        if (!rhsBf.fitsSpatialLp()) return null
+        val terms = sortedLpTerms(merged) ?: return null
         val slack = ExactLpColumn(
             ExactLpBounds(lower = ExactLpSide(ExactLpNumber.of(0L), cut.strict)),
             integral = false,
@@ -1372,25 +1366,18 @@ internal class SpatialBnbAdapter(
 
     private fun exactCutToLocalRow(op: SpatialOpNode, cut: ExactLinearCut): BnbLocalRow? {
         if (!cut.rhs.fitsSpatialLp()) return null
-        val merged = LinkedHashMap<Int, BigFraction>()
+        val merged = MutableIntObjectMap<BigFraction>(cut.argIndices.size + 1)
         for (k in cut.argIndices.indices) {
             val v = cut.argCoeffs[k]
             if (v.isZero) continue
             if (!v.fitsSpatialLp()) return null
-            val col = op.arguments[cut.argIndices[k]]
-            val prev = merged[col]
-            val next = if (prev == null) v else prev + v
-            if (next.isZero) merged.remove(col) else merged[col] = next
+            accumulateCoeff(merged, op.arguments[cut.argIndices[k]], v)
         }
         if (!cut.resultCoeff.isZero) {
             if (!cut.resultCoeff.fitsSpatialLp()) return null
-            val col = op.result
-            val prev = merged[col]
-            val next = if (prev == null) cut.resultCoeff else prev + cut.resultCoeff
-            if (next.isZero) merged.remove(col) else merged[col] = next
+            accumulateCoeff(merged, op.result, cut.resultCoeff)
         }
-        if (merged.isEmpty()) return null
-        val terms = merged.entries.sortedBy { it.key }.map { (col, v) -> col to ExactLpNumber.of(v) }
+        val terms = sortedLpTerms(merged) ?: return null
         val slack = ExactLpColumn(
             ExactLpBounds(lower = ExactLpSide(ExactLpNumber.of(0L), cut.strict)),
             integral = false,
@@ -1399,6 +1386,33 @@ internal class SpatialBnbAdapter(
             nextLocalRowId++, terms, ExactLpNumber.of(cut.rhs), slack, ExactLpRow(global = false, strict = cut.strict),
         )
         return BnbLocalRow(row)
+    }
+
+    private fun accumulateCoeff(merged: MutableIntObjectMap<BigFraction>, col: Int, value: BigFraction) {
+        val prev = merged[col]
+        val next = if (prev == null) value else prev + value
+        if (next.isZero) merged.remove(col) else merged.put(col, next)
+    }
+
+    private fun sortedLpTerms(
+        merged: MutableIntObjectMap<BigFraction>,
+        negate: Boolean = false,
+    ): List<Pair<Int, ExactLpNumber>>? {
+        if (merged.isEmpty()) return null
+        val cols = IntArray(merged.size)
+        var idx = 0
+        var fits = true
+        merged.forEach { col, v ->
+            if (!v.fitsSpatialLp()) fits = false
+            cols[idx++] = col
+        }
+        if (!fits) return null
+        cols.sort()
+        return List(cols.size) { i ->
+            val col = cols[i]
+            val v = merged.getValue(col)
+            col to ExactLpNumber.of(if (negate) v.negated() else v)
+        }
     }
 
     /**
@@ -1515,20 +1529,17 @@ internal class SpatialBnbAdapter(
                 listOf(rawRow)
             }
             for (row in lpRows) {
-                val merged = LinkedHashMap<Int, BigFraction>()
+                val merged = MutableIntObjectMap<BigFraction>(row.columns.size)
                 for (k in row.columns.indices) {
                     val v = row.exactCoeff(k)
                     if (v.isZero) continue
-                    val col = row.columns[k]
-                    val prev = merged[col]
-                    val next = if (prev == null) v else prev + v
-                    if (next.isZero) merged.remove(col) else merged[col] = next
+                    accumulateCoeff(merged, row.columns[k], v)
                 }
                 if (merged.isEmpty()) continue
                 val lo = row.exactLower
                 val hi = row.exactUpper
-                if (hi != null && hi.fitsSpatialLp() && merged.values.all { it.fitsSpatialLp() }) {
-                    val terms = merged.entries.sortedBy { it.key }.map { (col, v) -> col to ExactLpNumber.of(v) }
+                if (hi != null && hi.fitsSpatialLp()) {
+                    val terms = sortedLpTerms(merged) ?: continue
                     val slack = if (lo != null && lo == hi) {
                         ExactLpColumn(ExactLpBounds(zeroSide, zeroSide), integral = false)
                     } else if (lo != null && !row.strictLower && !row.strictUpper && (hi - lo).fitsSpatialLp()) {
@@ -1553,10 +1564,8 @@ internal class SpatialBnbAdapter(
                         continue
                     }
                 }
-                if (lo != null && lo.fitsSpatialLp() && merged.values.all { it.fitsSpatialLp() }) {
-                    val negTerms = merged.entries.sortedBy {
-                        it.key
-                    }.map { (col, v) -> col to ExactLpNumber.of(v.negated()) }
+                if (lo != null && lo.fitsSpatialLp()) {
+                    val negTerms = sortedLpTerms(merged, negate = true) ?: continue
                     val slack = ExactLpColumn(
                         ExactLpBounds(lower = ExactLpSide(zero, row.strictLower)),
                         integral = false,
