@@ -96,7 +96,7 @@ internal object InstanceClassifier {
     private val SMT_BV_REGEX = Regex("""\bBitVec\b""")
     private val SMT_ARRAY_REGEX = Regex("""\bArray\b""")
     private val SMT_DT_REGEX = Regex("""\(declare-datatypes?\b""")
-    private val SMT_TRANSCENDENTAL_REGEX = Regex("""\(\s*(?:sin|cos|tan|asin|acos|atan|exp|log|sqrt|pow|\^)\b""")
+    private val SMT_TRANSCENDENTAL_REGEX = Regex("""\(\s*(?:sin|cos|tan|asin|acos|atan|exp|log|sqrt|pow|\^)(?=\s|\()""")
     private val SMT_NONLINEAR_MUL_REGEX =
         Regex("""\(\s*\*\s+(?!-?\d+(?:\.\d+)?(?:\s|\)))[^\s()]+\s+(?!-?\d+(?:\.\d+)?(?:\s|\)))""")
 

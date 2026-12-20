@@ -180,11 +180,13 @@ class InstanceClassifierTest {
     @Test
     fun `smtlib scripts with ALL or omitted logic infer themes from declared sorts and operations`() {
         val nia = "(set-logic ALL)\n(declare-const x Int)\n(assert (= (* x x) 2))\n(check-sat)"
+        val powNia = "(set-logic ALL)\n(declare-const x Int)\n(assert (= (^ x 3) 27))\n(check-sat)"
         val nra = "(set-logic ALL)\n(declare-const x Real)\n(assert (= (exp x) 2))\n(check-sat)"
         val lra = "(declare-const x Real)\n(assert (>= x 1))\n(check-sat)"
         val sat = "(declare-const b Bool)\n(assert b)\n(check-sat)"
 
         assertEquals(setOf("open-int", "nonlinear-int"), InstanceClassifier.fromSource(Format.SMTLIB, nia).themes)
+        assertEquals(setOf("open-int", "nonlinear-int"), InstanceClassifier.fromSource(Format.SMTLIB, powNia).themes)
         assertEquals(setOf("nonlinear-real"), InstanceClassifier.fromSource(Format.SMTLIB, nra).themes)
         assertEquals(setOf("linear-real"), InstanceClassifier.fromSource(Format.SMTLIB, lra).themes)
         assertEquals(setOf("sat"), InstanceClassifier.fromSource(Format.SMTLIB, sat).themes)
