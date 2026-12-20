@@ -180,6 +180,7 @@ internal class TranscendentalLpSearch(
                 variables = model.numericCount,
                 arithmetic = polynomial,
                 integerColumns = integerCols,
+                requireProducts = false,
             )
         }
         val baseGraph = when (baseBuilt) {

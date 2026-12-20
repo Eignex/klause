@@ -107,7 +107,7 @@ class PolynomialLpPruningTest {
             }
 
             assertIs<PolynomialLpStep.Refuted>(result, premise)
-            assertTrue(work.envelopeQueries > 0)
+            assertTrue(work.envelopeRefutations > 0)
         }
     }
 

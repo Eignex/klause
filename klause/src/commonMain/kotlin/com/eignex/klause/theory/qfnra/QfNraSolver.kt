@@ -8,6 +8,8 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.PolynomialResource
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
+import com.eignex.klause.arithmetic.transcendental.TranscendentalInterrupted
+import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.requireVariableCounts
@@ -627,7 +629,16 @@ internal class QfNraWork(params: QfNraParams) : ArithmeticBudget(params.cancella
                 throw stop
             }
             null
+        } catch (_: TranscendentalInterrupted) {
+            if (envelopeParentStopped) {
+                val stop = PolynomialInterrupted()
+                failure = stop
+                throw stop
+            }
+            null
         } catch (_: PolynomialResourceLimit) {
+            null
+        } catch (_: TranscendentalResourceLimit) {
             null
         } catch (caught: Throwable) {
             failure = caught

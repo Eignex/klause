@@ -144,6 +144,8 @@ internal class SpatialBnbAdapter(
         private set
     var tangentCutsAdded: Long = 0L
         private set
+    var initialEstimatorCutsAdded: Long = 0L
+        private set
     var fbbtConflicts: Long = 0L
         private set
     var lpQueries: Long = 0L
@@ -1304,7 +1306,10 @@ internal class SpatialBnbAdapter(
                     continue
                 }
                 for (cut in cuts) {
-                    exactCutToLocalRow(op, cut)?.let(rows::add)
+                    exactCutToLocalRow(op, cut)?.let {
+                        rows.add(it)
+                        initialEstimatorCutsAdded++
+                    }
                 }
             }
         }
@@ -1498,7 +1503,8 @@ internal class SpatialBnbAdapter(
             if (probed >= config.maxObbtColumnsPerNode || stop()) break
             if (!graph.isNonlinearArgument[col]) continue
             if (nodeBoxes[col].isBounded) continue
-            val colChanges = runObbtOnColumn(col, stop) ?: return null
+            val colChanges = (if (numericalMode) runObbtOnColumn(col, stop) else runExactObbtOnColumn(col, stop))
+                ?: return null
             changes.addAll(colChanges)
             probed++
         }
@@ -1520,32 +1526,21 @@ internal class SpatialBnbAdapter(
             val costs = List(numVars) { if (it == col) sign else zero }
             val probeObj = ExactLpObjective(costs = costs, sense = Sense.MINIMIZE)
             if (!solver.replaceObjective(probeObj, stop)) return false to null
-            if (numericalMode) {
-                val attempt = solver.solveFloat(warm = null, token = stop, allowance = allowance)
-                val term = solver.lastFloatTermination
-                if (term == LpFloatTermination.INFEASIBLE_CANDIDATE) return true to null
-                if (term == LpFloatTermination.OPTIMAL_CANDIDATE) {
-                    val res = attempt?.second
-                    val wm = solver.state.ownerWorkingModel()
-                    if (res != null && wm != null) {
-                        val cert = FloatDeductionCertificate.of(wm, res.duals, null)
-                        val bound = cert?.roundedLowerBound
-                        if (bound != null && bound.isFinite()) {
-                            return false to (if (maximize) (-bound).nextUp() else bound.nextDown())
-                        }
+            val attempt = solver.solveFloat(warm = null, token = stop, allowance = allowance)
+            val term = solver.lastFloatTermination
+            if (term == LpFloatTermination.INFEASIBLE_CANDIDATE) return true to null
+            if (term == LpFloatTermination.OPTIMAL_CANDIDATE) {
+                val res = attempt?.second
+                val wm = solver.state.ownerWorkingModel()
+                if (res != null && wm != null) {
+                    val cert = FloatDeductionCertificate.of(wm, res.duals, null)
+                    val bound = cert?.roundedLowerBound
+                    if (bound != null && bound.isFinite()) {
+                        return false to (if (maximize) (-bound).nextUp() else bound.nextDown())
                     }
                 }
-                return false to null
-            } else {
-                val certified = solver.solve(warm = null, token = stop, claim = LpClaim.BOUND)
-                if (certified?.verdict == LpVerdict.INFEASIBLE) return true to null
-                val exact = certified?.bound?.value ?: certified?.witness?.objective
-                if (exact != null) {
-                    val v = if (maximize) exact.negated().toDouble().nextUp() else exact.toDouble().nextDown()
-                    if (v.isFinite()) return false to v
-                }
-                return false to null
             }
+            return false to null
         }
 
         try {
@@ -1570,6 +1565,29 @@ internal class SpatialBnbAdapter(
         } finally {
             solver.replaceObjective(originalObj, ExecutionControl.Never)
             driver.resetSyncTracking()
+        }
+        return changes
+    }
+
+    @Suppress("ReturnCount")
+    private fun runExactObbtOnColumn(col: Int, stop: ExecutionControl): List<BnbBoundChange>? {
+        val exactBox = nodeExactBoxes[col]
+        val changes = ArrayList<BnbBoundChange>(2)
+        if (exactBox.lower == null) {
+            obbtProbes++
+            val (inf, bound) = probeExactBound(col, upper = false, stop)
+            if (inf) return null
+            if (bound != null && bound.fitsSpatialLp()) {
+                changes.add(BnbBoundChange(col, upper = false, ExactLpNumber.of(bound)))
+            }
+        }
+        if (exactBox.upper == null && !stop()) {
+            obbtProbes++
+            val (inf, bound) = probeExactBound(col, upper = true, stop)
+            if (inf) return null
+            if (bound != null && bound.fitsSpatialLp()) {
+                changes.add(BnbBoundChange(col, upper = true, ExactLpNumber.of(bound)))
+            }
         }
         return changes
     }

@@ -77,8 +77,9 @@ internal fun buildExactPolynomialGraph(
     arithmetic: PolynomialArithmetic,
     extraOps: List<SpatialOpNode> = emptyList(),
     integerColumns: Set<Int> = emptySet(),
+    requireProducts: Boolean = true,
 ): ExactPolynomialGraphBuild = try {
-    buildExactPolynomialGraphChecked(atoms, variables, arithmetic, extraOps, integerColumns)
+    buildExactPolynomialGraphChecked(atoms, variables, arithmetic, extraOps, integerColumns, requireProducts)
 } catch (_: PolynomialResourceLimit) {
     ExactPolynomialGraphBuild.Unsupported
 }
@@ -90,6 +91,7 @@ private fun buildExactPolynomialGraphChecked(
     arithmetic: PolynomialArithmetic,
     extraOps: List<SpatialOpNode>,
     integerColumns: Set<Int>,
+    requireProducts: Boolean,
 ): ExactPolynomialGraphBuild {
     if (variables <= 0) {
         for (atom in atoms) {
@@ -216,6 +218,9 @@ private fun buildExactPolynomialGraphChecked(
                 strictUpper = rStrictHi,
             ),
         )
+    }
+    if (requireProducts && ops.isEmpty() && extraOps.isEmpty()) {
+        return ExactPolynomialGraphBuild.Unsupported
     }
     arithmetic.matrixCells(rows.size.toLong() + ops.size.toLong() + 1L, columnCount.toLong())
     val columns = ArrayList<SpatialColumnSpec>(columnCount)

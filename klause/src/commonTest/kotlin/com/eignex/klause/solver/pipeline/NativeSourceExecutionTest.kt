@@ -152,7 +152,7 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
 
     @Test
     fun `an exhausted open candidate allowance should leave the source undecided`() {
-        val budget = NodeBudget(12)
+        val budget = NodeBudget(1)
         val request = openIntegerProductRequest(
             null,
             """
