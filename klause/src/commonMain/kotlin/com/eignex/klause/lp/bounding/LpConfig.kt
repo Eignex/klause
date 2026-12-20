@@ -1,6 +1,5 @@
 package com.eignex.klause.lp.bounding
 
-import com.eignex.klause.lp.cut.NumericalMpsCutSource
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
 
 /**
@@ -13,11 +12,11 @@ enum class LpTiming {
     /** Cheap, no dense tableau: the combinatorial feasibility / bound checks. */
     FAST,
 
-    /** One per-node dual-simplex solve: the base relaxation bounding + objective propagation. */
+    /** One per-node dual-simplex solve plus bounded root cut separation rounds. */
     MEDIUM,
 
-    /** Expensive add-ons on top of the simplex: cut separation rounds, the convex-hull column
-     *  models, the time-indexed reformulation. */
+    /** Expensive add-ons on top of the simplex: hull column models, time-indexed reformulation,
+     *  and aggressive cut families. */
     EXHAUSTIVE,
 }
 
@@ -43,8 +42,8 @@ enum class LpTechnique(val id: String, val timing: LpTiming) {
      *  learning, LP-propagation fixpoint, rounding probe, and the cumulative energetic makespan row. */
     BOUNDING("bounding", LpTiming.MEDIUM),
 
-    /** Structural + Gomory/MIR cut separation rounds and the persistent root pool. */
-    CUTS("cuts", LpTiming.EXHAUSTIVE),
+    /** Structural + Gomory/MIR cut separation rounds and the persistent root pool (bounded at the root by default). */
+    CUTS("cuts", LpTiming.MEDIUM),
 
     /** Completion-time energy cuts for unary and cumulative scheduling globals, within [CUTS] rounds. */
     SCHEDULING_COMPLETION("scheduling-completion", LpTiming.EXHAUSTIVE),
@@ -143,10 +142,10 @@ enum class LpEmphasis(
     /** Cheap combinatorial bounds only (energetic / flow / Lagrangian), no per-node simplex. */
     CONSERVATIVE("conservative", setOf(LpTiming.FAST), aliases = listOf("fast")),
 
-    /** Adds the per-node simplex bounding; no cut rounds or hull models. */
+    /** Adds the per-node simplex bounding and bounded root cut rounds; no hull models. */
     DEFAULT("default", setOf(LpTiming.FAST, LpTiming.MEDIUM), aliases = listOf("auto")),
 
-    /** Adds the expensive techniques: cuts, hulls, time-indexed. */
+    /** Adds the expensive techniques: hulls, time-indexed, aggressive cut families. */
     AGGRESSIVE("aggressive", setOf(LpTiming.FAST, LpTiming.MEDIUM, LpTiming.EXHAUSTIVE)),
     ;
 
@@ -181,21 +180,6 @@ class LpConfig(
     val overrides: Map<LpTechnique, Boolean> = emptyMap(),
     val sourcePreparation: LpSourcePreparation? = null,
 ) {
-    internal var numericalMpsCutSource: NumericalMpsCutSource? = null
-        private set
-
-    private constructor(
-        emphasis: LpEmphasis,
-        overrides: Map<LpTechnique, Boolean>,
-        sourcePreparation: LpSourcePreparation?,
-        numericalMpsCutSource: NumericalMpsCutSource?,
-    ) : this(emphasis, overrides, sourcePreparation) {
-        this.numericalMpsCutSource = numericalMpsCutSource
-    }
-
-    internal fun withNumericalMpsCutSource(source: NumericalMpsCutSource): LpConfig =
-        LpConfig(emphasis, overrides, sourcePreparation, source)
-
     /** Whether [technique] is permitted: an explicit override wins, else its tier must be in the emphasis. */
     fun resolved(technique: LpTechnique): Boolean = overrides[technique]
         ?: (technique.timing in emphasis.timings)
@@ -204,8 +188,7 @@ class LpConfig(
      *  overrides and source preparation winning over the arm's own. */
     fun cappedUnder(ceiling: LpConfig): LpConfig {
         val capped = if (emphasis.ordinal <= ceiling.emphasis.ordinal) emphasis else ceiling.emphasis
-        return LpConfig(capped, overrides + ceiling.overrides, ceiling.sourcePreparation ?: sourcePreparation,
-            ceiling.numericalMpsCutSource ?: numericalMpsCutSource)
+        return LpConfig(capped, overrides + ceiling.overrides, ceiling.sourcePreparation ?: sourcePreparation)
     }
 
     /** Predefined configs and the spec-string [parse]r. */

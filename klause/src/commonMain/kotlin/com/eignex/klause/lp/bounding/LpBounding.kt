@@ -684,13 +684,6 @@ internal fun LpEngine.sparseSafePrune(
     val sourceRange: LongRange?
     if (numericalDeductions) {
         if (numerical == null) {
-            val trial = numericalCutTrial
-            if (canPrune && trial != null) {
-                val threshold = numericalCutoff(bound, nodeView?.integralObjectiveRows?.value != null)
-                if (threshold != null && trial.prune(this, session, boundRel, boundRes, null, threshold, bound,
-                        cancellation)
-                ) return LpNodeOutcome(true, null)
-            }
             return LpNodeOutcome(false, optimalBasis)
         }
         if (canPrune) {
@@ -700,14 +693,6 @@ internal fun LpEngine.sparseSafePrune(
                 sink.lp.observePrune()
                 LpClaim.BOUND.consumed(sink.lp.certificationObserver(LpRoute.NODE))
                 return LpNodeOutcome(true, null)
-            }
-            numericalCutTrial?.let { trial ->
-                val threshold = numericalCutoff(bound, numerical.isIntegralObjective())
-                val ordinary = checkNotNull(BigFraction.ofDouble(numerical.lowerBound)) +
-                    BigFraction.ofLong(boundRel.objectiveConstant)
-                if (threshold != null && trial.prune(this, session, boundRel, boundRes,
-                        ordinary, threshold, bound, cancellation)
-                ) return LpNodeOutcome(true, null)
             }
         }
         sourceRange = if (canPropagate) sourceObjectiveRange(boundRel) else null

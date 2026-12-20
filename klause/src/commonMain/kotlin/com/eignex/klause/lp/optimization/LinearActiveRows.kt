@@ -77,40 +77,7 @@ internal class LinearActiveRows(
             if (!begin()) return LinearActiveResult()
             state = next
             finished = false
-            val consequences = if (composeBranches) {
-                val funded = ExecutionControl { cancellation() || budget.funding?.paused == true }
-                val prepared = LinearBooleanCutPreparation.prepare(branch, funded, { work, allocation ->
-                    budget.observe(preparation = work)
-                    budget.funding?.charge(0L, allocation)
-                }, LinearBooleanCutLimits(work = minOf(65_536L, budget.funding?.availableWork ?: 65_536L),
-                    allocation = minOf(1_048_576L, budget.funding?.remainingAllocation ?: 1_048_576L)))
-                val status = if (prepared.complete) "numericalBooleanCutComplete" else "numericalBooleanCutLimited"
-                compositionObservations[status] = (compositionObservations[status] ?: 0L) + 1L
-                val proofAllocation = branch.coordinateCount * 48L + branch.premiseCount * 64L
-                if (proofAllocation > (budget.funding?.remainingAllocation ?: Long.MAX_VALUE)) {
-                    return LinearActiveResult(attempted = true, captureDeclined = true)
-                }
-                budget.funding?.charge(0L, proofAllocation)
-                if (funded()) return LinearActiveResult(attempted = true, paused = budget.funding?.paused == true)
-                var work = 0L
-                val allowance = minOf(100_000L, budget.funding?.availableWork ?: 100_000L)
-                val checks = SourceEvidenceVerifier(branch, maximumSteps = 100_000).verifyAll(
-                    prepared.consequences, ExecutionControl {
-                        if (work >= allowance || funded() ||
-                            (budget.funding?.remainingAllocation ?: Long.MAX_VALUE) < 128L) true else {
-                            work++
-                            budget.funding?.charge(0L, 128L)
-                            funded()
-                        }
-                    })
-                budget.observe(boundCertification = work)
-                if (funded()) return LinearActiveResult(attempted = true, paused = budget.funding?.paused == true)
-                prepared.consequences.filterIndexed { index, _ -> checks[index] == SourceEvidenceCheck.Checked }.also {
-                    compositionObservations["numericalBooleanCutChecked"] =
-                        (compositionObservations["numericalBooleanCutChecked"] ?: 0L) + it.size
-                }
-            } else emptyList()
-            LinearAuthorityQuery.prepare(numeric, null, cancellation, consequences = consequences)
+            LinearAuthorityQuery.prepare(numeric, null, cancellation, consequences = emptyList())
                 ?.also { pending = it }
                 ?: return LinearActiveResult(attempted = true)
         }

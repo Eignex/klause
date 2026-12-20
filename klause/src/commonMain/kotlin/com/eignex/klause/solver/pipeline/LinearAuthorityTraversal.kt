@@ -1,9 +1,23 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.ir.Lit
+import com.eignex.klause.bnb.BnbBoundChange
+import com.eignex.klause.bnb.BnbBranch
+import com.eignex.klause.bnb.BnbBranchChild
+import com.eignex.klause.bnb.BnbBranchSource
+import com.eignex.klause.bnb.BnbColumnKind
+import com.eignex.klause.bnb.BnbIncumbentCheck
+import com.eignex.klause.bnb.BnbNode
+import com.eignex.klause.bnb.BnbNodeAdapter
+import com.eignex.klause.bnb.BnbNodeLpResult
+import com.eignex.klause.bnb.BnbProbeResult
+import com.eignex.klause.bnb.BnbPropagationOutcome
+import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.lp.SourceLpBudget
+import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.CutFamily
+import com.eignex.klause.lp.engine.ExactLpNumber
+import com.eignex.klause.lp.engine.lowerBoundDouble
 import com.eignex.klause.lp.optimization.LinearActiveRows
 import com.eignex.klause.lp.optimization.LinearApproach
 import com.eignex.klause.lp.optimization.LinearAuthority
@@ -11,7 +25,6 @@ import com.eignex.klause.lp.optimization.LinearAuthorityCapture
 import com.eignex.klause.lp.optimization.LinearAuthorityFeedbackRequest
 import com.eignex.klause.lp.optimization.LinearAuthorityResult
 import com.eignex.klause.lp.optimization.atScope
-import com.eignex.klause.lp.optimization.floorSplit
 import com.eignex.klause.lp.optimization.strongerLinearBound
 import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.solver.Sample
@@ -33,33 +46,24 @@ import com.eignex.klause.solver.evidence.integerPinBounds
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.objective.closesDeclaredGap
 import com.eignex.klause.solver.result.TerminationReason
-import com.eignex.klause.solver.search.ComponentResult
-import com.eignex.klause.solver.search.RegisteredTheoryDecision
-import com.eignex.klause.solver.search.SearchAtomPremise
-import com.eignex.klause.solver.search.SearchBranchKind
-import com.eignex.klause.solver.search.SearchBranchProposal
-import com.eignex.klause.solver.search.SearchBrancher
-import com.eignex.klause.solver.search.SearchContext
-import com.eignex.klause.solver.search.SearchDecision
-import com.eignex.klause.solver.search.SearchExplanation
-import com.eignex.klause.solver.search.SearchIntValue
-import com.eignex.klause.solver.search.SearchNodeDisposition
-import com.eignex.klause.solver.search.SearchNodePolicy
-import com.eignex.klause.solver.search.SearchTheoryAtom
-import com.eignex.klause.solver.search.SearchTheoryDecision
-import com.eignex.klause.solver.search.SourceBoundAtom
-import com.eignex.klause.solver.search.SourceBoundPredicate
-import com.eignex.klause.solver.search.SourceBoundTerm
-import com.eignex.klause.solver.search.explainAtoms
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import kotlin.math.floor
 
+/**
+ * [BnbNodeAdapter] bridging both positive-tolerance numerical MIP ([NumericalLinearSearch]) and
+ * exact linear authority ([LinearAuthority]) onto [com.eignex.klause.bnb.BnbEngine].
+ *
+ * Owns no open-node tree or branching heuristics of its own; `BnbEngine` owns the open-node tree,
+ * persistent global dual bound, warm-started LP progression, and reliability pseudocost branching.
+ * In exact mode (`numerical == null`), passively records split/leaf certificates in [ProofNode]s
+ * solely to assemble verified [SourceDerivation] proofs at completion.
+ */
+@Suppress("TooManyFunctions", "LargeClass")
 internal class LinearAuthorityTraversal(
     private val source: SourceProofContext,
     private val budget: SourceLpBudget,
     private val cancellation: ExecutionControl,
-    private val pause: () -> Boolean,
     private val onIncumbent: (Sample) -> Unit,
     private val incumbent: () -> Pair<Sample, BigFraction>?,
     borrowedAuthority: LinearAuthority? = null,
@@ -67,46 +71,43 @@ internal class LinearAuthorityTraversal(
     private val inheritBounds: Boolean = false,
     private val useCuts: Boolean = true,
     useActiveRows: Boolean = false,
-    useRefutationReuse: Boolean = false,
-    private val propagateRefutations: Boolean = false,
-    useSupportBranching: Boolean = false,
-    private val pointCuts: Boolean = false,
     private val onNumericalFeedback: ((SourceNumericalFeedbackResult) -> Unit)? = null,
-    aggregateCuts: Boolean = false,
     latestFeedback: Boolean = true,
     feedbackRequest: LinearAuthorityFeedbackRequest? = null,
-    composeBooleanBranches: Boolean = false,
     aggregateBranching: Boolean = false,
     private val repairGuidance: LinearRepairGuidance? = null,
     private val gap: OptimalityGap? = null,
     private val useSourceGap: Boolean = true,
     private val gapTolerance: OptimalityTolerance? = source.semantics?.effective?.optimalityTolerance,
-    private val guideIncumbent: Boolean = false,
     private val proofLearning: SourceProofLearning = SourceProofLearning.Disabled,
-    private val reliabilityBranching: SourceReliabilityBranching = SourceReliabilityBranching.SourceOrder,
-    private val probeCutoff: () -> BigFraction? = { incumbent()?.second },
     private val numerical: NumericalLinearSearch? = null,
-) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
-    override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
-    private val booleanCoordinates = source.coordinates.asSequence()
-        .filter { it.kind == SourceCoordinate.Kind.Boolean }.map { it.id }.toList().toIntArray()
-    private val gapEnabled = gap != null ||
-        (useSourceGap && gapTolerance?.isExact == false)
+    private val onNodeCheck: () -> Boolean = { true },
+) : BnbNodeAdapter, AutoCloseable {
 
-    private val aggregateBranches = if (aggregateBranching && !useActiveRows && !composeBooleanBranches &&
-        !useRefutationReuse &&
-        !propagateRefutations) LinearAggregateBranches(budget) else null
+    private val booleanCoordinates = source.coordinates.asSequence()
+        .filter { it.kind == SourceCoordinate.Kind.Boolean }.map { it.id }.sorted().toList().toIntArray()
+    private val integerCoordinates = source.coordinates.asSequence()
+        .filter { it.kind == SourceCoordinate.Kind.Integer }.sortedBy { it.id }.toList()
+    private val intCoordIndex = HashMap<SourceCoordinate, Int>(integerCoordinates.size * 2).apply {
+        for ((idx, coord) in integerCoordinates.withIndex()) put(coord, idx)
+    }
+    private val minimizes = source.scope.objective?.sense != ObjectiveSense.MAXIMIZE
+    private val gapEnabled = gap != null || (useSourceGap && gapTolerance?.isExact == false)
+
+    private val aggregateBranches = if (aggregateBranching && !useActiveRows && numerical == null) {
+        LinearAggregateBranches(budget)
+    } else null
 
     private val ownsAuthority = borrowedAuthority == null
     private val frontierRefutations = budget.funding?.takeIf {
         val semantics = source.semantics
         val exactFeasibility = semantics?.relaxesFeasibility != true && semantics?.usesFeasibilityEnvelope != true
-        proofLearning != SourceProofLearning.Disabled && ownsAuthority && !useRefutationReuse &&
-            !propagateRefutations && !source.hasBooleanCoordinates && !source.scope.condition.hasIntegerRows &&
-            exactFeasibility &&
-            source.coordinates.any { it.kind == SourceCoordinate.Kind.Integer }
+        numerical == null && proofLearning != SourceProofLearning.Disabled && ownsAuthority &&
+            !source.hasBooleanCoordinates && !source.scope.condition.hasIntegerRows &&
+            exactFeasibility && integerCoordinates.isNotEmpty()
     }?.let { CompactFrontierRefutations(source, budget, it, cancellation) }
-    private val authority = borrowedAuthority ?: LinearAuthority(budget, { shape ->
+
+    internal val authority = borrowedAuthority ?: LinearAuthority(budget, { shape ->
         observations["numericalLpInputMaxRows"] =
             maxOf(observations["numericalLpInputMaxRows"] ?: 0L, shape.inputRows.toLong())
         observations["numericalLpMaxRows"] = maxOf(observations["numericalLpMaxRows"] ?: 0L, shape.rows.toLong())
@@ -118,81 +119,21 @@ internal class LinearAuthorityTraversal(
             shape.phase?.let { observe("numericalSparseLpPhase$it") }
             if (!shape.admitted) observe("numericalSparseLpDeclines")
         } else if (!shape.admitted) observe("numericalLpShapesOutsideDimensionGuard")
-    }, retainLp = true, aggregateCuts = aggregateCuts, establishRefutation = frontierRefutations?.let { it::establish })
-    private val initialCutObservations = authority.cutObservations()
-    private val activeRows = if (useActiveRows || composeBooleanBranches)
-        LinearActiveRows(source, budget, composeBranches = composeBooleanBranches) else null
-    private val refutations = if (useRefutationReuse || propagateRefutations)
-        LinearRefutationReuse(source, budget, cancellation) else null
+    }, retainLp = true, establishRefutation = frontierRefutations?.let { it::establish })
 
-    // A callback without an explicit request receives the full projection.
-    private val feedback = if (useSupportBranching || onNumericalFeedback != null) {
-        val callback = feedbackRequest ?: if (onNumericalFeedback != null) LinearAuthorityFeedbackRequest.Full
-        else LinearAuthorityFeedbackRequest()
-        SourceNumericalFeedback(requireNotNull(budget.funding), cancellation, latestFeedback,
-            if (useSupportBranching) callback + LinearSupportBranching.REQUEST else callback)
+    private val initialCutObservations = authority.cutObservations()
+    private val activeRows = if (useActiveRows && numerical == null) LinearActiveRows(source, budget) else null
+    private val feedback = if (onNumericalFeedback != null && numerical == null) {
+        val callback = feedbackRequest ?: LinearAuthorityFeedbackRequest.Full
+        SourceNumericalFeedback(requireNotNull(budget.funding), cancellation, latestFeedback, callback)
             .also { it.attach(authority) }
     } else null
-    private val supportBranching = feedback?.takeIf { useSupportBranching }?.let {
-        LinearSupportBranching(requireNotNull(budget.funding), it)
-    }
-    private val useHistoricalAdvice = reliabilityBranching != SourceReliabilityBranching.SourceOrder &&
-        source.coordinates.count { it.kind == SourceCoordinate.Kind.Integer } >
-        source.coordinates.count { it.kind == SourceCoordinate.Kind.Real }
-    private val useCutoffProbes = reliabilityBranching != SourceReliabilityBranching.SourceOrder &&
-        useGuidance && !pointCuts && source.objective.keys.any { it.kind == SourceCoordinate.Kind.Real }
-    private val reliability = budget.funding?.takeIf {
-        (useHistoricalAdvice || useCutoffProbes) && ownsAuthority &&
-            !useSupportBranching && source.scope.objective != null
-    }?.takeIf {
-        source.coordinates.count { it.kind == SourceCoordinate.Kind.Integer } >= 2
-    }?.let { funding ->
-        LinearReliabilityBranching(source.scope, budget, funding, cancellation) { stage, count ->
-            val key = "numericalReliability$stage"
-            observations[key] = (observations[key] ?: 0L) + count
-        }
-    }
 
-    fun preferCheckedSplitContinuation(): Boolean =
-        (current.split as? CoverageSplit.Integer)?.appliedReliability == true
-
-    fun prepareReliabilityCommit(decision: SearchDecision): (() -> Unit)? {
-        if (decision !is SearchDecision.Theory) return null
-        val split = current.split as? CoverageSplit.Integer ?: return null
-        val applied = split.appliedReliability ?: return null
-        return {
-            observe(if (applied) "numericalReliabilityCommittedChanges" else "numericalReliabilityCommittedWithheld")
-            if (split.paidAdvice) {
-                val stage = if (applied) {
-                    "numericalReliabilityProbeCommittedChanges"
-                } else {
-                    "numericalReliabilityProbeCommittedWithheld"
-                }
-                observe(stage)
-            }
-            split.appliedReliability = null
-        }
-    }
-
-    fun captureTo(journal: LinearAuthorityCapture) {
-        authority.capture = journal
-        feedback?.attach(authority)
-    }
-
-    override fun close() {
-        activeRows?.close()
-        feedback?.detach(authority)
-        refutations?.clear()
-        frontierRefutations?.clear()
-        if (ownsAuthority) authority.close()
-        numerical?.close()
-    }
-    private val root = CoverageNode(source.scope.condition)
-    private val path = arrayListOf(0 to root)
-    private val current: CoverageNode get() = path.last().second
-    private var queriedNode: CoverageNode? = null
-    private var queriedSource: SourceProofContext? = null
+    internal val root = ProofNode(source.scope.condition)
+    private var activeNode: BnbNode? = null
+    private var activeCondition: SourceCondition = source.scope.condition
     private val proofSource by lazy { source.withLinearAuthority() }
+
     private val observations = linkedMapOf(
         "numericalIncumbentDominatedSplits" to 0L,
         "numericalIncumbentBoundClosures" to 0L,
@@ -207,10 +148,45 @@ internal class LinearAuthorityTraversal(
     private var peakPending = 1L
     private var retained = 1L
     private var retainedCoverageBytes = 0L
+
     var allocationStop: TerminationReason? = null
         private set
+    var ray: SourceEvidence? = null
+        private set
+    var rootBound: SourceEvidence? = null
+        private set
+
     private val resourceStopped: Boolean get() = budget.funding?.exhausted == true || allocationStop != null
     val operationDenied: Boolean get() = budget.operationDenied || authority.operationDenied
+
+    override val numColumns: Int
+        get() = numerical?.numColumns ?: integerCoordinates.size
+
+    override val integralObjective: Boolean
+        get() = false
+
+    override val numericalMode: Boolean
+        get() = numerical != null
+
+    override fun columnKind(column: Int): BnbColumnKind =
+        numerical?.columnKind(column) ?: BnbColumnKind.INTEGER
+
+    override fun columnLower(column: Int): Double {
+        numerical?.let { return it.columnLower(activeCondition, column) }
+        val coord = integerCoordinates.getOrNull(column) ?: return Double.NEGATIVE_INFINITY
+        return activeCondition.lower[coord]?.toDouble() ?: Double.NEGATIVE_INFINITY
+    }
+
+    override fun columnUpper(column: Int): Double {
+        numerical?.let { return it.columnUpper(activeCondition, column) }
+        val coord = integerCoordinates.getOrNull(column) ?: return Double.POSITIVE_INFINITY
+        return activeCondition.upper[coord]?.toDouble() ?: Double.POSITIVE_INFINITY
+    }
+
+    fun captureTo(journal: LinearAuthorityCapture) {
+        authority.capture = journal
+        feedback?.attach(authority)
+    }
 
     fun observations(): Map<String, Long> = observations + activeRows?.observations.orEmpty() +
         authority.cutObservations().mapValues { (key, value) ->
@@ -222,39 +198,829 @@ internal class LinearAuthorityTraversal(
             "numericalLpPreparations" to (numerical?.preparations ?: authority.preparations),
             "numericalLpReuses" to (numerical?.reuses ?: authority.reuses),
         ) + (aggregateBranches?.let {
-            mapOf("numericalAggregateBranchWork" to it.work,
+            mapOf(
+                "numericalAggregateBranchWork" to it.work,
                 "numericalAggregateBranchAllocation" to it.allocation,
-                "numericalAggregateBranchProposals" to it.proposals)
-        } ?: emptyMap()) +
-        (feedback?.let {
-            mapOf("numericalFeedbackCollections" to it.collections,
+                "numericalAggregateBranchProposals" to it.proposals,
+            )
+        } ?: emptyMap()) + (feedback?.let {
+            mapOf(
+                "numericalFeedbackCollections" to it.collections,
                 "numericalFeedbackLateCollections" to it.lateCollections,
                 "numericalFeedbackUnavailable" to it.unavailable,
                 "numericalFeedbackCutEvaluations" to it.evaluatedCuts,
-                "numericalFeedbackArithmeticTerms" to it.evaluatedTerms)
-        } ?: emptyMap()) +
-        (supportBranching?.let {
-            mapOf("numericalSupportConsultations" to it.consultations,
-                "numericalSupportSelections" to it.selections, "numericalSupportFallbacks" to it.fallbacks)
-        }
-            ?: emptyMap()) + refutations?.observations().orEmpty() + frontierRefutations?.observations().orEmpty()
+                "numericalFeedbackArithmeticTerms" to it.evaluatedTerms,
+            )
+        } ?: emptyMap()) + frontierRefutations?.observations().orEmpty()
 
     private fun observe(stage: String, count: Long = 1L) {
         observations[stage] = (observations[stage] ?: 0L) + count
     }
 
-    private fun linkCapture(scope: SourceScope) {
-        val capture = authority.capture ?: return
-        val parent = path.getOrNull(path.lastIndex - 1)?.second
-        val split = parent?.split
-        val sibling = split?.let { if (current === it.below) it.above else it.below }
-        capture.link(scope, parent?.let { source.scope.copy(condition = it.condition) },
-            sibling?.let { it.coveredBound ?: it.result?.bound }, incumbent()?.second)
+    private fun conditionOf(node: BnbNode): SourceCondition = when (val state = node.adapterState) {
+        is ProofNode -> state.condition
+        is SourceCondition -> state
+        else -> source.scope.condition
     }
 
-    private fun reserveSplit(additionalBytes: Long = 0L, required: Boolean = true): Boolean {
+    private fun proofNodeOf(node: BnbNode): ProofNode =
+        (node.adapterState as? ProofNode) ?: root
+
+    override fun syncToNode(node: BnbNode, stop: ExecutionControl): BnbPropagationOutcome {
+        if (stop() || cancellation()) return BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
+        if (resourceStopped) return BnbPropagationOutcome.Paused
+        activeNode = node
+        val condition = conditionOf(node)
+        activeCondition = condition
+
+        numerical?.let { search ->
+            when (search.rejectsBooleanPrefix(condition, stop)) {
+                null -> return BnbPropagationOutcome.Indeterminate(
+                    if (stop()) TerminationReason.Cancelled else TerminationReason.RepresentationDeclined,
+                )
+                true -> {
+                    pending--
+                    observe("numericalClosedLeaves")
+                    return BnbPropagationOutcome.Infeasible()
+                }
+                false -> Unit
+            }
+            if (booleanCoordinates.all { condition.bools.containsKey(it) }) {
+                when (search.isBoxEmpty(condition, stop)) {
+                    null -> return BnbPropagationOutcome.Indeterminate(
+                        if (stop()) TerminationReason.Cancelled else TerminationReason.RepresentationDeclined,
+                    )
+                    true -> {
+                        pending--
+                        observe("numericalClosedLeaves")
+                        return BnbPropagationOutcome.Infeasible()
+                    }
+                    false -> Unit
+                }
+            }
+            return BnbPropagationOutcome.Consistent()
+        }
+
+        // Exact mode pre-LP checks: partial active rows, inherited cutoff, learned refutations.
+        val pNode = proofNodeOf(node)
+        if (pNode.result?.evidence?.claim == SourceClaim.Refutation) {
+            return BnbPropagationOutcome.Infeasible(pNode.result?.evidence)
+        }
+        if (booleanCoordinates.any { !condition.bools.containsKey(it) }) {
+            val branch = source.atScope(source.scope.copy(condition = condition))
+            authority.capture?.record(branch, null, null, null, LinearAuthorityResult())
+            val partial = activeRows?.check(condition, stop, onNodeCheck, authority.capture)
+            if (partial == null) {
+                feedback?.consume(branch)?.let { onNumericalFeedback?.invoke(it) }
+                return BnbPropagationOutcome.Consistent()
+            }
+            feedback?.consume(branch, paused = partial.paused)?.let { onNumericalFeedback?.invoke(it) }
+            if (partial.attempted) observe("numericalPartialChecks")
+            if (partial.captureDeclined) observe("numericalPartialIncompleteCaptures")
+            if (partial.unchanged) observe("numericalPartialUnchangedStates")
+            if (partial.paused) {
+                observe("numericalPartialPauses")
+                return BnbPropagationOutcome.Paused
+            }
+            linkCapture(node, branch.scope)
+            partial.evidence?.let {
+                pNode.result = LinearAuthorityResult(evidence = it)
+                pending--
+                observe("numericalPartialConflicts")
+                observe("numericalClosedLeaves")
+                return BnbPropagationOutcome.Infeasible(it)
+            }
+            return BnbPropagationOutcome.Consistent()
+        }
+        activeRows?.release()
+
+        if (closeCurrentBound(pNode)) return BnbPropagationOutcome.Infeasible(pNode.coveredBound)
+        if (inheritBounds && pNode.result == null && pNode.split == null && closeInheritedBound(node, pNode)) {
+            return BnbPropagationOutcome.Infeasible(pNode.coveredBound)
+        }
+        if (frontierRefutations != null && !pNode.pending && pNode.split == null) {
+            val parentProof = node.parent?.let(::proofNodeOf)
+            val parentSplit = parentProof?.split as? ProofSplit.Integer
+            val changedSide = if (parentSplit == null) -1L else when (pNode) {
+                parentSplit.below -> CompactRefutation.Side.key(parentSplit.coordinate, upper = true)
+                parentSplit.above -> CompactRefutation.Side.key(parentSplit.coordinate, upper = false)
+                else -> -1L
+            }
+            val learned = frontierRefutations.find(condition, parentProof?.frontierRefutationMiss ?: -1L, changedSide)
+            pNode.frontierRefutationMiss = frontierRefutations.completeMiss
+            if (stop() || cancellation()) return BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
+            if (learned != null) {
+                if (proofLearning == SourceProofLearning.Withheld) {
+                    observe("numericalProofLearningWithheld")
+                } else {
+                    pNode.result = LinearAuthorityResult(evidence = learned)
+                    pending--
+                    frontierRefutations.consumed()
+                    observe("numericalProofLearningInfeasibleClosure")
+                    observe("numericalClosedLeaves")
+                    observe("numericalAvoidedQueries")
+                    return BnbPropagationOutcome.Infeasible(learned)
+                }
+            }
+        }
+        return BnbPropagationOutcome.Consistent()
+    }
+
+    override fun preLpBranch(node: BnbNode, stop: ExecutionControl): BnbBranch? {
+        val condition = conditionOf(node)
+        for (id in booleanCoordinates) {
+            if (!condition.bools.containsKey(id)) {
+                if (numerical == null && !reserveSplit(condition)) {
+                    return BnbBranch(emptyList(), BnbBranchSource.ADAPTER, id)
+                }
+                val falseCond = condition.pin(id, false)
+                val trueCond = condition.pin(id, true)
+                val c0 = BnbBranchChild(
+                    adapterState = if (numerical != null) falseCond else ProofNode(falseCond),
+                    preferred = true,
+                    branchColumn = id,
+                    branchUpper = true,
+                )
+                val c1 = BnbBranchChild(
+                    adapterState = if (numerical != null) trueCond else ProofNode(trueCond),
+                    preferred = false,
+                    branchColumn = id,
+                    branchUpper = false,
+                )
+                return BnbBranch(listOf(c0, c1), BnbBranchSource.ADAPTER, id)
+            }
+        }
+        return null
+    }
+
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
+    override fun solveNodeLp(node: BnbNode, warm: Basis?, stop: ExecutionControl): BnbNodeLpResult {
+        val condition = conditionOf(node)
+        numerical?.let { search ->
+            if (!onNodeCheck()) return BnbNodeLpResult.Indeterminate(reason = TerminationReason.BudgetExhausted)
+            observe("numericalChecks")
+            return search.solveNodeForBnb(condition, warm, stop)
+        }
+
+        // Exact LinearAuthority node evaluation.
+        val pNode = proofNodeOf(node)
+        if (!pNode.pending && !onNodeCheck()) {
+            return BnbNodeLpResult.Indeterminate(reason = TerminationReason.BudgetExhausted)
+        }
+        val branch = source.atScope(source.scope.copy(condition = condition))
+        val queried = if (useGuidance) authority.advance(branch, stop, cuts = useCuts)
+        else authority.check(branch, stop)
+        if (queried.callerAllocationDeclined) {
+            allocationStop = TerminationReason.BudgetExhausted
+            return BnbNodeLpResult.Indeterminate(paused = true, reason = TerminationReason.BudgetExhausted)
+        }
+        val strongestBound = strongerLinearBound(pNode.partialBound, queried.bound)
+        val result = queried.copy(
+            bound = strongestBound,
+            cutBoundFamilies = if (strongestBound != null && strongestBound === pNode.partialBound) {
+                pNode.partialCutFamilies
+            } else queried.cutBoundFamilies,
+        )
+        for ((stage, count) in result.primalStages) {
+            val key = "numerical$stage"
+            val previous = observations[key] ?: 0L
+            observations[key] = if ("Max" in stage) maxOf(previous, count) else previous + count
+        }
+        if (result.paused) {
+            pNode.partialBound = result.bound
+            pNode.partialCutFamilies = result.cutBoundFamilies
+            if (pNode === root) rootBound = result.bound
+            result.incumbent?.let(onIncumbent)
+            feedback?.consume(branch, paused = true)?.let { onNumericalFeedback?.invoke(it) }
+            pNode.pending = true
+            observe("numericalLpPauses")
+            return BnbNodeLpResult.Indeterminate(paused = true)
+        }
+        pNode.pending = false
+        pNode.result = LinearAuthorityResult(
+            evidence = result.evidence,
+            bound = result.bound,
+            cutBoundFamilies = result.cutBoundFamilies,
+        )
+        if (pNode === root) rootBound = result.bound
+        result.incumbent?.let(onIncumbent)
+        if (pNode === root && repairGuidance?.remember(source, result.relaxedPoint, budget, stop) == true) {
+            observe("numericalRepairGuidancePublished")
+        }
+        linkCapture(node, branch.scope)
+        feedback?.consume(branch)?.let { onNumericalFeedback?.invoke(it) }
+        observe("numericalChecks")
+
+        if (result.evidence?.claim == SourceClaim.Refutation) {
+            authority.observeCutConsumption(result.cutConflictFamilies, "CONFLICT_PRUNE")
+        }
+        if (result.evidence?.claim is SourceClaim.Optimal) {
+            authority.observeCutConsumption(queried.cutTerminalBoundFamilies, "ATTAINED_OPTIMUM")
+        }
+        if (result.evidence?.claim is SourceClaim.Limit) {
+            authority.observeCutConsumption(queried.cutTerminalBoundFamilies, "LIMIT_CLOSURE")
+        }
+        if (result.coordinateConflict) observe("numericalCoordinateConflicts")
+        if (result.lpConflict) observe("numericalLpConflicts")
+
+        var exactMinBound: BigFraction? = null
+        if (result.bound != null) {
+            observe("numericalCertifiedBounds")
+            val boundClaim = result.bound.claim as SourceClaim.Bound
+            val after = (boundClaim.value as SourceValue.Rational).value
+            exactMinBound = if (minimizes) after else after.negated()
+            val standing = incumbent()?.second
+            if (result.evidence == null) {
+                val reachesIncumbent = standing != null &&
+                    if (minimizes) after >= standing else after <= standing
+                val comparison = when {
+                    standing == null -> "WithoutIncumbent"
+                    reachesIncumbent -> "ReachingIncumbent"
+                    else -> "ShortOfIncumbent"
+                }
+                observe("numericalBounds$comparison")
+                if (result.cutBoundFamilies.isNotEmpty()) observe("numericalCutBounds$comparison")
+                if (reachesIncumbent) {
+                    if (result.split != null) observe("numericalIncumbentDominatedSplits")
+                    pNode.coveredBound = result.bound
+                    pNode.coveredCutFamilies = result.cutBoundFamilies
+                    authority.observeCutConsumption(result.cutBoundFamilies, "BOUND_PRUNE")
+                    observe("numericalIncumbentBoundClosures")
+                }
+            }
+            val parentBound = node.parent?.let(::proofNodeOf)?.result?.bound?.claim as? SourceClaim.Bound
+            if (parentBound != null) {
+                val before = (parentBound.value as SourceValue.Rational).value
+                if (if (minimizes) after > before else after < before) observe("numericalChildBoundGains")
+            }
+        }
+
+        if (result.evidence?.claim == SourceClaim.Refutation) {
+            observe("numericalClosedLeaves")
+            pending--
+            return BnbNodeLpResult.Infeasible(exactCertified = true, evidence = result.evidence, iterations = 1)
+        }
+        if (result.evidence?.claim is SourceClaim.Ray) {
+            ray = checked(result.evidence.claim, SourceDerivation.SourceRay)
+            return BnbNodeLpResult.Unbounded(DoubleArray(0), DoubleArray(0), iterations = 1)
+        }
+        if (pNode.coveredBound != null) {
+            observe("numericalClosedLeaves")
+            pending--
+            val boundVal = exactMinBound?.lowerBoundDouble() ?: Double.POSITIVE_INFINITY
+            return BnbNodeLpResult.Optimal(
+                objective = boundVal,
+                certifiedBound = boundVal,
+                exactBound = exactMinBound,
+                primal = DoubleArray(integerCoordinates.size),
+                duals = DoubleArray(0),
+                basis = null,
+                iterations = 1,
+                exactEvidence = ExactNodePayload(branch, result, closed = true),
+            )
+        }
+        if (result.evidence != null) {
+            observe("numericalClosedLeaves")
+            pending--
+            val claimObj = when (val c = result.evidence.claim) {
+                is SourceClaim.Optimal -> (c.value as SourceValue.Rational).value
+                is SourceClaim.Limit -> (c.value as SourceValue.Rational).value
+                else -> null
+            }
+            val minExact = claimObj?.let { if (minimizes) it else it.negated() } ?: exactMinBound
+            val boundVal = minExact?.lowerBoundDouble() ?: 0.0
+            return BnbNodeLpResult.Optimal(
+                objective = boundVal,
+                certifiedBound = boundVal,
+                exactBound = minExact,
+                primal = DoubleArray(integerCoordinates.size),
+                duals = DoubleArray(0),
+                basis = null,
+                iterations = 1,
+                exactEvidence = ExactNodePayload(branch, result, closed = true),
+            )
+        }
+
+        val primal = DoubleArray(integerCoordinates.size) { idx ->
+            val coord = integerCoordinates[idx]
+            result.relaxedPoint[coord] ?: 0.0
+        }
+        for ((coord, value) in result.fractional) {
+            intCoordIndex[coord]?.let { idx -> primal[idx] = value.toDouble() }
+        }
+        val objVal = exactMinBound?.lowerBoundDouble() ?: Double.NEGATIVE_INFINITY
+        return BnbNodeLpResult.Optimal(
+            objective = objVal,
+            certifiedBound = objVal,
+            exactBound = exactMinBound,
+            primal = primal,
+            duals = DoubleArray(0),
+            basis = null,
+            iterations = 1,
+            exactEvidence = ExactNodePayload(branch, result, closed = false),
+        )
+    }
+
+    override fun separateRootCuts(
+        node: BnbNode,
+        initial: BnbNodeLpResult.Optimal,
+        stop: ExecutionControl,
+    ): BnbNodeLpResult {
+        numerical?.let { search ->
+            if (!useCuts) return initial
+            return search.separateRootCutsForBnb(initial, stop)
+        }
+        return initial
+    }
+
+    override fun probeColumn(
+        node: BnbNode,
+        result: BnbNodeLpResult.Optimal,
+        column: Int,
+        floorValue: Long,
+        iterationLimit: Int,
+        stop: ExecutionControl,
+    ): BnbProbeResult? {
+        numerical?.let { search ->
+            return search.probeColumnForBnb(result, column, floorValue, iterationLimit, stop)
+        }
+        val payload = result.exactEvidence as? ExactNodePayload ?: return null
+        val coord = integerCoordinates.getOrNull(column) ?: return null
+        return authority.probeFloatDirectional(payload.branch, useCuts, coord, floorValue, iterationLimit, stop)
+    }
+
+    override fun checkPrimalPoint(
+        node: BnbNode,
+        result: BnbNodeLpResult.Optimal,
+        stop: ExecutionControl,
+    ): BnbIncumbentCheck {
+        numerical?.let { search ->
+            return search.checkPrimalForBnb(conditionOf(node), result, stop)
+        }
+        val payload = result.exactEvidence as? ExactNodePayload
+            ?: return BnbIncumbentCheck.Indeterminate(TerminationReason.Unsupported)
+        val authRes = payload.result
+        if (payload.closed) {
+            val optClaim = authRes.evidence?.claim as? SourceClaim.Optimal
+            if (optClaim != null) {
+                val raw = (optClaim.value as SourceValue.Rational).value
+                val minExact = if (minimizes) raw else raw.negated()
+                return BnbIncumbentCheck.Feasible(minExact.toDouble(), minExact, optClaim.sample)
+            }
+            // Node already closed by exact bound domination or an unattained limit proof.
+            return BnbIncumbentCheck.Infeasible
+        }
+        val incSample = authRes.incumbent
+        if (incSample != null && authRes.split == null) {
+            val raw = source.linearValue(incSample, stop)
+            if (raw != null) {
+                val minExact = if (minimizes) raw else raw.negated()
+                return BnbIncumbentCheck.Feasible(minExact.toDouble(), minExact, incSample)
+            }
+        }
+
+        val condition = conditionOf(node)
+        if (authRes.split != null) {
+            val row = aggregateBranches?.propose(payload.branch, stop)
+            if (row != null && reserveSplit(condition, 256L + 128L * row.supportSize, required = false)) {
+                observe("numericalAggregateSplits")
+                val belowCond = condition.integerBound(row)
+                val aboveCond = condition.integerBound(row.adjacentIntegerAbove())
+                return BnbIncumbentCheck.NeedsBranching(
+                    BnbBranch(
+                        children = listOf(
+                            BnbBranchChild(
+                                adapterState = ProofNode(belowCond, aggregateRow = row),
+                                preferred = true,
+                                branchUpper = true,
+                            ),
+                            BnbBranchChild(
+                                adapterState = ProofNode(aboveCond, aggregateRow = row),
+                                preferred = false,
+                                branchUpper = false,
+                            ),
+                        ),
+                        source = BnbBranchSource.ADAPTER,
+                        column = -1,
+                    ),
+                )
+            }
+            // Let BnbEngine's ReliabilityBrancher pick when a genuinely fractional integer column exists.
+            val hasFractional = authRes.fractional.any { (coord, value) ->
+                if (!intCoordIndex.containsKey(coord)) return@any false
+                val d = value.toDouble()
+                val f = d - floor(d)
+                d.isFinite() && f > 1e-6 && f < 1.0 - 1e-6
+            }
+            if (hasFractional) {
+                return BnbIncumbentCheck.NeedsBranching(null)
+            }
+            // Fallback for coordinates outside Long range: use authority's exact split directly.
+            val (coord, threshold) = authRes.split
+            if (!reserveSplit(condition)) {
+                return BnbIncumbentCheck.Indeterminate(allocationStop ?: TerminationReason.BudgetExhausted)
+            }
+            observe("numericalFractionalSplits")
+            val below = ProofNode(
+                condition.bound(coord, threshold, upper = true),
+                splitCoord = coord,
+                splitThreshold = threshold,
+            )
+            val above = ProofNode(
+                condition.bound(coord, threshold + BigFraction.ONE, upper = false),
+                splitCoord = coord,
+                splitThreshold = threshold,
+            )
+            return BnbIncumbentCheck.NeedsBranching(
+                BnbBranch(
+                    children = listOf(
+                        BnbBranchChild(adapterState = below, preferred = true, branchUpper = true),
+                        BnbBranchChild(adapterState = above, preferred = false, branchUpper = false),
+                    ),
+                    source = BnbBranchSource.ADAPTER,
+                    column = intCoordIndex[coord] ?: -1,
+                ),
+            )
+        }
+
+        // No relaxation split: check indicator integer pins.
+        val guarded = payload.branch.premises.values.filter { it.integerPins.isNotEmpty() }
+        if (guarded.isEmpty()) {
+            observe("numericalUnavailableGuidance")
+            return BnbIncumbentCheck.Indeterminate(TerminationReason.Unsupported)
+        }
+        val integerBounds = payload.branch.integerPinBounds(condition, stop)
+            ?: return BnbIncumbentCheck.Indeterminate(TerminationReason.Unsupported)
+        for (premise in guarded) {
+            if (stop()) return BnbIncumbentCheck.Indeterminate(TerminationReason.Cancelled)
+            if (premise.guards.any { (id, value) -> condition.bools[id] != value }) continue
+            integerBounds.split(premise.integerPins)?.let { (coord, threshold) ->
+                if (!reserveSplit(condition)) {
+                    return BnbIncumbentCheck.Indeterminate(allocationStop ?: TerminationReason.BudgetExhausted)
+                }
+                observe("numericalIndicatorSplits")
+                val below = ProofNode(
+                    condition.bound(coord, threshold, upper = true),
+                    splitCoord = coord,
+                    splitThreshold = threshold,
+                )
+                val above = ProofNode(
+                    condition.bound(coord, threshold + BigFraction.ONE, upper = false),
+                    splitCoord = coord,
+                    splitThreshold = threshold,
+                )
+                return BnbIncumbentCheck.NeedsBranching(
+                    BnbBranch(
+                        children = listOf(
+                            BnbBranchChild(adapterState = below, preferred = true, branchUpper = true),
+                            BnbBranchChild(adapterState = above, preferred = false, branchUpper = false),
+                        ),
+                        source = BnbBranchSource.ADAPTER,
+                        column = intCoordIndex[coord] ?: -1,
+                    ),
+                )
+            }
+        }
+        observe("numericalUnavailableGuidance")
+        return BnbIncumbentCheck.Indeterminate(TerminationReason.Unsupported)
+    }
+
+    override fun checkUnbounded(
+        node: BnbNode,
+        result: BnbNodeLpResult.Unbounded,
+        stop: ExecutionControl,
+    ): Any? {
+        numerical?.let { search ->
+            return search.confirmUnboundedForBnb(conditionOf(node), result, stop)
+        }
+        return ray
+    }
+
+    override fun createIntegerChildren(
+        node: BnbNode,
+        column: Int,
+        value: Double,
+        floorValue: Long,
+        result: BnbNodeLpResult.Optimal,
+        downEstimate: Double,
+        upEstimate: Double,
+        preferUpper: Boolean,
+    ): List<BnbBranchChild> {
+        val condition = conditionOf(node)
+        val frac = value - floor(value)
+        val threshold = BigFraction.ofLong(floorValue)
+        val next = BigFraction.ofLong(floorValue + 1L)
+
+        numerical?.let { search ->
+            val coord = search.coordinateForColumn(column)
+            observe("numericalFractionalSplits")
+            pending++
+            retained += 2
+            peakPending = maxOf(peakPending, pending)
+            return listOf(
+                BnbBranchChild(
+                    boundChanges = listOf(BnbBoundChange(column, upper = true, ExactLpNumber.of(floorValue))),
+                    adapterState = condition.bound(coord, threshold, upper = true),
+                    preferred = !preferUpper,
+                    branchColumn = column,
+                    branchUpper = true,
+                    branchFraction = frac,
+                    estimatedBound = downEstimate,
+                ),
+                BnbBranchChild(
+                    boundChanges = listOf(BnbBoundChange(column, upper = false, ExactLpNumber.of(floorValue + 1L))),
+                    adapterState = condition.bound(coord, next, upper = false),
+                    preferred = preferUpper,
+                    branchColumn = column,
+                    branchUpper = false,
+                    branchFraction = frac,
+                    estimatedBound = upEstimate,
+                ),
+            )
+        }
+
+        val coord = integerCoordinates[column]
+        if (!reserveSplit(condition)) return emptyList()
+        observe("numericalFractionalSplits")
+        val belowProof =
+            ProofNode(condition.bound(coord, threshold, upper = true), splitCoord = coord, splitThreshold = threshold)
+        val aboveProof =
+            ProofNode(condition.bound(coord, next, upper = false), splitCoord = coord, splitThreshold = threshold)
+        return listOf(
+            BnbBranchChild(
+                boundChanges = listOf(BnbBoundChange(column, upper = true, ExactLpNumber.of(floorValue))),
+                adapterState = belowProof,
+                preferred = !preferUpper,
+                branchColumn = column,
+                branchUpper = true,
+                branchFraction = frac,
+                estimatedBound = downEstimate,
+            ),
+            BnbBranchChild(
+                boundChanges = listOf(BnbBoundChange(column, upper = false, ExactLpNumber.of(floorValue + 1L))),
+                adapterState = aboveProof,
+                preferred = preferUpper,
+                branchColumn = column,
+                branchUpper = false,
+                branchFraction = frac,
+                estimatedBound = upEstimate,
+            ),
+        )
+    }
+
+    override fun onNodeSplit(node: BnbNode, branch: BnbBranch, children: List<BnbNode>) {
+        if (numerical != null) return
+        if (children.size != 2) return
+        val parentProof = proofNodeOf(node)
+        val belowChild = children.firstOrNull { it.branchUpper } ?: children[0]
+        val aboveChild = children.firstOrNull { !it.branchUpper } ?: children[1]
+        val belowProof = proofNodeOf(belowChild)
+        val aboveProof = proofNodeOf(aboveChild)
+
+        parentProof.split = when {
+            belowProof.aggregateRow != null ->
+                ProofSplit.Aggregate(belowProof.aggregateRow, belowProof, aboveProof)
+            belowProof.splitCoord != null && belowProof.splitThreshold != null ->
+                ProofSplit.Integer(belowProof.splitCoord, belowProof.splitThreshold, belowProof, aboveProof)
+            branch.source == BnbBranchSource.ADAPTER && branch.column >= 0 ->
+                ProofSplit.Boolean(branch.column, belowProof, aboveProof)
+            branch.column in integerCoordinates.indices -> {
+                val coord = integerCoordinates[branch.column]
+                val thr = belowProof.condition.upper[coord] ?: BigFraction.ZERO
+                ProofSplit.Integer(coord, thr, belowProof, aboveProof)
+            }
+            else -> return
+        }
+    }
+
+    override fun onNodeClosed(node: BnbNode, prunedByBound: Boolean, exactEvidence: Any?) {
+        numerical?.let { search ->
+            if (prunedByBound) {
+                val ctx = exactEvidence as? NumericalLinearSearch.NodeLpContext
+                val b = ctx?.exactBound ?: node.exactDualBound ?: BigFraction.ofDouble(node.dualBound)
+                search.recordBoundClosure(b)
+            }
+            if (pending > 0L) pending--
+            observe("numericalClosedLeaves")
+            return
+        }
+        val pNode = proofNodeOf(node)
+        if (pNode.coveredBound != null || pNode.result?.evidence != null) return
+        if (prunedByBound) {
+            if (!closeCurrentBound(pNode)) {
+                closeInheritedBound(node, pNode)
+            }
+        }
+    }
+
+    override fun applyDomainTightenings(node: BnbNode, boundChanges: List<BnbBoundChange>): BnbBranchChild? {
+        val search = numerical ?: return null
+        var condition = conditionOf(node)
+        for (change in boundChanges) {
+            val coord = search.coordinateForColumn(change.column)
+            condition = condition.bound(coord, change.bound.value, upper = change.upper)
+        }
+        return BnbBranchChild(
+            boundChanges = boundChanges,
+            adapterState = condition,
+            preferred = true,
+            dualBoundCap = node.dualBoundCap,
+        )
+    }
+
+    override fun onIncumbentFound(objective: Double, exactObjective: BigFraction?, witness: Any) {
+        if (numerical == null && witness is Sample && incumbent()?.first !== witness) {
+            onIncumbent(witness)
+        }
+    }
+
+    override fun externalIncumbentCutoff(): Double {
+        val standing = incumbent()?.second ?: return Double.POSITIVE_INFINITY
+        return (if (minimizes) standing else standing.negated()).toDouble()
+    }
+
+    override fun externalIncumbentExactCutoff(): BigFraction? {
+        val standing = incumbent()?.second ?: return null
+        return if (minimizes) standing else standing.negated()
+    }
+
+    override fun isSatisfactionComplete(): Boolean = numerical?.satisfactionComplete == true
+
+    override fun closesGap(
+        incumbent: Double,
+        exactIncumbent: BigFraction?,
+        bound: Double,
+        exactBound: BigFraction?,
+    ): Boolean {
+        numerical?.let { search ->
+            val inc = exactIncumbent ?: BigFraction.ofDouble(incumbent) ?: return false
+            val bnd = exactBound ?: BigFraction.ofDouble(bound) ?: return false
+            return search.closesGap(inc, bnd)
+        }
+        if (!gapEnabled) return false
+        updateGlobalBound()
+        return gapBound() != null
+    }
+
+    fun updateGlobalBound() {
+        if (numerical != null) return
+        val coverage = root.boundCoverage(null, minimizes, cancellation) ?: return
+        val value = coverage.value ?: return
+        val checkedValue = ((rootBound?.claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value
+        if (checkedValue != null && if (minimizes) value <= checkedValue else value >= checkedValue) return
+        checked(SourceClaim.Bound(value), coverage.proof)?.let { rootBound = it }
+    }
+
+    fun gapBound(): SourceEvidence? {
+        if (!gapEnabled || numerical != null) return null
+        val value = incumbent()?.second ?: return null
+        val bound = rootBound ?: return null
+        val exact = ((bound.claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value ?: return null
+        if (exact == value) return null
+        val closes = gap?.closes(value, exact) ?: (useSourceGap &&
+            gapTolerance.closesDeclaredGap(value, exact, requireNotNull(source.scope.objective).sense))
+        return bound.takeIf { closes }
+    }
+
+    fun completed(): SourceEvidence? {
+        if (numerical != null) return null
+        ray?.let { return it }
+        val leaves = root.completedLeaves() ?: return null
+        val bound = root.proof(strict = false) ?: return null
+        incumbent()?.let { (sample, value) ->
+            val optimum = checked(
+                SourceClaim.Optimal(sample, SourceValue.Rational(value)),
+                SourceDerivation.Optimum(SourceDerivation.SourceWitness, bound),
+            )
+            if (optimum != null) {
+                rootBound = checked(SourceClaim.Bound(value), bound)
+                return optimum
+            }
+        }
+        val feasible = leaves.mapNotNull { it.evidence }.filter { it.claim != SourceClaim.Refutation }
+        if (feasible.isEmpty()) {
+            return if (leaves.all { it.evidence?.claim == SourceClaim.Refutation }) {
+                checked(SourceClaim.Refutation, bound)
+            } else null
+        }
+        fun value(evidence: SourceEvidence): BigFraction = when (val claim = evidence.claim) {
+            is SourceClaim.Optimal -> (claim.value as SourceValue.Rational).value
+            is SourceClaim.Limit -> (claim.value as SourceValue.Rational).value
+            else -> error("a covered linear branch must have an optimum or limit")
+        }
+        val best = feasible.reduce { left, right ->
+            if (if (minimizes) value(left) <= value(right) else value(left) >= value(right)) left else right
+        }
+        checked(SourceClaim.Bound(value(best)), bound)?.let { rootBound = it }
+        val optimum = feasible.firstOrNull { it.claim is SourceClaim.Optimal && value(it) == value(best) }
+        return if (optimum != null) {
+            val claim = optimum.claim as SourceClaim.Optimal
+            checked(claim, SourceDerivation.Optimum(SourceDerivation.SourceWitness, bound))
+        } else {
+            val claim = best.claim as SourceClaim.Limit
+            val approach = best.derivation as LinearApproach
+            checked(claim, LinearApproach(approach.endpoint, root.proof(strict = true) ?: return null))
+        }
+    }
+
+    private fun closeCurrentBound(pNode: ProofNode): Boolean {
+        if (pNode.split != null || pNode.coveredBound != null || pNode.result?.evidence != null) return false
+        val retainedResult = pNode.result
+        val bound = retainedResult?.bound ?: pNode.partialBound ?: return false
+        val value = ((bound.claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value ?: return false
+        val standing = incumbent()?.second ?: return false
+        if (if (minimizes) value < standing else value > standing) return false
+        val families = pNode.cutFamilies(bound)
+        if (retainedResult == null) {
+            authority.invalidateGuidance()
+            pNode.result = LinearAuthorityResult(bound = bound, cutBoundFamilies = families)
+            observe("numericalPartialBoundClosures")
+        }
+        pNode.pending = false
+        pNode.coveredBound = bound
+        pNode.coveredCutFamilies = families
+        authority.observeCutConsumption(families, "BOUND_PRUNE")
+        pending--
+        observe("numericalIncumbentBoundClosures")
+        observe("numericalClosedLeaves")
+        return true
+    }
+
+    private fun closeInheritedBound(node: BnbNode, pNode: ProofNode): Boolean {
+        val standing = incumbent()?.second ?: return false
+        var cursor = node.parent
+        while (cursor != null) {
+            if (cancellation()) return false
+            val ancestor = proofNodeOf(cursor)
+            val inherited = ancestor.coveredBound ?: ancestor.result?.bound ?: ancestor.partialBound
+            if (inherited != null) {
+                val claim = inherited.claim as? SourceClaim.Bound
+                val value = (claim?.value as? SourceValue.Rational)?.value
+                if (value != null && if (minimizes) value >= standing else value <= standing) {
+                    val scope = source.scope.copy(condition = pNode.condition)
+                    val retainedCutoff = ancestor.checkedCutoff
+                    val evidence = inheritedCutoff(ancestor, inherited, scope)
+                    if (evidence != null && !cancellation()) {
+                        authority.invalidateGuidance()
+                        pNode.pending = false
+                        pNode.result = LinearAuthorityResult(bound = evidence)
+                        pNode.coveredBound = evidence
+                        pNode.coveredCutFamilies = ancestor.cutFamilies(inherited)
+                        authority.observeCutConsumption(pNode.coveredCutFamilies, "INHERITED_BOUND_PRUNE")
+                        pending--
+                        observe("numericalInheritedBoundClosures")
+                        if (evidence.derivation === retainedCutoff) observe("numericalInheritedCutoffProofReuses")
+                        observe("numericalClosedLeaves")
+                        return true
+                    }
+                }
+            }
+            cursor = cursor.parent
+        }
+        return false
+    }
+
+    private fun inheritedCutoff(owner: ProofNode, bound: SourceEvidence, scope: SourceScope): SourceEvidence? {
+        val original = bound.scope
+        if (scope.revision != original.revision || scope.objective != original.objective ||
+            !scope.condition.implies(original.condition)
+        ) return null
+        val checkedImport = owner.checkedCutoff
+        if (checkedImport?.evidence === bound) return SourceEvidence(scope, bound.claim, checkedImport)
+        if (SourceEvidenceVerifier(proofSource.atScope(original)).verify(bound, cancellation) ==
+            SourceEvidenceCheck.Checked
+        ) {
+            val imported = SourceBoundImport(bound)
+            owner.checkedCutoff = imported
+            return SourceEvidence(scope, bound.claim, imported)
+        }
+        if (cancellation()) return null
+        val evidence = SourceEvidence(scope, bound.claim, bound.derivation)
+        return evidence.takeIf {
+            SourceEvidenceVerifier(proofSource.atScope(scope)).verify(it, cancellation) == SourceEvidenceCheck.Checked
+        }
+    }
+
+    private fun linkCapture(node: BnbNode, scope: SourceScope) {
+        val capture = authority.capture ?: return
+        val parentProof = node.parent?.let(::proofNodeOf)
+        val split = parentProof?.split
+        val pNode = proofNodeOf(node)
+        val sibling = split?.let { if (pNode === it.below) it.above else it.below }
+        capture.link(
+            scope,
+            parentProof?.let { source.scope.copy(condition = it.condition) },
+            sibling?.let { it.coveredBound ?: it.result?.bound },
+            incumbent()?.second,
+        )
+    }
+
+    private fun reserveSplit(
+        condition: SourceCondition,
+        additionalBytes: Long = 0L,
+        required: Boolean = true,
+    ): Boolean {
         if (resourceStopped) return false
-        val condition = current.condition
         val fixedBytes = additionalBytes + 1024L
         val restrictions = condition.coordinateRestrictionCount + condition.integerRowStorageEntries
         val remaining = MAX_RETAINED_COVERAGE_BYTES - retainedCoverageBytes
@@ -273,668 +1039,6 @@ internal class LinearAuthorityTraversal(
         peakPending = maxOf(peakPending, pending)
         return true
     }
-    var ray: SourceEvidence? = null
-        private set
-    var rootBound: SourceEvidence? = null
-        private set
-
-    fun frontierRank(): BigFraction? {
-        val minimizes = source.scope.objective?.sense == com.eignex.klause.ir.ObjectiveSense.MINIMIZE
-        var best: BigFraction? = null
-        for ((_, node) in path) {
-            val claim = (node.coveredBound ?: node.result?.bound ?: node.partialBound)?.claim as? SourceClaim.Bound
-            val value = (claim?.value as? SourceValue.Rational)?.value ?: continue
-            if (best == null || if (minimizes) value > best else value < best) best = value
-        }
-        return if (minimizes) best else best?.negated()
-    }
-
-    fun updateGlobalBound() {
-        val minimizes = source.scope.objective?.sense == com.eignex.klause.ir.ObjectiveSense.MINIMIZE
-        val coverage = root.boundCoverage(null, minimizes, cancellation) ?: return
-        val value = coverage.value ?: return
-        val checkedValue = ((rootBound?.claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value
-        if (checkedValue != null && if (minimizes) value <= checkedValue else value >= checkedValue) return
-        checked(SourceClaim.Bound(value), coverage.proof)?.let { rootBound = it }
-    }
-
-    fun gapBound(): SourceEvidence? {
-        if (!gapEnabled) return null
-        val value = incumbent()?.second ?: return null
-        val bound = rootBound ?: return null
-        val exact = ((bound.claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value ?: return null
-        if (exact == value) return null
-        val closes = gap?.closes(value, exact) ?: (useSourceGap &&
-            gapTolerance.closesDeclaredGap(value, exact,
-                requireNotNull(source.scope.objective).sense))
-        return bound.takeIf { closes }
-    }
-
-    override fun initialize(context: SearchContext): ComponentResult {
-        for ((id, value) in source.scope.condition.bools) {
-            val result = context.publish(Lit.make(id, value))
-            if (result !is ComponentResult.Consistent) return result
-        }
-        return ComponentResult.Consistent
-    }
-
-    override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
-        val child = when (decision) {
-            is SearchDecision.Bool -> {
-                val id = Lit.variable(decision.literal)
-                if (propagateRefutations) {
-                    if (!source.containsCoordinate(SourceCoordinate(SourceCoordinate.Kind.Boolean, id)) ||
-                        current.condition.bools[id] == Lit.isPositive(decision.literal)
-                    ) return ComponentResult.Consistent
-                }
-                val split = current.split ?: run {
-                    if (!reserveSplit()) return ComponentResult.Indeterminate
-                    CoverageSplit.Boolean(id, current.condition).also {
-                        current.split = it
-                    }
-                }
-                check(split is CoverageSplit.Boolean && split.id == id)
-                if (Lit.isPositive(decision.literal)) split.above else split.below
-            }
-            is SearchDecision.Theory -> {
-                val aggregate = decision.decision as? AggregateAlternative
-                if (aggregate != null) {
-                    val split = current.split as? CoverageSplit.Aggregate ?: return ComponentResult.Indeterminate
-                    if (aggregate.row != split.row) return ComponentResult.Indeterminate
-                    val selected = if (aggregate.upper) split.below else split.above
-                    selected.assertion = decision
-                    path += context.decisionLevel to selected
-                    return ComponentResult.Consistent
-                }
-                val registered = decision.decision as? RegisteredTheoryDecision
-                val atom = (registered?.payload as? SourceBoundPredicate)?.sourceBound
-                val bound = if (atom != null) {
-                    if (context.atomLiteral(decision) == null || atom.strict) return ComponentResult.Indeterminate
-                    val term = atom.terms.singleOrNull() ?: return ComponentResult.Indeterminate
-                    val integer = term.source as? SearchIntValue ?: return ComponentResult.Indeterminate
-                    if (term.coefficient != BigFraction.ONE) return ComponentResult.Indeterminate
-                    val coordinate = SourceCoordinate(SourceCoordinate.Kind.Integer, integer.variable)
-                    if (!source.containsCoordinate(coordinate)) return ComponentResult.Indeterminate
-                    if (current.condition.implies(SourceCondition().bound(coordinate, atom.threshold, atom.upper))) {
-                        return ComponentResult.Consistent
-                    }
-                    IntegerAlternative(coordinate,
-                        if (atom.upper) atom.threshold else atom.threshold - BigFraction.ONE, atom.upper)
-                } else decision.decision as? IntegerAlternative ?: return ComponentResult.Indeterminate
-                val split = current.split as? CoverageSplit.Integer ?: return ComponentResult.Indeterminate
-                check(split.coordinate == bound.coordinate && split.threshold == bound.threshold)
-                if (bound.upper) split.below else split.above
-            }
-            else -> return ComponentResult.Indeterminate
-        }
-        child.assertion = decision
-        path += context.decisionLevel to child
-        return ComponentResult.Consistent
-    }
-
-    override fun propagate(context: SearchContext): ComponentResult {
-        if (!propagateRefutations) return ComponentResult.Consistent
-        while (!cancellation() && !pause()) {
-            val node = current
-            val replay = node.unit
-            if (replay != null) {
-                if (!applyUnit(context, replay)) {
-                    if (cancellation() || budget.funding?.paused == true) break
-                    return ComponentResult.Indeterminate
-                }
-                observe("numericalRefutationUnitReplays")
-                continue
-            }
-            if (node.pending || node.result != null || node.split != null ||
-                booleanCoordinates.any { context.boolValue(it) == null }) break
-            val exclusion = refutations?.unit(node.condition) ?: break
-            val atom = integerAtom(context, exclusion.coordinate, exclusion.threshold)
-            if (atom == null) {
-                observe("numericalRefutationUnitNameDeclines")
-                break
-            }
-            val survivor = if (exclusion.upper) atom.negative else atom.positive
-            if (context.boolValue(survivor.literal ushr 1) != null) break
-            val explanation = unitExplanation(context, survivor)
-            if (explanation == null) {
-                observe("numericalRefutationUnitExplanationDeclines")
-                break
-            }
-            if (!reserveSplit()) return ComponentResult.Indeterminate
-            val split = CoverageSplit.Integer(exclusion.coordinate, exclusion.threshold, node.condition)
-            val rejected = if (exclusion.upper) split.below else split.above
-            rejected.result = LinearAuthorityResult(evidence = exclusion.evidence)
-            node.split = split
-            node.unit = survivor
-            pending--
-            observe("numericalClosedLeaves")
-            observe("numericalRefutationUnitDeductions")
-            val child = if (exclusion.upper) split.above else split.below
-            child.assertion = SearchDecision.Theory(survivor)
-            path += context.decisionLevel to child
-            val result = context.imply(survivor.literal, explanation)
-            if (result !is ComponentResult.Indeterminate) refutations.consumed(exclusion.id)
-            if (result !is ComponentResult.Consistent) return result
-        }
-        return ComponentResult.Consistent
-    }
-
-    private fun unitExplanation(
-        context: SearchContext, conclusion: RegisteredTheoryDecision,
-    ): SearchExplanation? {
-        if (path.size > 4096 || cancellation() || budget.funding?.paused == true) return null
-        budget.observe(conflictCertification = 1L + path.size)
-        budget.funding?.charge(0L, 256L + 64L * path.size)
-        if (cancellation() || budget.funding?.paused == true) return null
-        val premises = path.drop(1).map { SearchAtomPremise.Asserted(it.second.assertion ?: return null) }
-        return context.explainAtoms(SearchAtomPremise.All(premises), SearchDecision.Theory(conclusion))
-    }
-
-    private fun integerAtom(
-        context: SearchContext, coordinate: SourceCoordinate, threshold: BigFraction,
-    ): SearchTheoryAtom? {
-        if (cancellation() || budget.funding?.paused == true) return null
-        // Registration is atomic; a spent grant pauses before the next node can query the source.
-        budget.observe(conflictCertification = 1L)
-        budget.funding?.charge(0L, 384L)
-        if (cancellation()) return null
-        return SourceBoundAtom.integerSplit(context,
-            listOf(SourceBoundTerm(SearchIntValue(coordinate.id), BigFraction.ONE)), threshold)
-    }
-
-    private fun applyUnit(context: SearchContext, survivor: RegisteredTheoryDecision): Boolean {
-        val explanation = unitExplanation(context, survivor) ?: return false
-        val split = current.split as? CoverageSplit.Integer ?: return false
-        val atom = (survivor.payload as? SourceBoundPredicate)?.sourceBound ?: return false
-        val child = if (atom.upper) split.below else split.above
-        child.assertion = SearchDecision.Theory(survivor)
-        path += context.decisionLevel to child
-        return context.imply(survivor.literal, explanation) is ComponentResult.Consistent
-    }
-
-    override fun retract(decisionLevel: Int) {
-        activeRows?.retract()
-        while (path.last().first > decisionLevel) path.removeAt(path.lastIndex)
-    }
-
-    override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
-        if (cancellation()) return SearchNodeDisposition.Indeterminate
-        if (resourceStopped) return SearchNodeDisposition.Pause
-        numerical?.let { return beforeNumericalBranch(context, it) }
-        if (gapEnabled) {
-            updateGlobalBound()
-            if (gapBound() != null && !cancellation()) return SearchNodeDisposition.Pause
-        }
-        if (pause() || (propagateRefutations && budget.funding?.paused == true)) return SearchNodeDisposition.Pause
-        if (current.unit != null) {
-            if (propagate(context) !is ComponentResult.Consistent) return SearchNodeDisposition.Indeterminate
-            if (cancellation()) return SearchNodeDisposition.Indeterminate
-            if (pause() || budget.funding?.paused == true) return SearchNodeDisposition.Pause
-        }
-        if (current.result?.evidence?.claim == SourceClaim.Refutation) return SearchNodeDisposition.Prune
-        if (booleanCoordinates.any { context.boolValue(it) == null }) {
-            authority.capture?.record(source.atScope(source.scope.copy(condition = current.condition)),
-                null, null, null, LinearAuthorityResult())
-            val partial = activeRows?.check(current.condition, cancellation, context::consumeCheck, authority.capture)
-            if (partial == null) {
-                feedback?.consume(source.atScope(source.scope.copy(condition = current.condition)))?.let {
-                    onNumericalFeedback?.invoke(it)
-                }
-                return SearchNodeDisposition.Expand
-            }
-            feedback?.consume(source.atScope(source.scope.copy(condition = current.condition)),
-                paused = partial.paused)?.let { onNumericalFeedback?.invoke(it) }
-            if (partial.attempted) observe("numericalPartialChecks")
-            if (partial.captureDeclined) observe("numericalPartialIncompleteCaptures")
-            if (partial.unchanged) observe("numericalPartialUnchangedStates")
-            if (partial.paused) {
-                observe("numericalPartialPauses")
-                return SearchNodeDisposition.Pause
-            }
-            linkCapture(source.scope.copy(condition = current.condition))
-            partial.evidence?.let {
-                current.result = LinearAuthorityResult(evidence = it)
-                pending--
-                observe("numericalPartialConflicts")
-                observe("numericalClosedLeaves")
-                return SearchNodeDisposition.Prune
-            }
-            return SearchNodeDisposition.Expand
-        }
-        activeRows?.release()
-        current.paidBound?.let { paid ->
-            current.paidBound = null
-            if (paid.scope.condition == current.condition) {
-                current.partialBound = strongerLinearBound(current.partialBound, paid)
-                if (current.partialBound === paid) {
-                    current.enteredPaidBound = paid
-                    observe("numericalReliabilityProbeBoundsEntered")
-                }
-            }
-        }
-        if (closeCurrentBound()) return SearchNodeDisposition.Prune
-        if (inheritBounds && current.result == null && current.split == null && closeInheritedBound()) {
-            return SearchNodeDisposition.Prune
-        }
-        current.result?.let {
-            return when {
-                it.evidence != null || current.coveredBound != null -> SearchNodeDisposition.Prune
-                current.split != null -> SearchNodeDisposition.Expand
-                else -> SearchNodeDisposition.Indeterminate
-            }
-        }
-        if (frontierRefutations != null && !current.pending && current.split == null) {
-            val parent = path.getOrNull(path.lastIndex - 1)?.second
-            val split = parent?.split as? CoverageSplit.Integer
-            val changedSide = if (split == null) -1L else when (current) {
-                split.below -> CompactRefutation.Side.key(split.coordinate, upper = true)
-                split.above -> CompactRefutation.Side.key(split.coordinate, upper = false)
-                else -> -1L
-            }
-            val learned = frontierRefutations.find(current.condition, parent?.frontierRefutationMiss ?: -1L,
-                changedSide)
-            current.frontierRefutationMiss = frontierRefutations.completeMiss
-            if (cancellation()) return SearchNodeDisposition.Indeterminate
-            if (learned != null) {
-                if (proofLearning == SourceProofLearning.Withheld) {
-                    observe("numericalProofLearningWithheld")
-                } else {
-                    current.result = LinearAuthorityResult(evidence = learned)
-                    pending--
-                    frontierRefutations.consumed()
-                    observe("numericalProofLearningInfeasibleClosure")
-                    observe("numericalClosedLeaves")
-                    observe("numericalAvoidedQueries")
-                    return SearchNodeDisposition.Prune
-                }
-            }
-        }
-        if (refutations != null && !current.pending && current.split == null) {
-            refutations.find(current.condition, consume = true)?.let { evidence ->
-                current.result = LinearAuthorityResult(evidence = evidence)
-                pending--
-                observe("numericalClosedLeaves")
-                observe("numericalAvoidedQueries")
-                return SearchNodeDisposition.Prune
-            }
-            if (cancellation()) return SearchNodeDisposition.Indeterminate
-            if (pause()) return SearchNodeDisposition.Pause
-        }
-        if (!current.pending && !context.consumeCheck()) return SearchNodeDisposition.Indeterminate
-        val branch = if (queriedNode === current) checkNotNull(queriedSource) else
-            source.atScope(source.scope.copy(condition = current.condition)).also {
-                queriedNode = current
-                queriedSource = it
-            }
-        val parent = if (reliability == null) null else path.getOrNull(path.lastIndex - 1)?.second
-        val parentSplit = parent?.split as? CoverageSplit.Integer
-        val reliabilityParent = parentSplit?.reliabilityParent
-        val childFunding = budget.funding.takeIf { reliabilityParent != null }
-        val workBefore = childFunding?.spent ?: 0L
-        val queried = if (useGuidance && useCuts && pointCuts) authority.advanceWithPointCuts(branch, cancellation)
-        else if (useGuidance) authority.advance(branch, cancellation, cuts = useCuts,
-            checkedChild = current.enteredPaidBound)
-        else authority.check(branch, cancellation)
-        if (childFunding != null) current.childQueryWork += childFunding.spent - workBefore
-        if (queried.callerAllocationDeclined) {
-            allocationStop = TerminationReason.BudgetExhausted
-            return SearchNodeDisposition.Pause
-        }
-        val strongestBound = strongerLinearBound(current.partialBound, queried.bound)
-        val result = queried.copy(bound = strongestBound,
-            cutBoundFamilies = if (strongestBound != null && strongestBound === current.partialBound) {
-                current.partialCutFamilies
-            } else queried.cutBoundFamilies)
-        for ((stage, count) in result.primalStages) {
-            val key = "numerical$stage"
-            val previous = observations[key] ?: 0L
-            observations[key] = if ("Max" in stage) maxOf(previous, count) else previous + count
-        }
-        if (result.paused) {
-            current.partialBound = result.bound
-            current.partialCutFamilies = result.cutBoundFamilies
-            if (current === root) rootBound = result.bound
-            result.incumbent?.let(::offerWitness)
-            feedback?.consume(branch, paused = true)?.let { onNumericalFeedback?.invoke(it) }
-            current.pending = true
-            observe("numericalLpPauses")
-            return SearchNodeDisposition.Pause
-        }
-        current.pending = false
-        current.result = LinearAuthorityResult(evidence = result.evidence, bound = result.bound,
-            cutBoundFamilies = result.cutBoundFamilies)
-        recordPaidBoundUse(result.bound)
-        if (current === root) rootBound = result.bound
-        result.incumbent?.let(::offerWitness)
-        if (current === root && repairGuidance?.remember(source, result.relaxedPoint, budget, cancellation) == true) {
-            observe("numericalRepairGuidancePublished")
-        }
-        linkCapture(branch.scope)
-        val lateBefore = feedback?.lateCollections
-        val numericalFeedback = feedback?.consume(branch)?.also { onNumericalFeedback?.invoke(it) }
-        val lateFeedback = feedback != null && feedback.lateCollections != lateBefore
-        observe("numericalChecks")
-        reliability?.let { policy ->
-            policy.beginObservation()
-            if (parentSplit != null && reliabilityParent != null) {
-                policy.observeChild(reliabilityParent, current === parentSplit.below, queried.bound, current.condition,
-                    current.childQueryWork)
-            }
-        }
-        result.evidence?.takeIf { it.claim == SourceClaim.Refutation }?.let { refutations?.retain(it) }
-        if (result.evidence?.claim == SourceClaim.Refutation) {
-            authority.observeCutConsumption(result.cutConflictFamilies, "CONFLICT_PRUNE")
-        }
-        if (result.evidence?.claim is SourceClaim.Optimal) {
-            authority.observeCutConsumption(queried.cutTerminalBoundFamilies, "ATTAINED_OPTIMUM")
-        }
-        if (result.evidence?.claim is SourceClaim.Limit) {
-            authority.observeCutConsumption(queried.cutTerminalBoundFamilies, "LIMIT_CLOSURE")
-        }
-        if (result.coordinateConflict) observe("numericalCoordinateConflicts")
-        if (result.lpConflict) observe("numericalLpConflicts")
-        if (result.bound != null) {
-            observe("numericalCertifiedBounds")
-            val parent = path.getOrNull(path.lastIndex - 1)?.second?.result?.bound?.claim as? SourceClaim.Bound
-            val bound = result.bound.claim as SourceClaim.Bound
-            val after = (bound.value as SourceValue.Rational).value
-            val minimizes = source.scope.objective?.sense == com.eignex.klause.ir.ObjectiveSense.MINIMIZE
-            val standing = incumbent()?.second
-            if (result.evidence == null) {
-                val reachesIncumbent = standing != null &&
-                    if (minimizes) after >= standing else after <= standing
-                val comparison = when {
-                    standing == null -> "WithoutIncumbent"
-                    reachesIncumbent -> "ReachingIncumbent"
-                    else -> "ShortOfIncumbent"
-                }
-                observe("numericalBounds$comparison")
-                if (result.cutBoundFamilies.isNotEmpty()) observe("numericalCutBounds$comparison")
-                if (reachesIncumbent) {
-                    if (result.split != null) observe("numericalIncumbentDominatedSplits")
-                    current.coveredBound = result.bound
-                    current.coveredCutFamilies = result.cutBoundFamilies
-                    authority.observeCutConsumption(result.cutBoundFamilies, "BOUND_PRUNE")
-                    observe("numericalIncumbentBoundClosures")
-                }
-            }
-            if (parent != null) {
-                val before = (parent.value as SourceValue.Rational).value
-                if (if (minimizes) after > before else after < before) observe("numericalChildBoundGains")
-            }
-        }
-        if (result.evidence != null || current.coveredBound != null) {
-            observe("numericalClosedLeaves")
-            pending--
-        } else if (result.split == null) {
-            observe("numericalUnavailableGuidance")
-        }
-        if (gapBound() != null && !cancellation()) return SearchNodeDisposition.Pause
-        if (result.evidence?.claim is SourceClaim.Ray) {
-            ray = checked(result.evidence.claim, SourceDerivation.SourceRay)
-            return SearchNodeDisposition.Indeterminate
-        }
-        if (resourceStopped && pending > 0L) return SearchNodeDisposition.Pause
-        if (current.coveredBound != null) return SearchNodeDisposition.Prune
-        result.split?.let { (coordinate, threshold) ->
-            val row = aggregateBranches?.propose(branch, cancellation)
-            if (row != null && reserveSplit(256L + 128L * row.supportSize, required = false)) {
-                current.split = CoverageSplit.Aggregate(row, current.condition)
-                observe("numericalAggregateSplits")
-                return if (resourceStopped) SearchNodeDisposition.Pause else SearchNodeDisposition.Expand
-            }
-            val historical = if (useHistoricalAdvice && result.objectiveRelaxationSplit && queried.bound != null) {
-                reliability?.recommend(result.fractional)
-            } else null
-            val paid = if (useCutoffProbes && reliability != null && historical == null &&
-                result.objectiveRelaxationSplit && queried.bound != null && !pause()
-            ) {
-                reliability.probe(
-                    result.fractional, queried.bound, current.condition, probeCutoff,
-                ) { candidate, allowance, minimumGain, report ->
-                    authority.checkDirectionalBounds(
-                        branch, useCuts, candidate, allowance, cancellation,
-                        minimumGain = minimumGain,
-                        onProjection = { stage, count -> observe("numericalReliabilityProbe" + stage, count) },
-                        observe = report,
-                    )
-                }
-            } else null
-            val recommended = historical ?: paid?.candidate
-            if (reliability != null && cancellation()) return SearchNodeDisposition.Indeterminate
-            val applyReliability = recommended != null && reliabilityBranching == SourceReliabilityBranching.Automatic
-            val candidate = if (applyReliability) recommended
-            else if (supportBranching != null && numericalFeedback != null)
-                supportBranching.select(numericalFeedback, result.fractional, cancellation)
-            else result.fractional.firstOrNull()
-            val selected = candidate?.floorSplit() ?: (coordinate to threshold)
-            if (supportBranching != null && lateFeedback && candidate != result.fractional.firstOrNull()) {
-                observe("numericalSupportLateSelections")
-            }
-            if (!reserveSplit()) return SearchNodeDisposition.Pause
-            current.split = CoverageSplit.Integer(selected.first, selected.second, current.condition).also { split ->
-                if (candidate != null && result.objectiveRelaxationSplit) {
-                    split.reliabilityParent = reliability?.parent(candidate, queried.bound, current.condition)
-                }
-                if (recommended != null) split.appliedReliability = applyReliability
-                if (paid != null) {
-                    split.paidAdvice = true
-                    if (applyReliability) {
-                        split.below.paidBound = paid.split.below
-                        split.above.paidBound = paid.split.above
-                    }
-                }
-            }
-            observe("numericalFractionalSplits")
-            return if (resourceStopped || (propagateRefutations && budget.funding?.paused == true))
-                SearchNodeDisposition.Pause
-            else SearchNodeDisposition.Expand
-        }
-        if (result.evidence != null) return SearchNodeDisposition.Prune
-        val guarded = branch.premises.values.filter { it.integerPins.isNotEmpty() }
-        if (guarded.isEmpty()) return SearchNodeDisposition.Indeterminate
-        val integerBounds = branch.integerPinBounds(current.condition, cancellation)
-            ?: return SearchNodeDisposition.Indeterminate
-        for (premise in guarded) {
-            if (cancellation()) return SearchNodeDisposition.Indeterminate
-            if (premise.guards.any { (id, value) -> current.condition.bools[id] != value }) continue
-            integerBounds.split(premise.integerPins)?.let { (coordinate, threshold) ->
-                if (!reserveSplit()) return SearchNodeDisposition.Pause
-                current.split = CoverageSplit.Integer(coordinate, threshold, current.condition)
-                observe("numericalIndicatorSplits")
-                return if (resourceStopped || (propagateRefutations && budget.funding?.paused == true))
-                    SearchNodeDisposition.Pause
-                else SearchNodeDisposition.Expand
-            }
-        }
-        return SearchNodeDisposition.Indeterminate
-    }
-
-    private fun beforeNumericalBranch(context: SearchContext, search: NumericalLinearSearch): SearchNodeDisposition {
-        if (current.numericalClosed) return SearchNodeDisposition.Prune
-        if (current.split != null) return SearchNodeDisposition.Expand
-        if (current.assertion !is SearchDecision.Theory) {
-            when (search.rejectsBooleanPrefix(current.condition, cancellation)) {
-                null -> return SearchNodeDisposition.Indeterminate
-                true -> {
-                    current.numericalClosed = true
-                    pending--
-                    observe("numericalClosedLeaves")
-                    return SearchNodeDisposition.Prune
-                }
-                false -> Unit
-            }
-        }
-        if (booleanCoordinates.any { context.boolValue(it) == null }) return SearchNodeDisposition.Expand
-        if (!context.consumeCheck()) return SearchNodeDisposition.Indeterminate
-        observe("numericalChecks")
-        return when (val result = search.visit(current.condition, cancellation)) {
-            NumericalLinearStep.Closed -> {
-                current.numericalClosed = true
-                pending--
-                observe("numericalClosedLeaves")
-                if (search.satisfactionComplete || search.unbounded != null) SearchNodeDisposition.Pause
-                else SearchNodeDisposition.Prune
-            }
-            is NumericalLinearStep.Split -> {
-                if (!reserveSplit()) return SearchNodeDisposition.Pause
-                current.split = CoverageSplit.Integer(result.coordinate, result.threshold, current.condition)
-                observe("numericalFractionalSplits")
-                SearchNodeDisposition.Expand
-            }
-            is NumericalLinearStep.Stopped -> SearchNodeDisposition.Indeterminate
-        }
-    }
-
-    private fun offerWitness(sample: Sample) {
-        onIncumbent(sample)
-    }
-
-    override fun nextBranch(context: SearchContext): List<SearchDecision>? {
-        (current.split as? CoverageSplit.Aggregate)?.let { split ->
-            return listOf(true, false).map { SearchDecision.Theory(AggregateAlternative(split.row, it)) }
-        }
-        val split = current.split as? CoverageSplit.Integer ?: return null
-        val preferUpper = if (guideIncumbent && !cancellation() &&
-            (budget.funding?.availableWork ?: Long.MAX_VALUE) > 1L) {
-            budget.observe(preparation = 1L)
-            incumbent()?.first?.let { sample ->
-                if (split.coordinate.id !in 0 until sample.numIntVars) false
-                else BigFraction.of(sample.exactIntValue(split.coordinate.id), BIG_ONE) >
-                    split.threshold
-            } ?: false
-        } else false
-        if (preferUpper) observe("numericalIncumbentBranchPreferences")
-        // Fund the exact split before the optional branch-order setup.
-        val atom = if (propagateRefutations) {
-            integerAtom(context, split.coordinate, split.threshold) ?: return null
-        } else null
-        atom?.alternatives()?.let { return if (preferUpper) it.asReversed() else it }
-        return (if (preferUpper) listOf(false, true) else listOf(true, false)).map {
-            SearchDecision.Theory(IntegerAlternative(split.coordinate, split.threshold, it))
-        }
-    }
-
-    private fun closeCurrentBound(): Boolean {
-        if (current.split != null || current.coveredBound != null || current.result?.evidence != null) return false
-        val retained = current.result
-        val bound = retained?.bound ?: current.partialBound ?: return false
-        val value = ((bound.claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value ?: return false
-        val standing = incumbent()?.second ?: return false
-        val minimizes = source.scope.objective?.sense == com.eignex.klause.ir.ObjectiveSense.MINIMIZE
-        if (if (minimizes) value < standing else value > standing) return false
-        val families = current.cutFamilies(bound)
-        if (retained == null) {
-            authority.invalidateGuidance()
-            current.result = LinearAuthorityResult(bound = bound, cutBoundFamilies = families)
-            observe("numericalPartialBoundClosures")
-        }
-        current.pending = false
-        current.coveredBound = bound
-        current.coveredCutFamilies = families
-        if (retained == null && current.enteredPaidBound === bound) {
-            observe("numericalReliabilityProbeCutoffClosures")
-        }
-        recordPaidBoundUse(bound)
-        authority.observeCutConsumption(families, "BOUND_PRUNE")
-        pending--
-        observe("numericalIncumbentBoundClosures")
-        observe("numericalClosedLeaves")
-        return true
-    }
-
-    private fun recordPaidBoundUse(bound: SourceEvidence?) {
-        val paid = current.enteredPaidBound ?: return
-        if (paid === bound) observe("numericalReliabilityProbeBoundsConsumed")
-        current.enteredPaidBound = null
-    }
-
-    private fun closeInheritedBound(): Boolean {
-        val standing = incumbent()?.second ?: return false
-        val minimizes = source.scope.objective?.sense == com.eignex.klause.ir.ObjectiveSense.MINIMIZE
-        for (index in path.lastIndex - 1 downTo 0) {
-            if (cancellation()) return false
-            val ancestor = path[index].second
-            val inherited = ancestor.coveredBound ?: ancestor.result?.bound ?: ancestor.partialBound ?: continue
-            val claim = inherited.claim as? SourceClaim.Bound ?: continue
-            val value = (claim.value as? SourceValue.Rational)?.value ?: continue
-            if (if (minimizes) value < standing else value > standing) continue
-            val scope = source.scope.copy(condition = current.condition)
-            val retainedCutoff = ancestor.checkedCutoff
-            val evidence = inheritedCutoff(ancestor, inherited, scope) ?: continue
-            if (cancellation()) return false
-            authority.invalidateGuidance()
-            current.pending = false
-            current.result = LinearAuthorityResult(bound = evidence)
-            current.coveredBound = evidence
-            current.coveredCutFamilies = ancestor.cutFamilies(inherited)
-            authority.observeCutConsumption(current.coveredCutFamilies, "INHERITED_BOUND_PRUNE")
-            pending--
-            observe("numericalInheritedBoundClosures")
-            if (evidence.derivation === retainedCutoff) observe("numericalInheritedCutoffProofReuses")
-            observe("numericalClosedLeaves")
-            return true
-        }
-        return false
-    }
-
-    private fun inheritedCutoff(owner: CoverageNode, bound: SourceEvidence, scope: SourceScope): SourceEvidence? {
-        val original = bound.scope
-        if (scope.revision != original.revision || scope.objective != original.objective ||
-            !scope.condition.implies(original.condition)
-        ) return null
-        val checked = owner.checkedCutoff
-        if (checked?.evidence === bound) return SourceEvidence(scope, bound.claim, checked)
-        if (SourceEvidenceVerifier(proofSource.atScope(original)).verify(bound, cancellation) ==
-            SourceEvidenceCheck.Checked
-        ) {
-            val imported = SourceBoundImport(bound)
-            owner.checkedCutoff = imported
-            return SourceEvidence(scope, bound.claim, imported)
-        }
-        if (cancellation()) return null
-        val evidence = SourceEvidence(scope, bound.claim, bound.derivation)
-        return evidence.takeIf {
-            SourceEvidenceVerifier(proofSource.atScope(scope)).verify(it, cancellation) == SourceEvidenceCheck.Checked
-        }
-    }
-
-    fun completed(): SourceEvidence? {
-        ray?.let { return it }
-        val leaves = root.completedLeaves() ?: return null
-        val bound = root.proof(strict = false) ?: return null
-        incumbent()?.let { (sample, value) ->
-            val optimum = checked(SourceClaim.Optimal(sample, SourceValue.Rational(value)),
-                SourceDerivation.Optimum(SourceDerivation.SourceWitness, bound))
-            if (optimum != null) {
-                rootBound = checked(SourceClaim.Bound(value), bound)
-                return optimum
-            }
-        }
-        val feasible = leaves.mapNotNull { it.evidence }.filter { it.claim != SourceClaim.Refutation }
-        if (feasible.isEmpty()) return if (leaves.all { it.evidence?.claim == SourceClaim.Refutation }) {
-            checked(SourceClaim.Refutation, bound)
-        } else null
-        fun value(evidence: SourceEvidence): BigFraction = when (val claim = evidence.claim) {
-            is SourceClaim.Optimal -> (claim.value as SourceValue.Rational).value
-            is SourceClaim.Limit -> (claim.value as SourceValue.Rational).value
-            else -> error("a covered linear branch must have an optimum or limit")
-        }
-        val minimizes = source.scope.objective?.sense == com.eignex.klause.ir.ObjectiveSense.MINIMIZE
-        val best = feasible.reduce { left, right ->
-            if (if (minimizes) value(left) <= value(right) else value(left) >= value(right)) left else right
-        }
-        checked(SourceClaim.Bound(value(best)), bound)?.let { rootBound = it }
-        val optimum = feasible.firstOrNull { it.claim is SourceClaim.Optimal && value(it) == value(best) }
-        return if (optimum != null) {
-            val claim = optimum.claim as SourceClaim.Optimal
-            checked(claim, SourceDerivation.Optimum(SourceDerivation.SourceWitness, bound))
-        } else {
-            val claim = best.claim as SourceClaim.Limit
-            val approach = best.derivation as LinearApproach
-            checked(claim, LinearApproach(approach.endpoint, root.proof(strict = true) ?: return null))
-        }
-    }
 
     private fun checked(claim: SourceClaim, proof: SourceDerivation): SourceEvidence? {
         val evidence = SourceEvidence(source.scope, claim, proof)
@@ -947,115 +1051,128 @@ internal class LinearAuthorityTraversal(
             SourceEvidenceVerifier(proofSource).verify(it, verification) == SourceEvidenceCheck.Checked
         }
     }
-}
 
-private const val MAX_RETAINED_COVERAGE_BYTES = 512L * 1024L * 1024L
-
-private data class IntegerAlternative(
-    val coordinate: SourceCoordinate, val threshold: BigFraction, val upper: Boolean,
-) : SearchTheoryDecision
-
-private data class AggregateAlternative(val row: SourceInequality, val upper: Boolean) : SearchTheoryDecision
-
-private class CoverageNode(val condition: SourceCondition) {
-    var numericalClosed = false
-    var frontierRefutationMiss = -1L
-    var assertion: SearchDecision? = null
-    var unit: RegisteredTheoryDecision? = null
-    var split: CoverageSplit? = null
-    var result: LinearAuthorityResult? = null
-    var coveredBound: SourceEvidence? = null
-    var checkedCutoff: SourceBoundImport? = null
-    var pending: Boolean = false
-    var partialBound: SourceEvidence? = null
-    var paidBound: SourceEvidence? = null
-    var enteredPaidBound: SourceEvidence? = null
-    var childQueryWork = 0L
-    var partialCutFamilies: Set<CutFamily> = emptySet()
-    var coveredCutFamilies: Set<CutFamily> = emptySet()
-
-    fun cutFamilies(bound: SourceEvidence): Set<CutFamily> = when {
-        bound === coveredBound -> coveredCutFamilies
-        bound === result?.bound -> result?.cutBoundFamilies.orEmpty()
-        bound === partialBound -> partialCutFamilies
-        else -> emptySet()
+    override fun close() {
+        activeRows?.close()
+        feedback?.detach(authority)
+        frontierRefutations?.clear()
+        if (ownsAuthority) authority.close()
+        numerical?.close()
     }
 
-    fun boundCoverage(inherited: SourceEvidence?, minimizes: Boolean, cancellation: ExecutionControl): BoundCoverage? {
-        if (cancellation()) return null
-        fun value(evidence: SourceEvidence): BigFraction =
-            ((evidence.claim as SourceClaim.Bound).value as SourceValue.Rational).value
-        val bound = listOfNotNull(inherited, coveredBound, result?.bound, partialBound).reduceOrNull { left, right ->
-            if (if (minimizes) value(left) >= value(right) else value(left) <= value(right)) left else right
+    private class ExactNodePayload(
+        val branch: SourceProofContext,
+        val result: LinearAuthorityResult,
+        val closed: Boolean,
+    )
+
+    internal class ProofNode(
+        val condition: SourceCondition,
+        val splitCoord: SourceCoordinate? = null,
+        val splitThreshold: BigFraction? = null,
+        val aggregateRow: SourceInequality? = null,
+    ) {
+        var frontierRefutationMiss = -1L
+        var split: ProofSplit? = null
+        var result: LinearAuthorityResult? = null
+        var coveredBound: SourceEvidence? = null
+        var checkedCutoff: SourceBoundImport? = null
+        var pending: Boolean = false
+        var partialBound: SourceEvidence? = null
+        var partialCutFamilies: Set<CutFamily> = emptySet()
+        var coveredCutFamilies: Set<CutFamily> = emptySet()
+
+        fun cutFamilies(bound: SourceEvidence): Set<CutFamily> = when {
+            bound === coveredBound -> coveredCutFamilies
+            bound === result?.bound -> result?.cutBoundFamilies.orEmpty()
+            bound === partialBound -> partialCutFamilies
+            else -> emptySet()
         }
-        val children = split
-        if (children != null) {
-            val below = children.below.boundCoverage(bound, minimizes, cancellation) ?: return null
-            val above = children.above.boundCoverage(bound, minimizes, cancellation) ?: return null
-            val selected = listOfNotNull(below.value, above.value).reduceOrNull { left, right ->
-                if (if (minimizes) left <= right else left >= right) left else right
+
+        fun boundCoverage(
+            inherited: SourceEvidence?,
+            minimizes: Boolean,
+            cancellation: ExecutionControl,
+        ): BoundCoverage? {
+            if (cancellation()) return null
+            fun value(evidence: SourceEvidence): BigFraction =
+                ((evidence.claim as SourceClaim.Bound).value as SourceValue.Rational).value
+            val bound = listOfNotNull(inherited, coveredBound, result?.bound, partialBound).reduceOrNull {
+                    left,
+                    right
+                ->
+                if (if (minimizes) value(left) >= value(right) else value(left) <= value(right)) left else right
             }
-            val proof = when (children) {
-                is CoverageSplit.Boolean -> SourceDerivation.BooleanSplit(children.id, below.proof, above.proof)
-                is CoverageSplit.Integer -> SourceDerivation.IntegerSplit(children.coordinate,
-                    children.threshold, below.proof, above.proof)
-                is CoverageSplit.Aggregate -> SourceIntegerAggregateSplit(children.row, below.proof, above.proof)
+            val children = split
+            if (children != null) {
+                val below = children.below.boundCoverage(bound, minimizes, cancellation) ?: return null
+                val above = children.above.boundCoverage(bound, minimizes, cancellation) ?: return null
+                val selected = listOfNotNull(below.value, above.value).reduceOrNull { left, right ->
+                    if (if (minimizes) left <= right else left >= right) left else right
+                }
+                val proof = when (children) {
+                    is ProofSplit.Boolean -> SourceDerivation.BooleanSplit(children.id, below.proof, above.proof)
+                    is ProofSplit.Integer -> SourceDerivation.IntegerSplit(
+                        children.coordinate, children.threshold, below.proof, above.proof,
+                    )
+                    is ProofSplit.Aggregate -> SourceIntegerAggregateSplit(children.row, below.proof, above.proof)
+                }
+                return BoundCoverage(selected, proof)
             }
-            return BoundCoverage(selected, proof)
+            val terminal = result?.evidence
+            if (terminal?.claim == SourceClaim.Refutation) return BoundCoverage(null, terminal.derivation)
+            return bound?.let { BoundCoverage(value(it), it.derivation) }
         }
-        val terminal = result?.evidence
-        if (terminal?.claim == SourceClaim.Refutation) return BoundCoverage(null, terminal.derivation)
-        return bound?.let { BoundCoverage(value(it), it.derivation) }
-    }
 
-    fun completedLeaves(): List<LinearAuthorityResult>? {
-        val children = split
-        if (children != null) {
-            val below = children.below.completedLeaves() ?: return null
-            val above = children.above.completedLeaves() ?: return null
-            return below + above
+        fun completedLeaves(): List<LinearAuthorityResult>? {
+            val children = split
+            if (children != null) {
+                val below = children.below.completedLeaves() ?: return null
+                val above = children.above.completedLeaves() ?: return null
+                return below + above
+            }
+            return result?.takeIf { it.evidence != null || coveredBound != null }?.let(::listOf)
         }
-        return result?.takeIf { it.evidence != null || coveredBound != null }?.let(::listOf)
-    }
 
-    fun proof(strict: Boolean): SourceDerivation? {
-        coveredBound?.let { return it.derivation }
-        val children = split
-        if (children != null) {
-            val below = children.below.proof(strict) ?: return null
-            val above = children.above.proof(strict) ?: return null
-            return when (children) {
-                is CoverageSplit.Boolean -> SourceDerivation.BooleanSplit(children.id, below, above)
-                is CoverageSplit.Integer -> SourceDerivation.IntegerSplit(children.coordinate,
-                    children.threshold, below, above)
-                is CoverageSplit.Aggregate -> SourceIntegerAggregateSplit(children.row, below, above)
+        fun proof(strict: Boolean): SourceDerivation? {
+            coveredBound?.let { return it.derivation }
+            val children = split
+            if (children != null) {
+                val below = children.below.proof(strict) ?: return null
+                val above = children.above.proof(strict) ?: return null
+                return when (children) {
+                    is ProofSplit.Boolean -> SourceDerivation.BooleanSplit(children.id, below, above)
+                    is ProofSplit.Integer -> SourceDerivation.IntegerSplit(
+                        children.coordinate, children.threshold, below, above,
+                    )
+                    is ProofSplit.Aggregate -> SourceIntegerAggregateSplit(children.row, below, above)
+                }
+            }
+            val evidence = result?.evidence ?: return null
+            return when (evidence.claim) {
+                SourceClaim.Refutation -> evidence.derivation
+                is SourceClaim.Optimal -> (evidence.derivation as SourceDerivation.Optimum).bound
+                is SourceClaim.Limit -> if (strict) (evidence.derivation as LinearApproach).strictBound
+                else result?.bound?.derivation
+                else -> null
             }
         }
-        val evidence = result?.evidence ?: return null
-        return when (val claim = evidence.claim) {
-            SourceClaim.Refutation -> evidence.derivation
-            is SourceClaim.Optimal -> (evidence.derivation as SourceDerivation.Optimum).bound
-            is SourceClaim.Limit -> if (strict) (evidence.derivation as LinearApproach).strictBound
-            else result?.bound?.derivation
-            else -> null
-        }
     }
-}
 
-private class BoundCoverage(val value: BigFraction?, val proof: SourceDerivation)
+    internal class BoundCoverage(val value: BigFraction?, val proof: SourceDerivation)
 
-private sealed class CoverageSplit(below: SourceCondition, above: SourceCondition) {
-    val below = CoverageNode(below)
-    val above = CoverageNode(above)
-    class Boolean(val id: Int, condition: SourceCondition) : CoverageSplit(
-        condition.pin(id, false), condition.pin(id, true))
-    class Aggregate(val row: SourceInequality, condition: SourceCondition) :
-        CoverageSplit(condition.integerBound(row), condition.integerBound(row.adjacentIntegerAbove()))
-    class Integer(val coordinate: SourceCoordinate, val threshold: BigFraction, condition: SourceCondition) :
-        CoverageSplit(condition.bound(coordinate, threshold, true),
-            condition.bound(coordinate, threshold + BigFraction.ONE, false)) {
-        var reliabilityParent: LinearReliabilityBranching.Parent? = null
-        var appliedReliability: kotlin.Boolean? = null
-        var paidAdvice = false
+    internal sealed class ProofSplit(val below: ProofNode, val above: ProofNode) {
+        class Boolean(val id: Int, below: ProofNode, above: ProofNode) : ProofSplit(below, above)
+        class Aggregate(val row: SourceInequality, below: ProofNode, above: ProofNode) : ProofSplit(below, above)
+        class Integer(
+            val coordinate: SourceCoordinate,
+            val threshold: BigFraction,
+            below: ProofNode,
+            above: ProofNode,
+        ) : ProofSplit(below, above)
+    }
+
+    private companion object {
+        private const val MAX_RETAINED_COVERAGE_BYTES = 512L * 1024L * 1024L
     }
 }

@@ -1,12 +1,13 @@
 package com.eignex.klause.lp.optimization
 
+import com.eignex.klause.lp.cut.SourceModelCut
+import com.eignex.klause.lp.cut.SourceModelCuts
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.evidence.SourceInequality
 import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.sortedRowColumns
-import com.eignex.util.numbers.magnitudeBitLength
 
 internal class LinearAuthorityTemplate private constructor(
     private val source: SourceProofContext,
@@ -14,27 +15,11 @@ internal class LinearAuthorityTemplate private constructor(
     val coordinates: List<SourceCoordinate>,
     val indices: Map<SourceCoordinate, Int>,
     val rows: List<ExactRationalInequality>,
-    val cuts: LinearAuthorityCuts?,
+    val cuts: SourceModelCuts?,
 ) {
-    fun atPoint(
-        point: Map<SourceCoordinate, Double>, cancellation: ExecutionControl,
-        onWork: (Long) -> Unit, onCost: (Long, Long) -> Unit,
-    ): LinearAuthorityTemplate? {
-        val original = cuts ?: return null
-        val directed = LinearAuthorityCuts.prepareAtPoint(numeric, cancellation, point,
-            65_536L - original.work, onWork) ?: return null
-        if (cancellation() || (directed.rows.isEmpty() && original.rows.isNotEmpty())) return null
-        onCost(directed.rows.size.toLong(), 128L + directed.rows.sumOf {
-            128L + it.owners.size * 32L + (it.inequality.coefficients.values + it.inequality.rhs).sumOf { value ->
-                64L + (value.num.magnitudeBitLength().toLong() + value.den.magnitudeBitLength() + 7L) / 8L
-            }
-        })
-        if (cancellation()) return null
-        return LinearAuthorityTemplate(source, numeric, coordinates, indices, rows, directed)
-    }
-
     fun withAdditional(
-        additional: List<LinearAuthorityCut>, cancellation: ExecutionControl,
+        additional: List<SourceModelCut>,
+        cancellation: ExecutionControl,
         maximumCandidates: Int = Int.MAX_VALUE,
         onCost: (Long, Long) -> Unit = { _, _ -> },
     ): LinearAuthorityTemplate? {
@@ -57,7 +42,9 @@ internal class LinearAuthorityTemplate private constructor(
     }
 
     fun withReplayCuts(
-        supplied: List<LinearAuthorityCut>, cancellation: ExecutionControl, onCost: (Long, Long) -> Unit,
+        supplied: List<SourceModelCut>,
+        cancellation: ExecutionControl,
+        onCost: (Long, Long) -> Unit,
     ): LinearAuthorityTemplate? {
         require(cuts == null && supplied.size <= 64)
         for (cut in supplied) {
@@ -69,7 +56,7 @@ internal class LinearAuthorityTemplate private constructor(
         onCost(1L, 128L)
         if (cancellation()) return null
         return LinearAuthorityTemplate(source, numeric, coordinates, indices, rows,
-            LinearAuthorityCuts.replay(supplied))
+            SourceModelCuts.replay(supplied))
     }
 
     fun matches(other: SourceProofContext): Boolean = source.scope.revision == other.scope.revision &&
@@ -78,8 +65,9 @@ internal class LinearAuthorityTemplate private constructor(
 
     companion object {
         fun prepare(
-            source: SourceProofContext, cancellation: ExecutionControl, cuts: Boolean = false,
-            complementaryCuts: Boolean = false,
+            source: SourceProofContext,
+            cancellation: ExecutionControl,
+            cuts: Boolean = false,
             onCutWork: (Long) -> Unit = {},
         ): LinearAuthorityTemplate? {
             val numeric = source.numericContext()
@@ -91,7 +79,7 @@ internal class LinearAuthorityTemplate private constructor(
                 rows += premise.inequality.row(coordinates, indices)
             }
             val separated = if (cuts) {
-                LinearAuthorityCuts.prepare(numeric, cancellation, complementaryCuts, onCutWork) ?: return null
+                SourceModelCuts.prepare(numeric, cancellation, onWork = onCutWork) ?: return null
             } else null
             return LinearAuthorityTemplate(source, numeric, coordinates, indices, rows, separated)
         }

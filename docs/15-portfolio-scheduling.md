@@ -534,30 +534,7 @@ Private companion admission of pooled incumbents counts missing exact coordinate
 rejected or unavailable native source checks and non-improving points. An incumbent
 accepted by finite tolerance policy can lack the exact source authority a private
 numerical cutoff requires; availability and reads do not bypass these guards.
-Finite numerical factories can withhold shared assignments independently of
-completion.
-
-### Incumbent completion and repair
-
-`source-incumbent-completion=true` (default false) lets both companions use an
-approximate incumbent's Boolean and finite integer coordinates as advisory pins, with
-approximate real coordinates guiding rational reconstruction without authority.
-One scope construction applies all discrete pins and retains the receiving bounds
-and integer rows. A reconstructed point must satisfy every active affine row exactly.
-When it fails this check, connected continuous residuals use exact recovery, priced by their source
-objective costs where those are nonzero and as feasibility completion otherwise.
-Recovery supplies a checked point and no global bound. Linear sources reconstruct the
-point through the captured presolve mapping, check the original declarations and
-rows, and compare the original objective with the adjusted working value; these
-advisory seeds need exact original feasibility even where ordinary finite witness
-admission permits source tolerance. Original-source witness and exact objective
-checks precede incumbent admission, cutoff use or neighborhood centering.
-An already exact pooled point must pass the same original-source callback before
-import; exact working coordinates alone do not establish original-source feasibility.
-These checks spend the consuming companion's existing funding and lifetime.
-Each completion owner retains at most its latest completed exact-point acceptance
-or rejection. Reuse requires the same source restrictions, rows, coordinates,
-objective, interpretation, checker and full point with its coordinate frame.
+Finite numerical factories can withhold shared assignments independently.
 Interrupted or unavailable checks are not retained. Lookups and bounded snapshot
 retention spend existing funding; unaffordable retention leaves ordinary checking
 available. Closing the owner releases the entry. Reuse supplies no publication or

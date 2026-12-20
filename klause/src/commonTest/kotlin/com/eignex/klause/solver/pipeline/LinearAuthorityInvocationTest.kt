@@ -228,37 +228,6 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `a checked incumbent dive should improve before breadth exhausts the decision grant`() {
-        val columns = (0 until 12).map { SourceCoordinate(SourceCoordinate.Kind.Integer, it) }
-        val rows = linkedMapOf<String, SourcePremise>()
-        for (id in columns.indices) {
-            rows["lower$id"] = SourcePremise(SourceInequality(mapOf(columns[id] to BigFraction.MINUS_ONE),
-                BigFraction.ZERO))
-            rows["upper$id"] = SourcePremise(SourceInequality(mapOf(columns[id] to BigFraction.ONE),
-                BigFraction.ONE))
-        }
-        repeat(6) { group ->
-            rows["group$group"] = SourcePremise(SourceInequality(mapOf(
-                columns[group * 2] to BigFraction.ofLong(-2),
-                columns[group * 2 + 1] to BigFraction.ofLong(-2)), BigFraction.MINUS_ONE))
-        }
-        val source = SourceProofContext(scope, columns.toSet(), rows, columns.associateWith { BigFraction.ONE })
-        val standing = Sample(booleanArrayOf(), LongArray(12) { 1 })
-        val results = listOf(false, true).map { guided ->
-            LinearAuthorityInvocation(source, TheoryParams(maxDecisions = 6, sourceCuts = false),
-                external = { standing }, boundOrdered = true, guideIncumbent = guided).use { it.run { _, _ -> } }
-        }
-
-        assertEquals(BigFraction.ofLong(12), results[0].value)
-        assertEquals(BigFraction.ofLong(6), results[1].value)
-        assertTrue((results[1].stats.smt.completeSearchStages?.get("numericalIncumbentFrontierRanks") ?: 0L) > 0)
-        assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(source.withLinearAuthority()).verify(
-            SourceEvidence(source.scope,
-                SourceClaim.Witness(assertNotNull(results[1].incumbent)),
-                SourceDerivation.SourceWitness)))
-    }
-
-    @Test
     fun `a checked global relaxation bound should close the declared gap before integer branching`() {
         for (sense in ObjectiveSense.entries) {
             val sign = if (sense == ObjectiveSense.MINIMIZE) BigFraction.ONE else BigFraction.MINUS_ONE
@@ -369,32 +338,6 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `an advisory discrete seed should reach the retained bound consumer after checked completion`() {
-        val third = BigFraction.ofLong(3).reciprocal()
-        val source = SourceProofContext(scope, setOf(integer, real), mapOf(
-            "integer-lower" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.MINUS_ONE),
-                BigFraction.ZERO)),
-            "lower" to SourcePremise(SourceInequality(mapOf(real to BigFraction.ofLong(-3),
-                integer to BigFraction.ONE), BigFraction.ZERO)),
-            "upper" to SourcePremise(SourceInequality(mapOf(real to BigFraction.ofLong(3),
-                integer to BigFraction.MINUS_ONE), BigFraction.ZERO)),
-        ), mapOf(real to BigFraction.ONE))
-        val seed = Sample(booleanArrayOf(), longArrayOf(1), doubleArrayOf(0.333))
-        val events = mutableListOf<String>()
-        val accepted = mutableListOf<Sample>()
-
-        val result = LinearAuthorityInvocation(source, TheoryParams(sourceIncumbentCompletion = true),
-            external = { seed }, boundOrdered = true,
-            onIncumbentImport = { events += "import" }, onIncumbentUse = { events += "use" }).use {
-            it.run { sample, _ -> accepted += sample }
-        }
-
-        assertEquals(listOf("import", "use"), events)
-        assertEquals(listOf(third), accepted.first().exactReals)
-        assertEquals(1L, result.stats.smt.completeSearchStages?.get("numericalExternalCompletionChecked"))
-    }
-
-    @Test
     fun `external admission should distinguish missing exact coordinates from rejected points`() {
         val source = SourceProofContext(scope, setOf(real), mapOf(
             "upper" to SourcePremise(SourceInequality(mapOf(real to BigFraction.ONE), BigFraction.ZERO)),
@@ -449,137 +392,6 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `scoped refutation reuse should skip numerical queries while proving every integer alternative`() {
-        val left = SourceCoordinate(SourceCoordinate.Kind.Integer, 1)
-        val right = SourceCoordinate(SourceCoordinate.Kind.Integer, 2)
-        val half = BigFraction.ofLong(2).reciprocal()
-        val sum = mapOf(left to BigFraction.ONE, right to BigFraction.ONE)
-        val source = SourceProofContext(scope, setOf(integer, left, right, real), mapOf(
-            "left" to SourcePremise(SourceInequality(mapOf(left to BigFraction.MINUS_ONE), BigFraction.ZERO)),
-            "right" to SourcePremise(SourceInequality(mapOf(right to BigFraction.MINUS_ONE), BigFraction.ZERO)),
-            "sum-upper" to SourcePremise(SourceInequality(sum, half)),
-            "sum-lower" to SourcePremise(SourceInequality(sum.mapValues { it.value.negated() }, half.negated())),
-            "positive" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.ofLong(2),
-                real to BigFraction.MINUS_ONE), BigFraction.ONE)),
-            "negative" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.ofLong(-2),
-                real to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE)),
-        ), mapOf(real to BigFraction.ONE))
-        val params = TheoryParams(sourceCuts = false)
-
-        for (recordFeedback in listOf(false, true)) {
-            var baselineFeedback = 0
-            var reusedFeedback = 0
-            val baselineObserver: (SourceNumericalFeedbackResult) -> Unit = { baselineFeedback++ }
-            val reusedObserver: (SourceNumericalFeedbackResult) -> Unit = { reusedFeedback++ }
-
-            val baseline = LinearAuthorityInvocation(source, params, boundOrdered = true,
-                onNumericalFeedback = baselineObserver.takeIf { recordFeedback }).use { it.run { _, _ -> } }
-            val reused = LinearAuthorityInvocation(source, params.copy(sourceRefutationReuse = true,
-                sourceRefutationPropagation = recordFeedback),
-                boundOrdered = true, onNumericalFeedback = reusedObserver.takeIf { recordFeedback }).use {
-                if (!recordFeedback) it.run { _, _ -> } else {
-                    var result: LinearInvocationResult? = null
-                    repeat(64) { _ ->
-                        if (result == null) result = it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1) { _, _ -> }
-                    }
-                    assertNotNull(result)
-                }
-            }
-
-            assertEquals(SourceClaim.Refutation, assertNotNull(baseline.terminal).claim)
-            val terminal = assertNotNull(reused.terminal)
-            assertEquals(SourceClaim.Refutation, terminal.claim)
-            assertEquals(SourceEvidenceCheck.Checked,
-                SourceEvidenceVerifier(source.withLinearAuthority()).verify(terminal))
-            val stages = assertNotNull(reused.stats.smt.completeSearchStages)
-            assertTrue((stages["numericalAvoidedQueries"] ?: 0L) +
-                (stages["numericalRefutationUnitDeductions"] ?: 0L) > 0L)
-            assertTrue(reused.stats.smt.sourceLp.operations < baseline.stats.smt.sourceLp.operations)
-            assertEquals(0L, stages["numericalPendingLeaves"])
-            if (recordFeedback) assertTrue(reusedFeedback < baselineFeedback)
-        }
-    }
-
-    @Test
-    fun `reused refutations should preserve a checked global optimum`() {
-        val left = SourceCoordinate(SourceCoordinate.Kind.Integer, 1)
-        val right = SourceCoordinate(SourceCoordinate.Kind.Integer, 2)
-        val half = BigFraction.ofLong(2).reciprocal()
-        val sum = mapOf(left to BigFraction.ONE, right to BigFraction.ONE)
-        val source = SourceProofContext(scope, setOf(integer, left, right, real, bool), mapOf(
-            "left" to SourcePremise(SourceInequality(mapOf(left to BigFraction.MINUS_ONE), BigFraction.ZERO)),
-            "right" to SourcePremise(SourceInequality(mapOf(right to BigFraction.MINUS_ONE), BigFraction.ZERO)),
-            "sum-upper" to SourcePremise(SourceInequality(sum, half), mapOf(0 to true)),
-            "sum-lower" to SourcePremise(SourceInequality(sum.mapValues { it.value.negated() }, half.negated()),
-                mapOf(0 to true)),
-            "positive" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.ofLong(2),
-                real to BigFraction.MINUS_ONE), BigFraction.ONE)),
-            "negative" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.ofLong(-2),
-                real to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE)),
-            "feasible" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE),
-                BigFraction.ofLong(-2)), mapOf(0 to false)),
-        ), mapOf(real to BigFraction.ONE))
-        val params = TheoryParams(sourceCuts = false)
-
-        val baseline = LinearAuthorityInvocation(source, params).use { it.run { _, _ -> } }
-        val reused = LinearAuthorityInvocation(source, params.copy(sourceRefutationPropagation = true)).use {
-            it.run { _, _ -> }
-        }
-
-        assertIs<SourceClaim.Optimal>(assertNotNull(baseline.terminal).claim)
-        val terminal = assertNotNull(reused.terminal)
-        val optimum = assertIs<SourceClaim.Optimal>(terminal.claim)
-        assertEquals(SourceValue.Rational(BigFraction.ofLong(2)), optimum.value)
-        assertEquals(SourceEvidenceCheck.Checked,
-            SourceEvidenceVerifier(source.withLinearAuthority()).verify(terminal))
-        val stages = assertNotNull(reused.stats.smt.completeSearchStages)
-        assertTrue(stages.getValue("numericalAvoidedQueries") > 0L)
-        assertTrue(stages.getValue("learningSourceRefutationConsumed") > 0L)
-        assertTrue(reused.stats.smt.sourceLp.operations < baseline.stats.smt.sourceLp.operations)
-        assertEquals(0L, stages["numericalPendingLeaves"])
-    }
-
-    @Test
-    fun `a unit prefix should avoid a numerical decision while preserving the checked optimum`() {
-        val left = SourceCoordinate(SourceCoordinate.Kind.Integer, 1)
-        val right = SourceCoordinate(SourceCoordinate.Kind.Integer, 2)
-        val height = SourceCoordinate(SourceCoordinate.Kind.Real, 1)
-        val source = SourceProofContext(scope, setOf(integer, left, right, real, height), mapOf(
-            "left" to SourcePremise(SourceInequality(mapOf(left to BigFraction.MINUS_ONE), BigFraction.ZERO)),
-            "right" to SourcePremise(SourceInequality(mapOf(right to BigFraction.MINUS_ONE), BigFraction.ZERO)),
-            "sum" to SourcePremise(SourceInequality(mapOf(left to BigFraction.MINUS_ONE,
-                right to BigFraction.MINUS_ONE), BigFraction.ofLong(2).reciprocal().negated())),
-            "left-height" to SourcePremise(SourceInequality(mapOf(left to BigFraction.ONE,
-                height to BigFraction.MINUS_ONE), BigFraction.ZERO)),
-            "right-height" to SourcePremise(SourceInequality(mapOf(right to BigFraction.ONE,
-                height to BigFraction.MINUS_ONE), BigFraction.ZERO)),
-            "positive" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.ofLong(2),
-                real to BigFraction.MINUS_ONE), BigFraction.ONE)),
-            "negative" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.ofLong(-2),
-                real to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE)),
-        ), mapOf(real to BigFraction.ONE, height to BigFraction.ONE))
-        val params = TheoryParams(sourceCuts = false, sourceRefutationReuse = true)
-
-        val cached = LinearAuthorityInvocation(source, params).use { it.run { _, _ -> } }
-        val propagated = LinearAuthorityInvocation(source, params.copy(sourceRefutationPropagation = true)).use {
-            it.run { _, _ -> }
-        }
-
-        assertEquals(SourceValue.Rational(BigFraction.ofLong(2)),
-            assertIs<SourceClaim.Optimal>(assertNotNull(cached.terminal).claim).value)
-        val terminal = assertNotNull(propagated.terminal)
-        assertEquals(SourceValue.Rational(BigFraction.ofLong(2)), assertIs<SourceClaim.Optimal>(terminal.claim).value)
-        assertEquals(SourceEvidenceCheck.Checked,
-            SourceEvidenceVerifier(source.withLinearAuthority()).verify(terminal))
-        val stages = assertNotNull(propagated.stats.smt.completeSearchStages)
-        assertTrue(stages.getValue("numericalRefutationUnitDeductions") > 0L)
-        assertTrue(stages.getValue("learningSourceRefutationConsumed") > 0L)
-        assertTrue(propagated.stats.smt.sourceLp.operations < cached.stats.smt.sourceLp.operations)
-        assertTrue(propagated.stats.openTheory.openTheoryDecisions < cached.stats.openTheory.openTheoryDecisions)
-        assertEquals(0L, stages["numericalPendingLeaves"])
-    }
-
-    @Test
     fun `retained frontier should consume checked mixed source cuts`() {
         val source = SourceProofContext(scope, setOf(integer, real), mapOf(
             "mixed" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.ofLong(-2),
@@ -599,34 +411,6 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
         val stages = assertNotNull(result.stats.smt.completeSearchStages)
         assertEquals(1L, stages["numericalMaxActiveMixedCuts"])
         assertEquals(1L, stages["numericalCutMixedEligibleRows"])
-    }
-
-    @Test
-    fun `retained frontier should consume source bound aggregates within the LP operation budget`() {
-        val residual = SourceCoordinate(SourceCoordinate.Kind.Real, 1)
-        val source = SourceProofContext(scope, setOf(integer, real, residual), mapOf(
-            "row" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.ofLong(2),
-                real to BigFraction.MINUS_ONE, residual to BigFraction.ONE), BigFraction.ofLong(3))),
-            "real-lower" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.ZERO)),
-            "real-upper" to SourcePremise(SourceInequality(mapOf(real to BigFraction.ONE), BigFraction.ofLong(2))),
-            "residual-lower" to SourcePremise(SourceInequality(mapOf(residual to BigFraction.MINUS_ONE),
-                BigFraction.ZERO)),
-            "residual-upper" to SourcePremise(SourceInequality(mapOf(residual to BigFraction.ONE),
-                BigFraction.ofLong(100))),
-        ), mapOf(integer to BigFraction.MINUS_ONE, real to BigFraction.ONE))
-
-        for ((pointCuts, operations) in listOf(false to 1, true to 2)) {
-            val result = LinearAuthorityInvocation(source, TheoryParams(sourceAggregateCuts = true,
-                sourcePointCuts = pointCuts, sourceLpOperations = operations), boundOrdered = true).use {
-                it.run { _, _ -> }
-            }
-
-            val terminal = assertNotNull(result.terminal)
-            assertEquals(SourceValue.Rational(BigFraction.MINUS_ONE),
-                assertIs<SourceClaim.Optimal>(terminal.claim).value)
-            assertEquals(SourceEvidenceCheck.Checked,
-                SourceEvidenceVerifier(source.withLinearAuthority()).verify(terminal))
-        }
     }
 
     @Test
@@ -707,31 +491,6 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
             assertTrue(initial.getValue("numericalCutPreparationWork") > 0L)
             assertEquals(0L, reused["numericalCutPreparationWork"])
             assertEquals(0L, reused["numericalCutVerificationWork"])
-        }
-    }
-
-    @Test
-    fun `borrowing a prepared aggregate family should report no repeated eligibility work`() {
-        val source = SourceProofContext(scope, setOf(integer, real), mapOf(
-            "sum" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.MINUS_ONE,
-                real to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE)),
-            "difference" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.MINUS_ONE,
-                real to BigFraction.ONE), BigFraction.ZERO)),
-        ), mapOf(integer to BigFraction.ONE))
-
-        LinearAuthority(SourceLpBudget(maxOperations = 1), retainLp = true, aggregateCuts = true).use { authority ->
-            val first = LinearAuthorityInvocation(source, TheoryParams(), borrowedAuthority = authority,
-                boundOrdered = true).use { it.run { _, _ -> } }
-            val second = LinearAuthorityInvocation(source, TheoryParams(), borrowedAuthority = authority,
-                boundOrdered = true).use { it.run { _, _ -> } }
-
-            val initial = assertNotNull(first.stats.smt.completeSearchStages)
-            val reused = assertNotNull(second.stats.smt.completeSearchStages)
-            assertTrue(initial.getValue("numericalCutAggregatePairAttempts") > 0L)
-            assertEquals(0L, reused["numericalCutAggregatePairAttempts"])
-            assertEquals(0L, reused["numericalCutAggregateCandidates"])
-            assertTrue(initial.getValue("numericalMaxRetainedCuts") > 0L)
-            assertEquals(initial["numericalMaxRetainedCuts"], reused["numericalMaxRetainedCuts"])
         }
     }
 
@@ -926,7 +685,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
                         BigFraction.MINUS_ONE)),
                 ), mapOf(integer to BigFraction.ONE, other to BigFraction.ONE))
 
-            LinearAuthorityInvocation(source, TheoryParams(sourceRefutationPropagation = true),
+            LinearAuthorityInvocation(source, TheoryParams(),
                 boundOrdered = true).use { invocation ->
                 var result: LinearInvocationResult? = null
                 repeat(32) {

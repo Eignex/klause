@@ -110,6 +110,7 @@ Packages below are under `com.eignex.klause` in
 | Remaining `lp` packages | Factor relaxations, source reasoning, cuts and bounding policy | Depend on the engine; no reverse dependency |
 | `bound` | Combinatorial bounds over global constraints | Factors, IR, objectives, propagation and relaxation views; no `lp.engine` |
 | `solver.resources` | Decision/move ledgers, instruction conversion and worker quotas | Only `util` |
+| `bnb` | Modular branch-and-bound tree, reliability pseudocost branching, warm-started node LP driver and finite/open adapters | Uses `lp`, `propagation` and `solver`; keeps real box updates and local rows first-class |
 | `backtrack` | Finite CP search policy and DFS integration | Uses propagation and shared search |
 | `localsearch`, `portfolio` | Local-search policy and engine orchestration | Select and schedule solver mechanisms |
 | `meta` | Adaptive large-neighbourhood search and core-guided optimization | Composes solver mechanisms |

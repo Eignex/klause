@@ -148,7 +148,7 @@ val BACKTRACK_OVERRIDE_KEYS = listOf(
     "lp-auto-off-reprobe",
     "lp-component-split", "lp-component-reuse",
     "lp-adaptive-work",
-    "lp-branching", "lp-directional-gains", "lp-directional-advice", "lp-variable-shaving", "lp-root-cuts",
+    "lp-branching", "lp-directional-advice", "lp-variable-shaving", "lp-root-cuts",
     "pb-learning", "pb-objective-cutoff", "integer-row-learning", "integer-row-admission", "integer-row-reuse",
     "arithmetic-learning-work", "arithmetic-learning-allocation-bytes",
     "propagation-attribution", "historical-table-reasons",
@@ -213,7 +213,6 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
     val lpComponentReuse = p[ExecutionOption.lpComponentReuse]
     val lpAdaptiveWork = p[ExecutionOption.lpAdaptiveWork]
     val lpBranching = p[ExecutionOption.lpBranching]
-    val lpDirectionalGains = p[ExecutionOption.lpDirectionalGains]
     val lpDirectionalAdvice = p[ExecutionOption.lpDirectionalAdvice]
     val lpVariableShaving = p[ExecutionOption.lpVariableShaving]
     val lpRootCuts = p[ExecutionOption.lpRootCuts]
@@ -252,7 +251,7 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
         arithmeticLearningWork, arithmeticLearningAllocationBytes,
         propagationAttribution, historicalTableReasons, costAwarePropagation,
         reasonPreflight,
-        objectiveGuidedValues, lpDirectionalGains, lpDirectionalAdvice,
+        objectiveGuidedValues, lpDirectionalAdvice,
     )
     if (scalars.all { it == null } && varKind == null && valKind == null) return null
     return { base ->
@@ -302,7 +301,6 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
         lpComponentReuse?.let { out = out.copy(lpPlan = out.lpPlan.copy(componentReuse = it)) }
         lpAdaptiveWork?.let { out = out.copy(lpPlan = out.lpPlan.copy(boundAdaptiveWork = it)) }
         lpBranching?.let { out = out.copy(lpPlan = out.lpPlan.copy(branching = it)) }
-        lpDirectionalGains?.let { out = out.copy(lpDirectionalGains = it) }
         lpDirectionalAdvice?.let { out = out.copy(lpDirectionalAdvice = it) }
         lpVariableShaving?.let { out = out.copy(lpPlan = out.lpPlan.copy(variableShaving = it)) }
         lpRootCuts?.let { out = out.copy(lpPlan = out.lpPlan.copy(rootCutHarvest = it)) }

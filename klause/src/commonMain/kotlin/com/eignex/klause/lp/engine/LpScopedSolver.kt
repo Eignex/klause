@@ -573,7 +573,7 @@ internal class LpScopedSolver(
                 } else null
                 observeFloatQuery(current, current === previous, queryAllowance, token, LpQueryRoute.SCOPED_FLOAT)
                 when {
-                    warm == null -> current.resolveBounds(queryAllowance)
+                    warm == null || current is ComponentLpSolver -> current.resolveBounds(queryAllowance)
                     allowance != null && current is PersistentLpSolver ->
                         current.withFloatAllowance(allowance) { current.solve(warm) }
                     else -> current.solve(warm)

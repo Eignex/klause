@@ -10,7 +10,6 @@ import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceCoordinate
-import com.eignex.klause.solver.evidence.SourceDerivation
 import com.eignex.klause.solver.evidence.SourceEvidenceCheck
 import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
 import com.eignex.klause.solver.evidence.SourceInequality
@@ -21,10 +20,6 @@ import com.eignex.klause.solver.evidence.SourceRevision
 import com.eignex.klause.solver.evidence.SourceScope
 import com.eignex.klause.solver.evidence.sourceProofContext
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.search.ComponentResult
-import com.eignex.klause.solver.search.SearchComponentSet
-import com.eignex.klause.solver.search.SearchNodeDisposition
-import com.eignex.klause.solver.search.SearchRunEvent
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -129,32 +124,27 @@ class LinearAggregateBranchesTest {
     }
 
     @Test
-    fun `aggregate coverage should survive backjump replay and restart`() {
+    fun `aggregate coverage should survive bnb restart without discarding open nodes`() {
         val budget = SourceLpBudget(maxOperations = 16)
-        LinearAuthorityTraversal(source, budget, ExecutionControl.Never, { false }, {}, { null },
-            aggregateBranching = true).use { component ->
-            val session = SearchComponentSet(listOf(component)).session()
-            assertEquals(ComponentResult.Consistent, session.initialize())
-            assertEquals(SearchNodeDisposition.Expand, component.beforeBranch(session))
-            val alternatives = assertNotNull(component.nextBranch(session))
-            assertEquals(ComponentResult.Consistent, session.push(alternatives.first()))
-            assertEquals(SearchNodeDisposition.Prune, component.beforeBranch(session))
-            val operations = budget.operations
-            session.popTo(0)
-
-            assertEquals(SearchNodeDisposition.Expand, component.beforeBranch(session))
-            assertEquals(ComponentResult.Consistent, session.push(alternatives.first()))
-            assertEquals(SearchNodeDisposition.Prune, component.beforeBranch(session))
-
-            assertEquals(operations, budget.operations)
-            assertEquals(ComponentResult.Consistent, session.restart())
-            assertEquals(SearchNodeDisposition.Expand, component.beforeBranch(session))
-            assertEquals(ComponentResult.Consistent, session.push(alternatives.last()))
-            assertEquals(SearchNodeDisposition.Prune, component.beforeBranch(session))
-            session.popTo(0)
+        LinearAuthorityTraversal(
+            source = source,
+            budget = budget,
+            cancellation = ExecutionControl.Never,
+            onIncumbent = {},
+            incumbent = { null },
+            aggregateBranching = true,
+        ).use { component ->
+            val engine = com.eignex.klause.bnb.BnbEngine(component)
+            assertEquals(null, engine.runSlice(ExecutionControl.Never, sliceNodes = 1L))
+            val openBefore = engine.tree.openCount
+            engine.restart()
+            assertTrue(engine.tree.openCount >= openBefore)
+            engine.run(ExecutionControl.Never)
             val terminal = assertNotNull(component.completed())
-            assertEquals(SourceEvidenceCheck.Checked,
-                SourceEvidenceVerifier(source.withLinearAuthority()).verify(terminal))
+            assertEquals(
+                SourceEvidenceCheck.Checked,
+                SourceEvidenceVerifier(source.withLinearAuthority()).verify(terminal),
+            )
         }
     }
 
@@ -174,23 +164,5 @@ class LinearAggregateBranchesTest {
         assertEquals(SourceEvidenceCheck.Checked,
             SourceEvidenceVerifier(context.withLinearAuthority()).verify(terminal))
         assertEquals(1L, result.stats.smt.completeSearchStages?.get("numericalAggregateSplits"))
-    }
-
-    @Test
-    fun `Boolean composition should retain coordinate coverage when aggregate branching is requested`() {
-        val budget = SourceLpBudget(maxOperations = 64)
-        LinearAuthorityTraversal(source, budget, ExecutionControl.Never, { false }, {}, { null },
-            composeBooleanBranches = true, aggregateBranching = true).use { component ->
-            val session = SearchComponentSet(listOf(component)).session()
-
-            val result = session.openRun(0, nodePolicy = component).next()
-
-            assertEquals(SearchRunEvent.Exhausted, result)
-            val terminal = assertNotNull(component.completed())
-            assertIs<SourceDerivation.IntegerSplit>(terminal.derivation)
-            assertEquals(SourceEvidenceCheck.Checked,
-                SourceEvidenceVerifier(source.withLinearAuthority()).verify(terminal))
-            session.popTo(0)
-        }
     }
 }

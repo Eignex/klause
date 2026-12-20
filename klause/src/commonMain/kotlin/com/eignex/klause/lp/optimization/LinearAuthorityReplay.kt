@@ -2,6 +2,7 @@ package com.eignex.klause.lp.optimization
 
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
+import com.eignex.klause.lp.cut.SourceModelCut
 import com.eignex.klause.solver.evidence.SourceEvidence
 import com.eignex.klause.util.ExecutionControl
 
@@ -46,7 +47,7 @@ internal object LinearAuthorityReplay {
 
     private fun capturedCuts(
         query: LinearAuthorityCapturedQuery, mask: Set<Int>, budget: SourceLpBudget, stop: ExecutionControl,
-    ): List<LinearAuthorityCut>? {
+    ): List<SourceModelCut>? {
         val funding = checkNotNull(budget.funding)
         fun charge(work: Long, allocation: Long): Boolean {
             if (stop() || work > funding.availableWork || allocation > funding.remainingAllocation) return false
@@ -58,12 +59,12 @@ internal object LinearAuthorityReplay {
             query.cuts.size > 64 || mask.size > query.cuts.size) return null
         if (!charge(1L + query.cuts.size * 2L + mask.size, 128L + query.cuts.size * 16L)) return null
         if (stop() || funding.exhausted || mask.any { it !in query.cuts.indices }) return null
-        val result = ArrayList<LinearAuthorityCut>(query.cuts.size)
+        val result = ArrayList<SourceModelCut>(query.cuts.size)
         for ((id, cut) in query.cuts.withIndex()) {
             if (cut.id != id || cut.family == null) return null
             if (!charge(1L + cut.owners.size, 128L + cut.owners.size * 32L)) return null
             if (stop() || funding.exhausted) return null
-            result += LinearAuthorityCut(cut.owner, cut.inequality, cut.derivation,
+            result += SourceModelCut(cut.owner, cut.inequality, cut.derivation,
                 cut.mixed, cut.owners, cut.family)
         }
         return result

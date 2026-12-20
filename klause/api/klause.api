@@ -12625,7 +12625,6 @@ public final class com/eignex/klause/solver/pipeline/ExecutionOption$Companion {
 	public final fun getLpComponentReuse ()Lcom/eignex/klause/solver/pipeline/ExecutionOption;
 	public final fun getLpComponentSplit ()Lcom/eignex/klause/solver/pipeline/ExecutionOption;
 	public final fun getLpDirectionalAdvice ()Lcom/eignex/klause/solver/pipeline/ExecutionOption;
-	public final fun getLpDirectionalGains ()Lcom/eignex/klause/solver/pipeline/ExecutionOption;
 	public final fun getLpRootCuts ()Lcom/eignex/klause/solver/pipeline/ExecutionOption;
 	public final fun getLpVariableShaving ()Lcom/eignex/klause/solver/pipeline/ExecutionOption;
 	public final fun getLsPhaseTimes ()Lcom/eignex/klause/solver/pipeline/ExecutionOption;
@@ -12696,17 +12695,10 @@ public final class com/eignex/klause/solver/pipeline/ExecutionOption$Companion {
 	public final fun getSmoothFactor ()Lcom/eignex/klause/solver/pipeline/ExecutionOption;
 	public final fun getSmoothProb ()Lcom/eignex/klause/solver/pipeline/ExecutionOption;
 	public final fun getSolutionPhasing ()Lcom/eignex/klause/solver/pipeline/ExecutionOption;
-	public final fun getSourceAggregateCuts ()Lcom/eignex/klause/solver/pipeline/ExecutionOption;
-	public final fun getSourceCutBranching ()Lcom/eignex/klause/solver/pipeline/ExecutionOption;
 	public final fun getSourceCuts ()Lcom/eignex/klause/solver/pipeline/ExecutionOption;
-	public final fun getSourceIncumbentCompletion ()Lcom/eignex/klause/solver/pipeline/ExecutionOption;
 	public final fun getSourceLpAllocationLimit ()Lcom/eignex/klause/solver/pipeline/ExecutionOption;
 	public final fun getSourceLpOperations ()Lcom/eignex/klause/solver/pipeline/ExecutionOption;
 	public final fun getSourceLpWorkLimit ()Lcom/eignex/klause/solver/pipeline/ExecutionOption;
-	public final fun getSourcePointCuts ()Lcom/eignex/klause/solver/pipeline/ExecutionOption;
-	public final fun getSourceRefutationCenterStep ()Lcom/eignex/klause/solver/pipeline/ExecutionOption;
-	public final fun getSourceRefutationPropagation ()Lcom/eignex/klause/solver/pipeline/ExecutionOption;
-	public final fun getSourceRefutationReuse ()Lcom/eignex/klause/solver/pipeline/ExecutionOption;
 	public final fun getSources ()Lcom/eignex/klause/solver/pipeline/ExecutionOption;
 	public final fun getStrategy ()Lcom/eignex/klause/solver/pipeline/ExecutionOption;
 	public final fun getSubsumeBatch ()Lcom/eignex/klause/solver/pipeline/ExecutionOption;
@@ -14010,8 +14002,8 @@ public final class com/eignex/klause/solver/pipeline/StrategyAdmission {
 
 public final class com/eignex/klause/solver/pipeline/TheoryParams {
 	public fun <init> ()V
-	public fun <init> (JJJLjava/lang/Long;Ljava/lang/Integer;ILjava/lang/Long;Lcom/eignex/klause/solver/pipeline/OpenBranching;JLcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/backtrack/NodeBudget;IJJLjava/lang/Long;JJIZZZZZZZZZ)V
-	public synthetic fun <init> (JJJLjava/lang/Long;Ljava/lang/Integer;ILjava/lang/Long;Lcom/eignex/klause/solver/pipeline/OpenBranching;JLcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/backtrack/NodeBudget;IJJLjava/lang/Long;JJIZZZZZZZZZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (JJJLjava/lang/Long;Ljava/lang/Integer;ILjava/lang/Long;Lcom/eignex/klause/solver/pipeline/OpenBranching;JLcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/backtrack/NodeBudget;IJJLjava/lang/Long;JJIZZ)V
+	public synthetic fun <init> (JJJLjava/lang/Long;Ljava/lang/Integer;ILjava/lang/Long;Lcom/eignex/klause/solver/pipeline/OpenBranching;JLcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/backtrack/NodeBudget;IJJLjava/lang/Long;JJIZZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()J
 	public final fun component10 ()Lcom/eignex/klause/util/ExecutionControl;
 	public final fun component11 ()Lcom/eignex/klause/util/ExecutionControl;
@@ -14026,13 +14018,6 @@ public final class com/eignex/klause/solver/pipeline/TheoryParams {
 	public final fun component2 ()J
 	public final fun component20 ()Z
 	public final fun component21 ()Z
-	public final fun component22 ()Z
-	public final fun component23 ()Z
-	public final fun component24 ()Z
-	public final fun component25 ()Z
-	public final fun component26 ()Z
-	public final fun component27 ()Z
-	public final fun component28 ()Z
 	public final fun component3 ()J
 	public final fun component4 ()Ljava/lang/Long;
 	public final fun component5 ()Ljava/lang/Integer;
@@ -14040,8 +14025,8 @@ public final class com/eignex/klause/solver/pipeline/TheoryParams {
 	public final fun component7 ()Ljava/lang/Long;
 	public final fun component8 ()Lcom/eignex/klause/solver/pipeline/OpenBranching;
 	public final fun component9 ()J
-	public final fun copy (JJJLjava/lang/Long;Ljava/lang/Integer;ILjava/lang/Long;Lcom/eignex/klause/solver/pipeline/OpenBranching;JLcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/backtrack/NodeBudget;IJJLjava/lang/Long;JJIZZZZZZZZZ)Lcom/eignex/klause/solver/pipeline/TheoryParams;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/pipeline/TheoryParams;JJJLjava/lang/Long;Ljava/lang/Integer;ILjava/lang/Long;Lcom/eignex/klause/solver/pipeline/OpenBranching;JLcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/backtrack/NodeBudget;IJJLjava/lang/Long;JJIZZZZZZZZZILjava/lang/Object;)Lcom/eignex/klause/solver/pipeline/TheoryParams;
+	public final fun copy (JJJLjava/lang/Long;Ljava/lang/Integer;ILjava/lang/Long;Lcom/eignex/klause/solver/pipeline/OpenBranching;JLcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/backtrack/NodeBudget;IJJLjava/lang/Long;JJIZZ)Lcom/eignex/klause/solver/pipeline/TheoryParams;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/pipeline/TheoryParams;JJJLjava/lang/Long;Ljava/lang/Integer;ILjava/lang/Long;Lcom/eignex/klause/solver/pipeline/OpenBranching;JLcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/backtrack/NodeBudget;IJJLjava/lang/Long;JJIZZILjava/lang/Object;)Lcom/eignex/klause/solver/pipeline/TheoryParams;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAlnsIterations ()I
 	public final fun getCancellation ()Lcom/eignex/klause/util/ExecutionControl;
@@ -14059,17 +14044,10 @@ public final class com/eignex/klause/solver/pipeline/TheoryParams {
 	public final fun getOpenWorkLimit ()J
 	public final fun getRandomSeed ()J
 	public final fun getSharedRestart ()Ljava/lang/Long;
-	public final fun getSourceAggregateCuts ()Z
-	public final fun getSourceCutBranching ()Z
 	public final fun getSourceCuts ()Z
-	public final fun getSourceIncumbentCompletion ()Z
 	public final fun getSourceLpAllocationLimit ()J
 	public final fun getSourceLpOperations ()I
 	public final fun getSourceLpWorkLimit ()J
-	public final fun getSourcePointCuts ()Z
-	public final fun getSourceRefutationCenterStep ()Z
-	public final fun getSourceRefutationPropagation ()Z
-	public final fun getSourceRefutationReuse ()Z
 	public final fun getTimeout ()Lcom/eignex/klause/util/ExecutionControl;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;

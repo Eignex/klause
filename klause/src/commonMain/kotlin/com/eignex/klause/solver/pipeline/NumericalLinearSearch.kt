@@ -1,8 +1,17 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.bnb.BnbBoundChange
+import com.eignex.klause.bnb.BnbBranch
+import com.eignex.klause.bnb.BnbBranchChild
+import com.eignex.klause.bnb.BnbBranchSource
+import com.eignex.klause.bnb.BnbColumnKind
+import com.eignex.klause.bnb.BnbIncumbentCheck
+import com.eignex.klause.bnb.BnbNodeLpResult
+import com.eignex.klause.bnb.BnbProbeResult
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.lp.SourceLpBudget
+import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpBoundAssertion
@@ -88,6 +97,305 @@ internal class NumericalLinearSearch(
     val hasUnresolvedLeaves: Boolean get() = retiredWithoutBound || lowestRetiredBound != null
     val preparations: Long get() = lp.preparations
     val reuses: Long get() = lp.reuses
+    val rootCutRounds: Int get() = lp.rootCutRounds
+    val rootCutsAdded: Int get() = lp.rootCutsAdded
+    val hasObjective: Boolean get() = objective
+    val numColumns: Int get() = source.columns.size
+    val numRealVars: Int get() = source.problem.numRealVars
+
+    fun columnKind(column: Int): BnbColumnKind =
+        if (column < source.problem.numRealVars) BnbColumnKind.REAL else BnbColumnKind.INTEGER
+
+    fun coordinateForColumn(column: Int): SourceCoordinate =
+        source.coordinate(column - source.problem.numRealVars)
+
+    fun columnLower(condition: SourceCondition, column: Int): Double {
+        if (column >= source.problem.numRealVars) {
+            val id = column - source.problem.numRealVars
+            source.integerLower(id, condition)?.let { return it.toDouble() }
+        }
+        return source.columns[column].bounds.lower?.number?.approximation ?: Double.NEGATIVE_INFINITY
+    }
+
+    fun columnUpper(condition: SourceCondition, column: Int): Double {
+        if (column >= source.problem.numRealVars) {
+            val id = column - source.problem.numRealVars
+            source.integerUpper(id, condition)?.let { return it.toDouble() }
+        }
+        return source.columns[column].bounds.upper?.number?.approximation ?: Double.POSITIVE_INFINITY
+    }
+
+    fun recordBoundClosure(bound: BigFraction?) {
+        if (bound == null) {
+            retiredWithoutBound = true
+        } else if (lowestRetiredBound?.let { bound < it } != false) {
+            lowestRetiredBound = bound
+        }
+    }
+
+    fun recordUnresolved() {
+        retiredWithoutBound = true
+    }
+
+    fun closesGap(incumbent: BigFraction, bound: BigFraction): Boolean =
+        closes(bound, incumbent)
+
+    internal class NodeLpContext(
+        val box: BranchBox,
+        val rows: List<ExactRationalInequality>,
+        val offset: BigFraction,
+        val solved: NumericalLinearLpResult,
+        val exactBound: BigFraction? = null,
+    )
+
+    fun isBoxEmpty(condition: SourceCondition, stop: ExecutionControl): Boolean? {
+        if (source.hasInvalidChoice(condition)) return true
+        val box = box(condition, stop) ?: return null
+        return box.empty
+    }
+
+    fun solveNodeForBnb(
+        condition: SourceCondition,
+        warm: Basis?,
+        stop: ExecutionControl,
+    ): BnbNodeLpResult {
+        if (source.hasInvalidChoice(condition)) return BnbNodeLpResult.Infeasible(exactCertified = false)
+        val box = box(condition, stop) ?: return bnbDeclined()
+        if (box.empty) return BnbNodeLpResult.Infeasible(exactCertified = false)
+        val rows = rows(condition, stop) ?: return bnbDeclined()
+        val offset = booleanObjectiveOffset(condition)
+        val solved = lp.solve(rows, box.sides, stop, warm = warm)
+        return toBnbLpResult(solved, box, rows, offset)
+    }
+
+    fun separateRootCutsForBnb(
+        initial: BnbNodeLpResult.Optimal,
+        stop: ExecutionControl,
+    ): BnbNodeLpResult {
+        val ctx = initial.exactEvidence as? NodeLpContext ?: return initial
+        val opt = ctx.solved as? NumericalLinearLpResult.Optimal ?: return initial
+        val next = lp.separateRootCuts(ctx.rows, opt, stop)
+        if (next === opt) return initial
+        return toBnbLpResult(next, ctx.box, ctx.rows, ctx.offset)
+    }
+
+    fun probeColumnForBnb(
+        result: BnbNodeLpResult.Optimal,
+        column: Int,
+        floorValue: Long,
+        iterationLimit: Int,
+        stop: ExecutionControl,
+    ): BnbProbeResult? {
+        val ctx = result.exactEvidence as? NodeLpContext ?: return null
+        val probe = lp.probeColumn(ctx.rows, column, floorValue, result.basis, iterationLimit, stop) ?: return null
+        val offsetDouble = ctx.offset.toDouble()
+        if (!offsetDouble.isFinite() || offsetDouble == 0.0) return probe
+        return BnbProbeResult(
+            down = probe.down.copy(objective = probe.down.objective?.plus(offsetDouble)),
+            up = probe.up.copy(objective = probe.up.objective?.plus(offsetDouble)),
+        )
+    }
+
+    fun checkPrimalForBnb(
+        condition: SourceCondition,
+        result: BnbNodeLpResult.Optimal,
+        stop: ExecutionControl,
+    ): BnbIncumbentCheck {
+        val ctx =
+            result.exactEvidence as? NodeLpContext
+                ?: return BnbIncumbentCheck.Indeterminate(TerminationReason.RepresentationDeclined)
+        val point = result.primal
+        val witness = offer(point, condition, ctx.box, ctx.rows, stop)
+        if (satisfactionComplete && witness != null) {
+            return BnbIncumbentCheck.Feasible(0.0, BigFraction.ZERO, witness.sample)
+        }
+        if (witness != null) {
+            val valDouble = if (objective) witness.value.toDouble() else 0.0
+            val valExact = if (objective) witness.value else BigFraction.ZERO
+            return BnbIncumbentCheck.Feasible(valDouble, valExact, witness.sample)
+        }
+        // Check if any integer column sits in a domain hole (primal is integer-valued, but excluded by holes).
+        holeBranch(condition, point, ctx.box)?.let { return BnbIncumbentCheck.NeedsBranching(it) }
+        // If fractional integer columns exist, let BnbEngine's ReliabilityBrancher pick the best branch.
+        if (hasFractionalInteger(point, ctx.box)) {
+            return BnbIncumbentCheck.NeedsBranching(null)
+        }
+        // Integral point did not satisfy strict rows or boundary tolerance: consult interior.
+        val bound = result.exactBound
+        if (ctx.rows.any { it.strict }) {
+            when (val step = interior(ctx.rows, ctx.solved, condition, ctx.box, bound, stop)) {
+                NumericalLinearStep.Closed -> {
+                    val w = best
+                    return if (satisfactionComplete && w != null) {
+                        BnbIncumbentCheck.Feasible(0.0, BigFraction.ZERO, w.first)
+                    } else BnbIncumbentCheck.Infeasible
+                }
+                is NumericalLinearStep.Split ->
+                    return BnbIncumbentCheck.NeedsBranching(splitToBnbBranch(condition, step))
+                is NumericalLinearStep.Stopped -> {
+                    stopReason = step.reason
+                    return BnbIncumbentCheck.Indeterminate(step.reason)
+                }
+                null -> Unit
+            }
+        }
+        if (recoverBoundary && best?.let { closes(bound, it.second) } != true) {
+            val witnessRows = numericalSourceWitnessRows(ctx.rows, source.problem.numRealVars, stop)
+                ?: return BnbIncumbentCheck.Indeterminate(TerminationReason.RepresentationDeclined)
+            if (witnessRows.any { it.strict }) {
+                when (
+                    val step = interior(
+                        witnessRows,
+                        ctx.solved,
+                        condition,
+                        ctx.box,
+                        bound,
+                        stop,
+                        reserveGap = true,
+                    )
+                ) {
+                    NumericalLinearStep.Closed -> {
+                        val w = best
+                        return if (satisfactionComplete && w != null) {
+                            BnbIncumbentCheck.Feasible(0.0, BigFraction.ZERO, w.first)
+                        } else BnbIncumbentCheck.Infeasible
+                    }
+                    is NumericalLinearStep.Split ->
+                        return BnbIncumbentCheck.NeedsBranching(splitToBnbBranch(condition, step))
+                    is NumericalLinearStep.Stopped -> {
+                        stopReason = step.reason
+                        return BnbIncumbentCheck.Indeterminate(step.reason)
+                    }
+                    null -> Unit
+                }
+            }
+        }
+        // Check if an incumbent was accepted during interior recovery.
+        val standing = best
+        if (satisfactionComplete && standing != null) {
+            return BnbIncumbentCheck.Feasible(0.0, BigFraction.ZERO, standing.first)
+        }
+        if (standing != null && closes(bound, standing.second)) {
+            recordBoundClosure(bound)
+            return BnbIncumbentCheck.Infeasible
+        }
+        // Integral node could not produce a valid witness -> retire with bound.
+        recordBoundClosure(bound)
+        return BnbIncumbentCheck.Infeasible
+    }
+
+    fun confirmUnboundedForBnb(
+        condition: SourceCondition,
+        result: BnbNodeLpResult.Unbounded,
+        stop: ExecutionControl,
+    ): Any? {
+        val box = box(condition, stop) ?: return null
+        val rows = rows(condition, stop) ?: return null
+        val witness = offer(result.primal, condition, box, rows, stop) ?: return null
+        if (satisfactionComplete) return witness.sample
+        if (confirmRay(witness, result.direction, stop)) return unbounded
+        return null
+    }
+
+    private fun booleanObjectiveOffset(condition: SourceCondition): BigFraction =
+        source.context.objective.entries.fold(source.constant) { sum, (coordinate, weight) ->
+            if (coordinate.kind == SourceCoordinate.Kind.Boolean && condition.bools.getValue(coordinate.id)) {
+                sum + weight
+            } else sum
+        }
+
+    private fun toBnbLpResult(
+        solved: NumericalLinearLpResult,
+        box: BranchBox,
+        rows: List<ExactRationalInequality>,
+        offset: BigFraction,
+    ): BnbNodeLpResult = when (solved) {
+        NumericalLinearLpResult.Infeasible -> BnbNodeLpResult.Infeasible(exactCertified = false)
+        NumericalLinearLpResult.Paused -> BnbNodeLpResult.Indeterminate(paused = true)
+        is NumericalLinearLpResult.Stopped -> {
+            val reason = stopped(solved).reason
+            stopReason = reason
+            BnbNodeLpResult.Indeterminate(reason = reason)
+        }
+        is NumericalLinearLpResult.Unbounded ->
+            BnbNodeLpResult.Unbounded(solved.point, solved.direction, solved.iterations)
+        is NumericalLinearLpResult.Optimal -> {
+            val exactBound = if (objective) {
+                (BigFraction.ofDouble(solved.bound) ?: return bnbDeclined()) + offset
+            } else {
+                BigFraction.ZERO
+            }
+            val boundDouble = if (objective) exactBound.toDouble() else 0.0
+            BnbNodeLpResult.Optimal(
+                objective = boundDouble,
+                certifiedBound = boundDouble,
+                exactBound = exactBound,
+                primal = solved.point,
+                duals = solved.duals,
+                basis = solved.basis,
+                iterations = solved.iterations,
+                exactEvidence = NodeLpContext(box, rows, offset, solved, exactBound),
+            )
+        }
+    }
+
+    private fun bnbDeclined(): BnbNodeLpResult.Indeterminate {
+        stopReason = TerminationReason.RepresentationDeclined
+        return BnbNodeLpResult.Indeterminate(reason = TerminationReason.RepresentationDeclined)
+    }
+
+    private fun hasFractionalInteger(point: DoubleArray, box: BranchBox): Boolean {
+        val model = source.problem
+        for (id in 0 until model.numIntVars) {
+            val value = point[model.numRealVars + id]
+            val fl = floor(value)
+            if (value == fl) continue
+            val threshold = BigFraction.ofDouble(fl) ?: continue
+            val next = threshold + BigFraction.ONE
+            if (box.lower[id]?.let { next <= it } == true || box.upper[id]?.let { threshold >= it } == true) continue
+            return true
+        }
+        return false
+    }
+
+    private fun holeBranch(condition: SourceCondition, point: DoubleArray, box: BranchBox): BnbBranch? {
+        val model = source.problem
+        for (id in 0 until model.numIntVars) {
+            val domain = model.intDomainOrNull(id) ?: continue
+            if (domain.holeCount == 0L) continue
+            val value = point[model.numRealVars + id]
+            if (value != floor(value)) continue
+            val threshold = BigFraction.ofDouble(value) ?: continue
+            if (!threshold.num.fitsLong() || threshold.num.toLongExact() in domain) continue
+            val next = threshold + BigFraction.ONE
+            if (box.lower[id]?.let { next <= it } == true || box.upper[id]?.let { threshold >= it } == true) continue
+            return splitToBnbBranch(condition, NumericalLinearStep.Split(source.coordinate(id), threshold))
+        }
+        return null
+    }
+
+    private fun splitToBnbBranch(condition: SourceCondition, step: NumericalLinearStep.Split): BnbBranch {
+        val col = source.problem.numRealVars + step.coordinate.id
+        val downCond = condition.bound(step.coordinate, step.threshold, upper = true)
+        val upCond = condition.bound(step.coordinate, step.threshold + BigFraction.ONE, upper = false)
+        return BnbBranch(
+            children = listOf(
+                BnbBranchChild(
+                    boundChanges = listOf(BnbBoundChange(col, upper = true, ExactLpNumber.of(step.threshold))),
+                    adapterState = downCond,
+                    preferred = true,
+                ),
+                BnbBranchChild(
+                    boundChanges = listOf(BnbBoundChange(col, upper = false, ExactLpNumber.of(
+                        step.threshold + BigFraction.ONE))),
+                    adapterState = upCond,
+                    preferred = false,
+                ),
+            ),
+            source = BnbBranchSource.ADAPTER,
+            column = col,
+        )
+    }
 
     fun covers(value: BigFraction): Boolean = !retiredWithoutBound && closes(lowestRetiredBound, value)
 
@@ -379,7 +687,7 @@ internal class NumericalLinearSearch(
         return null
     }
 
-    private class BranchBox(
+    internal class BranchBox(
         val lower: Array<BigFraction?>,
         val upper: Array<BigFraction?>,
         val sides: List<LpBoundAssertion>,

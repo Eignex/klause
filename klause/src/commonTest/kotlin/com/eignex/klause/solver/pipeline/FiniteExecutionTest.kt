@@ -583,7 +583,7 @@ class FiniteExecutionTest {
                 cancellation = ExecutionControl.after(1.seconds), nodeBudget = NodeBudget(8))
 
             val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}),
-                TheoryParams(sourceIncumbentCompletion = true))
+                TheoryParams())
 
             assertIs<FiniteSolveOutcome.Completed>(result.outcome)
         }
@@ -602,7 +602,7 @@ class FiniteExecutionTest {
                 cancellation = ExecutionControl.after(1.seconds), nodeBudget = NodeBudget(8))
 
             val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}),
-                TheoryParams(sourceIncumbentCompletion = true))
+                TheoryParams())
 
             assertIs<FiniteSolveOutcome.Completed>(result.outcome)
         }

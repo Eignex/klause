@@ -279,7 +279,7 @@ internal class NumericalLinearModel private constructor(
                     add(ExactLpColumn(ExactLpBounds(
                         side(if (bounds.hasLower(id)) BigFraction.ofLong(bounds.lower(id)) else null),
                         side(if (bounds.hasUpper(id)) BigFraction.ofLong(bounds.upper(id)) else null),
-                    ), integral = false))
+                    ), integral = true))
                 }
             }
             val coefficients = coordinates.associateWith { coordinate ->

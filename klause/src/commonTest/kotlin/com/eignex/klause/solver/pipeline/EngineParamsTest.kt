@@ -211,20 +211,12 @@ class EngineParamsTest {
     }
 
     @Test
-    fun `directional lp gains remain opt in and survive fixed backtrack overrides`() {
-        val base = com.eignex.klause.backtrack.BacktrackParams()
-        assertTrue(!base.lpDirectionalGains)
-        assertTrue(applyBacktrackParams(base, EngineParams(listOf("lp-directional-gains=true"))).lpDirectionalGains)
-    }
-
-    @Test
     fun `withholding directional advice preserves enabled collection`() {
-        val base = com.eignex.klause.backtrack.BacktrackParams(lpDirectionalGains = true)
+        val base = com.eignex.klause.backtrack.BacktrackParams()
 
         val configured = applyBacktrackParams(base, EngineParams(listOf("lp-directional-advice=false")))
 
         assertTrue(base.lpDirectionalAdvice)
-        assertTrue(configured.lpDirectionalGains)
         assertTrue(!configured.lpDirectionalAdvice)
     }
 
