@@ -3,8 +3,10 @@ package com.eignex.klause.bnb
 import com.eignex.klause.arithmetic.nonlinear.ExactBox
 import com.eignex.klause.arithmetic.nonlinear.ExactLinearCut
 import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
+import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.arithmetic.nonlinear.NumericalLinearCut
 import com.eignex.klause.arithmetic.nonlinear.RealBox
+import com.eignex.klause.arithmetic.nonlinear.isTranscendental
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.ExactLpBounds
@@ -81,6 +83,8 @@ internal data class SpatialBnbConfig(
     val maxObbtColumnsPerNode: Int = 8,
     val obbtIterationLimit: Int = 250,
     val exactTerms: Int = 8,
+    val pointOnlyTranscendentalFbbt: Boolean = false,
+    val lazyTranscendentalEstimators: Boolean = false,
 ) {
     fun minBoxWidth(lo: Double, hi: Double): Double {
         val scale = maxOf(1.0, abs(lo), abs(hi))
@@ -241,6 +245,7 @@ internal class SpatialBnbAdapter(
                 arithmetic = arith,
                 premiseLog = premiseLog,
                 terms = config.exactTerms,
+                pointOnlyTranscendentalOps = config.pointOnlyTranscendentalFbbt,
                 stop = stop,
             )
         }
@@ -479,24 +484,7 @@ internal class SpatialBnbAdapter(
         findUnfixedGuardedActivatorBranch(node, result.primal)?.let { return it }
 
         // 2. Try OBBT on open nonlinear arguments to close unbounded sides.
-        val obbtChanges = runObbtOnOpenNonlinearColumns(stop)
-        if (obbtChanges == null) {
-            // OBBT proved infeasibility: emit empty child? No, return null is unresolved; let's emit a contradictory
-            // single child or handle via bound change. Actually, if OBBT proves infeasibility, return a child whose
-            // bound change triggers immediate infeasibility in syncToNode!
-            val col0 = 0
-            val lo = nodeBoxes[col0].lower.takeIf { it.isFinite() } ?: 0.0
-            val loPlus = ExactLpNumber.of(BigFraction.ofDouble(lo + 1.0) ?: BigFraction.ONE)
-            val contradictory = listOf(
-                BnbBoundChange(col0, upper = false, loPlus),
-                BnbBoundChange(col0, upper = true, ExactLpNumber.of(BigFraction.ofDouble(lo) ?: BigFraction.ZERO)),
-            )
-            return BnbBranch(
-                children = listOf(BnbBranchChild(boundChanges = contradictory, preferred = true)),
-                source = BnbBranchSource.ADAPTER,
-                column = col0,
-            )
-        }
+        val obbtChanges = runObbtOnOpenNonlinearColumns(stop) ?: return buildInfeasibleObbtBranch(0)
         if (obbtChanges.isNotEmpty()) {
             return BnbBranch(
                 children = listOf(
@@ -1108,8 +1096,8 @@ internal class SpatialBnbAdapter(
         if (bestCol < 0) return buildIntegerOperandSplitBranch(node, op, primal)
         val box = nodeBoxes[bestCol]
         if (!box.isBounded) {
-            val obbt = runObbtOnColumn(bestCol, stop)
-            if (obbt != null && obbt.isNotEmpty()) {
+            val obbt = probeColumnObbt(bestCol, stop) ?: return buildInfeasibleObbtBranch(bestCol)
+            if (obbt.isNotEmpty()) {
                 return BnbBranch(
                     children = listOf(
                         BnbBranchChild(
@@ -1271,6 +1259,7 @@ internal class SpatialBnbAdapter(
         )
     }
 
+    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
     private fun buildNodeEstimatorRows(stop: ExecutionControl): List<BnbLocalRow> {
         if (graph.ops.isEmpty()) return emptyList()
         val rows = ArrayList<BnbLocalRow>()
@@ -1292,6 +1281,16 @@ internal class SpatialBnbAdapter(
             val arith = requireNotNull(exactArithmetic)
             for (op in graph.ops) {
                 if (stop()) break
+                if (config.lazyTranscendentalEstimators && op.operator.isTranscendental()) {
+                    val freeCut = freeExactTranscendentalCut(op.operator)
+                    if (freeCut != null) {
+                        exactCutToLocalRow(op, freeCut)?.let {
+                            rows.add(it)
+                            initialEstimatorCutsAdded++
+                        }
+                    }
+                    continue
+                }
                 val argBoxes = List(op.arguments.size) { nodeExactBoxes[op.arguments[it]] }
                 val cuts = try {
                     NonlinearFunctionTable.estimatorsExact(
@@ -1316,6 +1315,7 @@ internal class SpatialBnbAdapter(
         return rows
     }
 
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
     private fun separateViolatedTangents(
         primal: DoubleArray,
         exactPrimal: List<BigFraction>?,
@@ -1349,7 +1349,17 @@ internal class SpatialBnbAdapter(
             for (op in graph.ops) {
                 if (stop()) break
                 val argBoxes = List(op.arguments.size) { nodeExactBoxes[op.arguments[it]] }
-                val anchor = List(op.arguments.size) { pt[op.arguments[it]] }
+                if (config.lazyTranscendentalEstimators && op.operator.isTranscendental() &&
+                    argBoxes.all { it.isPoint }
+                ) {
+                    continue
+                }
+                val rawAnchor = List(op.arguments.size) { pt[op.arguments[it]] }
+                val anchor = if (op.operator.isTranscendental()) {
+                    List(op.arguments.size) { k -> roundAnchorForExactCut(rawAnchor[k], argBoxes[k], arith) }
+                } else {
+                    rawAnchor
+                }
                 val yVal = pt[op.result]
                 val cuts = try {
                     NonlinearFunctionTable.estimatorsExact(
@@ -1364,7 +1374,7 @@ internal class SpatialBnbAdapter(
                     continue
                 }
                 for (cut in cuts) {
-                    if (cut.residual(anchor, yVal).signum() > 0) {
+                    if (cut.residual(rawAnchor, yVal).signum() > 0) {
                         exactCutToLocalRow(op, cut)?.let(rows::add)
                     }
                 }
@@ -1503,15 +1513,56 @@ internal class SpatialBnbAdapter(
             if (probed >= config.maxObbtColumnsPerNode || stop()) break
             if (!graph.isNonlinearArgument[col]) continue
             if (nodeBoxes[col].isBounded) continue
-            val colChanges = (if (numericalMode) runObbtOnColumn(col, stop) else runExactObbtOnColumn(col, stop))
-                ?: return null
+            val colChanges = probeColumnObbt(col, stop) ?: return null
             changes.addAll(colChanges)
             probed++
         }
         return changes
     }
 
-    private fun runObbtOnColumn(col: Int, stop: ExecutionControl): List<BnbBoundChange>? {
+    private fun probeColumnObbt(col: Int, stop: ExecutionControl): List<BnbBoundChange>? =
+        if (numericalMode) runFloatObbtOnColumn(col, stop) else runExactObbtOnColumn(col, stop)
+
+    private fun buildInfeasibleObbtBranch(col: Int): BnbBranch {
+        val lo = nodeBoxes[col].lower.takeIf { it.isFinite() } ?: 0.0
+        val loPlus = ExactLpNumber.of(BigFraction.ofDouble(lo + 1.0) ?: BigFraction.ONE)
+        val contradictory = listOf(
+            BnbBoundChange(col, upper = false, loPlus),
+            BnbBoundChange(col, upper = true, ExactLpNumber.of(BigFraction.ofDouble(lo) ?: BigFraction.ZERO)),
+        )
+        return BnbBranch(
+            children = listOf(BnbBranchChild(boundChanges = contradictory, preferred = true)),
+            source = BnbBranchSource.ADAPTER,
+            column = col,
+        )
+    }
+
+    private fun freeExactTranscendentalCut(op: NonlinearOperator): ExactLinearCut? = when (op) {
+        NonlinearOperator.Exp ->
+            ExactLinearCut(intArrayOf(0), listOf(BigFraction.ONE), BigFraction.MINUS_ONE, BigFraction.MINUS_ONE)
+        NonlinearOperator.Log ->
+            ExactLinearCut(intArrayOf(0), listOf(BigFraction.MINUS_ONE), BigFraction.ONE, BigFraction.MINUS_ONE)
+        else -> null
+    }
+
+    private fun roundAnchorForExactCut(
+        value: BigFraction,
+        box: ExactBox,
+        arithmetic: TranscendentalArithmetic,
+    ): BigFraction {
+        if (value.num.magnitudeBitLength() <= 32 && value.den.magnitudeBitLength() <= 32) return value
+        val scale = BigFraction.ofLong(1L shl 32)
+        val scaled = arithmetic.multiply(value.negated(), scale)
+        val rounded = arithmetic.divide(BigFraction.of(scaled.ceilInteger(), BIG_ONE).negated(), scale)
+        return when {
+            box.lower != null && rounded < box.lower -> box.lower
+            box.upper != null && rounded > box.upper -> box.upper
+            else -> rounded
+        }
+    }
+
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
+    private fun runFloatObbtOnColumn(col: Int, stop: ExecutionControl): List<BnbBoundChange>? {
         val box = nodeBoxes[col]
         val changes = ArrayList<BnbBoundChange>(2)
         val solver = driver.solver
@@ -1536,7 +1587,13 @@ internal class SpatialBnbAdapter(
                     val cert = FloatDeductionCertificate.of(wm, res.duals, null)
                     val bound = cert?.roundedLowerBound
                     if (bound != null && bound.isFinite()) {
-                        return false to (if (maximize) (-bound).nextUp() else bound.nextDown())
+                        val widened = if (maximize) {
+                            val v = -bound
+                            if (abs(v) < 1e-12) 1e-12 else v.nextUp()
+                        } else {
+                            if (abs(bound) < 1e-12) -1e-12 else bound.nextDown()
+                        }
+                        return false to widened
                     }
                 }
             }

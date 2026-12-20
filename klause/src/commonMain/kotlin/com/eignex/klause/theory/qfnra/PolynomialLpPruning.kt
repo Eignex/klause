@@ -117,7 +117,7 @@ internal class PolynomialLpPruning(
             work.envelopeQueries += qDelta
             lastQueries = current.lpQueries
         }
-        val refCuts = current.tangentCutsAdded + current.initialEstimatorCutsAdded
+        val refCuts = current.tangentCutsAdded + current.initialEstimatorCutsAdded + current.fbbtConflicts
         val rDelta = refCuts - lastRefinements
         if (rDelta > 0L) {
             work.envelopeRefinements += rDelta

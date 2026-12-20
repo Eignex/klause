@@ -71,31 +71,32 @@ class NonlinearFunctionTableTest {
         box: ExactBox,
         samples: List<BigFraction>,
         arithmetic: TranscendentalArithmetic,
+        terms: Int = 4,
     ) {
-        val fwd = NonlinearFunctionTable.forwardExact(op, listOf(box), arithmetic)
+        val fwd = NonlinearFunctionTable.forwardExact(op, listOf(box), arithmetic, terms)
         assertTrue(!fwd.isEmpty, "exact forward should be non-empty for $op on $box")
-        for (x in samples) {
-            val ptImg = NonlinearFunctionTable.forwardExact(op, listOf(ExactBox.point(x)), arithmetic)
+        val sampleImgs = samples.map { x ->
+            val ptImg = NonlinearFunctionTable.forwardExact(op, listOf(ExactBox.point(x)), arithmetic, terms)
             assertTrue(!ptImg.isEmpty, "exact point image empty for $op at $x")
             assertTrue(!fwd.intersect(ptImg).isEmpty, "exact forward $op on $box missed point image $ptImg at $x")
+            ptImg
         }
 
-        val mid = samples[samples.size / 2]
-        val midImg = NonlinearFunctionTable.forwardExact(op, listOf(ExactBox.point(mid)), arithmetic)
-        val bwd = NonlinearFunctionTable.backwardExact(op, listOf(box), midImg, arithmetic)
+        val midIdx = samples.size / 2
+        val mid = samples[midIdx]
+        val midImg = sampleImgs[midIdx]
+        val bwd = NonlinearFunctionTable.backwardExact(op, listOf(box), midImg, arithmetic, terms)
         assertNotNull(bwd, "exact backward $op failed for valid point image $midImg")
         assertTrue(mid in bwd[0], "exact backward $op dropped valid point $mid from ${bwd[0]}")
 
-        val cuts = NonlinearFunctionTable.estimatorsExact(op, listOf(box), fwd, listOf(mid), arithmetic)
+        val cuts = NonlinearFunctionTable.estimatorsExact(op, listOf(box), fwd, listOf(mid), arithmetic, terms)
         assertTrue(cuts.isNotEmpty(), "expected exact linear estimators for $op on $box")
         for (cut in cuts) {
-            for (x in samples) {
-                val ptImg = NonlinearFunctionTable.forwardExact(op, listOf(ExactBox.point(x)), arithmetic)
+            for (i in samples.indices) {
+                val x = samples[i]
+                val ptImg = sampleImgs[i]
                 val yLo = checkNotNull(ptImg.lower)
                 val yHi = checkNotNull(ptImg.upper)
-                // Because y in [yLo, yHi], the worst-case residual across the true y enclosure must be <= 0
-                // when taking the endpoint compatible with the cut sign; at least one point in [yLo, yHi] satisfies it,
-                // and in fact the conservative endpoint must be <= 0.
                 val yWorst = if (cut.resultCoeff.signum() >= 0) yLo else yHi
                 val res = cut.residual(listOf(x), yWorst)
                 assertTrue(res.signum() <= 0, "exact cut violated for $op at x=$x res=$res")

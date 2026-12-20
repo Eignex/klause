@@ -189,3 +189,27 @@ internal fun com.eignex.klause.arithmetic.transcendental.CircularFunction.toNonl
         com.eignex.klause.arithmetic.transcendental.CircularFunction.ACOS -> NonlinearOperator.Acos
         com.eignex.klause.arithmetic.transcendental.CircularFunction.ATAN -> NonlinearOperator.Atan
     }
+
+internal fun NonlinearOperator.isTranscendental(): Boolean = when (this) {
+    NonlinearOperator.Exp,
+    is NonlinearOperator.ExpBase,
+    NonlinearOperator.Log,
+    is NonlinearOperator.LogBase,
+    NonlinearOperator.Logistic,
+    NonlinearOperator.Sin,
+    NonlinearOperator.Cos,
+    NonlinearOperator.Tan,
+    NonlinearOperator.Asin,
+    NonlinearOperator.Acos,
+    NonlinearOperator.Atan,
+    is NonlinearOperator.Atan2,
+    NonlinearOperator.Sinh,
+    NonlinearOperator.Cosh,
+    NonlinearOperator.Tanh,
+    NonlinearOperator.Asinh,
+    NonlinearOperator.Acosh,
+    NonlinearOperator.Atanh,
+    NonlinearOperator.VariablePower,
+    -> true
+    else -> false
+}

@@ -233,6 +233,8 @@ internal class TranscendentalLpSearch(
                 numericalMode = false,
                 satisfactionOnly = true,
                 maxTangentRoundsPerNode = 1,
+                pointOnlyTranscendentalFbbt = true,
+                lazyTranscendentalEstimators = true,
             ),
             witnessChecker = checker,
             solveContext = LpSolveContext.Production,

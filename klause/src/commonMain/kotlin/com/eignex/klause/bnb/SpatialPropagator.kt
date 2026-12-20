@@ -4,6 +4,7 @@ import com.eignex.klause.arithmetic.nonlinear.ExactBox
 import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
 import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.arithmetic.nonlinear.RealBox
+import com.eignex.klause.arithmetic.nonlinear.isTranscendental
 import com.eignex.klause.arithmetic.nonlinear.numericalQuotientBox
 import com.eignex.klause.arithmetic.nonlinear.outwardAddLower
 import com.eignex.klause.arithmetic.nonlinear.outwardAddUpper
@@ -574,12 +575,14 @@ internal object SpatialPropagator {
         return -1
     }
 
+    @Suppress("LongParameterList")
     fun propagateExact(
         graph: SpatialExpressionGraph,
         boxes: Array<ExactBox>,
         arithmetic: TranscendentalArithmetic,
         premiseLog: SpatialPremiseLog? = null,
         terms: Int = 8,
+        pointOnlyTranscendentalOps: Boolean = false,
         stop: ExecutionControl = ExecutionControl.Never,
     ): SpatialPropagationResult {
         val n = graph.numColumns
@@ -656,10 +659,15 @@ internal object SpatialPropagator {
                 opDirty[opIdx] = false
                 val op = graph.ops[opIdx]
                 val argBoxes = List(op.arguments.size) { boxes[op.arguments[it]] }
-                val rawFwd = try {
-                    NonlinearFunctionTable.forwardExact(op.operator, argBoxes, arithmetic, terms)
-                } catch (_: com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit) {
-                    continue
+                val skipSeries = pointOnlyTranscendentalOps && op.operator.isTranscendental()
+                val rawFwd = if (skipSeries && !argBoxes.all { it.isPoint }) {
+                    exactStaticRange(op.operator)
+                } else {
+                    try {
+                        NonlinearFunctionTable.forwardExact(op.operator, argBoxes, arithmetic, terms)
+                    } catch (_: com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit) {
+                        continue
+                    }
                 }
                 val fwd = roundExactBoxOutward(rawFwd, arithmetic)
                 val nextRes = tightenDiscreteExact(graph.columns[op.result].kind, boxes[op.result].intersect(fwd))
@@ -684,6 +692,40 @@ internal object SpatialPropagator {
                     touched[op.result] = true
                     markOpsDirty(op.result, excludeOp = opIdx)
                     enqueue(op.result)
+                }
+
+                if (skipSeries) {
+                    val staticDom = exactStaticArgDomain(op.operator, argBoxes, boxes[op.result])
+                    if (staticDom == null) {
+                        val targetCol = op.arguments.firstOrNull() ?: op.result
+                        val expl = premiseLog?.explainConflict(
+                            targetCol,
+                            premiseLog.addOperator(opIdx, op),
+                            numericalSessionOnly = false,
+                            stop = stop,
+                        ) ?: SpatialConflictExplanation(targetCol, emptyList(), true, false)
+                        return SpatialPropagationResult.Conflict(expl)
+                    }
+                    for (k in op.arguments.indices) {
+                        val argCol = op.arguments[k]
+                        val nextArg = tightenDiscreteExact(graph.columns[argCol].kind, staticDom[k])
+                        if (nextArg.isEmpty) {
+                            val expl = premiseLog?.explainConflict(
+                                argCol,
+                                premiseLog.addOperator(opIdx, op),
+                                numericalSessionOnly = false,
+                                stop = stop,
+                            ) ?: SpatialConflictExplanation(argCol, emptyList(), true, false)
+                            return SpatialPropagationResult.Conflict(expl)
+                        }
+                        if (isExactTightening(boxes[argCol], nextArg)) {
+                            boxes[argCol] = nextArg
+                            touched[argCol] = true
+                            markOpsDirty(argCol, excludeOp = opIdx)
+                            enqueue(argCol)
+                        }
+                    }
+                    continue
                 }
 
                 val bwd = try {
@@ -926,5 +968,36 @@ internal object SpatialPropagator {
         val scaled = arithmetic.multiply(if (upper) value else value.negated(), scale)
         val ceiled = BigFraction.of(scaled.ceilInteger(), BIG_ONE)
         return arithmetic.divide(if (upper) ceiled else ceiled.negated(), scale)
+    }
+
+    private fun exactStaticRange(op: NonlinearOperator): ExactBox = when (op) {
+        NonlinearOperator.Exp, is NonlinearOperator.ExpBase -> ExactBox.NONNEGATIVE
+        NonlinearOperator.Sin, NonlinearOperator.Cos, NonlinearOperator.Tanh -> ExactBox.UNIT
+        NonlinearOperator.Logistic -> ExactBox(BigFraction.ZERO, BigFraction.ONE)
+        NonlinearOperator.Cosh -> ExactBox(BigFraction.ONE, null)
+        else -> ExactBox.ENTIRE
+    }
+
+    private fun exactStaticArgDomain(
+        op: NonlinearOperator,
+        args: List<ExactBox>,
+        image: ExactBox,
+    ): List<ExactBox>? = when (op) {
+        NonlinearOperator.Exp, is NonlinearOperator.ExpBase ->
+            if (image.upper != null && image.upper.signum() <= 0) null else args
+        NonlinearOperator.Log, is NonlinearOperator.LogBase -> {
+            val tightened = args[0].intersect(ExactBox.NONNEGATIVE)
+            if (tightened.isEmpty || (tightened.upper != null && tightened.upper.signum() <= 0)) null
+            else listOf(tightened)
+        }
+        NonlinearOperator.Asin, NonlinearOperator.Acos -> {
+            val tightened = args[0].intersect(ExactBox.UNIT)
+            if (tightened.isEmpty) null else listOf(tightened)
+        }
+        NonlinearOperator.Logistic ->
+            if ((image.upper != null && image.upper.signum() <= 0) ||
+                (image.lower != null && image.lower >= BigFraction.ONE)
+            ) null else args
+        else -> args
     }
 }
