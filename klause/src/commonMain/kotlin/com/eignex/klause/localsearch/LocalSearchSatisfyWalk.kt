@@ -63,6 +63,7 @@ internal fun LocalSearchEngine.streamImpl(
         try {
             while (flipsSinceYield < maxFlips) {
                 progress.observeResidual()
+                if (params.nodeBudget?.allowance?.movesLeft() == 0L) return@sequence
                 if (cancelCountdown-- <= 0) {
                     while (params.cancellation()) {
                         if (checkpoint == null) return@sequence

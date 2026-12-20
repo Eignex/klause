@@ -146,8 +146,9 @@ internal class PolynomialWorkerAdapter(
 
     private fun alns(stop: ExecutionControl, instructions: Long? = null): SolveResult {
         if (!hasDiscreteVars) {
-            val local = localParams().copy(
-                cancellation = cancellation or stop,
+            val base = localParams()
+            val local = base.copy(
+                cancellation = base.cancellation or stop,
                 maxInstructions = instructions?.let { minOf(it, params.localSearch.maxInstructions ?: it) }
                     ?: params.localSearch.maxInstructions,
             )
@@ -172,8 +173,9 @@ internal class PolynomialWorkerAdapter(
         instructions: Long? = null,
     ): MinimizeResult {
         val inner = localSearch()
-        val local = localParams().copy(
-            cancellation = cancellation or stop,
+        val base = localParams()
+        val local = base.copy(
+            cancellation = base.cancellation or stop,
             maxInstructions = instructions?.let { minOf(it, params.localSearch.maxInstructions ?: it) }
                 ?: params.localSearch.maxInstructions,
         )
