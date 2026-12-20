@@ -3,6 +3,7 @@ package com.eignex.klause.factor.scheduling
 import com.eignex.klause.factor.arithmetic.internals.collectLinearTightenAntecedents
 import com.eignex.klause.factor.scheduling.internals.CumulativeThetaTree
 import com.eignex.klause.factor.scheduling.internals.MandatoryProfile
+import com.eignex.klause.factor.scheduling.internals.schedulingSort
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.OptionalPresence
@@ -212,12 +213,8 @@ internal class DisjunctivePropagator(
     // τ is tested against it there and at every later τ.
     private fun sweepOverload(state: PropagationState, w: OverloadWindows): Boolean {
         val m = w.tasks.size
-        val estOrder = argsortBy(m) { a, b -> w.ests[a].compareTo(w.ests[b]) }
-        val leafPos = IntArray(m)
-        for (leafIdx in 0 until m) leafPos[estOrder[leafIdx]] = leafIdx
-        val lctOrder = argsortBy(m) { a, b -> w.lcts[a].compareTo(w.lcts[b]) }
         val tree = CumulativeThetaTree(n = m, capacity = 1L)
-        tree.setLeafOrder(leafPos)
+        val lctOrder = state.schedulingSort(m).prepareSweep(tree, w.ests, w.lcts)
         val pending = IntArrayList()
         var k = 0
         while (k < m) {
@@ -280,7 +277,7 @@ internal class DisjunctivePropagator(
             if (members.size < 2) continue
             val mandatory = present ?: presentTasks(state).also { present = it }
             val windows = overloadWindows(state, mandatory, members) ?: continue
-            val tau = overloadTime(windows) ?: continue
+            val tau = overloadTime(state, windows) ?: continue
             val lit = presents[members[0]]
             val reason = reasonFor(state, packed(GUARD, members[0], 0, tau))
             if (!state.pinBool(Lit.variable(lit), !Lit.isPositive(lit), reason)) return false
@@ -297,14 +294,10 @@ internal class DisjunctivePropagator(
     }
 
     // The earliest completion time by which all of `w`'s tasks cannot fit, or null when they fit.
-    private fun overloadTime(w: OverloadWindows): Long? {
+    private fun overloadTime(state: PropagationState, w: OverloadWindows): Long? {
         val m = w.tasks.size
-        val estOrder = argsortBy(m) { a, b -> w.ests[a].compareTo(w.ests[b]) }
-        val leafPos = IntArray(m)
-        for (leafIdx in 0 until m) leafPos[estOrder[leafIdx]] = leafIdx
-        val lctOrder = argsortBy(m) { a, b -> w.lcts[a].compareTo(w.lcts[b]) }
         val tree = CumulativeThetaTree(n = m, capacity = 1L)
-        tree.setLeafOrder(leafPos)
+        val lctOrder = state.schedulingSort(m).prepareSweep(tree, w.ests, w.lcts)
         var k = 0
         while (k < m) {
             val tau = w.lcts[lctOrder[k]]
@@ -473,13 +466,8 @@ internal class DisjunctivePropagator(
         fillWindows(state, taskIds, durs, ests, lcts, reversed)
         val energies = LongArray(m) { durs[it] }
 
-        val estOrder = argsortBy(m) { a, b -> ests[a].compareTo(ests[b]) }
-        val leafPos = IntArray(m)
-        for (leafIdx in 0 until m) leafPos[estOrder[leafIdx]] = leafIdx
-        val lctOrder = argsortBy(m) { a, b -> lcts[a].compareTo(lcts[b]) }
-
         val tree = CumulativeThetaTree(n = m, capacity = 1L)
-        tree.setLeafOrder(leafPos)
+        val lctOrder = state.schedulingSort(m).prepareSweep(tree, ests, lcts)
 
         val sweep = EdgeSweep(tree, taskIds, durs, ests, energies, lctOrder, reversed)
         var k = 0
@@ -558,7 +546,7 @@ internal class DisjunctivePropagator(
     ): Boolean {
         val tree = sweep.tree
         val reversed = sweep.reversed
-        for (ki in from until sweep.lctOrder.size) {
+        for (ki in from until sweep.taskIds.size) {
             checkSubsetWork(state)
             val cand = sweep.lctOrder[ki]
             tree.activate(cand, sweep.ests[cand], sweep.energies[cand])

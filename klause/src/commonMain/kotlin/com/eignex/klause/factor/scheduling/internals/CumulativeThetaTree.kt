@@ -44,6 +44,11 @@ class CumulativeThetaTree(private val n: Int, capacity: Long) {
         }
     }
 
+    // Consume the active prefix before the sweep reuses the sort buffers for completion times.
+    internal fun setTasksByStart(tasks: IntArray) {
+        for (pos in 0 until n) leafOf[tasks[pos]] = leafBase + pos
+    }
+
     /** Deactivates every task. */
     fun clear() {
         for (k in 0 until treeSize) {

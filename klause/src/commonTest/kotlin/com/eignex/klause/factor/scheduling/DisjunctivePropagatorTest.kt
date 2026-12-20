@@ -517,6 +517,31 @@ class DisjunctivePropagatorTest {
     }
 
     @Test
+    fun `a smaller unary sweep should ignore spare slots from a larger factor`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 20,
+            intDomains = Array(20) { i ->
+                when (i) {
+                    17, 18 -> IntDomain(0, 3)
+                    19 -> IntDomain(0, 4)
+                    else -> IntDomain(0, 40L - i)
+                }
+            },
+            factors = arrayOf<Factor>(
+                Cumulative.unary(IntArray(17) { it }, LongArray(17) { 1L }),
+                Cumulative.unary(intArrayOf(17, 18, 19), longArrayOf(2, 2, 2)),
+            ),
+        )
+        val state = PropagationState(problem, Assumptions.None)
+
+        assertTrue(state.factorAt(0).propagate(state, 0))
+        assertTrue(state.factorAt(1).propagate(state, 1))
+
+        assertEquals(IntDomain(4, 4), state.intDomains[19])
+    }
+
+    @Test
     fun `edge-finding should pin a task forced to come last by an energetic overflow`() {
         // 0 + 2 + 4 > lct({0, 1}) = 5 puts task 2 after the cluster; no single pair forces it.
         val factor = Cumulative.unary(starts = intArrayOf(0, 1, 2), durations = longArrayOf(2, 2, 2))
