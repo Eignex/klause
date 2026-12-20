@@ -279,9 +279,15 @@ class BigFraction private constructor(
             val tz = m.countTrailingZeroBits()
             m = m shr tz
             e += tz
-            val mag = bigIntOf(if (bits < 0L) -m else m)
+            val signed = if (bits < 0L) -m else m
             // The odd significand is coprime to the power-of-two denominator.
-            return if (e >= 0) reduced(mag shl e, BIG_ONE) else reduced(mag, BIG_ONE shl -e)
+            if (e < 0) {
+                if (e >= -62) return BigFraction(signed, 1L shl -e)
+                return BigFraction(bigIntOf(signed), BIG_ONE shl -e)
+            }
+            // An arithmetic shift back also admits exactly -2^63. JVM shifts mask the distance.
+            if (e < Long.SIZE_BITS && (signed shl e) shr e == signed) return ofLong(signed shl e)
+            return BigFraction(bigIntOf(signed) shl e, BIG_ONE)
         }
     }
 }
