@@ -179,7 +179,10 @@ internal class FiniteBnbSearch(
             } ?: sliceNodes
 
             slice.begin(sliceMillis, sliceNodes)
-            val terminal = eng.runSlice(budgetedStop, sliceMillis, effectiveSliceNodes) { slice.workExpired() }
+            val terminal = eng.runSlice(budgetedStop, sliceMillis, effectiveSliceNodes) {
+                slice.charge()
+                slice.workExpired()
+            }
             slice.charge()
             val deltaNodes = eng.stats.nodesProcessed - nodesBefore
             if (deltaNodes > 0L) {

@@ -46,6 +46,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class BnbEngineTest {
@@ -195,18 +196,22 @@ class BnbEngineTest {
     }
 
     @Test
-    fun `finite bnb search accounts for lp work in node equivalents and retains it on close`() {
+    fun `finite bnb search pauses when lp work exhausts slice budget and retains work on close`() {
+        val factors = buildList {
+            for (cycle in 0 until 2) {
+                val base = cycle * 7
+                for (i in 0 until 7) {
+                    add(Linear(intArrayOf(1, 1), intArrayOf(base + i, base + (i + 1) % 7), LinearOp.LE, 1))
+                }
+            }
+        }
         val problem = Problem(
             numBoolVars = 0,
-            numIntVars = 6,
-            intDomains = Array(6) { IntDomain(0, 1) },
-            factors = arrayOf(
-                Linear(intArrayOf(3, 3, 3, 2, 2, 2), intArrayOf(0, 1, 2, 3, 4, 5), LinearOp.LE, 7),
-                Linear(intArrayOf(2, 2, 3, 3, 2, 1), intArrayOf(0, 1, 2, 3, 4, 5), LinearOp.LE, 7),
-                Linear(intArrayOf(1, 3, 2, 2, 3, 2), intArrayOf(0, 1, 2, 3, 4, 5), LinearOp.LE, 7),
-            ),
+            numIntVars = 14,
+            intDomains = Array(14) { IntDomain(0, 1) },
+            factors = factors,
         ).bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(-5, -4, -6, -5, -4, -3))
+        val objective = LinearObjective(intCoefficients = LongArray(14) { -1L })
         val search = FiniteBnbSearch(
             problem = problem,
             objective = objective,
@@ -214,16 +219,26 @@ class BnbEngineTest {
             lpConfig = LpConfig(LpEmphasis.DEFAULT),
             solveContext = LpSolveContext.finite(true),
             readExternalBound = { Double.POSITIVE_INFINITY },
+            bnbConfig = BnbConfig(rootCutRounds = false),
         )
-        val res = search.use {
-            val done = it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {}
-            assertIs<MinimizeResult.Optimal>(done)
-            val nodes = done.stats.search.learning["bnbNodes"] ?: 0L
-            assertTrue(it.work > nodes, "expected work (${it.work}) to include LP work beyond $nodes B&B nodes")
-            done
+        val pausedWork: Long
+        val finalResult = search.use {
+            val firstSlice = it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceNodes = 5L) {}
+            assertNull(firstSlice, "expected LP work to exhaust the 5-node slice budget before finishing")
+            val pausedNodes = it.stats.search.nodes.sum.toLong()
+            assertTrue(pausedNodes < 5L, "expected LP work to pause before 5 B&B nodes, got $pausedNodes")
+            pausedWork = it.work
+            assertTrue(pausedWork >= 5L, "expected charged work ($pausedWork) to reach the 5-node slice budget")
+            val done = it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceNodes = -1L) {}
+            val opt = assertIs<MinimizeResult.Optimal>(done)
+            assertEquals(-6.0, opt.objective, 1e-6)
+            opt
         }
-        val nodes = res.stats.search.learning["bnbNodes"] ?: 0L
-        assertTrue(search.work > nodes, "expected retained work (${search.work}) to survive close")
+        assertTrue(search.work >= pausedWork, "expected retained work (${search.work}) to survive close")
+        assertTrue(
+            search.work > finalResult.stats.search.nodes.sum.toLong(),
+            "expected retained work (${search.work}) to include LP work beyond search nodes",
+        )
     }
 
     @Test
