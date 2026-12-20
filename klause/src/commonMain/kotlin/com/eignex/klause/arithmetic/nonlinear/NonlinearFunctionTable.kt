@@ -987,8 +987,9 @@ internal object NonlinearFunctionTable {
             NonlinearOperator.Sqrt -> {
                 val box = args[0].intersect(ExactBox.NONNEGATIVE)
                 val enc = box.toEnclosure() ?: return emptyList()
+                if (enc.isPoint) return emptyList()
                 if (enc.lower.signum() <= 0) {
-                    // Secant lower bound is valid even at 0.
+                    // Secant lower bound is valid even at 0 (enc.upper > 0 since !enc.isPoint).
                     val hiRoot = arithmetic.exactSqrtPoint(enc.upper, terms)
                     val slope = arithmetic.divide(hiRoot.lower, enc.upper)
                     listOfNotNull(arithmetic.exactBoundedLine(enc, slope, BigFraction.ZERO, upper = false))
@@ -1459,7 +1460,12 @@ internal object NonlinearFunctionTable {
         }
         val eval: (Double) -> RealBox = { x -> numericalIntPowerPoint(x, exponent, step) }
         val deriv: (Double) -> RealBox = { x ->
-            RealBox.point(exponent.toDouble()).timesOutward(numericalIntPowerPoint(x, exponent - 1, step))
+            val powerPrev = if (exponent == Int.MIN_VALUE) {
+                numericalQuotientBox(numericalIntPowerPoint(x, Int.MIN_VALUE, step), RealBox.point(x))
+            } else {
+                numericalIntPowerPoint(x, exponent - 1, step)
+            }
+            RealBox.point(exponent.toDouble()).timesOutward(powerPrev)
         }
         return when {
             exponent > 0 && (exponent and 1) == 0 -> convexNumericalEstimators(box, anchor, eval, deriv)
@@ -1831,7 +1837,12 @@ internal object NonlinearFunctionTable {
             checkNotNull(arithmetic.exactIntPowerBox(ExactBox.point(x), exponent).toEnclosure())
         }
         val deriv: (BigFraction) -> RationalEnclosure = { x ->
-            val p = checkNotNull(arithmetic.exactIntPowerBox(ExactBox.point(x), exponent - 1).toEnclosure())
+            val p = if (exponent == Int.MIN_VALUE) {
+                val powMin = checkNotNull(arithmetic.exactIntPowerBox(ExactBox.point(x), Int.MIN_VALUE).toEnclosure())
+                arithmetic.multiply(powMin, RationalEnclosure.point(arithmetic.divide(BigFraction.ONE, x)))
+            } else {
+                checkNotNull(arithmetic.exactIntPowerBox(ExactBox.point(x), exponent - 1).toEnclosure())
+            }
             arithmetic.multiply(RationalEnclosure.point(BigFraction.ofLong(exponent.toLong())), p)
         }
         return when {

@@ -472,4 +472,30 @@ class SpatialBnbTest {
         val res = SpatialPropagator.propagateNumerical(graph, boxes)
         assertIs<SpatialPropagationResult.Conflict>(res)
     }
+
+    @Test
+    fun `exact closesGap preserves rational gap despite binary64 rounding collision`() {
+        val graph = SpatialExpressionGraph(
+            columns = listOf(SpatialColumnSpec("x", BnbColumnKind.REAL, 0.0, 2.0)),
+            linearRows = emptyList(),
+            ops = emptyList(),
+            objective = SpatialObjective(doubleArrayOf(1.0)),
+        )
+        val adapter = requireNotNull(
+            SpatialBnbAdapter.open(
+                graph = graph,
+                config = SpatialBnbConfig(numericalMode = false, absoluteGap = 0.0, relativeGap = 0.0),
+                witnessChecker = SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected },
+                exactArithmetic = TranscendentalArithmetic(),
+            ),
+        )
+        adapter.use {
+            val scale = BigFraction.ofLong(1L shl 54)
+            val inc = BigFraction.ONE + scale.reciprocal()
+            val bnd = BigFraction.ONE
+            assertEquals(1.0, inc.toDouble())
+            assertFalse(it.closesGap(inc.toDouble(), inc, bnd.toDouble(), bnd))
+            assertTrue(it.closesGap(bnd.toDouble(), bnd, bnd.toDouble(), bnd))
+        }
+    }
 }

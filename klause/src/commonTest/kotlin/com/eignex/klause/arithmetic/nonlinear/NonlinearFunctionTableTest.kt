@@ -424,4 +424,28 @@ class NonlinearFunctionTableTest {
         assertTrue(q(4) in exactImg, "expected 4 in $exactImg")
         assertTrue(q(-8) in exactImg, "expected -8 in $exactImg")
     }
+
+    @Test
+    fun `exact sqrt singleton zero and int min power estimators are sound`() {
+        val arith = TranscendentalArithmetic()
+        val zeroCuts = NonlinearFunctionTable.estimatorsExact(
+            NonlinearOperator.Sqrt,
+            listOf(ExactBox.point(BigFraction.ZERO)),
+            ExactBox.point(BigFraction.ZERO),
+            listOf(BigFraction.ZERO),
+            arith,
+        )
+        assertTrue(zeroCuts.isEmpty())
+
+        val numCuts = NonlinearFunctionTable.estimatorsNumerical(
+            NonlinearOperator.IntPower(Int.MIN_VALUE),
+            listOf(RealBox(1.0, 1.000000001)),
+            RealBox(0.0, 2.0),
+            listOf(1.0000000005),
+        )
+        assertTrue(numCuts.isNotEmpty())
+        for (cut in numCuts) {
+            assertTrue(cut.violation(doubleArrayOf(1.0), 1.0) <= 1e-9, "Cut $cut violated at (1, 1)")
+        }
+    }
 }

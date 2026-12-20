@@ -168,12 +168,22 @@ internal class SpatialBnbAdapter(
         onIncumbent?.invoke(objective, exactObjective, witness)
     }
 
+    @Suppress("ReturnCount")
     override fun closesGap(
         incumbent: Double,
         exactIncumbent: BigFraction?,
         bound: Double,
         exactBound: BigFraction?,
     ): Boolean {
+        if (!numericalMode) {
+            if (exactIncumbent == null || exactBound == null) return false
+            val absGap = BigFraction.ofDouble(config.absoluteGap) ?: BigFraction.ZERO
+            val relGap = BigFraction.ofDouble(config.relativeGap) ?: BigFraction.ZERO
+            val incMag = if (exactIncumbent.signum() < 0) exactIncumbent.negated() else exactIncumbent
+            val relTerm = relGap * incMag
+            val gap = if (absGap >= relTerm) absGap else relTerm
+            return exactBound >= exactIncumbent - gap
+        }
         if (!incumbent.isFinite() || !bound.isFinite()) return false
         val gap = maxOf(config.absoluteGap, config.relativeGap * abs(incumbent))
         return bound >= incumbent - gap
