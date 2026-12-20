@@ -548,6 +548,13 @@ LP is disabled. The original cumulative remains enforcing. Reasons retain
 the original task indices, duration minima, presences and historical bounds.
 Optional tasks sharing a signed presence literal can be considered jointly.
 
+Each propagation state lends its sort buffers to one scheduling sweep at a time.
+The tree consumes the start order before the buffers hold the completion order.
+Only the active task prefix is valid. Explanations keep separate orders because
+they can run during a sweep. Cumulative edge finding orders completion ranks by
+descending start on first use and filters that order for each completion window,
+preserving completion order among equal starts.
+
 Diffn filters origin and size domains through compulsory parts and pairwise
 separation. Shared origins and linked ends can supply further order deductions.
 Strict zero-dimensional boxes still require separation, while non-strict

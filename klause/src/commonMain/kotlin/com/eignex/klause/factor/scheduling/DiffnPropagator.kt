@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.scheduling
 
 import com.eignex.klause.factor.arithmetic.internals.collectLinearTightenAntecedents
+import com.eignex.klause.factor.scheduling.internals.schedulingSort
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.CrossFactorPropagator
 import com.eignex.klause.propagation.DiffnEnd
@@ -15,7 +16,6 @@ import com.eignex.klause.propagation.collectLevelsForVars
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.lazyReason
 import com.eignex.klause.propagation.seedConflictFactor
-import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
@@ -346,7 +346,9 @@ internal class DiffnPropagator(
             val pMax = p.max
             collect(i, width, height)
             if (entries.isEmpty()) return true
-            val order = argsortBy(entries.size) { a, b -> orthogonalStarts[a].compareTo(orthogonalStarts[b]) }
+            val order = state.schedulingSort(entries.size).sort(entries.size) { a, b ->
+                orthogonalStarts[a].compareTo(orthogonalStarts[b])
+            }
             if (pMin == pMax) return feasibleColumn(pMin, o.min, o.max, order) || failStuck(i)
 
             starts.sort()
@@ -430,7 +432,8 @@ internal class DiffnPropagator(
 
         private fun feasibleColumn(column: Long, oMin: Long, oMax: Long, order: IntArray): Boolean {
             var cursor = oMin
-            for (idx in order) {
+            for (position in 0 until entries.size) {
+                val idx = order[position]
                 state.finiteWork.check()
                 if (column < entries[idx] || column > ends[idx] || orthogonalEnds[idx] < cursor) continue
                 if (orthogonalStarts[idx] > cursor) return true

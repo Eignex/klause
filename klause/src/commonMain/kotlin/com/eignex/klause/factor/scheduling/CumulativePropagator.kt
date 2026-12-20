@@ -5,6 +5,7 @@ import com.eignex.klause.factor.scheduling.internals.CumulativeEff
 import com.eignex.klause.factor.scheduling.internals.CumulativeThetaTree
 import com.eignex.klause.factor.scheduling.internals.EdgeFindingOmegas
 import com.eignex.klause.factor.scheduling.internals.MandatoryProfile
+import com.eignex.klause.factor.scheduling.internals.schedulingSort
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.InterruptiblePropagator
@@ -267,7 +268,7 @@ internal class CumulativePropagator(
         val ids = IntArray(m) { act[it] }
         val est = LongArray(m) { state.intDomains[starts[ids[it]]].min }
         val lct = LongArray(m) { addExact(state.intDomains[starts[ids[it]]].max, maxDur(state, ids[it])) }
-        val order = argsortBy(m) { a, b -> lct[a].compareTo(lct[b]) }
+        val order = state.schedulingSort(m).byTime(lct)
         val camax = capMax(state)
         var xMin = Long.MAX_VALUE
         var xMax = Long.MIN_VALUE
@@ -403,14 +404,10 @@ internal class CumulativePropagator(
         cs: LongArray,
     ): Boolean {
         val m = taskIds.size
-        val estOrder = argsortBy(m) { a, b -> ests[a].compareTo(ests[b]) }
-        val leafPos = IntArray(m)
-        for (leafIdx in 0 until m) leafPos[estOrder[leafIdx]] = leafIdx
-        val lctOrder = argsortBy(m) { a, b -> lcts[a].compareTo(lcts[b]) }
-
         val tree = CumulativeThetaTree(n = m, capacity = effCap)
-        tree.setLeafOrder(leafPos)
-        val omegas = EdgeFindingOmegas(m)
+        val sorting = state.schedulingSort(m)
+        val lctOrder = sorting.prepareSweep(tree, ests, lcts)
+        var omegas: EdgeFindingOmegas? = null
 
         var k = 0
         while (k < m) {
@@ -436,8 +433,10 @@ internal class CumulativePropagator(
                 val i = lctOrder[ki]
                 val envWith = tree.envIfActivated(i, ests[i], energies[i])
                 if (envWith <= effCap * tau) continue
-                if (omegas.thetaSize != k) omegas.build(k, lctOrder, ests, lcts, energies)
-                val newEst = omegas.earliestStartAfter(cs[i], effCap) ?: continue
+                val windows = omegas ?: EdgeFindingOmegas(
+                    lctOrder, sorting.descendingStartRanks(lctOrder, ests), ests, lcts, energies,
+                ).also { omegas = it }
+                val newEst = windows.earliestStartAfter(k, cs[i], effCap) ?: continue
                 val task = taskIds[i]
                 if (reverse) {
                     val newMax = try {

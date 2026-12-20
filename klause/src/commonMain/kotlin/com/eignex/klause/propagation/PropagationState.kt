@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.ReifiedCardinalityPropagator
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.ClausePropagator
 import com.eignex.klause.factor.bool.IndexedPresolveClausePropagator
+import com.eignex.klause.factor.scheduling.internals.SchedulingSortScratch
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
@@ -543,6 +544,8 @@ class PropagationState private constructor(
     internal var sharedCpPremiseStack: SharedCpPremiseStack? = null
 
     internal var linearBoundReasonScratch: LinearBoundReasonScratch? = null
+
+    internal var schedulingSortScratch: SchedulingSortScratch? = null
 
     // Reuse scratch when building pseudo-Boolean reasons that a consumer will read.
     internal val pbAntecedentSeen: IntHashSet = IntHashSet()
