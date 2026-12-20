@@ -16,6 +16,7 @@ import com.eignex.klause.portfolio.ArmFault
 import com.eignex.klause.presolve.ObjectiveAdjustment
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
@@ -437,6 +438,16 @@ internal fun FinitePipeline.solve(
             preparationElapsed,
             FiniteSolveOutcome.Completed(FiniteSolveVerdict.UNKNOWN, SolveStats.EMPTY, 0L, null, 0L)
                 .withTerminationReason(request.interruptedReason()),
+        )
+    }
+    if ((request.shape.sourceInvocation != null || preparation.problem !is BakedProblem) &&
+        !executionPlan.capabilities.admission(request.engine, request.operation).runnable
+    ) {
+        return result(
+            preparation,
+            preparationElapsed,
+            FiniteSolveOutcome.Completed(FiniteSolveVerdict.UNKNOWN, SolveStats.EMPTY, 0L, null, 0L)
+                .withTerminationReason(TerminationReason.Unsupported),
         )
     }
     val invocation = request.shape.sourceInvocation

@@ -15,12 +15,14 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.RelaxationProjectionProvider
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.presolve.PresolvePipeline
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
 import com.eignex.klause.propagation.NoPropagator
@@ -39,6 +41,7 @@ import com.eignex.klause.solver.result.PresolveLane
 import com.eignex.klause.solver.result.PresolvePreparationStage
 import com.eignex.klause.solver.result.hasActivity
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -614,5 +617,86 @@ class FinitePipelineTest {
             FinitePipelineRequest(once.problem, FiniteEngine.BACKTRACK, objective, config),
         )
         assertSame(once.problem, again.problem)
+    }
+
+    @Test
+    fun `default presolve on mixed boolean-integer rows should retain finite propagation support`() {
+        val mixed = Linear.exact(
+            intArrayOf(Term.ofLit(Lit.make(0, true)), Term.ofIntVar(0), Term.ofIntVar(1)),
+            listOf(BigFraction.ofLong(2), BigFraction.ofLong(2), BigFraction.ofLong(2)),
+            LinearOp.LE,
+            BigFraction.ofLong(5),
+        )
+        val link = Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0)
+        val source = Problem(
+            numBoolVars = 1,
+            numIntVars = 2,
+            intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
+            factors = arrayOf<Factor>(mixed, link),
+        )
+
+        val prepared = FinitePipeline.prepare(
+            FinitePipelineRequest(
+                source,
+                FiniteEngine.BACKTRACK,
+                presolveConfig = PresolveConfig.DEFAULT,
+                solutionSetSensitive = true,
+            ),
+        )
+        val solutions = BacktrackSolver(prepared.executableProblem()).enumerate()
+            .map { prepared.reconstruct(it) }
+            .map { Triple(it.bools[0], it.ints[0], it.ints[1]) }
+            .toSet()
+
+        val expected = buildSet {
+            for (b in listOf(false, true)) {
+                for (x in 0L..2L) {
+                    val lhs = (if (b) 2L else 0L) + 4L * x
+                    if (lhs <= 5L) add(Triple(b, x, x))
+                }
+            }
+        }
+        assertEquals(expected, solutions)
+    }
+
+    @Test
+    fun `finite preparation should skip root bake when a provider rejects a rewritten factor`() {
+        val source = Problem(
+            numBoolVars = 2,
+            numIntVars = 1,
+            intDomains = arrayOf(IntDomain(0, 1)),
+            factors = arrayOf<Factor>(
+                Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            ),
+        )
+        val rejectClauses = FactorProjectionProviders(
+            propagation = PropagationProjectionProvider { factor ->
+                if (factor is Clause) null else BuiltInPropagationProjectionProvider.select(factor)
+            },
+        )
+        val plan = source.prepareExecutionPlan(rejectClauses, preferFinite = true)
+
+        val prepared = FinitePipeline.prepare(
+            FinitePipelineRequest(
+                source,
+                FiniteEngine.BACKTRACK,
+                presolveConfig = PresolveConfig.DEFAULT,
+                preparedPlan = plan,
+            ),
+        )
+        val presolveOutcome = PresolvePipeline.run(
+            PresolvePipeline.prepareSource(source, PresolveConfig.DEFAULT, finiteLane = true),
+            linearObjective = null,
+            config = PresolveConfig.DEFAULT,
+            solutionSetSensitive = false,
+            projections = rejectClauses.prepare(source),
+        )
+
+        assertFalse(assertNotNull(prepared.executionPlan).capabilities.admission(
+            FiniteEngine.BACKTRACK, ExecutionOperation.SATISFY,
+        ).runnable)
+        assertFalse(prepared.problem is BakedProblem)
+        assertFalse(presolveOutcome.problem is BakedProblem)
     }
 }

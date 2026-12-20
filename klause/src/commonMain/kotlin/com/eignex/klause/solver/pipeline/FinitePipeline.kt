@@ -185,7 +185,11 @@ object FinitePipeline {
             request.preparedPlan
         }
         val sourceMapping = request.preparedPlan.finiteSourceMapping
-        if (sourcePlan.decline == PreparedPlanDecline.RESOURCE) {
+        val plan = sourcePlan.componentPlan
+        if (sourcePlan.decline == PreparedPlanDecline.RESOURCE ||
+            plan == null ||
+            (!prepared.infeasible && !plan.factorProjections.supportsPropagation)
+        ) {
             val mapping = sourceMapping?.then(prepared.mapping) ?: prepared.mapping
             val preparedObjective = prepared.objective ?: request.objective
             return FinitePipelinePreparation(
@@ -203,7 +207,6 @@ object FinitePipeline {
                 it.executionPlan = sourcePlan
             }
         }
-        val plan = requireNotNull(sourcePlan.componentPlan)
         plan.requireFullFiniteProjection(prepared.problem)
         val objective = prepared.objective ?: request.objective
         val outcome = PresolvePipeline.run(
@@ -219,6 +222,7 @@ object FinitePipeline {
             request.numericalLp,
         )
         val sourceToPresolved = sourceMapping?.then(outcome.mapping) ?: outcome.mapping
+        var unsupportedModelPlan: PreparedSourcePlan? = null
         val bakedModel = if (outcome.stats.infeasible) {
             outcome.problem
         } else {
@@ -230,6 +234,20 @@ object FinitePipeline {
                 PresolvePreparationStage.ENGINE_BAKE, PresolveLane.FINITE, model, request.solveCancellation,
                 output = { it ?: model },
             ) { token, observation ->
+                if (!projections.supportsPropagation) {
+                    observation?.outcome = PresolveInvocationOutcome.ELIGIBILITY_SKIP
+                    unsupportedModelPlan = model.prepareExecutionPlan(
+                        original = requireNotNull(request.preparedPlan.sourceModel),
+                        objective = request.preparedPlan.workingLinearObjective,
+                        maximize = request.preparedPlan.maximize,
+                        preferFinite = true,
+                        providers = projections.providers,
+                        projections = projections,
+                        cancellation = token,
+                    ).retainingLinearSource(request.preparedPlan)
+                        .retainingWeightedClauses(request.preparedPlan)
+                    return@observePreparation null
+                }
                 val reuse = model is BakedProblem && model.reusesBake(projections.providers, projections)
                 if (optionalEngineBake && !reuse &&
                     request.presolveBudget?.admitsRootConstruction(
@@ -260,7 +278,10 @@ object FinitePipeline {
                         outcome.problem, preparedObjective, outcome.stats.infeasible,
                     ),
                 ),
-            ).also { it.sourceMapping = sourceToPresolved }
+            ).also {
+                it.sourceMapping = sourceToPresolved
+                if (unsupportedModelPlan != null) it.executionPlan = unsupportedModelPlan
+            }
         }
         // Difference guidance adds a redundant factor with private vertices spanning the real rows.
         val layout = if (optionalEngineBake || outcome.stats.infeasible) null else {

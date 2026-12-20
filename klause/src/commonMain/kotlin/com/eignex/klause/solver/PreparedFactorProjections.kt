@@ -116,6 +116,7 @@ class PreparedFactorProjections internal constructor(
         )
     }
 
+    internal val supportsPropagation: Boolean = declarations.all { it.propagation != PropagationCapability.UNSUPPORTED }
     internal val nativePropagation: Boolean = propagation.all { it?.builtIn == true }
     internal val builtInScoring: Boolean = scoring.all { it?.builtIn == true }
     internal val uniformExactScoring: Boolean
@@ -252,7 +253,7 @@ class PreparedFactorProjections internal constructor(
         propagation[factorId]?.assignmentCheck != AssignmentCheckCapability.EXACT
 
     internal fun forOriginalPointCheck(): PreparedFactorProjections? {
-        if (declarations.all { it.propagation != PropagationCapability.UNSUPPORTED }) return this
+        if (supportsPropagation) return this
         val checks = propagation.reselect(problem.numFactors) { index ->
             if (declarations[index].propagation != PropagationCapability.UNSUPPORTED) {
                 propagation[index]
