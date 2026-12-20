@@ -418,21 +418,23 @@ internal class NonlinearIntegerCursor(
         return value
     }
 
-    private fun advanceQuery(fixed: Map<Int, BigFraction> = emptyMap()): QueryStep {
-        val query = pendingQuery ?: run {
-            if (activeSlice()) return QueryStep.Paused
-            val queryCondition = if (fixed.isEmpty()) condition else conditioned(fixed)
-            var opened: Iterator<QfNraResult?>? = null
-            try {
-                arithmetic.execution.handoff {
-                    opened = invocation.prepareCheck(queryCondition, sliceControl).also { pendingQuery = it }
-                }
-            } catch (interrupted: PolynomialInterrupted) {
-                if (opened == null || work()) throw interrupted
-                return QueryStep.Paused
+    private fun openQuery(fixed: Map<Int, BigFraction>): Iterator<QfNraResult?>? {
+        if (activeSlice()) return null
+        val queryCondition = if (fixed.isEmpty()) condition else conditioned(fixed)
+        var opened: Iterator<QfNraResult?>? = null
+        try {
+            arithmetic.execution.handoff {
+                opened = invocation.prepareCheck(queryCondition, sliceControl).also { pendingQuery = it }
             }
-            requireNotNull(opened)
+        } catch (interrupted: PolynomialInterrupted) {
+            if (opened == null || work()) throw interrupted
+            return null
         }
+        return requireNotNull(opened)
+    }
+
+    private fun advanceQuery(fixed: Map<Int, BigFraction> = emptyMap()): QueryStep {
+        val query = pendingQuery ?: openQuery(fixed) ?: return QueryStep.Paused
         while (true) {
             if (activeSlice() && !work()) return QueryStep.Paused
             var result: QfNraResult? = null
