@@ -177,9 +177,10 @@ class RevisedSimplexPrimalTest {
 
             assertTrue(result.pivots >= 5, "expected at least 5 pivots, got ${result.pivots}")
             assertEquals(2, trace.basisSolves[SimplexBasisOperation.DENSE_FTRAN])
+            val transposeSolves = solver.lastMetrics.objectiveTransposeSolves
             assertTrue(
-                solver.lastMetrics.objectiveTransposeSolves < result.pivots.toLong(),
-                "expected carried duals across ${result.pivots} pivots, got ${solver.lastMetrics.objectiveTransposeSolves}",
+                transposeSolves < result.pivots.toLong(),
+                "expected carried duals across ${result.pivots} pivots, got $transposeSolves",
             )
             assertTrue(trace.primalValueUpdates >= result.pivots)
             assertEquals(VarStatus.AT_UPPER, result.basis.status[flipped])
