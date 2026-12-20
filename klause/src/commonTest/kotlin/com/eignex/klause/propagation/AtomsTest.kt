@@ -19,6 +19,28 @@ import kotlin.test.assertTrue
 
 class AtomsTest {
     @Test
+    fun `both universal integer bounds should hold together in either registration order`() {
+        for (lowerFirst in listOf(false, true)) {
+            val state = freshState(numVars = 1, hi = 5)
+            if (lowerFirst) state.atomVarGe(0, Long.MIN_VALUE)
+            state.atomVarLe(0, Long.MAX_VALUE)
+            if (!lowerFirst) state.atomVarGe(0, Long.MIN_VALUE)
+
+            assertNull(state.runToFixpoint(allFactors = true))
+        }
+    }
+
+    @Test
+    fun `pinning the negation of a universal integer bound should conflict`() {
+        for (lower in listOf(false, true)) {
+            val state = freshState(numVars = 1, hi = 5)
+            val atom = if (lower) state.atomVarGe(0, Long.MIN_VALUE) else state.atomVarLe(0, Long.MAX_VALUE)
+
+            assertFalse(state.pinLit(Lit.make(atom, false)))
+        }
+    }
+
+    @Test
     fun `resuming atom maintenance should wake every pending clause`() {
         val state = freshState(numVars = 1, hi = 255, numBoolVars = 1)
         val thresholds = IntArray(128) { state.atomVarGe(0, it.toLong() + 1) }

@@ -76,7 +76,7 @@ class InstanceClassifierTest {
 
     @Test
     fun `an mps instance with an INTORG marker should classify as MIP`() {
-        val f = InstanceClassifier.fromSource(Format.MPS, "MARKER\n    M1 'MARKER' 'INTORG'\n")
+        val f = InstanceClassifier.fromSource(Format.MPS, "COLUMNS\n    M1 'MARKER' 'INTORG'\n")
         assertEquals("MIP", f.logic)
     }
 
@@ -175,6 +175,22 @@ class InstanceClassifierTest {
         assertEquals("MIP", InstanceClassifier.fromSource(Format.MPS, mps).logic)
         assertEquals(setOf("mip", "linear-real"), InstanceClassifier.fromSource(Format.MPS, mps).themes)
         assertEquals(setOf("mip"), InstanceClassifier.fromSource(Format.MPS, pureInt).themes)
+    }
+
+    @Test
+    fun `mps names and comments should not start integer sections`() {
+        val mps = "ROWS\n N INTORG\nCOLUMNS\n x INTORG 1\n y INTORG 2 $ MARKER INTORG\nENDATA"
+
+        assertEquals("LP", InstanceClassifier.fromSource(Format.MPS, mps).logic)
+    }
+
+    @Test
+    fun `mps integer bounds should identify columns without a bound set name`() {
+        for (bound in listOf("LI x 1", "UI x 5", "SI x 8")) {
+            val mps = "ROWS\n N obj\nCOLUMNS\n x obj 1\nBOUNDS\n $bound\nENDATA"
+
+            assertEquals(setOf("mip"), InstanceClassifier.fromSource(Format.MPS, mps).themes, bound)
+        }
     }
 
     @Test

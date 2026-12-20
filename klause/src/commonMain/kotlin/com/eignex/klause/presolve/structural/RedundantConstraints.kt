@@ -109,7 +109,8 @@ internal object RedundantConstraints {
                 continue
             }
             val origin = matrix.originOrNull(slot)
-            if (origin is Cardinality) continue
+            // A row used as a clique premise must survive even when its source was a knapsack.
+            if (origin is Cardinality || isUnitAmoRow(row)) continue
             val candidate = extractPositiveKnapsack(slot, row, origin) ?: continue
             candidates.add(candidate)
         }

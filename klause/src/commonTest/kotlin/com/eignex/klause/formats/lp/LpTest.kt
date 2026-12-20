@@ -18,6 +18,21 @@ import kotlin.test.assertTrue
 
 class LpTest {
     @Test
+    fun `compact general constraint calls should preserve indexed column names`() {
+        val source = Lp.parse(
+            """
+            Subject To
+            General Constraints
+              y = MAX(x,z)
+              w = NORM(1)(y,x(1))
+            End
+            """.trimIndent(),
+        ).source
+
+        assertEquals(listOf("y", "x", "z", "w", "x(1)"), source.variables.map { it.name })
+    }
+
+    @Test
     fun `a fixed positive base should allow a variable exponent under numerical tolerance`() {
         val model = Lp.parse(
             """
