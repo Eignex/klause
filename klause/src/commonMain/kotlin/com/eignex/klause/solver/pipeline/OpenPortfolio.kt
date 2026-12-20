@@ -457,8 +457,10 @@ internal class OpenPortfolio(
         cancellation: ExecutionControl,
         objective: LinearObjective?,
     ): List<PortfolioArmFactory> {
-        if (completeOnly || request != null) return emptyList()
-        if (!searchesContinuousOnly && model.numIntVars == 0 && model.numBoolVars == 0) return emptyList()
+        if (completeOnly || localSearchArms <= 0) return emptyList()
+        if (!searchesContinuousOnly && model.numIntVars == 0 && model.numBoolVars == 0 && request == null) {
+            return emptyList()
+        }
         val searchModel = preparedPlan.factorProjections?.forEngineView(model)?.let {
             LocalSearchModel.open(model, it)
         } ?: LocalSearchModel.open(model)
@@ -474,7 +476,7 @@ internal class OpenPortfolio(
                 val completion = if (model.numRealVars > 0) {
                     val theory = slot.own(TheoryCompletion(sourceModel, local, preparedPlan))
                     if (objective != null && objective.realCoefficientValues.any { it != 0.0 }) {
-                        OptimizingCompletion(model, objective, theory)
+                        slot.own(OptimizingCompletion(model, objective, theory))
                     } else {
                         theory
                     }

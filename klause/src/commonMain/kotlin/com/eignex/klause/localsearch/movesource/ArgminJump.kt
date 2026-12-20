@@ -81,7 +81,7 @@ class ArgminJump(
     private fun collectIntJumps(state: LocalSearchState, v: Int, candidates: MoveSink) {
         val cur = state.assignment.intValue(v)
         val d = state.rootDomains[v]
-        if (d.isFixed) return
+        if (d.isFixed && d.min == cur) return
         val few = d.spanOrNull(maxValueTries.toLong())
         if (few != null) {
             for (idx in 0 until few.size) {
@@ -127,7 +127,7 @@ class ArgminJump(
         val cur = state.assignment.realValue(r)
         val lo = state.problem.realLower[r]
         val hi = state.problem.realUpper[r]
-        if (lo == hi) return
+        if (lo == hi && cur == lo) return
         val occurrences = state.projection.realOccurrences[r]
         var emittedViolated = 0
         for (fid in occurrences) {

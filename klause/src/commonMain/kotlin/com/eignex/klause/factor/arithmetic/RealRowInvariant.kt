@@ -67,6 +67,7 @@ internal class FloatLinearInvariant private constructor(
         var hi: Double = 0.0
         var lo: Double = 0.0
         var overflowed: Boolean = false
+        var lastWrittenBits: Long = 0L
 
         fun value(): Double = if (overflowed) Double.NaN else hi + lo
 
@@ -74,6 +75,22 @@ internal class FloatLinearInvariant private constructor(
             hi = 0.0
             lo = 0.0
             overflowed = false
+        }
+
+        fun syncFromPayload(payloadValue: Double) {
+            val bits = payloadValue.toRawBits()
+            if (bits == lastWrittenBits) return
+            hi = payloadValue
+            lo = 0.0
+            overflowed = !payloadValue.isFinite()
+            lastWrittenBits = bits
+        }
+
+        fun writePayload(state: LocalSearchState, factorId: Int): Double {
+            val v = value()
+            state.doublePayload[factorId] = v
+            lastWrittenBits = v.toRawBits()
+            return v
         }
 
         fun add(term: Double) {
@@ -106,8 +123,40 @@ internal class FloatLinearInvariant private constructor(
         }
     }
 
-    private fun sumOf(state: LocalSearchState, factorId: Int): FloatSum =
-        (state.refPayload[factorId] as? FloatSum) ?: FloatSum().also { state.refPayload[factorId] = it }
+    private fun sumOf(state: LocalSearchState, factorId: Int): FloatSum {
+        val existing = state.refPayload[factorId] as? FloatSum
+        if (existing != null) {
+            existing.syncFromPayload(state.doublePayload[factorId])
+            return existing
+        }
+        val created = FloatSum()
+        val payload = state.doublePayload[factorId]
+        created.hi = payload
+        created.overflowed = !payload.isFinite()
+        created.lastWrittenBits = payload.toRawBits()
+        state.refPayload[factorId] = created
+        return created
+    }
+
+    internal fun canDefineReal(realVar: Int): Boolean =
+        reification == Linear.Reification.NONE &&
+            interval == null &&
+            op == LinearOp.EQ &&
+            realCoeff(realVar).let { it != 0.0 && it.isFinite() }
+
+    internal fun solveForReal(state: LocalSearchState, factorId: Int, realVar: Int): Double {
+        val c = realCoeff(realVar)
+        if (c == 0.0 || !c.isFinite()) return Double.NaN
+        val acc = sumOf(state, factorId)
+        val cur = state.assignment.realValue(realVar)
+        val otherSum = if (!acc.overflowed && cur.isFinite()) {
+            twoSumValue(acc.hi, acc.lo, -(c * cur), 0.0)
+        } else {
+            freshSum(state, changedReal = realVar, realValue = 0.0)
+        }
+        if (!otherSum.isFinite()) return Double.NaN
+        return (bound - otherSum) / c
+    }
 
     private fun intCoeff(v: Int): Double = intIndex[v].let { if (it < 0) 0.0 else intCoeffs[it] }
 
@@ -268,7 +317,7 @@ internal class FloatLinearInvariant private constructor(
         }
         for (i in intVars.indices) acc.add(intCoeffs[i] * state.assignment.intValue(intVars[i]).toDouble())
         for (i in realVars.indices) acc.add(realCoeffs[i] * state.assignment.realValue(realVars[i]))
-        state.doublePayload[factorId] = acc.value()
+        acc.writePayload(state, factorId)
     }
 
     override fun isViolated(state: LocalSearchState, factorId: Int): Boolean = violationDegree(state, factorId) > 0
@@ -357,7 +406,7 @@ internal class FloatLinearInvariant private constructor(
             acc.add(-oldTerm)
             acc.add(newTerm)
             if (!acc.overflowed) {
-                state.doublePayload[factorId] = acc.value()
+                acc.writePayload(state, factorId)
                 return
             }
         }
@@ -488,6 +537,7 @@ internal class FloatLinearInvariant private constructor(
     // Coupled discrete-real shifts along a satisfied mixed row let feasible descent trade a discrete choice
     // against a continuous slack variable in one move (for example, fixed-charge `b + x ≥ 1`).
     override fun proposeStructuredMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
+        if (state.realDefinitions?.isDefiningFactor(factorId) == true) return
         if (reification != Linear.Reification.NONE || realVars.isEmpty()) return
         if (op == LinearOp.NE || interval != null) return
         val sum = sumOf(state, factorId).value()

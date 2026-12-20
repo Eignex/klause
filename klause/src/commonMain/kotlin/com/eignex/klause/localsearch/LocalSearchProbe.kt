@@ -220,6 +220,12 @@ internal class LocalSearchProbe(
                 saveSlot(if (node.outIsBool) node.out else problem.numBoolVars + node.out)
             }
         }
+        val realDefs = state.realDefinitions
+        if (realDefs != null) {
+            realDefs.forEachAffected(state, move, net, affected) { _, realVar ->
+                saveSlot(problem.numBoolVars + problem.numIntVars + realVar)
+            }
+        }
         if (savedValues.size < slots.size) savedValues = LongArray(slots.size)
         for (i in 0 until slots.size) savedValues[i] = valueAt(slots[i])
         return affected

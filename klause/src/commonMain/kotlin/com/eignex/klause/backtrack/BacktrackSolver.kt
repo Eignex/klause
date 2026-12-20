@@ -20,9 +20,9 @@ import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.ResumableSolve
 import com.eignex.klause.solver.ResumableSolver
 import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SharedRootLpPoint
 import com.eignex.klause.solver.SearchInitializationCancelled
 import com.eignex.klause.solver.SearchStream
+import com.eignex.klause.solver.SharedRootLpPoint
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.Solver
 import com.eignex.klause.solver.SourceStrategy

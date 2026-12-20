@@ -128,6 +128,8 @@ class LocalSearchState private constructor(
     /** The problem's invariants, aliased so the hot LS loops read `factors` directly. */
     val factors: Array<out Invariant> = projection.invariants
     internal val hasSteppedInvariants: Boolean = factors.any { it is SteppedIntInvariant }
+    internal val realDefinitions: RealLinearDefinitions? =
+        RealLinearDefinitions.detect(problem, projection, factors)
 
     internal var phaseTimer: LocalSearchPhaseTimer? = null
     internal var inspectionWork: WorkMeter? = null

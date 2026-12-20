@@ -51,6 +51,12 @@ class SatisfiedStructured private constructor(
         if (total == 0) return
         when (scope) {
             Scope.Sampled -> {
+                if (total <= sampleCount) {
+                    for (fid in 0 until total) {
+                        if (!state.violated.contains(fid)) proposeAsOwner(state, fid, sink)
+                    }
+                    return
+                }
                 val elected = if (structuralFirst && sampleCount > 0) state.seeding.electedImplicit else null
                 repeat(sampleCount) { draw ->
                     val fid = if (draw == 0 && elected != null && elected.isNotEmpty()) {
