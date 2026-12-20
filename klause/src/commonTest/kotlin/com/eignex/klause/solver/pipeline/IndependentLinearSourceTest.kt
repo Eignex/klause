@@ -51,7 +51,10 @@ class IndependentLinearSourceTest {
             }))
 
             assertEquals(LinearSourceConclusion.OPTIMAL, result.linearSource?.conclusion)
-            assertEquals(BigFraction.ofLong(8), published.single())
+            val values = published.filterNotNull()
+            assertEquals(published.size, values.size)
+            assertEquals(BigFraction.ofLong(8), values.last())
+            for (i in 1 until values.size) assertEquals(true, values[i] < values[i - 1])
             val finite = assertIs<SourceExecutionResult.Finite>(result)
             val solved = assertIs<FiniteSolveOutcome.Completed>(finite.result.outcome)
             assertEquals(FiniteSolveVerdict.OPTIMAL, solved.verdict)

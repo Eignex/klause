@@ -95,20 +95,28 @@ coordinates. The scan includes guards and coordinates required by selected
 encoders. Its work and block count belong to the prepared view. Interruption
 withholds the partition. Connected models keep a single search.
 
-For separable finite satisfaction and linear optimization, each block receives
-compact declarations, root pins and domains, remapped factors and the selected
-engine. Unused declarations belong to the first block so their costs and values
-are accounted for once. A block minimizes its own terms with a private cutoff.
-The parent adds the objective constant once, sums available bounds and tests any
-optimality gap in parent units. A missing bound leaves the sum unknown.
-Enumeration, scoped strategy controls and opaque objectives retain whole-model
-execution because their contracts span the parent namespace.
+For separable finite satisfaction and linear optimization, root-fixed groups
+and root-optimal clausal groups are verified in batched checks before projecting
+the remaining active blocks. Unused discrete declarations take their optimal
+root values directly, while any unused real declarations stay with an active
+block. Active blocks run feasibility-only blocks first as satisfaction, then
+objective-bearing blocks smallest-first. Each active block receives compact
+declarations, root pins and domains, remapped factors and the selected engine,
+minimizing its own terms with a private cutoff. The parent adds the objective
+constant once, sums available bounds and tests any optimality gap in parent
+units. A missing bound leaves the sum unknown. Enumeration, scoped strategy
+controls and opaque objectives retain whole-model execution because their
+contracts span the parent namespace.
 
-The searches share the containing stop and node allowance. A single block
+The searches share the containing stop and node allowance. When multiple active
+objective blocks remain, a first-point pass gives every block without a point a
+bounded slice (pausing resumable searches once they land a point) before a
+second pass resumes unfinished blocks to prove optimality. A single block
 refutation suffices. Every block must supply a point before a parent point or
-ray can be published. Reconstruction and source acceptance apply to the joined
-point. Partial search statistics and each attempted block's outcome survive
-an interruption.
+ray can be published; once complete, each improving joined point is validated,
+retained and streamed immediately, and a validated incumbent survives later
+interruption. Partial search statistics and block outcomes survive an
+interruption.
 
 ### Rewrite representation controls
 

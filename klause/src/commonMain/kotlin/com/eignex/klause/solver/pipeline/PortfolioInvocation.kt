@@ -214,6 +214,25 @@ internal class PortfolioInvocation(
         }
     }
 
+    internal fun openSingleResumableSearch(cancellation: ExecutionControl): ResumableBlockSearch? {
+        check(!closed) { "portfolio invocation is closed" }
+        if (workers.size != 1 || controls.parallelism != 1 || optimizationIncumbents != null) return null
+        val worker = workers[0]
+        if (worker.family != ArmFamily.Backtrack || !worker.permitsSourceProofs ||
+            worker.improvementOnly || worker.auxiliaryProof
+        ) return null
+        val handle = worker.newResumableSearch({ Double.POSITIVE_INFINITY },
+            controls.cancellation.includingStop(cancellation)) ?: return null
+        return ResumableBlockSearch(
+            handle = handle,
+            workerLabel = worker.label,
+            completeSearchAdmitted = completeSearchAdmitted,
+            statsProvider = { withPreparationStats(handle.stats) },
+            nativeBoundProvider = { finiteObjectiveBound(nativeObjectiveBound, mapping = null) },
+            closeOwner = ::close,
+        )
+    }
+
     override fun close() {
         if (closed) return
         closed = true
