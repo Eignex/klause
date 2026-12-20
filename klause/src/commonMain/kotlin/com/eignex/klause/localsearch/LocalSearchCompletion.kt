@@ -1,6 +1,13 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.scheduling.Cumulative
+import com.eignex.klause.ir.LinearRow
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.authoredSize
+import com.eignex.klause.lp.ExactColumnValues
+import com.eignex.klause.lp.exactComparison
 import com.eignex.klause.solver.AssignmentCheckCapability
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.ScoringCapability
@@ -8,6 +15,8 @@ import com.eignex.klause.solver.executionCapabilities
 import com.eignex.klause.solver.result.CompletionRefutationStage
 import com.eignex.klause.solver.result.LocalSearchStatsSink
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BigFraction
 
 // An exact rational completion need not have a zero-violation floating representation.
 internal fun LocalSearchEngine.fixedDiscreteContinuous(state: LocalSearchState): Boolean {
@@ -30,13 +39,15 @@ internal fun LocalSearchEngine.decide(
     stats: LocalSearchStatsSink?,
     charge: (Long) -> Unit,
 ): Completion {
-    if (unscoredCandidateCheck == null && completion == null) return Completion.Witness(candidate)
+    if (unscoredCandidateCheck == null && completion == null && discreteFloatFactorIds.isEmpty()) {
+        return Completion.Witness(candidate)
+    }
     val checkBefore = unscoredCandidateCheck?.requiresReals == false
     val preliminary = if (checkBefore) {
         checkNotNull(unscoredCandidateCheck).check(candidate, state.assumptions, cancellation)
     } else Completion.Witness(candidate)
     val real = if (preliminary is Completion.Witness) {
-        completion?.complete(candidate, cancellation) ?: preliminary
+        completeCandidate(candidate, preliminary, cancellation)
     } else preliminary
     val compatible = if (real is Completion.Witness &&
         (real.sample.numBoolVars != candidate.numBoolVars || real.sample.numIntVars != candidate.numIntVars ||
@@ -69,6 +80,65 @@ internal fun LocalSearchEngine.decide(
         for (f in decided.factors) weights[f] += 1.0
     }
     return decided
+}
+
+private fun LocalSearchEngine.completeCandidate(
+    candidate: Sample,
+    preliminary: Completion.Witness,
+    cancellation: ExecutionControl,
+): Completion {
+    val completed = completion?.complete(candidate, cancellation) ?: preliminary
+    if (completed !is Completion.Witness || discreteFloatFactorIds.isEmpty()) return completed
+    val certified = checkDiscreteFloatFactors(problem, discreteFloatFactorIds, completed.sample, cancellation)
+    return when (certified) {
+        is Completion.Witness -> Completion.Witness(completed.sample, completed.work + certified.work)
+        is Completion.Refuted -> Completion.Refuted(certified.factors, completed.work + certified.work)
+        is Completion.Undecided -> Completion.Undecided(completed.work + certified.work)
+    }
+}
+
+private fun checkDiscreteFloatFactors(
+    problem: Problem,
+    factorIds: IntArray,
+    candidate: Sample,
+    cancellation: ExecutionControl,
+): Completion {
+    val values = object : ExactColumnValues {
+        override fun at(column: Int): BigFraction = BigFraction.of(candidate.exactIntValue(column), BIG_ONE)
+    }
+    var work = 0L
+    var refuted: MutableList<Int>? = null
+    for (id in factorIds) {
+        val factor = problem.factors[id] as Linear
+        val rows = if (factor.isImplied) {
+            val lit = factor.activatorLit
+            if (!Lit.evaluate(lit, candidate.boolValue(Lit.variable(lit)))) continue
+            checkNotNull(factor.guardedForm).rows
+        } else {
+            checkNotNull(factor.linearForm).rows
+        }
+        var ok = true
+        for (row in rows) {
+            val cost = row.authoredSize.toLong() + 1L
+            cancellation.charge(cost)
+            work += cost
+            if (cancellation()) return Completion.Undecided(work)
+            val active = row.activator == LinearRow.ALWAYS || candidate.boolValue(row.activator)
+            if (!row.exactComparison(0, active, candidate::boolValue).holdsAt(values)) {
+                ok = false
+                break
+            }
+        }
+        if (!ok) {
+            if (refuted == null) refuted = mutableListOf()
+            refuted.add(id)
+        }
+    }
+    return if (refuted == null) {
+        Completion.Witness(candidate, work)
+    } else {
+        Completion.Refuted(refuted.toIntArray(), work)
+    }
 }
 
 // Continue from the completion's exact point rather than the search's floating-point guess.

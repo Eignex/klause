@@ -2,6 +2,7 @@
 
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.objective.MutableObjectiveBound
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.movesource.GreedyInit
@@ -27,6 +28,7 @@ import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.search.FiniteFactorEnforcer
 import com.eignex.klause.solver.withSourceSemantics
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.arrays.emptyIntArray
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.math.round
@@ -102,6 +104,17 @@ internal class LocalSearchEngine(
         model.selection,
         (completion as? FiniteFactorEnforcer)?.enforcingFiniteFactors(problem).orEmpty(),
     ).takeIf { it.required }
+
+    // Without a completion provider, discrete-only Float64 rows must be certified exactly before publication
+    // so floating-point cancellation or integer-to-double rounding cannot pass an invalid witness.
+    internal val discreteFloatFactorIds: IntArray = if (completion != null) {
+        emptyIntArray()
+    } else {
+        problem.factors.indices.filter { id ->
+            val factor = problem.factors[id]
+            factor is Linear && factor.hasRealStorage && factor.realVars.isEmpty()
+        }.toIntArray()
+    }
 
     // Opt-in ratchet for violation-native arms: each feasible incumbent tightens this bound below it, so the
     // objective re-enters the violation set and the feasibility fight repairs it.
