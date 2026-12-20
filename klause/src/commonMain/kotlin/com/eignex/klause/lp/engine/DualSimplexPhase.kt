@@ -381,7 +381,7 @@ internal class DualSimplexPhase(
                         valueUpdates++
                     }
                 }
-                PivotFold.REBUILT -> {
+                PivotFold.REBUILT, PivotFold.RESIDUAL_REBUILT -> {
                     pricingState.resetReference()
                     reducedPricing.clear()
                 }

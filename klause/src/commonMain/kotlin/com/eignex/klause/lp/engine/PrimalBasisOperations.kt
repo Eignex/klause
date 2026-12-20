@@ -15,9 +15,10 @@ internal interface SimplexPhasePricing {
 internal interface PrimalBasisOperations : SimplexPhasePricing {
     fun basicValues(out: DoubleArray): DoubleArray
     fun transposeGradient(gradient: DoubleArray, out: DoubleArray)
+    fun pivotalRow(row: Int): IndexedVector
     fun spike(column: Int): IndexedVector
     fun refactorAtSafePoint(): PrimalPhaseRefactor?
-    fun foldPivot(row: Int, entering: Int, leaving: Int): PivotFold
+    fun foldPivot(row: Int, entering: Int, leaving: Int, withPivotEta: Boolean = false): PivotFold
 }
 
 internal enum class PrimalPhaseRefactor {
@@ -42,6 +43,9 @@ internal enum class PivotFold {
 
     // The refactor policy rebuilt the same basis.
     REBUILT,
+
+    // A residual quality trigger rebuilt the same basis; primal phases spend the shared restart budget.
+    RESIDUAL_REBUILT,
 
     // Numerical repair installed a different ordered basis; iteration-local state must be abandoned.
     BASIS_CHANGED,

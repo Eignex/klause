@@ -240,12 +240,22 @@ internal class RevisedSimplex(
         override fun objectiveDuals(): DoubleArray = duals()
         override fun columnProducts(values: DoubleArray): DoubleArray = this@RevisedSimplex.columnProducts(values)
         override fun chargeColumn(column: Int) = this@RevisedSimplex.chargeColumn(column)
+        override fun pivotalRow(row: Int): IndexedVector {
+            this@RevisedSimplex.pivotalRow(row)
+            return pivotEtaVec
+        }
         override fun spike(column: Int): IndexedVector {
             this@RevisedSimplex.spike(column)
             return spikeVec
         }
-        override fun foldPivot(row: Int, entering: Int, leaving: Int): PivotFold =
-            this@RevisedSimplex.foldPivot(row, entering, leaving, withPivotEta = false)
+        override fun foldPivot(row: Int, entering: Int, leaving: Int, withPivotEta: Boolean): PivotFold =
+            this@RevisedSimplex.foldPivot(row, entering, leaving, withPivotEta = withPivotEta).let { fold ->
+                if (fold == PivotFold.REBUILT && lastSafePointTrigger == EngineRefactorTrigger.RESIDUAL) {
+                    PivotFold.RESIDUAL_REBUILT
+                } else {
+                    fold
+                }
+            }
 
         override fun refactorAtSafePoint(): PrimalPhaseRefactor? = when (refactorAtQualitySafePoint()) {
             null -> null
@@ -980,6 +990,7 @@ internal class RevisedSimplex(
             quality = pendingSolveQuality.also { pendingSolveQuality = null },
         )
         if (trigger == null) return PivotFold.UPDATED
+        lastSafePointTrigger = trigger
         val reason = trigger.refactorReason()
         return when (refactorize(reason)) {
             SimplexBasisRefactor.UNCHANGED -> PivotFold.REBUILT
@@ -2095,7 +2106,7 @@ internal class RevisedSimplex(
             progress.dualIterations++
             observations.numericalMetrics.singletonStarts++
             when (foldPivot(row, q, leaving, withPivotEta = false)) {
-                PivotFold.UPDATED, PivotFold.REBUILT -> Unit
+                PivotFold.UPDATED, PivotFold.REBUILT, PivotFold.RESIDUAL_REBUILT -> Unit
                 PivotFold.BASIS_CHANGED -> return IterationResult.BASIS_CHANGED
                 PivotFold.FAILED -> return IterationResult.FAILED
             }
@@ -2195,7 +2206,7 @@ internal class RevisedSimplex(
             // No pivotal row here: this is a designated primal-style pivot, so the solver computes the
             // transposed solve itself if its update needs one.
             when (foldPivot(r, sc, evicted, withPivotEta = false)) {
-                PivotFold.UPDATED, PivotFold.REBUILT -> Unit
+                PivotFold.UPDATED, PivotFold.REBUILT, PivotFold.RESIDUAL_REBUILT -> Unit
                 PivotFold.BASIS_CHANGED -> return IterationResult.BASIS_CHANGED
                 PivotFold.FAILED -> return IterationResult.FAILED
             }
@@ -3043,7 +3054,9 @@ internal class RevisedSimplex(
             basicValues(beta)
             if (!primalFeasible(beta)) return null // phase-1 could not reach feasibility
         }
-        return when (primalPhases.optimize(model, numerical, progress, beta, primalPricingTolerance)) {
+        return when (primalPhases.optimize(
+            model, numerical, progress, beta, primalPricingTolerance, rowPtr, rowCols, rowVals,
+        )) {
             PrimalPhaseResult.COMPLETE -> {
                 if (model.exactState == null && !primalFeasible(beta)) {
                     numericalFailure = true

@@ -150,6 +150,63 @@ class RevisedSimplexPrimalTest {
             assertEquals(5, solver.lastMetrics.numericalRecoveryRefactorizations)
         }
     }
+
+    @Test
+    fun `phase two should carry basic values and duals across pivots and bound flips`() {
+        val builder = LpBuilder()
+        val flipped = builder.addVar(0L, 1L, cost = -20L)
+        val vars = IntArray(6) { builder.addVar(0L, 10L, cost = -(it + 1).toLong()) }
+        builder.addRow(intArrayOf(flipped), longArrayOf(1L), Relation.LE, 5L)
+        for (i in vars.indices) {
+            if (i == 0) {
+                builder.addRow(intArrayOf(vars[0]), longArrayOf(1L), Relation.LE, 2L)
+            } else {
+                builder.addRow(intArrayOf(vars[i - 1], vars[i]), longArrayOf(-1L, 1L), Relation.LE, 2L)
+            }
+        }
+        val model = builder.build(Sense.MINIMIZE)
+
+        RevisedSimplex(
+            model,
+            scalingOptions = LpScalingOptions(enabled = false),
+        ).use { solver ->
+            solver.enableProgressTrace()
+            val result = assertNotNull(solver.solvePrimal())
+            val checked = verifyExactBasis(model, result.basis)
+            val trace = assertNotNull(solver.progressTrace)
+
+            assertTrue(result.pivots >= 5, "expected at least 5 pivots, got ${result.pivots}")
+            assertEquals(2, trace.basisSolves[SimplexBasisOperation.DENSE_FTRAN])
+            val transposeSolves = solver.lastMetrics.objectiveTransposeSolves
+            assertTrue(
+                transposeSolves < result.pivots.toLong(),
+                "expected carried duals across ${result.pivots} pivots, got $transposeSolves",
+            )
+            assertTrue(trace.primalValueUpdates >= result.pivots)
+            assertEquals(VarStatus.AT_UPPER, result.basis.status[flipped])
+            assertTrue(checked.complementary)
+            assertEquals(assertNotNull(checked.bound).value.toDouble(), result.objective, 1e-9)
+        }
+    }
+
+    @Test
+    fun `phase two should refresh carried state before reporting unboundedness`() {
+        val builder = LpBuilder()
+        val bounded = builder.addVar(0L, 5L, cost = -10L)
+        val open = builder.addRealVar(0.0, Double.POSITIVE_INFINITY, cost = -1.0)
+        builder.addRow(intArrayOf(bounded), longArrayOf(1L), Relation.LE, 2L)
+        builder.addRow(intArrayOf(bounded, open), longArrayOf(1L, -1L), Relation.LE, 5L)
+        val model = builder.build(Sense.MINIMIZE)
+
+        RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->
+            assertNull(solver.solvePrimal())
+
+            assertEquals(LpFloatTermination.UNBOUNDED_CANDIDATE, solver.lastTermination)
+            assertTrue(solver.lastPivots >= 1)
+            val recession = assertNotNull(solver.floatRecession)
+            assertTrue(recession.direction[open] > 0.0)
+        }
+    }
 }
 
 private class PersistentlyBadQualitySolver(private val delegate: BasisSolver) : BasisSolver by delegate {

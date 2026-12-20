@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.engine
 
+import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.util.arrays.argsortBy
 import kotlin.math.abs
 
@@ -24,7 +25,7 @@ internal class PrimalPhaseOneRatio(rows: Int) {
         numerical: LpScalingView,
         headings: IntArray,
         beta: DoubleArray,
-        alpha: DoubleArray,
+        spike: IndexedVector,
         direction: Double,
         range: Double,
         tolerance: Double,
@@ -32,10 +33,10 @@ internal class PrimalPhaseOneRatio(rows: Int) {
     ): PrimalPhaseOneStep? {
         count = 0
         var slope = 0.0
-        work.add(8L * headings.size)
-        for (i in headings.indices) {
-            val rate = -alpha[i] * direction
-            if (abs(rate) < tolerance) continue
+        work.add(8L * spike.count + 1L)
+        spike.forEachStored { i, alphaI ->
+            val rate = -alphaI * direction
+            if (abs(rate) < tolerance) return@forEachStored
             val column = headings[i]
             if (model.hasFiniteLower(column)) {
                 val lower = numerical.lowerD(column)
@@ -60,7 +61,10 @@ internal class PrimalPhaseOneRatio(rows: Int) {
             remaining = remaining ushr 1
         }
         work.add(count.toLong() * (4L + 2L * levels))
-        val sorted = argsortBy(count, order, scratch) { a, b -> times[a].compareTo(times[b]) }
+        val sorted = argsortBy(count, order, scratch) { a, b ->
+            val cmp = times[a].compareTo(times[b])
+            if (cmp != 0) cmp else slots[a].compareTo(slots[b])
+        }
         var position = 0
         while (position < count) {
             val first = sorted[position]
@@ -71,8 +75,12 @@ internal class PrimalPhaseOneRatio(rows: Int) {
             val passed = position
             do {
                 val event = sorted[position++]
-                slope += abs(alpha[slots[event]])
-                if (abs(alpha[slots[event]]) > abs(alpha[slots[selected]])) selected = event
+                val eventSlot = slots[event]
+                val selectedSlot = slots[selected]
+                val eventMag = abs(spike[eventSlot])
+                val selectedMag = abs(spike[selectedSlot])
+                slope += eventMag
+                if (eventMag > selectedMag || (eventMag == selectedMag && eventSlot < selectedSlot)) selected = event
             } while (position < count && times[sorted[position]] <= length + tolerance)
             // Bound crossings increase the slope of the convex sum of basic-bound violations.
             if (slope >= -tolerance) {

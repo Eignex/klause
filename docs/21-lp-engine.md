@@ -34,9 +34,8 @@ retirement even when close fails. `SimplexPricingState` owns Devex weights and
 `SimplexObservations` per-solve counters. `PrimalSimplexPhases` owns feasibility
 repair and objective iteration through a narrow basis-operations contract, sharing
 the workspace and seated basis. `DualSimplexPhase` owns dual iteration, leaving
-selection, Devex correction and bound-flipping entering selection. Basis operations
-return the retained indexed spike used by incremental values and pivot updates;
-dense ratio scans gather that same carrier in row order.
+selection, Devex correction and bound-flipping entering selection. Basis operations return the retained indexed spike used by sparse ratio scans,
+incremental values and pivot updates.
 The four triangular solves of a factorization share one private set of reach
 buffers. Each reach clears its touched marks before the next solve can use them.
 `SimplexArtificialBounds` owns boxed-dual seats
@@ -123,12 +122,18 @@ selected block keep their logical columns. The usual refactor and dual feasibili
 proposal within the solve allowance. Source claims still require exact certification.
 
 Primal feasibility repair minimizes the convex sum of basic-bound violations
-along an entering edge. It passes bound crossings while the directional slope
+along an entering edge. Both primal phases scan the entering spike sparsely in
+their ratio tests, with deterministic tie-breaking independent of sparse visit
+order. Feasibility repair passes bound crossings while the directional slope
 remains negative, then pivots at the minimizing crossing or flips the entering
 column at its opposite side. Tied crossings prefer a larger pivot. The entering
 spike updates basic values between fresh RHS solves, with a refresh after eight
 updates or a factor rebuild. Feasibility and terminal pricing are rechecked on
 fresh values; a positive residual infeasibility never supplies a primal point.
+Primal objective iteration also carries basic values across bound flips and
+pivots and carries duals and reduced costs across pivots using the pivotal row,
+refreshing after eight updates, a factor rebuild, drift rejection or before
+accepting optimality, unboundedness or a small-pivot bail.
 
 Unboxed dual solves carry basic values between pivots using the entering spike.
 They refresh after eight pivots or a factor rebuild, and before committing bound
