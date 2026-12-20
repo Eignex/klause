@@ -3,6 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.DeducedRestrictions
 import com.eignex.util.arrays.binarySearchInt
+import com.eignex.util.arrays.binarySearchLong
 import com.eignex.util.arrays.emptyBooleanArray
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
@@ -193,41 +194,11 @@ sealed interface PropagationResult {
         }
 
         /**
-         * Union with [other]: bounds take the tighter value, holes union, and a variable pinned in the union leaves
-         * the bound and hole sets.
+         * Conjunction with [other]: conflicting assignments or empty narrowed domains return [Unsat], bounds take
+         * the tighter value, holes union, survivor sets intersect, and a variable pinned in the union leaves the
+         * bound, hole and set tables.
          */
-        fun merge(other: Implied): Implied {
-            val bools = MutableIntObjectMap<Boolean>()
-            forEachBool { k, v -> bools.put(k, v) }
-            other.forEachBool { k, v -> bools.put(k, v) }
-            val ints = MutableIntLongMap()
-            forEachInt { k, v -> ints.put(k, v) }
-            other.forEachInt { k, v -> ints.put(k, v) }
-            val mins = MutableIntLongMap()
-            forEachIntMin { k, v -> mins.put(k, v) }
-            other.forEachIntMin { k, v -> mins.put(k, maxOf(mins.getOrDefault(k, Long.MIN_VALUE), v)) }
-            val maxes = MutableIntLongMap()
-            forEachIntMax { k, v -> maxes.put(k, v) }
-            other.forEachIntMax { k, v -> maxes.put(k, minOf(maxes.getOrDefault(k, Long.MAX_VALUE), v)) }
-            val holes = MutableIntObjectMap<LongHashSet>()
-            forEachIntHole { id, v -> holes.getOrPut(id) { LongHashSet() }.add(v) }
-            other.forEachIntHole { id, v -> holes.getOrPut(id) { LongHashSet() }.add(v) }
-            // Set restrictions intersect. An empty intersection is kept: it signals infeasibility on apply, as
-            // crossed bounds do.
-            val sets = MutableIntObjectMap<LongArray>()
-            forEachIntSet { id, s -> sets.put(id, s) }
-            other.forEachIntSet { id, t ->
-                val existing = sets[id]
-                sets.put(id, if (existing == null) t else intersectSorted(existing, t))
-            }
-            ints.forEach { k, _ ->
-                mins.remove(k)
-                maxes.remove(k)
-                holes.remove(k)
-                sets.remove(k)
-            }
-            return build(bools, ints, mins, maxes, holes, sets)
-        }
+        fun merge(other: Implied): PropagationResult = ImpliedMerger(this, other).merge()
 
         /** This implied set with int [v]'s lower bound raised to at least [newMin]. */
         fun withMin(v: Int, newMin: Long): Implied {
@@ -284,29 +255,9 @@ sealed interface PropagationResult {
             return m
         }
 
-        private fun intersectSorted(a: LongArray, b: LongArray): LongArray {
-            val out = LongArrayList(minOf(a.size, b.size))
-            var i = 0
-            var j = 0
-            while (i < a.size && j < b.size) {
-                when {
-                    a[i] < b[j] -> i++
-
-                    a[i] > b[j] -> j++
-
-                    else -> {
-                        out.add(a[i])
-                        i++
-                        j++
-                    }
-                }
-            }
-            return out.toLongArray()
-        }
-
         /** Shared [PropagationResult] instances. */
         companion object {
-            private fun build(
+            internal fun build(
                 bools: MutableIntObjectMap<Boolean>,
                 ints: MutableIntLongMap,
                 mins: MutableIntLongMap,
@@ -415,4 +366,199 @@ sealed interface PropagationResult {
         // Null at level 0, inside an assumption seed, or in a backend that does not run the analyzer.
         internal val learnedClause: ConflictAnalyzer.AnalysisResult? = null,
     ) : PropagationResult
+}
+
+private class ImpliedMerger(
+    private val left: PropagationResult.Implied,
+    private val right: PropagationResult.Implied,
+) {
+    private val bools = MutableIntObjectMap<Boolean>()
+    private val ints = MutableIntLongMap()
+    private val mins = MutableIntLongMap()
+    private val maxes = MutableIntLongMap()
+    private val holes = MutableIntObjectMap<LongHashSet>()
+    private val sets = MutableIntObjectMap<LongArray>()
+
+    fun merge(): PropagationResult {
+        val consistent = mergeBools() &&
+            mergeInts() &&
+            mergeSets() &&
+            applyBoundsAndHoles()
+        return if (consistent) {
+            PropagationResult.Implied.build(bools, ints, mins, maxes, holes, sets)
+        } else {
+            PropagationResult.Unsat()
+        }
+    }
+
+    private fun applyBoundsAndHoles(): Boolean {
+        left.forEachIntMin { k, v -> mins.put(k, v) }
+        right.forEachIntMin { k, v -> mins.put(k, maxOf(mins.getOrDefault(k, Long.MIN_VALUE), v)) }
+        left.forEachIntMax { k, v -> maxes.put(k, v) }
+        right.forEachIntMax { k, v -> maxes.put(k, minOf(maxes.getOrDefault(k, Long.MAX_VALUE), v)) }
+        left.forEachIntHole { id, v -> holes.getOrPut(id) { LongHashSet() }.add(v) }
+        right.forEachIntHole { id, v -> holes.getOrPut(id) { LongHashSet() }.add(v) }
+        return validateAndStripPinnedInts() &&
+            narrowSurvivorSets() &&
+            snapLowerBoundsPastHoles() &&
+            snapUpperBoundsPastHoles() &&
+            resolveTightBounds() &&
+            trimHolesOutsideBounds()
+    }
+
+    private fun mergeBools(): Boolean {
+        left.forEachBool { k, v -> bools.put(k, v) }
+        right.forEachBool { k, v ->
+            val existing = bools[k]
+            if (existing != null && existing != v) return false
+            bools.put(k, v)
+        }
+        return true
+    }
+
+    private fun mergeInts(): Boolean {
+        left.forEachInt { k, v -> ints.put(k, v) }
+        right.forEachInt { k, v ->
+            if (ints.containsKey(k) && ints.getOrDefault(k, 0L) != v) return false
+            ints.put(k, v)
+        }
+        return true
+    }
+
+    private fun mergeSets(): Boolean {
+        left.forEachIntSet { id, s ->
+            if (s.isEmpty()) return false
+            sets.put(id, s)
+        }
+        right.forEachIntSet { id, t ->
+            val existing = sets[id]
+            val merged = if (existing == null) t else intersectSorted(existing, t)
+            if (merged.isEmpty()) return false
+            sets.put(id, merged)
+        }
+        return true
+    }
+
+    private fun validateAndStripPinnedInts(): Boolean {
+        var consistent = true
+        ints.forEach { k, value ->
+            if (mins.containsKey(k) && value < mins.getOrDefault(k, Long.MIN_VALUE)) consistent = false
+            if (maxes.containsKey(k) && value > maxes.getOrDefault(k, Long.MAX_VALUE)) consistent = false
+            if (holes[k]?.contains(value) == true) consistent = false
+            val survivors = sets[k]
+            if (survivors != null && survivors.binarySearchLong(value) < 0) consistent = false
+            mins.remove(k)
+            maxes.remove(k)
+            holes.remove(k)
+            sets.remove(k)
+        }
+        return consistent
+    }
+
+    private fun narrowSurvivorSets(): Boolean {
+        for (k in sets.sortedKeys()) {
+            val raw = sets.getValue(k)
+            val lo = if (mins.containsKey(k)) mins.getOrDefault(k, Long.MIN_VALUE) else Long.MIN_VALUE
+            val hi = if (maxes.containsKey(k)) maxes.getOrDefault(k, Long.MAX_VALUE) else Long.MAX_VALUE
+            val kept = filterSurvivors(raw, lo, hi, holes[k])
+            if (kept.isEmpty()) return false
+            mins.remove(k)
+            maxes.remove(k)
+            holes.remove(k)
+            if (kept.size == 1) {
+                sets.remove(k)
+                ints.put(k, kept[0])
+            } else {
+                sets.put(k, kept)
+            }
+        }
+        return true
+    }
+
+    private fun filterSurvivors(raw: LongArray, lo: Long, hi: Long, forbidden: LongHashSet?): LongArray {
+        if (lo == Long.MIN_VALUE && hi == Long.MAX_VALUE && forbidden == null) return raw
+        val out = LongArrayList(raw.size)
+        for (v in raw) {
+            if (v in lo..hi && forbidden?.contains(v) != true) out.add(v)
+        }
+        return out.toLongArray()
+    }
+
+    private fun snapLowerBoundsPastHoles(): Boolean {
+        for (k in mins.sortedKeys()) {
+            val forbidden = holes[k] ?: continue
+            var lo = mins.getOrDefault(k, Long.MIN_VALUE)
+            while (lo in forbidden) {
+                if (lo == Long.MAX_VALUE) return false
+                lo++
+            }
+            mins.put(k, lo)
+        }
+        return true
+    }
+
+    private fun snapUpperBoundsPastHoles(): Boolean {
+        for (k in maxes.sortedKeys()) {
+            val forbidden = holes[k] ?: continue
+            var hi = maxes.getOrDefault(k, Long.MAX_VALUE)
+            while (hi in forbidden) {
+                if (hi == Long.MIN_VALUE) return false
+                hi--
+            }
+            maxes.put(k, hi)
+        }
+        return true
+    }
+
+    private fun resolveTightBounds(): Boolean {
+        for (k in mins.sortedKeys()) {
+            if (!maxes.containsKey(k)) continue
+            val lo = mins.getOrDefault(k, Long.MIN_VALUE)
+            val hi = maxes.getOrDefault(k, Long.MAX_VALUE)
+            if (lo > hi) return false
+            if (lo == hi) {
+                mins.remove(k)
+                maxes.remove(k)
+                holes.remove(k)
+                ints.put(k, lo)
+            }
+        }
+        return true
+    }
+
+    private fun trimHolesOutsideBounds(): Boolean {
+        for (k in holes.sortedKeys()) {
+            val hasMin = mins.containsKey(k)
+            val hasMax = maxes.containsKey(k)
+            if (!hasMin && !hasMax) continue
+            val lo = if (hasMin) mins.getOrDefault(k, Long.MIN_VALUE) else Long.MIN_VALUE
+            val hi = if (hasMax) maxes.getOrDefault(k, Long.MAX_VALUE) else Long.MAX_VALUE
+            val filtered = LongHashSet()
+            holes.getValue(k).forEach { value ->
+                if ((!hasMin || value > lo) && (!hasMax || value < hi)) filtered.add(value)
+            }
+            if (filtered.isEmpty()) holes.remove(k) else holes.put(k, filtered)
+        }
+        return true
+    }
+
+    private fun intersectSorted(a: LongArray, b: LongArray): LongArray {
+        val out = LongArrayList(minOf(a.size, b.size))
+        var i = 0
+        var j = 0
+        while (i < a.size && j < b.size) {
+            when {
+                a[i] < b[j] -> i++
+
+                a[i] > b[j] -> j++
+
+                else -> {
+                    out.add(a[i])
+                    i++
+                    j++
+                }
+            }
+        }
+        return out.toLongArray()
+    }
 }

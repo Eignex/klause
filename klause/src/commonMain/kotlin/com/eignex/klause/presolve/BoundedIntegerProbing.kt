@@ -153,7 +153,9 @@ internal object BoundedIntegerProbing {
                 val exclusion = session.equalityLit(variable, value, positive = false)
                 val repair = session.addLearnedClause(Clause(intArrayOf(exclusion)), lbd = 1, permanent = true)
                 if (repair is PropagationResult.Unsat) return repair
-                acc = acc.merge(repair as PropagationResult.Implied)
+                val merged = acc.merge(repair as PropagationResult.Implied)
+                if (merged is PropagationResult.Unsat) return merged
+                acc = merged as PropagationResult.Implied
                 if (session.fixpointCancelled || cancellation()) stopped = true
             } else {
                 session.popLast()

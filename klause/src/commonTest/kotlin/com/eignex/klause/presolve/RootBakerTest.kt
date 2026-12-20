@@ -504,9 +504,11 @@ class RootBakerTest {
         val baked = assertIs<PropagationResult.Implied>(
             bake(p, BakeConfig(probeIntBounds = true, probeIntHoles = true)),
         )
-        val xHoles = mutableSetOf<Long>()
-        baked.forEachIntHole { id, v -> if (id == 0) xHoles.add(v) }
-        assertEquals(setOf(1L, 2L), xHoles)
+        val deductions = baked.toAssumptions().deductions
+        assertTrue(deductions.admitsInt(0, 0L))
+        assertFalse(deductions.admitsInt(0, 1L))
+        assertFalse(deductions.admitsInt(0, 2L))
+        assertTrue(deductions.admitsInt(0, 3L))
     }
 
     @Test
