@@ -49,17 +49,37 @@ internal object CorpusFeaturesSuite : BenchSuite {
             ?.map(String::trim)
             ?.filter(String::isNotEmpty)
             ?.toSet()
-        val inputs = index.files
-            .filter { !it.path.endsWith(CorpusFiles.SUFFIX) }
+        val plainEntries = index.files.filter { !it.path.endsWith(CorpusFiles.SUFFIX) }.sortedBy { it.path }
+        val modelEntries = plainEntries
             .filter { filterPaths == null || it.path in filterPaths }
             .filter { entry ->
                 val ext = entry.path.substringAfterLast('.', "")
                 val format = CommittedCorpusFeatures.formatForExtension(ext)
                 format != null && !(format == Format.SMTLIB && collection.startsWith("smtlib-qf_"))
             }
-            .sortedBy { it.path }
-            .map { entry -> BenchInput("$collection/${entry.path}", BenchInputRoot.CORPUS, "model", entry.sha256) }
-        require(inputs.isNotEmpty()) { "collection '$collection' has no source-dependent models" }
+        require(modelEntries.isNotEmpty()) { "collection '$collection' has no source-dependent models" }
+        val modelPaths = modelEntries.map { it.path }.toSet()
+        val mznModels = modelEntries.filter { it.path.substringAfterLast('.', "").lowercase() == "mzn" }
+        // Stage sibling and collection-include MiniZinc files alongside filtered models so local includes resolve.
+        val dependencyInputs = if (mznModels.isNotEmpty()) {
+            val siblingDirs = mznModels.map { it.path.substringBeforeLast('/', "") }.toSet()
+            val includePrefixes = CommittedCorpusFeatures.includeDirPaths(collection).map { "$it/" }
+            plainEntries
+                .filter { it.path !in modelPaths }
+                .filter { entry ->
+                    val dir = entry.path.substringBeforeLast('/', "")
+                    val isMznSupport = entry.path.endsWith(".mzn") || entry.path.endsWith(".mzn.model")
+                    isMznSupport && (dir in siblingDirs || includePrefixes.any(entry.path::startsWith))
+                }
+                .map { entry ->
+                    BenchInput("$collection/${entry.path}", BenchInputRoot.CORPUS, "dependency", entry.sha256)
+                }
+        } else {
+            emptyList()
+        }
+        val inputs = modelEntries.map { entry ->
+            BenchInput("$collection/${entry.path}", BenchInputRoot.CORPUS, "model", entry.sha256)
+        } + dependencyInputs
         return listOf(
             BenchCase(
                 id = "corpus-features/$collection",
@@ -80,7 +100,15 @@ internal object CorpusFeaturesSuite : BenchSuite {
         val collection = case.parameters.getValue("collection")
         val prefix = "$collection/"
         LabInputs.verify(case, context, cacheDirectory = null)
-        val entries = case.inputs.map { input ->
+        val collectionRoot = context.corpusDirectory?.resolve(collection)?.toFile()
+        val includeDirs = if (collectionRoot != null) {
+            CommittedCorpusFeatures.includeDirPaths(collection)
+                .map { collectionRoot.resolve(it) }
+                .filter { it.isDirectory }
+        } else {
+            emptyList()
+        }
+        val entries = case.inputs.filter { it.role == "model" }.map { input ->
             require(input.root == BenchInputRoot.CORPUS && input.path.startsWith(prefix))
             val relPath = input.path.removePrefix(prefix)
             val ext = relPath.substringAfterLast('.', "")
@@ -88,7 +116,7 @@ internal object CorpusFeaturesSuite : BenchSuite {
                 "unsupported model extension: $relPath"
             }
             val file = LabInputs.path(input, context).toFile()
-            val features = InstanceClassifier.classifyFile(format, file)
+            val features = InstanceClassifier.classifyFile(format, file, includeDirs)
             CorpusFeatureEntry(relPath, features.structure, features.logic, features.themes)
         }
         val table = CorpusFeatureTable(collection, entries)

@@ -68,6 +68,8 @@ internal object CommittedCorpusFeatures {
 
     fun formatForExtension(ext: String): Format? = FORMAT_BY_EXTENSION[ext.lowercase()]
 
+    fun includeDirPaths(id: String): List<String> = COLLECTION_INCLUDE_DIRS[id].orEmpty()
+
     fun file(workspace: File, id: String): File = File(workspace, "$DIRECTORY/$id.tsv.gz")
 
     fun load(
@@ -78,9 +80,9 @@ internal object CommittedCorpusFeatures {
         val key =
             CacheKey(target.toPath().toAbsolutePath().normalize().toString(), target.lastModified(), target.length())
         return cache.computeIfAbsent(key) {
-            val lines = GZIPInputStream(target.inputStream()).bufferedReader().use { it.readLines() }
+            val lines = GZIPInputStream(target.inputStream()).bufferedReader().use { reader -> reader.readLines() }
             require(lines.firstOrNull() == HEADER) { "committed corpus features '$id' has no header" }
-            val entries = lines.drop(1).filter { it.isNotEmpty() }.map { line ->
+            val entries = lines.drop(1).filter { line -> line.isNotEmpty() }.map { line ->
                 val fields = line.split('\t')
                 require(fields.size == 4) { "committed corpus features '$id' has a malformed line" }
                 val themes = fields[3].split(',').map(String::trim).filter(String::isNotEmpty).toSet()

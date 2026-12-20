@@ -15,7 +15,7 @@ internal data class InstanceFeatures(
     val numGlobal: Int,
     val numLinear: Int,
     val boolHeavy: Boolean,
-    // An SMT-LIB `(set-logic …)` or the MPS/LP integrality class (`MIP`/`LP`); blank for formats classified by structure.
+    // An SMT-LIB `(set-logic …)` or the MPS/LP integrality class (`MIP`/`LP`); blank when classified by structure.
     val logic: String = "",
     // Named problem sets are drawn per theme.
     val themes: Set<String> = emptySet(),
@@ -132,11 +132,11 @@ internal object InstanceClassifier {
 
     fun classifyFile(format: Format, file: File, includeDirs: List<File> = emptyList()): InstanceFeatures =
         when (format) {
-        Format.MPS -> CorpusFiles.open(file).bufferedReader().use { reader -> mpsLines(reader.lineSequence()) }
-        Format.XCSP3 -> CorpusFiles.open(file).bufferedReader().use { reader -> xcsp3Lines(reader.lineSequence()) }
-        Format.MINIZINC -> fromSource(Format.MINIZINC, readMinizincWithIncludes(file, includeDirs))
-        else -> fromSource(format, CorpusFiles.readText(file))
-    }
+            Format.MPS -> CorpusFiles.open(file).bufferedReader().use { reader -> mpsLines(reader.lineSequence()) }
+            Format.XCSP3 -> CorpusFiles.open(file).bufferedReader().use { reader -> xcsp3Lines(reader.lineSequence()) }
+            Format.MINIZINC -> fromSource(Format.MINIZINC, readMinizincWithIncludes(file, includeDirs))
+            else -> fromSource(format, CorpusFiles.readText(file))
+        }
 
     fun fromSource(format: Format, text: String): InstanceFeatures {
         if (format == Format.MPS) return mpsLines(text.lineSequence())
@@ -445,7 +445,7 @@ internal object InstanceClassifier {
     private fun amplNl(fmt: String, text: String): InstanceFeatures {
         val lines = text.lineSequence().take(7).map { it.substringBefore('#').trim() }.toList()
         val nlCounts = lines.getOrNull(2)?.split(WHITESPACE_REGEX)?.mapNotNull(String::toIntOrNull).orEmpty()
-        val discreteCounts = lines.getOrNull(5)?.split(WHITESPACE_REGEX)?.mapNotNull(String::toIntOrNull).orEmpty()
+        val discreteCounts = lines.getOrNull(6)?.split(WHITESPACE_REGEX)?.mapNotNull(String::toIntOrNull).orEmpty()
         val nonlinear = nlCounts.any { it > 0 }
         val integer = discreteCounts.any { it > 0 }
         val logic = if (integer) "MIP" else "LP"

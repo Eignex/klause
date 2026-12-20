@@ -151,4 +151,38 @@ class CorpusFeaturesTest {
             root.toFile().deleteRecursively()
         }
     }
+
+    @Test
+    fun `corpus features bench adapter stages sibling minizinc includes when filtering paths`() {
+        val root = Files.createTempDirectory("corpus-features-mzn")
+        val workspace = root.resolve("ws").toFile().apply { mkdirs() }
+        val corpusRoot = root.resolve("corpus").toFile().apply { mkdirs() }
+        val out = root.resolve("out").apply { Files.createDirectories(this) }
+        val savedWorkspace = System.getProperty("klause.workspace.root")
+        try {
+            val col = corpusRoot.resolve("demo").apply { mkdirs() }
+            val dir = col.resolve("2010/bacp").apply { mkdirs() }
+            dir.resolve("curriculum.mzn.model").writeText("var int: total;\nconstraint all_different([total]);\n")
+            dir.resolve("bacp-1.mzn").writeText("include \"curriculum.mzn.model\";\nconstraint total >= 0;\n")
+            CommittedCorpusIndexes.write(CommittedCorpusIndexes.fromSources("demo", col), workspace)
+            System.setProperty("klause.workspace.root", workspace.path)
+
+            val cases = CorpusFeaturesSuite.plan(
+                BenchRequest(mapOf("collection" to "demo", "paths" to "2010/bacp/bacp-1.mzn")),
+            )
+            val result = CorpusFeaturesSuite.run(
+                cases.single(),
+                BenchContext(out, worktree = workspace.toPath(), corpusDirectory = corpusRoot.toPath()),
+            )
+            val loaded = assertNotNull(CommittedCorpusFeatures.load("demo", out.toFile()))
+
+            assertEquals(BenchStatus.SUCCESS, result.status)
+            assertEquals(listOf("2010/bacp/bacp-1.mzn"), loaded.entries.map { it.path })
+            assertEquals(setOf("globals", "open-int"), loaded.entry("2010/bacp/bacp-1.mzn")?.themes)
+        } finally {
+            if (savedWorkspace == null) System.clearProperty("klause.workspace.root")
+            else System.setProperty("klause.workspace.root", savedWorkspace)
+            root.toFile().deleteRecursively()
+        }
+    }
 }

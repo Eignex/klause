@@ -3,6 +3,7 @@ package com.eignex.klause.bench.metric
 import com.eignex.klause.bench.catalog.Format
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -138,7 +139,7 @@ class InstanceClassifierTest {
 
     @Test
     fun `minizinc file classification follows local includes and recognizes global variants`() {
-        val dir = java.nio.file.Files.createTempDirectory("mzn-classify").toFile()
+        val dir = Files.createTempDirectory("mzn-classify").toFile()
         try {
             dir.resolve("shared.mzn.model").writeText(
                 "var int: total;\nconstraint global_cardinality_closed([total], [1], [0], [1]);\n",
@@ -198,5 +199,24 @@ class InstanceClassifierTest {
             setOf("arrays", "bitvectors"),
             InstanceClassifier.classifyDeclared(Format.SMTLIB, "smtlib-qf_abv")?.themes,
         )
+    }
+
+    @Test
+    fun `ampl nl reads integrality from discrete variable header line`() {
+        val continuous = """
+            g3 2 1 0	# problem simple
+             2 1 1 0 0	# vars, constraints, objectives, ranges, eqns
+             0 0	# nonlinear constraints, objectives
+             0 0	# network constraints
+             0 0 0	# nonlinear vars
+             0 0 0 1	# linear network variables; functions; arith, flags
+             0 0 0 0 0	# discrete variables: binary, integer, nonlinear
+        """.trimIndent()
+        val mixedInt = continuous.replace(" 0 0 0 0 0\t#", " 1 0 0 0 0\t#")
+
+        assertEquals("LP", InstanceClassifier.fromSource(Format.AMPL_NL, continuous).logic)
+        assertEquals(setOf("linear-real"), InstanceClassifier.fromSource(Format.AMPL_NL, continuous).themes)
+        assertEquals("MIP", InstanceClassifier.fromSource(Format.AMPL_NL, mixedInt).logic)
+        assertEquals(setOf("mip", "linear-real"), InstanceClassifier.fromSource(Format.AMPL_NL, mixedInt).themes)
     }
 }
