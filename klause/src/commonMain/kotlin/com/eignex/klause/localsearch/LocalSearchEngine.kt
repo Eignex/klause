@@ -831,8 +831,7 @@ internal class LocalSearchEngine(
         var bestFoundAtMs = -1L
         val maxFlips = moveCap(params)
         var cancelled = false
-        var liveCompletion: Completion? = null
-        var pendingCompletedMove = false
+        var liveCompletion: Completion.Witness? = null
 
         // Publishes each improvement and, before a restart, adopts a fresher and better peer assignment as the
         // anchor. Skipped under assumption pins a foreign assignment may violate.
@@ -869,25 +868,6 @@ internal class LocalSearchEngine(
         var cancelCountdown = 0
         var lastCheckMs = 0L
         var nextMoveCompletion = 0L
-        val completedMoves = if (completion != null && problem.numRealVars > 0 && objective is LinearObjective &&
-            objective.realCoefficientValues.any { it != 0.0 } && problem.numBoolVars + problem.numIntVars > 0 &&
-            feasibleMode == FeasibleDescent.SelfOwned
-        ) CompletedMoveEvaluation(
-            state, objective, params.cancellation,
-            mayAttempt = {
-                totalFlips >= nextMoveCompletion && totalFlips < maxFlips &&
-                    params.nodeBudget?.allowance?.movesLeft() != 0L &&
-                    checkpoint?.shouldPause(totalFlips) != true
-            },
-            complete = { candidate ->
-                decide(state, candidate, params.cancellation, sink.ls) { work ->
-                    totalFlips += work
-                    nextMoveCompletion = totalFlips + minOf(work, Long.MAX_VALUE - totalFlips)
-                    progress.charge(totalFlips)
-                }
-            },
-            current = { (liveCompletion as? Completion.Witness)?.sample ?: state.assignment.snapshot() },
-        ) else null
         val completesStarts = completion != null && problem.numRealVars > 0
         var checkInitialCompletion = completesStarts
         // Before an incumbent, the model, assumptions and objective bound stay fixed within this run.
@@ -900,14 +880,14 @@ internal class LocalSearchEngine(
             )
         }
 
-        while (totalFlips < maxFlips || pendingCompletedMove) {
+        while (totalFlips < maxFlips) {
             progress.observeResidual()
             while (checkpoint?.shouldPause(totalFlips) == true) {
                 reportProgress()
                 yield(null)
                 cancelCountdown = 0
             }
-            if (params.nodeBudget?.allowance?.movesLeft() == 0L && !pendingCompletedMove) break
+            if (params.nodeBudget?.allowance?.movesLeft() == 0L) break
             if (cancelCountdown-- <= 0) {
                 while (params.cancellation()) {
                     if (checkpoint != null) {
@@ -972,8 +952,7 @@ internal class LocalSearchEngine(
                     if (liveCompletion == null && totalFlips >= maxFlips) continue
                 }
             }
-            if (state.cost == 0L || liveCompletion is Completion.Witness) {
-                pendingCompletedMove = false
+            if (state.cost == 0L || liveCompletion != null) {
                 // Each descent step is O(numVars); the once-per-CANCEL_CHECK_INTERVAL throttle above
                 // is too coarse to keep the optimize phase deadline-responsive. One extra poll per
                 // descent step is negligible against the step's own cost.
@@ -989,13 +968,15 @@ internal class LocalSearchEngine(
                 if (cancelled) break
                 // Score the live assignment without copying it; the snapshot is taken only on a strict
                 // improvement, so the steady state allocates nothing per iteration.
-                if (completion != null) {
+                if (completion != null && liveCompletion == null) {
                     state.refreshRealRows()
-                    if (state.cost != 0L && liveCompletion !is Completion.Witness) {
+                    if (state.cost != 0L) {
                         totalFlips++
                         continue
                     }
                 }
+                val startWitness = liveCompletion
+                liveCompletion = null
                 val obj = if (weighted != null) {
                     for (completed in weighted.prepareCost()) {
                         weighted.charge(completed)
@@ -1010,8 +991,8 @@ internal class LocalSearchEngine(
                     }
                     if (cancelled) break
                     weighted.evaluate(state.assignment)
-                } else if (liveCompletion is Completion.Witness) {
-                    objective.evaluate(liveCompletion.sample)
+                } else if (startWitness != null) {
+                    objective.evaluate(startWitness.sample)
                 } else if (completion != null || wideObjective) {
                     objective.evaluate(state.assignment.snapshot())
                 } else {
@@ -1019,25 +1000,22 @@ internal class LocalSearchEngine(
                 }
                 val exactImprovement = weighted != null && obj == bestObj && obj >= 9_007_199_254_740_992.0 &&
                     bestWeightedCost?.let { weighted.exactCost() < it } == true
-                if ((liveCompletion is Completion.Witness || obj < bestObj || exactImprovement) &&
+                if ((startWitness != null || obj < bestObj || exactImprovement) &&
                     state.intValuesInDomain()
                 ) {
-                    val decided = liveCompletion ?: decide(
+                    val decided = startWitness ?: decide(
                         state,
                         state.assignment.snapshot(),
                         params.cancellation,
                         sink.ls,
                     ) { work -> totalFlips += work }
-                    if (completedMoves != null) liveCompletion = decided
                     if (decided !is Completion.Witness) {
                         if (checkpoint != null && decided is Completion.Undecided && params.cancellation()) {
-                            liveCompletion = null
                             reportProgress()
                             yield(null)
                             cancelCountdown = 0
                             continue
                         }
-                        liveCompletion = null
                         restartAndRepair(state, restartAnchor(), params, checkpoint, ::reportProgress)
                         checkInitialCompletion = bestSample == null && completesStarts
                         restartCount++
@@ -1068,6 +1046,7 @@ internal class LocalSearchEngine(
                     }
                 }
                 if (totalFlips >= maxFlips) break
+                if (state.cost != 0L) continue
                 when (feasibleMode) {
                     // The objective is an appended `objective ≤ incumbent` factor; cost 0 means it holds, so tighten
                     // the bound below this incumbent, reconcile only that factor and return to the feasibility fight.
@@ -1075,14 +1054,12 @@ internal class LocalSearchEngine(
                     FeasibleDescent.RatchetAsConstraint -> {
                         if (ratchetBound != null) {
                             ratchetBound.tightenBelow(obj)
-                            liveCompletion = null
                             state.reevaluateFactor(problem.numFactors - 1)
                             totalFlips++
                             continue
                         }
                         restarts.onLocalOptimum(state, state.assignment.snapshot(), obj)
                         traceEnd(RepairEndpoint.FeasibleStall, state)
-                        liveCompletion = null
                         restartAndRepair(state, restartAnchor(), params, checkpoint, ::reportProgress)
                         checkInitialCompletion = bestSample == null && completesStarts
                         stallCount++
@@ -1096,37 +1073,23 @@ internal class LocalSearchEngine(
                     // wandering never loses the incumbent; a feasibility-breaking pick is reverted and retried, and
                     // misses spend the resample allowance.
                     FeasibleDescent.SelfOwned -> {
-                        val moveEvaluation = completedMoves?.takeIf { liveCompletion is Completion.Witness }
                         val m = timing.inPhase("selection") {
-                            feasibleStrategy.pickMove(state, params.cancellation, moveEvaluation)
+                            feasibleStrategy.pickMove(state, params.cancellation)
                         }
                         if (m != null) {
                             feasibleMisses = 0
-                            if (moveEvaluation != null && moveEvaluation.ordinaryMove != m) {
-                                val solution = moveEvaluation.sample(m) ?: moveEvaluation.attempt(m)
-                                if (solution != null && !params.cancellation()) {
-                                    timing.inPhase("application") {
-                                        moveEvaluation.commitMove(m, solution)?.let(state::apply)
-                                    }
-                                    liveCompletion = Completion.Witness(solution)
-                                    pendingCompletedMove = true
-                                    if ((moveEvaluation.score(m) ?: 0.0) < 0.0) nextMoveCompletion = totalFlips
+                            val costBefore = state.cost
+                            val savedSnap = if (costBefore == 0L && m !is Move.BoolFlip) {
+                                state.assignment.snapshot()
+                            } else null
+                            timing.inPhase("application") {
+                                state.apply(m)
+                                if (costBefore == 0L && state.cost != 0L) {
+                                    if (m is Move.BoolFlip) state.apply(m)
+                                    else revertMove(state, m, checkNotNull(savedSnap))
                                 }
-                            } else {
-                                val costBefore = state.cost
-                                val savedSnap = if (costBefore == 0L && m !is Move.BoolFlip) {
-                                    state.assignment.snapshot()
-                                } else null
-                                timing.inPhase("application") {
-                                    state.apply(m)
-                                    if (costBefore == 0L && state.cost != 0L) {
-                                        if (m is Move.BoolFlip) state.apply(m)
-                                        else revertMove(state, m, checkNotNull(savedSnap))
-                                    }
-                                }
-                                if (costBefore != 0L) roundFeedback?.record(costBefore, state.cost, totalFlips + 1)
-                                liveCompletion = null
                             }
+                            if (costBefore != 0L) roundFeedback?.record(costBefore, state.cost, totalFlips + 1)
                             flipsSinceRestart++
                             totalFlips++
                             continue
@@ -1138,10 +1101,6 @@ internal class LocalSearchEngine(
                             cancelCountdown = 0
                             continue
                         }
-                        if (moveEvaluation != null && state.cost != 0L) {
-                            liveCompletion = null
-                            continue
-                        }
                         if (feasibleMisses < feasibleResampleCap) {
                             feasibleMisses++
                             flipsSinceRestart++
@@ -1151,7 +1110,6 @@ internal class LocalSearchEngine(
                         feasibleMisses = 0
                         restarts.onLocalOptimum(state, state.assignment.snapshot(), obj)
                         traceEnd(RepairEndpoint.PolicyLocalOptimum, state)
-                        liveCompletion = null
                         restartAndRepair(state, restartAnchor(), params, checkpoint, ::reportProgress)
                         checkInitialCompletion = bestSample == null && completesStarts
                         stallCount++
@@ -1163,7 +1121,6 @@ internal class LocalSearchEngine(
                 }
             }
             if (restarts.shouldRestart(flipsSinceRestart)) {
-                liveCompletion = null
                 restartAndRepair(state, restartAnchor(), params, checkpoint, ::reportProgress)
                 checkInitialCompletion = bestSample == null && completesStarts
                 restartCount++
@@ -1182,7 +1139,6 @@ internal class LocalSearchEngine(
                     cancelCountdown = 0
                     continue
                 }
-                liveCompletion = null
                 restartAndRepair(state, restartAnchor(), params, checkpoint, ::reportProgress)
                 checkInitialCompletion = bestSample == null && completesStarts
                 restartCount++
@@ -1196,7 +1152,6 @@ internal class LocalSearchEngine(
                 progress.publishResidual()
                 sink.ls.recordWork(moves = totalFlips, restarts = restartCount, stalls = stallCount)
             }
-            liveCompletion = null
             checkInitialCompletion = bestSample == null && completesStarts
             if (state.cost in 1 until bestCostInfeasible) {
                 bestCostInfeasible = state.cost

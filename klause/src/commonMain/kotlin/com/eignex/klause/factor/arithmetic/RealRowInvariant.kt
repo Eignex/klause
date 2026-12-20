@@ -2,21 +2,31 @@ package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.bool.internals.reifiedDegree
 import com.eignex.klause.factor.compressViolation
+import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRowSet
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.util.collections.IntIntMap
+import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.abs
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.compareTo
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToLong
 
-// The running sum is floating point, so the row is decided within a tolerance scaled to its constants and zero
-// violation is a proposal, not a proof: the candidate completion decides exactly. The engine re-sums these rows
-// periodically so incremental rounding cannot accumulate past the tolerance.
-internal class RealRowInvariant(
+// Unified floating-point / mixed linear invariant covering Float64 rows and mixed exact-coefficient rows.
+// Uses a compensated TwoSum (double-double) accumulator so incremental updates stay O(1) without
+// catastrophic cancellation, falling back to direct re-summation only on non-finite overflow.
+internal class FloatLinearInvariant private constructor(
+    private val boolLits: IntArray,
+    private val boolCoeffs: DoubleArray,
     private val intVars: IntArray,
     private val intCoeffs: DoubleArray,
     private val realVars: IntArray,
@@ -24,33 +34,168 @@ internal class RealRowInvariant(
     private val op: LinearOp,
     private val bound: Double,
     private val strict: Boolean,
-    // -1 for a plain row.
-    private val auxBoolVar: Int = -1,
-    private val interval: LinearRowSet.Interval<Double>? = null,
+    private val reification: Linear.Reification,
+    private val activatorLit: Int,
+    private val interval: LinearRowSet.Interval<Double>?,
+    private val exactZero: Boolean,
 ) : Invariant {
+    private val activatorVar: Int = if (activatorLit == Lit.NONE) -1 else Lit.variable(activatorLit)
+    private val activeTruth: Boolean = activatorLit != Lit.NONE && Lit.isPositive(activatorLit)
     private val intIndex = IntIntMap.build(intVars, IntArray(intVars.size) { it }, absent = -1)
     private val realIndex = IntIntMap.build(realVars, IntArray(realVars.size) { it }, absent = -1)
 
-    private val scale: Double = maxOf(
-        1.0,
-        abs(bound),
-        interval?.lower?.let(::abs) ?: 0.0,
-        interval?.upper?.let(::abs) ?: 0.0,
-        intCoeffs.maxOfOrNull(::abs) ?: 0.0,
-        realCoeffs.maxOfOrNull(::abs) ?: 0.0,
-    )
+    private val scale: Double = if (exactZero) {
+        1.0
+    } else {
+        maxOf(
+            1.0,
+            abs(bound),
+            interval?.lower?.let(::abs) ?: 0.0,
+            interval?.upper?.let(::abs) ?: 0.0,
+            boolCoeffs.maxOfOrNull(::abs) ?: 0.0,
+            intCoeffs.maxOfOrNull(::abs) ?: 0.0,
+            realCoeffs.maxOfOrNull(::abs) ?: 0.0,
+        )
+    }
 
-    // How far the row may miss its bound and still hold, and how far a strict side must clear it.
-    private val tolerance: Double = TOLERANCE_PER_SCALE * scale
-
-    // Residuals are counted in units of this size before compression.
+    private val tolerance: Double = if (exactZero) 0.0 else TOLERANCE_PER_SCALE * scale
     private val unit: Double = UNIT_PER_SCALE * scale
+
+    // Double-double accumulator (Knuth TwoSum) with non-finite overflow guard.
+    private class FloatSum {
+        var hi: Double = 0.0
+        var lo: Double = 0.0
+        var overflowed: Boolean = false
+
+        fun value(): Double = if (overflowed) Double.NaN else hi + lo
+
+        fun reset() {
+            hi = 0.0
+            lo = 0.0
+            overflowed = false
+        }
+
+        fun add(term: Double) {
+            if (!term.isFinite()) {
+                overflowed = true
+                hi = Double.NaN
+                lo = 0.0
+                return
+            }
+            if (overflowed) return
+            val s = hi + term
+            if (!s.isFinite()) {
+                overflowed = true
+                hi = Double.NaN
+                lo = 0.0
+                return
+            }
+            val v = s - hi
+            val e = (hi - (s - v)) + (term - v)
+            val newLo = lo + e
+            val normHi = s + newLo
+            if (!normHi.isFinite()) {
+                overflowed = true
+                hi = Double.NaN
+                lo = 0.0
+                return
+            }
+            hi = normHi
+            lo = newLo - (normHi - s)
+        }
+    }
+
+    private fun sumOf(state: LocalSearchState, factorId: Int): FloatSum =
+        (state.refPayload[factorId] as? FloatSum) ?: FloatSum().also { state.refPayload[factorId] = it }
 
     private fun intCoeff(v: Int): Double = intIndex[v].let { if (it < 0) 0.0 else intCoeffs[it] }
 
     private fun realCoeff(r: Int): Double = realIndex[r].let { if (it < 0) 0.0 else realCoeffs[it] }
 
+    private fun isActive(state: LocalSearchState): Boolean =
+        activatorVar < 0 || state.assignment.boolValue(activatorVar) == activeTruth
+
+    private fun boolStep(state: LocalSearchState, boolVar: Int, alreadyFlipped: Boolean): Pair<Double, Double> {
+        if (boolLits.isEmpty()) return 0.0 to 0.0
+        val cur = state.assignment.boolValue(boolVar)
+        val before = if (alreadyFlipped) !cur else cur
+        val after = !before
+        var removed = 0.0
+        var added = 0.0
+        for (k in boolLits.indices) {
+            val lit = boolLits[k]
+            if (Lit.variable(lit) != boolVar) continue
+            val c = boolCoeffs[k]
+            if (Lit.evaluate(lit, before)) removed += c
+            if (Lit.evaluate(lit, after)) added += c
+        }
+        return removed to added
+    }
+
+    private fun candidateSum(
+        state: LocalSearchState,
+        factorId: Int,
+        oldTerm: Double,
+        newTerm: Double,
+        changedInt: Int = -1,
+        intValue: Long = 0L,
+        changedReal: Int = -1,
+        realValue: Double = 0.0,
+        flippedBool: Int = -1,
+    ): Double {
+        val acc = sumOf(state, factorId)
+        if (!acc.overflowed && oldTerm.isFinite() && newTerm.isFinite()) {
+            val s1 = twoSumValue(acc.hi, acc.lo, -oldTerm, newTerm)
+            if (s1.isFinite()) return s1
+        }
+        return freshSum(state, changedInt, intValue, changedReal, realValue, flippedBool)
+    }
+
+    private fun freshSum(
+        state: LocalSearchState,
+        changedInt: Int = -1,
+        intValue: Long = 0L,
+        changedReal: Int = -1,
+        realValue: Double = 0.0,
+        flippedBool: Int = -1,
+    ): Double {
+        var hi = 0.0
+        var lo = 0.0
+        fun accum(term: Double): Boolean {
+            if (!term.isFinite()) return false
+            val s = hi + term
+            if (!s.isFinite()) return false
+            val v = s - hi
+            val e = (hi - (s - v)) + (term - v)
+            val newLo = lo + e
+            val normHi = s + newLo
+            if (!normHi.isFinite()) return false
+            hi = normHi
+            lo = newLo - (normHi - s)
+            return true
+        }
+        for (k in boolLits.indices) {
+            val lit = boolLits[k]
+            val v = Lit.variable(lit)
+            val cur = state.assignment.boolValue(v)
+            val truth = if (v == flippedBool) !cur else cur
+            if (Lit.evaluate(lit, truth) && !accum(boolCoeffs[k])) return Double.NaN
+        }
+        for (i in intVars.indices) {
+            val v = intVars[i]
+            val value = if (v == changedInt) intValue else state.assignment.intValue(v)
+            if (!accum(intCoeffs[i] * value.toDouble())) return Double.NaN
+        }
+        for (i in realVars.indices) {
+            val r = realVars[i]
+            val value = if (r == changedReal) realValue else state.assignment.realValue(r)
+            if (!accum(realCoeffs[i] * value)) return Double.NaN
+        }
+        return hi + lo
+    }
+
     private fun shortfall(sum: Double): Double {
+        if (!sum.isFinite()) return Double.POSITIVE_INFINITY
         if (interval != null) {
             val lower = interval.lower?.let { it - sum }
             val upper = interval.upper?.let { sum - it }
@@ -59,9 +204,11 @@ internal class RealRowInvariant(
             return maxOf(missingLower, missingUpper)
         }
         val r = sum - bound
+        if (!r.isFinite()) return Double.POSITIVE_INFINITY
         return when (op) {
             LinearOp.LE -> if (strict) {
-                maxOf(0.0, r + tolerance)
+                if (exactZero) if (r < 0.0) 0.0 else maxOf(unit, r)
+                else maxOf(0.0, r + tolerance)
             } else if (r <= tolerance) {
                 0.0
             } else {
@@ -69,7 +216,8 @@ internal class RealRowInvariant(
             }
 
             LinearOp.GE -> if (strict) {
-                maxOf(0.0, tolerance - r)
+                if (exactZero) if (r > 0.0) 0.0 else maxOf(unit, -r)
+                else maxOf(0.0, tolerance - r)
             } else if (-r <= tolerance) {
                 0.0
             } else {
@@ -78,16 +226,22 @@ internal class RealRowInvariant(
 
             LinearOp.EQ -> if (abs(r) <= tolerance) 0.0 else abs(r)
 
-            LinearOp.NE -> if (abs(r) > tolerance) 0.0 else tolerance
+            LinearOp.NE -> if (abs(r) > tolerance) 0.0 else if (exactZero) 1.0 else tolerance
         }
     }
 
-    private fun sideShortfall(residual: Double, strict: Boolean): Double =
-        if (strict) maxOf(0.0, residual + tolerance) else if (residual <= tolerance) 0.0 else residual
+    private fun sideShortfall(residual: Double, isStrict: Boolean): Double = when {
+        !residual.isFinite() -> Double.POSITIVE_INFINITY
+        isStrict -> if (exactZero) if (residual < 0.0) 0.0 else maxOf(unit, residual)
+        else maxOf(0.0, residual + tolerance)
+        residual <= tolerance -> 0.0
+        else -> residual
+    }
 
     private fun bodyDegree(sum: Double, softCap: Int): Int {
         val miss = shortfall(sum)
         if (miss == 0.0) return 0
+        if (!miss.isFinite()) return softCap
         val units = ceil(miss / unit)
         return compressViolation(
             if (units >= Long.MAX_VALUE.toDouble()) Long.MAX_VALUE else maxOf(1L, units.toLong()),
@@ -95,124 +249,376 @@ internal class RealRowInvariant(
         )
     }
 
-    private fun degree(sum: Double, aux: Boolean, softCap: Int): Int = if (auxBoolVar < 0) {
-        bodyDegree(sum, softCap)
-    } else {
-        reifiedDegree(aux, shortfall(sum) == 0.0) { bodyDegree(sum, softCap) }
+    private fun degree(sum: Double, active: Boolean, softCap: Int): Int {
+        if (reification == Linear.Reification.IMPLIED && !active) return 0
+        if (!sum.isFinite()) return softCap
+        return when (reification) {
+            Linear.Reification.NONE, Linear.Reification.IMPLIED -> bodyDegree(sum, softCap)
+            Linear.Reification.EQUIVALENT -> reifiedDegree(active, shortfall(sum) == 0.0) { bodyDegree(sum, softCap) }
+        }
     }
 
-    private fun aux(state: LocalSearchState): Boolean = auxBoolVar >= 0 && state.assignment.boolValue(auxBoolVar)
-
     override fun initialize(state: LocalSearchState, factorId: Int) {
-        var sum = 0.0
-        for (i in intVars.indices) sum += intCoeffs[i] * state.assignment.intValue(intVars[i]).toDouble()
-        for (i in realVars.indices) sum += realCoeffs[i] * state.assignment.realValue(realVars[i])
-        state.doublePayload[factorId] = sum
+        val acc = sumOf(state, factorId)
+        acc.reset()
+        for (k in boolLits.indices) {
+            val lit = boolLits[k]
+            if (Lit.evaluate(lit, state.assignment.boolValue(Lit.variable(lit)))) acc.add(boolCoeffs[k])
+        }
+        for (i in intVars.indices) acc.add(intCoeffs[i] * state.assignment.intValue(intVars[i]).toDouble())
+        for (i in realVars.indices) acc.add(realCoeffs[i] * state.assignment.realValue(realVars[i]))
+        state.doublePayload[factorId] = acc.value()
     }
 
     override fun isViolated(state: LocalSearchState, factorId: Int): Boolean = violationDegree(state, factorId) > 0
 
     override fun violationDegree(state: LocalSearchState, factorId: Int): Int =
-        degree(state.doublePayload[factorId], aux(state), state.violationSoftCap)
+        degree(sumOf(state, factorId).value(), isActive(state), state.violationSoftCap)
 
     override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int {
-        val step = newValue.toDouble() - state.assignment.intValue(intVar).toDouble()
-        val newSum = state.doublePayload[factorId] + intCoeff(intVar) * step
-        return degree(newSum, aux(state), state.violationSoftCap) - state.factorDegree[factorId]
+        val active = isActive(state)
+        if (reification == Linear.Reification.IMPLIED && !active) return 0
+        val c = intCoeff(intVar)
+        if (c == 0.0) return 0
+        val oldTerm = c * state.assignment.intValue(intVar).toDouble()
+        val newTerm = c * newValue.toDouble()
+        val next = candidateSum(state, factorId, oldTerm, newTerm, changedInt = intVar, intValue = newValue)
+        return degree(next, active, state.violationSoftCap) - state.factorDegree[factorId]
     }
 
     override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
-        val oldSum = state.doublePayload[factorId]
-        val newSum = oldSum + intCoeff(intVar) * (state.assignment.intValue(intVar).toDouble() - oldValue.toDouble())
-        return commit(state, factorId, oldSum, newSum)
+        val c = intCoeff(intVar)
+        if (c == 0.0) return 0
+        val acc = sumOf(state, factorId)
+        val oldVal = acc.value()
+        val oldTerm = c * oldValue.toDouble()
+        val newTerm = c * state.assignment.intValue(intVar).toDouble()
+        commitStep(state, factorId, acc, oldTerm, newTerm)
+        val active = isActive(state)
+        return degree(acc.value(), active, state.violationSoftCap) - degree(oldVal, active, state.violationSoftCap)
     }
 
     override fun deltaIfRealSet(state: LocalSearchState, factorId: Int, realVar: Int, newValue: Double): Int {
-        val newSum = state.doublePayload[factorId] + realCoeff(
-            realVar,
-        ) * (newValue - state.assignment.realValue(realVar))
-        return degree(newSum, aux(state), state.violationSoftCap) - state.factorDegree[factorId]
+        val active = isActive(state)
+        if (reification == Linear.Reification.IMPLIED && !active) return 0
+        val c = realCoeff(realVar)
+        if (c == 0.0) return 0
+        val oldTerm = c * state.assignment.realValue(realVar)
+        val newTerm = c * newValue
+        val next = candidateSum(state, factorId, oldTerm, newTerm, changedReal = realVar, realValue = newValue)
+        return degree(next, active, state.violationSoftCap) - state.factorDegree[factorId]
     }
 
     override fun applyRealSet(state: LocalSearchState, factorId: Int, realVar: Int, oldValue: Double): Int {
-        val oldSum = state.doublePayload[factorId]
-        val newSum = oldSum + realCoeff(realVar) * (state.assignment.realValue(realVar) - oldValue)
-        return commit(state, factorId, oldSum, newSum)
-    }
-
-    private fun commit(state: LocalSearchState, factorId: Int, oldSum: Double, newSum: Double): Int {
-        state.doublePayload[factorId] = newSum
-        val aux = aux(state)
-        return degree(newSum, aux, state.violationSoftCap) - degree(oldSum, aux, state.violationSoftCap)
+        val c = realCoeff(realVar)
+        if (c == 0.0) return 0
+        val acc = sumOf(state, factorId)
+        val oldVal = acc.value()
+        val oldTerm = c * oldValue
+        val newTerm = c * state.assignment.realValue(realVar)
+        commitStep(state, factorId, acc, oldTerm, newTerm)
+        val active = isActive(state)
+        return degree(acc.value(), active, state.violationSoftCap) - degree(oldVal, active, state.violationSoftCap)
     }
 
     override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
-        if (boolVar != auxBoolVar) return 0
-        return degree(state.doublePayload[factorId], !aux(state), state.violationSoftCap) - state.factorDegree[factorId]
+        val (removed, added) = boolStep(state, boolVar, alreadyFlipped = false)
+        if (boolVar != activatorVar && removed == added) return 0
+        val nextActive = if (boolVar == activatorVar) !isActive(state) else isActive(state)
+        val nextSum = if (removed == added) {
+            sumOf(state, factorId).value()
+        } else {
+            candidateSum(state, factorId, removed, added, flippedBool = boolVar)
+        }
+        return degree(nextSum, nextActive, state.violationSoftCap) - state.factorDegree[factorId]
     }
 
     override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
-        if (boolVar != auxBoolVar) return 0
-        val sum = state.doublePayload[factorId]
-        val aux = aux(state)
-        return degree(sum, aux, state.violationSoftCap) - degree(sum, !aux, state.violationSoftCap)
+        val (removed, added) = boolStep(state, boolVar, alreadyFlipped = true)
+        if (boolVar != activatorVar && removed == added) return 0
+        val acc = sumOf(state, factorId)
+        val oldVal = acc.value()
+        val activeNow = isActive(state)
+        val activeBefore = if (boolVar == activatorVar) !activeNow else activeNow
+        if (removed != added) commitStep(state, factorId, acc, removed, added)
+        return degree(acc.value(), activeNow, state.violationSoftCap) -
+            degree(oldVal, activeBefore, state.violationSoftCap)
+    }
+
+    private fun commitStep(
+        state: LocalSearchState,
+        factorId: Int,
+        acc: FloatSum,
+        oldTerm: Double,
+        newTerm: Double,
+    ) {
+        if (!acc.overflowed && oldTerm.isFinite() && newTerm.isFinite()) {
+            acc.add(-oldTerm)
+            acc.add(newTerm)
+            if (!acc.overflowed) {
+                state.doublePayload[factorId] = acc.value()
+                return
+            }
+        }
+        initialize(state, factorId)
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
-        val sum = state.doublePayload[factorId]
-        val want = auxBoolVar < 0 || aux(state)
-        if ((shortfall(sum) == 0.0) == want) return
-        if (auxBoolVar >= 0) sink.addBoolFlip(auxBoolVar)
+        val active = isActive(state)
+        if (reification == Linear.Reification.IMPLIED && !active) return
+        val sum = sumOf(state, factorId).value()
+        val want = reification != Linear.Reification.EQUIVALENT || active
+        if (sum.isFinite() && (shortfall(sum) == 0.0) == want) return
+        if (activatorVar >= 0) sink.addBoolFlip(activatorVar)
+        if (!sum.isFinite()) return
         val goal = goalSum(want, sum) ?: return
-        for (i in realVars.indices) {
+        val needIncrease = goal > sum
+        if (boolLits.isNotEmpty()) {
+            val m = boolLits.size
+            val sampled = m > REPAIR_SAMPLE_CAP
+            repeat(if (sampled) REPAIR_SAMPLE_CAP else m) { k ->
+                val idx = if (sampled) state.rng.nextInt(m) else k
+                val lit = boolLits[idx]
+                val v = Lit.variable(lit)
+                val c = boolCoeffs[idx]
+                if (c == 0.0) return@repeat
+                val holds = Lit.evaluate(lit, state.assignment.boolValue(v))
+                val step = if (holds) -c else c
+                if ((step > 0.0) == needIncrease || (op == LinearOp.NE && want)) sink.addBoolFlip(v)
+            }
+        }
+        val rn = realVars.size
+        val sampledReals = rn > REPAIR_SAMPLE_CAP
+        repeat(if (sampledReals) REPAIR_SAMPLE_CAP else rn) { k ->
+            val i = if (sampledReals) state.rng.nextInt(rn) else k
             val c = realCoeffs[i]
-            if (c == 0.0) continue
+            if (c == 0.0) return@repeat
             val r = realVars[i]
             val cur = state.assignment.realValue(r)
             val target = (cur + (goal - sum) / c).coerceIn(state.problem.realLower[r], state.problem.realUpper[r])
             if (target.isFinite() && target != cur) sink.addRealSet(r, target)
         }
-        for (i in intVars.indices) {
+        val inN = intVars.size
+        val sampledInts = inN > REPAIR_SAMPLE_CAP
+        repeat(if (sampledInts) REPAIR_SAMPLE_CAP else inN) { k ->
+            val i = if (sampledInts) state.rng.nextInt(inN) else k
             val c = intCoeffs[i]
-            if (c == 0.0) continue
+            if (c == 0.0) return@repeat
             val v = intVars[i]
             val cur = state.assignment.intValue(v)
             val exact = cur + (goal - sum) / c
-            if (!exact.isFinite()) continue
+            if (!exact.isFinite()) return@repeat
             // Round so the term overshoots the goal rather than stopping short of it.
-            val rounded = if ((goal >= sum) == (c > 0)) ceil(exact) else floor(exact)
-            if (abs(rounded) >= Long.MAX_VALUE.toDouble()) continue
+            val rounded = if ((goal >= sum) == (c > 0.0)) ceil(exact) else floor(exact)
+            if (abs(rounded) >= Long.MAX_VALUE.toDouble()) return@repeat
             val clamped = state.rootDomains[v].clamp(rounded.toLong())
             if (clamped != cur) sink.addChannelingIntSet(state, v, clamped)
         }
     }
 
+    // Coupled discrete-real shifts along a satisfied mixed row let feasible descent trade a discrete choice
+    // against a continuous slack variable in one move (for example, fixed-charge `b + x ≥ 1`).
+    override fun proposeStructuredMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
+        if (reification != Linear.Reification.NONE || realVars.isEmpty()) return
+        if (op == LinearOp.NE || interval != null) return
+        val sum = sumOf(state, factorId).value()
+        if (!sum.isFinite() || shortfall(sum) != 0.0) return
+        val realLimit = minOf(realVars.size, COUPLED_REAL_CAP)
+        val discreteLimit = minOf(intVars.size, COUPLED_DISCRETE_CAP)
+        for (di in 0 until discreteLimit) {
+            val v = intVars[di]
+            val cv = intCoeffs[di]
+            if (cv == 0.0) continue
+            val cur = state.assignment.intValue(v)
+            val dom = state.rootDomains[v]
+            for (step in intArrayOf(-1, 1)) {
+                val next = if (step > 0) {
+                    if (cur >= dom.max) continue else dom.higher(cur)
+                } else {
+                    if (cur <= dom.min) continue else dom.lower(cur)
+                }
+                val drift = cv * (next - cur).toDouble()
+                for (ri in 0 until realLimit) {
+                    val r = realVars[ri]
+                    val cr = realCoeffs[ri]
+                    if (cr == 0.0) continue
+                    val curR = state.assignment.realValue(r)
+                    val targetR = (curR - drift / cr).coerceIn(state.problem.realLower[r], state.problem.realUpper[r])
+                    if (!targetR.isFinite() || targetR == curR) continue
+                    val newSum = sum + drift + cr * (targetR - curR)
+                    if (shortfall(newSum) == 0.0) {
+                        sink.addCompound(listOf(Move.IntSet(v, next), Move.RealSet(r, targetR)))
+                    }
+                }
+            }
+        }
+        val boolLimit = minOf(boolLits.size, COUPLED_DISCRETE_CAP)
+        for (bi in 0 until boolLimit) {
+            val lit = boolLits[bi]
+            val cb = boolCoeffs[bi]
+            if (cb == 0.0) continue
+            val bv = Lit.variable(lit)
+            val holds = Lit.evaluate(lit, state.assignment.boolValue(bv))
+            val drift = if (holds) -cb else cb
+            for (ri in 0 until realLimit) {
+                val r = realVars[ri]
+                val cr = realCoeffs[ri]
+                if (cr == 0.0) continue
+                val curR = state.assignment.realValue(r)
+                val targetR = (curR - drift / cr).coerceIn(state.problem.realLower[r], state.problem.realUpper[r])
+                if (!targetR.isFinite() || targetR == curR) continue
+                val newSum = sum + drift + cr * (targetR - curR)
+                if (shortfall(newSum) == 0.0) {
+                    sink.addCompound(listOf(Move.BoolFlip(bv), Move.RealSet(r, targetR)))
+                }
+            }
+        }
+    }
+
     // Twice the tolerance to spare, so the proposed sum is not lost to rounding.
     private fun goalSum(want: Boolean, sum: Double): Double? {
-        val margin = 2 * tolerance
+        val margin = if (exactZero) {
+            if (strict) unit else 0.0
+        } else {
+            2.0 * tolerance
+        }
         if (interval != null) {
             val lower = interval.lower
             val upper = interval.upper
             return when {
                 lower != null && sideShortfall(lower - sum, interval.lowerStrict) > 0.0 ->
-                    lower + if (interval.lowerStrict) margin else 0.0
+                    lower + if (interval.lowerStrict) maxOf(margin, unit) else 0.0
                 upper != null && sideShortfall(sum - upper, interval.upperStrict) > 0.0 ->
-                    upper - if (interval.upperStrict) margin else 0.0
+                    upper - if (interval.upperStrict) maxOf(margin, unit) else 0.0
                 else -> null
             }
         }
+        val bump = maxOf(margin, unit)
         return when (op) {
-            LinearOp.LE -> if (want) bound - margin else bound + margin
-            LinearOp.GE -> if (want) bound + margin else bound - margin
-            LinearOp.EQ -> if (want) bound else bound + margin
-            LinearOp.NE -> if (want) bound + margin else bound
+            LinearOp.LE -> if (want) bound - margin else bound + bump
+            LinearOp.GE -> if (want) bound + margin else bound - bump
+            LinearOp.EQ -> if (want) bound else bound + bump
+            LinearOp.NE -> if (want) bound + bump else bound
         }
     }
 
-    private companion object {
+    internal companion object {
         const val TOLERANCE_PER_SCALE: Double = 1e-9
-
         const val UNIT_PER_SCALE: Double = 1e-6
+        const val REPAIR_SAMPLE_CAP: Int = 256
+        const val COUPLED_DISCRETE_CAP: Int = 16
+        const val COUPLED_REAL_CAP: Int = 4
+
+        fun ofFloatStorage(factor: Linear, storage: LinearStorage.Float64): FloatLinearInvariant {
+            val boolCount = factor.boolLits.size
+            val boolCoeffs = DoubleArray(boolCount) { storage.discreteCoefficients.at(it) }
+            val rawIntCoeffs = DoubleArray(factor.vars.size) { storage.discreteCoefficients.at(boolCount + it) }
+            val rawRealCoeffs = storage.realCoefficients.toDoubleArray()
+            val (ints, intCoeffs) = coalesce(factor.vars, rawIntCoeffs)
+            val (reals, realCoeffs) = coalesce(factor.realVars, rawRealCoeffs)
+            return FloatLinearInvariant(
+                boolLits = factor.boolLits,
+                boolCoeffs = boolCoeffs,
+                intVars = ints,
+                intCoeffs = intCoeffs,
+                realVars = reals,
+                realCoeffs = realCoeffs,
+                op = if (storage.isRange) LinearOp.EQ else factor.op,
+                bound = if (storage.isRange) 0.0 else storage.primaryConstants.bound,
+                strict = !storage.isRange && factor.strict,
+                reification = factor.reification,
+                activatorLit = factor.activatorLit,
+                interval = if (storage.isRange) storage.intervalOrNull else null,
+                exactZero = false,
+            )
+        }
+
+        fun ofExactMixed(
+            factor: Linear,
+            interval: LinearRowSet.Interval<BigInt>?,
+        ): FloatLinearInvariant {
+            val constants = factor.constants as IntegralConstants
+            val boolCount = factor.boolLits.size
+            val intCount = factor.vars.size
+            val realCount = factor.realVars.size
+            val totalTerms = boolCount + intCount + realCount
+            var maximum = bigIntOf(1)
+            val boundMag = constants.exactBound.abs()
+            if (boundMag > maximum) maximum = boundMag
+            interval?.lower?.abs()?.let { if (it > maximum) maximum = it }
+            interval?.upper?.abs()?.let { if (it > maximum) maximum = it }
+            for (k in 0 until totalTerms) {
+                val mag = constants.exactCoeff(k).abs()
+                if (mag > maximum) maximum = mag
+            }
+            fun scaled(v: BigInt): Double = BigFraction.of(v, maximum).toDouble()
+            val boolCoeffs = DoubleArray(boolCount) { scaled(constants.exactCoeff(it)) }
+            val rawIntCoeffs = DoubleArray(intCount) { scaled(constants.exactCoeff(boolCount + it)) }
+            val rawRealCoeffs = DoubleArray(realCount) { scaled(constants.exactCoeff(boolCount + intCount + it)) }
+            val (ints, intCoeffs) = coalesce(factor.vars, rawIntCoeffs)
+            val (reals, realCoeffs) = coalesce(factor.realVars, rawRealCoeffs)
+            val scaledInterval = interval?.let {
+                LinearRowSet.Interval(
+                    lower = it.lower?.let(::scaled),
+                    upper = it.upper?.let(::scaled),
+                    lowerStrict = it.lowerStrict,
+                    upperStrict = it.upperStrict,
+                )
+            }
+            return FloatLinearInvariant(
+                boolLits = factor.boolLits,
+                boolCoeffs = boolCoeffs,
+                intVars = ints,
+                intCoeffs = intCoeffs,
+                realVars = reals,
+                realCoeffs = realCoeffs,
+                op = if (scaledInterval != null) LinearOp.EQ else factor.op,
+                bound = if (scaledInterval != null) 0.0 else scaled(constants.exactBound),
+                strict = scaledInterval == null && factor.strict,
+                reification = factor.reification,
+                activatorLit = factor.activatorLit,
+                interval = scaledInterval,
+                exactZero = true,
+            )
+        }
+
+        private fun coalesce(vars: IntArray, coeffs: DoubleArray): Pair<IntArray, DoubleArray> {
+            if (vars.size <= 1) return vars to coeffs
+            val map = LinkedHashMap<Int, Double>(vars.size)
+            for (i in vars.indices) {
+                val v = vars[i]
+                map[v] = (map[v] ?: 0.0) + coeffs[i]
+            }
+            if (map.size == vars.size) return vars to coeffs
+            val outVars = IntArray(map.size)
+            val outCoeffs = DoubleArray(map.size)
+            var idx = 0
+            for ((v, c) in map) {
+                outVars[idx] = v
+                outCoeffs[idx] = c
+                idx++
+            }
+            return outVars to outCoeffs
+        }
+
+        private fun twoSumValue(hi: Double, lo: Double, delta1: Double, delta2: Double): Double {
+            var h = hi
+            var l = lo
+            fun step(term: Double): Boolean {
+                val s = h + term
+                if (!s.isFinite()) return false
+                val v = s - h
+                val e = (h - (s - v)) + (term - v)
+                val newLo = l + e
+                val normHi = s + newLo
+                if (!normHi.isFinite()) return false
+                h = normHi
+                l = newLo - (normHi - s)
+                return true
+            }
+            if (!step(delta1) || !step(delta2)) return Double.NaN
+            return h + l
+        }
     }
 }
 
@@ -273,14 +679,7 @@ internal class RealProductInvariant(
         }
         if (x != 0.0) {
             val ratio = (y / x).let {
-                if (it.isFinite() && abs(
-                        it,
-                    ) < Long.MAX_VALUE.toDouble()
-                ) {
-                    it.roundToLong()
-                } else {
-                    null
-                }
+                if (it.isFinite() && abs(it) < Long.MAX_VALUE.toDouble()) it.roundToLong() else null
             }
             if (ratio != null) {
                 val clamped = state.rootDomains[intOperand].clamp(ratio)

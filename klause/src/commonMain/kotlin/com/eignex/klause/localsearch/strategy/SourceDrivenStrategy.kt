@@ -1,16 +1,12 @@
 package com.eignex.klause.localsearch.strategy
 
-import com.eignex.klause.localsearch.AspirationCriterion
-import com.eignex.klause.localsearch.CompletedMoveEvaluation
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.TabuFilter
 import com.eignex.klause.localsearch.acceptance.AcceptanceRule
 import com.eignex.klause.localsearch.movesource.ConfiguredSource
-import com.eignex.klause.localsearch.movesource.ObjectiveSeed
 import com.eignex.klause.localsearch.movesource.Pool
-import com.eignex.klause.localsearch.movesource.SatisfiedStructured
 import com.eignex.klause.localsearch.schedule.NoiseSchedule
 import com.eignex.klause.localsearch.schedule.RoundAccumulator
 import com.eignex.klause.localsearch.schedule.ScheduleBundle
@@ -123,8 +119,6 @@ class SourceDrivenStrategy(
 
     internal var prioritizePrimaryRepairs: Boolean = false
 
-    private data class CompletionSeed(val sink: MoveSink, val remaining: Int)
-
     private val noiseSink = MoveSink()
     private val scoreSink = MoveSink()
     private val alternativeSink = MoveSink()
@@ -135,20 +129,9 @@ class SourceDrivenStrategy(
     fun pickMove(state: LocalSearchState): Move? = pickMove(state, ExecutionControl.Never)
 
     internal fun pickMove(state: LocalSearchState, cancellation: ExecutionControl): Move? =
-        pickMove(state, cancellation, null)
+        state.scoringPick(cancellation) { pickCollectedMove(state, cancellation) }
 
-    internal fun pickMove(
-        state: LocalSearchState,
-        cancellation: ExecutionControl,
-        evaluation: CompletedMoveEvaluation?,
-    ): Move? = state.scoringPick(cancellation) { pickCollectedMove(state, cancellation, evaluation) }
-
-    private fun pickCollectedMove(
-        state: LocalSearchState,
-        cancellation: ExecutionControl,
-        evaluation: CompletedMoveEvaluation?,
-    ): Move? {
-        evaluation?.begin()
+    private fun pickCollectedMove(state: LocalSearchState, cancellation: ExecutionControl): Move? {
         val stall = schedule.noise as? StallSchedule
         val fraction = if ((schedule.weights != null || stall != null) && scoring != MoveScoring.Break) {
             state.cumulativeRepairFraction()
@@ -175,48 +158,15 @@ class SourceDrivenStrategy(
             closure.close(state, proposed, cancellation)?.let { return it }
         }
 
-        val greedyFallback = evaluation != null && feasibleAcceptance == AcceptanceRule.GreedyDescent
-        var completionSeed = collectMoves(state, cancellation, stalled,
-            if (evaluation == null || greedyFallback) state.cost else 0L, completionSeeds = evaluation != null)
-        if (evaluation != null) {
-            if (greedyFallback) {
-                val ordinary = selectMove(state, stall, stalled, null)
-                if (ordinary != null) {
-                    if (!evaluation.changesFinite(ordinary) ||
-                        (!evaluation.canAttempt() && evaluation.sample(ordinary) == null)
-                    ) {
-                        evaluation.retainOrdinary(ordinary)
-                        return ordinary
-                    }
-                    val completed = evaluation.attempt(ordinary)
-                    if (completed != null && (state.cost != 0L || (evaluation.score(ordinary) ?: 0.0) < 0.0)) {
-                        evaluation.prefer(ordinary)
-                    }
-                }
-                if (evaluation.preferredMove == null && completionSeed == null) {
-                    val seed = sources.firstOrNull {
-                        it.source is ObjectiveSeed && it.enabled && it.cap > 0 && (!it.stallGated || stalled) &&
-                            it.effectivePhase.appliesAt(0L) && !it.effectivePhase.appliesAt(state.cost)
-                    }
-                    if (seed != null) {
-                        completionSeed = CompletionSeed(
-                            if (seed.source.pool == Pool.NoiseEligible) noiseSink else scoreSink, seed.cap,
-                        )
-                    }
-                }
-            }
-            if (evaluation.preferredMove == null) completionSeed?.let { evaluation.seed(it.sink, it.remaining) }
-        }
-        return selectMove(state, stall, stalled, evaluation)
+        collectMoves(state, cancellation, stalled)
+        return selectMove(state, stall, stalled)
     }
 
     private fun collectMoves(
         state: LocalSearchState,
         cancellation: ExecutionControl,
         stalled: Boolean,
-        phaseCost: Long,
-        completionSeeds: Boolean,
-    ): CompletionSeed? {
+    ) {
         noiseSink.clear()
         scoreSink.clear()
         alternativeSink.clear()
@@ -238,14 +188,12 @@ class SourceDrivenStrategy(
             noiseSink.alternativeRepairs = alternativeSink
             scoreSink.alternativeRepairs = alternativeSink
         }
-        var completionSeed: CompletionSeed? = null
+        val phaseCost = state.cost
         for (cs in sources) {
             if (!cs.enabled) continue
             if (cs.stallGated && !stalled) continue
             if (!cs.effectivePhase.appliesAt(phaseCost)) continue
             val sink = if (cs.source.pool == Pool.NoiseEligible) noiseSink else scoreSink
-            val objectiveSeed = completionSeeds && cs.source is ObjectiveSeed
-            val before = if (objectiveSeed) sink.list.size else 0
             val closure = state.booleanRepairs
             if (closure == null) {
                 cs.source.generate(state, sink)
@@ -270,60 +218,41 @@ class SourceDrivenStrategy(
                 closure.closeInto(state, raw.list, sink, cancellation)
                 if (alternatives != null) closure.closeInto(state, alternatives.list, alternativeSink, cancellation)
             }
-            if (objectiveSeed) {
-                val remaining = cs.cap - (sink.list.size - before)
-                if (remaining > 0) completionSeed = CompletionSeed(sink, remaining)
-            }
         }
-        return completionSeed
     }
 
     private fun selectMove(
         state: LocalSearchState,
         stall: StallSchedule?,
         stalled: Boolean,
-        evaluation: CompletedMoveEvaluation?,
     ): Move? {
         val ccNoise = ccFilter(state, noiseSink.list)
         val ccScore = ccFilter(state, scoreSink.list)
         val ccAlternative = ccFilter(state, alternativeSink.list)
-        if (evaluation != null) {
-            val primary = ccNoise + ccScore
-            val alternatives = if (primary.any { score(state, it) < 0.0 }) emptyList() else ccAlternative
-            evaluation.prepare(primary + alternatives,
-                deterministic = feasibleAcceptance == AcceptanceRule.GreedyDescent) { score(state, it) }
-        }
-        fun admitted(moves: List<Move>): List<Move> =
-            if (evaluation == null) moves else moves.filter { evaluation.sample(it) != null }
-        fun grade(move: Move): Double = evaluation?.score(move) ?: score(state, move)
-        val improving = evaluation?.let { completed -> { move: Move -> (completed.score(move) ?: 0.0) < 0.0 } }
         // The noise/score pool split is preserved across the CC + tabu filters. CC precedes tabu: the
         // configuration filter is the primary focus, tabu the cycle-breaker layered on what survives it.
-        val noiseFiltered = tabu.filter(state, ccNoise, improving)
+        val noiseFiltered = tabu.filter(state, ccNoise)
         // While stalled, never let tabu starve the noise pool into a null pick (a restart that discards
         // plateau progress): fall back to the unfiltered candidates so the search keeps walking the plateau.
-        val noiseMoves = admitted(if (noiseFiltered.isEmpty() && stalled) ccNoise else noiseFiltered)
-        val primaryScoreMoves = admitted(tabu.filter(state, ccScore, improving))
-        val alternatives = admitted(tabu.filter(state, ccAlternative, improving))
+        val noiseMoves = if (noiseFiltered.isEmpty() && stalled) ccNoise else noiseFiltered
+        val primaryScoreMoves = tabu.filter(state, ccScore)
+        val alternatives = tabu.filter(state, ccAlternative)
         val scoreMoves = if (alternatives.isEmpty()) {
             primaryScoreMoves
         } else {
             val bestPrimary = minOf(
-                noiseMoves.minOfOrNull { grade(it) } ?: Double.POSITIVE_INFINITY,
-                primaryScoreMoves.minOfOrNull { grade(it) } ?: Double.POSITIVE_INFINITY,
+                noiseMoves.minOfOrNull { score(state, it) } ?: Double.POSITIVE_INFINITY,
+                primaryScoreMoves.minOfOrNull { score(state, it) } ?: Double.POSITIVE_INFINITY,
             )
             if (bestPrimary < 0.0) primaryScoreMoves else {
-                primaryScoreMoves + alternatives.filter { grade(it) < bestPrimary }
+                primaryScoreMoves + alternatives.filter { score(state, it) < bestPrimary }
             }
         }
         // A NoiseSchedule retunes its level and steers the acceptance rule (WalkSAT noise / probSAT cb);
         // noise-free rules ignore the level.
         val noiseSchedule = schedule.noise as? NoiseSchedule
         val effectiveAcceptance = when {
-            // Feasible phase, or completed-move scores: descend the objective with the strategy's own
-            // feasible-phase acceptance (CBLS: strict-improvement greedy) instead of the noisy feasibility-fight
-            // acceptance.
-            (state.cost == 0L || evaluation != null) && feasibleAcceptance != null -> feasibleAcceptance
+            state.cost == 0L && feasibleAcceptance != null -> feasibleAcceptance
 
             noiseSchedule != null && (noiseMoves.isNotEmpty() || scoreMoves.isNotEmpty()) -> {
                 if (stall == null) noiseSchedule.observe(state.cost)
@@ -336,16 +265,7 @@ class SourceDrivenStrategy(
         // once per pick that sampled the noise pool, so acceptance stays pure. A Metropolis rule with
         // no temperature schedule falls back to a fixed conservative temperature rather than degenerating.
         val temperature = schedule.temperature?.temperature ?: DEFAULT_METROPOLIS_TEMPERATURE
-        val preferred = evaluation?.preferredMove
-        if (preferred != null && (preferred in noiseMoves || preferred in scoreMoves)) return preferred
-        val productive = evaluation?.productiveMove
-        if (effectiveAcceptance == AcceptanceRule.GreedyDescent && productive != null &&
-            (productive in noiseMoves || productive in scoreMoves)
-        ) return productive
-        if (evaluation != null && effectiveAcceptance == AcceptanceRule.GreedyDescent &&
-            noiseMoves.none { grade(it) < 0.0 } && scoreMoves.none { grade(it) < 0.0 }
-        ) return null
-        val move = effectiveAcceptance.choose(state.rng, noiseMoves, scoreMoves, temperature) { grade(it) }
+        val move = effectiveAcceptance.choose(state.rng, noiseMoves, scoreMoves, temperature) { score(state, it) }
         if (effectiveAcceptance is AcceptanceRule.Metropolis && noiseMoves.isNotEmpty()) schedule.temperature?.step()
         return move
     }

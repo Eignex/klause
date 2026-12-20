@@ -1125,12 +1125,6 @@ class LocalSearchState private constructor(
         }
     }
 
-    internal fun completionCandidate(move: Move): Sample? {
-        var sample: Sample? = null
-        evaluateMove(move, capture = { sample = completionCandidate() })
-        return sample
-    }
-
     internal fun completionCandidate(work: WorkMeter? = null): Sample? {
         for (index in 0 until violated.size) {
             work?.charge(1L)
