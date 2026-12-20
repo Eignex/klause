@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.global
 
 import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
+import com.eignex.klause.factor.global.internals.ReginGraphScratch
 import com.eignex.klause.factor.global.internals.computeBoundsAllDifferent
 import com.eignex.klause.factor.global.internals.reginHopcroftKarp
 import com.eignex.klause.factor.global.internals.reginTarjanScc
@@ -28,6 +29,10 @@ import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.toLongExact
+
+// Both the number of rows and each row's degree are bounded by the node count.
+// Larger matchings use transient storage without displacing the state's scratch.
+private const val RETAINED_AFFINE_GRAPH_NODES = 512
 
 internal class AffineDistinctOperands(val vars: IntArray, val offsets: List<BigInt>)
 
@@ -305,8 +310,12 @@ internal class AffineDistinctPropagator(private val vars: IntArray, private val 
             return fail(state, hall.toIntArray(), hall = true)
         }
         val total = n + count
-        val adj = Array(total) { IntArrayList() }
-        val reverse = Array(total) { IntArrayList() }
+        val graph = if (total <= RETAINED_AFFINE_GRAPH_NODES) {
+            state.affineDistinctGraph ?: ReginGraphScratch().also { state.affineDistinctGraph = it }
+        } else {
+            ReginGraphScratch()
+        }
+        val (adj, reverse) = graph.buffers(total)
         for (i in vars.indices) {
             for (id in values[i]) {
                 val from = if (matchVar[i] == id) n + id else i
@@ -340,7 +349,7 @@ internal class AffineDistinctPropagator(private val vars: IntArray, private val 
                 val id = values[i][k]
                 val node = n + id
                 if (matchVar[i] == id || reached[node] || scc[i] == scc[node]) continue
-                val ant = reasons?.getOrPut(scc[node]) { reason(state, hall(adj, node, n), hall = true) }
+                val ant = reasons?.getOrPut(scc[node]) { reason(state, hall(adj, node, n, total), hall = true) }
                 if (!state.excludeIntValue(vars[i], sourceValues[i][k], ant)) return fail(state, all)
             }
         }
@@ -348,9 +357,9 @@ internal class AffineDistinctPropagator(private val vars: IntArray, private val 
         return true
     }
 
-    private fun hall(adj: Array<IntArrayList>, start: Int, n: Int): IntArray {
-        val seen = BooleanArray(adj.size)
-        val queue = IntArray(adj.size)
+    private fun hall(adj: Array<IntArrayList>, start: Int, n: Int, total: Int): IntArray {
+        val seen = BooleanArray(total)
+        val queue = IntArray(total)
         val positions = IntArrayList()
         var head = 0
         var tail = 1

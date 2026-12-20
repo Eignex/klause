@@ -7,6 +7,7 @@ import com.eignex.klause.arithmetic.difference.DifferencePathScratch
 import com.eignex.klause.arithmetic.difference.differenceShortestPaths
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntIndexedCollection
 import com.eignex.util.collections.LongArrayList
 
 // A difference-constraint system under assertion and retraction with a feasible potential π:
@@ -187,7 +188,7 @@ internal class IncrementalDifferenceGraph(
     }
 
     // Settles every vertex in needed; read back with distanceTo and pathTo until the next call.
-    fun shortestPathsFrom(origin: Int, needed: IntArray, stop: ExecutionControl = ExecutionControl.Never) {
+    fun shortestPathsFrom(origin: Int, needed: IntIndexedCollection, stop: ExecutionControl = ExecutionControl.Never) {
         differenceShortestPaths(queryEdges, active, potential, origin, needed, query, stop, skipped = hub)
     }
 

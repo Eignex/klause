@@ -3,6 +3,7 @@ package com.eignex.klause.arithmetic.difference
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntIndexedCollection
 import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.subExactOrNull
 
@@ -28,7 +29,7 @@ internal class DifferencePathScratch(size: Int) {
     var completion = DifferencePathCompletion.Declined
     private var stamp = 0
 
-    fun begin(source: Int, endpoints: IntArray, stop: ExecutionControl): Int {
+    fun begin(source: Int, endpoints: IntIndexedCollection, stop: ExecutionControl): Int {
         val accounting = stop.accounting
         completion = DifferencePathCompletion.Declined
         if (stamp == Int.MAX_VALUE) {
@@ -41,7 +42,8 @@ internal class DifferencePathScratch(size: Int) {
         stamp++
         origin = source
         var pending = 0
-        for (node in endpoints) {
+        for (i in 0 until endpoints.size) {
+            val node = endpoints[i]
             accounting?.charge(1)
             if (needed[node] == stamp) continue
             needed[node] = stamp
@@ -99,7 +101,7 @@ internal fun differenceShortestPaths(
     active: BooleanArray,
     potential: LongArray,
     origin: Int,
-    needed: IntArray,
+    needed: IntIndexedCollection,
     scratch: DifferencePathScratch,
     stop: ExecutionControl = ExecutionControl.Never,
     skipped: BooleanArray? = null,

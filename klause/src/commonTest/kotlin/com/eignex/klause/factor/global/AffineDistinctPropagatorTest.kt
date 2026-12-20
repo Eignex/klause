@@ -13,7 +13,9 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.holeReasonFor
+import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.reasonOf
+import com.eignex.klause.propagation.undoTo
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
@@ -23,6 +25,32 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class AffineDistinctPropagatorTest {
+    @Test
+    fun `matching should rebuild the smaller graph on each side of an undo`() {
+        val factor = AllDifferent(
+            (0..2).map { AllDifferent.Operand(intArrayOf(Term.ofIntVar(it)), listOf(BigFraction.ONE)) }
+        )
+        val problem = Problem(0, 3, Array(3) { IntDomain(0, 3) }, arrayOf(factor))
+        val state = PropagationState(problem, Assumptions.None)
+        state.undoLogging = true
+        state.currentFactor = 0
+        val projection = state.factorAt(0)
+        check(projection.propagate(state, 0))
+        val root = state.mark()
+        state.currentLevel = 1
+        check(state.tightenIntMax(0, 1) && state.tightenIntMax(1, 1) && state.tightenIntMax(2, 2))
+        check(projection.propagate(state, 0))
+        assertEquals(2L, state.intDomains[2].min)
+
+        state.undoTo(root)
+        state.currentLevel = 1
+        state.currentFactor = 0
+        check(state.tightenIntMin(0, 2) && state.tightenIntMin(1, 2) && state.tightenIntMin(2, 1))
+
+        assertTrue(projection.propagate(state, 0))
+        assertEquals(1L, state.intDomains[2].max)
+    }
+
     @Test
     fun `matching should distinguish values beyond both signed word endpoints`() {
         for (offset in listOf("9223372036854775808", "-9223372036854775809")) {

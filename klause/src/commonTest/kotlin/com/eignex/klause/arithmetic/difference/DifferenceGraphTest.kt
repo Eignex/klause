@@ -2,6 +2,7 @@ package com.eignex.klause.arithmetic.difference
 
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
+import com.eignex.util.collections.IntArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -28,7 +29,7 @@ class DifferenceGraphTest {
                 booleanArrayOf(true, true),
                 potential,
                 0,
-                intArrayOf(2),
+                IntArrayList().apply { add(2) },
                 scratch,
             )
 
@@ -49,9 +50,10 @@ class DifferenceGraphTest {
         )
         val scratch = DifferencePathScratch(3)
         val point = longArrayOf(0, -2, -5)
+        val endpoints = IntArrayList().apply { add(2) }
         assertEquals(
             DifferencePathCompletion.Completed,
-            differenceShortestPaths(edges, booleanArrayOf(true, true), point, 0, intArrayOf(2), scratch),
+            differenceShortestPaths(edges, booleanArrayOf(true, true), point, 0, endpoints, scratch),
         )
         var work = 0L
         val meter = WorkMeter { work += it }
@@ -65,7 +67,7 @@ class DifferenceGraphTest {
             booleanArrayOf(true, true),
             point,
             0,
-            intArrayOf(2),
+            endpoints,
             scratch,
             stop,
         )
@@ -93,7 +95,8 @@ class DifferenceGraphTest {
             )
             val scratch = DifferencePathScratch(2)
 
-            val result = differenceShortestPaths(edges, booleanArrayOf(true), point, 0, intArrayOf(1), scratch)
+            val endpoints = IntArrayList().apply { add(1) }
+            val result = differenceShortestPaths(edges, booleanArrayOf(true), point, 0, endpoints, scratch)
 
             assertEquals(DifferencePathCompletion.Declined, result)
             assertNull(scratch.pathTo(1, source))

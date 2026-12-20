@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation.difference
 
+import com.eignex.util.collections.IntArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -27,12 +28,28 @@ class IncrementalDifferenceGraphTest {
         )
 
     @Test
+    fun `a shorter endpoint list should ignore stale entries and stop at the last distinct target`() {
+        val g = graph(3, Triple(0, 1, 1L), Triple(1, 2, 1L))
+        check(g.assertEdge(0) == null && g.assertEdge(1) == null)
+        val targets = IntArrayList().apply { addAll(intArrayOf(1, 1, 2)) }
+        g.shortestPathsFrom(0, targets)
+        check(g.distanceTo(2) == 2L)
+        targets.truncateTo(2)
+
+        g.shortestPathsFrom(0, targets)
+        targets.clear()
+
+        assertEquals(1L, g.distanceTo(1))
+        assertEquals(IncrementalDifferenceGraph.UNREACHABLE, g.distanceTo(2))
+    }
+
+    @Test
     fun `a per-head search should not travel through a declared range`() {
         // Vertex 2 is the constant node; a search out of 0 must not reach 1 through it.
         val g = graphWithHub(3, setOf(0, 1), Triple(0, 2, 1L), Triple(2, 1, 1L))
         assertNull(g.assertEdge(0))
         assertNull(g.assertEdge(1))
-        g.shortestPathsFrom(0, intArrayOf(1))
+        g.shortestPathsFrom(0, IntArrayList().apply { add(1) })
         assertEquals(IncrementalDifferenceGraph.UNREACHABLE, g.distanceTo(1))
     }
 
@@ -110,7 +127,7 @@ class IncrementalDifferenceGraphTest {
             g.retract(1)
         }
 
-        g.shortestPathsFrom(2, intArrayOf(0))
+        g.shortestPathsFrom(2, IntArrayList().apply { add(0) })
 
         assertEquals(weight - weight / 2, g.distanceTo(0))
     }
@@ -119,7 +136,7 @@ class IncrementalDifferenceGraphTest {
     fun `a shortest path over negative weights should be measured exactly with its path`() {
         val g = graph(3, Triple(0, 1, -5L), Triple(1, 2, -4L), Triple(0, 2, -2L))
         for (e in 0..2) assertNull(g.assertEdge(e))
-        g.shortestPathsFrom(0, intArrayOf(2))
+        g.shortestPathsFrom(0, IntArrayList().apply { add(2) })
         assertEquals(-9L, g.distanceTo(2))
         assertEquals(setOf(0, 1), g.pathTo(2).toSet())
     }
@@ -129,7 +146,7 @@ class IncrementalDifferenceGraphTest {
         val g = graph(2, Triple(0, 1, 1L))
         g.assertEdge(0)
         g.retract(0)
-        g.shortestPathsFrom(0, intArrayOf(1))
+        g.shortestPathsFrom(0, IntArrayList().apply { add(1) })
         assertEquals(IncrementalDifferenceGraph.UNREACHABLE, g.distanceTo(1))
     }
 

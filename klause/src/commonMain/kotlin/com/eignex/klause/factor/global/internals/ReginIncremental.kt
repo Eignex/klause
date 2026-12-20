@@ -146,9 +146,11 @@ private fun reginDelta(
 
 private fun buildValuesPerVar(state: PropagationState, vars: IntArray, cache: ReginCache, n: Int): Array<IntArray> =
     Array(n) { i ->
-        val list = IntArrayList()
-        state.intDomains[vars[i]].values.forEach { v -> list.add(cache.idFor(v)) }
-        list.toIntArray()
+        val span = state.intDomains[vars[i]].values
+        val ids = IntArray(span.size)
+        var index = 0
+        span.forEach { ids[index++] = cache.idFor(it) }
+        ids
     }
 
 // Orients the graph (matched value→var, unmatched var→value) and prunes unmatched edges with no support.
@@ -166,7 +168,7 @@ private fun reginSccReachPrune(
     mirror: ReginDeletionMirror?,
 ): IntArray? {
     val total = inc.total
-    val (adj, radj) = cache.graphBuffers(total)
+    val (adj, radj) = cache.graph.buffers(total)
     orientMatchedGraph(inc, valuesPerVar, adj, radj)
     val reached = reachedFromFreeValues(inc, radj)
     relabelScc(adj, inc, dirtyLabels)
