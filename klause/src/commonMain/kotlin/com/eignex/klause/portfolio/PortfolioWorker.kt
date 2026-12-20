@@ -3,8 +3,6 @@ package com.eignex.klause.portfolio
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.SharedPropagationIndexes
-import com.eignex.klause.solver.InstructionSlicedSearch
-import com.eignex.klause.solver.ReseedGuard
 import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.ResumableSolve
 import com.eignex.klause.solver.Sample
@@ -22,7 +20,6 @@ import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.pipeline.WeightedClauseRelaxation
 import com.eignex.klause.solver.pipeline.WeightedClauseSearch
 import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 
 /**

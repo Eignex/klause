@@ -5,9 +5,7 @@ import com.eignex.klause.ir.values
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.LongHashSet
 
 internal class CircuitInvariant(succ: IntArray, n: Int, computeCost: (LocalSearchState, Int, Long) -> Int) :
     SuccessorCycleInvariant(succ, n, computeCost) {

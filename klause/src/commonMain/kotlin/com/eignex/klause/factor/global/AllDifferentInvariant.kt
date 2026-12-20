@@ -3,7 +3,6 @@ package com.eignex.klause.factor.global
 import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.factor.global.internals.countPresentOccurrences
-import com.eignex.klause.factor.global.internals.proposeRandomRotations
 import com.eignex.klause.factor.global.internals.proposeRandomSwaps
 import com.eignex.klause.factor.global.internals.reginTryAugment
 import com.eignex.klause.ir.IntDomain

@@ -4,7 +4,6 @@ import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.factor.global.internals.GccCover
 import com.eignex.klause.factor.global.internals.GccState
 import com.eignex.klause.factor.global.internals.countPresentOccurrences
-import com.eignex.klause.factor.global.internals.proposeRandomRotations
 import com.eignex.klause.factor.global.internals.proposeRandomSwaps
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
