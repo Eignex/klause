@@ -42,7 +42,7 @@ class SolverInvocationTest {
         companion: Boolean,
         expectedVerbose: Boolean,
     ) {
-        val parameters = if (companion) listOf("portfolio-progress=true", "source-incumbent-completion=true")
+        val parameters = if (companion) listOf("portfolio-progress=true", "companion-active-ms=4000")
         else emptyList()
         val settings = SolverInvocation.Settings(params = parameters,
             verbose = requested.takeUnless { it == "auto" }?.toBooleanStrict())

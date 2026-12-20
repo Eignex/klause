@@ -96,7 +96,7 @@ internal object FinitePortfolioLpCapture {
         require(options.keys.containsAll(required) && (options.keys - required).all {
             it in setOf("timeout-ms", "captures", "cutoff-bits", "capture-worker", "capture-route", "capture-guidance",
                 "portfolio-policy", "portfolio-progress", "capture-mode", "inspect-rays",
-                "source-refutation-center-step", "capture-root-points", "lp-ceiling",
+                "capture-root-points", "lp-ceiling",
                 "source-archive-sha256")
         })
         val mode = options["capture-mode"] ?: "portfolio"
@@ -107,12 +107,6 @@ internal object FinitePortfolioLpCapture {
             "lp-ceiling=default requires ordinary root point capture"
         }
         val captureJoint = mode == "joint-ordinary" || mode == "joint-handoff"
-        val centerStep = options["source-refutation-center-step"]?.let {
-            require(captureJoint) {
-                "source-refutation-center-step requires joint-ordinary capture or joint-handoff capture"
-            }
-            it.toBooleanStrict()
-        }
         if ("inspect-rays" in options) {
             require(mode == "joint-before" && options["inspect-rays"] in setOf("true", "false"))
         }
@@ -133,17 +127,14 @@ internal object FinitePortfolioLpCapture {
                     "capture-guidance")
             })
             if (captureJoint) require((options["captures"]?.toInt() ?: 0) == 0)
-            return listOf("companion-active-ms=4000",
-                "source-incumbent-completion=true", "portfolio-progress=false",
-                "portfolio-proof-share=0.5") +
-                listOfNotNull(centerStep?.let { "source-refutation-center-step=$it" })
+            return listOf("companion-active-ms=4000", "portfolio-progress=false",
+                "portfolio-proof-share=0.5")
         }
         if (preset == "ordinary") {
             require(!handoff) { "ordinary portfolio policy requires handoff=false" }
             return listOf("portfolio-progress=$progress")
         }
-        return listOf("companion-active-ms=4000",
-            "source-incumbent-completion=$handoff", "portfolio-progress=$progress",
+        return listOf("companion-active-ms=4000", "portfolio-progress=$progress",
             "phase-retention=0.25", "reseed-stale-threshold=3",
             "portfolio-proof-share=0.5")
     }
