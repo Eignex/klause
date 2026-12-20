@@ -56,16 +56,14 @@ import kotlin.math.abs
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
-/**
- * The complete theory route runs as one arm on the shared [Portfolio] harness, local-search arms over the source
- * columns as the rest. The theory arm pauses at branches and resumes by `openWork` slice, keeping its search
- * across segments; optimizing, it is the descent, each round refuting the better of its own incumbent and the
- * pool's.
- *
- * Local search proposes witnesses only, each checked against the source model before it counts. A model no
- * theory decides ([request] null) runs local search alone, so it can be shown satisfiable but never
- * unsatisfiable or optimal. Each arm runs on at most one of the [lanes] threads at a time.
- */
+// The complete theory route runs as one arm on the shared `Portfolio` harness, local-search arms over the source
+// columns as the rest. The theory arm pauses at branches and resumes by `openWork` slice, keeping its search
+// across segments; optimizing, it is the descent, each round refuting the better of its own incumbent and the
+// pool's.
+//
+// Local search proposes witnesses only, each checked against the source model before it counts. A model no
+// theory decides (`request` null) runs local search alone, so it can be shown satisfiable but never
+// unsatisfiable or optimal. Each arm runs on at most one of the `lanes` threads at a time.
 internal class OpenPortfolio(
     private val model: Problem,
     private val request: OpenTheoryRequest?,
@@ -166,7 +164,7 @@ internal class OpenPortfolio(
         }
     }
 
-    // [objective] is the model's objective in minimized form; [minimizer] is the theory's descent over it, or null
+    // `objective` is the model's objective in minimized form; `minimizer` is the theory's descent over it, or null
     // when no theory decides the model and local search runs alone.
     fun minimize(
         objective: LinearObjective,
@@ -669,7 +667,7 @@ private const val OBJECTIVE_TOLERANCE = 1e-6
 // Every integer up to this magnitude is a Double exactly.
 private const val EXACT_DOUBLE_INTEGER: Long = 1L shl 53
 
-// [sample] moved into [searchModel]'s windows, so it seeds a search whose invariants were sized for them.
+// `sample` moved into `searchModel`'s windows, so it seeds a search whose invariants were sized for them.
 internal fun inWindows(sample: Sample, searchModel: LocalSearchModel): Sample {
     val domains = searchModel.domains
     if (sample.numIntVars != domains.size) return sample

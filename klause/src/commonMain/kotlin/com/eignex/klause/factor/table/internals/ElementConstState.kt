@@ -143,7 +143,7 @@ internal class ElementConstState(
     }
 
     // Removing the other positions cannot drop a surviving constant's support, so this two-sided restriction is
-    // the fixpoint. [supportCount] is left matching the restricted domains for later level-0 delta fires.
+    // the fixpoint. `supportCount` is left matching the restricted domains for later level-0 delta fires.
     private fun seedRestrictAtRoot(
         state: PropagationState,
         idxDom: IntDomain,
@@ -248,8 +248,8 @@ internal class ElementConstState(
 
     private fun sortedDistinct(list: LongArrayList): LongArray = list.toSortedLongArray()
 
-    // Remove the ascending result values [ex]. Those taking an endpoint move it with a reason of its own: every
-    // constant past the new bound is gone ([passed]). Snapping the bound over the batch instead would explain it
+    // Remove the ascending result values `ex`. Those taking an endpoint move it with a reason of its own: every
+    // constant past the new bound is gone (`passed`). Snapping the bound over the batch instead would explain it
     // by the old bound and each hole crossed, and conflict analysis would carry those holes into the clause.
     private fun pruneResult(state: PropagationState, ex: LongArray): Boolean {
         val d = state.intDomains[result]
@@ -279,7 +279,7 @@ internal class ElementConstState(
     }
 
     // A result value leaves because every position holding it left idx; a position leaves because its constant left
-    // result. One batch shares the union over its values, built only if conflict analysis reads it ([explain]).
+    // result. One batch shares the union over its values, built only if conflict analysis reads it (`explain`).
     private fun resultReason(state: PropagationState, values: LongArray): IntArray? = reason(state, RESULT, values)
 
     private fun indexReason(state: PropagationState, positions: LongArray): IntArray? = reason(state, INDEX, positions)
@@ -307,7 +307,7 @@ internal class ElementConstState(
         else -> supports(state, side, values, state.undo.size)
     }
 
-    // Decodes a payload recorded by [reason] or [boundReason], as of undo-log position [atTrail].
+    // Decodes a payload recorded by `reason` or `boundReason`, as of undo-log position `atTrail`.
     fun explain(state: PropagationState, payload: IntArray, atTrail: Int): IntArray? {
         if (payload[0] == BELOW || payload[0] == ABOVE) {
             val bound = (payload[1].toLong() shl 32) or (payload[2].toLong() and 0xFFFFFFFFL)
@@ -319,7 +319,7 @@ internal class ElementConstState(
         return supports(state, payload[0], values, atTrail)
     }
 
-    // Each lost support cites why it was gone at [atTrail]: a bound it lay past, or its own carve. The cited side is
+    // Each lost support cites why it was gone at `atTrail`: a bound it lay past, or its own carve. The cited side is
     // one variable, so its past domain is read once and each bound's literal is looked up once.
     private fun supports(state: PropagationState, side: Int, values: LongArray, atTrail: Int): IntArray? {
         val out = LitSet()
@@ -349,7 +349,7 @@ internal class ElementConstState(
         return out.toArrayOrNull()
     }
 
-    // Why result held no constant below [bound] ([below]), or above it, at [atTrail]: each such constant had lost
+    // Why result held no constant below `bound` (`below`), or above it, at `atTrail`: each such constant had lost
     // every position holding it from idx, or else had left result itself. The positions are preferred, since idx is
     // what the search decides and what the result follows from.
     private fun passed(state: PropagationState, below: Boolean, bound: Long, atTrail: Int): IntArray? {
@@ -385,7 +385,7 @@ internal class ElementConstState(
         }
     }
 
-    // Cites why a value of [v] was out of its past domain [d] at [atTrail], each bound's literal at most once.
+    // Cites why a value of `v` was out of its past domain `d` at `atTrail`, each bound's literal at most once.
     private class BoundOnce(
         private val state: PropagationState,
         private val v: Int,

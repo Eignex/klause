@@ -20,14 +20,14 @@ class NearestDoublesTest {
     private fun square(value: BigFraction, index: Int = 2) =
         root(index, value.negated(), BigFraction.ZERO, BigFraction.ONE)
 
-    // A root of x^2 - [value] given its isolating interval, sparing the halvings from an isolation bound.
+    // A root of x^2 - `value` given its isolating interval, sparing the halvings from an isolation bound.
     private fun squareWithin(value: BigFraction, lower: BigFraction, upper: BigFraction) = AlgebraicReal(
         RationalPolynomial(listOf(value.negated(), BigFraction.ZERO, BigFraction.ONE)),
         1,
         RationalInterval(lower, upper),
     )
 
-    // [root] of (x - [root])(x - 1) given an isolating interval, keeping coefficients near the root's own size.
+    // `root` of (x - `root`)(x - 1) given an isolating interval, keeping coefficients near the root's own size.
     private fun beside(root: BigFraction, lower: BigFraction, upper: BigFraction) = AlgebraicReal(
         RationalPolynomial(listOf(root, (root + BigFraction.ONE).negated(), BigFraction.ONE)),
         1,

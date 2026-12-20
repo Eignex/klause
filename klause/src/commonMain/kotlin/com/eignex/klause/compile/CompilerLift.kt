@@ -93,7 +93,7 @@ internal fun Lowering.liftMul(left: IntExpr, right: IntExpr): IntExpr {
     return IntRef(idToIntName.getValue(result))
 }
 
-/** Force [expr] into a single [IntRef] for factors that take raw int var ids, like [Product]. */
+// Force `expr` into a single `IntRef` for factors that take raw int var ids, like `Product`.
 internal fun Lowering.materializeIntVar(expr: IntExpr): IntRef = when (expr) {
     is IntRef -> expr
 

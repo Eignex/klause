@@ -98,7 +98,7 @@ class Mdd(
 
     override val variables: VarList = SpanIntVars(if (cost >= 0) seq + intArrayOf(cost) else seq.copyOf())
 
-    // Drops states that are not both reachable and co-reachable under [domains] and renumbers the survivors
+    // Drops states that are not both reachable and co-reachable under `domains` and renumbers the survivors
     // densely, baking in once what propagation would redo for the whole solve. An emptied layer is left to the
     // propagator to refute.
     @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "LongMethod", "ReturnCount")

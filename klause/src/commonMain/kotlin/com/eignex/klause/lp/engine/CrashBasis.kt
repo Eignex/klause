@@ -23,7 +23,7 @@ internal data class CrashBasisMetrics(
 internal class CrashBasisAttempt(val basis: Basis?, val metrics: CrashBasisMetrics)
 
 // Triangular crash basis after Bixby, "Implementing the simplex method: the initial basis", ORSA J. Comput. 1992,
-// https://doi.org/10.1287/ijoc.4.3.267. Only a proposal: [RevisedSimplex] factorizes it and checks reduced-cost signs.
+// https://doi.org/10.1287/ijoc.4.3.267. Only a proposal: `RevisedSimplex` factorizes it and checks reduced-cost signs.
 // Basics are exact zero-cost columns, so the proposed duals are zero and each nonbasic side follows the exact cost
 // sign; a missing required side declines the attempt instead of manufacturing a bound.
 @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")

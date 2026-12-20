@@ -279,7 +279,7 @@ internal class SubcircuitPropagator(private val succ: IntArray, private val n: I
         }
     }
 
-    // The nodes [root] reaches over non-self candidate arcs ([forward]), or that reach it.
+    // The nodes `root` reaches over non-self candidate arcs (`forward`), or that reach it.
     private fun reachable(state: PropagationState, root: Int, forward: Boolean, work: Work): BooleanArray {
         val seen = BooleanArray(n)
         val stack = IntArrayList()

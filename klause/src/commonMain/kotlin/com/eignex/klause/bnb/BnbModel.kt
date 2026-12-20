@@ -14,7 +14,7 @@ internal enum class BnbColumnKind {
     REAL,
 }
 
-/** A single column bound tightening active on a node and its subtree (integer, Boolean, or real). */
+// A single column bound tightening active on a node and its subtree (integer, Boolean, or real).
 internal data class BnbBoundChange(
     val column: Int,
     val upper: Boolean,
@@ -22,7 +22,7 @@ internal data class BnbBoundChange(
     val strict: Boolean = false,
 )
 
-/** A local linear row active on a node and its subtree (e.g. spatial estimator, aggregate split, or local cut). */
+// A local linear row active on a node and its subtree (e.g. spatial estimator, aggregate split, or local cut).
 internal class BnbLocalRow(
     val row: LpScopedRow,
     val origin: Any? = null,
@@ -53,10 +53,8 @@ internal data class BnbBranch(
     val column: Int = -1,
 )
 
-/**
- * One node in the branch-and-bound tree. Stores only incremental bound changes and local linear rows
- * relative to [parent], plus [warmBasis] from the parent's optimal LP for warm-starting.
- */
+// One node in the branch-and-bound tree. Stores only incremental bound changes and local linear rows
+// relative to `parent`, plus `warmBasis` from the parent's optimal LP for warm-starting.
 internal class BnbNode(
     val id: Long,
     val parent: BnbNode?,
@@ -74,7 +72,7 @@ internal class BnbNode(
     val adapterState: Any? = null,
     val dualBoundCap: Double = Double.POSITIVE_INFINITY,
 ) {
-    /** Reconstruct the path from root (index 0) to this node (last element). */
+    // Reconstruct the path from root (index 0) to this node (last element).
     fun pathFromRoot(): List<BnbNode> {
         val result = ArrayList<BnbNode>(depth + 1)
         var cursor: BnbNode? = this
@@ -251,10 +249,8 @@ internal fun effectiveDualBound(raw: Double, integralObjective: Boolean, tol: Do
     return if (ceiled.isFinite()) ceiled else raw
 }
 
-/**
- * Pluggable problem-specific adapter for [BnbEngine]. Implemented by finite CP-LP search,
- * open/numerical MIP search, and future spatial B&B for nonlinear reals.
- */
+// Pluggable problem-specific adapter for `BnbEngine`. Implemented by finite CP-LP search,
+// open/numerical MIP search, and spatial B&B for nonlinear reals.
 internal interface BnbNodeAdapter {
     val numColumns: Int
     val integralObjective: Boolean
@@ -264,20 +260,20 @@ internal interface BnbNodeAdapter {
     fun columnLower(column: Int): Double
     fun columnUpper(column: Int): Double
 
-    /** Synchronize domain propagator and LP state to [node], applying its box updates and local rows. */
+    // Synchronize domain propagator and LP state to `node`, applying its box updates and local rows.
     fun syncToNode(node: BnbNode, stop: ExecutionControl): BnbPropagationOutcome
 
-    /** Solve the node LP warm-started from [warm]. */
+    // Solve the node LP warm-started from `warm`.
     fun solveNodeLp(node: BnbNode, warm: Basis?, stop: ExecutionControl): BnbNodeLpResult
 
-    /** Separate cuts at the root through `lp/cut` and re-solve warm-started. */
+    // Separate cuts at the root through `lp/cut` and re-solve warm-started.
     fun separateRootCuts(
         node: BnbNode,
         initial: BnbNodeLpResult.Optimal,
         stop: ExecutionControl,
     ): BnbNodeLpResult = initial
 
-    /** Optional reduced-cost fixing using the node's LP result and standing [cutoff]. */
+    // Optional reduced-cost fixing using the node's LP result and standing `cutoff`.
     fun applyReducedCostFixing(
         node: BnbNode,
         result: BnbNodeLpResult.Optimal,
@@ -285,10 +281,8 @@ internal interface BnbNodeAdapter {
         stop: ExecutionControl,
     ): BnbPropagationOutcome = BnbPropagationOutcome.Consistent()
 
-    /**
-     * Warm-started strong-branching probe of `x[column] <= floorValue` and `x[column] >= floorValue + 1`
-     * capped at [iterationLimit] simplex iterations per side. Runs float simplex only in numerical mode.
-     */
+    // Warm-started strong-branching probe of `x[column] <= floorValue` and `x[column] >= floorValue + 1`
+    // capped at `iterationLimit` simplex iterations per side. Runs float simplex only in numerical mode.
     fun probeColumn(
         node: BnbNode,
         result: BnbNodeLpResult.Optimal,
@@ -298,24 +292,22 @@ internal interface BnbNodeAdapter {
         stop: ExecutionControl,
     ): BnbProbeResult? = null
 
-    /**
-     * Inspect the LP point: run primal heuristics, check integrality/source feasibility, or return an
-     * adapter-defined split (e.g., indicator, Boolean, hole, or spatial real split).
-     */
+    // Inspect the LP point: run primal heuristics, check integrality/source feasibility, or return an
+    // adapter-defined split (e.g., indicator, Boolean, hole, or spatial real split).
     fun checkPrimalPoint(
         node: BnbNode,
         result: BnbNodeLpResult.Optimal,
         stop: ExecutionControl,
     ): BnbIncumbentCheck
 
-    /** Confirm an unbounded recession ray; return a non-null witness payload if confirmed. */
+    // Confirm an unbounded recession ray; return a non-null witness payload if confirmed.
     fun checkUnbounded(
         node: BnbNode,
         result: BnbNodeLpResult.Unbounded,
         stop: ExecutionControl,
     ): Any? = null
 
-    /** Build child descriptors for an integer/Boolean column split around [value]. */
+    // Build child descriptors for an integer/Boolean column split around `value`.
     fun createIntegerChildren(
         node: BnbNode,
         column: Int,
@@ -327,20 +319,16 @@ internal interface BnbNodeAdapter {
         preferUpper: Boolean,
     ): List<BnbBranchChild>
 
-    /** Optional extra branching candidates or pre-branching checks (e.g. unassigned Booleans outside LP). */
+    // Optional extra branching candidates or pre-branching checks (e.g. unassigned Booleans outside LP).
     fun preLpBranch(node: BnbNode, stop: ExecutionControl): BnbBranch? = null
 
-    /**
-     * Fallback branch when no fractional LP integer/Boolean columns exist yet the node cannot be
-     * closed by bound (for example, unfixed non-LP CP variables, spatial real boxes, or fallback LPs).
-     */
+    // Fallback branch when no fractional LP integer/Boolean columns exist yet the node cannot be
+    // closed by bound (for example, unfixed non-LP CP variables, spatial real boxes, or fallback LPs).
     fun fallbackBranch(node: BnbNode, result: BnbNodeLpResult.Optimal, stop: ExecutionControl): BnbBranch? = null
 
-    /**
-     * Build a single tightened child for probe-discovered domain tightenings, updating any
-     * adapter-specific node state. Return `null` when the adapter cannot tighten in place and
-     * prefers falling back to a normal split.
-     */
+    // Build a single tightened child for probe-discovered domain tightenings, updating any
+    // adapter-specific node state. Return `null` when the adapter cannot tighten in place and
+    // prefers falling back to a normal split.
     fun applyDomainTightenings(node: BnbNode, boundChanges: List<BnbBoundChange>): BnbBranchChild? =
         BnbBranchChild(
             boundChanges = boundChanges,
@@ -349,22 +337,22 @@ internal interface BnbNodeAdapter {
             dualBoundCap = node.dualBoundCap,
         )
 
-    /** Standing external incumbent cutoff in minimized working units, or +Infinity if none. */
+    // Standing external incumbent cutoff in minimized working units, or +Infinity if none.
     fun externalIncumbentCutoff(): Double = Double.POSITIVE_INFINITY
 
-    /** Standing exact external incumbent cutoff in minimized working units, or null if unavailable. */
+    // Standing exact external incumbent cutoff in minimized working units, or null if unavailable.
     fun externalIncumbentExactCutoff(): BigFraction? = null
 
-    /** Whether a satisfaction-only search can stop immediately once an incumbent witness is accepted. */
+    // Whether a satisfaction-only search can stop immediately once an incumbent witness is accepted.
     fun isSatisfactionComplete(): Boolean = false
 
-    /** Notify adapter whenever the engine's persistent global dual bound improves. */
+    // Notify adapter whenever the engine's persistent global dual bound improves.
     fun onDualBoundImproved(bound: Double, exactBound: BigFraction?) {}
 
-    /** Notify adapter whenever a strictly better incumbent is accepted. */
+    // Notify adapter whenever a strictly better incumbent is accepted.
     fun onIncumbentFound(objective: Double, exactObjective: BigFraction?, witness: Any) {}
 
-    /** Whether [bound] closes the configured optimality gap against [incumbent]. */
+    // Whether `bound` closes the configured optimality gap against `incumbent`.
     fun closesGap(
         incumbent: Double,
         exactIncumbent: BigFraction?,
@@ -372,9 +360,9 @@ internal interface BnbNodeAdapter {
         exactBound: BigFraction?,
     ): Boolean = false
 
-    /** Called when a node is closed (infeasible, bound-pruned, or optimal leaf). */
+    // Called when a node is closed (infeasible, bound-pruned, or optimal leaf).
     fun onNodeClosed(node: BnbNode, prunedByBound: Boolean, exactEvidence: Any?) {}
 
-    /** Called when a node is split into children. */
+    // Called when a node is split into children.
     fun onNodeSplit(node: BnbNode, branch: BnbBranch, children: List<BnbNode>) {}
 }

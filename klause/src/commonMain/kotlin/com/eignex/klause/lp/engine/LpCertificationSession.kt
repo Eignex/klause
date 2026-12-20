@@ -35,7 +35,7 @@ internal class LpCertificationSession(private val context: LpSolveContext, priva
 
     // The float acceptance step alone: a refused or non-optimal point decides nothing and starts no exact work. Under
     // numerical deductions the engine's optimality on its scaled model makes a float optimum the optimum and
-    // [floatAccept] decides its point; otherwise its float duals must also bound the objective.
+    // `floatAccept` decides its point; otherwise its float duals must also bound the objective.
     fun acceptFloat(
         model: LpModel,
         result: FloatLpResult?,
@@ -125,9 +125,9 @@ internal class LpCertificationSession(private val context: LpSolveContext, priva
 }
 
 // Under numerical deductions an LP the engine declares infeasible under its own scaled tolerances is infeasible, as
-// [acceptFloat] takes its optimality. The engine's [ray] is cited only when its integral fold refutes the box alone,
+// `acceptFloat` takes its optimality. The engine's `ray` is cited only when its integral fold refutes the box alone,
 // the form a learned clause may cite; otherwise the empty ray refutes without a citable combination. Null only when
-// [cancellation] stops the fold.
+// `cancellation` stops the fold.
 internal fun numericalRefutationRay(
     model: LpModel,
     ray: DoubleArray,
@@ -154,8 +154,8 @@ internal fun numericalLpRefutation(
 }
 
 // Under numerical deductions an LP the engine stops on as unbounded under its own scaled tolerances is unbounded, as
-// [LpCertificationSession.acceptFloat] takes its optimality. The engine's iterate must pass [floatAccept] like a float
-// optimum, and its ray is checked against the box alone by [floatRecedes]; the rows are the engine's, whose ratio test
+// `LpCertificationSession.acceptFloat` takes its optimality. The engine's iterate must pass `floatAccept` like a float
+// optimum, and its ray is checked against the box alone by `floatRecedes`; the rows are the engine's, whose ratio test
 // found none to block the ray. Null when the solve did not stop on an unbounded candidate or either check refuses.
 internal fun numericalLpUnboundedness(
     model: LpModel,

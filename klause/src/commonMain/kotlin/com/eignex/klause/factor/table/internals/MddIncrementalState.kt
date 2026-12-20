@@ -27,17 +27,17 @@ internal class MddIncrementalState(
     private val n = seq.size
 
     // Each layer's bitset is packed to its own width: middle layers of word MDDs are far wider than the ends, and
-    // a uniform width would multiply memory per factor. [layerBase] is each layer's word offset into [fwd]/[bwd].
+    // a uniform width would multiply memory per factor. `layerBase` is each layer's word offset into `fwd`/`bwd`.
     private val layerWords = IntArray(seq.size + 1) { (numStatesPerLayer[it] + 63) ushr 6 }
     private val layerBase = IntArray(seq.size + 2).also { for (i in 0..seq.size) it[i + 1] = it[i] + layerWords[i] }
     private val totalWords = layerBase[seq.size + 1]
     private val w = layerWords.max()
 
-    // Held for the deferred [fwd]/[bwd] construction below; every other reversible cell is built here.
+    // Held for the deferred `fwd`/`bwd` construction below; every other reversible cell is built here.
     private val owner = state
 
     // Built on first real use: a row that only reuses the shared root snapshot never reads them, and they are large
-    // on wide diagrams. Single-threaded per [PropagationState], hence the unsynchronized mode. See [snapshotOnly].
+    // on wide diagrams. Single-threaded per `PropagationState`, hence the unsynchronized mode. See `snapshotOnly`.
     private val fwdLazy = lazy(LazyThreadSafetyMode.NONE) { RevLongArray(owner, totalWords) }
     private val bwdLazy = lazy(LazyThreadSafetyMode.NONE) { RevLongArray(owner, totalWords) }
     private val fwd: RevLongArray get() = fwdLazy.value
@@ -50,7 +50,7 @@ internal class MddIncrementalState(
         valid.set(0)
     }
 
-    // 1 while this factor's reachability is exactly the shared root snapshot and [fwd]/[bwd] hold nothing of its
+    // 1 while this factor's reachability is exactly the shared root snapshot and `fwd`/`bwd` hold nothing of its
     // own. Reversible, so a backtrack past the fill restores 1 and the stale bitsets are re-seeded before use.
     private val snapshotOnly = RevInt(state, 0)
 
@@ -152,8 +152,8 @@ internal class MddIncrementalState(
         return writeLayer(bwd, i, scratch)
     }
 
-    // Also records into [survives] the symbols that keep position `i` alive, which are exactly the edges this scan
-    // keeps, so the diagram needs no third scan for pruning. [survives] is indexed by `sym - minSym`, so it can
+    // Also records into `survives` the symbols that keep position `i` alive, which are exactly the edges this scan
+    // keeps, so the diagram needs no third scan for pruning. `survives` is indexed by `sym - minSym`, so it can
     // seed the shared root snapshot, and must be pre-zeroed.
     private fun recomputeBackwardCollecting(state: PropagationState, i: Int, scratch: LongArray, survives: LongArray) {
         scratch.fill(0L)
@@ -386,7 +386,7 @@ internal class MddIncrementalState(
         if (initial < 0 || initial >= numStatesPerLayer[0]) return false
         val dirty = state.drainIntEventDirtyVars(factorId)
         if (valid.value == 1 && dirty.isEmpty()) return true
-        // With the undo log each deduction's reason is built only if analysis reads it ([MddExplainer]); without
+        // With the undo log each deduction's reason is built only if analysis reads it (`MddExplainer`); without
         // one every variable's holes and bounds stand in.
         val ant = if (state.undoLogging) {
             null
@@ -443,7 +443,7 @@ internal class MddIncrementalState(
     }
 
     private fun applyRootSnapshot(state: PropagationState, snap: MddRootSnapshot, ant: IntArray?): Boolean {
-        // The snapshot is this factor's reachability, so [fwd]/[bwd] stay unbuilt until an incremental step needs
+        // The snapshot is this factor's reachability, so `fwd`/`bwd` stay unbuilt until an incremental step needs
         // them. A cost diagram copies now, since its bound reads the forward lattice.
         if (cost >= 0) seedFrom(snap) else snapshotOnly.set(1)
         valid.set(1)

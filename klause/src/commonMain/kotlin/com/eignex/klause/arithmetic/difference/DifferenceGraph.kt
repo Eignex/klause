@@ -41,7 +41,7 @@ internal class DifferenceGraph(val numVars: Int) {
         return from.size - 1
     }
 
-    // An edge cycle of negative total weight, or null when the search finds none or [cancelled] stops it.
+    // An edge cycle of negative total weight, or null when the search finds none or `cancelled` stops it.
     // Null reports no deduction; it does not prove consistency.
     fun negativeCycle(active: BooleanArray? = null, cancelled: () -> Boolean = { false }): IntArray? =
         negativeCycleWithPotential(active, cancelled, null)
@@ -194,7 +194,7 @@ internal class DifferenceGraph(val numVars: Int) {
         return false
     }
 
-    // Shortest paths from [source], optionally following every edge backwards.
+    // Shortest paths from `source`, optionally following every edge backwards.
     //
     // Unreachable nodes have no distance; keeping that bit separately lets `Long.MAX_VALUE` remain a
     // representable path weight. Arithmetic overflow only drops a relaxation, which weakens a bound

@@ -24,7 +24,7 @@ import com.eignex.util.numbers.toLongExact
 private val LONG_MAX = bigIntOf(Long.MAX_VALUE)
 private val LONG_MIN = bigIntOf(Long.MIN_VALUE)
 
-// The bounds behind one side of the activity range, excluding term [excludeIdx]. Root bounds drop out.
+// The bounds behind one side of the activity range, excluding term `excludeIdx`. Root bounds drop out.
 internal fun wideSideReason(
     state: PropagationState,
     vars: IntArray,
@@ -77,7 +77,7 @@ internal fun wideNeverHolds(op: LinearOp, sumLo: BigInt, sumHi: BigInt, bound: B
     LinearOp.NE -> sumLo == bound && sumHi == bound
 }
 
-// [auxLit] joins every antecedent; null for an unreified row, since 0 is a valid literal.
+// `auxLit` joins every antecedent; null for an unreified row, since 0 is a valid literal.
 internal fun wideEnforceRow(
     state: PropagationState,
     vars: IntArray,

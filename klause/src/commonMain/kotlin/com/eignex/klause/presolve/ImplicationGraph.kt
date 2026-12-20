@@ -23,8 +23,8 @@ internal class ImplicationGraphResult(
     val interrupted: Boolean,
 )
 
-// Harvests `lit -> lit` implications by pinning free Booleans as [Probing] does, then collapses each
-// mutual-implication cycle to one representative by renaming (rebuilt by [asRebuilds]), and drops each
+// Harvests `lit -> lit` implications by pinning free Booleans as `Probing` does, then collapses each
+// mutual-implication cycle to one representative by renaming (rebuilt by `asRebuilds`), and drops each
 // binary clause whose implication is already reachable through other binary clauses.
 internal object ImplicationGraph {
 
@@ -321,7 +321,7 @@ internal object ImplicationGraph {
         f is Clause && f.literals.size == 2 && f.allLiteralsBool(numBoolVars)
 
     // Pinning `p` and reading a forced `q` records `p -> q`, sound because propagation is. A failed literal
-    // contributes no edges; it is left to [Probing]. The round engine re-enters past [maxCandidates].
+    // contributes no edges; it is left to `Probing`. The round engine re-enters past `maxCandidates`.
     private fun harvestImplications(problem: Problem, maxCandidates: Int, cancellation: ExecutionControl): Adjacency {
         val adj = Adjacency(2 * problem.numBoolVars)
         problem.forEachPropagatedImplication(maxCandidates, cancellation, adj::addEdge)
@@ -331,7 +331,7 @@ internal object ImplicationGraph {
     // Merges `w` into representative `r` (the smallest id in its SCC) when `r+` and `w+` share a
     // component. Only same polarity: `Factor.remap` renames ids and cannot flip polarity, since a
     // reification aux var has no literal. A component holding both polarities of one variable is an
-    // inconsistency left to [Probing]. Objective variables never merge: a merged variable is left
+    // inconsistency left to `Probing`. Objective variables never merge: a merged variable is left
     // unconstrained, and the objective must keep reading a constrained one.
     private fun equivalentVariableMerges(
         numBoolVars: Int,

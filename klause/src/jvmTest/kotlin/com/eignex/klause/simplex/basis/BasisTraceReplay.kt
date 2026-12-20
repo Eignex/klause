@@ -92,7 +92,7 @@ internal object BasisTraceReplay {
         var freshSolver: BasisSolver? = null
         try {
             preparedSolver = factory(matrix)
-            // Not built through [factory], so an injected faulty solver cannot corrupt its own check.
+            // Not built through `factory`, so an injected faulty solver cannot corrupt its own check.
             freshSolver = KotlinBasisSolver(matrix, denseDimensionLimit = 0)
             return Arm(solver, preparedSolver, freshSolver, trace, bean, nanos, bytes)
         } catch (failure: Throwable) {

@@ -27,9 +27,9 @@ internal sealed interface OpenSourcePreparation {
 
     class Planned(
         override val prepared: PreparedSource,
-        // [PreparedSource.problem], plus any row the caller added after preparation.
+        // `PreparedSource.problem`, plus any row the caller added after preparation.
         val model: Problem,
-        // Selected from [model], so factor indices agree with it.
+        // Selected from `model`, so factor indices agree with it.
         val plan: ComponentPlan,
     ) : OpenSourcePreparation {
         val route: ProblemPipeline get() = plan.theoryPipeline
@@ -64,7 +64,7 @@ internal fun Problem.prepareOpenSource(
     }
 }
 
-// [model] is the prepared model plus whatever row the caller appended. Planning keeps `preferFinite = false`: a
+// `model` is the prepared model plus whatever row the caller appended. Planning keeps `preferFinite = false`: a
 // preparation that closed every open side must not erase the complete theory component selected for this
 // invocation; routing a newly bounded model to the finite lane is the frontend's decision.
 internal fun PreparedSource.planned(

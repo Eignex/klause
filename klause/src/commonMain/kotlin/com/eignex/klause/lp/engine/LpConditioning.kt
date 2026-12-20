@@ -5,7 +5,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
-// Structural coefficient magnitudes for [LpScalingView]'s eligibility gate. Logical columns are excluded: their
+// Structural coefficient magnitudes for `LpScalingView`'s eligibility gate. Logical columns are excluded: their
 // unit entries would bias the measurement toward one. Empty rows and columns contribute no ratio.
 internal class LpConditioning(
     // 0 when there are no entries.
@@ -26,7 +26,7 @@ internal class LpConditioning(
     }
 }
 
-// O(nnz), so callers run it once per model: [LpModel.rebind] keeps the same [LpModel.csc].
+// O(nnz), so callers run it once per model: `LpModel.rebind` keeps the same `LpModel.csc`.
 internal fun lpConditioning(model: LpModel): LpConditioning {
     val n = model.n
     val m = model.m

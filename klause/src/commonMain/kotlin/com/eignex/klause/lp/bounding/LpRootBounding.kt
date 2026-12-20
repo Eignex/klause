@@ -42,10 +42,8 @@ import kotlin.math.nextDown
 import kotlin.math.round
 import kotlin.time.TimeSource
 
-/**
- * The sound global objective lower bound at the root ([certifiedTightObjectiveLowerBound]) with the
- * harvested cuts, or NaN when the relaxation is empty, not optimal or overflows.
- */
+// The sound global objective lower bound at the root (`certifiedTightObjectiveLowerBound`) with the
+// harvested cuts, or NaN when the relaxation is empty, not optimal or overflows.
 internal fun LpEngine.rootLpRelaxationBound(
     relaxer: CpToLpRelaxation,
     globalCuts: List<Cut>,

@@ -106,7 +106,7 @@ internal sealed class MpsSourceNumber(val double: Double) {
     }
 }
 
-// A parsed bound or row side whose magnitude reaches [infiniteBound] is absent; a caller-supplied literal is kept.
+// A parsed bound or row side whose magnitude reaches `infiniteBound` is absent; a caller-supplied literal is kept.
 internal fun MpsSourceNumber?.finiteMps(infiniteBound: BigFraction): BigFraction? = this?.let { number ->
     number.fraction.takeIf {
         number.literalBound || if (it.signum() < 0) it > infiniteBound.negated() else it < infiniteBound

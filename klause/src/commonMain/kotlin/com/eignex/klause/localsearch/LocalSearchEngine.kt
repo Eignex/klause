@@ -390,7 +390,7 @@ internal class LocalSearchEngine(
         val sink = SolveStatsSink(backend = "ls")
         sink.start()
         if (!localSearchSupports(model, completion != null)) {
-            // Decline a model local search cannot score soundly (see [localSearchSupports]) rather than
+            // Decline a model local search cannot score soundly (see `localSearchSupports`) rather than
             // report a "solution" that may violate it.
             sink.stop()
             return SolveResult.Unknown(TerminationReason.Unsupported, sink.snapshot())
@@ -416,7 +416,7 @@ internal class LocalSearchEngine(
     }
 
     fun samples(params: LocalSearchParams, warm: WarmState?): Sequence<Sample> {
-        // Same soundness boundary as [solve]: stream nothing rather than assignments that may violate factors.
+        // Same soundness boundary as `solve`: stream nothing rather than assignments that may violate factors.
         if (!localSearchSupports(model, completion != null)) return emptySequence()
         val eff = model.pinsUnder(params.assumptions) ?: return emptySequence()
         return guarded(streamImpl(params, eff, warm).filterNotNull().map { it.withSourceSemantics(problem.semantics) })
@@ -530,7 +530,7 @@ internal class LocalSearchEngine(
     ): Sequence<MinimizeResult?> = sequence {
         sink.start()
         if (!localSearchSupports(model, completion != null)) {
-            // Same soundness boundary as [solve]: an incumbent could violate factors local search cannot score.
+            // Same soundness boundary as `solve`: an incumbent could violate factors local search cannot score.
             sink.stop()
             onFinished()
             yield(MinimizeResult.Unknown(TerminationReason.Unsupported, sink.snapshot()))
@@ -653,7 +653,7 @@ internal class LocalSearchEngine(
             fun reportProgress() = progress.satisfaction(moves, restartCount, bestCost, everFeasible)
 
             // A restart transition consumes one unit of the maxFlips/maxInstructions allowance, same as
-            // an applied move (see [LocalSearchParams.maxInstructions]).
+            // an applied move (see `LocalSearchParams.maxInstructions`).
             fun countedRestart(useAnchor: Boolean = true) {
                 val anchor = if (useAnchor) bestAnchor?.snapshot() else null
                 timing.inPhase("seeding") { restarts.restart(state, bestSoFar = anchor) }
@@ -791,7 +791,7 @@ internal class LocalSearchEngine(
     }
 
     // Per restart attempt the strategy fights to feasibility, then descends per its FeasibleDescent mode; the best
-    // feasible objective persists across restarts. [guide] scores moves; [objective] values every reported incumbent.
+    // feasible objective persists across restarts. `guide` scores moves; `objective` values every reported incumbent.
     @Suppress("LongParameterList")
     private suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
         guide: Objective,
@@ -1539,7 +1539,7 @@ internal fun localSearchSupports(model: LocalSearchModel, completes: Boolean = f
     }
 }
 
-// Whether this objective's integer sum can pass the 64-bit range over [domains].
+// Whether this objective's integer sum can pass the 64-bit range over `domains`.
 private fun LinearObjective.isWideOver(domains: Array<IntDomain>): Boolean {
     val n = minOf(intCoefficients.size, domains.size)
     return objectiveSumIsWide(boolWeights, IntArray(n) { it }, intCoefficients.copyOf(n), domains)

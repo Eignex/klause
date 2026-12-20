@@ -36,7 +36,7 @@ internal class Xcsp3ConstraintClasses(private val factors: List<Factor>) {
         }
     }
 
-    // Returns the state [exit] restores.
+    // Returns the state `exit` restores.
     fun enter(classes: String): Int {
         val saved = (if (symmetry) SYMMETRY else 0) or (if (redundant) REDUNDANT else 0)
         val flags = flagsOf(classes)

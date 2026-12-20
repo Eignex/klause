@@ -544,7 +544,7 @@ private class LuConstruction(
         return true
     }
 
-    // Each pass of [eliminate] is its own method: in one body, the per-column Schur loop and the collection loops
+    // Each pass of `eliminate` is its own method: in one body, the per-column Schur loop and the collection loops
     // make C2 compile the whole elimination again on-stack for each loop it enters.
     private fun eliminate(i: Int, j: Int): Boolean {
         val colLen = storage.colLength(j)
@@ -626,7 +626,7 @@ private class LuConstruction(
         for (k in 0 until affectedRowCount) pivotMark[affectedRows[k]] = -1
     }
 
-    // Collects off-diagonal pivot-column rows, writes their multipliers into [multipliers] and the lower factor;
+    // Collects off-diagonal pivot-column rows, writes their multipliers into `multipliers` and the lower factor;
     // returns -1 on a nonfinite multiplier or resource stop.
     private fun recordMultipliers(i: Int, j: Int, diagonal: Double): Int {
         val colRows = storage.colRows
@@ -672,7 +672,7 @@ private class LuConstruction(
         return true
     }
 
-    // Subtract the pivot row's [top] entry times each multiplier from [column]; false on a nonfinite update.
+    // Subtract the pivot row's `top` entry times each multiplier from `column`; false on a nonfinite update.
     private fun schurUpdate(column: Int, top: Double, affectedRowCount: Int): Boolean {
         val epoch = nextSeenEpoch()
         val matched = updateExistingEntries(column, top, epoch)

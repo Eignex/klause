@@ -152,7 +152,7 @@ internal class RegularExplainer(
             stack.add(layer * (numStates + 1) + q)
         }
 
-        // The edge's far end is reachable on its side, so its symbol had left position [pos]'s domain.
+        // The edge's far end is reachable on its side, so its symbol had left position `pos`'s domain.
         private fun cite(pos: Int, s: Int) {
             val lit = state.exclusionLiteral(seq[pos], s.toLong(), atTrail)
             if (lit != Lit.NONE && seen.add(lit)) out.add(lit)

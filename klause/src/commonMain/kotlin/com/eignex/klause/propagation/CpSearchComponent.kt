@@ -46,7 +46,7 @@ class CpSearchComponent(
     val session: PropagationSession,
     /** Source id for each CP-local integer column; `null` keeps the ordinary identity mapping. */
     sourceIntIds: IntArray? = null,
-    /** Typed CP split policy; the shared runner owns applying and retracting its returned decisions. */
+    // Typed CP split policy; the shared runner owns applying and retracting its returned decisions.
     private val branching: CpBranching = CpBranching.Middle,
 ) : SearchBrancher,
     SearchModelBlocker,
@@ -737,7 +737,7 @@ class CpSearchComponent(
                 is PropagationResult.Implied -> {
                     // The clause stays in this component's own database. Copying it into the shared one
                     // would give the same clause two watch indexes and two reduction policies, and the
-                    // shared analyzer reaches this component's reasoning through [reasonFor] instead.
+                    // shared analyzer reaches this component's reasoning through `reasonFor` instead.
                     when (import(result, session)) {
                         ComponentResult.Consistent -> when (session.propagate()) {
                             ComponentResult.Consistent -> SearchLearnedConflictResult.Resume

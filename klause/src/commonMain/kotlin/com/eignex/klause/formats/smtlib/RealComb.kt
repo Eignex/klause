@@ -39,7 +39,7 @@ internal class RealComb(
     }
 }
 
-// Negates every element after the first when [negateTail] (n-ary `-`). One accumulator keeps a wide sum linear.
+// Negates every element after the first when `negateTail` (n-ary `-`). One accumulator keeps a wide sum linear.
 internal fun sumRealCombs(combs: List<RealComb>, negateTail: Boolean = false): RealComb {
     val ints = HashMap<Int, BigFraction>()
     val reals = HashMap<Int, BigFraction>()

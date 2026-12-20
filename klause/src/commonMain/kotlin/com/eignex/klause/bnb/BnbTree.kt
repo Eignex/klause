@@ -20,14 +20,12 @@ internal fun isBoundPruned(
     return cutoff.isFinite() && nodeBound >= cutoff - tolerance
 }
 
-/**
- * Open-node frontier for branch-and-bound with a binary min-heap ordered by dual bound (best-bound),
- * breaking ties by pseudocost estimate and node id.
- *
- * Restarts never discard open nodes: a restart simply returns any active plunge candidate to the heap
- * and selects the global best-bound node. The persistent global dual bound is the minimum over all open
- * nodes (and any active node), updated monotonically and retained across restarts and incumbents.
- */
+// Open-node frontier for branch-and-bound with a binary min-heap ordered by dual bound (best-bound),
+// breaking ties by pseudocost estimate and node id.
+//
+// Restarts never discard open nodes: a restart simply returns any active plunge candidate to the heap
+// and selects the global best-bound node. The persistent global dual bound is the minimum over all open
+// nodes (and any active node), updated monotonically and retained across restarts and incumbents.
 internal class BnbTree(private val dfsTieBreak: Boolean = false) {
     private var heap = arrayOfNulls<BnbNode>(64)
     private var count = 0
@@ -71,10 +69,8 @@ internal class BnbTree(private val dfsTieBreak: Boolean = false) {
         return best
     }
 
-    /**
-     * Recompute and monotonically tighten the global dual bound from the open frontier,
-     * [activeDualBound], and [activeExactDualBound]. Never decreases across restarts or incumbents.
-     */
+    // Recompute and monotonically tighten the global dual bound from the open frontier,
+    // `activeDualBound`, and `activeExactDualBound`. Never decreases across restarts or incumbents.
     fun refreshDualBound(
         activeDualBound: Double = Double.POSITIVE_INFINITY,
         activeExactDualBound: BigFraction? = null,
@@ -124,10 +120,8 @@ internal class BnbTree(private val dfsTieBreak: Boolean = false) {
         return improved
     }
 
-    /**
-     * Eagerly prune open nodes whose dual bound is already at or above [cutoff] (within [tolerance]).
-     * Returns the number of pruned nodes and invokes [onPruned] for each removed node.
-     */
+    // Eagerly prune open nodes whose dual bound is already at or above `cutoff` (within `tolerance`).
+    // Returns the number of pruned nodes and invokes `onPruned` for each removed node.
     fun pruneByCutoff(
         cutoff: Double,
         tolerance: Double,

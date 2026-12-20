@@ -47,7 +47,7 @@ class TabuFilterTest {
         val problem = Problem(2, 0, emptyArray(), listOf(factor))
         val state = LocalSearchState(problem.bake(), Random(0))
         for (i in 0 until problem.numFactors) state.factors[i].initialize(state, i)
-        // Touch var 0 twice so it is tabu, but flipping it now strictly improves cost.
+        // Touch var 0 twice so it is tabu while flipping it strictly improves cost.
         state.apply(Move.BoolFlip(0))
         state.apply(Move.BoolFlip(0))
 

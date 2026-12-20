@@ -10,9 +10,9 @@ internal enum class ClauseTier {
     // Very low LBD, never deleted.
     CORE,
 
-    // Kept across reductions, demoted to [LOCAL] when idle.
+    // Kept across reductions, demoted to `LOCAL` when idle.
     MID,
 
-    // Aggressively deleted; promoted to [MID] on reuse.
+    // Aggressively deleted; promoted to `MID` on reuse.
     LOCAL,
 }

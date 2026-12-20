@@ -56,7 +56,7 @@ class PropagationState private constructor(
     // Supports mid-life factors appended and tombstoned between presolve rounds, with the int-event machinery
     // forced live. A search state never adds presolve factors.
     internal val incremental: Boolean = false,
-    // Runs propagation through [NativeSatState] when the problem is eligible, leaving the general watch indices
+    // Runs propagation through `NativeSatState` when the problem is eligible, leaving the general watch indices
     // unregistered.
     internal val nativeSat: Boolean = false,
     // Ignored on problems with integer variables: order-literal atoms have no PB reason.
@@ -122,7 +122,7 @@ class PropagationState private constructor(
         baseBinaryClauseCount = prepared?.binaryClauseCount ?: binaries
     }
 
-    // [boolValueBits] holds the value when [boolAssigned] is set; packed bits are denser than `Array<Boolean?>`.
+    // `boolValueBits` holds the value when `boolAssigned` is set; packed bits are denser than `Array<Boolean?>`.
     internal val boolAssigned: Bits = prepared?.boolAssigned ?: (Bits(problem.numBoolVars))
     internal val boolValueBits: Bits = prepared?.boolValueBits ?: (Bits(problem.numBoolVars))
 
@@ -208,7 +208,7 @@ class PropagationState private constructor(
             initialCapacity = if (usesNativeSat || rootQueued != null) 8 else problem.numFactors.coerceAtLeast(8),
         )
 
-    // Retained states reset the queue per pin by bumping [propGen].
+    // Retained states reset the queue per pin by bumping `propGen`.
     private var propStamp: IntArray = prepared?.propStamp ?: IntArray(
         if (usesNativeSat || rootQueued != null) 8 else problem.numFactors.coerceAtLeast(8),
     )
@@ -298,7 +298,7 @@ class PropagationState private constructor(
     /** Deepest decision level contributing to this int var's current domain (-1 = untouched). */
     val intLevel: IntArray = prepared?.intLevel ?: (IntArray(problem.numIntVars) { -1 })
 
-    // Level at which the current lower (resp. upper) bound was established; [intLevel] is the max of the two.
+    // Level at which the current lower (resp. upper) bound was established; `intLevel` is the max of the two.
     // -1 means the bound is still at its root value.
     internal val intMinLevel: IntArray = prepared?.intMinLevel ?: (IntArray(problem.numIntVars) { -1 })
     internal val intMaxLevel: IntArray = prepared?.intMaxLevel ?: (IntArray(problem.numIntVars) { -1 })
@@ -308,18 +308,18 @@ class PropagationState private constructor(
     internal val holeHistAnt: Array<ArrayList<IntArray?>?> = prepared?.holeHistAnt ?: (arrayOfNulls(problem.numIntVars))
 
     // Per int var, the undo-log positions of its bound-move records on the current path, oldest first, so a
-    // bound's history is searched without walking the whole log. Appended by [logIntChange], popped as the
+    // bound's history is searched without walking the whole log. Appended by `logIntChange`, popped as the
     // undo replay passes each record.
     internal val boundMoves: Array<IntArrayList?> = prepared?.boundMoves ?: (arrayOfNulls(problem.numIntVars))
 
-    // The bounds each of those moves started from, parallel to [boundMoves]: a search over a bound's history reads
+    // The bounds each of those moves started from, parallel to `boundMoves`: a search over a bound's history reads
     // these contiguous values, not the prior-domain snapshot of every record it probes, scattered over the heap.
     internal val boundMovePriorMin: Array<LongArrayList?> =
         prepared?.boundMovePriorMin ?: (arrayOfNulls(problem.numIntVars))
     internal val boundMovePriorMax: Array<LongArrayList?> =
         prepared?.boundMovePriorMax ?: (arrayOfNulls(problem.numIntVars))
 
-    // Built lazy reasons, keyed by their marker array (identity); see [reasonOf].
+    // Built lazy reasons, keyed by their marker array (identity); see `reasonOf`.
     // Diagnostic iteration must visit entries without scanning spare hash-table capacity.
     internal val lazyReasonMemo = LinkedHashMap<IntArray, IntArray?>()
     internal val holeHistVal: Array<LongArrayList?> = prepared?.holeHistVal ?: (arrayOfNulls(problem.numIntVars))
@@ -327,7 +327,7 @@ class PropagationState private constructor(
     internal val holeHistLvl: Array<IntArrayList?> = prepared?.holeHistLvl ?: (arrayOfNulls(problem.numIntVars))
 
     // The undo-log size when each carve was recorded, so a lazy reason can tell a hole that predates its
-    // deduction from one carved after it ([carvedAt]).
+    // deduction from one carved after it (`carvedAt`).
     internal val holeHistPos: Array<IntArrayList?> = prepared?.holeHistPos ?: (arrayOfNulls(problem.numIntVars))
 
     // Untrailed unconditional root carves retain their exact membership and position across every pop.
@@ -335,7 +335,7 @@ class PropagationState private constructor(
     internal var survivorRestrictionHistory: MutableMap<Int, RevRef<SurvivorRestrictionHistory?>>? = null
 
     // Per Boolean variable, the undo-log size when its current pin was logged, so a lazy reason can tell a pin
-    // that predates its deduction from a later one ([boolPinnedAt]). Meaningful only while the variable is pinned.
+    // that predates its deduction from a later one (`boolPinnedAt`). Meaningful only while the variable is pinned.
     private val nativeBoolPinPositions = if (usesNativeSat && !compactRootBools) {
         PagedPropagationInts(problem.numBoolVars, promotion = nativeVariablePromotion)
     } else null
@@ -393,8 +393,8 @@ class PropagationState private constructor(
         }
 
     // An atom-literal clause's level is a scan of its literals, and most of its fires only check or move a watch,
-    // so the driver leaves it to [settleClauseLevel]: the clause calls it before it pins or fails, while the state
-    // is still the one it fired on. Until then [currentLevel] holds the live decision count, an upper bound.
+    // so the driver leaves it to `settleClauseLevel`: the clause calls it before it pins or fails, while the state
+    // is still the one it fired on. Until then `currentLevel` holds the live decision count, an upper bound.
     private var deferredLevelClause: IntArray? = null
 
     internal fun forgetDeferredClause(literals: IntArray) {
@@ -528,7 +528,7 @@ class PropagationState private constructor(
     // Overridable so a test can force the runaway-fixpoint path without a million-fire propagation.
     internal var cancelFloor: Int = PROPAGATION_CANCEL_FLOOR
 
-    // Factors directly implicated in a contradiction; [extractConflictFactors] walks back from them. Reused and
+    // Factors directly implicated in a contradiction; `extractConflictFactors` walks back from them. Reused and
     // primitive because the conflict path is hot.
     internal val conflictSeedFactors: IntHashSet = IntHashSet()
 
@@ -577,7 +577,7 @@ class PropagationState private constructor(
             payloadOwner.values = value
         }
 
-    // Lets [mark] visit only snapshottable slots instead of every factor per pin. They belong to static factors,
+    // Lets `mark` visit only snapshottable slots instead of every factor per pin. They belong to static factors,
     // so their ids never move under learned-clause forgetting.
     internal val snapshottableIndices: IntHashSet = IntHashSet()
 
@@ -711,7 +711,7 @@ class PropagationState private constructor(
 
     internal val atoms: AtomStore = prepared?.atoms ?: (AtomStore(problem.numIntVars))
 
-    // Registered by [flushPendingChanneling] at a safe boundary, never mid-analysis where allocAtom also fires.
+    // Registered by `flushPendingChanneling` at a safe boundary, never mid-analysis where allocAtom also fires.
     internal val pendingChanneling: ArrayList<IntArray> = ArrayList()
 
     /** Allocate or look up the atom `[intVar ≥ threshold]` and return its virtual variable id, for [Lit.make]. */
@@ -785,14 +785,14 @@ class PropagationState private constructor(
         // bound crossed also reads 0, and re-stamping it here would mis-date it and corrupt 1UIP's levels. Stamp
         // only when the domain does not decide the literal; otherwise the reconcile is a no-op or conflicts.
         if (cur == 0 && atomTruthOf(intVar, atoms.kind[atomId], k) == null) {
-            // Recorded before the reconcile, so the narrowing's [wakeAtom] finds the truth set and keeps this
+            // Recorded before the reconcile, so the narrowing's `wakeAtom` finds the truth set and keeps this
             // clause as the reason.
             recordAtomTruthChange(atomId)
             boolPinOrder.add(problem.numBoolVars + atomId)
             atoms.truth[atomId] = target
             atoms.lvl[atomId] = currentLevel
             atoms.ant[atomId] = antecedents
-            // No wake here: the reconcile's own [wakeAtom] fires the watchers. Waking twice would let channeling
+            // No wake here: the reconcile's own `wakeAtom` fires the watchers. Waking twice would let channeling
             // clauses re-pin adjacent same-var atoms out of order, a coupling 1UIP resolves into an unsound nogood.
         }
         return when (atoms.kind[atomId]) {
@@ -890,7 +890,7 @@ class PropagationState private constructor(
     /** Current undo-log size; [PropagationSession] diffs a push by the variables mutated since a position. */
     val undoTop: Int get() = undo.size
 
-    // Declared after [boolPinOrder], which the native lane reads.
+    // Declared after `boolPinOrder`, which the native lane reads.
     internal val nativeEngine: NativeSatState? =
         if (usesNativeSat) NativeSatState(this) else null
 
@@ -1020,7 +1020,7 @@ class PropagationState private constructor(
                 installLitWatch(watchers[i], fid, blockers?.getOrNull(i) ?: NO_BLOCKER, preparation)
             }
         }
-        // Base factors' int-event subscriptions are prebuilt into the CSR at [IntEventMachinery]
+        // Base factors' int-event subscriptions are prebuilt into the CSR at `IntEventMachinery`
         // construction; only mid-life factors (fid past the base count) subscribe here, into the overflow.
         if (intEvents.on && fid >= baseFactorCount) {
             propagator.initialIntEventWatches?.let { events ->
@@ -1035,7 +1035,7 @@ class PropagationState private constructor(
 
     internal fun factorAliveAt(fid: Int): Boolean = fid !in midlife.tombstoned
 
-    // Incremental mode only. Does not fire the factor; the session drives a [runToFixpoint] afterwards.
+    // Incremental mode only. Does not fire the factor; the session drives a `runToFixpoint` afterwards.
     internal fun addMidlifeFactor(factor: Factor): Int {
         require(incremental) { "mid-life factors require an incremental PropagationState" }
         val provider = projection.selection?.providers?.propagation ?: BuiltInPropagationProjectionProvider
@@ -1051,7 +1051,7 @@ class PropagationState private constructor(
         midlife.store.add(prop)
         midlife.factors.add(factor)
         refPayloadStore.add(null)
-        // Grown in lockstep so a mid-life consumer's slot exists before [registerFactor] populates it.
+        // Grown in lockstep so a mid-life consumer's slot exists before `registerFactor` populates it.
         if (intEvents.deltaOn) {
             intEvents.dirtyVars.add(null)
             intEvents.dirtyMark.add(null)
@@ -1066,7 +1066,7 @@ class PropagationState private constructor(
     }
 
     // The id is retired, never reused: a later add must not inherit a stale payload. The factor's watcher and
-    // occurrence entries linger and wake a no-op [NoPropagator].
+    // occurrence entries linger and wake a no-op `NoPropagator`.
     internal fun tombstoneFactor(fid: Int) {
         require(incremental) { "tombstoning requires an incremental PropagationState" }
         if (!midlife.tombstoned.add(fid)) return
@@ -1164,8 +1164,8 @@ class PropagationState private constructor(
         internal val atomUndoSize: Int,
     )
 
-    // [allFactors] enqueues every factor; otherwise only those touching dirty variables. Returns null at a
-    // fixpoint, else the conflict levels. A real [cancellation] token is polled on both paths, since a targeted
+    // `allFactors` enqueues every factor; otherwise only those touching dirty variables. Returns null at a
+    // fixpoint, else the conflict levels. A real `cancellation` token is polled on both paths, since a targeted
     // fixpoint can wedge on a bound crawl across a Long-wide span; without one the gate is a dead branch. A fired
     // token returns null early, and the partial fixpoint is sound because it only tightens.
     internal fun runToFixpoint(
@@ -1418,7 +1418,7 @@ class PropagationState private constructor(
         // A freshly added clause's watches have not been triggered, so without this seed it would sit dormant.
         if (initialFactor in 0 until factorCount) propEnq(initialFactor)
         // Seed a batch of freshly-added mid-life factors so each fires once on the next cycle;
-        // like [initialFactor], their watches haven't been triggered yet so they'd sit dormant.
+        // like `initialFactor`, their watches haven't been triggered yet so they'd sit dormant.
         for (fid in initialFactors) if (fid in 0 until factorCount) propEnq(fid)
     }
 
@@ -1520,7 +1520,7 @@ class PropagationState private constructor(
         return null
     }
 
-    // [atomFactorCap] bounds atom-woken ids: a stale id from before a forget can linger in the pre-run queue.
+    // `atomFactorCap` bounds atom-woken ids: a stale id from before a forget can linger in the pre-run queue.
     private fun drainDirtyIntoQueue(atomFactorCap: Int) {
         while (true) {
             val v = pollDirtyBool()
@@ -1539,7 +1539,7 @@ class PropagationState private constructor(
     }
 
     // A pure-bool clause fires only on a literal falsified at the current level, so it takes that level without a
-    // scan on the BCP hot path. Atom-literal clauses defer their literal scan to [settleClauseLevel].
+    // scan on the BCP hot path. Atom-literal clauses defer their literal scan to `settleClauseLevel`.
     private fun effectiveLevelFor(f: Propagator, fid: Int): Int = when {
         f is ClausePropagator || f === IndexedPresolveClausePropagator -> levelToDecisionVar.size
 
@@ -1550,7 +1550,7 @@ class PropagationState private constructor(
             maxLevelForVars(problem.factors[fid].boolVars, f.premiseIntVars)
 
         else -> {
-            // A mid-life presolve factor reads its vars from [MidlifeFactors.factors].
+            // A mid-life presolve factor reads its vars from `MidlifeFactors.factors`.
             val factor = if (fid < baseFactorCount) problem.factors[fid] else midlife.factors[fid - baseFactorCount]
             maxLevelForVars(factor.boolVars, factor.intVars)
         }
@@ -1598,7 +1598,7 @@ class PropagationState private constructor(
         propEnq(fid)
     }
 
-    // [IntEvent.FIXED_BIT] is added for a singleton result, so a mutator passes only the kind it caused.
+    // `IntEvent.FIXED_BIT` is added for a singleton result, so a mutator passes only the kind it caused.
     internal fun markIntDirty(v: Int, kindMask: Int) {
         dirtyInts.addLast(v)
         if (intEvents.dirtyKinds.isEmpty()) return

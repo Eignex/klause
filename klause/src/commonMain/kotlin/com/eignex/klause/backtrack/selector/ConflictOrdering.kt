@@ -9,7 +9,7 @@ import kotlin.random.Random
 
 // Conflict-Ordering Search (Gay, Hartert, Lecoutre and Schaus, "Conflict Ordering Search for Scheduling
 // Problems", CP 2015, https://doi.org/10.1007/978-3-319-23219-5_10): picks the unpinned variable with the
-// most recent conflict stamp; never-stamped variables fall through to [base]. Stamps persist across
+// most recent conflict stamp; never-stamped variables fall through to `base`. Stamps persist across
 // restarts, since the conflict structure is a property of the constraint network.
 internal class ConflictOrdering(private val base: VariableSelector) : VariableSelector {
 

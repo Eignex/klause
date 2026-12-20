@@ -47,7 +47,7 @@ internal class ReifiedLinearPropagator(
             return unreachableEqualityReason(state, vars[0], equalityTarget, extraLit.takeIf { includeExtraLit })
         }
         // With the indicator set, the conflict is the body (indicator true) or its negation (false) failing on
-        // one side of the sum, which [settlingSide] names for the bounds as they stand.
+        // one side of the sum, which `settlingSide` names for the bounds as they stand.
         val range = linearSumRange(state, coeffs, vars)
         val side = auxValue?.let { settlingSide(range[0], range[1], holds = !it) }
         return if (side != null) {

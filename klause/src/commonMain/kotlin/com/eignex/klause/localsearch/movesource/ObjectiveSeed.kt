@@ -140,7 +140,7 @@ class ObjectiveSeed : MoveSource {
         /** Catalog id for this source. */
         val ID: MoveSourceId = MoveSourceId("objective-seed")
 
-        /** Largest geometric step seeded per leaf var during functional-objective descent. */
+        // Largest geometric step seeded per leaf var during functional-objective descent.
         private const val OBJ_SEED_MAX_STEP = 4096
         private const val LEAVES_PER_PICK = 8
     }

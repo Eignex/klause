@@ -15,15 +15,15 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
     // Reads through the shared ReasonGraph so its atom-level memo is reused.
     private val minimizer = ClauseMinimizer(state, graph)
 
-    // Scratch is grown once; loops bound by [universe] because a buffer may exceed it after a deeper earlier
+    // Scratch is grown once; loops bound by `universe` because a buffer may exceed it after a deeper earlier
     // conflict.
     private var universe = 0
     private var seen = DynamicBits()
 
     // Variables already resolved out as a pivot this analysis. The driver resolves the frontier in
     // reverse-assignment order, so a resolved variable recurs only when a reason cites a literal the trail
-    // recorded late; [resolve] then skips it. Re-ingesting a resolved variable would let the 1UIP loop
-    // ping-pong forever (and grow [bumpIntVars] until OOM), so the guard stays.
+    // recorded late; `resolve` then skips it. Re-ingesting a resolved variable would let the 1UIP loop
+    // ping-pong forever (and grow `bumpIntVars` until OOM), so the guard stays.
     private var resolved = DynamicBits()
 
     // The VSIDS bump set: every variable seen while walking the implication graph.
@@ -31,15 +31,15 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
     override val bumpIntVars = IntArrayList()
 
     // Fallback frontier for seen atoms materialized mid-analysis and so off the pin trail, scanned in
-    // O(frontier) rather than over all atoms. A superset of the seen atoms, so the scan re-checks [isFrontier].
+    // O(frontier) rather than over all atoms. A superset of the seen atoms, so the scan re-checks `isFrontier`.
     override val offTrailFrontier = IntArrayList()
 
     // Literals waiting to be folded in. Draining an explicit list keeps substituting an order literal for its
     // premises free of recursion depth however long the derived-reason chain gets.
     private val pending = IntArrayList()
 
-    // Order literals already resolved through by substitution this analysis — the [resolved] role for
-    // variables that have no frontier slot. Keyed by var id rather than indexed by [universe] because
+    // Order literals already resolved through by substitution this analysis — the `resolved` role for
+    // variables that have no frontier slot. Keyed by var id rather than indexed by `universe` because
     // building a derived reason materialises atoms, so ids grow past the universe the analysis started
     // with.
     private val substituted = IntHashSet()
@@ -47,7 +47,7 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
     // Holds one literal per variable, so this is the O(1) by-variable dedup that keeps analysis linear.
     private val litsInLearned = IntHashSet()
 
-    // Reused because a conflict is on the hot path; [finalizeResult] copies it out.
+    // Reused because a conflict is on the hot path; `finalizeResult` copies it out.
     private val learned = IntArrayList()
 
     // 1UIP terminates when resolving a pivot drops this to zero.
@@ -86,7 +86,7 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
         addLearned(uipLit(pivot))
     }
 
-    // Every literal reaches the clause through here, keeping [litsInLearned] exact.
+    // Every literal reaches the clause through here, keeping `litsInLearned` exact.
     private fun addLearned(lit: Int) {
         learned.add(lit)
         litsInLearned.add(lit)
@@ -114,9 +114,9 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
             val v = Lit.variable(lit)
             if (v >= numBoolVars && substituteOffTrail(v, currentLevel)) continue
             if (v >= universe) {
-                // An order literal materialised mid-analysis that [substituteOffTrail] could not resolve
+                // An order literal materialised mid-analysis that `substituteOffTrail` could not resolve
                 // through. It has no frontier slot, so keep the literal in the clause as a leaf (deduped
-                // via [litsInLearned]): adding a literal only weakens the clause, while dropping it would
+                // via `litsInLearned`): adding a literal only weakens the clause, while dropping it would
                 // silently strengthen the nogood past what was derived.
                 if (!litsInLearned.contains(lit)) {
                     addLearned(lit)

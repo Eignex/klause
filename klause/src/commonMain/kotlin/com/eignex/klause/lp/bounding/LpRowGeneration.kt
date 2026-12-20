@@ -16,7 +16,7 @@ import com.eignex.util.numbers.saturatedAdd
 import kotlin.math.abs
 import kotlin.math.sqrt
 
-/** How a delayed-row solve ended. Results and rays are in the full model's row coordinates. */
+// How a delayed-row solve ended. Results and rays are in the full model's row coordinates.
 internal sealed interface LpRowGenerationOutcome {
     // Optimal only when its point satisfies every omitted row; otherwise its duals still bound the full model.
     class Solved(val result: FloatLpResult) : LpRowGenerationOutcome
@@ -29,20 +29,18 @@ internal sealed interface LpRowGenerationOutcome {
     data object Declined : LpRowGenerationOutcome
 }
 
-/**
- * Solves a row-heavy relaxation over a working set of its rows. Each completed working solve is scanned against the
- * omitted rows at its point; the most violated batch joins the working set, whose previous basis warm-starts the next
- * solve with the added rows' logicals basic. The loop ends when no omitted row is violated.
- *
- * A working set is a subset of the full model's rows over the same columns, so it relaxes the full model: its
- * multipliers and Farkas rays, extended by zeros on omitted rows, certify the full model directly. An omitted row's
- * logical stays basic in the extended basis, keeping it dual-feasible; only a point satisfying every omitted row makes
- * that basis primal feasible, so only then is the result optimal. A recession direction moves only columns lacking a
- * finite bound, so an unbounded working solve installs every omitted row over such a column before it is trusted.
- */
+// Solves a row-heavy relaxation over a working set of its rows. Each completed working solve is scanned against the
+// omitted rows at its point; the most violated batch joins the working set, whose previous basis warm-starts the next
+// solve with the added rows' logicals basic. The loop ends when no omitted row is violated.
+//
+// A working set is a subset of the full model's rows over the same columns, so it relaxes the full model: its
+// multipliers and Farkas rays, extended by zeros on omitted rows, certify the full model directly. An omitted row's
+// logical stays basic in the extended basis, keeping it dual-feasible; only a point satisfying every omitted row makes
+// that basis primal feasible, so only then is the result optimal. A recession direction moves only columns lacking a
+// finite bound, so an unbounded working solve installs every omitted row over such a column before it is trusted.
 internal class LpRowGeneration(
     private val model: LpModel,
-    // Rows the working set may omit; [eligibleRows] decides admission.
+    // Rows the working set may omit; `eligibleRows` decides admission.
     private val omissible: BooleanArray,
     private val cancellation: ExecutionControl,
     // Covers scans, working-set builds and solves together; 0 is unlimited.
@@ -152,7 +150,7 @@ internal class LpRowGeneration(
         return attempt
     }
 
-    // Whether [ops] more work leaves some of the limit for a solve.
+    // Whether `ops` more work leaves some of the limit for a solve.
     private fun affords(ops: Long): Boolean = workLimit == 0L || saturatedAdd(spent, ops) < workLimit
 
     private fun charge(ops: Long) {
@@ -207,7 +205,7 @@ internal class LpRowGeneration(
 
     private fun shifted(primal: DoubleArray): DoubleArray = DoubleArray(n) { primal[it] - model.loShiftD(it) }
 
-    // The omitted rows violated at [point], most violated per unit row norm first and at most one batch; null when
+    // The omitted rows violated at `point`, most violated per unit row norm first and at most one batch; null when
     // cancelled.
     private fun scan(point: DoubleArray): IntArray? {
         scans++
@@ -238,7 +236,7 @@ internal class LpRowGeneration(
         return true
     }
 
-    // [from] ⊆ [to], both ascending full-model rows. Rows new in [to] enter with their logicals basic.
+    // `from` ⊆ `to`, both ascending full-model rows. Rows new in `to` enter with their logicals basic.
     private fun remap(basis: Basis, from: IntArray, to: IntArray): Basis {
         val position = IntArray(m) { -1 }
         for (t in to.indices) position[to[t]] = t

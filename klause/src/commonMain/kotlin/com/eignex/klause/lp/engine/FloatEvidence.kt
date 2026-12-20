@@ -44,10 +44,10 @@ internal enum class FloatDualVerdict {
 }
 
 // Every wrong-signed reduced cost, basic columns included, improves the objective by at most its magnitude plus noise
-// times its column's range; the total must stay within [tolerance] of the objective's size. [offset] is the minimized
-// objective's constant held outside [model], in source units. A column with no opposite bound spans the range its
-// rows imply; a wrong sign beyond rounding on a column still unbounded rejects, however small. With [exactDuals] the
-// bound is taken for those duals instead of [result]'s.
+// times its column's range; the total must stay within `tolerance` of the objective's size. `offset` is the minimized
+// objective's constant held outside `model`, in source units. A column with no opposite bound spans the range its
+// rows imply; a wrong sign beyond rounding on a column still unbounded rejects, however small. With `exactDuals` the
+// bound is taken for those duals instead of `result`'s.
 internal fun floatDualFeasible(
     model: LpModel,
     result: FloatLpResult,
@@ -161,8 +161,8 @@ internal fun floatDualVerdict(
     return if (improvement + residual <= limit) FloatDualVerdict.ACCEPTED else refusal()
 }
 
-// Σ|y(i)|·|A(i)·ẑ + s(i) − b(i)| over rows with a nonbasic slack; [duals] may be magnitude bounds. A residual below
-// the source tolerance still counts once a large dual multiplies it; a basic slack leaves none. [padded] sums in
+// Σ|y(i)|·|A(i)·ẑ + s(i) − b(i)| over rows with a nonbasic slack; `duals` may be magnitude bounds. A residual below
+// the source tolerance still counts once a large dual multiplies it; a basic slack leaves none. `padded` sums in
 // doubles padded by rounding, otherwise exactly. Null when a nonbasic slack rests on no bound or a value is not finite.
 private fun dualResidualGap(
     exact: FloatEvidenceModel,
@@ -263,9 +263,9 @@ private fun paddedResidualGap(exact: FloatEvidenceModel, result: FloatLpResult, 
     return gap
 }
 
-// How far column j's reduced cost under [duals], taken as exact rationals, lies on the wrong side of [status] (both
-// sides when it rests on no bound), rounded up to a double; null when a dual is not finite. [exactDuals], when
-// given, are the rationals [duals] approximate and are priced instead.
+// How far column j's reduced cost under `duals`, taken as exact rationals, lies on the wrong side of `status` (both
+// sides when it rests on no bound), rounded up to a double; null when a dual is not finite. `exactDuals`, when
+// given, are the rationals `duals` approximate and are priced instead.
 @Suppress("LongParameterList")
 private fun exactWrong(
     exact: FloatEvidenceModel,
@@ -300,7 +300,7 @@ private fun exactWrong(
     return if (wrong.signum() <= 0) 0.0 else magnitudeAbove(wrong)
 }
 
-// Null past the double range. [BigFraction.toDouble] divides two doubles, so a denominator past 2^1024 reads a real
+// Null past the double range. `BigFraction.toDouble` divides two doubles, so a denominator past 2^1024 reads a real
 // magnitude as 0; this scales a 60-bit integer quotient by powers of two instead.
 private fun magnitudeAbove(value: BigFraction): Double? =
     quotientAbove(if (value.num.signum() < 0) value.num.negate() else value.num, value.den)
@@ -332,7 +332,7 @@ internal class RowView(private val exact: FloatEvidenceModel, keepMembers: Boole
 
     class Implied(val row: Int, val coefficient: Double, val value: Double)
 
-    // Rows a reason can cite are preferred; another row serves only when none of them bounds [j].
+    // Rows a reason can cite are preferred; another row serves only when none of them bounds `j`.
     fun impliedBy(j: Int, lowSide: Boolean): Implied? {
         var best: Implied? = null
         var bestCitable: Implied? = null
@@ -349,7 +349,7 @@ internal class RowView(private val exact: FloatEvidenceModel, keepMembers: Boole
         return bestCitable ?: best
     }
 
-    // Sides are 1 for lower, 2 for upper. [cache], two slots per row, holds the first column cited through each row and
+    // Sides are 1 for lower, 2 for upper. `cache`, two slots per row, holds the first column cited through each row and
     // direction, so a row is scanned once per direction and a later column adds only the first column's read side.
     fun citeReads(implied: Implied, j: Int, lowSide: Boolean, cache: IntArray, cite: (Int, Int) -> Unit) {
         val fromMost = lowSide == implied.coefficient > 0
@@ -568,7 +568,7 @@ internal class FloatNodeView(
     val integralObjectiveRows = lazy { floatIntegralObjectiveRows(evidence) }
 }
 
-// For [LpSolveContext.numericalDeductions]. L(y) = y·rhs + Σⱼ min_{[lⱼ,uⱼ]} dⱼ·zⱼ bounds the objective for any
+// For `LpSolveContext.numericalDeductions`. L(y) = y·rhs + Σⱼ min_{[lⱼ,uⱼ]} dⱼ·zⱼ bounds the objective for any
 // multipliers; summed in binary64, it is lowered by its rounding and a slack so float noise above an integer never
 // rounds an integral bound up. A reduced cost beyond rounding prices and cites its minimizing side; one within it
 // prices both and cites the finite ones. An open side is priced at the tightest single-row implied bound, citing that
@@ -817,7 +817,7 @@ internal class FloatDeductionCertificate private constructor(
     }
 }
 
-// The finite box sides of column [j]: bit 0 the lower, bit 1 the upper.
+// The finite box sides of column `j`: bit 0 the lower, bit 1 the upper.
 private fun finiteSides(view: FloatEvidenceModel, j: Int): Int =
     (if (view.lower(j).isFinite()) 1 else 0) or (if (view.upper(j).isFinite()) 2 else 0)
 
@@ -839,7 +839,7 @@ private fun repairedDuals(view: FloatEvidenceModel, y: DoubleArray): DoubleArray
     }
 }
 
-// Column j's reduced cost under [y], with the rounding its summation can carry.
+// Column j's reduced cost under `y`, with the rounding its summation can carry.
 private fun reducedCost(
     view: FloatEvidenceModel,
     y: DoubleArray,
@@ -865,7 +865,7 @@ private fun reducedCost(
     return d to (operations * UNIT_ROUNDOFF * magnitude + underflow)
 }
 
-// Numerical counterpart of [certifyLpFarkas]: in binary64, ρ·rhs > Σⱼ max(ρ·Aⱼ·zⱼ) by [FLOAT_EVIDENCE_TOLERANCE]
+// Numerical counterpart of `certifyLpFarkas`: in binary64, ρ·rhs > Σⱼ max(ρ·Aⱼ·zⱼ) by `FLOAT_EVIDENCE_TOLERANCE`
 // times the terms' size. An open side the ray meets is priced at the bound another row implies, and that row is
 // folded in so the column cancels, first in binary64, then exactly on the integral ray. The integral ray is rechecked
 // against the box alone at the sides an infeasibility clause cites; when that fails, the empty ray refutes without a
@@ -991,7 +991,7 @@ private fun foldExactly(
     return null
 }
 
-// Whether the integral [ray] refutes the box with the Farkas margin, each column taken at the side the exact sign of
+// Whether the integral `ray` refutes the box with the Farkas margin, each column taken at the side the exact sign of
 // its combination meets; a nonzero combination meeting an open side refutes nothing.
 @Suppress("ReturnCount")
 internal fun refutesInBox(
@@ -1044,7 +1044,7 @@ internal fun refutesInBox(
 }
 
 // +1 when ρ·rhs exceeds every ρ·A·z in the box by the margin, -1 when it falls below every one, else null; open sides
-// take their implied bounds from [rows].
+// take their implied bounds from `rows`.
 @Suppress("ReturnCount", "CyclomaticComplexMethod")
 private fun farkasSign(view: FloatEvidenceModel, ray: DoubleArray, rows: Lazy<RowView>): Int? {
     var activity = 0.0
@@ -1306,7 +1306,7 @@ private const val INTEGRAL_SLACK_RELATIVE: Double = 1e-9
 // Duals this far below the largest carry no information a binary64 basis solve can resolve.
 private const val NEGLIGIBLE_DUAL: Double = 1e-15
 
-// For [LpSolveContext.numericalDeductions]: whether [direction] improves the objective without leaving the box. It
+// For `LpSolveContext.numericalDeductions`: whether `direction` improves the objective without leaving the box. It
 // moves no column toward a finite bound, and c·d is negative beyond the rounding of its binary64 sum.
 internal fun floatRecedes(model: LpModel, direction: DoubleArray): Boolean {
     if (direction.size != model.n) return false

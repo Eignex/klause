@@ -42,7 +42,7 @@ internal class MutableObjectiveBound(private val objectiveConstant: Long) {
     var realLimit: Double = Double.POSITIVE_INFINITY
         private set
 
-    // The next feasible sum must strictly beat [objectiveValue]; a floating-point sum by a relative margin.
+    // The next feasible sum must strictly beat `objectiveValue`; a floating-point sum by a relative margin.
     fun tightenBelow(objectiveValue: Double) {
         value = objectiveValue.toLong() - 1 - objectiveConstant
         realLimit = objectiveValue - objectiveConstant - REAL_IMPROVEMENT * maxOf(1.0, abs(objectiveValue))
@@ -53,11 +53,9 @@ internal class MutableObjectiveBound(private val objectiveConstant: Long) {
     }
 }
 
-/**
- * LS-only soft constraint `Σ boolWeights·b + Σ intCoeffs·i ≤ bound`, so `cost == 0` means the hard constraints
- * hold and the objective beats the incumbent. Its propagator is [NoPropagator]: branch-and-bound already enforces
- * the objective in CP.
- */
+// LS-only soft constraint `Σ boolWeights·b + Σ intCoeffs·i ≤ bound`, so `cost == 0` means the hard constraints
+// hold and the objective beats the incumbent. Its propagator is `NoPropagator`: branch-and-bound already enforces
+// the objective in CP.
 internal class ObjectiveBoundFactor(
     private val objectiveBoolVars: IntArray,
     internal val boolWeights: LongArray,

@@ -7,7 +7,7 @@ class CumulativeLsState(
     val tLow: Long,
     /** Resource usage per time slot, indexed relative to [tLow]. */
     val usage: LongArray,
-    /** Sum of `max(0, usage[t] - cap)` across all slots. */
+    /** Sum of `max(0, usage(t) - cap)` across all slots. */
     var overage: Long,
     /** Current capacity ceiling (mirrors the capacity variable's assigned value). */
     var cap: Long,

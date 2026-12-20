@@ -220,8 +220,8 @@ class DeducedRestrictions internal constructor(
         return -lo - 1
     }
 
-    // Mins take the max, maxes the min, holes union, set-restrictions take [other] on overlap; deductions on a
-    // var in [pinned] are dropped because the exact pin subsumes them.
+    // Mins take the max, maxes the min, holes union, set-restrictions take `other` on overlap; deductions on a
+    // var in `pinned` are dropped because the exact pin subsumes them.
     internal fun mergedWith(other: DeducedRestrictions, pinned: IntHashSet): DeducedRestrictions {
         val minMap = MutableIntLongMap()
         forEachIntMin { k, v -> if (k !in pinned) minMap.put(k, v) }
@@ -254,7 +254,7 @@ class DeducedRestrictions internal constructor(
                 holePos++
             }
         }
-        // Set-restrictions: per-var survivor sets, [other] winning on overlap, dropping pinned vars.
+        // Set-restrictions: per-var survivor sets, `other` winning on overlap, dropping pinned vars.
         val setMap = LinkedHashMap<Int, LongArray>()
         forEachIntSet { id, sv -> if (id !in pinned) setMap[id] = sv }
         other.forEachIntSet { id, sv -> if (id !in pinned) setMap[id] = sv }

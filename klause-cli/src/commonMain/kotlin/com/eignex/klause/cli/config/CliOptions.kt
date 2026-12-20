@@ -19,10 +19,8 @@ internal data class MiniZincOptions(
     val hasAny: Boolean get() = oznPath != null || outputObjective || completeAssignment
 }
 
-/**
- * Immutable CLI-level options parsed from command-line arguments.
- * Per-run live state (deadlines, budgets, cancellation tokens, diagnostics) lives in [RunContext].
- */
+// Immutable CLI-level options parsed from command-line arguments.
+// Per-run live state (deadlines, budgets, cancellation tokens, diagnostics) lives in `RunContext`.
 internal data class CliOptions(
     val inputPath: String? = null,
     val formatOverride: String? = null,
@@ -53,10 +51,8 @@ internal data class CliOptions(
     fun resolveParams(): CliEngineParams = CliEngineParams.parse(engineParams, reproducible)
 }
 
-/**
- * CLI-owned `--param` entries parsed once without mutating the raw parameter list.
- * [solverParams] carries only the entries forwarded to the solver pipeline.
- */
+// CLI-owned `--param` entries parsed once without mutating the raw parameter list.
+// `solverParams` carries only the entries forwarded to the solver pipeline.
 internal data class CliEngineParams(
     val openBoundProof: Boolean = true,
     val reproducible: Boolean = false,

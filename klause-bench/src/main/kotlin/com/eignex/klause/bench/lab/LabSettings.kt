@@ -71,10 +71,8 @@ internal data class LabSettings(val parameters: Map<String, String>) {
         }
     }
 
-    /**
-     * A case whose inputs include this machine's staged MiniZinc compiler ([compilerStaged]) runs only on its
-     * platform, because the plan pins that platform's binaries. Every other case runs wherever the lab places it.
-     */
+    // A case whose inputs include this machine's staged MiniZinc compiler (`compilerStaged`) runs only on its
+    // platform, because the plan pins that platform's binaries. Every other case runs wherever the lab places it.
     fun resources(compilerStaged: Boolean = true) = BenchResources(
         cpus,
         memory,

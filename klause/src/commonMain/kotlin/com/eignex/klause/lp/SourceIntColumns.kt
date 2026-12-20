@@ -6,10 +6,10 @@ import com.eignex.klause.ir.Problem
 // The root-propagation fold once the bake has run, the declaration before it: presolve relaxes a source
 // model whose bake is deferred. Node-invariant; a per-node bound comes from the propagation session, and
 // reading a root box where the live one is meant loses every decision above the node. Whether the
-// endpoints are the model's own is [statesLowerBound] / [statesUpperBound].
+// endpoints are the model's own is `statesLowerBound` / `statesUpperBound`.
 internal fun Problem.rootDomainOf(v: Int): IntDomain = finiteIntDomain(v)
 
-// Copies the whole table; read one column through [rootDomainOf].
+// Copies the whole table; read one column through `rootDomainOf`.
 internal fun Problem.rootDomainsOf(): Array<IntDomain> = finiteIntDomains()
 
 // A side closed by an invented box bounds the search, not the model, so a row or cut leaning on it cannot

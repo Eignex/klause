@@ -19,7 +19,7 @@ internal class ValuePrecedePropagator(
 ) : Propagator {
 
     // Membership-sensitive (the prefix scan tests `s ∈ dom` and forced-`t`), so every event kind is watched.
-    // The reversible `α`/`prunedUpTo` state in [VpState] lets the t-pruning advance incrementally.
+    // The reversible `α`/`prunedUpTo` state in `VpState` lets the t-pruning advance incrementally.
     override val initialIntEventWatches: IntArray = run {
         val distinct = xs.toHashSet()
         val out = IntArray(distinct.size * IntEvent.COUNT)
@@ -42,7 +42,7 @@ internal class ValuePrecedePropagator(
     override fun explain(state: PropagationState, factorId: Int, payload: IntArray, atTrail: Int, atLevel: Int) =
         sBefore(state, payload[0], -1, atTrail).toIntArray()
 
-    // The literals saying s had left every position before [end] but [skip], as of [atTrail].
+    // The literals saying s had left every position before `end` but `skip`, as of `atTrail`.
     private fun sBefore(state: PropagationState, end: Int, skip: Int, atTrail: Int): IntArrayList {
         val out = IntArrayList()
         for (k in 0 until end) {

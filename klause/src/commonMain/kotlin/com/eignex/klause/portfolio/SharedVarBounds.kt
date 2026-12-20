@@ -11,12 +11,10 @@ import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.kumulant.core.Concurrency
 import com.eignex.util.concurrent.Mutex
 
-/**
- * Cross-arm globally valid level-0 integer-variable bounds of one portfolio: the intersection of the root bounds
- * the arms prove hold at every solution. Incumbent-relative reduced-cost fixings are not shared: they hold only
- * against their cutoff, every LP arm derives its own against the shared incumbent, and transferring them would need
- * cutoff-keyed retraction. The [lock] comes from the executor's [Concurrency].
- */
+// Cross-arm globally valid level-0 integer-variable bounds of one portfolio: the intersection of the root bounds
+// the arms prove hold at every solution. Incumbent-relative reduced-cost fixings are not shared: they hold only
+// against their cutoff, every LP arm derives its own against the shared incumbent, and transferring them would need
+// cutoff-keyed retraction. The `lock` comes from the executor's `Concurrency`.
 internal class SharedVarBounds(
     numIntVars: Int,
     private val lock: Mutex = Mutex(concurrent = false),

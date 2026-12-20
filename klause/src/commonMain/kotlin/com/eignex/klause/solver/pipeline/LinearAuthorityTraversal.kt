@@ -50,15 +50,13 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.floor
 
-/**
- * [BnbNodeAdapter] bridging both positive-tolerance numerical MIP ([NumericalLinearSearch]) and
- * exact linear authority ([LinearAuthority]) onto [com.eignex.klause.bnb.BnbEngine].
- *
- * Owns no open-node tree or branching heuristics of its own; `BnbEngine` owns the open-node tree,
- * persistent global dual bound, warm-started LP progression, and reliability pseudocost branching.
- * In exact mode (`numerical == null`), passively records split/leaf certificates in [ProofNode]s
- * solely to assemble verified [SourceDerivation] proofs at completion.
- */
+// `BnbNodeAdapter` bridging both positive-tolerance numerical MIP (`NumericalLinearSearch`) and
+// exact linear authority (`LinearAuthority`) onto `com.eignex.klause.bnb.BnbEngine`.
+//
+// Owns no open-node tree or branching heuristics of its own; `BnbEngine` owns the open-node tree,
+// persistent global dual bound, warm-started LP progression, and reliability pseudocost branching.
+// In exact mode (`numerical == null`), passively records split/leaf certificates in `ProofNode`s
+// solely to assemble verified `SourceDerivation` proofs at completion.
 @Suppress("TooManyFunctions", "LargeClass")
 internal class LinearAuthorityTraversal(
     private val source: SourceProofContext,

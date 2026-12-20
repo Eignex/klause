@@ -457,7 +457,7 @@ internal object Compiler {
             return ch
         }
 
-        /** `min`/`max` of expressions as a linear term, via [ArrayMinMax] over the materialised args. */
+        // `min`/`max` of expressions as a linear term, via `ArrayMinMax` over the materialised args.
         internal fun minMaxTerm(args: List<FExpr>, max: Boolean): IntComb {
             val vs = args.map { materializeVar(linear(it)) }.toIntArray()
             val m = problemBuilder.newIntExtreme(vs, max, selectionBounds(vs, domains))

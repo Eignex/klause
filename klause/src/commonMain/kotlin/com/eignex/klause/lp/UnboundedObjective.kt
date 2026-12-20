@@ -117,7 +117,7 @@ private fun Problem.admitsDirectionPreparation(token: ExecutionControl): Boolean
 }
 
 // A model with no disjunct, conditional row or disequality states one cone, so a descent can ask
-// [objectiveUnboundedBelow] once instead of rebuilding the exact cone system per improvement.
+// `objectiveUnboundedBelow` once instead of rebuilding the exact cone system per improvement.
 internal fun Problem.statesOneBranch(): Boolean = factors.all { factor ->
     if (movesNoRay(factor)) return@all true
     factor.linearForm is LinearForm.Conjunction && factor.linearRows.all { row ->

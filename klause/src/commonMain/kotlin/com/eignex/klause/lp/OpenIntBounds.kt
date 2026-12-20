@@ -30,18 +30,16 @@ internal class OpenIntBounds(val lo: Long?, val hi: Long?)
 // singleton where the sides met, so every consumer still reads a valid domain.
 internal class TightenedIntBounds(val bounds: Array<OpenIntBounds>, val refuted: Boolean = false)
 
-/**
- * Optimization-based bound tightening: closes open integer sides from the LP relaxation's extremes. A side
- * the LP leaves unbounded stays `null` for the caller to clamp.
- *
- * Sound over genuine ±∞ because open sides enter the LP open via [LpBuilder.addFreeVar], so this must run before
- * finite domains are committed. An interval prefilter closes the sides a single row implies first. The LP is built
- * once and each remaining side re-solves it with a single ±1 cost, so the basis stays primal-feasible and
- * factorizations are reused. Each LP bound is derived over the prefiltered bounds only.
- *
- * Gleixner, Berthold, Müller and Weltge, "Three enhancements for optimization-based bound tightening",
- * J. Global Optimization 67 (2017), https://doi.org/10.1007/s10898-016-0450-4.
- */
+// Optimization-based bound tightening: closes open integer sides from the LP relaxation's extremes. A side
+// the LP leaves unbounded stays `null` for the caller to clamp.
+//
+// Sound over genuine ±∞ because open sides enter the LP open via `LpBuilder.addFreeVar`, so this must run before
+// finite domains are committed. An interval prefilter closes the sides a single row implies first. The LP is built
+// once and each remaining side re-solves it with a single ±1 cost, so the basis stays primal-feasible and
+// factorizations are reused. Each LP bound is derived over the prefiltered bounds only.
+//
+// Gleixner, Berthold, Müller and Weltge, "Three enhancements for optimization-based bound tightening",
+// J. Global Optimization 67 (2017), https://doi.org/10.1007/s10898-016-0450-4.
 internal fun tightenOpenIntBounds(
     bounds: Array<OpenIntBounds>,
     constraints: List<Linear>,
@@ -111,7 +109,7 @@ internal fun tightenOpenIntBounds(
     return TightenedIntBounds(work)
 }
 
-/** Bounds transfer soundly because a neighborhood drops whole rows only (see [LpNeighborhood]). */
+// Bounds transfer soundly because a neighborhood drops whole rows only (see `LpNeighborhood`).
 private fun tightenByNeighborhoodProbes(
     base: LpModel,
     work: Array<OpenIntBounds>,
@@ -206,7 +204,7 @@ private fun fbbtTightenOpenIntBounds(
         bounds[i].lo?.let { b.setLo(i, it) }
         bounds[i].hi?.let { b.setHi(i, it) }
     }
-    // [Linear] canonicalises GE to LE, and NE is not an interval bound.
+    // `Linear` canonicalises GE to LE, and NE is not an interval bound.
     val rows = constraints.filter { it.op == LinearOp.LE || it.op == LinearOp.EQ }
     val mixed = realRows.filter { it.op == LinearOp.LE || it.op == LinearOp.GE || it.op == LinearOp.EQ }
 
@@ -249,7 +247,7 @@ private fun fbbtTightenOpenIntBounds(
     return result()
 }
 
-// A setter that moves a side past the opposite one records [crossed] instead of storing a crossed pair.
+// A setter that moves a side past the opposite one records `crossed` instead of storing a crossed pair.
 internal interface IntervalBounds {
     val crossed: Boolean
     fun loOpen(i: Int): Boolean

@@ -268,7 +268,7 @@ internal class LpExactState internal constructor(
         )
     }
 
-    // Checks the assertions from [from] on; the ones before it were checked when the state that shares them was built.
+    // Checks the assertions from `from` on; the ones before it were checked when the state that shares them was built.
     private fun validateAssertions(from: Int, prefixWitnessCeiling: Long): Long {
         val witnesses = LongHashSet()
         var ceiling = prefixWitnessCeiling

@@ -64,8 +64,8 @@ class PresolveOutcome(
 object PresolvePipeline {
 
     // Source-safe presolve, the single phase every route is planned from, so it runs once per solve. Limited
-    // to [PresolvePass.Capability.SOURCE]: passes that read finite domains or root deductions stay behind
-    // the bake. [finiteLane] marks a phase that [run] continues, so it applies the finite lane's policy.
+    // to `PresolvePass.Capability.SOURCE`: passes that read finite domains or root deductions stay behind
+    // the bake. `finiteLane` marks a phase that `run` continues, so it applies the finite lane's policy.
     internal fun prepareSource(
         problem: Problem,
         config: PresolveConfig = PresolveConfig.DEFAULT,
@@ -188,7 +188,7 @@ object PresolvePipeline {
         val objective = currentObjective ?: LinearObjective()
 
         // On coupled wide integer domains the bake would narrow toward a refutation one step per round, O(span).
-        // [lpRootInfeasible] certifies infeasibility from the declared domains in one LP solve via an exact
+        // `lpRootInfeasible` certifies infeasibility from the declared domains in one LP solve via an exact
         // Farkas ray; the relaxation contains every integer solution, so the verdict is the bake's. An
         // isolated wide output with bounded integer inputs uses the ordinary bake.
         val sourceProjections = projections?.forEngineView(sourceProblem)
@@ -223,7 +223,7 @@ object PresolvePipeline {
             ).also { it.mapping = prepared.mapping }
         }
 
-        // On coupled wide domains, OBBT ([lpRootBounds]) collapses each domain in one solve per bound so the
+        // On coupled wide domains, OBBT (`lpRootBounds`) collapses each domain in one solve per bound so the
         // bake does not narrow it one step per round. Solution-set preserving, so sound before the bake.
         val rootBounds = if (wideCoupling) {
             presolveBudget.observePreparation(

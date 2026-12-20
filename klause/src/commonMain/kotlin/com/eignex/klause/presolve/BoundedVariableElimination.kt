@@ -18,7 +18,7 @@ internal class BveResult(
 // replacing every clause on `v` with the non-tautological resolvents of its two polarities, only when
 // neither the clause count nor the literal volume grows; a monotone `v`'s clauses simply drop. Only
 // objective-free variables occurring solely in clean all-Boolean clauses qualify. The eliminated `v` is
-// left unconstrained, so this is not solution-set preserving; [asRebuilds] recovers its value.
+// left unconstrained, so this is not solution-set preserving; `asRebuilds` recovers its value.
 // N. Eén, A. Biere, "Effective preprocessing in SAT through variable and clause elimination", SAT 2005,
 // https://doi.org/10.1007/11499107_5.
 internal object BoundedVariableElimination {

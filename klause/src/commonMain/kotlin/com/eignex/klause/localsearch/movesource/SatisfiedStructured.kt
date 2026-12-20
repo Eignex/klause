@@ -98,7 +98,7 @@ class SatisfiedStructured private constructor(
         }
     }
 
-    // Attributing the proposer keeps [fid]'s moves on variables it owns past the implicit-solving owner filter.
+    // Attributing the proposer keeps `fid`'s moves on variables it owns past the implicit-solving owner filter.
     private fun proposeAsOwner(state: LocalSearchState, fid: Int, sink: MoveSink, cancellation: ExecutionControl) {
         sink.proposer = fid
         val f = state.factors[fid]

@@ -14,12 +14,12 @@ import com.eignex.util.numbers.times
 import com.eignex.util.numbers.unaryMinus
 
 // Column Hermite form `H = A · V` (R. Kannan and A. Bachem, *Polynomial Algorithms for Computing the Smith and
-// Hermite Normal Forms of an Integer Matrix*, SIAM J. Comput. 8(4) (1979), https://doi.org/10.1137/0208040). [v] is
+// Hermite Normal Forms of an Integer Matrix*, SIAM J. Comput. 8(4) (1979), https://doi.org/10.1137/0208040). `v` is
 // unimodular, so `Ax ⋛ b` and `Hy ⋛ b` have the same integer solutions, related by `x = Vy`.
 internal class HermiteForm(val h: List<SparseIntRow>, val v: UnimodularTransform)
 
 // Lower triangular: every entry right of a row's pivot is zero, so each variable is bounded along its pivot row or
-// has an all-zero column. Swaps, negations and integer column additions are unimodular, so [HermiteForm.v] is too.
+// has an all-zero column. Swaps, negations and integer column additions are unimodular, so `HermiteForm.v` is too.
 // A partial `H` is not triangular and would bound the wrong column, so cancellation returns null.
 @Suppress("NestedBlockDepth", "ReturnCount")
 internal fun hermiteNormalForm(

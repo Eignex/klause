@@ -93,7 +93,7 @@ data class LocalSearchStats(
 }
 
 // Moves and stalls reach the millions, so the LS loop sets them in bulk at exit instead of per event.
-// The restart count folds into [SearchStats.restarts].
+// The restart count folds into `SearchStats.restarts`.
 internal class LocalSearchStatsSink {
     private var moves: Long = 0L
     private var stalls: Long = 0L

@@ -350,7 +350,7 @@ class FiniteExecutionTest {
     private val numerical = SemanticOverrides()
     private val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
 
-    // The verdict and the source objective at the last point [engine] publishes for [source]. Incomplete engines run a
+    // The verdict and the source objective at the last point `engine` publishes for `source`. Incomplete engines run a
     // short move budget, which completes candidates without exhausting the search; the deadline only caps a cold run.
     private fun outcome(
         overrides: SemanticOverrides,

@@ -8,20 +8,20 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.time.Duration
 
 // What the source-safe preparation phase produced, before any route or component plan is selected.
-// Both lanes plan from [problem], not the input model: a source pass that rewrites factors moves factor
+// Both lanes plan from `problem`, not the input model: a source pass that rewrites factors moves factor
 // ownership with it, so a plan selected earlier indexes factors the prepared model no longer has.
-// [budget] is carried so every later phase spends the rest of the same allowance instead of restarting it.
+// `budget` is carried so every later phase spends the rest of the same allowance instead of restarting it.
 internal class PreparedSource(
     val source: Problem,
-    // [source] itself when no source pass fired.
+    // `source` itself when no source pass fired.
     val problem: Problem,
     val infeasible: Boolean,
     // The caller's objective after substitution and namespace extension; the next phase must use it with
-    // [problem], and reconstruction restores the original coordinates and objective value.
+    // `problem`, and reconstruction restores the original coordinates and objective value.
     val objective: LinearObjective?,
     // In first-fire order.
     val passesFired: List<PresolvePass>,
-    // Lifts a witness of [problem] to one of [source] by recovering the eliminated columns.
+    // Lifts a witness of `problem` to one of `source` by recovering the eliminated columns.
     val rebuild: SourceRebuilds,
     val budget: PresolveBudget?,
     private val config: PresolveConfig = PresolveConfig.NONE,

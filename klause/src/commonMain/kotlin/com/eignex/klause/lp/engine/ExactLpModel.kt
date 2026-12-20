@@ -284,8 +284,8 @@ internal class ExactLpModel private constructor(
         ).also { it.storageCache = if (rows === this.rows) layoutStorage else layoutStorage.withRows(rows) }
     }
 
-    // For a caller that changed only bounds and integrality, so every invariant [copy] rechecks already holds. The
-    // bound trail derives a state per search push this way; [copy]'s exact linear-time checks would cost every push.
+    // For a caller that changed only bounds and integrality, so every invariant `copy` rechecks already holds. The
+    // bound trail derives a state per search push this way; `copy`'s exact linear-time checks would cost every push.
     fun withBoundColumns(columns: List<ExactLpColumn>): ExactLpModel {
         require(columns.size == numVars)
         return ExactLpModel(matrix, rightHandSide, columns, rows, objective, false, reconstructionMatrix).also {

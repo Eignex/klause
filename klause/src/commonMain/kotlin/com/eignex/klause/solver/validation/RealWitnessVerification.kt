@@ -95,7 +95,7 @@ internal fun verifyRealCoordinates(
     else Verification.Accepted(Candidate(sample, Unit))
 }
 
-// A sample read at its rational real coordinates [reals]: real column `j` is `reals(j)` and integer `v` is column
+// A sample read at its rational real coordinates `reals`: real column `j` is `reals(j)` and integer `v` is column
 // `reals.size + v`.
 internal class ExactRealPoint(val sample: Sample, val reals: List<BigFraction>) : ExactWitness {
     override fun truth(boolVar: Int): Boolean = sample.boolValue(boolVar)
@@ -109,7 +109,7 @@ internal class ExactRealPoint(val sample: Sample, val reals: List<BigFraction>) 
 }
 
 // The exact verdict of one relation over real coordinates other than a finite membership: null when the relation
-// holds at [point].
+// holds at `point`.
 internal fun checkExactRealRelation(
     id: Int,
     factor: Factor,

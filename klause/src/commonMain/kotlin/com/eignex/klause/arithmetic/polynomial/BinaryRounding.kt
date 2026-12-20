@@ -6,10 +6,10 @@ import kotlin.math.nextUp
 
 // How an isolating interval stands against binary64 round-to-nearest, ties to even.
 internal sealed interface BinaryRounding {
-    // Every point the interval can hold rounds to [value], so the root inside does too.
+    // Every point the interval can hold rounds to `value`, so the root inside does too.
     class Determined(val value: Double) : BinaryRounding
 
-    // A rounding bound, or zero, lies strictly inside the interval at [at]; [approximate] rounds the midpoint.
+    // A rounding bound, or zero, lies strictly inside the interval at `at`; `approximate` rounds the midpoint.
     class Split(val at: BigFraction, val approximate: Double) : BinaryRounding
 }
 
@@ -35,8 +35,8 @@ internal fun roundToBinary64(interval: RationalInterval): BinaryRounding {
     return BinaryRounding.Split(midpoint, candidate)
 }
 
-// [value] correctly rounded to binary64: the double whose exact rounding cell holds [value], with a tie going to the
-// even significand and past the largest finite value to infinity. [seed] only starts the search, so a platform
+// `value` correctly rounded to binary64: the double whose exact rounding cell holds `value`, with a tie going to the
+// even significand and past the largest finite value to infinity. `seed` only starts the search, so a platform
 // conversion that is off by a few units in the last place costs a few steps and not correctness.
 internal fun nearestBinary64(value: BigFraction, seed: Double = value.toDouble()): Double = round(value, seed).value
 
@@ -79,7 +79,7 @@ internal class RoundingCell(val lower: BigFraction?, val upper: BigFraction?)
 
 private val HALF = BigFraction.ofLong(2).reciprocal()
 
-// The reals that round to [value] lie between these bounds, a bound itself going to whichever side is even. An
+// The reals that round to `value` lie between these bounds, a bound itself going to whichever side is even. An
 // infinity's cell is unbounded on its far side, and its near bound is where finite values overflow.
 internal fun roundingCell(value: Double): RoundingCell {
     fun exact(value: Double) = requireNotNull(BigFraction.ofDouble(value))

@@ -46,19 +46,17 @@ import kotlin.random.Random
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
-/**
- * Adaptive Large Neighborhood Search over an inner [Optimizer] (S. Ropke and D. Pisinger, "An Adaptive Large
- * Neighborhood Search Heuristic for the Pickup and Delivery Problem with Time Windows", Transportation Science
- * 40(4), 2006, https://doi.org/10.1287/trsc.1050.0135). Each iteration independent bandits pick a destroy and a
- * repair operator, a randomized fraction of the variables is freed and the rest pinned via [Assumptions], and
- * both bandits are rewarded by whether the repair beat the global best, was accepted, or was rejected. Rewards
- * reach the bandits unchanged, so a bandit expecting Bernoulli probabilities needs rewards in `[0, 1]`.
- *
- * [LocalSearchParams.maxInstructions] also bounds the outer loop: each iteration is charged [flipsPerIteration]
- * units whatever its repair spent, and the last iteration's `maxFlips` is clipped to the remaining budget. A
- * resumable run retains paused bootstraps and releases the terminal CP bootstrap before local fallback. Once an
- * incumbent is available, it retains the incumbent, acceptance policy and CP repair session across slices.
- */
+// Adaptive Large Neighborhood Search over an inner `Optimizer` (S. Ropke and D. Pisinger, "An Adaptive Large
+// Neighborhood Search Heuristic for the Pickup and Delivery Problem with Time Windows", Transportation Science
+// 40(4), 2006, https://doi.org/10.1287/trsc.1050.0135). Each iteration independent bandits pick a destroy and a
+// repair operator, a randomized fraction of the variables is freed and the rest pinned via `Assumptions`, and
+// both bandits are rewarded by whether the repair beat the global best, was accepted, or was rejected. Rewards
+// reach the bandits unchanged, so a bandit expecting Bernoulli probabilities needs rewards in `[0, 1]`.
+//
+// `LocalSearchParams.maxInstructions` also bounds the outer loop: each iteration is charged `flipsPerIteration`
+// units whatever its repair spent, and the last iteration's `maxFlips` is clipped to the remaining budget. A
+// resumable run retains paused bootstraps and releases the terminal CP bootstrap before local fallback. Once an
+// incumbent is available, it retains the incumbent, acceptance policy and CP repair session across slices.
 internal class Alns(
     val inner: Optimizer<LocalSearchParams>,
     val destroyOperators: List<DestroyOperator> = DestroyOperator.Defaults,

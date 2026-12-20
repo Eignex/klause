@@ -139,7 +139,7 @@ class BruteForceSolver(override val problem: BakedProblem) :
         return walkChunks(perms, depth = 0, state = state, budget = budget)
     }
 
-    // One budget shared across every depth of the recursive [walkChunks].
+    // One budget shared across every depth of the recursive `walkChunks`.
     private class StepBudget(var remaining: Long) {
         var capped: Boolean = false
             private set
@@ -220,7 +220,7 @@ class BruteForceSolver(override val problem: BakedProblem) :
             return size in 1..cap
         }
 
-        // [Long.MAX_VALUE] on overflow.
+        // `Long.MAX_VALUE` on overflow.
         private fun computeSpaceSize(problem: BakedProblem): Long {
             var size = 1L
             repeat(problem.numBoolVars) {

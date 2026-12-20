@@ -20,7 +20,7 @@ import com.eignex.util.collections.MutableIntIntMap
 // Shared by the core-guided drivers so they agree on relaxer clauses, core projection and cost recovery.
 internal object Oll {
 
-    // [weight] is paid when [lit] ends up false.
+    // `weight` is paid when `lit` ends up false.
     data class Soft(val lit: Int, val weight: Long = 1L) {
         init {
             require(weight > 0) { "Soft weight must be positive, was $weight" }
@@ -61,7 +61,7 @@ internal object Oll {
         return cost
     }
 
-    // A witness can cost more than the proven [lb]: a spent soft may be relaxed by a blocker forced true for another
+    // A witness can cost more than the proven `lb`: a spent soft may be relaxed by a blocker forced true for another
     // core. Such a witness is re-solved under the cap `Σ wᵢ·¬softLitᵢ ≤ lb`, falling back to it when the cap does
     // not fit an Int-weight pseudo-Boolean.
     fun recoverOptimalSample(

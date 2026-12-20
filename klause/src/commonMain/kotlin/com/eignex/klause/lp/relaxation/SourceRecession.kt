@@ -238,7 +238,7 @@ private fun rowKeeps(
     }
 }
 
-// The sign of a row slope summed from [terms] products of a ray, with any slope within the rounding of their binary64
+// The sign of a row slope summed from `terms` products of a ray, with any slope within the rounding of their binary64
 // sum read as level: tolerance semantics take the engine's reading of its own rows, and a ray the engine computed in
 // binary64 levels a row only to that rounding.
 private fun BigFraction.roundedSign(magnitude: BigFraction, terms: Int): Int {

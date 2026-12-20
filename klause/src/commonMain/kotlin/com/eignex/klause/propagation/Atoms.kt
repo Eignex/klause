@@ -89,11 +89,11 @@ internal fun PropagationState.allocAtom(intVar: Int, kind: AtomKind, threshold: 
 // Lazy clause generation channeling (O. Ohrimenko, P. J. Stuckey, M. Codish, "Propagation via lazy clause
 // generation", Constraints 14(3), 2009, https://doi.org/10.1007/s10601-008-9064-x). Only immediate same-var
 // neighbours are linked; transitivity covers the rest, and each atom is materialized once, so no dedup is
-// needed. Clauses are queued, not registered, because [allocAtom] also runs inside conflict analysis where
+// needed. Clauses are queued, not registered, because `allocAtom` also runs inside conflict analysis where
 // the clause store must not be mutated.
 //
 // Skipped in incremental presolve: no conflict analysis needs them there, and registering them would push
-// factors into the learned store while incremental [factorAt] routes every tail id to the mid-life store.
+// factors into the learned store while incremental `factorAt` routes every tail id to the mid-life store.
 internal fun PropagationState.registerChannelingFor(newAtomId: Int) {
     if (incremental) return
     val v = atoms.intVar[newAtomId]
@@ -175,7 +175,7 @@ internal fun PropagationState.atomAntecedentsDerived(atomId: Int): IntArray? {
     val truth = atomCurrentTruth(atomId) ?: return null
     boundAtomEstablishment(atomId, truth)?.let { return it.reason }
     // Only a threshold the live endpoint sits exactly on can be explained: that endpoint move is the
-    // one that established this atom's truth, so its premises ([endpointReason], over other
+    // one that established this atom's truth, so its premises (`endpointReason`, over other
     // variables) are all established before it, and before anything that cites the atom. A true eq
     // atom cites both endpoint bounds; a carved eq-false atom cites the carve reason, and a bound
     // exclusion cites the adjacent order atom whose reason preserves the first crossing. Every reason is
@@ -254,7 +254,7 @@ private inline fun PropagationState.wakeMinCrossing(
 ) {
     atoms.pendingMoveAnt = ant
     // The frontier `[v ≥ newMin]` goes on the trail before the looser thresholds that cite it as their
-    // monotonicity anchor ([channelingReasonAtWake]): 1UIP resolves the trail in reverse establishment
+    // monotonicity anchor (`channelingReasonAtWake`): 1UIP resolves the trail in reverse establishment
     // order, so a premise stamped *after* the literal it explains would be resolved out first and then
     // recur as a genuine premise. The ascending visit reaches the frontier last, hence the explicit wake.
     val frontier = idx.find(AtomKind.GE, newMin)
@@ -287,10 +287,10 @@ internal fun PropagationState.propagateAtomsForVar(
     oldMax: Long,
     carved: Long = NO_CARVE,
 ) {
-    // Each crossed order literal takes the weakest reason set that still implies its truth: [antNear]
-    // justifies the requested bound, [antFar] adds the hole-crossing chain for a bound that snapped past
-    // holes. The requested-bound atom itself ([v ≥ reqMin] / [v ≤ reqMax]) must take [antNear], which does
-    // NOT list that atom; [antFar] does (via [antecedentsAcrossHoles]), so giving it [antFar] would be
+    // Each crossed order literal takes the weakest reason set that still implies its truth: `antNear`
+    // justifies the requested bound, `antFar` adds the hole-crossing chain for a bound that snapped past
+    // holes. The requested-bound atom itself (`v ≥ reqMin` / `v ≤ reqMax`) must take `antNear`, which does
+    // NOT list that atom; `antFar` does (via `antecedentsAcrossHoles`), so giving it `antFar` would be
     // the same-var cycle 1UIP cannot collapse.
     val idx = atoms.byIntVar[v] ?: return
     if (finiteMutationInterruptible && !finiteMaintenanceActive) {
@@ -318,7 +318,7 @@ internal fun PropagationState.propagateAtomsForVar(
     }
 }
 
-// Each side of a move is its own method: inlined together, the crossing visits and every [wakeAtom] they inline make
+// Each side of a move is its own method: inlined together, the crossing visits and every `wakeAtom` they inline make
 // one body C2 compiles at many times the cost of the two apart.
 @Suppress("LongParameterList")
 private fun PropagationState.wakeRaisedMin(
@@ -355,7 +355,7 @@ private fun PropagationState.wakeLoweredMax(
 }
 
 // Both endpoints may move in one step on different reasons. The end state equals folding
-// [propagateAtomsForVar] over the same exclusions one at a time, with each changed literal woken once.
+// `propagateAtomsForVar` over the same exclusions one at a time, with each changed literal woken once.
 internal fun PropagationState.propagateAtomsForExclusionBatch(
     v: Int,
     oldMin: Long,
@@ -489,7 +489,7 @@ internal fun PropagationState.wakeAtom(atomId: Int, newT: Boolean) {
     atoms.truth[atomId] = targetState
     atoms.lvl[atomId] = establishedLevel
     atoms.ant[atomId] = antecedents
-    // The false literal has polarity `!newT`; see [atomLitWatchIndex] for the slot layout.
+    // The false literal has polarity `!newT`; see `atomLitWatchIndex` for the slot layout.
     val w = atoms.watchersByLit[(atomId shl 1) or (if (!newT) 0 else 1)] ?: return
     for (j in 0 until w.size) {
         checkFiniteAtomWork()
@@ -608,7 +608,7 @@ internal fun PropagationState.boundEstablishment(v: Int, k: Long, lower: Boolean
     return established(v, k, lower, postLevel.coerceAtLeast(0), postReason, postBound)
 }
 
-// Reason-free variant of [boundEstablishment] for the learned-clause level read on the propagation path.
+// Reason-free variant of `boundEstablishment` for the learned-clause level read on the propagation path.
 internal fun PropagationState.boundEstablishmentLevel(v: Int, k: Long, lower: Boolean): Int? {
     if (!undoLogging) return null
     val lo = movesBefore(v, k, lower)
@@ -623,7 +623,7 @@ internal fun PropagationState.boundEstablishmentLevel(v: Int, k: Long, lower: Bo
     return level.coerceAtLeast(0)
 }
 
-// The number of [v]'s logged bound moves that came before its lower ([lower]) or upper bound reached [k]. The
+// The number of `v`'s logged bound moves that came before its lower (`lower`) or upper bound reached `k`. The
 // bound only tightens along the path, so the records whose prior bound already reached k form a suffix; the one
 // just before it is the move that reached k, and its post-move state is the next record's prior state, or the
 // live one.

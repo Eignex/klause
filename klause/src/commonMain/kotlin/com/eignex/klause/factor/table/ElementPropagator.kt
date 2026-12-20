@@ -65,7 +65,7 @@ internal class ElementPropagator(
         Lit.NONE
     }
 
-    // Cell [a] and the result share no value: below their bounds' overlap the one with the higher least value
+    // Cell `a` and the result share no value: below their bounds' overlap the one with the higher least value
     // excludes everything, above it the one with the lower greatest value, and inside it each value is a hole.
     private fun Lits.disjoint(state: PropagationState, a: Int) {
         val now = state.undo.size
@@ -91,7 +91,7 @@ internal class ElementPropagator(
         dr.forEachHoleInRange(lo, hi) { k -> if (k in da) add(excluded(state, result, k, now)) }
     }
 
-    // Each result value in [payload] lost every position: the index left it, or its cell lacks the value.
+    // Each result value in `payload` lost every position: the index left it, or its cell lacks the value.
     private fun Lits.resultUnsupported(state: PropagationState, payload: IntArray, atTrail: Int) {
         val idxRoot = state.rootDomains[idx]
         for (j in 0 until payload.size / 2) {

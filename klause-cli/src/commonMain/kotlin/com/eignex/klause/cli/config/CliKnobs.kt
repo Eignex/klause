@@ -5,10 +5,8 @@ import com.eignex.klause.config.propertyKnob
 import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.util.process.processProperty
 
-/**
- * CLI-only `klause.*` env/property knobs that set defaults a flag then overrides. Each key derives from its
- * property name via [propertyKnob]; read it with [processProperty].
- */
+// CLI-only `klause.*` env/property knobs that set defaults a flag then overrides. Each key derives from its
+// property name via `propertyKnob`; read it with `processProperty`.
 internal object CliKnobs {
     val engine by propertyKnob()
 

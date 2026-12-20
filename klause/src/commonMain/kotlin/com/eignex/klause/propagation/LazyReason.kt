@@ -7,7 +7,7 @@ import com.eignex.util.collections.IntHashSet
 
 // Lazy reasons. A deduction may record, in place of its literal array, a marker array naming the propagator,
 // the trail position and level it was made at, and a propagator-specific payload. Conflict analysis reads every
-// reason through [reasonOf], which asks the propagator to build that one ([Propagator.explain]) only when the
+// reason through `reasonOf`, which asks the propagator to build that one (`Propagator.explain`) only when the
 // analysis resolves through it, so a reason that costs O(arity) to build costs nothing on deductions no conflict
 // reaches (I. P. Gent, I. Miguel, N. C. A. Moore, "Lazy Explanations for Constraint Propagators", PADL 2010,
 // https://doi.org/10.1007/978-3-642-11503-5_19). Layout: [LAZY_MARKER, factorId, trail position, level,
@@ -18,7 +18,7 @@ private const val HEADER = 4
 
 internal const val LAZY_PAYLOAD = HEADER
 
-// The factor slot of a lazy reason extended by literals ([extendReason]): no propagator builds it; it is its
+// The factor slot of a lazy reason extended by literals (`extendReason`): no propagator builds it; it is its
 // base, embedded after the literals, plus those literals.
 private const val EXTENDED = -1
 
@@ -84,7 +84,7 @@ internal fun PropagationState.lazyReasonSlots(size: Int, factorId: Int = current
     return out
 }
 
-// A lazy [base] stays unbuilt, so a bound move that crossed holes or cites its prior bound builds no reason on
+// A lazy `base` stays unbuilt, so a bound move that crossed holes or cites its prior bound builds no reason on
 // the propagation path.
 internal fun extendReason(base: IntArray?, extra: IntArray): IntArray? {
     if (extra.isEmpty()) return base
@@ -136,7 +136,7 @@ private fun PropagationState.buildLazyReason(marker: IntArray): IntArray {
 }
 
 // Only interior carves are journalled without a snapshot, so the bounds are exact and a hole is the hole it was
-// unless [carvedAt] places it later.
+// unless `carvedAt` places it later.
 internal fun PropagationState.domainAt(v: Int, atTrail: Int): IntDomain {
     val moves = boundMoves[v] ?: return intDomains[v]
     var lo = 0
@@ -157,7 +157,7 @@ internal fun PropagationState.boundAt(v: Int, lower: Boolean, atTrail: Int): Lon
         if (moves[mid] >= atTrail) hi = mid else lo = mid + 1
     }
     if (lo == moves.size) return if (lower) intDomains[v].min else intDomains[v].max
-    // The first move at or after [atTrail] started from the bound as it stood then; it is read from the move's own
+    // The first move at or after `atTrail` started from the bound as it stood then; it is read from the move's own
     // prior bounds, with no snapshot to dereference.
     return requireNotNull(if (lower) boundMovePriorMin[v] else boundMovePriorMax[v])[lo]
 }
@@ -165,7 +165,7 @@ internal fun PropagationState.boundAt(v: Int, lower: Boolean, atTrail: Int): Lon
 internal fun PropagationState.inDomainAt(v: Int, k: Long, atTrail: Int, d: IntDomain = domainAt(v, atTrail)): Boolean =
     k in d || (k in d.min..d.max && carvedAt(v, k) > atTrail)
 
-// A literal false at [atTrail] saying `k` was out of the domain then. Root holes need no premise.
+// A literal false at `atTrail` saying `k` was out of the domain then. Root holes need no premise.
 internal fun PropagationState.exclusionLiteral(
     v: Int,
     k: Long,
@@ -185,8 +185,8 @@ internal fun PropagationState.exclusionLiteral(
 internal fun PropagationState.boolPinnedAt(v: Int, atTrail: Int): Boolean =
     boolValues[v] != null && (atTrail >= undo.size || boolPinPositionAt(v) < atTrail)
 
-// [Lit.NONE] when the root domain guarantees [need]. A bound established below [atLevel] lifts to [need] freely,
-// since only the learned clause cites it; one at [atLevel] lifts only when it is that level's decision, the one
+// `Lit.NONE` when the root domain guarantees `need`. A bound established below `atLevel` lifts to `need` freely,
+// since only the learned clause cites it; one at `atLevel` lifts only when it is that level's decision, the one
 // literal there with no reason to resolve.
 internal fun PropagationState.boundLiteral(v: Int, lower: Boolean, need: Long, atTrail: Int, atLevel: Int): Int {
     val root = rootDomains[v]
@@ -198,7 +198,7 @@ internal fun PropagationState.boundLiteral(v: Int, lower: Boolean, need: Long, a
     return if (lower) Lit.make(atomVarGe(v, cite), false) else Lit.make(atomVarLe(v, cite), false)
 }
 
-// Only a level decided on [v] itself can make the move a decision, so only then is the move's reason built.
+// Only a level decided on `v` itself can make the move a decision, so only then is the move's reason built.
 private fun PropagationState.liftableAt(v: Int, lower: Boolean, bound: Long, atLevel: Int): Boolean {
     val level = boundEstablishmentLevel(v, bound, lower) ?: return false
     if (level < atLevel) return true

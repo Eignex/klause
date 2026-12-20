@@ -211,8 +211,8 @@ class PropagationSession private constructor(
         levelTop = 1
     }
 
-    // Decision pins only. Implied facts are read from [state].
-    // [trail] entries are `v` (bool) or `numBoolVars + v` (int).
+    // Decision pins only. Implied facts are read from `state`.
+    // `trail` entries are `v` (bool) or `numBoolVars + v` (int).
     private val nativeBoolPins =
         if (preparedBuffers == null && state.nativeEngine != null) PagedByteColumn(problem.numBoolVars) else null
     private val boolPinned = preparedBuffers?.boolPinned
@@ -998,9 +998,9 @@ class PropagationSession private constructor(
         return probeFixpoint { pushIntBound(variable, bound, atMost, reportImplied = false) }
     }
 
-    // Polls the deadline from the first fire: a probe over a wide domain is the runaway [PROPAGATION_CANCEL_FLOOR]
+    // Polls the deadline from the first fire: a probe over a wide domain is the runaway `PROPAGATION_CANCEL_FLOOR`
     // would hide. A cut fixpoint reverts to the previous complete fixpoint and yields null, so
-    // [fixpointCancelled] stays clear and a paused arm can resume on the session.
+    // `fixpointCancelled` stays clear and a paused arm can resume on the session.
     private inline fun probeFixpoint(push: () -> PropagationResult): PropagationResult? {
         bakedUnsat?.let { return it }
         if (state.runCancelled) return null
@@ -1061,7 +1061,7 @@ class PropagationSession private constructor(
         return registerAndPropagate(base = state.undoTop) { state.addLearnedClause(clause, lbd, permanent) }
     }
 
-    // The clause derives from one imported from [origin], which keeps the credit.
+    // The clause derives from one imported from `origin`, which keeps the credit.
     internal fun addLearnedClause(clause: Clause, lbd: Int, origin: Int): PropagationResult =
         registerAndPropagate(base = state.undoTop) { state.addLearnedClause(clause, lbd, permanent = false, origin) }
 
@@ -1867,7 +1867,7 @@ class PropagationSession private constructor(
         }
     }
 
-    // [levels] uses the failed push's level encoding, which the restore wipes.
+    // `levels` uses the failed push's level encoding, which the restore wipes.
     private fun revertAndUnsat(levels: IntArray, integerProbe: Boolean = false): PropagationResult.Unsat {
         // Must extract factors *before* restoring — restore wipes the seed + reason arrays.
         val factors = state.extractConflictFactors()
@@ -1987,7 +1987,7 @@ class PropagationSession private constructor(
         return if (trailIsBool(e)) VarKind.Bool to e else VarKind.Int to (e - problem.numBoolVars)
     }
 
-    // Ascending id iteration yields sorted arrays directly. Only [seed] uses it; pushes use [impliedSince].
+    // Ascending id iteration yields sorted arrays directly. Only `seed` uses it; pushes use `impliedSince`.
     private fun computeImplied(): PropagationResult.Implied {
         val bKeys = IntArrayList(initialCapacity = 8)
         for (v in 0 until problem.numBoolVars) {
@@ -2015,7 +2015,7 @@ class PropagationSession private constructor(
     }
 
     // Read off the undo log in O(changes) rather than scanning every variable; keys come out sorted as
-    // [PropagationResult.Implied] requires.
+    // `PropagationResult.Implied` requires.
     private fun impliedSince(base: Int): PropagationResult.Implied {
         if (state.runCancelled) return PropagationResult.Implied.EMPTY
         val top = state.undoTop

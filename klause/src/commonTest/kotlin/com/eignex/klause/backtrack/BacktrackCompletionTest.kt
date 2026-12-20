@@ -23,14 +23,14 @@ import kotlin.test.assertIs
 // A slack of 1/1024, past the float LP's own feasibility tolerance.
 internal val dyadicSlack = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(1024)))
 
-// [factors] over real coordinates in `[lower(i), upper(i)]`, read within [dyadicSlack].
+// `factors` over real coordinates in `[lower(i), upper(i)]`, read within `dyadicSlack`.
 internal fun tolerantReals(factors: Array<Factor>, lower: DoubleArray, upper: DoubleArray) = Problem(
     0, 0, emptyArray(), factors, numRealVars = lower.size, realLower = lower, realUpper = upper,
     semantics = SourceSemantics(SourceFormat.IR, floats = FloatSemantics.Continuous,
         feasibilityTolerance = dyadicSlack).resolve(),
 )
 
-// Acceptance of [source] within its tolerance, of exact points only when [exactPointsOnly].
+// Acceptance of `source` within its tolerance, of exact points only when `exactPointsOnly`.
 internal fun tolerantAcceptance(source: Problem, exactPointsOnly: Boolean = false): FiniteSourceAcceptance {
     val accepts = checkNotNull(capturedRealAcceptance(source, ExecutionControl.Never))
     return FiniteSourceAcceptance({ (!exactPointsOnly || it.exactReals != null) && accepts(it) }, true)

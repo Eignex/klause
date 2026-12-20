@@ -15,7 +15,7 @@ import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 
-// Compaction and reorder moves for a satisfied [Cumulative]. A task moves to the earliest start that
+// Compaction and reorder moves for a satisfied `Cumulative`. A task moves to the earliest start that
 // every scheduling resource sharing its start coordinate admits, on its current or another choice of
 // a channelled demand or presence, a task swaps order with its successor, and a window of tasks is
 // left-justified in start order. Each compound is replayed on the timeline of every resource it reaches
@@ -220,7 +220,7 @@ internal class ScheduleRelocations(
         if (admitted && placements.size >= 2) offer(placements, replayed = true)
     }
 
-    // Earliest start below the current one, from [from] on, whose window every footprint admits.
+    // Earliest start below the current one, from `from` on, whose window every footprint admits.
     private fun earliestStart(task: Task, choiceVar: Int, choice: Long, from: Long = Long.MIN_VALUE): Long? {
         val domain = state.rootDomains[task.start]
         var t = maxOf(domain.min, from)
@@ -277,7 +277,7 @@ internal class ScheduleRelocations(
         emitted++
     }
 
-    // The coordinated indicator writes of setting [choiceVar] to [value], or null when one is not admissible.
+    // The coordinated indicator writes of setting `choiceVar` to `value`, or null when one is not admissible.
     private fun channelParts(choiceVar: Int, value: Long): List<Move>? {
         val move = state.synthesizeChannelingMove(choiceVar, value) as? Move.Compound ?: return emptyList()
         val net = state.invariants
@@ -338,7 +338,7 @@ internal class ScheduleRelocations(
     private fun cumulativeReads(factorIds: IntArray): Boolean =
         factorIds.any { state.problem.factors[it] is Cumulative }
 
-    // Replays [placements] on every footprint's timeline and accepts them when no resource gains overload.
+    // Replays `placements` on every footprint's timeline and accepts them when no resource gains overload.
     private fun admissible(placements: List<Placement>): Boolean {
         var cost = 0L
         for (placement in placements) {

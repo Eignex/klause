@@ -39,7 +39,7 @@ internal data class LpScopedMetrics(
     val activeRows: Int,
     val appendBasisWork: Long,
     val appendUnknownWork: Long,
-    // [preparationWork] charges each owner's construction at its reserved bound, the allowance preparation spends;
+    // `preparationWork` charges each owner's construction at its reserved bound, the allowance preparation spends;
     // the ledger swaps that bound for the work the owners reported building their scaling views.
     val reservedConstructionWork: Long = 0L,
     val constructionWork: Long = 0L,

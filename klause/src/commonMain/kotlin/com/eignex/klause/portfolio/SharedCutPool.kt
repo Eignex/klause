@@ -10,11 +10,9 @@ import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.concurrent.Mutex
 
-/**
- * Append-only, de-duplicated pool of globally valid cuts shared across the LP-bearing arms of one problem. The
- * [lock] comes from the executor's [Concurrency]. Reaching [cap] stops growth without evicting, so per-arm
- * cursors stay valid.
- */
+// Append-only, de-duplicated pool of globally valid cuts shared across the LP-bearing arms of one problem. The
+// `lock` comes from the executor's `Concurrency`. Reaching `cap` stops growth without evicting, so per-arm
+// cursors stay valid.
 internal class SharedCutPool(private val lock: Mutex = Mutex(concurrent = false), private val cap: Int = DEFAULT_CAP) {
     private val cuts = ArrayList<SharedCut>()
     private val keys = HashSet<SourceCutKey>()

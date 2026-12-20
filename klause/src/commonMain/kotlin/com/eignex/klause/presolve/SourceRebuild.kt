@@ -50,7 +50,7 @@ internal sealed interface RebuildStep {
     // holding the opposite literal.
     class RepairClause(val clause: IntArray, val literal: Int) : RebuildStep
 
-    // `(constTerm + Σ termCoeffs·termVars) / divisor`, rebuilding a column an equality defined. [divisor] is 1
+    // `(constTerm + Σ termCoeffs·termVars) / divisor`, rebuilding a column an equality defined. `divisor` is 1
     // for a unit pivot and the pivot coefficient for a residue-class doubleton, where the division is exact.
     // Coefficients are `Long` in every lane but values are not, which is why this is a record.
     class AffineValue(
@@ -63,7 +63,7 @@ internal sealed interface RebuildStep {
 
     // Projection form: a column free in the direction that relaxes its one (now removed) row is recovered as
     // `(constTerm + Σ termCoeffs·termVars) / divisor` rounded toward the satisfying side (floor when
-    // [roundDown]), then held inside [clamp], the column's other closed side or null when that is open too.
+    // `roundDown`), then held inside `clamp`, the column's other closed side or null when that is open too.
     class QuotientValue(
         val variable: Int,
         val constTerm: Long,
@@ -268,7 +268,7 @@ internal class SourceRebuilds(
     companion object {
         val NONE = SourceRebuilds(emptyList())
 
-        // [passes] in run order. Recovery runs the other way round: the last pass's columns are recovered
+        // `passes` in run order. Recovery runs the other way round: the last pass's columns are recovered
         // first and every earlier pass's steps then read them. Taking the whole sequence keeps that reversal
         // in one place.
         fun compose(passes: List<SourceRebuilds>): SourceRebuilds {
@@ -281,7 +281,7 @@ internal class SourceRebuilds(
     }
 }
 
-// Null when it recovers nothing. The lane owns this adapter so [SourceRebuilds] names no witness type.
+// Null when it recovers nothing. The lane owns this adapter so `SourceRebuilds` names no witness type.
 internal fun SourceRebuilds.asSampleLift(): ((Sample) -> Sample)? = if (isEmpty) {
     null
 } else {

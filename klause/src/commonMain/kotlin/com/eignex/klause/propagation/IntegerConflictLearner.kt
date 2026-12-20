@@ -305,7 +305,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
     )
 }
 
-// Why a derivation produced no row. [trace] is the arithmetic trace suffix; [key] names the lifecycle counter.
+// Why a derivation produced no row. `trace` is the arithmetic trace suffix; `key` names the lifecycle counter.
 internal enum class IntegerLearningDecline(val trace: String, val key: String) {
     Root("root", "learningIntegerDeclineRoot"),
     FallbackNonasserting("fallback-nonasserting", "learningIntegerDeclineFallbackNonasserting"),

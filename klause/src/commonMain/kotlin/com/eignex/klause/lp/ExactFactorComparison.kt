@@ -29,7 +29,7 @@ internal interface ExactWitness : ExactColumnValues {
 
 // Mixed column space: `[0, realColumns)` are continuous and `realColumns + v` is integer column `v`.
 // An `=` is two rows, a `≥` a negated `≤`, and a `≠` one row only once a consumer picks its side, so
-// operator complementing happens here once and [rowsInto] states the rows.
+// operator complementing happens here once and `rowsInto` states the rows.
 internal class ExactComparison(
     val ordered: ExactOrderedTerms,
     val bound: BigFraction,
@@ -70,7 +70,7 @@ internal class ExactComparison(
     fun rowsInto(rows: MutableList<ExactRationalInequality>, values: ExactColumnValues) =
         rowsInto(rows, if (op == LinearOp.NE) directionAt(values) else null)
 
-    // [direction] is read only for a `≠`. An integer disequality tightens by one; a continuous one turns
+    // `direction` is read only for a `≠`. An integer disequality tightens by one; a continuous one turns
     // strict, because no next value exists below a real bound.
     fun rowsInto(
         rows: MutableList<ExactRationalInequality>,

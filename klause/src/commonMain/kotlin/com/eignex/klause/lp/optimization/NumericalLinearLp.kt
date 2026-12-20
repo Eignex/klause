@@ -187,7 +187,7 @@ internal class NumericalLinearLp(
     }
 
     /**
-     * Warm-started float strong-branching probe of `x[column] <= floorValue` and `x[column] >= floorValue + 1`
+     * Warm-started float strong-branching probe of `x(column) <= floorValue` and `x(column) >= floorValue + 1`
      * capped at [iterationLimit] iterations per side. Runs zero exact certification.
      */
     fun probeColumn(

@@ -291,7 +291,7 @@ internal class CircuitPropagator(private val succ: IntArray, private val n: Int)
         return true
     }
 
-    // The nodes the source's arcs reach without passing [avoid], node 0 standing in for the source; -1 avoids none.
+    // The nodes the source's arcs reach without passing `avoid`, node 0 standing in for the source; -1 avoids none.
     private fun reachedAvoiding(succAdj: Array<IntArrayList>, source: Int, avoid: Int): BooleanArray {
         val seen = BooleanArray(n)
         val stack = IntArrayList()
@@ -410,7 +410,7 @@ internal class CircuitPropagator(private val succ: IntArray, private val n: Int)
         return true
     }
 
-    // The nodes node 0 reaches over candidate arcs ([forward]), or that reach it.
+    // The nodes node 0 reaches over candidate arcs (`forward`), or that reach it.
     private fun reach(state: PropagationState, rev: Array<IntArrayList>, forward: Boolean): BooleanArray {
         val seen = BooleanArray(n)
         val stack = IntArrayList()

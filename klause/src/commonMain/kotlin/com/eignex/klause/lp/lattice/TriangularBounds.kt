@@ -16,7 +16,7 @@ internal class TriangularBounds(
     val hi: Array<BigInt?>,
 )
 
-// In a lower-triangular [h] each row's pivot is its last column, so sweeping top to bottom bounds each pivot from
+// In a lower-triangular `h` each row's pivot is its last column, so sweeping top to bottom bounds each pivot from
 // `h(i, p)·y_p ∈ [rowLo(i) − maxRest, rowHi(i) − minRest]` over the already-bounded earlier columns, rounding inward.
 @Suppress("NestedBlockDepth", "CyclomaticComplexMethod")
 internal fun triangularBounds(

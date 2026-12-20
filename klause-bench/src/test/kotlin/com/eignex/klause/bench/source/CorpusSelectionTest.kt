@@ -81,7 +81,6 @@ class CorpusSelectionTest {
                 listOf(f("mznc2009_rost"), f("rost_model")),
             ).name,
         )
-        // Falls back to a family-prefixed non-mznc name over the year-prefixed variant.
         assertEquals(
             "amaze3.mzn",
             CorpusSelection.pickPrimaryMzn(

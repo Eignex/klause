@@ -77,9 +77,9 @@ class PresolveBudget(
 
     internal val lastInvocation: PresolveInvocationStats? get() = observations.lastOrNull()
 
-    // Whether the source lane's last invocation of [pass] completed over a model of [input]'s dimensions, so a
-    // finite run of a [PresolvePass.finiteRepeatsSource] pass would repeat it. A reduction counts as completed
-    // too, above [PresolveTiming.FAST]: the round engine never reruns a costly pass for its own change alone.
+    // Whether the source lane's last invocation of `pass` completed over a model of `input`'s dimensions, so a
+    // finite run of a `PresolvePass.finiteRepeatsSource` pass would repeat it. A reduction counts as completed
+    // too, above `PresolveTiming.FAST`: the round engine never reruns a costly pass for its own change alone.
     internal fun sourceCovers(
         pass: PresolvePass,
         input: PresolveSizeStats,

@@ -274,10 +274,8 @@ internal fun LpEngine.lpBoundAndFix(
     sink.lp.cutLifecycle.families = emptySet()
 }
 
-/**
- * Loads only the pooled cuts [CutPool.select] picks for this point. A failed solve keeps the preceding
- * model and result; infeasibility requires an exact certificate.
- */
+// Loads only the pooled cuts `CutPool.select` picks for this point. A failed solve keeps the preceding
+// model and result; infeasibility requires an exact certificate.
 private fun LpEngine.foldSelectedCuts(
     session: PropagationSession,
     base: LpRelaxation,
@@ -976,7 +974,7 @@ private fun LpEngine.strictSourcePrune(
     return null
 }
 
-// Charges an exact pass over the model to [engine]: the certificates below work in rationals.
+// Charges an exact pass over the model to `engine`: the certificates below work in rationals.
 internal fun LpModel.alsoCharged(engine: LpEngine): LpModel =
     also { engine.noteNodeOverhead(extent() * LpNodeOverhead.EXACT) }
 

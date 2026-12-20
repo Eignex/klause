@@ -55,7 +55,6 @@ class MakeSetsTest {
                     """"format":"MZN","themes":["sat","pb"]}"""
             } + "\n"
         )
-        // Ten easy, twenty medium, five hard and five unproven.
         val references = dir.resolve("references.csv")
         references.writeText(
             "collection,problem,feasible,proven,elapsed_ms\n" + problems.mapIndexed { i, p ->

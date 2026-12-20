@@ -28,7 +28,7 @@ internal class GuardEquality(val variable: Int, val value: Long, val equal: Bool
 //
 // Both forms define a fresh quantity, so the substitution is valid under any Boolean structure. Distinct keys
 // make the arms exclusive. Element also forces `i` into the index range, so the array spans the selector's whole
-// domain and positions with no arm hold the default. [result] is shared by every level, since an interior
+// domain and positions with no arm hold the default. `result` is shared by every level, since an interior
 // level's value is consumed only by the level extending it.
 internal class IteChain(val result: Int, val selector: Int, val default: LinComb) {
     val keys = ArrayList<Long>()

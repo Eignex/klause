@@ -14,7 +14,6 @@ internal class ArithmeticPublication(output: OutputProtocol) {
     var solutions: Long = 0
         private set
 
-    // Whether the accepted publication [acceptedVersion] was already printed, so it needs no second rendering.
     fun published(acceptedVersion: Long?): Boolean = acceptedVersion != null && acceptedVersion == lastAcceptedVersion
 
     fun publish(rendered: String, objective: SourceValue, acceptedVersion: Long? = null): Boolean {

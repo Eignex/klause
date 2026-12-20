@@ -67,7 +67,7 @@ internal class IntEventMachinery private constructor(
         }
     }
 
-    // The base CSR is frozen, so later subscriptions go to the sparse [overflow].
+    // The base CSR is frozen, so later subscriptions go to the sparse `overflow`.
     fun subscribeMidlife(packed: Int, fid: Int): Long =
         subscribeOverflow { it.subscribe(packed, fid) }
 

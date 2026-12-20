@@ -17,11 +17,11 @@ import com.eignex.util.numbers.unaryMinus
 // Elimination*, Math. Comp. 22 (1968), https://doi.org/10.1090/S0025-5718-1968-0226829-0), stripping row content
 // after each step as in G. C. Nakos, P. R. Turner and R. M. Williams, *Fraction-free algorithms for linear and
 // polynomial equations*, ACM SIGSAM Bulletin 31(3) (1997), https://doi.org/10.1145/271130.271133.
-// [pivots] holds each row's leading column, ascending; zero rows are dropped, so [rows] has exactly the rank.
+// `pivots` holds each row's leading column, ascending; zero rows are dropped, so `rows` has exactly the rank.
 internal class BareissEchelon(
     val rows: List<SparseIntRow>,
     val pivots: IntArray,
-    // Index-aligned with [rows]; empty when run on coefficients alone.
+    // Index-aligned with `rows`; empty when run on coefficients alone.
     val rhs: Array<BigInt> = emptyArray(),
     // A row reduced to `0 = c` with `c` non-zero; detectable only with right-hand sides.
     val inconsistent: Boolean = false,

@@ -11,7 +11,7 @@ import com.eignex.util.numbers.gcd
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.unaryMinus
 
-// [absolute] is the absolute tolerance in source units on this row: the declared one on the row's equilibrated scale.
+// `absolute` is the absolute tolerance in source units on this row: the declared one on the row's equilibrated scale.
 // The caller transfers the arrays in source order. Repeated columns contribute separate relative slack magnitudes.
 internal class ToleranceLinearRow(
     private val columns: IntArray,

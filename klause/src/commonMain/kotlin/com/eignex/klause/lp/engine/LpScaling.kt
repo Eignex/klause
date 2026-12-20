@@ -344,7 +344,7 @@ internal class LpScalingView private constructor(
             )
         }
 
-        // The most [LpScalingMetrics.work] [create] can charge: every allowed equilibration pass, then an identity
+        // The most `LpScalingMetrics.work` `create` can charge: every allowed equilibration pass, then an identity
         // copy.
         fun constructionWorkBound(model: LpModel): Long {
             val entries = (model.doubleView?.colPtr ?: model.csc.colPtr)[model.n].toLong()
@@ -412,11 +412,11 @@ internal class LpScalingView private constructor(
     }
 }
 
-// The scan [lpConditioning] makes over the nonzeros and its per-row extremes.
+// The scan `lpConditioning` makes over the nonzeros and its per-row extremes.
 private fun conditioningWork(model: LpModel, conditioning: LpConditioning): Long =
     conditioning.entries.toLong() + model.m
 
-// Counting then filling a column-major copy of [entries] nonzeros.
+// Counting then filling a column-major copy of `entries` nonzeros.
 private fun matrixCopyWork(model: LpModel, entries: Long): Long = 2L * entries + model.n + 1
 
 // One pass over the right-hand side and the per-column cost and bounds.

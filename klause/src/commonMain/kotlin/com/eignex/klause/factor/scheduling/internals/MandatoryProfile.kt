@@ -87,7 +87,7 @@ internal class MandatoryProfile {
         lstI: Long,
         ectI: Long,
     ): Boolean {
-        // Segments are sorted by time, so binary-search the first one ending past [s]: this runs
+        // Segments are sorted by time, so binary-search the first one ending past `s`: this runs
         // once per task per propagation, and a linear scan dominates dense-Cumulative profiles.
         var lo = 0
         var hi = segCount

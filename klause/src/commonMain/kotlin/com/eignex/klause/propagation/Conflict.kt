@@ -59,7 +59,7 @@ internal fun PropagationState.maxLevelForVars(boolVars: IntArray, intVars: IntAr
 }
 
 internal fun PropagationState.maxLevelForClause(literals: IntArray): Int {
-    // Clamped to the live decision count for the same reason as [maxLevelForVars].
+    // Clamped to the live decision count for the same reason as `maxLevelForVars`.
     val cap = levelToDecisionVar.size
     var max = 0
     if (max >= cap) return cap
@@ -126,7 +126,7 @@ internal fun PropagationState.extractConflictFactors(): IntArray {
     }
     var head = 0
     while (head < frontier.size) {
-        // Conflicts can name a learned clause as their failing factor; tail ids route like [factorBoolVars].
+        // Conflicts can name a learned clause as their failing factor; tail ids route like `factorBoolVars`.
         val fid = frontier.get(head++)
         val native = nativeEngine
         if (fid < baseFactorCount && !incremental && native == null) {

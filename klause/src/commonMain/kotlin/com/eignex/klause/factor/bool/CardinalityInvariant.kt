@@ -29,7 +29,7 @@ internal class CardinalityInvariant(
         state.longPayload[factorId] = count
     }
 
-    // Bounds the count change of a single flip, for the early-out in [updateBoolBreakMakeForFlip].
+    // Bounds the count change of a single flip, for the early-out in `updateBoolBreakMakeForFlip`.
     private val maxAbsSigned: Long = run {
         var m = 0L
         for (v in boolVars) {
@@ -147,7 +147,7 @@ internal class CardinalityInvariant(
 
     override val maintainsBreakMakeIncrementally: Boolean get() = true
 
-    // Early-out when both pre- and post-flip counts sit at least [maxAbsSigned] inside `[min, max]`, where no
+    // Early-out when both pre- and post-flip counts sit at least `maxAbsSigned` inside `[min, max]`, where no
     // single flip can change violation.
     override fun updateBoolBreakMakeForFlip(state: LocalSearchState, factorId: Int, flippedVar: Int) {
         val signedFlipped = signedForVar(flippedVar)

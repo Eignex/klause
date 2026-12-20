@@ -12,7 +12,7 @@ enum class LpZeroObjectivePricing {
     MIN_BOUND_SUPPORT,
 }
 
-// Nonzero objectives ignore [zeroObjective].
+// Nonzero objectives ignore `zeroObjective`.
 internal data class LpPricingOptions(
     val zeroObjective: LpZeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
     val tieSeed: Long = 0L,
@@ -21,7 +21,7 @@ internal data class LpPricingOptions(
     val crashViolatedLogicals: Boolean = false,
 )
 
-// Each `workLimit` bounds one solve in [LpWork] operations; 0 leaves it unbounded.
+// Each `workLimit` bounds one solve in `LpWork` operations; 0 leaves it unbounded.
 internal interface LpEngineFactory {
     fun newGeneralSolver(
         model: LpModel,

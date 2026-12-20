@@ -18,8 +18,8 @@ import kotlin.math.floor
 import kotlin.math.log2
 import kotlin.math.roundToLong
 
-// Rounds the float duals [y] to integer multipliers at scale 2ᵏ and evaluates L(y) = y·rhs + Σⱼ min_{[lⱼ,uⱼ]} dⱼ·zⱼ
-// exactly in [Int128]. The slack-form rows are equalities, so L(y) bounds the optimum for any y and rounding only
+// Rounds the float duals `y` to integer multipliers at scale 2ᵏ and evaluates L(y) = y·rhs + Σⱼ min_{[lⱼ,uⱼ]} dⱼ·zⱼ
+// exactly in `Int128`. The slack-form rows are equalities, so L(y) bounds the optimum for any y and rounding only
 // weakens it: Neumaier and Shcherbina, "Safe bounds in linear and mixed-integer linear programming", Math. Program.
 // 99, 2004, https://doi.org/10.1007/s10107-003-0433-3. Returns ⌈L⌉ only for a verified integer source objective
 // lattice. Null (the caller keeps the node) on a non-finite or unrepresentable multiplier, an overflow, or a negative
@@ -62,7 +62,7 @@ private fun ceilDivPositive(a: Long, d: Long): Long {
 
 internal class RoundedDuals(val scaleBits: Int, val scale: Long, val mult: LongArray)
 
-// Null when a dual is non-finite or its scaled value escapes the range where [roundToLong] is exact.
+// Null when a dual is non-finite or its scaled value escapes the range where `roundToLong` is exact.
 internal fun roundDuals(
     model: LpModel, y: DoubleArray, scaleBits: Int = DEFAULT_SCALE_BITS, inspect: (() -> Unit)? = null,
 ): RoundedDuals? {
@@ -369,8 +369,8 @@ internal class IntegerLpView private constructor(private val model: LpModel) {
 
 internal enum class FarkasRoute { RECONSTRUCTED, EXACT_BASIS, ROUNDED, NONE }
 
-// [ray] is the float ρ = B⁻ᵀeᵣ from [RevisedSimplex.infeasibleRay]. It is tried through rational reconstruction, an
-// exact basis solve of [basis] at [basisRow], then rounding; each candidate and its negation must pass the exact
+// `ray` is the float ρ = B⁻ᵀeᵣ from `RevisedSimplex.infeasibleRay`. It is tried through rational reconstruction, an
+// exact basis solve of `basis` at `basisRow`, then rounding; each candidate and its negation must pass the exact
 // Farkas condition, so a float-misled ray fails and the node is kept. Null when no route certifies or on cancellation.
 internal fun integerFarkasRay(
     model: LpModel,
@@ -497,7 +497,7 @@ private fun farkasCertifies(model: LpModel, rho: LongArray): Boolean {
     return !diff.overflow && diff.isNonNegative() && !(diff.hi == 0L && diff.lo == 0L) // strictly > 0
 }
 
-// Caps [scaleBits] so maxY·2ᵏ stays exactly representable and within [Int128.ceilDivPow2]'s shift range.
+// Caps `scaleBits` so maxY·2ᵏ stays exactly representable and within `Int128.ceilDivPow2`'s shift range.
 private fun chooseScale(maxY: Double, scaleBits: Int): Int {
     if (maxY <= 0.0) return scaleBits.coerceIn(0, MAX_SCALE_BITS)
     val headroom = MULTIPLIER_BITS - ceil(log2(maxY)).toInt()
@@ -505,11 +505,11 @@ private fun chooseScale(maxY: Double, scaleBits: Int): Int {
 }
 
 // Farkas and feasibility certificates never read the objective, so they tolerate an inexact objective constant;
-// an objective-bound certificate must decline without [objConstantExact].
+// an objective-bound certificate must decline without `objConstantExact`.
 internal class RationalizedLp(val model: LpModel, val scale: Long, val objConstantExact: Boolean)
 
-// Dyadically scales the exact binary data of an [LpDoubleView]; null outside the bounded Long scaling budget. Parsed
-// rational authority belongs to [ExactLpModel] and cannot be recovered here. Logical coordinates scale with the rows,
+// Dyadically scales the exact binary data of an `LpDoubleView`; null outside the bounded Long scaling budget. Parsed
+// rational authority belongs to `ExactLpModel` and cannot be recovered here. Logical coordinates scale with the rows,
 // so their costs stay and their finite sides scale with the RHS. Real structural uppers round outward for bounds and
 // refutations and inward for point candidates, which still need an authoritative point check.
 internal fun rationalizeToIntegerModel(
@@ -637,10 +637,10 @@ private fun scaleRange(value: BigFraction): IntRange {
 
 private fun IntRange.meet(other: IntRange): IntRange = maxOf(first, other.first)..minOf(last, other.last)
 
-// Fine enough to keep rounding loss negligible; [chooseScale] caps it.
+// Fine enough to keep rounding loss negligible; `chooseScale` caps it.
 internal const val DEFAULT_SCALE_BITS = 40
 
-// Must satisfy [Int128.ceilDivPow2]'s 0..62 and `1L shl k`.
+// Must satisfy `Int128.ceilDivPow2`'s 0..62 and `1L shl k`.
 private const val MAX_SCALE_BITS = 40
 
 // Scaled multipliers stay below 2⁵² so they remain exact Doubles.

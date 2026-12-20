@@ -48,15 +48,15 @@ internal data class ExactDualLimits(
 
 internal enum class ExactDualDecline { SHAPE, NOT_DYADIC, SINGULAR, NONFINITE, STALLED, STEPS, BITS, MEMORY, TIME }
 
-// y*(i) = [scaled](i) / [denominator], verified to satisfy Bᵀy* = c_B exactly. [approximations] are the doubles
-// nearest y* within one ulp, [magnitudes] |y*| rounded up.
+// y*(i) = `scaled`(i) / `denominator`, verified to satisfy Bᵀy* = c_B exactly. `approximations` are the doubles
+// nearest y* within one ulp, `magnitudes` |y*| rounded up.
 internal class ExactDuals(
     val denominator: BigInt,
     val scaled: Array<BigInt>,
     val approximations: DoubleArray,
     val magnitudes: DoubleArray,
 ) {
-    // D·d(j) as a numerator over a positive denominator, where d(j) = c(j) − a(j)ᵀy* and D = [denominator].
+    // D·d(j) as a numerator over a positive denominator, where d(j) = c(j) − a(j)ᵀy* and D = `denominator`.
     fun reducedTimesDenominator(exact: ExactLpModel, j: Int): Pair<BigInt, BigInt> {
         val cost = exact.objective.cost(j).value
         val column = if (j < exact.n) {
@@ -89,7 +89,7 @@ internal class ExactDualsOutcome(
 // Iterative refinement on one float factorization of B: each step solves for a correction from the exact residual
 // r = c_B − Bᵀy scaled by a power of two and updates y and r exactly. Every basic column and cost must be dyadic, so
 // all values stay integers times powers of two. Continued fractions then recover y* with a shared denominator, and
-// Bᵀy* = c_B is checked exactly. A stop through [cancellation] or any cap declines.
+// Bᵀy* = c_B is checked exactly. A stop through `cancellation` or any cap declines.
 // Gleixner, Steffy and Wolter, "Iterative Refinement for Linear Programming", INFORMS J. Comput., 2016,
 // https://doi.org/10.1287/ijoc.2016.0692.
 @Suppress("ReturnCount")
@@ -475,7 +475,7 @@ internal fun quotientAbove(numerator: BigInt, denominator: BigInt): Double? {
     return bound.takeIf { it.isFinite() }
 }
 
-// [numerator] / [denominator] for positive integers within one ulp while normal: a 62-bit floored quotient rounded
+// `numerator` / `denominator` for positive integers within one ulp while normal: a 62-bit floored quotient rounded
 // once to a double, then scaled exactly by powers of two.
 private fun quotientNearest(numerator: BigInt, denominator: BigInt): Double {
     val shift = numerator.magnitudeBitLength() - denominator.magnitudeBitLength() - LEADING_BITS

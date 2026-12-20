@@ -196,7 +196,7 @@ internal fun certifyBoundConflict(
     ).also { if (observer !is LpClaimObservation) observation?.finish(it, false) }
 }
 
-// Float termination hints never determine the proof strength. A float solve stopped by [workLimit] (0: unbounded)
+// Float termination hints never determine the proof strength. A float solve stopped by `workLimit` (0: unbounded)
 // supplies at most a candidate to certify.
 internal fun solveAndCertify(
     model: LpModel,

@@ -391,16 +391,14 @@ internal fun pinIntTowardLp(
     return session.probeInt(v, second)?.let { it !is PropagationResult.Unsat } ?: false
 }
 
-/**
- * Feasibility pump for when root rounding fails: alternate between an LP solution and its rounding,
- * re-solving under an L1-distance objective toward the rounding. The distance is linear only for targets at
- * a declared bound, so interior integer targets are omitted; this only steers, since a returned sample is a
- * pinned leaf. A repeated rounding triggers a perturbation. Re-solves prefer [LpSolver.solvePrimal] and fall
- * back to [LpSolver.solve]. [initial] supplies only the first discrete target, never admission authority.
- *
- * Fischetti, Glover and Lodi, "The feasibility pump", Math. Program. 104, 2005,
- * https://doi.org/10.1007/s10107-004-0570-3
- */
+// Feasibility pump for when root rounding fails: alternate between an LP solution and its rounding,
+// re-solving under an L1-distance objective toward the rounding. The distance is linear only for targets at
+// a declared bound, so interior integer targets are omitted; this only steers, since a returned sample is a
+// pinned leaf. A repeated rounding triggers a perturbation. Re-solves prefer `LpSolver.solvePrimal` and fall
+// back to `LpSolver.solve`. `initial` supplies only the first discrete target, never admission authority.
+//
+// Fischetti, Glover and Lodi, "The feasibility pump", Math. Program. 104, 2005,
+// https://doi.org/10.1007/s10107-004-0570-3
 internal fun LpEngine.lpFeasibilityPump(
     objective: LinearObjective,
     cancellation: ExecutionControl,

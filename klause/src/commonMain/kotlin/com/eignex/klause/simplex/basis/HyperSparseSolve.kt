@@ -81,7 +81,7 @@ internal class BasisWorkspace(val size: Int) {
         }
     }
 
-    // A nonfinite result leaves [vector] untouched.
+    // A nonfinite result leaves `vector` untouched.
     fun write(vector: IndexedVector, order: IntArray? = null) {
         try {
             requireFinite()

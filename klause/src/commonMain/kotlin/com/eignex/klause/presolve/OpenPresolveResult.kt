@@ -126,10 +126,10 @@ private fun countClosedOpenSides(before: IntBounds, after: IntBounds): Int {
 // Closes what the model's own rows prove about its open integer sides, only ever narrowing bounds, so the
 // factor set the caller's component plan was selected from stays valid. An exact refutation runs first,
 // then a relaxation refutation, then optimization-based bound tightening, then structural bounds
-// ([structuralIntBounds]) for sides still open. Every bound is the model's own, so closing a side keeps
+// (`structuralIntBounds`) for sides still open. Every bound is the model's own, so closing a side keeps
 // the model equisatisfiable and a later `unsat` reportable. A wide row has no `Long` reading and is
 // skipped, proving fewer bounds but never a wrong one. A budget spent partway leaves only sound bounds.
-// Without [refutes] the phase only narrows bounds: what would refute the model leaves it as it is.
+// Without `refutes` the phase only narrows bounds: what would refute the model leaves it as it is.
 internal fun Problem.closeOpenBounds(
     cancellation: ExecutionControl = ExecutionControl.Never,
     lpStats: LpStatsSink? = null,

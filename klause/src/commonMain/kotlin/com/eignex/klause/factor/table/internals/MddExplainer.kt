@@ -205,7 +205,7 @@ internal class MddExplainer(
             return w
         }
 
-        // Cites each cut edge on an uncut path lighter than [bound] ([lower]), or heavier than it otherwise.
+        // Cites each cut edge on an uncut path lighter than `bound` (`lower`), or heavier than it otherwise.
         fun cutLighter(lower: Boolean, bound: Long) {
             val from = extremeFromRoot(lower, live = false)
             val to = extremeToAccept(lower)

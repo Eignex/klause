@@ -855,7 +855,6 @@ class SolverInvocationTest {
 
     @Test
     fun `calibration timing should find the best-valued incumbent when attribution arrives out of order`() {
-        // Concurrent arms can print a worse incumbent after a better one; the middle entry is the best.
         val r = SolverInvocation.Result(
             feasible = true,
             objective = null,

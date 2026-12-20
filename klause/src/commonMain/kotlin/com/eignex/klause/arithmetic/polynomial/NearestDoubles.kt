@@ -2,11 +2,11 @@ package com.eignex.klause.arithmetic.polynomial
 
 import com.eignex.klause.util.ExecutionControl
 
-// [values] with each root narrowed under [control] until [AlgebraicReal.nearestDouble] is settled. Each split
+// `values` with each root narrowed under `control` until `AlgebraicReal.nearestDouble` is settled. Each split
 // removes a rounding bound from the isolating interval and lands within one unit in the last place of its midpoint,
 // so a wide interval halves per split and every root settles after finitely many splits, one on a bound included. A
 // split that makes no progress ends that root's narrowing. A stop or a representation limit keeps every interval
-// narrowed so far. Returns [values] itself when every root is already settled.
+// narrowed so far. Returns `values` itself when every root is already settled.
 internal fun narrowToNearestDoubles(
     values: List<AlgebraicReal>,
     control: ExecutionControl,

@@ -21,7 +21,7 @@ import kotlinx.serialization.Serializable
 
 // Integer operands are integer column ids and real operands real column ids unless a field says otherwise.
 
-// `result = a · b`; [kind] selects integer, mixed, or real (with optional finite [choices] and [guards]).
+// `result = a · b`; `kind` selects integer, mixed, or real (with optional finite `choices` and `guards`).
 @Serializable
 internal class ProductPayload(
     val a: Int,
@@ -33,7 +33,7 @@ internal class ProductPayload(
     val guards: IntArray? = null,
 )
 
-// `result = base^exponent`; [real] places both coordinates in the real namespace.
+// `result = base^exponent`; `real` places both coordinates in the real namespace.
 @Serializable
 internal class PowerPayload(val base: Int, val exponent: Int, val result: Int, val real: Boolean = false)
 
@@ -48,7 +48,7 @@ internal class AffinePayload(
     @Serializable(with = BigIntSerializer::class) val constant: BigInt,
 )
 
-// `result = |operand|` over integer coordinates, real coordinates ([real]), or wide exact affine expressions.
+// `result = |operand|` over integer coordinates, real coordinates (`real`), or wide exact affine expressions.
 @Serializable
 internal class AbsPayload(
     val operand: Int? = null,
@@ -58,7 +58,7 @@ internal class AbsPayload(
     val affineResult: AffinePayload? = null,
 )
 
-// `result = max(xs)` or `min(xs)`; [real] places result and operands in the real namespace.
+// `result = max(xs)` or `min(xs)`; `real` places result and operands in the real namespace.
 @Serializable
 internal class ArrayMinMaxPayload(val result: Int, val xs: IntArray, val max: Boolean, val real: Boolean = false)
 

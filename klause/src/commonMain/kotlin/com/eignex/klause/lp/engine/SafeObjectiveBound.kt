@@ -56,7 +56,7 @@ internal fun BigFraction.lowerBoundDouble(): Double? {
     return null
 }
 
-// Integer bound on a single-column objective's max (when [maximize]) or min from a solved [result]; null when no
+// Integer bound on a single-column objective's max (when `maximize`) or min from a solved `result`; null when no
 // finite bound is certified. The objective must be that single column with cost ±1 and no constant.
 internal fun LpModel.safeVariableBound(
     result: FloatLpResult,
@@ -97,7 +97,7 @@ internal fun LpModel.exactVariableBound(
     return orientedVariableBound(ceilMin, maximize)
 }
 
-// Orients ⌈L⌉ on the minimized objective ([ceilMin]) to the requested sense.
+// Orients ⌈L⌉ on the minimized objective (`ceilMin`) to the requested sense.
 private fun orientedVariableBound(ceilMin: Long, maximize: Boolean): Long? = if (maximize) {
     if (ceilMin == Long.MIN_VALUE) null else -ceilMin
 } else {
@@ -121,8 +121,8 @@ internal fun LpModel.tightVariableBound(
     }
 }
 
-// ⌈L⌉ from approximate duals [y], evaluated exactly by [integerDualLowerBoundCeil], or with continuous columns by
-// [rationalizedDualLowerBoundCeil]. Declines without a verified integer source objective lattice, since a ceiling
+// ⌈L⌉ from approximate duals `y`, evaluated exactly by `integerDualLowerBoundCeil`, or with continuous columns by
+// `rationalizedDualLowerBoundCeil`. Declines without a verified integer source objective lattice, since a ceiling
 // may exceed a continuous optimum. Null on 128-bit overflow or a model that does not rationalize.
 internal fun LpModel.exactObjectiveLowerBoundCeil(y: DoubleArray, observer: LpCertificationObserver? = null): Long? =
     if (!hasIntegralObjective()) {
@@ -136,7 +136,7 @@ internal fun LpModel.exactObjectiveLowerBoundCeil(y: DoubleArray, observer: LpCe
         integerDualLowerBoundCeil(this, y, observer = observer)
     }
 
-// The larger of [safeObjectiveLowerBound] and [exactObjectiveLowerBoundCeil], which may lose different information.
+// The larger of `safeObjectiveLowerBound` and `exactObjectiveLowerBoundCeil`, which may lose different information.
 // Null only when neither side is available.
 internal fun tightObjectiveLowerBound(
     model: LpModel,
@@ -147,7 +147,7 @@ internal fun tightObjectiveLowerBound(
     model.exactObjectiveLowerBoundCeil(y, observer),
 )
 
-// [certificate] was computed over the same [model] and [y], or is null when it declined. It contributes a ceiling
+// `certificate` was computed over the same `model` and `y`, or is null when it declined. It contributes a ceiling
 // only when the source objective has an integer lattice.
 internal fun tightObjectiveLowerBound(
     model: LpModel,

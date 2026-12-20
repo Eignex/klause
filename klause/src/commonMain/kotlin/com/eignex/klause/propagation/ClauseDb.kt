@@ -17,7 +17,7 @@ import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.toLongExact
 
-// Binary clauses never relocate a watch, so the watcher index lists every binary clause on [lit]. Atom
+// Binary clauses never relocate a watch, so the watcher index lists every binary clause on `lit`. Atom
 // literals are not indexed.
 internal fun PropagationState.forEachBinaryPartner(lit: Int, action: (other: Int) -> Unit) {
     if (Lit.variable(lit) >= problem.numBoolVars) return

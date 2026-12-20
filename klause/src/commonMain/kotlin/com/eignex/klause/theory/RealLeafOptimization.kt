@@ -56,8 +56,8 @@ import com.eignex.util.numbers.saturatedAdd
 import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.TimeSource
 
-// Minimizes `sum(costs(r) * x(r))` over the real coordinates of [sample]'s discrete point by a branch and bound over
-// the choices of the completion [search]: the disjunct of each disjunction, such as the sign of an absolute value, the
+// Minimizes `sum(costs(r) * x(r))` over the real coordinates of `sample`'s discrete point by a branch and bound over
+// the choices of the completion `search`: the disjunct of each disjunction, such as the sign of an absolute value, the
 // operand an extremum selects or the member of a finite membership, and the side of each disequality.
 //
 // Each round asks the search for a point of its model that beats the incumbent. The incumbent's value enters as the
@@ -236,7 +236,7 @@ internal class RealLeafOptimization(
         preparedSearch = null
     }
 
-    // `sum(costs * x) < bound`, or `<=` when not [strict].
+    // `sum(costs * x) < bound`, or `<=` when not `strict`.
     private fun objectiveRow(bound: BigFraction, strict: Boolean): ExactSearchRow {
         val reals = costs.indices.filter { !costs[it].isZero }
         return ExactSearchRow.of(IntArray(reals.size) { Term.ofRealVar(reals[it]) }, reals.map { costs[it] },
@@ -258,7 +258,7 @@ internal class RealLeafOptimization(
         class Undecided(val stop: RealOptimizationStop? = null) : CellOptimum
     }
 
-    // The exact optimum over the polyhedron of [model] that [point] selects, which contains [point].
+    // The exact optimum over the polyhedron of `model` that `point` selects, which contains `point`.
     private suspend fun LpSolveCursor<RealOptimizationResult>.cellOptimum(
         model: Problem,
         point: List<BigFraction>,
@@ -456,8 +456,8 @@ internal class RealLeafOptimization(
         spentPivots = (spentPivots.toLong() + pivots).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     }
 
-    // The rows over the real columns of the polyhedron [point] selects: every row of a conjunction, the first disjunct
-    // [point] holds, and each disequality on the side [point] takes, with the discrete coordinates at their values.
+    // The rows over the real columns of the polyhedron `point` selects: every row of a conjunction, the first disjunct
+    // `point` holds, and each disequality on the side `point` takes, with the discrete coordinates at their values.
     // Null when a relation has no linear form.
     private fun cellRows(
         model: Problem,
@@ -551,7 +551,7 @@ internal class RealLeafOptimization(
             if (row.strict && !closure) activity < row.rhs else activity <= row.rhs
         }
 
-    // Whether moving along [direction] keeps every row and bound and lowers the objective.
+    // Whether moving along `direction` keeps every row and bound and lowers the objective.
     private fun recedes(
         direction: List<BigFraction>,
         rows: List<ExactRationalInequality>,

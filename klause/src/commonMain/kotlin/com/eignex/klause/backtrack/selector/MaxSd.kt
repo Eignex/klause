@@ -6,7 +6,7 @@ import kotlin.random.Random
 
 // The maxSD heuristic of Pesant, Quimper and Zanarini, "Counting-Based Search: Branching Heuristics for
 // Constraint Satisfaction Problems", JAIR 43, 2012 (https://doi.org/10.1613/jair.3463). Extensional support
-// counts order small domains; they describe live relation rows, not global solutions. Otherwise [fallback],
+// counts order small domains; they describe live relation rows, not global solutions. Otherwise `fallback`,
 // or else impact probing with the order reversed.
 internal class MaxSd(
     private val maxProbes: Int = 32,

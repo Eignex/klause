@@ -21,7 +21,7 @@ import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 
 // Resolves pseudo-Boolean conflicts with coefficient-carrying reasons. If a sound PB derivation is not
-// available, [failed] sends the conflict through [ClauseResolvent].
+// available, `failed` sends the conflict through `ClauseResolvent`.
 internal class PbConflictResolvent(private val state: PropagationState, private val graph: ReasonGraph) :
     ConflictResolvent {
 
@@ -105,11 +105,11 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
     }
 
     override fun addAsserting(pivot: Int) {
-        // The asserting literal is already in [acc] with its coefficient.
+        // The asserting literal is already in `acc` with its coefficient.
     }
 
     override fun drainFrontier() {
-        // [acc] already holds every lower-level literal.
+        // `acc` already holds every lower-level literal.
     }
 
     override fun resolve(reason: IntArray, currentLevel: Int) {
@@ -164,7 +164,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         // pigeonhole counting structure survives.
         reason.weakenForDivision(pivot, absB) { lit -> state.litFalse(lit) }
         reason.divideRoundUp(absB)
-        // acc + absA·reason cancels the pivot (opposite signs, |reason pivot| now 1). acc is not scaled.
+        // acc + absA·reason cancels the pivot (opposite signs, |reason pivot| = 1). acc is not scaled.
         if (!acc.addScaled(reason, mulSelf = BIG_ONE, mulOther = absA) || !acc.hasSafeActivity()) {
             if (!failed) state.pbDeclinesOverflow++
             markFailed("combination-overflow")
@@ -188,7 +188,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         return reason.loadClause(lits)
     }
 
-    // [forcedLit] selects the propagating half of a cardinality or equality reason ([Lit.NONE] for a seed). A
+    // `forcedLit` selects the propagating half of a cardinality or equality reason (`Lit.NONE` for a seed). A
     // `boolReason` can name a since-forgotten learned constraint, so an out-of-range id falls back to the clause
     // form rather than indexing a compacted store.
     private fun loadFactor(fid: Int, target: PbAccumulator, forcedLit: Int): Boolean {

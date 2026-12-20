@@ -60,7 +60,7 @@ class PreparedFactorProjections internal constructor(
                 providers.encoder.select(problem.factors[it], target)
             }
         },
-    /** LP template retention, shared with the compatible views this selection was derived from. */
+    // LP template retention, shared with the compatible views this selection was derived from.
     internal val lpPreparation: LpPreparationCache = LpPreparationCache(),
 ) {
     /** Immutable whole-relation selection in this canonical source's factor namespace. */

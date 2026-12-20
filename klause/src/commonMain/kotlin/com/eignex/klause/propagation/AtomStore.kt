@@ -6,10 +6,10 @@ import com.eignex.util.collections.LongArrayList
 
 // Bound-atom registry for lazy clause generation. An atom `[x ≥ k]`, `[x ≤ k]` or `[x = k]` gets the virtual
 // variable id `numBoolVars + atomId`, so its literals share the Boolean literal encoding. Atoms are allocated
-// lazily on first reference. Each carries the trail metadata a Boolean variable does: [truth], [lvl] and [ant],
+// lazily on first reference. Each carries the trail metadata a Boolean variable does: `truth`, `lvl` and `ant`,
 // recorded when the bound crosses the threshold and undone with the domain change that set them.
 internal class AtomStore(numIntVars: Int) {
-    // The reverse (var, kind, threshold) → atom lookup searches [byIntVar].
+    // The reverse (var, kind, threshold) → atom lookup searches `byIntVar`.
     val intVar: IntArrayList = IntArrayList()
 
     val kind: ArrayList<AtomKind> = ArrayList()

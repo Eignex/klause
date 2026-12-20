@@ -3,10 +3,10 @@ package com.eignex.klause.presolve
 import com.eignex.klause.ir.IntDomain
 
 // How wide each integer column is, for a reduction whose argument charges a column its whole range.
-// An activity argument needs both sides; a one-sided reduction reads [hasLower] or [hasUpper]. An open
+// An activity argument needs both sides; a one-sided reduction reads `hasLower` or `hasUpper`. An open
 // column has no width, so a caller declines any row that mentions one, which lets rows over closed columns
 // reduce on a model that is open elsewhere.
-// Endpoint reads avoid allocating an [IntDomain] per term.
+// Endpoint reads avoid allocating an `IntDomain` per term.
 internal interface ColumnRanges {
 
     // Both sides are finite. The endpoints cross when the declared value set misses the model range.
@@ -16,10 +16,10 @@ internal interface ColumnRanges {
 
     fun hasUpper(v: Int): Boolean = isClosed(v)
 
-    // Defined only where [hasLower].
+    // Defined only where `hasLower`.
     fun min(v: Int): Long
 
-    // Defined only where [hasUpper].
+    // Defined only where `hasUpper`.
     fun max(v: Int): Long
 
     fun domainOrNull(v: Int): IntDomain? = if (isClosed(v)) IntDomain(min(v), max(v)) else null

@@ -3,7 +3,7 @@ package com.eignex.klause.propagation
 // Typed integer-domain change events, the scheduling substrate for advisor-style incremental propagation
 // (M. Z. Lagerkvist, C. Schulte, "Advisors for Incremental Propagation", CP 2007,
 // https://doi.org/10.1007/978-3-540-74970-7_30). A factor subscribed to `(intVar, kind)` wakes only on that
-// change. [FIXED] is emitted in addition to the bound kind that caused it, so an assignment-only factor can
+// change. `FIXED` is emitted in addition to the bound kind that caused it, so an assignment-only factor can
 // subscribe to it alone.
 //
 // Soundness: the kind mask the mutators record must be a superset of the kinds that occurred. A missing bit

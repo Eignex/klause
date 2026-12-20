@@ -18,7 +18,7 @@ private const val WL_FOCAL = 1_000_000_000
 // 15k words per millisecond.
 internal const val SYMMETRY_KEY_WORK_WEIGHT = 24L
 
-// The leading [RefineKey] word is a space tag so an int and a bool variable never share a colour (bool
+// The leading `RefineKey` word is a space tag so an int and a bool variable never share a colour (bool
 // sorts below int); the next word tags the seed or signature shape so distinct shapes never collide.
 internal const val SPACE_BOOL = 0L
 internal const val SPACE_INT = 1L
@@ -39,7 +39,7 @@ internal fun partitionSeed(space: Long, colour: Int): RefineKey =
 internal interface SymmetryColumns {
     fun active(v: Int): Boolean = true
 
-    // Null when [v] has an open side.
+    // Null when `v` has an open side.
     fun finite(v: Int): IntDomain?
 
     fun contains(v: Int, value: Long): Boolean
@@ -267,11 +267,9 @@ internal fun equitablePartition(
 private fun settledSignature(space: Long, oldColour: Int): RefineKey =
     RefineKey(longArrayOf(space, SIG_PORT, oldColour.toLong()))
 
-/**
- * [oldColour] plus the sorted incident factor-key hashes with [v] remapped to [WL_FOCAL]. One hash word per
- * port rather than the full [StructuralKey] keeps large keys (a table's tuples) cheap; a collision only
- * coarsens the partition, and every candidate is verified, so it never admits a false symmetry.
- */
+// `oldColour` plus the sorted incident factor-key hashes with `v` remapped to `WL_FOCAL`. One hash word per
+// port rather than the full `StructuralKey` keeps large keys (a table's tuples) cheap; a collision only
+// coarsens the partition, and every candidate is verified, so it never admits a false symmetry.
 private fun portSignature(
     problem: Problem,
     incident: IntArrayList,
@@ -325,7 +323,7 @@ private fun assignColours(
     return ids.size
 }
 
-// [compareTo] is the canonical order colour ids are assigned in.
+// `compareTo` is the canonical order colour ids are assigned in.
 internal class RefineKey(private val words: LongArray) : Comparable<RefineKey> {
     fun withCoefficient(coefficient: Long?): RefineKey =
         if (coefficient == null) this else RefineKey(words + coefficient)

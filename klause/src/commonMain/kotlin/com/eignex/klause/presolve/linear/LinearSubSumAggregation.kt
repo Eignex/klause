@@ -25,7 +25,7 @@ internal class SubSumMatrixResult(
     val interrupted: Boolean,
 )
 
-// The contracting counterpart of [AffineSingletons]: given a definition y = B + sum(A_j * x_j), a row containing
+// The contracting counterpart of `AffineSingletons`: given a definition y = B + sum(A_j * x_j), a row containing
 // the whole sub-sum at a common multiplier k has k * sum(A_j * x_j) replaced by k * y, shrinking its arity.
 // The definition is retained, so the rewrite is solution-set preserving and needs no reconstruction.
 internal object LinearSubSumAggregation {

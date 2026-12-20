@@ -11,7 +11,7 @@ import com.eignex.util.numbers.saturatedSub
 import kotlin.random.Random
 
 // Regret is the spread of a variable's objective contribution: `|w|` for a bool, `|c|·(hi − lo)` for an
-// int. When every remaining regret is 0, [base] decides.
+// int. When every remaining regret is 0, `base` decides.
 internal class MaxRegret(private val objective: LinearObjective, private val base: VariableSelector = SmallestDomain) :
     VariableSelector {
 

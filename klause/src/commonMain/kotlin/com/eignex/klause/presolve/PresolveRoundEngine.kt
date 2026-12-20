@@ -4,7 +4,7 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.result.PresolveInvocationStats
 import com.eignex.klause.util.ExecutionControl
 
-// Share of the model that other passes must change before a pass above [PresolveTiming.FAST] runs again,
+// Share of the model that other passes must change before a pass above `PresolveTiming.FAST` runs again,
 // in addition to its observed cost/yield threshold.
 private const val RERUN_CHANGE_FRACTION = 0.01
 
@@ -34,7 +34,7 @@ internal object PresolveRoundEngine {
     // A host owns its lane's model and change types, so the source lane runs over declarations and the
     // finite lane over root domains under one schedule.
     interface RoundHost {
-        // [slice] caps this pass's share of the phase budget; null leaves the host's cancellation in place.
+        // `slice` caps this pass's share of the phase budget; null leaves the host's cancellation in place.
         fun runPass(pass: PresolvePass, slice: ExecutionControl?): PassOutcome
 
         // Invoked whether or not the pass fired.
@@ -43,7 +43,7 @@ internal object PresolveRoundEngine {
         // Read at round boundaries for the abort check.
         fun complexity(): Long
 
-        // Factors plus columns, the scale [changedUnits] is weighed against.
+        // Factors plus columns, the scale `changedUnits` is weighed against.
         fun modelSize(): Long
 
         // Factors dropped or added plus columns narrowed, cumulative.
@@ -55,7 +55,7 @@ internal object PresolveRoundEngine {
 
     class Result(val fired: List<PresolvePass>, val infeasible: Boolean)
 
-    // Any change re-enables every [PresolveTiming.FAST] pass. A costlier pass runs again only once the
+    // Any change re-enables every `PresolveTiming.FAST` pass. A costlier pass runs again only once the
     // other passes have changed at least `RERUN_CHANGE_FRACTION` of the model it last ran over and met its
     // observed work per useful reduction. These are spending heuristics, not search-cost bounds.
     fun run(

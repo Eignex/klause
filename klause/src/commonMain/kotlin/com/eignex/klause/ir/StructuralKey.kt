@@ -56,7 +56,7 @@ class StructuralKey internal constructor(private val kind: FactorKind, private v
     }
 }
 
-// The factor-type discriminator of a [StructuralKey]; two keys of different kinds never compare equal.
+// The factor-type discriminator of a `StructuralKey`; two keys of different kinds never compare equal.
 internal enum class FactorKind {
     CLAUSE,
     CARDINALITY,

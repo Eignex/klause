@@ -241,7 +241,7 @@ internal fun endlessCountedPortfolio(
     ).apply { runTimeSource = clock }
 }
 
-// A logical clock that advances by [tick] on every read, so time-sliced runs end after a fixed number of polls.
+// A logical clock that advances by `tick` on every read, so time-sliced runs end after a fixed number of polls.
 internal class TickingTimeSource(private val tick: Duration = 1.milliseconds) :
     AbstractLongTimeSource(DurationUnit.NANOSECONDS) {
     private var nanos = 0L

@@ -18,10 +18,8 @@ import com.eignex.klause.solver.withSourceSemantics
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
 
-/**
- * [ResumableSearch] implementation backed by [BnbEngine] and [FiniteBnbAdapter] for finite LP
- * optimization workers (`bt/lp-default`, `bt/lp-aggressive`, `bt/lp-lbtree`).
- */
+// `ResumableSearch` implementation backed by `BnbEngine` and `FiniteBnbAdapter` for finite LP
+// optimization workers (`bt/lp-default`, `bt/lp-aggressive`, `bt/lp-lbtree`).
 internal class FiniteBnbSearch(
     private val problem: BakedProblem,
     private val objective: LinearObjective,

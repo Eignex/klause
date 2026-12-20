@@ -178,7 +178,7 @@ internal fun SourceMapping.lift(assignment: OpenTheoryAssignment): OpenTheoryAss
 // The open lane's half of the reconstruction: the steps live in the presolve layer, and a witness cannot be
 // written through, so the recovered values ride along in a wrapper.
 //
-// [numBoolVars] and [numIntVars] count the columns before the elimination, and [assignment] is asked for
+// `numBoolVars` and `numIntVars` count the columns before the elimination, and `assignment` is asked for
 // every one of them, including the eliminated ones a pass leaves in place and unconstrained.
 //
 // Integers are materialized only when a step reads or recovers one, so literal-only reconstruction costs no
@@ -326,7 +326,7 @@ class OpenTheoryEngine internal constructor(
         OpenTheorySolveState(params),
     )
 
-    // One feasibility round against the caller's solve-wide [state].
+    // One feasibility round against the caller's solve-wide `state`.
     internal fun solve(params: TheoryParams, state: OpenTheorySolveState): OpenTheoryResult {
         val result = solvePrepared(params, state)
         val stats = result.stats.copy(smt = state.smt.snapshot())
@@ -349,8 +349,8 @@ class OpenTheoryEngine internal constructor(
         }
 
     // Stops at the first branch: decided when preparation or the root settles the model, else a run
-    // [OpenTheoryRun.advance] drives. [nodePolicy] sees every branch, so a caller that pauses there gets a
-    // resumable run; the theory's own checks stop only on [params]' tokens, never on a slice.
+    // `OpenTheoryRun.advance` drives. `nodePolicy` sees every branch, so a caller that pauses there gets a
+    // resumable run; the theory's own checks stop only on `params`' tokens, never on a slice.
     @Suppress("TooGenericExceptionCaught") // Invocation cleanup preserves an arbitrary primary failure.
     internal fun begin(
         params: TheoryParams,
@@ -650,7 +650,7 @@ internal class OpenTheorySolveState(private val params: TheoryParams) {
     )
 }
 
-// How [OpenTheoryEngine.begin] left a solve: decided before the first branch, or running.
+// How `OpenTheoryEngine.begin` left a solve: decided before the first branch, or running.
 internal sealed interface OpenTheoryStart {
     // Preparation, bound closing or the root settled the model.
     class Decided(val result: OpenTheoryResult) : OpenTheoryStart

@@ -22,7 +22,7 @@ import com.eignex.util.numbers.BigFraction
 // slope on its bounded sides, whether or not the row is tight at `base`. So no residual of `base` grows while every
 // moved term's magnitude eventually does: the ray's tail stays accepted under the same tolerance. An integer column
 // moves only by a whole step, so every whole multiple of the ray keeps the base's integrality. Indicator guards stay
-// fixed, so the set of enforced rows holds along the ray. [withinRounding] reads a row slope within the rounding of
+// fixed, so the set of enforced rows holds along the ray. `withinRounding` reads a row slope within the rounding of
 // its binary64 sum as level: tolerance semantics take the engine's reading of its rows, and a ray the engine computed
 // in binary64 levels a decimal row only to that rounding.
 internal fun checkLinearSourceRecession(

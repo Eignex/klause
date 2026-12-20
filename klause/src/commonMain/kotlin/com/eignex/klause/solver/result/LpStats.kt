@@ -145,7 +145,6 @@ internal fun ExactContinuationMetrics.toStats() = LpContinuationStats(
     declines = decline?.let { mapOf("${phase.name}_${it.name}" to 1L) } ?: emptyMap(), elapsedNs = elapsedNs,
 )
 
-/** Consumer route for a single engine invocation. */
 internal enum class LpRoute { NODE, STANDALONE, COMPONENT, ROOT }
 
 /** Complete engine telemetry for one non-node production route. */
@@ -460,6 +459,5 @@ data class LpStats(
     )
 }
 
-/** Whether an LP engine was invoked on any production route. */
 internal fun LpStats.hasActivity(): Boolean =
     nodePasses.sum + standalonePasses.sum + componentPasses.sum + rootPasses.sum > 0.0

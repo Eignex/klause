@@ -24,12 +24,12 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
     private var toDrop = DynamicBits()
     private val redundancyCache = MutableIntIntMap()
 
-    // Explicit DFS stacks for [isRedundant], so deep implication graphs cannot overflow the call stack.
+    // Explicit DFS stacks for `isRedundant`, so deep implication graphs cannot overflow the call stack.
     private val redVarStack = IntArrayList()
     private val redIdxStack = IntArrayList()
     private val redAntStack = ArrayList<IntArray>()
 
-    // Marks variables currently on the [isRedundant] DFS path, so a back-edge (atom antecedent
+    // Marks variables currently on the `isRedundant` DFS path, so a back-edge (atom antecedent
     // graphs can be cyclic) is detected as a cycle rather than re-pushed forever.
     private var onPath = DynamicBits()
 

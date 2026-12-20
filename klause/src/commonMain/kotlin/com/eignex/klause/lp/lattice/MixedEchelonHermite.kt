@@ -9,13 +9,13 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
 
 // The Mixed-Echelon-Hermite transformation of M. Bromberger, *A Reduction from Unbounded Linear Mixed Arithmetic
-// Problems into Bounded Problems*, IJCAR 2018, https://doi.org/10.1007/978-3-319-94205-6_22. [transform] is
+// Problems into Bounded Problems*, IJCAR 2018, https://doi.org/10.1007/978-3-319-94205-6_22. `transform` is
 // unimodular, so `x = V·y` is a bijection of the integer lattice and an unsatisfiability proof needs no conversion.
 internal class MixedEchelonHermite(
     val equalities: List<SparseIntRow>,
     val inequalities: List<SparseIntRow>,
     val transform: UnimodularTransform,
-    // Index-aligned with [equalities]. The Hermite step is a column operation, so only the echelon step
+    // Index-aligned with `equalities`. The Hermite step is a column operation, so only the echelon step
     // recombines these.
     val equalityRhs: Array<BigInt> = emptyArray(),
     val inconsistent: Boolean = false,
@@ -27,7 +27,7 @@ internal class MixedEchelonHermite(
     }
 }
 
-// The equalities choose the basis: in column Hermite form they are lower triangular, so [triangularBounds] bounds
+// The equalities choose the basis: in column Hermite form they are lower triangular, so `triangularBounds` bounds
 // their pivot variables by the model's own structure rather than an invented search box. Dependent equalities
 // are dropped first since they would enlarge the expensive Hermite step. Cancellation yields no equalities and the
 // identity transform.

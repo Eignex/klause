@@ -221,7 +221,7 @@ class CliModeVerdictTest {
         assertEquals(mapOf("default" to "==========", "exact" to "=====UNSATISFIABLE====="), terminals)
     }
 
-    // The CLI output of a FlatZinc [model] solved single-threaded under [args], by the backtrack engine unless `-e`
+    // The CLI output of a FlatZinc `model` solved single-threaded under `args`, by the backtrack engine unless `-e`
     // names another.
     private fun solveFlatZinc(model: String, vararg args: String): String {
         val source = File.createTempFile("float-relation", ".fzn").apply { writeText(model) }

@@ -242,7 +242,7 @@ private class ConflictGraph(cliques: List<Set<Int>>) {
     private val countedFor: IntArray
     private var stamp = 0
 
-    // Merge steps taken by [adjacent], for the caller to charge.
+    // Merge steps taken by `adjacent`, for the caller to charge.
     var steps = 0L
         private set
 

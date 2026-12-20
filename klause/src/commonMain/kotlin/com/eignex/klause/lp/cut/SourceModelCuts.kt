@@ -16,10 +16,8 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.magnitudeBitLength
 
-/**
- * Source-level cut produced in `lp/cut` with an exact [SourceDerivation] proof so open/exact linear
- * routes separate exclusively through `lp/cut` without a parallel cut framework.
- */
+// Source-level cut produced in `lp/cut` with an exact `SourceDerivation` proof so open/exact linear
+// routes separate exclusively through `lp/cut` without a parallel cut framework.
 internal class SourceModelCut(
     val owner: Int,
     val inequality: SourceInequality,
@@ -35,10 +33,8 @@ internal class SourceModelCut(
     }
 }
 
-/**
- * Bounded exact integer rounding and mixed-integer rounding cuts over a [SourceProofContext],
- * owned by `lp/cut`.
- */
+// Bounded exact integer rounding and mixed-integer rounding cuts over a `SourceProofContext`,
+// owned by `lp/cut`.
 internal class SourceModelCuts private constructor(
     val rows: List<SourceModelCut>,
     val work: Long,
