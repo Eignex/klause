@@ -582,75 +582,31 @@ class TablePropagatorTest {
 
     @Test
     fun `table deductions should be implied by their reasons under carved holes`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = Array(3) { IntDomain(0, 3) },
-            factors = arrayOf<Factor>(
-                Table(
-                    xs = intArrayOf(0, 1, 2),
-                    tuples = longArrayOf(
-                        0, 1, 2,
-                        1, 2, 3,
-                        2, 0, 1,
-                        3, 3, 0,
-                    ),
-                ),
-            ),
-        )
-        assertEquals(
-            Outcome.DEDUCTION,
-            PropagationReasonOracle.assertReasonsImply(problem, "table-deduction") { state ->
-                state.excludeIntValue(1, 2) && state.tightenIntMin(0, 1) && state.tightenIntMax(2, 2)
-            },
-        )
-        assertEquals(
-            Outcome.CONFLICT,
-            PropagationReasonOracle.assertReasonsImply(problem, "table-conflict") { state ->
-                state.excludeIntValue(1, 2) &&
-                    state.tightenIntMin(0, 1) &&
-                    state.tightenIntMax(2, 2) &&
-                    state.excludeIntValue(0, 2) &&
-                    state.tightenIntMax(1, 2)
-            },
-        )
+        val tuples = longArrayOf(0, 1, 2, 1, 2, 3, 2, 0, 1, 3, 3, 0)
+        val problem = Problem(0, 3, Array(3) { IntDomain(0, 3) }, listOf(Table(intArrayOf(0, 1, 2), tuples)))
+        val d = PropagationReasonOracle.assertReasonsImply(problem, "table-deduction") { state ->
+            state.excludeIntValue(1, 2) && state.tightenIntMin(0, 1) && state.tightenIntMax(2, 2)
+        }
+        assertEquals(Outcome.DEDUCTION, d)
+        val c = PropagationReasonOracle.assertReasonsImply(problem, "table-conflict") { state ->
+            state.excludeIntValue(1, 2) && state.tightenIntMin(0, 1) && state.tightenIntMax(2, 2) &&
+                state.excludeIntValue(0, 2) && state.tightenIntMax(1, 2)
+        }
+        assertEquals(Outcome.CONFLICT, c)
     }
 
     @Test
     fun `interval table deductions should be implied by their reasons under carved holes`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = Array(3) { IntDomain(0, 5) },
-            factors = arrayOf<Factor>(
-                Table(
-                    xs = intArrayOf(0, 1, 2),
-                    tuples = longArrayOf(
-                        0, 1, 2,
-                        2, 0, 4,
-                        4, 3, 0,
-                        1, 4, 2,
-                    ),
-                    hi = longArrayOf(
-                        1, 2, 3,
-                        3, 1, 5,
-                        5, 4, 1,
-                        2, 5, 4,
-                    ),
-                ),
-            ),
-        )
-        assertEquals(
-            Outcome.DEDUCTION,
-            PropagationReasonOracle.assertReasonsImply(problem, "interval-table-deduction") { state ->
-                state.excludeIntValue(0, 2) && state.tightenIntMin(1, 2) && state.tightenIntMax(2, 4)
-            },
-        )
-        assertEquals(
-            Outcome.CONFLICT,
-            PropagationReasonOracle.assertReasonsImply(problem, "interval-table-conflict") { state ->
-                state.tightenIntMin(0, 3) && state.tightenIntMax(1, 2) && state.excludeIntValue(0, 3)
-            },
-        )
+        val lo = longArrayOf(0, 1, 2, 2, 0, 4, 4, 3, 0, 1, 4, 2)
+        val hi = longArrayOf(1, 2, 3, 3, 1, 5, 5, 4, 1, 2, 5, 4)
+        val problem = Problem(0, 3, Array(3) { IntDomain(0, 5) }, listOf(Table(intArrayOf(0, 1, 2), lo, hi = hi)))
+        val d = PropagationReasonOracle.assertReasonsImply(problem, "interval-table-deduction") { state ->
+            state.excludeIntValue(0, 2) && state.tightenIntMin(1, 2) && state.tightenIntMax(2, 4)
+        }
+        assertEquals(Outcome.DEDUCTION, d)
+        val c = PropagationReasonOracle.assertReasonsImply(problem, "interval-table-conflict") { state ->
+            state.tightenIntMin(0, 3) && state.tightenIntMax(1, 2) && state.excludeIntValue(0, 3)
+        }
+        assertEquals(Outcome.CONFLICT, c)
     }
 }

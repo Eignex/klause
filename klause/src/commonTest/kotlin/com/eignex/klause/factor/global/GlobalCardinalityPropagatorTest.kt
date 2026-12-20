@@ -543,57 +543,22 @@ class GlobalCardinalityPropagatorTest {
     @Test
     fun `global cardinality deductions with count vars should be implied by their reasons under carved holes`() {
         val n = 4
-        val openProblem = Problem(
-            numBoolVars = 0,
-            numIntVars = n + 2,
-            intDomains = Array(n + 2) { if (it < n) IntDomain(0, 2) else IntDomain(0, n.toLong()) },
-            factors = arrayOf<Factor>(
-                GlobalCardinality(
-                    xs = IntArray(n) { it },
-                    cover = longArrayOf(0, 1),
-                    countVars = intArrayOf(n, n + 1),
-                    closed = false,
-                ),
-            ),
-        )
-        assertEquals(
-            Outcome.DEDUCTION,
-            PropagationReasonOracle.assertReasonsImply(openProblem, "gcc-counts-open-deduction") { state ->
-                state.setInt(0, 0) && state.setInt(1, 0) && state.tightenIntMax(n, 2)
-            },
-        )
-        assertEquals(
-            Outcome.CONFLICT,
-            PropagationReasonOracle.assertReasonsImply(openProblem, "gcc-counts-open-conflict") { state ->
-                state.setInt(0, 0) && state.setInt(1, 0) && state.setInt(2, 0) && state.tightenIntMax(n, 2)
-            },
-        )
-
-        val closedProblem = Problem(
-            numBoolVars = 0,
-            numIntVars = n + 2,
-            intDomains = Array(n + 2) { if (it < n) IntDomain(0, 2) else IntDomain(0, n.toLong()) },
-            factors = arrayOf<Factor>(
-                GlobalCardinality(
-                    xs = IntArray(n) { it },
-                    cover = longArrayOf(0, 1),
-                    countVars = intArrayOf(n, n + 1),
-                    closed = true,
-                ),
-            ),
-        )
-        assertEquals(
-            Outcome.DEDUCTION,
-            PropagationReasonOracle.assertReasonsImply(closedProblem, "gcc-counts-closed-deduction") { state ->
-                state.setInt(0, 0) && state.tightenIntMax(n, 1)
-            },
-        )
-        assertEquals(
-            Outcome.CONFLICT,
-            PropagationReasonOracle.assertReasonsImply(closedProblem, "gcc-counts-closed-conflict") { state ->
-                state.setInt(0, 0) && state.tightenIntMax(n, 1) && state.excludeIntValue(1, 1)
-            },
-        )
+        fun verify(closed: Boolean, expected: Outcome, narrow: (PropagationState) -> Boolean) {
+            val domains = Array(n + 2) { if (it < n) IntDomain(0, 2) else IntDomain(0, n.toLong()) }
+            val gcc = GlobalCardinality(IntArray(n) { it }, longArrayOf(0, 1), intArrayOf(n, n + 1), closed = closed)
+            val problem = Problem(0, n + 2, domains, listOf(gcc))
+            assertEquals(expected, PropagationReasonOracle.assertReasonsImply(problem, "gcc-$closed", false, narrow))
+        }
+        verify(false, Outcome.DEDUCTION) { state ->
+            state.setInt(0, 0) && state.setInt(1, 0) && state.tightenIntMax(n, 2)
+        }
+        verify(false, Outcome.CONFLICT) { state ->
+            state.setInt(0, 0) && state.setInt(1, 0) && state.setInt(2, 0) && state.tightenIntMax(n, 2)
+        }
+        verify(true, Outcome.DEDUCTION) { state -> state.setInt(0, 0) && state.tightenIntMax(n, 1) }
+        verify(true, Outcome.CONFLICT) { state ->
+            state.setInt(0, 0) && state.tightenIntMax(n, 1) && state.excludeIntValue(1, 1)
+        }
     }
 
     @Test

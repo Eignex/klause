@@ -238,79 +238,48 @@ class MddPropagatorTest {
 
     @Test
     fun `mdd deductions should be implied by their reasons under carved holes`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = Array(3) { IntDomain(0, 2) },
-            factors = arrayOf<Factor>(
-                Mdd(
-                    seq = intArrayOf(0, 1, 2),
-                    numStatesPerLayer = intArrayOf(1, 3, 2, 1),
-                    layerStarts = intArrayOf(0, 9, 18, 27),
-                    transitions = longArrayOf(
-                        0, 0, 0, 0, 1, 1, 0, 2, 2,
-                        0, 0, 0, 1, 1, 0, 2, 2, 1,
-                        0, 0, 0, 0, 2, 0, 1, 1, 0,
-                    ),
-                    initial = 0,
-                    accepting = intArrayOf(0),
-                    recordStride = 3,
-                ),
-            ),
+        val transitions = longArrayOf(
+            0, 0, 0, 0, 1, 1, 0, 2, 2,
+            0, 0, 0, 1, 1, 0, 2, 2, 1,
+            0, 0, 0, 0, 2, 0, 1, 1, 0,
         )
-        assertEquals(
-            Outcome.DEDUCTION,
-            PropagationReasonOracle.assertReasonsImply(problem, "mdd-deduction") { state ->
-                state.excludeIntValue(0, 1) && state.tightenIntMax(2, 1)
-            },
+        val mdd = Mdd(
+            intArrayOf(0, 1, 2), intArrayOf(1, 3, 2, 1), intArrayOf(0, 9, 18, 27),
+            transitions, initial = 0, accepting = intArrayOf(0), recordStride = 3,
         )
-        assertEquals(
-            Outcome.CONFLICT,
-            PropagationReasonOracle.assertReasonsImply(problem, "mdd-conflict") { state ->
-                state.excludeIntValue(0, 1) &&
-                    state.tightenIntMax(2, 1) &&
-                    state.excludeIntValue(0, 0) &&
-                    state.excludeIntValue(2, 1)
-            },
-        )
+        val problem = Problem(0, 3, Array(3) { IntDomain(0, 2) }, listOf(mdd))
+        val d = PropagationReasonOracle.assertReasonsImply(problem, "mdd-deduction") { state ->
+            state.excludeIntValue(0, 1) && state.tightenIntMax(2, 1)
+        }
+        assertEquals(Outcome.DEDUCTION, d)
+        val c = PropagationReasonOracle.assertReasonsImply(problem, "mdd-conflict") { state ->
+            state.excludeIntValue(0, 1) && state.tightenIntMax(2, 1) &&
+                state.excludeIntValue(0, 0) && state.excludeIntValue(2, 1)
+        }
+        assertEquals(Outcome.CONFLICT, c)
     }
 
     @Test
     fun `cost mdd deductions should be implied by their reasons`() {
+        val transitions = longArrayOf(
+            0, 0, 0, 1, 0, 1, 1, 3, 0, 2, 1, 4,
+            0, 0, 0, 1, 0, 1, 1, 2, 1, 1, 0, 2, 1, 2, 1, 3,
+            0, 0, 0, 1, 1, 2, 0, 3,
+        )
+        val mdd = Mdd(
+            intArrayOf(0, 1, 2), intArrayOf(1, 2, 2, 1), intArrayOf(0, 12, 28, 36),
+            transitions, initial = 0, accepting = intArrayOf(0), recordStride = 4, cost = 3,
+        )
         val domains = Array(4) { if (it == 3) IntDomain(0, 9) else IntDomain(0, 2) }
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = domains,
-            factors = arrayOf<Factor>(
-                Mdd(
-                    seq = intArrayOf(0, 1, 2),
-                    numStatesPerLayer = intArrayOf(1, 2, 2, 1),
-                    layerStarts = intArrayOf(0, 12, 28, 36),
-                    transitions = longArrayOf(
-                        0, 0, 0, 1, 0, 1, 1, 3, 0, 2, 1, 4,
-                        0, 0, 0, 1, 0, 1, 1, 2, 1, 1, 0, 2, 1, 2, 1, 3,
-                        0, 0, 0, 1, 1, 2, 0, 3,
-                    ),
-                    initial = 0,
-                    accepting = intArrayOf(0),
-                    recordStride = 4,
-                    cost = 3,
-                ),
-            ),
-        )
-        assertEquals(
-            Outcome.DEDUCTION,
-            PropagationReasonOracle.assertReasonsImply(problem, "cost-mdd-deduction") { state ->
-                state.tightenIntMax(3, 5)
-            },
-        )
-        assertEquals(
-            Outcome.CONFLICT,
-            PropagationReasonOracle.assertReasonsImply(problem, "cost-mdd-conflict") { state ->
-                state.tightenIntMax(3, 2)
-            },
-        )
+        val problem = Problem(0, 4, domains, listOf(mdd))
+        val d = PropagationReasonOracle.assertReasonsImply(problem, "cost-mdd-deduction") { state ->
+            state.tightenIntMax(3, 5)
+        }
+        assertEquals(Outcome.DEDUCTION, d)
+        val c = PropagationReasonOracle.assertReasonsImply(problem, "cost-mdd-conflict") { state ->
+            state.tightenIntMax(3, 2)
+        }
+        assertEquals(Outcome.CONFLICT, c)
     }
 
     @Test

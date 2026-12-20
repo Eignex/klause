@@ -2,7 +2,6 @@ package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorReduction
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -28,35 +27,17 @@ class ArrayMinMaxTest {
     @Test
     fun `ArrayMinMax deductions should be implied by their reasons under holes`() {
         for (max in listOf(false, true)) {
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = 4,
-                intDomains = Array(4) { IntDomain(0, 3) },
-                factors = arrayOf<Factor>(ArrayMinMax(result = 0, xs = intArrayOf(1, 2, 3), max = max)),
-            )
-            val deduction = PropagationReasonOracle.assertReasonsImply(
-                problem,
-                "array-minmax-$max-deduction",
-            ) { state ->
-                if (max) {
-                    state.tightenIntMin(1, 2L) && state.excludeIntValue(0, 2L) && state.tightenIntMax(2, 1L)
-                } else {
-                    state.tightenIntMax(1, 1L) && state.excludeIntValue(0, 1L) && state.tightenIntMin(2, 2L)
-                }
+            val problem = Problem(0, 4, Array(4) { IntDomain(0, 3) }, listOf(ArrayMinMax(0, intArrayOf(1, 2, 3), max)))
+            val ded = PropagationReasonOracle.assertReasonsImply(problem, "array-minmax-$max-ded") { state ->
+                if (max) state.tightenIntMin(1, 2L) && state.excludeIntValue(0, 2L) && state.tightenIntMax(2, 1L)
+                else state.tightenIntMax(1, 1L) && state.excludeIntValue(0, 1L) && state.tightenIntMin(2, 2L)
             }
-            assertEquals(Outcome.DEDUCTION, deduction, "max=$max deduction")
-
-            val conflict = PropagationReasonOracle.assertReasonsImply(
-                problem,
-                "array-minmax-$max-conflict",
-            ) { state ->
-                if (max) {
-                    state.tightenIntMin(1, 2L) && state.tightenIntMax(0, 1L)
-                } else {
-                    state.tightenIntMax(1, 1L) && state.tightenIntMin(0, 2L)
-                }
+            assertEquals(Outcome.DEDUCTION, ded, "max=$max deduction")
+            val con = PropagationReasonOracle.assertReasonsImply(problem, "array-minmax-$max-con") { state ->
+                if (max) state.tightenIntMin(1, 2L) && state.tightenIntMax(0, 1L)
+                else state.tightenIntMax(1, 1L) && state.tightenIntMin(0, 2L)
             }
-            assertEquals(Outcome.CONFLICT, conflict, "max=$max conflict")
+            assertEquals(Outcome.CONFLICT, con, "max=$max conflict")
         }
     }
 

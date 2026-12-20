@@ -132,33 +132,17 @@ class CircuitPropagatorTest {
 
     @Test
     fun `circuit deductions should be implied by their reasons under carved holes`() {
-        val n = 5
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = n,
-            intDomains = Array(n) { IntDomain(0, n - 1L) },
-            factors = arrayOf<Factor>(Circuit(succ = IntArray(n) { it })),
-        )
-        assertEquals(
-            Outcome.DEDUCTION,
-            PropagationReasonOracle.assertReasonsImply(problem, "circuit-deduction") { state ->
-                state.excludeIntValue(0, 1) &&
-                    state.excludeIntValue(0, 2) &&
-                    state.excludeIntValue(0, 3) &&
-                    state.excludeIntValue(1, 4)
-            },
-        )
-        assertEquals(
-            Outcome.CONFLICT,
-            PropagationReasonOracle.assertReasonsImply(problem, "circuit-conflict") { state ->
-                state.excludeIntValue(0, 1) &&
-                    state.excludeIntValue(0, 2) &&
-                    state.excludeIntValue(0, 3) &&
-                    state.excludeIntValue(4, 1) &&
-                    state.excludeIntValue(4, 2) &&
-                    state.excludeIntValue(4, 3)
-            },
-        )
+        val problem = Problem(0, 5, Array(5) { IntDomain(0, 4) }, listOf(Circuit(succ = IntArray(5) { it })))
+        val d = PropagationReasonOracle.assertReasonsImply(problem, "circuit-deduction") { state ->
+            state.excludeIntValue(0, 1) && state.excludeIntValue(0, 2) &&
+                state.excludeIntValue(0, 3) && state.excludeIntValue(1, 4)
+        }
+        assertEquals(Outcome.DEDUCTION, d)
+        val c = PropagationReasonOracle.assertReasonsImply(problem, "circuit-conflict") { state ->
+            state.excludeIntValue(0, 1) && state.excludeIntValue(0, 2) && state.excludeIntValue(0, 3) &&
+                state.excludeIntValue(4, 1) && state.excludeIntValue(4, 2) && state.excludeIntValue(4, 3)
+        }
+        assertEquals(Outcome.CONFLICT, c)
     }
 
     @Test

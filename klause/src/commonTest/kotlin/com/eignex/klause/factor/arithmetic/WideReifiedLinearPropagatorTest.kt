@@ -87,49 +87,30 @@ class WideReifiedLinearPropagatorTest {
     @Test
     fun `wide reified linear deductions should be implied by their reasons under carved holes`() {
         for (op in LinearOp.entries) {
-            val problem = Problem(
-                numBoolVars = 1,
-                numIntVars = 3,
-                intDomains = Array(3) { IntDomain(0, 3) },
-                factors = arrayOf<Factor>(
-                    Linear.reified(
-                        Lit.make(0, true),
-                        intArrayOf(0, 1, 2),
-                        arrayOf(w, -w, w),
-                        op,
-                        w,
-                    ),
-                ),
-            )
-            val deduction = PropagationReasonOracle.assertReasonsImply(
-                problem,
-                "wide-reified-linear-$op-deduction",
-            ) { state ->
-                state.pinBool(0, true) && when (op) {
-                    LinearOp.LE, LinearOp.EQ ->
-                        state.tightenIntMin(0, 2L) && state.excludeIntValue(1, 2L) && state.tightenIntMax(2, 1L)
-                    LinearOp.GE ->
-                        state.tightenIntMax(0, 1L) && state.excludeIntValue(1, 2L) && state.tightenIntMax(2, 1L)
-                    LinearOp.NE ->
-                        state.setInt(0, 2L) && state.setInt(1, 1L) && state.excludeIntValue(2, 2L)
+            val factor = Linear.reified(Lit.make(0, true), intArrayOf(0, 1, 2), arrayOf(w, -w, w), op, w)
+            val problem = Problem(1, 3, Array(3) { IntDomain(0, 3) }, listOf(factor))
+            fun check(expected: Outcome, f: PropagationState.() -> Boolean) {
+                val res = PropagationReasonOracle.assertReasonsImply(problem, "wide-reified-$op-$expected") { state ->
+                    state.pinBool(0, true) && state.f()
+                }
+                assertEquals(expected, res, "$op $expected")
+            }
+            fun ded(f: PropagationState.() -> Boolean) = check(Outcome.DEDUCTION, f)
+            fun con(f: PropagationState.() -> Boolean) = check(Outcome.CONFLICT, f)
+            when (op) {
+                LinearOp.LE, LinearOp.EQ -> {
+                    ded { tightenIntMin(0, 2L) && excludeIntValue(1, 2L) && tightenIntMax(2, 1L) }
+                    con { tightenIntMin(0, 2L) && tightenIntMax(1, 0L) && excludeIntValue(2, 1L) }
+                }
+                LinearOp.GE -> {
+                    ded { tightenIntMax(0, 1L) && excludeIntValue(1, 2L) && tightenIntMax(2, 1L) }
+                    con { tightenIntMax(0, 0L) && tightenIntMin(1, 1L) && tightenIntMax(2, 0L) }
+                }
+                LinearOp.NE -> {
+                    ded { setInt(0, 2L) && setInt(1, 1L) && excludeIntValue(2, 2L) }
+                    con { setInt(0, 2L) && setInt(1, 1L) && setInt(2, 0L) }
                 }
             }
-            assertEquals(Outcome.DEDUCTION, deduction, "$op deduction")
-
-            val conflict = PropagationReasonOracle.assertReasonsImply(
-                problem,
-                "wide-reified-linear-$op-conflict",
-            ) { state ->
-                state.pinBool(0, true) && when (op) {
-                    LinearOp.LE, LinearOp.EQ ->
-                        state.tightenIntMin(0, 2L) && state.tightenIntMax(1, 0L) && state.excludeIntValue(2, 1L)
-                    LinearOp.GE ->
-                        state.tightenIntMax(0, 0L) && state.tightenIntMin(1, 1L) && state.tightenIntMax(2, 0L)
-                    LinearOp.NE ->
-                        state.setInt(0, 2L) && state.setInt(1, 1L) && state.setInt(2, 0L)
-                }
-            }
-            assertEquals(Outcome.CONFLICT, conflict, "$op conflict")
         }
     }
 }

@@ -132,25 +132,16 @@ class InversePropagatorTest {
 
     @Test
     fun `inverse deductions should be implied by their reasons under carved holes`() {
-        val n = 3
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2 * n,
-            intDomains = Array(2 * n) { IntDomain(0, n - 1L) },
-            factors = arrayOf<Factor>(Inverse(f = IntArray(n) { it }, g = IntArray(n) { n + it })),
-        )
-        assertEquals(
-            Outcome.DEDUCTION,
-            PropagationReasonOracle.assertReasonsImply(problem, "inverse-deduction") { state ->
-                state.excludeIntValue(0, 0) && state.excludeIntValue(0, 2)
-            },
-        )
-        assertEquals(
-            Outcome.CONFLICT,
-            PropagationReasonOracle.assertReasonsImply(problem, "inverse-conflict") { state ->
-                state.excludeIntValue(0, 0) && state.excludeIntValue(0, 2) && state.excludeIntValue(4, 0)
-            },
-        )
+        val factor = Inverse(IntArray(3) { it }, IntArray(3) { 3 + it })
+        val problem = Problem(0, 6, Array(6) { IntDomain(0, 2) }, listOf(factor))
+        val d = PropagationReasonOracle.assertReasonsImply(problem, "inverse-deduction") { state ->
+            state.excludeIntValue(0, 0) && state.excludeIntValue(0, 2)
+        }
+        assertEquals(Outcome.DEDUCTION, d)
+        val c = PropagationReasonOracle.assertReasonsImply(problem, "inverse-conflict") { state ->
+            state.excludeIntValue(0, 0) && state.excludeIntValue(0, 2) && state.excludeIntValue(4, 0)
+        }
+        assertEquals(Outcome.CONFLICT, c)
     }
 
     @Test

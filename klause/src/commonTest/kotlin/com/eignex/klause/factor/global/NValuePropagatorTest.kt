@@ -181,58 +181,35 @@ class NValuePropagatorTest {
 
     @Test
     fun `nvalue deductions should be implied by their reasons under carved holes`() {
-        val k = 4
-        val eqProblem = nvalueProblem(Array(k) { IntDomain(0, 3) }, IntDomain(0, k.toLong()), NValue.Mode.Eq)
-        assertEquals(
-            Outcome.DEDUCTION,
-            PropagationReasonOracle.assertReasonsImply(eqProblem, "nvalue-Eq-deduction") { state ->
-                state.setInt(0, 0) &&
-                    state.setInt(1, 1) &&
-                    state.excludeIntValue(2, 2) &&
-                    state.excludeIntValue(2, 3) &&
-                    state.excludeIntValue(3, 3)
-            },
-        )
-        assertEquals(
-            Outcome.CONFLICT,
-            PropagationReasonOracle.assertReasonsImply(eqProblem, "nvalue-Eq-conflict") { state ->
+        fun verify(mode: NValue.Mode, expected: Outcome, narrow: (PropagationState) -> Boolean) {
+            val problem = nvalueProblem(Array(4) { IntDomain(0, 3) }, IntDomain(0, 4L), mode)
+            assertEquals(expected, PropagationReasonOracle.assertReasonsImply(problem, "$mode", false, narrow))
+        }
+        verify(NValue.Mode.Eq, Outcome.DEDUCTION) { state ->
+            state.setInt(0, 0) && state.setInt(1, 1) &&
+                state.excludeIntValue(2, 2) && state.excludeIntValue(2, 3) && state.excludeIntValue(3, 3)
+        }
+        verify(NValue.Mode.AtMost, Outcome.DEDUCTION) { state ->
+            state.setInt(0, 0) && state.setInt(1, 1) && state.setInt(2, 2)
+        }
+        for (mode in listOf(NValue.Mode.Eq, NValue.Mode.AtMost)) {
+            verify(mode, Outcome.CONFLICT) { state ->
                 state.setInt(0, 0) && state.setInt(1, 1) && state.setInt(2, 2) && state.setInt(4, 1)
-            },
-        )
-
-        val atMostProblem = nvalueProblem(Array(k) { IntDomain(0, 3) }, IntDomain(0, k.toLong()), NValue.Mode.AtMost)
-        assertEquals(
-            Outcome.DEDUCTION,
-            PropagationReasonOracle.assertReasonsImply(atMostProblem, "nvalue-AtMost-deduction") { state ->
-                state.setInt(0, 0) && state.setInt(1, 1) && state.setInt(2, 2)
-            },
-        )
-        assertEquals(
-            Outcome.CONFLICT,
-            PropagationReasonOracle.assertReasonsImply(atMostProblem, "nvalue-AtMost-conflict") { state ->
-                state.setInt(0, 0) && state.setInt(1, 1) && state.setInt(2, 2) && state.setInt(4, 1)
-            },
-        )
+            }
+        }
     }
 
     @Test
     fun `nvalue at least deductions should be implied by their reasons under narrow value windows`() {
-        val k = 4
-        val problem = nvalueProblem(Array(k) { IntDomain(0, 3) }, IntDomain(0, k.toLong()), NValue.Mode.AtLeast)
-        assertEquals(
-            Outcome.DEDUCTION,
-            PropagationReasonOracle.assertReasonsImply(problem, "nvalue-AtLeast-deduction") { state ->
-                state.tightenIntMax(0, 1) && state.tightenIntMax(1, 1) && state.tightenIntMin(k, 4)
-            },
-        )
-        assertEquals(
-            Outcome.CONFLICT,
-            PropagationReasonOracle.assertReasonsImply(problem, "nvalue-AtLeast-conflict") { state ->
-                state.tightenIntMax(0, 1) &&
-                    state.tightenIntMax(1, 1) &&
-                    state.tightenIntMax(2, 1) &&
-                    state.tightenIntMin(k, 4)
-            },
-        )
+        val problem = nvalueProblem(Array(4) { IntDomain(0, 3) }, IntDomain(0, 4L), NValue.Mode.AtLeast)
+        val d = PropagationReasonOracle.assertReasonsImply(problem, "nvalue-AtLeast-deduction") { state ->
+            state.tightenIntMax(0, 1) && state.tightenIntMax(1, 1) && state.tightenIntMin(4, 4)
+        }
+        assertEquals(Outcome.DEDUCTION, d)
+        val c = PropagationReasonOracle.assertReasonsImply(problem, "nvalue-AtLeast-conflict") { state ->
+            state.tightenIntMax(0, 1) && state.tightenIntMax(1, 1) &&
+                state.tightenIntMax(2, 1) && state.tightenIntMin(4, 4)
+        }
+        assertEquals(Outcome.CONFLICT, c)
     }
 }

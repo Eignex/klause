@@ -38,41 +38,18 @@ class RegularPropagatorTest {
 
     @Test
     fun `regular deductions should be implied by their reasons under carved holes`() {
-        val n = 4
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = n,
-            intDomains = Array(n) { IntDomain(1, 3) },
-            factors = arrayOf<Factor>(
-                Regular(
-                    seq = IntArray(n) { it },
-                    numStates = 3,
-                    alphabetSize = 3,
-                    transitions = longArrayOf(
-                        2, 1, 3,
-                        0, 3, 2,
-                        3, 0, 3,
-                    ),
-                    q0 = 1,
-                    accepting = intArrayOf(3),
-                ),
-            ),
-        )
-        assertEquals(
-            Outcome.DEDUCTION,
-            PropagationReasonOracle.assertReasonsImply(problem, "regular-deduction") { state ->
-                state.excludeIntValue(0, 2) && state.tightenIntMax(1, 1) && state.tightenIntMin(3, 2)
-            },
-        )
-        assertEquals(
-            Outcome.CONFLICT,
-            PropagationReasonOracle.assertReasonsImply(problem, "regular-conflict") { state ->
-                state.excludeIntValue(0, 2) &&
-                    state.tightenIntMax(1, 1) &&
-                    state.tightenIntMax(3, 2) &&
-                    state.excludeIntValue(3, 1)
-            },
-        )
+        val transitions = longArrayOf(2, 1, 3, 0, 3, 2, 3, 0, 3)
+        val regular = Regular(IntArray(4) { it }, 3, 3, transitions, q0 = 1, accepting = intArrayOf(3))
+        val problem = Problem(0, 4, Array(4) { IntDomain(1, 3) }, listOf(regular))
+        val d = PropagationReasonOracle.assertReasonsImply(problem, "regular-deduction") { state ->
+            state.excludeIntValue(0, 2) && state.tightenIntMax(1, 1) && state.tightenIntMin(3, 2)
+        }
+        assertEquals(Outcome.DEDUCTION, d)
+        val c = PropagationReasonOracle.assertReasonsImply(problem, "regular-conflict") { state ->
+            state.excludeIntValue(0, 2) && state.tightenIntMax(1, 1) &&
+                state.tightenIntMax(3, 2) && state.excludeIntValue(3, 1)
+        }
+        assertEquals(Outcome.CONFLICT, c)
     }
 
     @Test

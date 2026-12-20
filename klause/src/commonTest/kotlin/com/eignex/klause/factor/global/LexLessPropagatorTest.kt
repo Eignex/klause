@@ -100,53 +100,25 @@ class LexLessPropagatorTest {
 
     @Test
     fun `lex less deductions should be implied by their reasons under carved holes`() {
-        val n = 3
-        val nonStrict = Problem(
-            numBoolVars = 0,
-            numIntVars = 2 * n,
-            intDomains = Array(2 * n) { IntDomain(0, 2) },
-            factors = arrayOf<Factor>(LexLess(IntArray(n) { it }, IntArray(n) { n + it }, strict = false)),
-        )
-        assertEquals(
-            Outcome.DEDUCTION,
-            PropagationReasonOracle.assertReasonsImply(nonStrict, "lex-non-strict-deduction") { state ->
-                state.tightenIntMin(0, 1) &&
-                    state.tightenIntMax(3, 1) &&
-                    state.excludeIntValue(1, 0) &&
-                    state.tightenIntMax(4, 1)
-            },
-        )
-        assertEquals(
-            Outcome.CONFLICT,
-            PropagationReasonOracle.assertReasonsImply(nonStrict, "lex-non-strict-conflict") { state ->
-                state.tightenIntMin(0, 2) && state.tightenIntMax(3, 1)
-            },
-        )
-
-        val strict = Problem(
-            numBoolVars = 0,
-            numIntVars = 2 * n,
-            intDomains = Array(2 * n) { IntDomain(0, 2) },
-            factors = arrayOf<Factor>(LexLess(IntArray(n) { it }, IntArray(n) { n + it }, strict = true)),
-        )
-        assertEquals(
-            Outcome.DEDUCTION,
-            PropagationReasonOracle.assertReasonsImply(strict, "lex-strict-deduction") { state ->
-                state.tightenIntMin(0, 1) &&
-                    state.tightenIntMax(3, 1) &&
-                    state.tightenIntMin(1, 1) &&
-                    state.tightenIntMax(4, 1)
-            },
-        )
-        assertEquals(
-            Outcome.CONFLICT,
-            PropagationReasonOracle.assertReasonsImply(strict, "lex-strict-conflict") { state ->
-                state.tightenIntMin(0, 1) &&
-                    state.tightenIntMax(3, 1) &&
-                    state.tightenIntMin(1, 1) &&
-                    state.tightenIntMax(4, 1) &&
-                    state.tightenIntMin(2, 2)
-            },
-        )
+        val xs = IntArray(3) { it }
+        val ys = IntArray(3) { 3 + it }
+        fun verify(strict: Boolean, expected: Outcome, narrow: (PropagationState) -> Boolean) {
+            val problem = Problem(0, 6, Array(6) { IntDomain(0, 2) }, listOf(LexLess(xs, ys, strict)))
+            val actual = PropagationReasonOracle.assertReasonsImply(problem, "lex-$strict", narrow = narrow)
+            assertEquals(expected, actual)
+        }
+        verify(false, Outcome.DEDUCTION) { state ->
+            state.tightenIntMin(0, 1) && state.tightenIntMax(3, 1) &&
+                state.excludeIntValue(1, 0) && state.tightenIntMax(4, 1)
+        }
+        verify(false, Outcome.CONFLICT) { state -> state.tightenIntMin(0, 2) && state.tightenIntMax(3, 1) }
+        verify(true, Outcome.DEDUCTION) { state ->
+            state.tightenIntMin(0, 1) && state.tightenIntMax(3, 1) &&
+                state.tightenIntMin(1, 1) && state.tightenIntMax(4, 1)
+        }
+        verify(true, Outcome.CONFLICT) { state ->
+            state.tightenIntMin(0, 1) && state.tightenIntMax(3, 1) &&
+                state.tightenIntMin(1, 1) && state.tightenIntMax(4, 1) && state.tightenIntMin(2, 2)
+        }
     }
 }
