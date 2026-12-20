@@ -25,13 +25,7 @@ class ObjectiveShaping {
 
     internal var feasibilityGated: Boolean = false
 
-    internal var proposalHotspots: Objective? = null
-    internal var proposalSeeds: FunctionalObjective? = null
-    internal var adjacentProposalSteps: Boolean = false
-    internal var boundedProposalLeaves: Boolean = false
     internal var proposalLeafCursor: Int = 0
-    internal var geometricProposalCandidates: Long = 0L
-    internal var geometricProposalRequested: Boolean = false
 
     private var objIntVarsCache: IntArray? = null
     private var objIntVarsFor: Objective? = null
@@ -42,7 +36,7 @@ class ObjectiveShaping {
      */
     val objectiveIntVars: IntArray
         get() {
-            val obj = proposalHotspots ?: objective ?: return emptyIntArray()
+            val obj = objective ?: return emptyIntArray()
             val cached = objIntVarsCache
             if (cached != null && objIntVarsFor === obj) return cached
             val computed = computeObjectiveIntVars(obj)

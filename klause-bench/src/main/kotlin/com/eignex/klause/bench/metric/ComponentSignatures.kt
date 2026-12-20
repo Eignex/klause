@@ -83,7 +83,7 @@ internal object ComponentSignatures {
     private val SEARCH_PREFIXES = listOf(
         "nativeLearning", "sharedLearning", "learningSourceRefutation",
         "nativePropagation", "nativeInprocess", "nativePrivateRebuild", "nativeFactor",
-        "booleanProof.", "open", "nra", "nia", "quadratic", "transcendental", "lsBoardRestart",
+        "booleanProof.", "open", "nra", "nia", "quadratic", "transcendental",
         "valueSupport", "valueProbe",
     )
 }

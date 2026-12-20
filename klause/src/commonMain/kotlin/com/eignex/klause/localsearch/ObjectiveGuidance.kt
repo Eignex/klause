@@ -7,7 +7,4 @@ enum class ObjectiveGuidance {
 
     /** Score and propose through the canonical linear objective. */
     Canonical,
-
-    /** Score canonically and propose bounded geometric steps through maintained objective leaves. */
-    Geometric,
 }

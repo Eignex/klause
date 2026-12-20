@@ -123,21 +123,21 @@ class EngineParamsTest {
     @Test
     fun `objective guidance must not create an automatic recipe pool`() {
         assertFailsWith<PipelineConfigException> {
-            resolveLocalSearchRecipes(EngineParams(listOf("objective-guidance=geometric")))
+            resolveLocalSearchRecipes(EngineParams(listOf("objective-guidance=functional")))
         }
     }
 
     @Test
     fun `explicit objective guidance expands one recipe into fresh composition slots`() {
         val resolved = resolveLocalSearchRecipes(EngineParams(listOf(
-            "arm=cbls-plateau/ils-basin", "objective-guidance=functional,geometric",
+            "arm=cbls-plateau/ils-basin", "objective-guidance=functional,canonical",
         )))
 
         val recipes = resolved.pool!!.map { it() }
 
-        assertEquals(listOf(ObjectiveGuidance.Functional, ObjectiveGuidance.Geometric),
+        assertEquals(listOf(ObjectiveGuidance.Functional, ObjectiveGuidance.Canonical),
             recipes.map { it.objectiveGuidance })
-        assertEquals(listOf("cbls-plateau/ils-basin/functional", "cbls-plateau/ils-basin/geometric"),
+        assertEquals(listOf("cbls-plateau/ils-basin/functional", "cbls-plateau/ils-basin/canonical"),
             recipes.map { it.label })
         assertTrue(recipes[0].strategy !== recipes[1].strategy)
     }
@@ -191,12 +191,11 @@ class EngineParamsTest {
 
     @Test
     fun `a pinned local search arm should accept a sources edit`() {
-        val params = EngineParams(listOf("arm=cbls-implicit/fixed", "sources=+unused-values"))
+        val params = EngineParams(listOf("arm=cbls/fixed", "sources=+pair-swap"))
 
         val recipe = resolveLocalSearchRecipes(params).pool!!.single()()
 
-        assertEquals("cbls-implicit/fixed", recipe.label)
-        assertTrue(recipe.seedImplicitOnRestart)
-        assertTrue(recipe.strategy.sources.any { it.source.id == MoveSourceCatalog.idOf("unused-values") })
+        assertEquals("cbls/fixed", recipe.label)
+        assertTrue(recipe.strategy.sources.any { it.source.id == MoveSourceCatalog.idOf("pair-swap") })
     }
 }

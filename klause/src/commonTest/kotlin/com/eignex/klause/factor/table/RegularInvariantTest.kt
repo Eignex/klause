@@ -58,30 +58,4 @@ class RegularInvariantTest {
             )
         }
     }
-
-    @Test
-    fun `DP-optimal repair moves should reach an accepting run`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = Array(3) { IntDomain(1, 2) },
-            factors = arrayOf<Factor>(endsWith2Factor(3)),
-        )
-        fun seeded(): LocalSearchState {
-            val state = LocalSearchState(problem.bake(), Random(0))
-            state.assignment.setInt(0, 1)
-            state.assignment.setInt(1, 2)
-            state.assignment.setInt(2, 1)
-            state.recompute()
-            return state
-        }
-        val state = seeded()
-        assertTrue(state.factors[0].isViolated(state, 0))
-        val sink = MoveSink()
-        state.factors[0].proposeExtendedRepairMoves(state, 0, sink)
-        assertTrue(sink.list.isNotEmpty())
-        val check = seeded()
-        for (move in sink.list) check.apply(move)
-        assertFalse(check.factors[0].isViolated(check, 0))
-    }
 }

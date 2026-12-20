@@ -434,13 +434,13 @@ class PortfolioCompositionTest {
         val complete = PortfolioScenario.sequential(Kind.COP, arms = 2)
             .copy(btPool = listOf { BacktrackCatalog.byLabel("domwdeg") })
         val local = PortfolioScenario.sequential(Kind.COP, arms = 2)
-            .copy(lsPool = listOf { LocalSearchCatalog.byLabel("walksat-cc/luby") })
+            .copy(lsPool = listOf { LocalSearchCatalog.byLabel("probsat/plain") })
 
         val pinnedComplete = PortfolioComposition.compose(complete).map { it.label }
         val pinnedLocal = PortfolioComposition.compose(local).map { it.label }
 
         assertEquals(listOf("domwdeg", "cbls/fixed"), pinnedComplete)
-        assertEquals(listOf("walksat-cc/luby", "satOptimized"), pinnedLocal)
+        assertEquals(listOf("probsat/plain", "satOptimized"), pinnedLocal)
     }
 
     @Test

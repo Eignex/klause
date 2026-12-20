@@ -63,7 +63,6 @@ internal class LocalSearchEngine(
         fun release() {
             if (released) return
             released = true
-            preparedBoardRestart = null
             repairTrace?.finish(tracedRestart, RepairEndpoint.Censored)
             tracedRestart = null
             searchOwned.store(false)
@@ -121,7 +120,6 @@ internal class LocalSearchEngine(
 
     private val configuredRestart: RestartPolicy =
         strategy.schedule.restart ?: restartPolicy
-    private var preparedBoardRestart: PreparedBoardRestart? = null
     internal var repairTrace: RepairTrace? = null
     internal var compoundTally: CompoundTally? = null
     private var tracedRestart: RepairTrace.Attempt? = null
@@ -161,7 +159,6 @@ internal class LocalSearchEngine(
             override fun restart(state: LocalSearchState, bestSoFar: Sample?) {
                 val previousBest = state.bestCostSeen
                 configuredRestart.restart(state, bestSoFar)
-                preparedBoardRestart?.afterPolicy(state)
                 traceStage("perturbed", state)
                 prepareAssignment(state)
                 state.recompute()
@@ -807,9 +804,6 @@ internal class LocalSearchEngine(
     ) {
         val state = newMinimizeState(guide, params, effectiveAssumptions, warm, checkpoint, timing, weightedOccurrences)
         val weighted = state.weightedScoring
-        state.circuitCompletion = (objective as? LinearObjective)?.singleIntObjective()?.let {
-            CircuitMoveCompletion.create(state, it, checkpoint)
-        }
         traceStart(state, params.initialAssignment, params.randomSeed, "initial-descent")
         val progress = LocalSearchProgress(state, params, warm, sink, checkpoint)
         // An objective whose sum can pass the 64-bit range is scored from snapshots, which sum it exactly; the live
@@ -857,7 +851,6 @@ internal class LocalSearchEngine(
         val feasibleStrategy = descentStrategy ?: strategy
         val feasibleMode = feasibleStrategy.feasibleDescent
         val feasibleResampleCap = feasibleStrategy.feasibleResampleCap
-        val supportsBoardCoverage = feasibleStrategy.supportsBoardCoverage
         var feasibleMisses = 0
         val satisfyStrategy: SourceDrivenStrategy = if (unified) descentStrategy else strategy
         // Feed round stats to the unwrapped restart policy so an adaptive one is detected even when a
@@ -891,9 +884,6 @@ internal class LocalSearchEngine(
         var lastInitialCompletion: Sample? = null
 
         fun reportProgress() {
-            (configuredRestart as? IteratedLocalSearchRestart)?.let {
-                sink.ls.recordBoardRestarts(it.changedBoardRestarts, it.declinedBoardRestarts)
-            }
             progress.optimization(
                 totalFlips, restartCount, stallCount, bestObj, bestSample != null,
                 bestCostInfeasible, bestFoundAtMs, checkpoint,
@@ -1096,9 +1086,6 @@ internal class LocalSearchEngine(
                     // wandering never loses the incumbent; a feasibility-breaking pick is reverted and retried, and
                     // misses spend the resample allowance.
                     FeasibleDescent.SelfOwned -> {
-                        if (feasibleResampleCap == 0 && supportsBoardCoverage && !state.boardCoverage.requested) {
-                            state.boardCoverage.request(state)
-                        }
                         val moveEvaluation = completedMoves?.takeIf { liveCompletion is Completion.Witness }
                         val m = timing.inPhase("selection") {
                             feasibleStrategy.pickMove(state, params.cancellation, moveEvaluation)
@@ -1145,28 +1132,15 @@ internal class LocalSearchEngine(
                             liveCompletion = null
                             continue
                         }
-                        // An incomplete pass supplies a feasible anchor, not a local-optimum classification.
                         if (feasibleMisses < feasibleResampleCap) {
-                            if (supportsBoardCoverage && !state.boardCoverage.requested) {
-                                state.boardCoverage.request(state)
-                            }
                             feasibleMisses++
                             flipsSinceRestart++
                             totalFlips++
                             continue
                         }
                         feasibleMisses = 0
-                        if (supportsBoardCoverage && !state.boardCoverage.requested) state.boardCoverage.request(state)
-                        if (!state.boardCoverage.requested ||
-                            (!state.boardCoverage.pending && feasibleStrategy.gradesAllBoardImprovements &&
-                                moveEvaluation == null && state.booleanRepairs == null)
-                        ) {
-                            restarts.onLocalOptimum(state, state.assignment.snapshot(), obj)
-                            traceEnd(RepairEndpoint.PolicyLocalOptimum, state)
-                        } else {
-                            restarts.onFeasibleStall(state, state.assignment.snapshot(), obj)
-                            traceEnd(RepairEndpoint.FeasibleStall, state)
-                        }
+                        restarts.onLocalOptimum(state, state.assignment.snapshot(), obj)
+                        traceEnd(RepairEndpoint.PolicyLocalOptimum, state)
                         liveCompletion = null
                         restartAndRepair(state, restartAnchor(), params, checkpoint, ::reportProgress)
                         checkInitialCompletion = bestSample == null && completesStarts
@@ -1280,11 +1254,6 @@ internal class LocalSearchEngine(
         timing.inPhase("preparation") {
             prepareSteps(state.prepareObjectiveDelta(objective), params, checkpoint)
         }
-        if (params.objectiveGuidance == ObjectiveGuidance.Geometric) {
-            timing.inPhase("preparation") {
-                prepareSteps(prepareObjectiveProposals(state, params.lsObjective), params, checkpoint)
-            }
-        }
         val seeded = seedInitial(state, params, checkpoint, reconcile = true)
         if (!seeded) initialRestart(state, params, checkpoint)
         // Greedy repair is objective-blind, so on a feasible warm seed it would wander across equal-cost
@@ -1377,27 +1346,14 @@ internal class LocalSearchEngine(
     ) = state.phaseTimer.inPhase("seeding") {
         traceEnd(RepairEndpoint.Restarted, state)
         traceStart(state, anchor, params.randomSeed, "restart")
-        val policy = configuredRestart as? IteratedLocalSearchRestart
-        val observation = if (policy != null && (anchor != null || policy.incumbents.isNotEmpty())) {
-            PreparedBoardRestart.capture(state)
-        } else null
-        preparedBoardRestart = observation
-        try {
-            state.boardCoverage.invalidate()
-            restarts.restart(state, anchor)
-            if (definitionalSweep == null && !seedImplicitOnRestart) {
-                observation?.afterPolicy(state)
-                traceStage("perturbed", state)
-            }
-            observation?.afterPreparation(state)
-            traceStage("prepared", state)
-            val repaired = !greedyRepairOnRestart || !isLargeEnoughForGreedy() ||
-                greedyRepairPass(state, params, checkpoint, onPause)
-            if (repaired && observation != null) policy?.recordBoardRestart(observation.finish(state))
-            if (repaired) traceStage("repaired", state)
-        } finally {
-            preparedBoardRestart = null
+        restarts.restart(state, anchor)
+        if (definitionalSweep == null && !seedImplicitOnRestart) {
+            traceStage("perturbed", state)
         }
+        traceStage("prepared", state)
+        val repaired = !greedyRepairOnRestart || !isLargeEnoughForGreedy() ||
+            greedyRepairPass(state, params, checkpoint, onPause)
+        if (repaired) traceStage("repaired", state)
     }
 
     // Tiny problems reach feasibility before the greedy sweep pays for itself.

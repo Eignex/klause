@@ -260,11 +260,6 @@ internal class GlobalCardinalityInvariant(
         SWAP_ATTEMPT_STRIDE,
     ) { s, idx -> presentGccInvFn(s, idx) }
 
-    override fun proposeExtendedStructuredMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) =
-        proposeRandomRotations(state, xs, sink, STRUCTURED_SWAP_CAP, SWAP_ATTEMPT_STRIDE) { s, idx ->
-            presentGccInvFn(s, idx)
-        }
-
     override fun seedFeasible(state: LocalSearchState, factorId: Int): Boolean {
         val counts = IntArray(cover.size)
         val free = IntArrayList()

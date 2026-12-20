@@ -34,15 +34,7 @@ internal class CircuitInvariant(succ: IntArray, n: Int, computeCost: (LocalSearc
         proposeMergeSwaps(state, sink)
     }
 
-    override fun proposeStructuredMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) =
-        proposeRelocations(state, factorId, sink, ExecutionControl.Never)
-
-    internal fun proposeRelocations(
-        state: LocalSearchState,
-        factorId: Int,
-        sink: MoveSink,
-        cancellation: ExecutionControl,
-    ) {
+    override fun proposeStructuredMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         if (n < 3) return
         val nextOf = IntArray(n) { nodeOf(state.assignment.intValue(succ[it])) }
         val predOf = IntArray(n) { -1 }
@@ -50,21 +42,15 @@ internal class CircuitInvariant(succ: IntArray, n: Int, computeCost: (LocalSearc
             val s = nextOf[i]
             if (s in 0 until n) predOf[s] = i else return
         }
-        val completion = state.circuitCompletion?.takeIf {
-            state.cost == 0L && it.admits(factorId, succ, cancellation)
-        }
-        val sampled = completion?.let { LongHashSet() }
         var emitted = 0
         var attempts = 0
         while (emitted < MAX_SWAP_CANDIDATES && attempts < MAX_SWAP_CANDIDATES * STRUCTURED_ATTEMPT_STRIDE) {
-            if (completion != null && cancellation()) return
             attempts++
             val v = state.rng.nextInt(n)
             val p = predOf[v]
             if (p < 0) continue
             val a = state.rng.nextInt(n)
             val relocation = SuccessorRelocation.inCycle(nextOf, v, p, a) ?: continue
-            if (sampled?.add(v.toLong() * n + a) == false) continue
             val parts = ArrayList<Move.IntSet>(3)
             relocation.forEachArc { node, successor ->
                 val variable = succ[node]
@@ -73,31 +59,8 @@ internal class CircuitInvariant(succ: IntArray, n: Int, computeCost: (LocalSearc
             }
             if (parts.size != 3) continue
             sink.addCompound(parts)
-            completion?.propose(factorId, sink, succ, nextOf, relocation, cancellation)
             emitted++
         }
-    }
-
-    override fun proposeExtendedStructuredMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
-        proposeReversalMoves(state, sink)
-    }
-
-    // Emits nothing unless the successor array is a single Hamiltonian cycle.
-    private fun proposeReversalMoves(state: LocalSearchState, sink: MoveSink) {
-        if (n < 4) return
-        val order = IntArray(n)
-        val seen = BooleanArray(n)
-        var cur = 0
-        for (k in 0 until n) {
-            if (seen[cur]) return
-            seen[cur] = true
-            order[k] = cur
-            val nx = state.assignment.intValue(succ[cur])
-            if (nx < 0 || nx >= n) return
-            cur = nx.toInt()
-        }
-        if (cur != 0) return
-        proposeReversals(state, order, sink, MAX_SWAP_CANDIDATES, STRUCTURED_ATTEMPT_STRIDE)
     }
 
     override fun seedFeasible(state: LocalSearchState, factorId: Int): Boolean = seedFullCycle(state)

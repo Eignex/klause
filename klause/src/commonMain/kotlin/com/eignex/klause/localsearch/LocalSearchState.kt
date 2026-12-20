@@ -135,7 +135,6 @@ class LocalSearchState private constructor(
     internal var inspectionWork: WorkMeter? = null
     internal var chargeFactorRefreshes: Boolean = false
     internal var repairWork: WorkMeter? = null
-    internal var circuitCompletion: CircuitMoveCompletion? = null
 
     /** Per-invariant dynamic constraint weights and their class-normalised baseline. */
     val weights: FactorWeightBook = FactorWeightBook(problem)
@@ -360,7 +359,6 @@ class LocalSearchState private constructor(
     }
 
     internal fun finishRecompute() {
-        boardCoverage.invalidate()
         assignmentRevision++
         weightedScoring?.invalidate()
         definitionValues?.clear()
@@ -405,21 +403,18 @@ class LocalSearchState private constructor(
             definitionTraversal = null
             definitionValues = null
             moveSink.setInvariants(value)
-            boardCoverage.invalidate()
         }
 
     /** Apply [move], updating cost and payloads incrementally; when [invariants] is set, the
      *  affected definitional cone is propagated afterwards through the same primitives. */
     fun apply(move: Move) {
         check(!probe.active && !moveActive) { "local-search moves cannot be nested" }
-        val revisionBefore = assignmentRevision
         moveActive = true
         trackedMoveStarted = false
         try {
             applyWithDefinitions(move, null)
             if (cost < bestCostSeen) bestCostSeen = cost
         } finally {
-            if (assignmentRevision != revisionBefore) boardCoverage.invalidate()
             moveActive = false
         }
     }
@@ -432,7 +427,6 @@ class LocalSearchState private constructor(
 
     internal fun applySteps(move: Move): Sequence<Unit> = sequence {
         check(!probe.active && !moveActive) { "local-search moves cannot be nested" }
-        val revisionBefore = assignmentRevision
         moveActive = true
         trackedMoveStarted = false
         try {
@@ -461,7 +455,6 @@ class LocalSearchState private constructor(
             }
             if (cost < bestCostSeen) bestCostSeen = cost
         } finally {
-            if (assignmentRevision != revisionBefore) boardCoverage.invalidate()
             moveActive = false
         }
     }
@@ -733,11 +726,6 @@ class LocalSearchState private constructor(
     // Counts assignment changes through this state and recomputes after external writes.
     internal var assignmentRevision = 0L
         private set
-
-    internal val boardCoverage = BoardSwapCoverage()
-    internal val boardRestartInputs: BoardRestartInputs by lazy(LazyThreadSafetyMode.NONE) {
-        BoardRestartInputs.capture(this)
-    }
 
     /**
      * Sets [intVar] to [newValue] together with the sibling updates each factor on it contributes, such as the

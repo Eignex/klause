@@ -2,8 +2,6 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.PooledGuidanceObservation
-import com.eignex.klause.factor.scheduling.Diffn
-import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpConfig
@@ -18,8 +16,6 @@ import com.eignex.klause.portfolio.ArmFault
 import com.eignex.klause.presolve.ObjectiveAdjustment
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
-import com.eignex.klause.presolve.RebuildStep
-import com.eignex.klause.presolve.effortStats
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
@@ -443,35 +439,6 @@ internal fun FinitePipeline.solve(
                 .withTerminationReason(request.interruptedReason()),
         )
     }
-    val objectiveCoordinates = if (!stop() && !request.presolveCancellation() &&
-        request.presolveBudget?.remaining() != 0L && request.admitsObjectiveCoordinates(preparation)
-    ) {
-        val coordinateRequest = request.preparationRequest(stop, protectObjective = true)
-        val coordinateStop = coordinateRequest.solveCancellation
-        val coordinates = prepare(coordinateRequest, optionalEngineBake = true)
-        val hints = request.objectiveCoordinateHints(coordinates, coordinateStop)
-        val view = if (hints == null) null else
-            ObjectiveCoordinateView.create(preparation, coordinates, hints, stop)
-        preparationElapsed = preparationStart.elapsedNow()
-        val previous = preparation
-        preparation = FinitePipelinePreparation(
-            previous.problem, previous.objective, previous.reconstruct,
-            previous.presolve?.let { stats ->
-                stats.copy(
-                    bakeElapsed = stats.bakeElapsed + (coordinates.presolve?.bakeElapsed ?: Duration.ZERO),
-                    lpStats = stats.lpStats.mergedWith(coordinates.presolve?.lpStats ?: SolveStats.EMPTY.lp),
-                    effort = request.presolveConfig.effortStats(request.presolveBudget, preparationElapsed),
-                )
-            },
-            previous.constructionBakeElapsed,
-        ).also {
-            it.sourceMapping = previous.sourceMapping
-            it.executionPlan = previous.executionPlan
-            it.anchoredTour = previous.anchoredTour
-            it.layout = previous.layout
-        }
-        view
-    } else null
     val invocation = request.shape.sourceInvocation
     val linearSource = invocation?.linearSource
     val finiteOptions = request.executionOptions
@@ -571,11 +538,9 @@ internal fun FinitePipeline.solve(
             },
             sourceInvocation = request.shape.sourceInvocation,
             sourceMapping = preparation.sourceMapping,
-            anchoredTour = preparation.anchoredTour,
             sourceControls = request.sourceControls,
             numericalCompanionParams = numericalCompanions,
             numericalRepairCheck = numericalRepairCheck,
-            objectiveCoordinates = objectiveCoordinates,
             optimalityGap = if (request.shape.optimize) {
                 invocation?.let { sourceOptimalityGap(it, preparation) }
             } else null,
@@ -646,10 +611,9 @@ private fun sourceOptimalityGap(
 
 private fun FiniteSolveRequest.preparationRequest(
     stop: ExecutionControl,
-    protectObjective: Boolean = false,
 ): FinitePipelineRequest {
     val preparationStop =
-        if (shape.sourceInvocation == null) presolveCancellation else presolveCancellation.includingStop( stop)
+        if (shape.sourceInvocation == null) presolveCancellation else presolveCancellation.includingStop(stop)
     val sourcePreparation = (sourceControls as? SourceFiniteControls.Backtrack)?.params?.let {
         it.lpConfig?.sourcePreparation ?: it.lpPlan.sourcePreparation
     } ?: lpConfig.sourcePreparation ?: LpSourcePreparation.ADMITTED
@@ -657,63 +621,20 @@ private fun FiniteSolveRequest.preparationRequest(
     return FinitePipelineRequest(
         problem = shape.finiteProblem, componentPlan = shape.componentPlan, preparedPlan = shape.preparedPlan,
         engine = engine, objective = shape.linearObjective,
-        transformObjective = !protectObjective && shape.localSearchObjective == null,
+        transformObjective = shape.localSearchObjective == null,
         presolveConfig = if (weighted) presolveConfig.forWeightedClauses() else presolveConfig,
         explicitPresolveConfig = explicitPresolveConfig,
         solutionSetSensitive = weighted || solutionSetSensitive ||
             (shape.sourceInvocation != null && operation == ExecutionOperation.ENUMERATE),
         cancellation = preparationStop,
-        solveCancellation = if (protectObjective) {
-            presolveBudget?.orSpent(preparationStop.includingStop( stop)) ?: preparationStop.includingStop( stop)
-        } else stop,
+        solveCancellation = stop,
         presolveBudget = presolveBudget, zeroObjectivePricing = zeroObjectivePricing, randomSeed = randomSeed,
         sourcePreparation = sourcePreparation,
         numericalLp = lpSolveContext.numericalDeductions,
     )
 }
 
-private fun FiniteSolveRequest.objectiveCoordinateHints(
-    coordinates: FinitePipelinePreparation,
-    stop: ExecutionControl,
-): PreparedSourceHints? {
-    val plan = coordinates.executionPlan ?: return null
-    if (coordinates.presolve?.infeasible == true || plan.decline != null || stop() ||
-        !plan.capabilities.admission(ExecutionStrategy.LOCAL_SEARCH, operation).runnable
-    ) return null
-    val invocation = shape.sourceInvocation ?: return PreparedSourceHints(
-        shape.definitionalSweep, shape.localSearchObjective,
-    )
-    return invocation.heuristicHints(
-        coordinates.problem, coordinates.objective, coordinates.sourceMapping, stop,
-        setOf(ExecutionStrategy.LOCAL_SEARCH), plan.capabilities,
-    )
-}
-
-private fun FiniteSolveRequest.admitsObjectiveCoordinates(preparation: FinitePipelinePreparation): Boolean {
-    if (!shape.optimize || engine != FiniteEngine.MIXED || cores != 1 || explicitPresolveConfig ||
-        shape.localSearchObjective != null || executionOptions.explicitArms || preparation.problem.numRealVars != 0
-    ) return false
-    // Without Element alternatives the primary and full neighborhoods offer the same repairs.
-    if (preparation.problem.factors.none { it is Diffn } ||
-        preparation.problem.factors.any { it is Element && !it.isReal }
-    ) {
-        return false
-    }
-    val sourceWeights = shape.linearObjective?.intCoefficientValues ?: return false
-    val weights = preparation.objective?.intCoefficientValues ?: return false
-    val substituted = preparation.sourceMapping?.stages?.any { stage ->
-        stage.rebuild.steps.any { step ->
-            step is RebuildStep.AffineValue && sourceWeights.getOrElse(step.variable) { 0L } != 0L &&
-                weights.getOrElse(step.variable) { 0L } == 0L
-        }
-    } == true
-    if (!substituted) return false
-    val options = executionOptions.reader()
-    val recipes = resolveLocalSearchRecipes(options)
-    return recipes.pool == null && !recipes.dryRunSolver && options[ExecutionOption.backtrackArmsByLabel] == null
-}
-
-// A working gap bound reads in source-model units through the presolve `adjustment`.
+// A working gap bound reads in source-model units through the presolve [adjustment].
 private fun FiniteExecutionResult.toSolveOutcome(adjustment: ObjectiveAdjustment? = null): FiniteSolveOutcome =
     when (this) {
         is FiniteExecutionResult.DryRun -> FiniteSolveOutcome.DryRun(heading, lines)
@@ -751,8 +672,8 @@ private fun FiniteSolveOutcome.withPresolve(
     else -> this
 }
 
-// This result over the source `problem`. An unbounded verdict stands only if its witness and ray, lifted through
-// `reconstruct`, still prove `objective` unbounded over `problem`, exactly or within its declared tolerance; otherwise
+// This result over the source [problem]. An unbounded verdict stands only if its witness and ray, lifted through
+// [reconstruct], still prove [objective] unbounded over [problem], exactly or within its declared tolerance; otherwise
 // the witness remains a feasible assignment with no optimality proof.
 private fun FiniteExecutionResult.reconstructed(
     reconstruct: (Sample) -> Sample,

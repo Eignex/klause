@@ -1,27 +1,17 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.localsearch.AcceptanceCriterion
-import com.eignex.klause.localsearch.AdaptivePerturbationRestart
 import com.eignex.klause.localsearch.AspirationCriterion
 import com.eignex.klause.localsearch.FixedCadenceRestart
 import com.eignex.klause.localsearch.IteratedLocalSearchRestart
-import com.eignex.klause.localsearch.LubyRestart
 import com.eignex.klause.localsearch.PerturbationKind
 import com.eignex.klause.localsearch.RestartPolicy
 import com.eignex.klause.localsearch.TabuFilter
-import com.eignex.klause.localsearch.schedule.Geometric
-import com.eignex.klause.localsearch.schedule.LoopSchedule
-import com.eignex.klause.localsearch.schedule.Reheating
-import com.eignex.klause.localsearch.schedule.Schedule
-import com.eignex.klause.localsearch.schedule.Segment
-import com.eignex.klause.localsearch.scoring.MoveScoring
 import com.eignex.klause.localsearch.strategy.Cbls
 import com.eignex.klause.localsearch.strategy.FeasibilityJump
 import com.eignex.klause.localsearch.strategy.LocalSearchRecipe
 import com.eignex.klause.localsearch.strategy.ProbSat
-import com.eignex.klause.localsearch.strategy.SimulatedAnnealing
 import com.eignex.klause.localsearch.strategy.SourceDrivenStrategy
-import com.eignex.klause.localsearch.strategy.WalkSat
 import com.eignex.klause.solver.ProblemClass
 import com.eignex.klause.solver.ProblemProfile
 import com.eignex.klause.util.ArmCatalog
@@ -40,41 +30,27 @@ object LocalSearchCatalog {
         acceptance = AcceptanceCriterion.Improving,
     )
 
-    private fun ilsBandit() = IteratedLocalSearchRestart(
-        populationSize = 3,
-        crossoverRate = 0.25,
-        perturbationKind = PerturbationKind.BasinHopping,
-        acceptanceBandit = IteratedLocalSearchRestart.acceptanceBandit(),
-    )
-
     private fun SourceDrivenStrategy.withRestart(restart: RestartPolicy): SourceDrivenStrategy =
         copy(schedule = schedule.copy(restart = restart))
 
     private fun cblsRecipe(
         label: String,
         restart: RestartPolicy,
-        perMoveInvariants: Boolean = true,
-        seedImplicitOnRestart: Boolean = false,
         make: () -> SourceDrivenStrategy,
     ) = LocalSearchRecipe(
         label,
         make().withRestart(restart),
         optimizeStrategy = make().withRestart(restart),
-        perMoveInvariants = perMoveInvariants,
-        seedImplicitOnRestart = seedImplicitOnRestart,
-    )
-
-    private fun saRecipe(label: String, restart: RestartPolicy, makeSchedule: () -> Schedule) = LocalSearchRecipe(
-        label,
-        SimulatedAnnealing.optimizer(makeSchedule()).withRestart(restart),
-        optimizeStrategy = SimulatedAnnealing.optimizer(makeSchedule()).withRestart(restart),
     )
 
     private fun make(arm: LocalSearchArm): LocalSearchRecipe = when (arm) {
         LocalSearchArm.CblsFixed -> cblsRecipe(arm.label, FixedCadenceRestart()) { Cbls(tabu = cblsTabu()) }
 
-        LocalSearchArm.AdaptiveProbsatFixed ->
-            LocalSearchRecipe(arm.label, ProbSat.adaptive(tabu = cblsTabu()).withRestart(FixedCadenceRestart()))
+        LocalSearchArm.CblsPlateauIlsBasin ->
+            cblsRecipe(arm.label, ilsBasin()) { Cbls(stallSwapCap = 16, tabu = cblsTabu()) }
+
+        LocalSearchArm.CblsSmoothIlsBasin ->
+            cblsRecipe(arm.label, ilsBasin()) { Cbls(smoothProb = 0.4, smoothFactor = 0.8, tabu = cblsTabu()) }
 
         LocalSearchArm.CblsPrimaryPlateauIlsBasin -> cblsRecipe(arm.label, ilsBasin()) {
             Cbls(stallSwapCap = 16, tabu = cblsTabu()).also { it.prioritizePrimaryRepairs = true }
@@ -82,136 +58,24 @@ object LocalSearchCatalog {
 
         LocalSearchArm.ProbsatPlain -> LocalSearchRecipe(arm.label, ProbSat(tabu = cblsTabu()))
 
-        LocalSearchArm.CblsPlateauIlsBasin ->
-            cblsRecipe(arm.label, ilsBasin()) { Cbls(stallSwapCap = 16, tabu = cblsTabu()) }
-
-        LocalSearchArm.CblsChainNoinvFixed -> cblsRecipe(
-            arm.label,
-            FixedCadenceRestart(maxFlipsBeforeRestart = 1_000_000),
-            perMoveInvariants = false,
-        ) { Cbls(stallChainCap = 8, stallChainDepth = 16, tabu = cblsTabu()) }
-
-        LocalSearchArm.CblsChainIlsBasin ->
-            cblsRecipe(arm.label, ilsBasin()) { Cbls(stallChainCap = 8, stallChainDepth = 16, tabu = cblsTabu()) }
-
-        LocalSearchArm.CblsPlateauSmoothFixed -> cblsRecipe(arm.label, FixedCadenceRestart()) {
-            Cbls(stallSwapCap = 16, smoothProb = 0.4, smoothFactor = 0.8, tabu = cblsTabu())
-        }
-
-        LocalSearchArm.CblsPlateauFixed ->
-            cblsRecipe(arm.label, FixedCadenceRestart()) { Cbls(stallSwapCap = 16, tabu = cblsTabu()) }
-
-        LocalSearchArm.CblsSmoothIlsBasin ->
-            cblsRecipe(arm.label, ilsBasin()) { Cbls(smoothProb = 0.4, smoothFactor = 0.8, tabu = cblsTabu()) }
-
-        LocalSearchArm.SaAdaptivePerturb -> saRecipe(arm.label, AdaptivePerturbationRestart()) { Geometric() }
-
-        LocalSearchArm.CblsStallslowFixed -> cblsRecipe(arm.label, FixedCadenceRestart()) {
-            Cbls(frontierAfterStall = 160, stallNoise = 0.2, tabu = cblsTabu())
-        }
-
-        LocalSearchArm.CblsLonoiseFixed ->
-            cblsRecipe(arm.label, FixedCadenceRestart()) { Cbls(noiseProbability = 0.01, tabu = cblsTabu()) }
-
-        LocalSearchArm.WalksatCcLuby -> LocalSearchRecipe(
-            arm.label,
-            WalkSat(configurationChecking = true, tabu = TabuFilter(tenure = 5)).withRestart(LubyRestart(unit = 200)),
-        )
-
-        LocalSearchArm.CblsHinoiseFixed ->
-            cblsRecipe(arm.label, FixedCadenceRestart()) { Cbls(noiseProbability = 0.15, tabu = cblsTabu()) }
-
-        LocalSearchArm.CblsNotabuFixed ->
-            cblsRecipe(arm.label, FixedCadenceRestart()) { Cbls(tabu = TabuFilter.Disabled) }
-
-        LocalSearchArm.SaFixed -> saRecipe(
-            arm.label,
-            FixedCadenceRestart(maxFlipsBeforeRestart = 50_000),
-        ) { Geometric() }
-
-        LocalSearchArm.CblsPlateau64Fixed ->
-            cblsRecipe(arm.label, FixedCadenceRestart()) { Cbls(stallSwapCap = 64, tabu = cblsTabu()) }
-
-        LocalSearchArm.CblsRawFixed ->
-            cblsRecipe(arm.label, FixedCadenceRestart()) { Cbls(scoring = MoveScoring.Raw, tabu = cblsTabu()) }
-
-        LocalSearchArm.CblsTenure3Fixed -> cblsRecipe(arm.label, FixedCadenceRestart()) {
-            Cbls(tabu = TabuFilter(tenure = 3, aspiration = AspirationCriterion.OrImproving))
-        }
-
-        LocalSearchArm.CblsIlsBandit -> cblsRecipe(arm.label, ilsBandit()) { Cbls(tabu = cblsTabu()) }
-
         LocalSearchArm.ProbsatBanditFixed ->
             LocalSearchRecipe(arm.label, ProbSat.bandit(tabu = cblsTabu()).withRestart(FixedCadenceRestart()))
 
-        LocalSearchArm.CblsImplicitFixed -> cblsRecipe(arm.label, FixedCadenceRestart(), seedImplicitOnRestart = true) {
-            Cbls(implicitStructuredCap = 8, tabu = cblsTabu())
-        }
-
-        LocalSearchArm.CblsCliqueFixed ->
-            cblsRecipe(arm.label, FixedCadenceRestart()) { Cbls(stallCliqueSwapCap = 8, tabu = cblsTabu()) }
-
         LocalSearchArm.FeasibilityJumpFixed ->
             LocalSearchRecipe(arm.label, FeasibilityJump().withRestart(FixedCadenceRestart()))
-
-        LocalSearchArm.CblsFlipPropFixed ->
-            cblsRecipe(arm.label, FixedCadenceRestart()) { Cbls(flipPropagateCap = 8, tabu = cblsTabu()) }
-
-        LocalSearchArm.CblsHotpairFixed ->
-            cblsRecipe(arm.label, FixedCadenceRestart()) { Cbls(pairSwapHotSpotCap = 8, tabu = cblsTabu()) }
-
-        LocalSearchArm.CblsExtendedFixed -> cblsRecipe(arm.label, FixedCadenceRestart(), seedImplicitOnRestart = true) {
-            Cbls(implicitStructuredCap = 8, extendedStructuredCap = 8, extendedRepair = true, tabu = cblsTabu())
-        }
-
-        LocalSearchArm.SaReheatFixed -> saRecipe(arm.label, FixedCadenceRestart(maxFlipsBeforeRestart = 100_000)) {
-            Reheating(Geometric(), period = 20_000, reheatFactor = 4.0)
-        }
-
-        LocalSearchArm.SaPhasedFixed -> saRecipe(arm.label, FixedCadenceRestart(maxFlipsBeforeRestart = 100_000)) {
-            LoopSchedule(
-                listOf(
-                    Segment(Geometric(initialTemperature = 2.0, coolingRate = 0.99), steps = 10_000),
-                    Segment(Geometric(initialTemperature = 0.3, coolingRate = 0.9995), steps = 40_000),
-                ),
-            )
-        }
     }
 
     private val copOrder: List<LocalSearchArm> = listOf(
         LocalSearchArm.CblsFixed,
         LocalSearchArm.CblsPlateauIlsBasin,
         LocalSearchArm.CblsSmoothIlsBasin,
-        LocalSearchArm.SaAdaptivePerturb,
-        LocalSearchArm.CblsChainIlsBasin,
-        LocalSearchArm.CblsChainNoinvFixed,
-        LocalSearchArm.CblsNotabuFixed,
-        LocalSearchArm.CblsLonoiseFixed,
-        LocalSearchArm.AdaptiveProbsatFixed,
-        LocalSearchArm.CblsTenure3Fixed,
-        LocalSearchArm.CblsStallslowFixed,
-        LocalSearchArm.SaFixed,
-        LocalSearchArm.CblsPlateau64Fixed,
-        LocalSearchArm.WalksatCcLuby,
-        LocalSearchArm.CblsHinoiseFixed,
-        LocalSearchArm.CblsPlateauSmoothFixed,
-        LocalSearchArm.CblsPlateauFixed,
-        LocalSearchArm.CblsRawFixed,
-        LocalSearchArm.CblsIlsBandit,
         LocalSearchArm.ProbsatBanditFixed,
-        LocalSearchArm.CblsImplicitFixed,
-        LocalSearchArm.CblsCliqueFixed,
         LocalSearchArm.FeasibilityJumpFixed,
-        LocalSearchArm.CblsFlipPropFixed,
-        LocalSearchArm.CblsHotpairFixed,
-        LocalSearchArm.CblsExtendedFixed,
-        LocalSearchArm.SaReheatFixed,
-        LocalSearchArm.SaPhasedFixed,
         LocalSearchArm.CblsPrimaryPlateauIlsBasin,
         LocalSearchArm.ProbsatPlain,
     )
 
-    private val cspOrder: List<LocalSearchArm> = copOrder.filter { it != LocalSearchArm.CblsHotpairFixed }
+    private val cspOrder: List<LocalSearchArm> = copOrder
 
     private fun rankedArms(kind: Kind): List<LocalSearchArm> = when (kind) {
         Kind.COP -> copOrder
@@ -271,33 +135,10 @@ object LocalSearchCatalog {
 // solution, except the primary-repair plateau arm, which leads a scheduling roster as its first-solution arm.
 internal enum class LocalSearchArm(val label: String, val role: ArmRole) {
     CblsFixed("cbls/fixed", ArmRole.FirstSolution),
-    ProbsatPlain("probsat/plain", ArmRole.FirstSolution),
-    AdaptiveProbsatFixed("adaptive-probsat/fixed", ArmRole.FirstSolution),
     CblsPlateauIlsBasin("cbls-plateau/ils-basin", ArmRole.NeighbourhoodImprovement),
-    CblsPrimaryPlateauIlsBasin("cbls-primary-plateau/ils-basin", ArmRole.FirstSolution),
-    CblsChainNoinvFixed("cbls-chain-noinv/fixed", ArmRole.FirstSolution),
-    CblsChainIlsBasin("cbls-chain/ils-basin", ArmRole.NeighbourhoodImprovement),
-    CblsPlateauSmoothFixed("cbls-plateau-smooth/fixed", ArmRole.FirstSolution),
-    CblsPlateauFixed("cbls-plateau/fixed", ArmRole.FirstSolution),
     CblsSmoothIlsBasin("cbls-smooth/ils-basin", ArmRole.NeighbourhoodImprovement),
-    SaAdaptivePerturb("sa/adaptive-perturb", ArmRole.NeighbourhoodImprovement),
-    CblsStallslowFixed("cbls-stallslow/fixed", ArmRole.FirstSolution),
-    CblsLonoiseFixed("cbls-lonoise/fixed", ArmRole.FirstSolution),
-    WalksatCcLuby("walksat-cc/luby", ArmRole.FirstSolution),
-    CblsHinoiseFixed("cbls-hinoise/fixed", ArmRole.FirstSolution),
-    CblsNotabuFixed("cbls-notabu/fixed", ArmRole.FirstSolution),
-    SaFixed("sa/fixed", ArmRole.FirstSolution),
-    CblsPlateau64Fixed("cbls-plateau64/fixed", ArmRole.FirstSolution),
-    CblsRawFixed("cbls-raw/fixed", ArmRole.FirstSolution),
-    CblsTenure3Fixed("cbls-tenure3/fixed", ArmRole.FirstSolution),
-    CblsIlsBandit("cbls/ils-bandit", ArmRole.NeighbourhoodImprovement),
+    CblsPrimaryPlateauIlsBasin("cbls-primary-plateau/ils-basin", ArmRole.FirstSolution),
+    ProbsatPlain("probsat/plain", ArmRole.FirstSolution),
     ProbsatBanditFixed("probsat-bandit/fixed", ArmRole.FirstSolution),
-    CblsImplicitFixed("cbls-implicit/fixed", ArmRole.FirstSolution),
-    CblsCliqueFixed("cbls-clique/fixed", ArmRole.FirstSolution),
     FeasibilityJumpFixed("fjump/fixed", ArmRole.FirstSolution),
-    CblsFlipPropFixed("cbls-flipprop/fixed", ArmRole.FirstSolution),
-    CblsHotpairFixed("cbls-hotpair/fixed", ArmRole.FirstSolution),
-    CblsExtendedFixed("cbls-extended/fixed", ArmRole.FirstSolution),
-    SaReheatFixed("sa-reheat/fixed", ArmRole.FirstSolution),
-    SaPhasedFixed("sa-phased/fixed", ArmRole.FirstSolution),
 }

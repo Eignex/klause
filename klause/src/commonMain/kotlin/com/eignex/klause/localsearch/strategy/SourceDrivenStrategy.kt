@@ -123,16 +123,6 @@ class SourceDrivenStrategy(
 
     internal var prioritizePrimaryRepairs: Boolean = false
 
-    internal val supportsBoardCoverage: Boolean get() =
-        (feasibleAcceptance ?: acceptance) == AcceptanceRule.GreedyDescent && sources.any {
-            it.enabled && it.cap > 0 && !it.stallGated && it.effectivePhase.appliesAt(0L) &&
-                (it.source as? SatisfiedStructured)?.supportsBoardCoverage == true
-        }
-
-    internal val gradesAllBoardImprovements: Boolean get() =
-        !configurationChecking && (feasibleAcceptance ?: acceptance) == AcceptanceRule.GreedyDescent &&
-            (tabu.aspiration == AspirationCriterion.OrImproving || (tabu.tenure <= 0 && tabu.dynamicTenure == null))
-
     private data class CompletionSeed(val sink: MoveSink, val remaining: Int)
 
     private val noiseSink = MoveSink()
@@ -151,13 +141,7 @@ class SourceDrivenStrategy(
         state: LocalSearchState,
         cancellation: ExecutionControl,
         evaluation: CompletedMoveEvaluation?,
-    ): Move? {
-        state.boardCoverage.beginPick(state)
-        val move = state.scoringPick(cancellation) { pickCollectedMove(state, cancellation, evaluation) }
-        val cancelled = state.boardCoverage.consulted && cancellation()
-        state.boardCoverage.finishPick(cancelled)
-        return move.takeUnless { cancelled }
-    }
+    ): Move? = state.scoringPick(cancellation) { pickCollectedMove(state, cancellation, evaluation) }
 
     private fun pickCollectedMove(
         state: LocalSearchState,
@@ -194,7 +178,6 @@ class SourceDrivenStrategy(
         val greedyFallback = evaluation != null && feasibleAcceptance == AcceptanceRule.GreedyDescent
         var completionSeed = collectMoves(state, cancellation, stalled,
             if (evaluation == null || greedyFallback) state.cost else 0L, completionSeeds = evaluation != null)
-        if (state.boardCoverage.consulted && cancellation()) return null
         if (evaluation != null) {
             if (greedyFallback) {
                 val ordinary = selectMove(state, stall, stalled, null)
@@ -265,7 +248,7 @@ class SourceDrivenStrategy(
             val before = if (objectiveSeed) sink.list.size else 0
             val closure = state.booleanRepairs
             if (closure == null) {
-                generate(cs, state, sink, cancellation)
+                cs.source.generate(state, sink)
             } else {
                 val raw = repairSink ?: MoveSink().also { repairSink = it }
                 raw.clear()
@@ -283,25 +266,16 @@ class SourceDrivenStrategy(
                         raw.alternativeRepairs = it
                     }
                 } else null
-                generate(cs, state, raw, cancellation)
+                cs.source.generate(state, raw)
                 closure.closeInto(state, raw.list, sink, cancellation)
                 if (alternatives != null) closure.closeInto(state, alternatives.list, alternativeSink, cancellation)
             }
-            if (state.boardCoverage.consulted && cancellation()) break
             if (objectiveSeed) {
                 val remaining = cs.cap - (sink.list.size - before)
                 if (remaining > 0) completionSeed = CompletionSeed(sink, remaining)
             }
         }
         return completionSeed
-    }
-
-    private fun generate(cs: ConfiguredSource, state: LocalSearchState, sink: MoveSink,
-        cancellation: ExecutionControl) {
-        val source = cs.source
-        if (source is SatisfiedStructured) {
-            source.generate(state, sink, cancellation, retainCoverage = state.boardCoverage.requested)
-        } else source.generate(state, sink)
     }
 
     private fun selectMove(

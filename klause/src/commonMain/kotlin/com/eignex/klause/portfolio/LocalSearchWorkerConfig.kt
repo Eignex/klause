@@ -20,7 +20,6 @@ import com.eignex.klause.solver.objective.FunctionalObjective
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.WeightedClauseObjective
-import com.eignex.klause.solver.pipeline.ObjectiveCoordinateView
 import com.eignex.klause.solver.pipeline.finiteExactNeighborhoodWorker
 import com.eignex.klause.solver.pipeline.fixedDiscreteSample
 import com.eignex.klause.solver.result.SearchEvent
@@ -71,24 +70,6 @@ internal class LocalSearchWorkerConfig private constructor(
     override fun withLsPhaseTimes(): LocalSearchWorkerConfig =
         LocalSearchWorkerConfig(recipe, nodeBudget, reportResiduals, true,
             numericalCompletion, toleranceCheck, numericalLp)
-
-    internal fun materializeObjectiveCoordinates(
-        view: ObjectiveCoordinateView,
-        index: Int,
-        armId: Int,
-        seed: Long,
-        lsLambda: Double,
-        onEvent: ((worker: String, event: SearchEvent) -> Unit)?,
-    ): PortfolioWorker = materialize(
-        view.problem, index, armId, seed, lsLambda, view.objective, view.hints?.objective,
-        view.hints?.sweep,
-        onEvent = null,
-        pools = null,
-    ).objectiveCoordinateProposals(view.canonicalModel) { sample ->
-        view.proposal(sample)?.also { point ->
-            onEvent?.invoke("ls/$label/objective-coordinates", SearchEvent.Incumbent(point.objective))
-        }
-    }
 
     internal fun materializeWeighted(
         problem: BakedProblem,
