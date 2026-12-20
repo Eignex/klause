@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -132,7 +133,9 @@ class RealRowInvariantTest {
             5,
             0,
             emptyArray(),
-            arrayOf(row) + Array(5) { Clause(intArrayOf(Lit.make(it, true))) },
+            Array<Factor>(6) { idx ->
+                if (idx == 0) row else Clause(intArrayOf(Lit.make(idx - 1, true)))
+            },
         )
         val forcedResult = LocalSearchSolver(forced.bake()).solve(
             LocalSearchParams(initialAssignment = initial, maxFlips = 50, randomSeed = 1),
