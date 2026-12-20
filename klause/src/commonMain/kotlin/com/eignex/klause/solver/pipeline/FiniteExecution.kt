@@ -616,7 +616,7 @@ internal fun FinitePipeline.solve(
     ).also { result ->
         result.acceptedSourceRootBound = acceptedSourceRootBound
         val mapping = preparation.sourceMapping
-        if (mapping == null || mapping.guarantees.objective && mapping.guarantees.reconstructability) {
+        if (mapping == null || (mapping.guarantees.objective && mapping.guarantees.reconstructability)) {
             result.componentBound = (execution as? FiniteExecutionResult.Completed)?.componentBound?.let {
                 mapping?.objectiveAdjustment?.sourceValue(it) ?: it
             }

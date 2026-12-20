@@ -11,6 +11,7 @@ import com.eignex.klause.solver.result.PresolveStats
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.validation.FinitePointCheck
+import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.capturedRealAcceptance
 import com.eignex.klause.solver.withRealDifferenceSystem
 import com.eignex.util.numbers.BigFraction
@@ -43,7 +44,8 @@ internal fun FinitePipeline.executeIndependent(
         gap: Double? = null,
     ): FiniteExecutionResult.Completed {
         val elapsed = started.elapsedNow().inWholeMilliseconds
-        val report = stats.copy(run = stats.run.copy(wallMs = elapsed),
+        val run = stats.run.copy(backend = stats.run.backend.ifEmpty { "components" }, wallMs = elapsed)
+        val report = stats.copy(run = run,
             presolve = PresolveStats(components = layout.stats.copy(outcomes = outcomes.toList())))
         if (sample != null) {
             if (request.optimize && request.engine != FiniteEngine.FIXED) {
@@ -56,9 +58,9 @@ internal fun FinitePipeline.executeIndependent(
             terminationReason = reason.takeIf {
                 verdict == FiniteExecutionVerdict.UNKNOWN || verdict == FiniteExecutionVerdict.BEST_FOUND
             }, gapBound = gap).also {
-                it.completeSearchAdmitted = complete
-                if (outcomes.size == blocks.size && verdict != FiniteExecutionVerdict.UNSAT) it.componentBound = bound
-            }
+            it.completeSearchAdmitted = complete
+            if (outcomes.size == blocks.size && verdict != FiniteExecutionVerdict.UNSAT) it.componentBound = bound
+        }
     }
 
     val companions = request.numericalCompanionParams?.independentShare(blocks.size)
@@ -140,9 +142,11 @@ private fun FiniteExecutionRequest.fixedBlock(): FiniteExecutionResult.Completed
 }
 
 private fun FiniteExecutionRequest.separable(): Boolean {
-    // Opaque callbacks, weighted objectives and scoped strategy controls can refer to parent coordinates.
+    // Leaf recovery and scoped controls use the parent's original coordinates.
+    val source = toleranceCheck as? FiniteSourceAcceptance
+    if (source?.leafInteriorModel != null || source?.leafToleranceModel != null) return false
     if (sourceControls != null || allSolutions || (solutionCap ?: 1L) > 1L ||
-        preparedPlan.weightedClauses != null || localSearchObjective != null || optimize && objective == null ||
+        preparedPlan.weightedClauses != null || localSearchObjective != null || (optimize && objective == null) ||
         numericalRepairCheck != null || onPortfolioSession != null || onPortfolioRootPoint != null ||
         onPortfolioJointRepair != null || problem.rootDeductions !is PropagationResult.Implied
     ) return false

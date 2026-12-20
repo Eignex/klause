@@ -43,7 +43,8 @@ internal fun PreparedFactorProjections.independentLayout(
     val count = DetectionCount()
     val groups = independentFactorGroups(stop, count)
     if (groups == null) observation.preparationInterrupted()
-    IndependentLayout(this, groups.orEmpty(), IndependentComponentStats(if (count.connected) 1 else groups?.size, count.work))
+    val blocks = if (count.connected) 1 else groups?.size
+    IndependentLayout(this, groups.orEmpty(), IndependentComponentStats(blocks, count.work))
 }
 
 private class DetectionCount(var work: Long = 0L, var connected: Boolean = false)
@@ -157,6 +158,7 @@ internal fun PreparedFactorProjections.projectBlocks(
 ): List<IndependentSourceProjection>? {
     if (groups.isEmpty()) return emptyList()
     val coordinates = groups.map { componentCoordinates(it, stop) ?: return null }.toMutableList()
+
     // A declaration can contribute to the objective even when no surviving factor reads it.
     fun withUnused(size: Int, select: (IndependentCoordinates) -> IntArray): IntArray {
         val first = select(coordinates.first())
