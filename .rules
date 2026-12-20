@@ -69,7 +69,12 @@ checks (`statusCheckRollup`) rather than `mergeStateStatus`, which reads `CLEAN`
 - Unit tests are not exhaustive. Cut randomized batteries, brute-force oracles and seed sweeps to one
   representative case per distinct outcome; exhaustive checking belongs in the lab.
 - Tests that could stall use logical clocks (cancellation tokens counting polls), never wall clocks.
-  LS and ALNS tests stop on `node-limit`, not on short deadlines.
+  Use `TestTimeSource` (or a poll counter) whenever a test needs a `ComparableTimeMark` deadline, never
+  `TimeSource.Monotonic`. LS and ALNS tests stop on `node-limit`, not on short deadlines.
+- Do not assert internal telemetry keys, phase or event strings, diagnostic wording, or exact byte/work
+  counts in unit tests; assert observable solver outcomes (verdict, bounds, witness, soundness).
+- Skip tests for trivial constructor guards, data-class boilerplate, flag pass-throughs, and immediate
+  pre-cancellation returning `null` or `Unknown`.
 - A regression test must fail with the fix reverted; check that before relying on it.
 - Test names must not contain `(`, `)`, `#` or `,`: Kotlin/Native rejects them. Common source sets use
   only the common stdlib (no `toSortedSet`, `TreeMap`, `sortedSetOf`).
