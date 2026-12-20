@@ -35,6 +35,8 @@ data class SmtSessionResult(
     }
 }
 
+private val defaultSessionValidate: (List<SExpr>, ExecutionControl) -> Unit = ::validateSmtSessionSource
+
 /** Stateful SMT-LIB command processing over an injected, mode-neutral snapshot solver. */
 class SmtLibSession(
     private val solve: (String) -> SmtSessionResult,
@@ -44,17 +46,15 @@ class SmtLibSession(
     openAppend: (String) -> SmtSessionSink = { throw UnsupportedSmtException("no append destination is configured") },
     private val version: String = "unknown",
     private val authors: String = "Eignex",
-    private val validate: (List<SExpr>, ExecutionControl) -> Unit = ::validateSmtSessionSource,
+    private val validate: (List<SExpr>, ExecutionControl) -> Unit = defaultSessionValidate,
 ) : AutoCloseable {
     private data class Entry(
         val command: SExpr.SList, val global: Boolean,
         val assertionSource: SExpr? = null, val named: Boolean = false,
     )
-    private data class Scope(val entries: MutableList<Entry> = ArrayList())
-    private data class State(
-        val scopes: List<Scope>, val options: Map<String, SExpr>, val information: Map<String, SExpr>,
-        val logic: SExpr.SList?, val result: SmtSessionResult?, val started: Boolean,
-        val queryDefinitions: List<SExpr.SList>,
+    private data class Scope(
+        val entries: MutableList<Entry> = ArrayList(),
+        val scopeMark: SmtLibScope.ScopeMark? = null,
     )
     private val scopes = arrayListOf(Scope())
     private val options = LinkedHashMap<String, SExpr>()
@@ -64,6 +64,8 @@ class SmtLibSession(
     private var result: SmtSessionResult? = null
     private var exited = false
     private var started = false
+    private var objectiveScopeLevel = -1
+    private var sessionScope = newSessionScope()
     private val queryDefinitions = ArrayList<SExpr.SList>()
 
     /** Execute commands in order; errors preserve state and leave the session usable. */
@@ -84,7 +86,6 @@ class SmtLibSession(
     fun execute(expression: SExpr): Boolean {
         if (exited) return false
         checkpoint()
-        val saved = save()
         val commandName = (((expression as? SExpr.SList)?.items?.firstOrNull()) as? SExpr.Atom)?.text
         try {
             val command = expression as? SExpr.SList ?: fail("expected a command")
@@ -93,6 +94,7 @@ class SmtLibSession(
                     command.size(2)
                     if (started) fail("set-logic must precede declarations and assertions")
                     command.atom(1)
+                    command.polynomialName(1)
                     logic = command
                     started = true
                     success()
@@ -136,9 +138,17 @@ class SmtLibSession(
                     command.size(2)
                     val count = command.numeral(1)
                     if (count > 1_000_000 - scopes.size) fail("assertion stack resource limit")
-                    repeat(count) {
-                        checkpoint()
-                        scopes += Scope()
+                    val previousSize = scopes.size
+                    val mark = sessionScope.mark()
+                    var committed = false
+                    try {
+                        repeat(count) {
+                            checkpoint()
+                            scopes += Scope(scopeMark = mark)
+                        }
+                        committed = true
+                    } finally {
+                        if (!committed) while (scopes.size > previousSize) scopes.removeAt(scopes.lastIndex)
                     }
                     if (count > 0) invalidate()
                     started = true
@@ -148,18 +158,32 @@ class SmtLibSession(
                     command.size(2)
                     val count = command.numeral(1)
                     if (count >= scopes.size) fail("pop exceeds the assertion stack")
-                    repeat(count) { scopes.removeAt(scopes.lastIndex) }
                     if (count > 0) {
+                        val remaining = scopes.size - count
+                        if (!isDefaultValidator()) validate(commands(remaining), cancellation)
+                        val poppedFirst = scopes[remaining]
+                        repeat(count) { scopes.removeAt(scopes.lastIndex) }
+                        if (!enabled(":global-declarations")) {
+                            sessionScope.rollback(requireNotNull(poppedFirst.scopeMark))
+                            if (objectiveScopeLevel >= scopes.size) objectiveScopeLevel = -1
+                        } else if (objectiveScopeLevel >= scopes.size) {
+                            objectiveScopeLevel = -1
+                            sessionScope.clearObjectiveSeen()
+                        }
                         invalidate()
-                        validateCurrent()
                     }
                     success()
                 }
                 "reset-assertions" -> {
                     command.size(1)
-                    val retained = scopes.flatMap { scope -> scope.entries.filter { it.global } }
+                    val globalDeclarations = enabled(":global-declarations")
+                    val retained = if (globalDeclarations) {
+                        scopes.flatMap { scope -> scope.entries.filter { it.global } }
+                    } else emptyList()
                     scopes.clear()
                     scopes += Scope(retained.toMutableList())
+                    objectiveScopeLevel = -1
+                    if (globalDeclarations) sessionScope.clearObjectiveSeen() else sessionScope = newSessionScope()
                     invalidate()
                     success()
                 }
@@ -171,6 +195,8 @@ class SmtLibSession(
                     information.clear()
                     logic = null
                     started = false
+                    objectiveScopeLevel = -1
+                    sessionScope = newSessionScope()
                     invalidate()
                     channels.reset()
                     success()
@@ -210,18 +236,14 @@ class SmtLibSession(
                 else -> channels.regular("unsupported")
             }
         } catch (error: UnsupportedSmtException) {
-            restore(saved)
             channels.regular(smtSessionError(error.message.orEmpty()))
         } catch (error: IllegalArgumentException) {
-            restore(saved)
             channels.regular(smtSessionError(error.message ?: "invalid command"))
         } catch (error: PolynomialSourceInterrupted) {
-            restore(saved)
             val cancellationError = CancellationException("SMT command processing interrupted")
             cancellationError.addSuppressed(error)
             interrupted(commandName, cancellationError)
         } catch (error: CancellationException) {
-            restore(saved)
             interrupted(commandName, error)
         }
         return !exited
@@ -235,25 +257,33 @@ class SmtLibSession(
         } else throw error
     }
 
-    private fun commands(): List<SExpr> = buildList {
+    private fun commands(limit: Int = scopes.size): List<SExpr> = buildList {
         logic?.let(::add)
-        scopes.forEach { scope -> scope.entries.forEach { add(it.command) } }
+        for (index in 0 until limit) scopes[index].entries.forEach { add(it.command) }
     }
     private fun assertions(): List<SExpr> = scopes.flatMap { scope ->
         scope.entries.mapNotNull { it.assertionSource }
     }
     private fun addCommand(command: SExpr.SList) {
         val head = command.atom(0)
-        val prepared = prepareSmtSessionCommand(commands(), command, cancellation)
+        val mark = sessionScope.mark()
+        var committed = false
+        val prepared = try {
+            prepareSmtSessionCommand(sessionScope, command, cancellation).also { committed = true }
+        } finally {
+            if (!committed) sessionScope.rollback(mark)
+        }
         prepared.forEachIndexed { index, normalized ->
             val named = index != prepared.lastIndex
             val assertion = command.items.getOrNull(1)?.takeIf { head == "assert" && !named }
             val global = enabled(":global-declarations") && (named || head !in setOf("assert", "minimize", "maximize"))
             declarationScope(global).entries += Entry(normalized, global, assertion, named)
         }
+        if (head == "minimize" || head == "maximize") objectiveScopeLevel = scopes.lastIndex
     }
     private fun declarationScope(global: Boolean): Scope = if (global) scopes.first() else scopes.last()
-    private fun validateCurrent() = validate(commands(), cancellation)
+    private fun isDefaultValidator(): Boolean = validate === defaultSessionValidate
+    private fun newSessionScope(): SmtLibScope = SmtLibScope(cancellation, retainTerms = false)
 
     private fun setOption(command: SExpr.SList) {
         command.size(3)
@@ -303,11 +333,40 @@ class SmtLibSession(
         command.size(if (head == "check-sat") 1 else 2)
         val assumptions = if (head == "check-sat") emptyList() else
             (command.items[1] as? SExpr.SList)?.items ?: fail("expected assumption formulas")
-        val prepared = prepareSmtSessionQueries(commands(), assumptions, cancellation)
-        addQueryDefinitions(prepared.definitions)
-        val source = commands() + prepared.terms.map { SExpr.SList(listOf(SExpr.Atom("assert"), it)) }
-        validate(source, cancellation)
-        val solved = solve((source + SExpr.SList(listOf(SExpr.Atom("check-sat")))).joinToString("\n") { it.smtText() })
+        val mark = sessionScope.mark()
+        val global = enabled(":global-declarations")
+        val target = declarationScope(global)
+        val previousEntries = target.entries.size
+        var committed = false
+        val solved = try {
+            val prepared = if (assumptions.isEmpty()) {
+                null
+            } else {
+                prepareSmtSessionQueries(sessionScope, assumptions, cancellation).also { queries ->
+                    for (term in queries.terms) {
+                        if (sessionScope.termSort(term) != SmtSort.Bool) {
+                            fail("source symbol or expression sort is invalid in its lexical scope")
+                        }
+                    }
+                }
+            }
+            if (prepared != null && prepared.definitions.isNotEmpty()) {
+                target.entries += prepared.definitions.map { Entry(it, global, named = true) }
+            }
+            val source = if (prepared == null || prepared.terms.isEmpty()) {
+                commands()
+            } else {
+                commands() + prepared.terms.map { SExpr.SList(listOf(SExpr.Atom("assert"), it)) }
+            }
+            if (!isDefaultValidator()) validate(source, cancellation)
+            solve((source + SExpr.SList(listOf(SExpr.Atom("check-sat")))).joinToString("\n") { it.smtText() })
+                .also { committed = true }
+        } finally {
+            if (!committed) {
+                while (target.entries.size > previousEntries) target.entries.removeAt(target.entries.lastIndex)
+                sessionScope.rollback(mark)
+            }
+        }
         result = solved
         queryDefinitions.clear()
         started = true
@@ -321,10 +380,22 @@ class SmtLibSession(
         val terms = command.items[1] as? SExpr.SList ?: fail("get-value expects a term list")
         if (terms.items.isEmpty()) fail("get-value expects at least one term")
         val current = model()
-        val prepared = prepareSmtSessionQueries(commands(), terms.items, cancellation, current.abstractValues())
-        val definitions = queryDefinitions + prepared.definitions
-        val pairs = prepared.terms.mapIndexed { index, term ->
-            "(${terms.items[index].smtText()} ${current.evaluate(withQueryDefinitions(term, definitions))})"
+        val abstracts = current.abstractValues()
+        val mark = sessionScope.mark()
+        var committed = false
+        val prepared: SmtSessionQueries
+        val pairs: List<String>
+        try {
+            prepared = sessionScope.withModelValues(abstracts) {
+                prepareSmtSessionQueries(sessionScope, terms.items, cancellation)
+            }
+            val definitions = queryDefinitions + prepared.definitions
+            pairs = prepared.terms.mapIndexed { index, term ->
+                "(${terms.items[index].smtText()} ${current.evaluate(withQueryDefinitions(term, definitions))})"
+            }
+            committed = true
+        } finally {
+            if (!committed) sessionScope.rollback(mark)
         }
         addQueryDefinitions(prepared.definitions)
         queryDefinitions += prepared.definitions
@@ -383,21 +454,6 @@ class SmtLibSession(
     private fun checkpoint() {
         cancellation.charge(1)
         if (cancellation()) throw CancellationException("SMT session interrupted")
-    }
-    private fun save(): State = State(scopes.map { Scope(it.entries.toMutableList()) }, options.toMap(),
-        information.toMap(), logic, result, started, queryDefinitions.toList())
-    private fun restore(saved: State) {
-        scopes.clear()
-        scopes.addAll(saved.scopes)
-        options.clear()
-        options.putAll(saved.options)
-        information.clear()
-        information.putAll(saved.information)
-        logic = saved.logic
-        result = saved.result
-        started = saved.started
-        queryDefinitions.clear()
-        queryDefinitions.addAll(saved.queryDefinitions)
     }
     override fun close() = channels.close()
 
