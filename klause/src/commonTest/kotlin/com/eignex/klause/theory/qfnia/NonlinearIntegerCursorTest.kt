@@ -301,7 +301,7 @@ class NonlinearIntegerCursorTest {
             PolynomialCondition(),
         ).use { cursor ->
             var polls = 0
-            val first = cursor.runSlice(ExecutionControl { ++polls >= 10 })
+            val first = cursor.runSlice(ExecutionControl { ++polls >= 4 })
             assertNull(first)
             val resumed = requireNotNull(cursor.runSlice())
             assertIs<QfNraResult.Unsatisfiable>(resumed.result)
@@ -329,17 +329,21 @@ class NonlinearIntegerCursorTest {
             NonlinearIntegerParams(strategy = NonlinearIntegerStrategy.LOCAL_SEARCH, maximumCandidates = 1),
             PolynomialCondition(),
         ).use { cursor ->
-            var polls = 0
-            val paused = cursor.runSlice(ExecutionControl { ++polls >= 20 })
-            assertNull(paused)
-            val resumed = requireNotNull(cursor.runSlice())
-            val witness = assertIs<QfNraResult.Satisfiable>(resumed.result).assignment
+            var slices = 0
+            var completed: NonlinearIntegerExecution? = null
+            while (completed == null && slices < 1000) {
+                var polls = 0
+                slices++
+                completed = cursor.runSlice(ExecutionControl { ++polls >= 3 })
+            }
+            assertTrue(slices in 3..999)
+            val witness = assertIs<QfNraResult.Satisfiable>(requireNotNull(completed).result).assignment
             assertEquals(BigFraction.ZERO, witness.realValue(0).rational)
         }
     }
 
     @Test
-    fun `repeated short slice cancellations resume pending queries without exhausting iterators`() {
+    fun `constant short slice budget advances a pending polynomial query to completion`() {
         val parsed = SmtLibPolynomial.parse(
             "(declare-const x Int) (declare-const y Int) " +
                 "(assert (= (+ (* x x) (* y y) (- 5)) 0)) (assert (>= x 1)) (assert (>= y 2))",
@@ -359,17 +363,15 @@ class NonlinearIntegerCursorTest {
             NonlinearIntegerParams(strategy = NonlinearIntegerStrategy.SEARCH),
             PolynomialCondition(),
         ).use { cursor ->
-            var limit = 5
             var slices = 0
             var completed: NonlinearIntegerExecution? = null
-            while (completed == null) {
+            while (completed == null && slices < 1000) {
                 var polls = 0
                 slices++
-                completed = cursor.runSlice(ExecutionControl { ++polls >= limit })
-                limit *= 2
+                completed = cursor.runSlice(ExecutionControl { ++polls >= 3 })
             }
-            assertTrue(slices > 1)
-            val witness = assertIs<QfNraResult.Satisfiable>(completed.result).assignment
+            assertTrue(slices in 2..999)
+            val witness = assertIs<QfNraResult.Satisfiable>(requireNotNull(completed).result).assignment
             assertEquals(BigFraction.ONE, witness.realValue(0).rational)
             assertEquals(BigFraction.ofLong(2), witness.realValue(1).rational)
         }

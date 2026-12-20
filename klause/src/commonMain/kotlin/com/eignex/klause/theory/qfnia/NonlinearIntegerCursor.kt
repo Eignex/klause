@@ -12,7 +12,6 @@ import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialSelection
 import com.eignex.klause.theory.qfnra.PolynomialCondition
-import com.eignex.klause.theory.qfnra.PolynomialLpBounds
 import com.eignex.klause.theory.qfnra.PolynomialTheoryService
 import com.eignex.klause.theory.qfnra.QfNraAssignment
 import com.eignex.klause.theory.qfnra.QfNraReason
@@ -46,7 +45,6 @@ internal class NonlinearIntegerCursor(
     )
     private sealed interface QueryStep {
         data object Paused : QueryStep
-        data object SliceInterrupted : QueryStep
         class Done(val result: QfNraResult) : QueryStep
     }
 
@@ -56,8 +54,7 @@ internal class NonlinearIntegerCursor(
     private var activeSlice: ExecutionControl = ExecutionControl.Never
     private val sliceControl = ExecutionControl { activeSlice() }
     private val work = ArithmeticBudget(params.arithmetic.cancellation, params.arithmetic.maximumWork)
-    private val sliceWork = work or sliceControl
-    private val arithmetic = PolynomialArithmetic(sliceWork, params.arithmetic.polynomialLimits).also {
+    private val arithmetic = PolynomialArithmetic(work, params.arithmetic.polynomialLimits).also {
         work.execution = it.execution
     }
     private val invocation = PolynomialTheoryService(problem.formula, problem.boolCount, problem.numericCount)
@@ -76,8 +73,6 @@ internal class NonlinearIntegerCursor(
     private var pendingQuery: Iterator<QfNraResult?>? = null
     private var pendingCandidate: List<BigInt>? = null
     private var pendingRepair: PendingRepair? = null
-    private var pendingRelaxationWitness: QfNraResult.Satisfiable? = null
-    private var pendingCandidateWitness: QfNraResult.Satisfiable? = null
 
     val stats: NonlinearIntegerStats get() = NonlinearIntegerStats(
         candidates, moves, repairs, invocation.queries, polynomialStats(),
@@ -95,6 +90,7 @@ internal class NonlinearIntegerCursor(
         val start = candidates
         activeSlice = cancellation
         try {
+            var freshSlice = true
             if (stage != Stage.SEARCH) {
                 val initResult = advanceInitialize()
                 if (initResult != null) {
@@ -102,9 +98,11 @@ internal class NonlinearIntegerCursor(
                 } else if (stage != Stage.SEARCH) {
                     return null
                 }
+                freshSlice = false
             }
             while (terminal == null && candidates < params.maximumCandidates) {
-                if (activeSlice() || candidates - start >= maximumCandidates) return null
+                if ((!freshSlice && activeSlice()) || candidates - start >= maximumCandidates) return null
+                freshSlice = false
                 arithmetic.step()
                 if (pendingRepair != null) {
                     if (!advanceRepair()) return null
@@ -137,7 +135,6 @@ internal class NonlinearIntegerCursor(
             }
             if (terminal == null) terminal = unknown()
         } catch (_: PolynomialInterrupted) {
-            if (!work() && activeSlice()) return null
             terminal = unknown()
         } catch (stop: PolynomialResourceLimit) {
             terminal = QfNraResult.Unknown(QfNraReason.ResourceLimit, polynomialStats(), stop.resource)
@@ -148,29 +145,26 @@ internal class NonlinearIntegerCursor(
     }
 
     private fun advanceInitialize(): QfNraResult? {
+        var fresh = true
         if (stage == Stage.INTEGER_BOUNDS) {
             arithmetic.step()
             if (params.maximumCandidates == 0L && !relaxWithoutCandidates) return unknown()
             condition = problem.integerBounds(condition, arithmetic)
             stage = Stage.ENVELOPE_BOUNDS
+            fresh = false
         }
         if (stage == Stage.ENVELOPE_BOUNDS) {
-            if (activeSlice()) return null
+            if (!fresh && activeSlice()) return null
+            fresh = false
             val deductionWork = params.arithmetic.maximumWork?.let { (it - work.spent).coerceAtLeast(0L) / 4 }
-            var envelopes: PolynomialLpBounds? = null
-            try {
-                arithmetic.execution.handoff {
-                    envelopes = invocation.bounds(
-                        condition,
-                        coordinates.toSet(),
-                        cancellation = sliceControl,
-                        workAllowance = deductionWork,
-                    )
-                }
-            } catch (interrupted: PolynomialInterrupted) {
-                if (envelopes == null) throw interrupted
+            val bounds = arithmetic.execution.handoff {
+                invocation.bounds(
+                    condition,
+                    coordinates.toSet(),
+                    cancellation = sliceControl,
+                    workAllowance = deductionWork,
+                )
             }
-            val bounds = requireNotNull(envelopes)
             if (bounds.stopped) {
                 if (work()) return unknown()
                 stage = Stage.SEEDS
@@ -197,7 +191,8 @@ internal class NonlinearIntegerCursor(
             stage = Stage.SEEDS
         }
         if (stage == Stage.SEEDS) {
-            if (activeSlice()) return null
+            if (!fresh && activeSlice()) return null
+            fresh = false
             current = current.mapIndexed(::bounded)
             hints = (sourceIntegerHints(problem.formula, arithmetic) +
                 (condition.lower.values + condition.upper.values).map { it.ceilInteger() }).distinct()
@@ -210,18 +205,9 @@ internal class NonlinearIntegerCursor(
             ) Stage.RELAXATION else Stage.SEARCH
         }
         if (stage == Stage.RELAXATION) {
-            val witness = pendingRelaxationWitness
-            if (witness != null) {
-                if (integral(witness.assignment) && checked(witness.assignment)) {
-                    pendingRelaxationWitness = null
-                    return witness
-                }
-                pendingRelaxationWitness = null
-                stage = Stage.SEARCH
-                return null
-            }
+            if (!fresh && activeSlice()) return null
             when (val step = advanceQuery()) {
-                QueryStep.Paused, QueryStep.SliceInterrupted -> return null
+                QueryStep.Paused -> return null
                 is QueryStep.Done -> when (val relaxed = step.result) {
                     is QfNraResult.Unsatisfiable -> return relaxed
                     is QfNraResult.Unknown -> {
@@ -233,12 +219,7 @@ internal class NonlinearIntegerCursor(
                             integerNear(relaxed.assignment.realValue(id), arithmetic)
                         }
                         enumeration = (current + enumeration).distinct()
-                        pendingRelaxationWitness = relaxed
-                        if (integral(relaxed.assignment) && checked(relaxed.assignment)) {
-                            pendingRelaxationWitness = null
-                            return relaxed
-                        }
-                        pendingRelaxationWitness = null
+                        if (integral(relaxed.assignment) && checked(relaxed.assignment)) return relaxed
                     }
                 }
             }
@@ -253,8 +234,6 @@ internal class NonlinearIntegerCursor(
         pendingQuery = null
         pendingCandidate = null
         pendingRepair = null
-        pendingRelaxationWitness = null
-        pendingCandidateWitness = null
         visited.clear()
         hints = emptyList()
         enumeration = emptyList()
@@ -265,16 +244,6 @@ internal class NonlinearIntegerCursor(
 
     private fun advanceCandidate(): QfNraResult? {
         val candidate = requireNotNull(pendingCandidate)
-        val verified = pendingCandidateWitness
-        if (verified != null) {
-            check(integral(verified.assignment)) { "conditioned nonlinear integer witness is fractional" }
-            val valid = checked(verified.assignment)
-            pendingCandidateWitness = null
-            candidates++
-            visited.add(candidate)
-            pendingCandidate = null
-            return if (valid) verified else error("nonlinear source witness check failed")
-        }
         if (pendingQuery == null) {
             arithmetic.step()
             if (candidate in visited || candidate.indices.any { index ->
@@ -293,32 +262,21 @@ internal class NonlinearIntegerCursor(
             coordinates.indices.associate { coordinates[it] to BigFraction.of(candidate[it], BIG_ONE) }
         } else emptyMap()
         return when (val step = advanceQuery(fixed)) {
-            QueryStep.Paused, QueryStep.SliceInterrupted -> null
-            is QueryStep.Done -> when (val result = step.result) {
-                is QfNraResult.Satisfiable -> {
-                    pendingCandidateWitness = result
-                    check(integral(result.assignment)) { "conditioned nonlinear integer witness is fractional" }
-                    val valid = checked(result.assignment)
-                    pendingCandidateWitness = null
-                    candidates++
-                    visited.add(candidate)
-                    pendingCandidate = null
-                    if (valid) result else error("nonlinear source witness check failed")
-                }
-                is QfNraResult.Unknown -> {
-                    candidates++
-                    visited.add(candidate)
-                    pendingCandidate = null
-                    if (result.reason == QfNraReason.ResourceLimit && !work()) {
+            QueryStep.Paused -> null
+            is QueryStep.Done -> {
+                candidates++
+                visited.add(candidate)
+                pendingCandidate = null
+                when (val result = step.result) {
+                    is QfNraResult.Satisfiable -> {
+                        check(integral(result.assignment)) { "conditioned nonlinear integer witness is fractional" }
+                        if (checked(result.assignment)) result else error("nonlinear source witness check failed")
+                    }
+                    is QfNraResult.Unknown -> if (result.reason == QfNraReason.ResourceLimit && !work()) {
                         representationDecline = result
                         QfNraResult.Unsatisfiable(polynomialStats())
                     } else result
-                }
-                is QfNraResult.Unsatisfiable -> {
-                    candidates++
-                    visited.add(candidate)
-                    pendingCandidate = null
-                    result
+                    is QfNraResult.Unsatisfiable -> result
                 }
             }
         }
@@ -340,7 +298,7 @@ internal class NonlinearIntegerCursor(
     private fun advanceRepair(): Boolean {
         val repair = requireNotNull(pendingRepair)
         val guide = when (val step = advanceQuery(repair.fixed)) {
-            QueryStep.Paused, QueryStep.SliceInterrupted -> return false
+            QueryStep.Paused -> return false
             is QueryStep.Done -> step.result
         }
         when (guide) {
@@ -418,52 +376,20 @@ internal class NonlinearIntegerCursor(
         return value
     }
 
-    private fun openQuery(fixed: Map<Int, BigFraction>): Iterator<QfNraResult?>? {
-        if (activeSlice()) return null
-        val queryCondition = if (fixed.isEmpty()) condition else conditioned(fixed)
-        var opened: Iterator<QfNraResult?>? = null
-        try {
-            arithmetic.execution.handoff {
-                opened = invocation.prepareCheck(queryCondition, sliceControl).also { pendingQuery = it }
-            }
-        } catch (interrupted: PolynomialInterrupted) {
-            if (opened == null || work()) throw interrupted
-            return null
-        }
-        return requireNotNull(opened)
-    }
-
     private fun advanceQuery(fixed: Map<Int, BigFraction> = emptyMap()): QueryStep {
-        val query = pendingQuery ?: openQuery(fixed) ?: return QueryStep.Paused
+        val query = pendingQuery ?: run {
+            val queryCondition = if (fixed.isEmpty()) condition else conditioned(fixed)
+            arithmetic.execution.handoff {
+                // Keep slice pauses out of the query's own stop token so yield(null) pauses preserve its continuation.
+                invocation.prepareCheck(queryCondition).also { pendingQuery = it }
+            }
+        }
         while (true) {
+            val step = arithmetic.execution.handoff {
+                query.next().also { if (it != null) pendingQuery = null }
+            }
+            if (step != null) return QueryStep.Done(step)
             if (activeSlice() && !work()) return QueryStep.Paused
-            var result: QfNraResult? = null
-            var interruptedByHandoff = false
-            try {
-                arithmetic.execution.handoff {
-                    val step = query.next()
-                    if (step != null) pendingQuery = null
-                    result = step
-                }
-            } catch (interrupted: PolynomialInterrupted) {
-                if (result == null) {
-                    if (!work() && activeSlice()) return QueryStep.Paused
-                    throw interrupted
-                }
-                interruptedByHandoff = true
-            }
-            val outcome = result
-            if (outcome == null) {
-                if (activeSlice() && !work()) return QueryStep.Paused
-                continue
-            }
-            if (outcome is QfNraResult.Unknown && outcome.reason == QfNraReason.Interrupted &&
-                !work() && activeSlice()
-            ) {
-                return QueryStep.SliceInterrupted
-            }
-            if (interruptedByHandoff && work()) throw PolynomialInterrupted()
-            return QueryStep.Done(outcome)
         }
     }
 
