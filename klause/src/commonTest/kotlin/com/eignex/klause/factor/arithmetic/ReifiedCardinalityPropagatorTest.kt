@@ -140,14 +140,18 @@ class ReifiedCardinalityPropagatorTest {
         val factor = ReifiedCardinality(aux, terms, min = 30_000, max = 70_000)
         val problem =
             Problem(numBoolVars = 4, numIntVars = 0, intDomains = emptyArray(), factors = arrayOf<Factor>(factor))
-        val deduction = PropagationReasonOracle.assertReasonsImply(problem, "weighted-reified-card-deduction") {
-            state ->
+        val deduction = PropagationReasonOracle.assertReasonsImply(
+            problem,
+            "weighted-reified-card-deduction",
+        ) { state ->
             state.pinBool(0, true) && state.pinBool(2, true)
         }
         assertEquals(Outcome.DEDUCTION, deduction)
 
-        val conflict = PropagationReasonOracle.assertReasonsImply(problem, "weighted-reified-card-conflict") {
-            state ->
+        val conflict = PropagationReasonOracle.assertReasonsImply(
+            problem,
+            "weighted-reified-card-conflict",
+        ) { state ->
             state.pinBool(0, true) && state.pinBool(1, true) && state.pinBool(2, true)
         }
         assertEquals(Outcome.CONFLICT, conflict)

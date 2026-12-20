@@ -101,8 +101,10 @@ class WideReifiedLinearPropagatorTest {
                     ),
                 ),
             )
-            val deduction = PropagationReasonOracle.assertReasonsImply(problem, "wide-reified-linear-$op-deduction") {
-                state ->
+            val deduction = PropagationReasonOracle.assertReasonsImply(
+                problem,
+                "wide-reified-linear-$op-deduction",
+            ) { state ->
                 state.pinBool(0, true) && when (op) {
                     LinearOp.LE, LinearOp.EQ ->
                         state.tightenIntMin(0, 2L) && state.excludeIntValue(1, 2L) && state.tightenIntMax(2, 1L)
@@ -114,8 +116,10 @@ class WideReifiedLinearPropagatorTest {
             }
             assertEquals(Outcome.DEDUCTION, deduction, "$op deduction")
 
-            val conflict = PropagationReasonOracle.assertReasonsImply(problem, "wide-reified-linear-$op-conflict") {
-                state ->
+            val conflict = PropagationReasonOracle.assertReasonsImply(
+                problem,
+                "wide-reified-linear-$op-conflict",
+            ) { state ->
                 state.pinBool(0, true) && when (op) {
                     LinearOp.LE, LinearOp.EQ ->
                         state.tightenIntMin(0, 2L) && state.tightenIntMax(1, 0L) && state.excludeIntValue(2, 1L)

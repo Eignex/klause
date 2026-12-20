@@ -34,8 +34,10 @@ class ArrayMinMaxTest {
                 intDomains = Array(4) { IntDomain(0, 3) },
                 factors = arrayOf<Factor>(ArrayMinMax(result = 0, xs = intArrayOf(1, 2, 3), max = max)),
             )
-            val deduction = PropagationReasonOracle.assertReasonsImply(problem, "array-minmax-$max-deduction") {
-                state ->
+            val deduction = PropagationReasonOracle.assertReasonsImply(
+                problem,
+                "array-minmax-$max-deduction",
+            ) { state ->
                 if (max) {
                     state.tightenIntMin(1, 2L) && state.excludeIntValue(0, 2L) && state.tightenIntMax(2, 1L)
                 } else {
@@ -44,8 +46,10 @@ class ArrayMinMaxTest {
             }
             assertEquals(Outcome.DEDUCTION, deduction, "max=$max deduction")
 
-            val conflict = PropagationReasonOracle.assertReasonsImply(problem, "array-minmax-$max-conflict") {
-                state ->
+            val conflict = PropagationReasonOracle.assertReasonsImply(
+                problem,
+                "array-minmax-$max-conflict",
+            ) { state ->
                 if (max) {
                     state.tightenIntMin(1, 2L) && state.tightenIntMax(0, 1L)
                 } else {

@@ -204,7 +204,7 @@ class NValuePropagatorTest {
         assertEquals(
             Outcome.DEDUCTION,
             PropagationReasonOracle.assertReasonsImply(atMostProblem, "nvalue-AtMost-deduction") { state ->
-                state.setInt(0, 0) && state.setInt(1, 1) && state.setInt(4, 2)
+                state.setInt(0, 0) && state.setInt(1, 1) && state.setInt(2, 2)
             },
         )
         assertEquals(
