@@ -71,6 +71,13 @@ internal class LpScalingView private constructor(
     fun rhsD(row: Int): Double = rhs[row]
     fun costD(column: Int): Double = cost[column]
     fun sharesCostsWith(other: LpScalingView): Boolean = cost === other.cost
+
+    fun prefixScaleVersion(prefixRows: Int = m, prefixCols: Int = n): Long =
+        scaleVersion(rowExponents, columnExponents, prefixRows, prefixCols)
+
+    fun matchesScalePrefix(prefixRows: Int, prefixCols: Int, expectedVersion: Long): Boolean =
+        prefixRows in 0..rowExponents.size && prefixCols in 0..n &&
+            prefixScaleVersion(prefixRows, prefixCols) == expectedVersion
     fun lowerD(column: Int): Double = lower[column]
     fun upperD(column: Int): Double = upper[column]
 
@@ -604,11 +611,16 @@ private fun scalePowerOfTwo(value: Double, exponent: Int): Double {
 
 private fun Double.isSubnormal(): Boolean = this != 0.0 && ((toRawBits() ushr 52) and 0x7ffL) == 0L
 
-private fun scaleVersion(rows: IntArray, columns: IntArray): Long {
+private fun scaleVersion(
+    rows: IntArray,
+    columns: IntArray,
+    rowCount: Int = rows.size,
+    colCount: Int = columns.size,
+): Long {
     var hash = -3750763034362895579L
-    for (value in rows) hash = (hash xor value.toLong()) * 1099511628211L
+    for (i in 0 until rowCount) hash = (hash xor rows[i].toLong()) * 1099511628211L
     hash = (hash xor -1L) * 1099511628211L
-    for (value in columns) hash = (hash xor value.toLong()) * 1099511628211L
+    for (j in 0 until colCount) hash = (hash xor columns[j].toLong()) * 1099511628211L
     return hash
 }
 

@@ -7,6 +7,7 @@ internal interface DualBasisOperations : SimplexPhasePricing {
     fun dotColumn(values: DoubleArray, column: Int): Double
     fun basicValues(out: DoubleArray): DoubleArray
     fun pivotalRow(row: Int): IndexedVector
+    fun weightFtran(pivotRow: IndexedVector): IndexedVector
     fun spike(column: Int): IndexedVector
     fun refactorAtSafePoint(): SimplexBasisRefactor?
     fun recoverNumerically(): SimplexBasisRefactor

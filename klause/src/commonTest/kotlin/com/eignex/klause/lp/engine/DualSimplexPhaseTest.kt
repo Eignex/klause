@@ -19,23 +19,26 @@ class DualSimplexPhaseTest {
         val compact = compactChainModel(firstLower = 1L, lastUpper = 10L)
         val exact = assertNotNull(LpExactState(assertNotNull(compact.authoritativeModel())).toWorkingModel())
         assertNull(compact.exactState)
-        var ftranCalls = 0
+        var totalFtranCalls = 0
         val compactResult = RevisedSimplex(
             compact,
             basisSolverFactory = { matrix ->
                 val delegate = KotlinBasisSolver(matrix)
                 object : BasisSolver by delegate {
                     override fun ftran(x: IndexedVector, expectedDensity: Double) {
-                        ftranCalls++
+                        totalFtranCalls++
                         delegate.ftran(x, expectedDensity)
                     }
                 }
             },
         ).use { solver ->
+            solver.enableProgressTrace()
             val result = assertNotNull(solver.solve())
+            val trace = assertNotNull(solver.progressTrace)
             assertTrue(solver.lastMetrics.dualLeavingIndexedSelections > 0L)
             assertTrue(solver.lastMetrics.dualLeavingRowsInspected < 3L * compact.m)
-            assertEquals(result.pivots + 2, ftranCalls)
+            assertEquals(2, trace.basisSolves[SimplexBasisOperation.DENSE_FTRAN])
+            assertTrue(totalFtranCalls <= 2 * result.pivots + 2)
             result
         }
         val exactResult = RevisedSimplex(exact).use { assertNotNull(it.solve()) }
@@ -174,6 +177,72 @@ class DualSimplexPhaseTest {
             assertTrue(full.optimal)
             assertTrue(abs(full.primal[6] - 1.0) <= 1e-7)
         }
+    }
+
+    @Test
+    fun `steepest edge weights should stay accurate across refactorizations without corrections`() {
+        val builder = LpBuilder()
+        val vars = IntArray(8) { builder.addVar(0L, 20L, cost = (it + 1).toLong()) }
+        for (row in 0 until 7) {
+            builder.addRow(intArrayOf(vars[row], vars[row + 1]), longArrayOf(2L, 3L), Relation.GE, 5L + row)
+        }
+        builder.addRow(intArrayOf(vars[0], vars[3], vars[7]), longArrayOf(1L, 2L, 1L), Relation.GE, 10L)
+        val model = builder.build(Sense.MINIMIZE)
+
+        RevisedSimplex(
+            model,
+            refactorUpdateLimit = 2,
+            scalingOptions = LpScalingOptions(enabled = false),
+        ).use { solver ->
+            val result = assertNotNull(solver.solve())
+            val checked = verifyExactBasis(model, result.basis)
+
+            assertTrue(result.optimal)
+            assertTrue(result.refactorizations >= 2)
+            assertEquals(0, solver.lastDevexWeightCorrections)
+            assertNotNull(result.basis.dualWeights)
+            assertTrue(checked.complementary)
+            assertEquals(assertNotNull(checked.bound).value.toDouble(), result.objective, 1e-9)
+        }
+    }
+
+    @Test
+    fun `extended basis should retain steepest edge weights for existing rows`() {
+        val baseBuilder = LpBuilder().apply {
+            val x = addVar(0L, 10L, cost = 1L)
+            val y = addVar(0L, 10L, cost = 2L)
+            addRow(intArrayOf(x, y), longArrayOf(2L, 1L), Relation.GE, 3L)
+            addRow(intArrayOf(x, y), longArrayOf(1L, 3L), Relation.GE, 4L)
+        }
+        val baseModel = baseBuilder.build(Sense.MINIMIZE)
+        val baseExact = assertNotNull(baseModel.authoritativeModel())
+        val baseResult = RevisedSimplex(
+            baseModel,
+            scalingOptions = LpScalingOptions(enabled = false),
+        ).use { assertNotNull(it.solve()) }
+        val baseWeights = assertNotNull(baseResult.basis.dualWeights)
+
+        val extendedBuilder = LpBuilder().apply {
+            val x = addVar(0L, 10L, cost = 1L)
+            val y = addVar(0L, 10L, cost = 2L)
+            addRow(intArrayOf(x, y), longArrayOf(2L, 1L), Relation.GE, 3L)
+            addRow(intArrayOf(x, y), longArrayOf(1L, 3L), Relation.GE, 4L)
+            addRow(intArrayOf(x, y), longArrayOf(1L, 1L), Relation.GE, 2L)
+        }
+        val extendedModel = extendedBuilder.build(Sense.MINIMIZE)
+        val extendedExact = assertNotNull(extendedModel.authoritativeModel())
+        val extendedBasis = assertNotNull(baseResult.basis.extended(baseExact, extendedExact))
+        val carriedWeights = assertNotNull(extendedBasis.dualWeights)
+
+        assertEquals(3, carriedWeights.size)
+        assertEquals(baseWeights[0], carriedWeights[0], 1e-12)
+        assertEquals(baseWeights[1], carriedWeights[1], 1e-12)
+        assertEquals(1.0, carriedWeights[2], 1e-12)
+        val extendedResult = RevisedSimplex(
+            extendedModel,
+            scalingOptions = LpScalingOptions(enabled = false),
+        ).use { assertNotNull(it.solve(extendedBasis)) }
+        assertTrue(extendedResult.optimal)
     }
 
     private fun compactChainModel(firstLower: Long, lastUpper: Long, paddingRows: Int = 62): LpModel =

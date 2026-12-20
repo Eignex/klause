@@ -185,7 +185,12 @@ class RevisedSimplexCyclingTest {
     @Test
     fun `stopping during dual cost perturbation should withhold the truncated bound`() {
         val lp = degenerateSetPartitioning()
-        RevisedSimplex(lp, iterationLimit = 140).use { solver ->
+        val fullPivots = RevisedSimplex(lp).use { solver ->
+            assertNotNull(solver.solve())
+            assertTrue(solver.lastNumericalMetrics.dualPerturbations >= 1)
+            solver.lastPivots
+        }
+        RevisedSimplex(lp, iterationLimit = fullPivots - 1).use { solver ->
             val result = solver.solve()
 
             assertNull(result)
@@ -197,7 +202,7 @@ class RevisedSimplexCyclingTest {
 
     @Test
     fun `dual stall recovery should certify infeasibility on an infeasible degenerate lp`() {
-        val lp = degenerateSetPartitioning(maxTotalSelected = 8L)
+        val lp = degenerateSetPartitioning(rows = 48, cols = 220, maxTotalSelected = 11L)
         RevisedSimplex(lp, iterationLimit = 400).use { solver ->
             val result = solver.solve()
             val certified = certifyLpResult(lp, solver, result)

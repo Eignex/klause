@@ -285,6 +285,7 @@ internal class RevisedSimplex(
             this@RevisedSimplex.pivotalRow(row)
             return pivotEtaVec
         }
+        override fun weightFtran(pivotRow: IndexedVector): IndexedVector = this@RevisedSimplex.weightFtran(pivotRow)
         override fun spike(column: Int): IndexedVector {
             this@RevisedSimplex.spike(column)
             return spikeVec
@@ -445,6 +446,7 @@ internal class RevisedSimplex(
     // Fed from the previous iteration's FTRAN and BTRAN results to steer the solver's sweep choice.
     private var ftranDensity = 1.0
     private var btranDensity = 1.0
+    private var dseFtranDensity = 1.0
 
     // Null on any failure other than dual unboundedness, so the caller only prunes on a genuine infeasibility.
     override var infeasibleBasis: Basis? = null
@@ -673,6 +675,12 @@ internal class RevisedSimplex(
             hasImportedFactors = true
             importedFactorEntries = checkNotNull(basisLifecycle.current).nnz.toLong()
             recordFactorization(checkNotNull(basisLifecycle.current), basisChanged = false)
+            val weights = copied.dualWeights
+            if (weights != null && weights.size == m) {
+                pricingState.installSteepestEdge(weights)
+            } else if (!pricingState.weightsValid) {
+                pricingState.initDevex()
+            }
             return@profiled SimplexBasisRefactor.UNCHANGED
         }
         observations.refactorizations++
@@ -779,6 +787,7 @@ internal class RevisedSimplex(
             solver.rcond,
             basisChanged,
         )
+        if (basisChanged) pricingState.invalidateWeights()
         pendingSolveQuality = null
     }
 
@@ -807,7 +816,8 @@ internal class RevisedSimplex(
         floatRecession = null
         ftranDensity = 1.0
         btranDensity = 1.0
-        resetGamma()
+        dseFtranDensity = 1.0
+        pricingState.invalidateWeights()
         basisLifecycle.kept = false
     }
 
@@ -961,6 +971,20 @@ internal class RevisedSimplex(
         btranDensity = pivotEtaVec.density
     }
 
+    // τ = B⁻¹ ρ for exact dual steepest-edge updates, charged by hypersparse support without triggering quality
+    // samples.
+    private fun weightFtran(pivotRow: IndexedVector): IndexedVector {
+        val rhsCount = pivotRow.count
+        pricingSpikeVec.copyFrom(pivotRow)
+        val solver = solver()
+        profiled(SimplexProfilePhase.FTRAN) { solver.ftran(pricingSpikeVec, dseFtranDensity) }
+        val charge = 2L * (rhsCount + pricingSpikeVec.count) + solver.updateCount.toLong() + 1L
+        work.add(charge)
+        progressTrace?.basisSolve(SimplexBasisOperation.WEIGHT_FTRAN, charge)
+        dseFtranDensity = pricingSpikeVec.density
+        return pricingSpikeVec
+    }
+
     // `basicVar` must already name the new basis, since a rebuild here factorizes it. `withPivotEta` offers
     // `pivotEtaVec`, which a dual pivot has in hand and a primal one does not.
     private fun foldPivot(r: Int, q: Int, leaving: Int, withPivotEta: Boolean): PivotFold {
@@ -1024,7 +1048,26 @@ internal class RevisedSimplex(
     private fun objectiveCostColumn(): Int =
         objectiveCostColumn ?: numerical.objectiveCostColumn().also { objectiveCostColumn = it }
 
-    private fun resetGamma() = pricingState.resetReference()
+    private fun captureBasis(captureEligible: Boolean): Basis = Basis(
+        basicVar.copyOf(),
+        status.copyOf(),
+        captureEligible = captureEligible,
+        dualWeights = pricingState.exportWeights(),
+        weightScaleVersion = numerical.prefixScaleVersion(),
+        weightPrefixRows = m,
+        weightPrefixCols = n,
+    )
+
+    private fun isAllLogicalBasis(): Boolean {
+        for (i in 0 until m) if (basicVar[i] != model.slackCol(i)) return false
+        return true
+    }
+
+    private fun ensureDualPricingWeights() {
+        if (!pricingState.weightsValid) {
+            if (isAllLogicalBasis()) pricingState.initSteepestEdge() else pricingState.initDevex()
+        }
+    }
 
     // Bound tightening keeps a parent's optimal basis dual-feasible, so a warm solve resumes in a few pivots. A
     // mismatched or singular warm basis falls back to a cold start, so reuse is sound whatever its origin.
@@ -1193,7 +1236,7 @@ internal class RevisedSimplex(
         val remaining = staging.startConstruction()
         val matrix = matrixView()
         val copy = SimplexFactorCopy(matrix.columns, factors, warm.basicVars,
-            basisLifecycle.columns, basisLifecycle.unitRows)
+            basisLifecycle.columns, basisLifecycle.unitRows, pricingState.exportWeights())
         return LpScalarFork {
             RevisedSimplex(next, token, refactorUpdateLimit, iterationLimit, remaining,
                 trackDegeneracy, basisSolverFactory, forkPricing, reuseRationalOrder, scalingOptions,
@@ -1211,7 +1254,7 @@ internal class RevisedSimplex(
         ) {
             return null
         }
-        return Basis(basicVar.copyOf(), status.copyOf(), captureEligible = false)
+        return captureBasis(captureEligible = false)
     }
 
     private fun prepareSourceBasis(warm: Basis?, token: ExecutionControl): Basis? {
@@ -1223,6 +1266,7 @@ internal class RevisedSimplex(
         resetSolveState(false)
         basisLifecycle.kept = false
         basicValueCache.invalidate()
+        pricingState.invalidateWeights()
         if (model.exactState == null || token()) return null
         solveControl.stopToken = token
         return try {
@@ -1242,7 +1286,7 @@ internal class RevisedSimplex(
                 null
             } else {
                 basisLifecycle.kept = true
-                Basis(basicVar.copyOf(), status.copyOf(), captureEligible = false)
+                captureBasis(captureEligible = false)
             }
         } catch (primary: BasisArithmeticException) {
             if (repairCallbackFailure === primary) rethrowRepairCallback(primary)
@@ -1765,7 +1809,7 @@ internal class RevisedSimplex(
                 return solvePrimalCore(null, reuse = true, reset = false, progress = progress)
             }
         }
-        resetGamma()
+        ensureDualPricingWeights()
         // Bounds stay fixed for this solve; the leaving scan otherwise reads every basic column from the
         // exact model on every iteration. Artificial sides count as finite until they are dropped.
         val finite = if (m > 0 && model.exactState != null) dualBoundPresence.capture(model, artificialBounds) else null
@@ -1815,7 +1859,7 @@ internal class RevisedSimplex(
             }
             DualPhaseResult.INFEASIBLE -> {
                 costPerturbation.clear()
-                infeasibleBasis = Basis(basicVar.copyOf(), status.copyOf(), captureEligible = basisCaptureEligible)
+                infeasibleBasis = captureBasis(captureEligible = basisCaptureEligible)
                 infeasibleRow = dualPhase.infeasibleRow
                 infeasibleRay = DoubleArray(m) { numerical.sourceDual(it, pivotEtaVec[it]) }
                 basisLifecycle.kept = !feasibilityOnly
@@ -2202,6 +2246,7 @@ internal class RevisedSimplex(
             status[evicted] = VarStatus.AT_LOWER
             basicVar[r] = sc
             status[sc] = VarStatus.BASIC
+            pricingState.invalidateWeights()
             observations.pivots++
             // No pivotal row here: this is a designated primal-style pivot, so the solver computes the
             // transposed solve itself if its update needs one.
@@ -2269,7 +2314,7 @@ internal class RevisedSimplex(
         basicValueCache.retain(model, numerical, status, beta)
         val obj = objectiveAt(beta)
         val primal = sourcePrimalPoint(beta)
-        val basis = Basis(basicVar.copyOf(), status.copyOf(), captureEligible = basisCaptureEligible)
+        val basis = captureBasis(captureEligible = basisCaptureEligible)
         optimalBasis = basis
         optimalPrimal = primal
         val scaledDuals = checkedDuals ?: duals()
@@ -2393,7 +2438,7 @@ internal class RevisedSimplex(
         val y = DoubleArray(m) { numerical.sourceDual(it, scaledDuals[it]) }
         recordSourceResiduals(beta, y)
         return@profiled FloatLpResult(
-            Basis(basicVar.copyOf(), status.copyOf(), captureEligible = basisCaptureEligible),
+            captureBasis(captureEligible = basisCaptureEligible),
             model.objectiveD(obj),
             y.copyOf(),
             primal,
@@ -2556,7 +2601,7 @@ internal class RevisedSimplex(
             val order = if (orderWork > 0L) basisLifecycle.current?.orderHint() else null
             val factors = copy?.let {
                 SimplexFactorCopy(probeMatrix.columns, it, basis.basicVars,
-                    basisLifecycle.columns, basisLifecycle.unitRows)
+                    basisLifecycle.columns, basisLifecycle.unitRows, pricingState.exportWeights())
             }
             RevisedSimplex(child, token, refactorUpdateLimit, iterationLimit, work, trackDegeneracy,
                 basisSolverFactory, pricing.copy(basisEntryLimit = minOf(pricing.basisEntryLimit, entries),
@@ -2622,7 +2667,7 @@ internal class RevisedSimplex(
                 val order = if (orderWork > 0L) basisLifecycle.current?.orderHint() else null
                 val factors = copy?.let {
                     SimplexFactorCopy(probeMatrix.columns, it, pointBasis.basicVars,
-                        basisLifecycle.columns, basisLifecycle.unitRows)
+                        basisLifecycle.columns, basisLifecycle.unitRows, pricingState.exportWeights())
                 }
                 RevisedSimplex(child, token, refactorUpdateLimit, iterationLimit, work, trackDegeneracy,
                     basisSolverFactory, pricing.copy(basisEntryLimit = minOf(pricing.basisEntryLimit, entries),
@@ -2921,12 +2966,21 @@ internal class RevisedSimplex(
         }
         warm.basicVars.copyInto(basicVar)
         warm.status.copyInto(status)
+        val weights = warm.dualWeights
+        if (weights != null && weights.size == m &&
+            numerical.matchesScalePrefix(warm.weightPrefixRows, warm.weightPrefixCols, warm.weightScaleVersion)
+        ) {
+            pricingState.installSteepestEdge(weights)
+        } else {
+            pricingState.initDevex()
+        }
         return true
     }
 
     // Returns whether the all-logical start is dual-feasible by inspection.
     private fun coldStart(): Boolean {
         exactBasisCache.clear()
+        pricingState.initSteepestEdge()
         var dualFeasible = true
         for (i in 0 until m) {
             val logical = model.slackCol(i)
@@ -3022,6 +3076,7 @@ internal class RevisedSimplex(
             return null
         }
         basisLifecycle.kept = false
+        pricingState.invalidateWeights()
         if (!reuse || !basisLifecycle.factorized) {
             if (warm == null || !tryWarmStart(warm)) {
                 lowerStart()

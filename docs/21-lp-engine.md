@@ -38,7 +38,10 @@ pruning authority. Heuristic directional costs can order alternatives.
 
 Cold starts can propose triangular bases before ordinary simplex repair. Primal
 feasibility repair minimizes basic-bound violations. Objective iteration optimizes
-the active costs. Dual simplex uses Devex pricing and bound-flipping ratio
+the active costs. Dual simplex uses exact steepest-edge weights from all-logical
+starts and carried bases (persisted across refactorizations, factor copies, and
+extended cut bases), falling back to verified Devex when weight solves stay
+dense or carried weights are unavailable, paired with bound-flipping ratio
 selection. Sparse spikes and pivotal rows update values and prices across
 pivots, with fresh solves required before terminal feasibility and pricing
 claims. Budget stops may retain an iterate for downstream bound checking.
