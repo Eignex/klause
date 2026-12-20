@@ -6,6 +6,7 @@ internal class LpNodeQueryFunding(private val opsPerNode: Long, warmup: Int) {
         if (opsPerNode > Long.MAX_VALUE / count) Long.MAX_VALUE else opsPerNode * count
     }
     private var credit = capacity
+
     // The first observation establishes the baseline after setup. Later deltas include
     // intervening guidance and maintenance; an overshoot remains debt until node credit repays it.
     private var observedWork = -1L

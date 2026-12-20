@@ -32,6 +32,7 @@ internal class SmtLibScope(private val cancellation: ExecutionControl,
         class Combine(val head: String, val count: Int, val signature: Signature?,
             val qualification: SmtSort? = null, val indexed: SExpr.SList? = null) : Frame
         class Let(val names: List<String>, val body: SExpr, val locals: Locals?) : Frame
+
         // Reuse the evaluation cursor across a single binding's value and body while
         // the continuation retains the enclosing scope for parallel let semantics.
         class SingleLet(val name: String, val body: SExpr, val locals: Locals?, val cursor: Evaluate) : Frame

@@ -1068,6 +1068,7 @@ class Portfolio(
 
         private val productive = BooleanArray(workers.size)
         private val trialStarted = BooleanArray(workers.size)
+
         // Auxiliary incumbent trials must be able to complete private setup without exhausting
         // their separate bounded search evaluation or growing the ordinary slice ladder.
         private val trialPreparationTime = Array(workers.size) { Duration.ZERO }

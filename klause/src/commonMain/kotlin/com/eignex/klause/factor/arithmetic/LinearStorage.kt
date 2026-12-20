@@ -296,6 +296,7 @@ private fun buildAuthoredToleranceRows(
     rows: List<LinearRow>,
 ): List<LinearRow> {
     val totalTerms = boolLits.size + intVars.size + realVars.size
+
     // Different authored row sides may have different divisors; each keeps its source scale.
     fun rescaled(row: LinearRow, divisor: BigInt): LinearRow {
         if (divisor == BIG_ONE) return row

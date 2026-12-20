@@ -164,6 +164,7 @@ internal class LiveQfLraSystem(
         if (lower.value != upper.value) return@mapIndexedNotNull null
         index to FixedSmtColumn(lower.value + column.origin.value, SearchAtomPremise.All(emptyList()))
     }.toMap()
+
     // The slot pool keeps definitions independent of thresholds and guard choices,
     // so siblings can reuse the same matrix columns after their bounds retract.
     private val canonicalTerms = ExactRowTermPool()
