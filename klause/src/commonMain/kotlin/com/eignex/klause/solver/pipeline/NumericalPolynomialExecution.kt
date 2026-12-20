@@ -17,7 +17,6 @@ import com.eignex.klause.ir.SourceLogarithmFunction
 import com.eignex.klause.ir.SourceLogisticFunction
 import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.ir.Term
-import com.eignex.klause.lp.relaxation.NumericalEnvelopeResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceValue
@@ -128,7 +127,6 @@ private class NumericalPolynomialExecution(
             maximize = invocation.maximizeSourceObjective,
             assumptions = backtrack.assumptions,
             quadraticSource = quadraticSource,
-            feasibilityTol = absoluteFeasibility,
         )) {
             SpatialBnbGraphResult.Infeasible -> return true
             is SpatialBnbGraphResult.Ready -> {
@@ -168,7 +166,7 @@ private class NumericalPolynomialExecution(
                         if (leaf != null) {
                             val rayPoint = DoubleArray(model.source.numRealVars) { primal[build.realOffset + it] }
                             val rayDir = DoubleArray(model.source.numRealVars) { direction[build.realOffset + it] }
-                            if (considerRay(leaf, NumericalEnvelopeResult.Recession(rayPoint, rayDir), plan)) {
+                            if (considerRay(leaf, rayPoint, rayDir, plan)) {
                                 unbounded
                             } else null
                         } else null
@@ -209,7 +207,8 @@ private class NumericalPolynomialExecution(
 
     private fun considerRay(
         leaf: Sample,
-        ray: NumericalEnvelopeResult.Recession,
+        rayPoint: DoubleArray,
+        rayDir: DoubleArray,
         plan: NumericalLogisticRecession,
     ): Boolean {
         val source = checkNotNull(quadraticSource)
@@ -221,14 +220,14 @@ private class NumericalPolynomialExecution(
         for ((column, term) in columns.withIndex()) {
             if (Term.isReal(term)) {
                 val id = Term.realVar(term)
-                point[column] = ray.point[id]
-                direction[column] = ray.direction[id]
+                point[column] = rayPoint[id]
+                direction[column] = rayDir[id]
             } else {
                 point[column] = leaf.intValue(Term.intVar(term)).toDouble()
             }
         }
         fun candidate(anchor: DoubleArray): Sample {
-            val reals = ray.point.copyOf(model.source.numRealVars)
+            val reals = rayPoint.copyOf(model.source.numRealVars)
             for ((column, term) in columns.withIndex()) {
                 if (Term.isReal(term)) reals[Term.realVar(term)] = anchor[column]
             }
@@ -402,15 +401,6 @@ private class NumericalPolynomialExecution(
         }
         return objective == null
     }
-
-    private fun closeBound(bound: Double): Boolean {
-        if (objective == null || !value.isFinite() || !bound.isFinite()) return false
-        if (bound < value - objectiveGap(value)) return false
-        closedBound = minOf(closedBound, bound)
-        return true
-    }
-
-    private fun objectiveGap(value: Double): Double = maxOf(absoluteGap, relativeGap * abs(value))
 
     fun result(complete: Boolean): SourceExecutionResult {
         val semantics = invocation.source.semantics

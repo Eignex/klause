@@ -47,7 +47,9 @@ class NonlinearRealWorkerAdapterTest {
             assertTrue(adapter.nativeWork > 0)
             assertIs<SolveResult.Unknown>(handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1))
         }
-        val unsliced = NonlinearRealWorkerAdapter.Transcendental(source, params, FiniteEngine.BACKTRACK).use { it.execute() }
+        val unsliced = NonlinearRealWorkerAdapter.Transcendental(source, params, FiniteEngine.BACKTRACK).use {
+            it.execute()
+        }
 
         assertIs<OpenTheoryResult.Unknown>(unsliced.result)
         assertEquals(unsliced.workSpent, adapter.nativeWork)
@@ -58,7 +60,11 @@ class NonlinearRealWorkerAdapterTest {
     @Test
     fun `closing an unused source worker should prevent opening a traversal`() {
         val source = TranscendentalProblem(TranscendentalFormula.Constant(true), emptyMap(), emptyMap(), emptyMap())
-        val adapter = NonlinearRealWorkerAdapter.Transcendental(source, TranscendentalTheoryParams(), FiniteEngine.BACKTRACK)
+        val adapter = NonlinearRealWorkerAdapter.Transcendental(
+            source,
+            TranscendentalTheoryParams(),
+            FiniteEngine.BACKTRACK,
+        )
         adapter.close()
 
         assertFailsWith<IllegalStateException> { adapter.completeHandle() }
@@ -73,7 +79,11 @@ class NonlinearRealWorkerAdapterTest {
             emptyMap(),
             mapOf("b" to 0),
         )
-        val adapter = NonlinearRealWorkerAdapter.Transcendental(source, TranscendentalTheoryParams(), FiniteEngine.BACKTRACK)
+        val adapter = NonlinearRealWorkerAdapter.Transcendental(
+            source,
+            TranscendentalTheoryParams(),
+            FiniteEngine.BACKTRACK,
+        )
 
         val sliced = adapter.completeHandle().use { handle ->
             assertNull(handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1))
@@ -83,7 +93,11 @@ class NonlinearRealWorkerAdapterTest {
             assertTrue(adapter.nativeWork > spent)
             result
         }
-        val unsliced = NonlinearRealWorkerAdapter.Transcendental(source, TranscendentalTheoryParams(), FiniteEngine.BACKTRACK)
+        val unsliced = NonlinearRealWorkerAdapter.Transcendental(
+            source,
+            TranscendentalTheoryParams(),
+            FiniteEngine.BACKTRACK,
+        )
         val result = unsliced.execute()
 
         assertEquals(true, sliced.assignment.boolValue(0))
@@ -95,7 +109,11 @@ class NonlinearRealWorkerAdapterTest {
     @Test
     fun `zero slice should spend no arithmetic before a later slice`() {
         val source = TranscendentalProblem(TranscendentalFormula.Constant(true), emptyMap(), emptyMap(), emptyMap())
-        val adapter = NonlinearRealWorkerAdapter.Transcendental(source, TranscendentalTheoryParams(), FiniteEngine.BACKTRACK)
+        val adapter = NonlinearRealWorkerAdapter.Transcendental(
+            source,
+            TranscendentalTheoryParams(),
+            FiniteEngine.BACKTRACK,
+        )
 
         adapter.completeHandle().use { handle ->
             assertNull(handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 0))
@@ -107,7 +125,11 @@ class NonlinearRealWorkerAdapterTest {
     @Test
     fun `lifetime cancellation should finish rather than pause an active handle`() {
         val source = TranscendentalProblem(TranscendentalFormula.Constant(true), emptyMap(), emptyMap(), emptyMap())
-        val adapter = NonlinearRealWorkerAdapter.Transcendental(source, TranscendentalTheoryParams(), FiniteEngine.BACKTRACK)
+        val adapter = NonlinearRealWorkerAdapter.Transcendental(
+            source,
+            TranscendentalTheoryParams(),
+            FiniteEngine.BACKTRACK,
+        )
 
         adapter.completeHandle().use { handle ->
             val result = assertIs<SolveResult.Unknown>(handle.runSlice(ExecutionControl { true }, Long.MAX_VALUE, 1))
@@ -121,7 +143,11 @@ class NonlinearRealWorkerAdapterTest {
     @Test
     fun `closing a pending handle should reject resumption without native work`() {
         val source = TranscendentalProblem(TranscendentalFormula.Constant(true), emptyMap(), emptyMap(), emptyMap())
-        val adapter = NonlinearRealWorkerAdapter.Transcendental(source, TranscendentalTheoryParams(), FiniteEngine.BACKTRACK)
+        val adapter = NonlinearRealWorkerAdapter.Transcendental(
+            source,
+            TranscendentalTheoryParams(),
+            FiniteEngine.BACKTRACK,
+        )
         val handle = adapter.completeHandle()
 
         handle.close()
@@ -141,7 +167,12 @@ class NonlinearRealWorkerAdapterTest {
         )
         val identity = ModelIdentity.of(source)
         val binding = EngineInvocation(source.prepareTranscendentalExecutionPlan(), identity)
-        val adapter = NonlinearRealWorkerAdapter.Transcendental(source, TranscendentalTheoryParams(), FiniteEngine.BACKTRACK, binding)
+        val adapter = NonlinearRealWorkerAdapter.Transcendental(
+            source,
+            TranscendentalTheoryParams(),
+            FiniteEngine.BACKTRACK,
+            binding,
+        )
         val sample = adapter.completeHandle().use { handle ->
             assertIs<SolveResult.Sat>(handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1)).assignment
         }

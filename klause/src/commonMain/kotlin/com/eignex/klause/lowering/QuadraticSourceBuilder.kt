@@ -8,9 +8,9 @@ import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.QuadraticSourceDefinition
-import com.eignex.klause.ir.SourceElementaryFunction
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceElementaryFunction
 import com.eignex.klause.ir.SourceFunctionResult
 import com.eignex.klause.ir.SourceNumericalFunction
 import com.eignex.klause.util.ExecutionControl

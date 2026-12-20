@@ -902,7 +902,13 @@ internal class BnbEngine(
                     incumbentObjective,
                     exactIncumbentObjective,
                     config.boundPruningTolerance,
-                ) || adapter.closesGap(incumbentObjective, exactIncumbentObjective, unresolvedBound, unresolvedExactBound)
+                ) ||
+                    adapter.closesGap(
+                        incumbentObjective,
+                        exactIncumbentObjective,
+                        unresolvedBound,
+                        unresolvedExactBound,
+                    )
                 )
         val result = when {
             stats.unresolvedLeaves > 0L && !unresolvedClosedByIncumbent -> BnbTerminal.Stopped(
@@ -936,7 +942,8 @@ internal class BnbEngine(
                     exactObjective = exactIncumbentObjective,
                     witness = bestWitness,
                     dualBound = effDual,
-                    exactDualBound = if (effDual < incumbentObjective) unresolvedExactBound else exactIncumbentObjective,
+                    exactDualBound = if (effDual <
+                        incumbentObjective) unresolvedExactBound else exactIncumbentObjective,
                     gapClosed = viaGap,
                 )
             }

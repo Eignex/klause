@@ -86,7 +86,8 @@ internal class MipNumericalExpressionCapture(
             MipExpressionOpcode.EXP -> Value.Column(graph.exponential(coordinate(first())))
             MipExpressionOpcode.LOG, MipExpressionOpcode.LOG2, MipExpressionOpcode.LOG10 -> logarithm(first(), opcode)
             MipExpressionOpcode.LOGISTIC -> Value.Column(graph.logistic(coordinate(first())))
-            MipExpressionOpcode.TANH -> Value.Column(graph.elementary(SourceElementaryFunction.TANH, coordinate(first())))
+            MipExpressionOpcode.TANH ->
+                Value.Column(graph.elementary(SourceElementaryFunction.TANH, coordinate(first())))
             MipExpressionOpcode.SIGNPOW -> signedPower(first(), second())
             MipExpressionOpcode.CONSTANT, MipExpressionOpcode.VARIABLE ->
                 error("nonlinear expression leaf has children")

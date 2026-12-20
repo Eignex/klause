@@ -1,7 +1,10 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
+import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.arithmetic.nonlinear.toNonlinearOperator
+import com.eignex.klause.arithmetic.polynomial.Monomial
+import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.transcendental.CircularFunction
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.bnb.BnbColumnKind
@@ -28,9 +31,9 @@ import com.eignex.klause.factor.arithmetic.RealFunction
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.LinearRowSet
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.PolynomialRealFormula
+import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.QuadraticSourceDefinition
-import com.eignex.klause.ir.SourceElementaryFunction
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.Assumptions
@@ -40,10 +43,16 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.SolveStatsSink
+import com.eignex.klause.solver.validation.marginRow
+import com.eignex.klause.solver.validation.statesStrictMargin
+import com.eignex.klause.solver.validation.strictMargin
+import com.eignex.klause.theory.qfnra.PolynomialAtom
+import com.eignex.klause.theory.qfnra.PolynomialBooleanCondition
+import com.eignex.klause.theory.qfnra.PolynomialEnvelopeColumns
+import com.eignex.klause.theory.qfnra.PolynomialFormula
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.bigIntOf
 import kotlin.math.abs
 import kotlin.math.nextDown
 import kotlin.math.nextUp
@@ -115,7 +124,6 @@ internal object SpatialBnbGraphBuilder {
         maximize: Boolean,
         assumptions: Assumptions,
         quadraticSource: PreparedLinearSource?,
-        feasibilityTol: Double,
     ): SpatialBnbGraphResult {
         val boolCount = problem.numBoolVars
         val intCount = problem.numIntVars
@@ -198,11 +206,15 @@ internal object SpatialBnbGraphBuilder {
             return id
         }
 
+        val strictMargin = problem.semantics.effective.feasibilityTolerance.strictMargin()
         for (factor in problem.factors) {
             when (factor) {
                 is Linear -> {
+                    val effective = if (factor.statesStrictMargin(strictMargin)) {
+                        factor.marginRow(strictMargin)
+                    } else factor
                     if (!emitLinearFactor(
-                            factor, boolOffset, intOffset, realOffset, feasibilityTol,
+                            effective, boolOffset, intOffset, realOffset,
                             ::addAuxBool, linearRows, guardedRows,
                         )
                     ) {
@@ -297,7 +309,7 @@ internal object SpatialBnbGraphBuilder {
                         else NonlinearOperator.Minimum(argCols.size)
                         ops.add(SpatialOpNode(nextOpId++, op, argCols, resCol))
                     } else {
-                        // Integer ArrayMinMax stays enforced by CP PropagationSession; add valid LP linear inequalities.
+                        // Integer ArrayMinMax stays enforced by CP PropagationSession; add valid LP inequalities.
                         val resCol = intOffset + factor.result
                         for (v in factor.xs) {
                             val vCol = intOffset + v
@@ -409,8 +421,11 @@ internal object SpatialBnbGraphBuilder {
                         }
                     }
                     is com.eignex.klause.ir.SourceEuclideanNorm -> {
-                        if (fn.result !in view.columns.indices || fn.inputs.any { it !in view.columns.indices }) continue
-                        val inCols = fn.inputs.mapNotNull { termToCol(view.columns[it], boolOffset, intOffset, realOffset) }
+                        if (fn.result !in view.columns.indices ||
+                            fn.inputs.any { it !in view.columns.indices }) continue
+                        val inCols = fn.inputs.mapNotNull {
+                            termToCol(view.columns[it], boolOffset, intOffset, realOffset)
+                        }
                         val resTerm = view.columns[fn.result]
                         val expReal = if (Term.isReal(resTerm)) expectedByResult[Term.realVar(resTerm)] else null
                         val outCol = expReal?.let { realOffset + it }
@@ -477,7 +492,6 @@ internal object SpatialBnbGraphBuilder {
         boolOffset: Int,
         intOffset: Int,
         realOffset: Int,
-        feasibilityTol: Double,
         addAuxBool: () -> Int,
         linearRows: MutableList<SpatialLinearRow>,
         guardedRows: MutableList<SpatialGuardedRow>,
@@ -614,8 +628,7 @@ internal object SpatialBnbGraphBuilder {
 
         if (excludedPoint != null) {
             // `a^T x != p` -> disjunction via auxiliary Boolean selector (left: < p, right: > p).
-            val margin = if (factor.realVars.isEmpty()) BigFraction.ONE
-            else BigFraction.ofDouble(maxOf(feasibilityTol * 0.5, 1e-12)) ?: BigFraction.ZERO
+            val margin = if (factor.realVars.isEmpty()) BigFraction.ONE else BigFraction.ZERO
             val leftRow = makeRow(null, excludedPoint - margin, lStrict = false, uStrict = margin.isZero)
             val rightRow = makeRow(excludedPoint + margin, null, lStrict = margin.isZero, uStrict = false)
             when (factor.reification) {
@@ -639,7 +652,11 @@ internal object SpatialBnbGraphBuilder {
                         SpatialLinearRow(
                             intArrayOf(aL, aR, actCol),
                             doubleArrayOf(1.0, 1.0, cAct),
-                            listOf(BigFraction.ONE, BigFraction.ONE, if (actPos) BigFraction.MINUS_ONE else BigFraction.ONE),
+                            listOf(
+                                BigFraction.ONE,
+                                BigFraction.ONE,
+                                if (actPos) BigFraction.MINUS_ONE else BigFraction.ONE,
+                            ),
                             lower = rhs,
                             exactLower = if (actPos) BigFraction.ZERO else BigFraction.ONE,
                         ),
@@ -660,7 +677,11 @@ internal object SpatialBnbGraphBuilder {
                         SpatialLinearRow(
                             intArrayOf(aL, aR, actCol),
                             doubleArrayOf(1.0, 1.0, cAct),
-                            listOf(BigFraction.ONE, BigFraction.ONE, if (actPos) BigFraction.MINUS_ONE else BigFraction.ONE),
+                            listOf(
+                                BigFraction.ONE,
+                                BigFraction.ONE,
+                                if (actPos) BigFraction.MINUS_ONE else BigFraction.ONE,
+                            ),
                             lower = rhs,
                             exactLower = if (actPos) BigFraction.ZERO else BigFraction.ONE,
                         ),
@@ -701,19 +722,26 @@ internal object SpatialBnbGraphBuilder {
                         SpatialLinearRow(
                             intArrayOf(aL, aR, actCol),
                             doubleArrayOf(1.0, 1.0, cAct),
-                            listOf(BigFraction.ONE, BigFraction.ONE, if (actPos) BigFraction.ONE else BigFraction.MINUS_ONE),
+                            listOf(
+                                BigFraction.ONE,
+                                BigFraction.ONE,
+                                if (actPos) BigFraction.ONE else BigFraction.MINUS_ONE,
+                            ),
                             lower = rhs,
                             exactLower = if (actPos) BigFraction.ONE else BigFraction.ZERO,
                         ),
                     )
                     guardedRows.add(
                         SpatialGuardedRow(
-                            aL, true, makeRow(null, loExact - margin, lStrict = false, uStrict = margin.isZero && !loStrict),
+                            aL, true, makeRow(null, loExact - margin, lStrict = false, uStrict =
+                                margin.isZero && !loStrict),
                         ),
                     )
                     guardedRows.add(
                         SpatialGuardedRow(
-                            aR, true, makeRow(hiExact + margin, null, lStrict = margin.isZero && !hiStrict, uStrict = false),
+                            aR,
+                            true,
+                            makeRow(hiExact + margin, null, lStrict = margin.isZero && !hiStrict, uStrict = false),
                         ),
                     )
                 }
@@ -797,5 +825,208 @@ internal fun runNumericalSpatialBnb(
                 )
             }
         }
+    }
+}
+
+internal enum class NumericalSpatialOutcome {
+    WITNESS,
+    EXHAUSTED,
+    UNDECIDED,
+}
+
+/**
+ * Satisfies or refutes a conditioned [PolynomialRealFormula] under positive feasibility tolerance
+ * by decomposing each Boolean region and disequality side into a [SpatialExpressionGraph] solved
+ * by the shared [BnbEngine] + [SpatialBnbAdapter].
+ */
+@Suppress("LongParameterList", "ReturnCount")
+internal fun solveNumericalPolynomialRegions(
+    formula: PolynomialRealFormula,
+    numericCount: Int,
+    bools: Map<Int, Boolean>,
+    boxes: List<RealBox>,
+    arithmetic: PolynomialArithmetic,
+    feasibilityTol: Double,
+    sink: SolveStatsSink,
+    stop: ExecutionControl,
+    remainingNodes: () -> Long,
+    spendNodes: (Long) -> Unit,
+    accept: (DoubleArray) -> Boolean,
+): NumericalSpatialOutcome {
+    val conditioned = PolynomialBooleanCondition.apply(formula, bools, arithmetic::step)
+    val normalized = PolynomialFormula.normalize(conditioned, arithmetic, sharePredicates = false)
+    val regions = normalized.booleanRegions(arithmetic, arithmeticPruning = false)
+    var undecided = false
+    while (regions.hasNext()) {
+        if (stop() || remainingNodes() <= 0L) return NumericalSpatialOutcome.UNDECIDED
+        val region = regions.next() ?: continue
+        val atoms = region.atoms.map { (id, positive) ->
+            arithmetic.step()
+            normalized.atoms[id].let { if (positive) it else it.complemented() }
+        }
+        for (side in disequalitySides(atoms, arithmetic)) {
+            if (stop() || remainingNodes() <= 0L) return NumericalSpatialOutcome.UNDECIDED
+            val graph = when (val built = buildPolynomialRegionGraph(side, numericCount, boxes, arithmetic)) {
+                is RegionGraphBuild.Ready -> built.graph
+                RegionGraphBuild.Infeasible -> continue
+                RegionGraphBuild.Unsupported -> {
+                    undecided = true
+                    continue
+                }
+            }
+            val config = SpatialBnbConfig(
+                numericalMode = true,
+                feasibilityTolerance = feasibilityTol,
+                satisfactionOnly = true,
+            )
+            val checker = SpatialWitnessChecker { point, _, _ ->
+                if (accept(point.copyOf(numericCount))) {
+                    SpatialWitnessOutcome.Accepted(0.0, null, Unit)
+                } else {
+                    SpatialWitnessOutcome.Rejected
+                }
+            }
+            val adapter = SpatialBnbAdapter.open(
+                graph = graph,
+                config = config,
+                witnessChecker = checker,
+                solveContext = LpSolveContext(numericalDeductions = true),
+                sink = sink,
+                stop = stop,
+            )
+            if (adapter == null) {
+                undecided = true
+                continue
+            }
+            val terminal = adapter.use {
+                val budget = remainingNodes()
+                if (budget <= 0L) return NumericalSpatialOutcome.UNDECIDED
+                val engine = BnbEngine(it, BnbConfig(boundPruningTolerance = 1e-7))
+                val before = engine.stats.nodesProcessed
+                val res = engine.runSlice(stop, Long.MAX_VALUE, budget)
+                val delta = (engine.stats.nodesProcessed - before).coerceAtLeast(1L)
+                spendNodes(delta)
+                res
+            }
+            when (terminal) {
+                is BnbTerminal.Optimal -> return NumericalSpatialOutcome.WITNESS
+                BnbTerminal.Infeasible -> Unit
+                else -> undecided = true
+            }
+        }
+    }
+    return if (undecided || stop()) NumericalSpatialOutcome.UNDECIDED else NumericalSpatialOutcome.EXHAUSTED
+}
+
+private sealed interface RegionGraphBuild {
+    data class Ready(val graph: SpatialExpressionGraph) : RegionGraphBuild
+    data object Infeasible : RegionGraphBuild
+    data object Unsupported : RegionGraphBuild
+}
+
+private fun buildPolynomialRegionGraph(
+    atoms: List<PolynomialAtom>,
+    numericCount: Int,
+    boxes: List<RealBox>,
+    arithmetic: PolynomialArithmetic,
+): RegionGraphBuild {
+    arithmetic.matrixCells(1, numericCount.toLong())
+    val columns = ArrayList<SpatialColumnSpec>(numericCount + 8)
+    for (i in 0 until numericCount) {
+        val b = boxes[i]
+        if (b.isEmpty) return RegionGraphBuild.Infeasible
+        columns.add(SpatialColumnSpec("x$i", BnbColumnKind.REAL, b.lower, b.upper))
+    }
+    val ops = ArrayList<SpatialOpNode>()
+    val lifts = PolynomialEnvelopeColumns(numericCount, arithmetic) { left, right, _ ->
+        val resCol = columns.size
+        columns.add(
+            SpatialColumnSpec("_p$resCol", BnbColumnKind.REAL, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY),
+        )
+        val op = if (left == right) {
+            SpatialOpNode(ops.size, NonlinearOperator.Square, intArrayOf(left), resCol)
+        } else {
+            SpatialOpNode(ops.size, NonlinearOperator.Product, intArrayOf(left, right), resCol)
+        }
+        ops.add(op)
+        resCol
+    }
+    val rows = ArrayList<SpatialLinearRow>(atoms.size)
+    for (atom in atoms) {
+        arithmetic.step()
+        val cols = IntArray(atom.polynomial.terms.size)
+        val coeffs = DoubleArray(cols.size)
+        var rhs = 0.0
+        var used = 0
+        for ((monomial, coefficient) in atom.polynomial.terms) {
+            arithmetic.step()
+            val v = coefficient.toDouble()
+            if (!v.isFinite() || (v == 0.0 && !coefficient.isZero)) return RegionGraphBuild.Unsupported
+            if (monomial == Monomial.ONE) {
+                rhs = -v
+            } else {
+                cols[used] = lifts.column(monomial)
+                coeffs[used++] = v
+            }
+        }
+        val lo = when (atom.relation) {
+            PolynomialRelation.GE, PolynomialRelation.GT, PolynomialRelation.EQ -> rhs
+            PolynomialRelation.LE, PolynomialRelation.LT -> Double.NEGATIVE_INFINITY
+            PolynomialRelation.NE -> return RegionGraphBuild.Unsupported
+        }
+        val hi = when (atom.relation) {
+            PolynomialRelation.LE, PolynomialRelation.LT, PolynomialRelation.EQ -> rhs
+            PolynomialRelation.GE, PolynomialRelation.GT -> Double.POSITIVE_INFINITY
+            PolynomialRelation.NE -> return RegionGraphBuild.Unsupported
+        }
+        val strictLo = atom.relation == PolynomialRelation.GT
+        val strictHi = atom.relation == PolynomialRelation.LT
+        if (used == 0) {
+            if ((lo.isFinite() && (0.0 < lo || (strictLo && 0.0 == lo))) ||
+                (hi.isFinite() && (0.0 > hi || (strictHi && 0.0 == hi)))
+            ) {
+                return RegionGraphBuild.Infeasible
+            }
+            continue
+        }
+        rows.add(
+            SpatialLinearRow(
+                columns = cols.copyOf(used),
+                coefficients = coeffs.copyOf(used),
+                lower = lo,
+                upper = hi,
+                strictLower = strictLo,
+                strictUpper = strictHi,
+            ),
+        )
+    }
+    return RegionGraphBuild.Ready(SpatialExpressionGraph(columns, rows, ops, objective = null))
+}
+
+private fun disequalitySides(
+    atoms: List<PolynomialAtom>,
+    arithmetic: PolynomialArithmetic,
+): Sequence<List<PolynomialAtom>> = sequence {
+    val disequalities = atoms.indices.filter { atoms[it].relation == PolynomialRelation.NE }
+    val sides = BooleanArray(disequalities.size)
+    val current = atoms.toMutableList()
+    for (index in disequalities) {
+        arithmetic.step()
+        current[index] = atoms[index].copy(relation = PolynomialRelation.LT)
+    }
+    while (true) {
+        arithmetic.step()
+        yield(current)
+        var cursor = sides.lastIndex
+        while (cursor >= 0 && sides[cursor]) {
+            arithmetic.step()
+            sides[cursor] = false
+            val index = disequalities[cursor--]
+            current[index] = atoms[index].copy(relation = PolynomialRelation.LT)
+        }
+        if (cursor < 0) break
+        sides[cursor] = true
+        val index = disequalities[cursor]
+        current[index] = atoms[index].copy(relation = PolynomialRelation.GT)
     }
 }

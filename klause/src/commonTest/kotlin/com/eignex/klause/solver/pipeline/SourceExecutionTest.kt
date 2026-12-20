@@ -919,7 +919,7 @@ class SourceExecutionTest {
     }
 
     @Test
-    fun `a numerical product whose operands remain open should stay undecided`() {
+    fun `a numerical product whose operands remain open should branch to a witness`() {
         val source = """
             var float: x; var float: y; var 1.0..1.0: p;
             constraint float_times(x, y, p);
@@ -927,7 +927,9 @@ class SourceExecutionTest {
         """.trimIndent()
 
         val execution = executeFlatZinc(source, SemanticOverrides(), NodeBudget(32))
-        assertIs<OpenTheoryResult.Unknown>(assertIs<SourceExecutionResult.Polynomial>(execution).result.result)
+        val sat = assertIs<OpenTheoryResult.Sat>(assertIs<SourceExecutionResult.Polynomial>(execution).result.result)
+        val sample = assertIs<OpenTheoryAssignment.Sampled>(sat.assignment).sample
+        assertEquals(1.0, sample.approximateRealValue(0) * sample.approximateRealValue(1), 1e-6)
     }
 
     @Test

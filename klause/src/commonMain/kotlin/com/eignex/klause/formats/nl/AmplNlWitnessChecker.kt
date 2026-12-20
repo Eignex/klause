@@ -3,13 +3,15 @@ package com.eignex.klause.formats.nl
 import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
 import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.arithmetic.nonlinear.RealBox
-import com.eignex.klause.arithmetic.nonlinear.outwardAddLower
 import com.eignex.klause.arithmetic.nonlinear.outwardAddUpper
 import com.eignex.util.io.ByteSource
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
 import com.eignex.util.io.lineSequence
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.magnitudeBitLength
+import com.eignex.util.numbers.unaryMinus
 import kotlin.math.abs
 import kotlin.math.round
 
@@ -170,20 +172,24 @@ internal object AmplNlWitnessChecker {
                     val idx = rec.recordIndex(commonLimit)
                     val linear = readTerms(rec.count(1), allowCommon = true, jacOffsets = false)
                     rec.count(2)
-                    val expr = parseExpr(records) ?: return AmplNlWitnessCheck.Unsupported("unsupported NL opcode in V$idx")
+                    val expr =
+                        parseExpr(records) ?: return AmplNlWitnessCheck.Unsupported("unsupported NL opcode in V$idx")
                     commonExprs[idx] = DirectCommon(linear, expr)
                 }
                 'C' -> {
                     val idx = rec.recordIndex(header.rows)
-                    bodies[idx] = parseExpr(records) ?: return AmplNlWitnessCheck.Unsupported("unsupported NL opcode in C$idx")
+                    bodies[idx] =
+                        parseExpr(records) ?: return AmplNlWitnessCheck.Unsupported("unsupported NL opcode in C$idx")
                 }
                 'O' -> {
                     rec.recordIndex(header.objectives)
-                    objectiveExpr = parseExpr(records) ?: return AmplNlWitnessCheck.Unsupported("unsupported NL opcode in O")
+                    objectiveExpr =
+                        parseExpr(records) ?: return AmplNlWitnessCheck.Unsupported("unsupported NL opcode in O")
                 }
                 'L' -> {
                     val idx = rec.recordIndex(header.logicalRows)
-                    logicals[idx] = parseExpr(records) ?: return AmplNlWitnessCheck.Unsupported("unsupported NL opcode in L$idx")
+                    logicals[idx] =
+                        parseExpr(records) ?: return AmplNlWitnessCheck.Unsupported("unsupported NL opcode in L$idx")
                 }
                 'J' -> {
                     val idx = rec.recordIndex(header.rows)
@@ -243,21 +249,37 @@ internal object AmplNlWitnessChecker {
         val coordBoxes = Array(commonLimit) { idx ->
             if (idx < header.variables) RealBox.point(values[idx]) else RealBox.EMPTY
         }
+        val coordExact = Array<BigFraction?>(commonLimit) { idx ->
+            if (idx < header.variables) BigFraction.ofDouble(values[idx])?.bounded() else null
+        }
         val coordNegZero = BooleanArray(commonLimit) { idx ->
             idx < header.variables && values[idx].toRawBits() == Long.MIN_VALUE
         }
         for (idx in header.variables until commonLimit) {
             val def = commonExprs[idx] ?: continue
-            val eval = evalExpr(def.expr, coordBoxes, coordNegZero)
-                ?: return AmplNlWitnessCheck.Rejected("common expression V$idx is undefined at point", Double.POSITIVE_INFINITY)
+            val eval = when (val res = evalExpr(def.expr, coordBoxes, coordExact, coordNegZero, absTol)) {
+                is EvalResult.Value -> res.value
+                EvalResult.Indeterminate -> return AmplNlWitnessCheck.Unsupported(
+                    "common expression V$idx is indeterminate under outward enclosures",
+                )
+                EvalResult.Undefined -> return AmplNlWitnessCheck.Rejected(
+                    "common expression V$idx is undefined at point",
+                    Double.POSITIVE_INFINITY,
+                )
+            }
             var box = eval.box
+            var exact = eval.exact
             for ((col, c) in def.linear) {
-                if (c != 0.0) box = box.plusOutward(RealBox.point(c).timesOutward(coordBoxes[col]))
+                if (c != 0.0) {
+                    box = box.plusOutward(RealBox.point(c).timesOutward(coordBoxes[col]))
+                    exact = exactAdd(exact, exactMul(BigFraction.ofDouble(c), coordExact[col]))
+                }
             }
             if (box.isEmpty || !box.isBounded) {
                 return AmplNlWitnessCheck.Rejected("common expression V$idx is non-finite", Double.POSITIVE_INFINITY)
             }
             coordBoxes[idx] = box
+            coordExact[idx] = exact
             coordNegZero[idx] = eval.negativeZero && def.linear.isEmpty()
         }
 
@@ -266,9 +288,16 @@ internal object AmplNlWitnessChecker {
         for (i in 0 until header.rows) {
             val body = bodies[i]
             var activity = if (body != null) {
-                val res = evalExpr(body, coordBoxes, coordNegZero)
-                    ?: return AmplNlWitnessCheck.Rejected("row C$i is undefined at point", Double.POSITIVE_INFINITY)
-                res.box
+                when (val res = evalExpr(body, coordBoxes, coordExact, coordNegZero, absTol)) {
+                    is EvalResult.Value -> res.value.box
+                    EvalResult.Indeterminate -> return AmplNlWitnessCheck.Unsupported(
+                        "row C$i is indeterminate under outward enclosures",
+                    )
+                    EvalResult.Undefined -> return AmplNlWitnessCheck.Rejected(
+                        "row C$i is undefined at point",
+                        Double.POSITIVE_INFINITY,
+                    )
+                }
             } else RealBox.ZERO
             for ((col, c) in jacobian[i].orEmpty()) {
                 if (c != 0.0) activity = activity.plusOutward(RealBox.point(c).timesOutward(coordBoxes[col]))
@@ -325,17 +354,34 @@ internal object AmplNlWitnessChecker {
         // 4. Check logical constraints L_k.
         for (k in 0 until header.logicalRows) {
             val expr = logicals[k] ?: continue
-            val res = evalCondition(expr, coordBoxes, coordNegZero, absTol)
-                ?: return AmplNlWitnessCheck.Rejected("logical constraint L$k is undefined", Double.POSITIVE_INFINITY)
-            if (!res) {
-                return AmplNlWitnessCheck.Rejected("logical constraint L$k evaluated to false", Double.POSITIVE_INFINITY)
+            when (evalCondition(expr, coordBoxes, coordExact, coordNegZero, absTol)) {
+                CondTruth.TRUE -> Unit
+                CondTruth.FALSE -> return AmplNlWitnessCheck.Rejected(
+                    "logical constraint L$k evaluated to false",
+                    Double.POSITIVE_INFINITY,
+                )
+                CondTruth.UNDEFINED -> return AmplNlWitnessCheck.Rejected(
+                    "logical constraint L$k is undefined",
+                    Double.POSITIVE_INFINITY,
+                )
+                CondTruth.INDETERMINATE -> return AmplNlWitnessCheck.Unsupported(
+                    "logical constraint L$k is indeterminate under outward enclosures",
+                )
             }
         }
 
         // 5. Evaluate objective O_0 + G_0 directly.
         val objVal = if (header.objectives > 0 && objectiveExpr != null) {
-            val res = evalExpr(objectiveExpr, coordBoxes, coordNegZero)
-                ?: return AmplNlWitnessCheck.Rejected("objective is undefined at point", Double.POSITIVE_INFINITY)
+            val res = when (val ev = evalExpr(objectiveExpr, coordBoxes, coordExact, coordNegZero, absTol)) {
+                is EvalResult.Value -> ev.value
+                EvalResult.Indeterminate -> return AmplNlWitnessCheck.Unsupported(
+                    "objective is indeterminate under outward enclosures",
+                )
+                EvalResult.Undefined -> return AmplNlWitnessCheck.Rejected(
+                    "objective is undefined at point",
+                    Double.POSITIVE_INFINITY,
+                )
+            }
             var box = res.box
             for ((col, c) in gradient) {
                 if (c != 0.0) box = box.plusOutward(RealBox.point(c).timesOutward(coordBoxes[col]))
@@ -363,7 +409,52 @@ internal object AmplNlWitnessChecker {
         data class Piecewise(val slopes: DoubleArray, val breaks: DoubleArray, val operand: DirectExpr) : DirectExpr
     }
 
-    private data class DirectVal(val box: RealBox, val negativeZero: Boolean = false)
+    private data class DirectVal(
+        val box: RealBox,
+        val exact: BigFraction? = null,
+        val negativeZero: Boolean = false,
+    )
+
+    private sealed interface EvalResult {
+        data class Value(val value: DirectVal) : EvalResult
+        data object Indeterminate : EvalResult
+        data object Undefined : EvalResult
+    }
+
+    private enum class CondTruth { TRUE, FALSE, INDETERMINATE, UNDEFINED }
+
+    private fun BigFraction.bounded(): BigFraction? =
+        takeIf { num.magnitudeBitLength() <= 4096 && den.magnitudeBitLength() <= 4096 }
+
+    private fun exactAdd(a: BigFraction?, b: BigFraction?): BigFraction? =
+        if (a != null && b != null) (a + b).bounded() else null
+
+    private fun exactSub(a: BigFraction?, b: BigFraction?): BigFraction? =
+        if (a != null && b != null) (a - b).bounded() else null
+
+    private fun exactMul(a: BigFraction?, b: BigFraction?): BigFraction? =
+        if (a != null && b != null) (a * b).bounded() else null
+
+    private fun exactDiv(a: BigFraction?, b: BigFraction?): BigFraction? =
+        if (a != null && b != null && !b.isZero) (a * b.reciprocal()).bounded() else null
+
+    private fun exactIntPower(base: BigFraction?, exp: Int): BigFraction? {
+        if (base == null || abs(exp) > 1024) return null
+        if (exp == 0) return BigFraction.ONE
+        if (exp < 0) {
+            if (base.isZero) return null
+            return exactIntPower(base.reciprocal(), -exp)
+        }
+        var res = BigFraction.ONE
+        var b = base
+        var e = exp
+        while (e > 0) {
+            if ((e and 1) != 0) res = exactMul(res, b) ?: return null
+            e = e ushr 1
+            if (e > 0) b = exactMul(b, b) ?: return null
+        }
+        return res
+    }
 
     @Suppress("CyclomaticComplexMethod", "ReturnCount")
     private fun parseExpr(records: NlRecords): DirectExpr? {
@@ -392,7 +483,7 @@ internal object AmplNlWitnessChecker {
                     return DirectExpr.Piecewise(slopes, breaks, op)
                 }
                 val arity = when (opcode) {
-                    13, 15, 16, 34, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 49, 50, 51, 52, 53, 82, 85 -> 1
+                    13, 15, 16, 34, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 49, 50, 51, 52, 53, 79, 82, 85 -> 1
                     0, 1, 2, 3, 5, 6, 20, 21, 22, 23, 24, 28, 29, 30, 48 -> 2
                     35 -> 3
                     11, 12, 54, 59, 60, 70, 71, 74 -> records.read("variadic arity", NlRecordKind.WORD).count(0)
@@ -407,11 +498,22 @@ internal object AmplNlWitnessChecker {
     }
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
-    private fun evalExpr(expr: DirectExpr, coords: Array<RealBox>, negZero: BooleanArray): DirectVal? = when (expr) {
-        is DirectExpr.Const -> DirectVal(RealBox.point(expr.value), expr.negZero)
-        is DirectExpr.Var -> DirectVal(coords[expr.index], negZero[expr.index])
+    private fun evalExpr(
+        expr: DirectExpr,
+        coords: Array<RealBox>,
+        exactCoords: Array<BigFraction?>,
+        negZero: BooleanArray,
+        tol: Double,
+    ): EvalResult = when (expr) {
+        is DirectExpr.Const -> EvalResult.Value(
+            DirectVal(RealBox.point(expr.value), BigFraction.ofDouble(expr.value)?.bounded(), expr.negZero),
+        )
+        is DirectExpr.Var -> EvalResult.Value(
+            DirectVal(coords[expr.index], exactCoords[expr.index], negZero[expr.index]),
+        )
         is DirectExpr.Piecewise -> {
-            val xVal = evalExpr(expr.operand, coords, negZero) ?: return null
+            val xRes = evalExpr(expr.operand, coords, exactCoords, negZero, tol)
+            val xVal = (xRes as? EvalResult.Value)?.value ?: return xRes
             val x = xVal.box.midpoint()
             var acc = expr.slopes[0] * x
             for (i in expr.breaks.indices) {
@@ -420,198 +522,388 @@ internal object AmplNlWitnessChecker {
                 val hinge = maxOf(x - bp, 0.0) - maxOf(-bp, 0.0)
                 acc += ds * hinge
             }
-            DirectVal(RealBox.point(acc))
+            EvalResult.Value(DirectVal(RealBox.point(acc)))
         }
         is DirectExpr.Op -> when (expr.opcode) {
             0, 54 -> {
                 var acc = RealBox.ZERO
+                var exact: BigFraction? = BigFraction.ZERO
                 for (a in expr.args) {
-                    val v = evalExpr(a, coords, negZero) ?: return null
+                    val r = evalExpr(a, coords, exactCoords, negZero, tol)
+                    val v = (r as? EvalResult.Value)?.value ?: return r
                     acc = acc.plusOutward(v.box)
+                    exact = exactAdd(exact, v.exact)
                 }
-                DirectVal(acc)
+                EvalResult.Value(DirectVal(acc, exact))
             }
-            1 -> {
-                val a = evalExpr(expr.args[0], coords, negZero) ?: return null
-                val b = evalExpr(expr.args[1], coords, negZero) ?: return null
-                DirectVal(a.box.minusOutward(b.box))
+            1 -> evalBinary(expr.args[0], expr.args[1], coords, exactCoords, negZero, tol) { a, b ->
+                EvalResult.Value(DirectVal(a.box.minusOutward(b.box), exactSub(a.exact, b.exact)))
             }
-            2 -> {
-                val a = evalExpr(expr.args[0], coords, negZero) ?: return null
-                val b = evalExpr(expr.args[1], coords, negZero) ?: return null
-                DirectVal(a.box.timesOutward(b.box))
+            2 -> evalBinary(expr.args[0], expr.args[1], coords, exactCoords, negZero, tol) { a, b ->
+                EvalResult.Value(DirectVal(a.box.timesOutward(b.box), exactMul(a.exact, b.exact)))
             }
-            3 -> {
-                val a = evalExpr(expr.args[0], coords, negZero) ?: return null
-                val b = evalExpr(expr.args[1], coords, negZero) ?: return null
+            3 -> evalBinary(expr.args[0], expr.args[1], coords, exactCoords, negZero, tol) { a, b ->
                 val q = NonlinearFunctionTable.forwardNumerical(NonlinearOperator.Quotient, listOf(a.box, b.box))
-                if (q.isEmpty) null else DirectVal(q)
+                if (q.isEmpty) EvalResult.Undefined else EvalResult.Value(DirectVal(q, exactDiv(a.exact, b.exact)))
             }
-            5 -> {
-                val a = evalExpr(expr.args[0], coords, negZero) ?: return null
-                val b = evalExpr(expr.args[1], coords, negZero) ?: return null
-                val p = if (b.box.isPoint && b.box.lower == b.box.lower.toInt().toDouble()) {
-                    NonlinearFunctionTable.forwardNumerical(NonlinearOperator.IntPower(b.box.lower.toInt()), listOf(a.box))
+            5 -> evalBinary(expr.args[0], expr.args[1], coords, exactCoords, negZero, tol) { a, b ->
+                val intExp = if (b.box.isPoint && b.box.lower == b.box.lower.toInt().toDouble()) {
+                    b.box.lower.toInt()
+                } else null
+                val p = if (intExp != null) {
+                    NonlinearFunctionTable.forwardNumerical(NonlinearOperator.IntPower(intExp), listOf(a.box))
                 } else {
                     NonlinearFunctionTable.forwardNumerical(NonlinearOperator.VariablePower, listOf(a.box, b.box))
                 }
-                if (p.isEmpty) null else DirectVal(p)
+                val ex = if (intExp != null) exactIntPower(a.exact, intExp) else null
+                if (p.isEmpty) EvalResult.Undefined else EvalResult.Value(DirectVal(p, ex))
             }
-            6 -> {
-                val a = evalExpr(expr.args[0], coords, negZero) ?: return null
-                val b = evalExpr(expr.args[1], coords, negZero) ?: return null
+            6 -> evalBinary(expr.args[0], expr.args[1], coords, exactCoords, negZero, tol) { a, b ->
                 val diff = a.box.minusOutward(b.box)
-                DirectVal(RealBox(maxOf(0.0, diff.lower), maxOf(0.0, diff.upper)))
+                val exDiff = exactSub(a.exact, b.exact)?.let { if (it.signum() > 0) it else BigFraction.ZERO }
+                EvalResult.Value(DirectVal(RealBox(maxOf(0.0, diff.lower), maxOf(0.0, diff.upper)), exDiff))
             }
             11 -> {
-                val vals = expr.args.map { (evalExpr(it, coords, negZero) ?: return null).box }
-                DirectVal(NonlinearFunctionTable.forwardNumerical(NonlinearOperator.Minimum(vals.size), vals))
+                val vals = ArrayList<RealBox>(expr.args.size)
+                var exactMin: BigFraction? = null
+                var allExact = true
+                for (arg in expr.args) {
+                    val r = evalExpr(arg, coords, exactCoords, negZero, tol)
+                    val v = (r as? EvalResult.Value)?.value ?: return r
+                    vals.add(v.box)
+                    if (allExact && v.exact != null) {
+                        exactMin = if (exactMin == null || v.exact < exactMin) v.exact else exactMin
+                    } else allExact = false
+                }
+                EvalResult.Value(
+                    DirectVal(
+                        NonlinearFunctionTable.forwardNumerical(NonlinearOperator.Minimum(vals.size), vals),
+                        if (allExact) exactMin else null,
+                    ),
+                )
             }
             12 -> {
-                val vals = expr.args.map { (evalExpr(it, coords, negZero) ?: return null).box }
-                DirectVal(NonlinearFunctionTable.forwardNumerical(NonlinearOperator.Maximum(vals.size), vals))
+                val vals = ArrayList<RealBox>(expr.args.size)
+                var exactMax: BigFraction? = null
+                var allExact = true
+                for (arg in expr.args) {
+                    val r = evalExpr(arg, coords, exactCoords, negZero, tol)
+                    val v = (r as? EvalResult.Value)?.value ?: return r
+                    vals.add(v.box)
+                    if (allExact && v.exact != null) {
+                        exactMax = if (exactMax == null || v.exact > exactMax) v.exact else exactMax
+                    } else allExact = false
+                }
+                EvalResult.Value(
+                    DirectVal(
+                        NonlinearFunctionTable.forwardNumerical(NonlinearOperator.Maximum(vals.size), vals),
+                        if (allExact) exactMax else null,
+                    ),
+                )
             }
             13 -> {
-                val a = evalExpr(expr.args[0], coords, negZero) ?: return null
-                DirectVal(RealBox(kotlin.math.floor(a.box.lower), kotlin.math.floor(a.box.upper)))
+                val r = evalExpr(expr.args[0], coords, exactCoords, negZero, tol)
+                val a = (r as? EvalResult.Value)?.value ?: return r
+                val ex = a.exact?.let { BigFraction.of(-it.negated().ceilInteger(), BIG_ONE) }
+                EvalResult.Value(DirectVal(RealBox(kotlin.math.floor(a.box.lower), kotlin.math.floor(a.box.upper)), ex))
             }
             15 -> {
-                val a = evalExpr(expr.args[0], coords, negZero) ?: return null
-                DirectVal(NonlinearFunctionTable.forwardNumerical(NonlinearOperator.Abs, listOf(a.box)))
+                val r = evalExpr(expr.args[0], coords, exactCoords, negZero, tol)
+                val a = (r as? EvalResult.Value)?.value ?: return r
+                val ex = a.exact?.let { if (it.signum() < 0) it.negated() else it }
+                EvalResult.Value(
+                    DirectVal(NonlinearFunctionTable.forwardNumerical(NonlinearOperator.Abs, listOf(a.box)), ex),
+                )
             }
             16 -> {
-                val a = evalExpr(expr.args[0], coords, negZero) ?: return null
-                DirectVal(a.box.negate(), a.box.isPoint && a.box.lower == 0.0 && !a.negativeZero)
+                val r = evalExpr(expr.args[0], coords, exactCoords, negZero, tol)
+                val a = (r as? EvalResult.Value)?.value ?: return r
+                EvalResult.Value(
+                    DirectVal(
+                        a.box.negate(),
+                        a.exact?.negated(),
+                        a.box.isPoint && a.box.lower == 0.0 && !a.negativeZero,
+                    ),
+                )
             }
-            35 -> {
-                val cond = evalCondition(expr.args[0], coords, negZero, 1e-7) ?: return null
-                evalExpr(if (cond) expr.args[1] else expr.args[2], coords, negZero)
+            35 -> when (evalCondition(expr.args[0], coords, exactCoords, negZero, tol)) {
+                CondTruth.TRUE -> evalExpr(expr.args[1], coords, exactCoords, negZero, tol)
+                CondTruth.FALSE -> evalExpr(expr.args[2], coords, exactCoords, negZero, tol)
+                CondTruth.INDETERMINATE -> EvalResult.Indeterminate
+                CondTruth.UNDEFINED -> EvalResult.Undefined
             }
-            37 -> evalUnary(NonlinearOperator.Tanh, expr.args[0], coords, negZero)
-            38 -> evalUnary(NonlinearOperator.Tan, expr.args[0], coords, negZero)
-            39 -> evalUnary(NonlinearOperator.Sqrt, expr.args[0], coords, negZero)
-            40 -> evalUnary(NonlinearOperator.Sinh, expr.args[0], coords, negZero)
-            41 -> evalUnary(NonlinearOperator.Sin, expr.args[0], coords, negZero)
-            42 -> evalUnary(NonlinearOperator.LogBase(BigFraction.ofLong(10L)), expr.args[0], coords, negZero)
-            43 -> evalUnary(NonlinearOperator.Log, expr.args[0], coords, negZero)
-            44 -> evalUnary(NonlinearOperator.Exp, expr.args[0], coords, negZero)
-            45 -> evalUnary(NonlinearOperator.Cosh, expr.args[0], coords, negZero)
-            46 -> evalUnary(NonlinearOperator.Cos, expr.args[0], coords, negZero)
-            47 -> evalUnary(NonlinearOperator.Atanh, expr.args[0], coords, negZero)
-            48 -> {
-                val y = evalExpr(expr.args[0], coords, negZero) ?: return null
-                val x = evalExpr(expr.args[1], coords, negZero) ?: return null
-                val op = NonlinearOperator.Atan2(negativeZeroOrdinate = y.negativeZero, negativeZeroAbscissa = x.negativeZero)
+            37 -> evalUnary(NonlinearOperator.Tanh, expr.args[0], coords, exactCoords, negZero, tol)
+            38 -> evalUnary(NonlinearOperator.Tan, expr.args[0], coords, exactCoords, negZero, tol)
+            39 -> evalUnary(NonlinearOperator.Sqrt, expr.args[0], coords, exactCoords, negZero, tol)
+            40 -> evalUnary(NonlinearOperator.Sinh, expr.args[0], coords, exactCoords, negZero, tol)
+            41 -> evalUnary(NonlinearOperator.Sin, expr.args[0], coords, exactCoords, negZero, tol)
+            42 -> evalUnary(
+                NonlinearOperator.LogBase(BigFraction.ofLong(10L)),
+                expr.args[0],
+                coords,
+                exactCoords,
+                negZero,
+                tol,
+            )
+            43 -> evalUnary(NonlinearOperator.Log, expr.args[0], coords, exactCoords, negZero, tol)
+            44 -> evalUnary(NonlinearOperator.Exp, expr.args[0], coords, exactCoords, negZero, tol)
+            45 -> evalUnary(NonlinearOperator.Cosh, expr.args[0], coords, exactCoords, negZero, tol)
+            46 -> evalUnary(NonlinearOperator.Cos, expr.args[0], coords, exactCoords, negZero, tol)
+            47 -> evalUnary(NonlinearOperator.Atanh, expr.args[0], coords, exactCoords, negZero, tol)
+            48 -> evalBinary(expr.args[0], expr.args[1], coords, exactCoords, negZero, tol) { y, x ->
+                val op = NonlinearOperator.Atan2(
+                    negativeZeroOrdinate = y.negativeZero,
+                    negativeZeroAbscissa = x.negativeZero,
+                )
                 val img = NonlinearFunctionTable.forwardNumerical(op, listOf(y.box, x.box))
-                if (img.isEmpty) null else DirectVal(img)
+                if (img.isEmpty) EvalResult.Undefined else EvalResult.Value(DirectVal(img))
             }
-            49 -> evalUnary(NonlinearOperator.Atan, expr.args[0], coords, negZero)
-            50 -> evalUnary(NonlinearOperator.Asinh, expr.args[0], coords, negZero)
-            51 -> evalUnary(NonlinearOperator.Asin, expr.args[0], coords, negZero)
-            52 -> evalUnary(NonlinearOperator.Acosh, expr.args[0], coords, negZero)
-            53 -> evalUnary(NonlinearOperator.Acos, expr.args[0], coords, negZero)
+            49 -> evalUnary(NonlinearOperator.Atan, expr.args[0], coords, exactCoords, negZero, tol)
+            50 -> evalUnary(NonlinearOperator.Asinh, expr.args[0], coords, exactCoords, negZero, tol)
+            51 -> evalUnary(NonlinearOperator.Asin, expr.args[0], coords, exactCoords, negZero, tol)
+            52 -> evalUnary(NonlinearOperator.Acosh, expr.args[0], coords, exactCoords, negZero, tol)
+            53 -> evalUnary(NonlinearOperator.Acos, expr.args[0], coords, exactCoords, negZero, tol)
             59 -> {
-                var count = 0.0
+                var count = 0L
                 for (a in expr.args) {
-                    val c = evalCondition(a, coords, negZero, 1e-7) ?: return null
-                    if (c) count += 1.0
+                    when (evalCondition(a, coords, exactCoords, negZero, tol)) {
+                        CondTruth.TRUE -> count++
+                        CondTruth.FALSE -> Unit
+                        CondTruth.INDETERMINATE -> return EvalResult.Indeterminate
+                        CondTruth.UNDEFINED -> return EvalResult.Undefined
+                    }
                 }
-                DirectVal(RealBox.point(count))
+                EvalResult.Value(DirectVal(RealBox.point(count.toDouble()), BigFraction.ofLong(count)))
             }
             60 -> {
-                val target = evalExpr(expr.args[0], coords, negZero) ?: return null
-                var count = 0.0
+                val tr = evalExpr(expr.args[0], coords, exactCoords, negZero, tol)
+                val target = (tr as? EvalResult.Value)?.value ?: return tr
+                var count = 0L
                 for (i in 1 until expr.args.size) {
-                    val v = evalExpr(expr.args[i], coords, negZero) ?: return null
-                    val diff = v.box.minusOutward(target.box)
-                    if (diff.lower <= 1e-7 && diff.upper >= -1e-7) count += 1.0
+                    val vr = evalExpr(expr.args[i], coords, exactCoords, negZero, tol)
+                    val v = (vr as? EvalResult.Value)?.value ?: return vr
+                    when (compareEq(v, target, tol)) {
+                        CondTruth.TRUE -> count++
+                        CondTruth.FALSE -> Unit
+                        CondTruth.INDETERMINATE -> return EvalResult.Indeterminate
+                        CondTruth.UNDEFINED -> return EvalResult.Undefined
+                    }
                 }
-                DirectVal(RealBox.point(count))
+                EvalResult.Value(DirectVal(RealBox.point(count.toDouble()), BigFraction.ofLong(count)))
             }
-            82 -> evalUnary(NonlinearOperator.Square, expr.args[0], coords, negZero)
-            85 -> evalUnary(NonlinearOperator.Logistic, expr.args[0], coords, negZero)
-            else -> null
+            82 -> {
+                val r = evalExpr(expr.args[0], coords, exactCoords, negZero, tol)
+                val a = (r as? EvalResult.Value)?.value ?: return r
+                val img = NonlinearFunctionTable.forwardNumerical(NonlinearOperator.Square, listOf(a.box))
+                if (img.isEmpty || !img.isBounded) EvalResult.Undefined
+                else EvalResult.Value(DirectVal(img, exactMul(a.exact, a.exact)))
+            }
+            79, 85 -> evalUnary(NonlinearOperator.Logistic, expr.args[0], coords, exactCoords, negZero, tol)
+            else -> EvalResult.Undefined
         }
+    }
+
+    private inline fun evalBinary(
+        left: DirectExpr,
+        right: DirectExpr,
+        coords: Array<RealBox>,
+        exactCoords: Array<BigFraction?>,
+        negZero: BooleanArray,
+        tol: Double,
+        combine: (DirectVal, DirectVal) -> EvalResult,
+    ): EvalResult {
+        val lr = evalExpr(left, coords, exactCoords, negZero, tol)
+        val a = (lr as? EvalResult.Value)?.value ?: return lr
+        val rr = evalExpr(right, coords, exactCoords, negZero, tol)
+        val b = (rr as? EvalResult.Value)?.value ?: return rr
+        return combine(a, b)
     }
 
     private fun evalUnary(
         op: NonlinearOperator,
         arg: DirectExpr,
         coords: Array<RealBox>,
+        exactCoords: Array<BigFraction?>,
         negZero: BooleanArray,
-    ): DirectVal? {
-        val v = evalExpr(arg, coords, negZero) ?: return null
+        tol: Double,
+    ): EvalResult {
+        val r = evalExpr(arg, coords, exactCoords, negZero, tol)
+        val v = (r as? EvalResult.Value)?.value ?: return r
         val img = NonlinearFunctionTable.forwardNumerical(op, listOf(v.box))
-        return if (img.isEmpty || !img.isBounded) null else DirectVal(img)
+        return if (img.isEmpty || !img.isBounded) EvalResult.Undefined else EvalResult.Value(DirectVal(img))
+    }
+
+    private fun truthOfValue(v: DirectVal): CondTruth {
+        if (v.exact != null) return if (v.exact.isZero) CondTruth.FALSE else CondTruth.TRUE
+        return when {
+            v.box.lower > 0.0 || v.box.upper < 0.0 -> CondTruth.TRUE
+            v.box.isPoint && v.box.lower == 0.0 -> CondTruth.FALSE
+            else -> CondTruth.INDETERMINATE
+        }
+    }
+
+    private fun compareLt(a: DirectVal, b: DirectVal): CondTruth {
+        if (a.exact != null && b.exact != null) {
+            return if (a.exact < b.exact) CondTruth.TRUE else CondTruth.FALSE
+        }
+        return when {
+            a.box.upper < b.box.lower -> CondTruth.TRUE
+            a.box.lower >= b.box.upper -> CondTruth.FALSE
+            else -> CondTruth.INDETERMINATE
+        }
+    }
+
+    private fun compareLe(a: DirectVal, b: DirectVal, tol: Double): CondTruth {
+        if (a.exact != null && b.exact != null) {
+            val tf = BigFraction.ofDouble(tol) ?: BigFraction.ZERO
+            return if (a.exact <= b.exact + tf) CondTruth.TRUE else CondTruth.FALSE
+        }
+        return when {
+            a.box.upper <= outwardAddUpper(b.box.lower, tol) -> CondTruth.TRUE
+            a.box.lower > outwardAddUpper(b.box.upper, tol) -> CondTruth.FALSE
+            else -> CondTruth.INDETERMINATE
+        }
+    }
+
+    private fun compareEq(a: DirectVal, b: DirectVal, tol: Double): CondTruth {
+        if (a.exact != null && b.exact != null) {
+            val tf = BigFraction.ofDouble(tol) ?: BigFraction.ZERO
+            val d = a.exact - b.exact
+            return if (d >= tf.negated() && d <= tf) CondTruth.TRUE else CondTruth.FALSE
+        }
+        val diff = a.box.minusOutward(b.box)
+        return when {
+            diff.lower >= -tol && diff.upper <= tol -> CondTruth.TRUE
+            diff.lower > tol || diff.upper < -tol -> CondTruth.FALSE
+            else -> CondTruth.INDETERMINATE
+        }
+    }
+
+    private fun compareNe(a: DirectVal, b: DirectVal): CondTruth {
+        if (a.exact != null && b.exact != null) {
+            return if (a.exact != b.exact) CondTruth.TRUE else CondTruth.FALSE
+        }
+        return when {
+            a.box.upper < b.box.lower || a.box.lower > b.box.upper -> CondTruth.TRUE
+            a.box.isPoint && b.box.isPoint && a.box.lower == b.box.lower -> CondTruth.FALSE
+            else -> CondTruth.INDETERMINATE
+        }
+    }
+
+    private fun kleeneAnd(a: CondTruth, b: CondTruth): CondTruth = when {
+        a == CondTruth.UNDEFINED || b == CondTruth.UNDEFINED -> CondTruth.UNDEFINED
+        a == CondTruth.FALSE || b == CondTruth.FALSE -> CondTruth.FALSE
+        a == CondTruth.INDETERMINATE || b == CondTruth.INDETERMINATE -> CondTruth.INDETERMINATE
+        else -> CondTruth.TRUE
+    }
+
+    private fun kleeneOr(a: CondTruth, b: CondTruth): CondTruth = when {
+        a == CondTruth.UNDEFINED || b == CondTruth.UNDEFINED -> CondTruth.UNDEFINED
+        a == CondTruth.TRUE || b == CondTruth.TRUE -> CondTruth.TRUE
+        a == CondTruth.INDETERMINATE || b == CondTruth.INDETERMINATE -> CondTruth.INDETERMINATE
+        else -> CondTruth.FALSE
+    }
+
+    private fun kleeneNot(a: CondTruth): CondTruth = when (a) {
+        CondTruth.TRUE -> CondTruth.FALSE
+        CondTruth.FALSE -> CondTruth.TRUE
+        CondTruth.INDETERMINATE -> CondTruth.INDETERMINATE
+        CondTruth.UNDEFINED -> CondTruth.UNDEFINED
     }
 
     @Suppress("CyclomaticComplexMethod", "ReturnCount")
     private fun evalCondition(
         expr: DirectExpr,
         coords: Array<RealBox>,
+        exactCoords: Array<BigFraction?>,
         negZero: BooleanArray,
         tol: Double,
-    ): Boolean? = when (expr) {
-        is DirectExpr.Const -> expr.value != 0.0
-        is DirectExpr.Var -> coords[expr.index].let { it.lower > 0.0 || it.upper < 0.0 }
-        is DirectExpr.Piecewise -> evalExpr(expr, coords, negZero)?.box?.let { it.lower > 0.0 || it.upper < 0.0 }
+    ): CondTruth = when (expr) {
+        is DirectExpr.Const -> if (expr.value != 0.0) CondTruth.TRUE else CondTruth.FALSE
+        is DirectExpr.Var -> truthOfValue(DirectVal(coords[expr.index], exactCoords[expr.index], negZero[expr.index]))
+        is DirectExpr.Piecewise -> when (val r = evalExpr(expr, coords, exactCoords, negZero, tol)) {
+            is EvalResult.Value -> truthOfValue(r.value)
+            EvalResult.Indeterminate -> CondTruth.INDETERMINATE
+            EvalResult.Undefined -> CondTruth.UNDEFINED
+        }
         is DirectExpr.Op -> when (expr.opcode) {
-            20 -> {
-                val a = evalCondition(expr.args[0], coords, negZero, tol) ?: return null
-                val b = evalCondition(expr.args[1], coords, negZero, tol) ?: return null
-                a || b
+            20 -> kleeneOr(
+                evalCondition(expr.args[0], coords, exactCoords, negZero, tol),
+                evalCondition(expr.args[1], coords, exactCoords, negZero, tol),
+            )
+            21 -> kleeneAnd(
+                evalCondition(expr.args[0], coords, exactCoords, negZero, tol),
+                evalCondition(expr.args[1], coords, exactCoords, negZero, tol),
+            )
+            22 -> evalCompare(expr.args[0], expr.args[1], coords, exactCoords, negZero, tol, ::compareLt)
+            23 -> evalCompare(expr.args[0], expr.args[1], coords, exactCoords, negZero, tol) { a, b ->
+                compareLe(a, b, tol)
             }
-            21 -> {
-                val a = evalCondition(expr.args[0], coords, negZero, tol) ?: return null
-                val b = evalCondition(expr.args[1], coords, negZero, tol) ?: return null
-                a && b
+            24 -> evalCompare(expr.args[0], expr.args[1], coords, exactCoords, negZero, tol) { a, b ->
+                compareEq(a, b, tol)
             }
-            22 -> { // <
-                val a = evalExpr(expr.args[0], coords, negZero) ?: return null
-                val b = evalExpr(expr.args[1], coords, negZero) ?: return null
-                a.box.lower < b.box.upper
+            28 -> evalCompare(expr.args[0], expr.args[1], coords, exactCoords, negZero, tol) { a, b ->
+                compareLe(b, a, tol)
             }
-            23 -> { // <=
-                val a = evalExpr(expr.args[0], coords, negZero) ?: return null
-                val b = evalExpr(expr.args[1], coords, negZero) ?: return null
-                a.box.lower <= outwardAddUpper(b.box.upper, tol)
+            29 -> evalCompare(expr.args[0], expr.args[1], coords, exactCoords, negZero, tol) { a, b -> compareLt(b, a) }
+            30 -> evalCompare(expr.args[0], expr.args[1], coords, exactCoords, negZero, tol, ::compareNe)
+            34 -> kleeneNot(evalCondition(expr.args[0], coords, exactCoords, negZero, tol))
+            70 -> {
+                var acc = CondTruth.TRUE
+                for (a in expr.args) acc = kleeneAnd(acc, evalCondition(a, coords, exactCoords, negZero, tol))
+                acc
             }
-            24 -> { // ==
-                val a = evalExpr(expr.args[0], coords, negZero) ?: return null
-                val b = evalExpr(expr.args[1], coords, negZero) ?: return null
-                val diff = a.box.minusOutward(b.box)
-                diff.lower <= tol && diff.upper >= -tol
+            71 -> {
+                var acc = CondTruth.FALSE
+                for (a in expr.args) acc = kleeneOr(acc, evalCondition(a, coords, exactCoords, negZero, tol))
+                acc
             }
-            28 -> { // >=
-                val a = evalExpr(expr.args[0], coords, negZero) ?: return null
-                val b = evalExpr(expr.args[1], coords, negZero) ?: return null
-                a.box.upper >= outwardAddLower(b.box.lower, -tol)
-            }
-            29 -> { // >
-                val a = evalExpr(expr.args[0], coords, negZero) ?: return null
-                val b = evalExpr(expr.args[1], coords, negZero) ?: return null
-                a.box.upper > b.box.lower
-            }
-            30 -> { // !=
-                val a = evalExpr(expr.args[0], coords, negZero) ?: return null
-                val b = evalExpr(expr.args[1], coords, negZero) ?: return null
-                val diff = a.box.minusOutward(b.box)
-                diff.lower > 0.0 || diff.upper < 0.0
-            }
-            34 -> evalCondition(expr.args[0], coords, negZero, tol)?.not()
-            70 -> expr.args.all { evalCondition(it, coords, negZero, tol) ?: return null }
-            71 -> expr.args.any { evalCondition(it, coords, negZero, tol) ?: return null }
             74 -> {
-                val vals = expr.args.map { (evalExpr(it, coords, negZero) ?: return null).box }
-                for (i in vals.indices) {
-                    for (j in i + 1 until vals.size) {
-                        val diff = vals[i].minusOutward(vals[j])
-                        if (diff.lower <= 0.0 && diff.upper >= 0.0) return false
+                val vals = ArrayList<DirectVal>(expr.args.size)
+                for (arg in expr.args) {
+                    when (val r = evalExpr(arg, coords, exactCoords, negZero, tol)) {
+                        is EvalResult.Value -> vals.add(r.value)
+                        EvalResult.Indeterminate -> return CondTruth.INDETERMINATE
+                        EvalResult.Undefined -> return CondTruth.UNDEFINED
                     }
                 }
-                true
+                var acc = CondTruth.TRUE
+                for (i in vals.indices) {
+                    for (j in i + 1 until vals.size) {
+                        acc = kleeneAnd(acc, compareNe(vals[i], vals[j]))
+                    }
+                }
+                acc
             }
-            else -> evalExpr(expr, coords, negZero)?.box?.let { it.lower > 0.0 || it.upper < 0.0 }
+            else -> when (val r = evalExpr(expr, coords, exactCoords, negZero, tol)) {
+                is EvalResult.Value -> truthOfValue(r.value)
+                EvalResult.Indeterminate -> CondTruth.INDETERMINATE
+                EvalResult.Undefined -> CondTruth.UNDEFINED
+            }
         }
+    }
+
+    private inline fun evalCompare(
+        left: DirectExpr,
+        right: DirectExpr,
+        coords: Array<RealBox>,
+        exactCoords: Array<BigFraction?>,
+        negZero: BooleanArray,
+        tol: Double,
+        compare: (DirectVal, DirectVal) -> CondTruth,
+    ): CondTruth {
+        val lr = evalExpr(left, coords, exactCoords, negZero, tol)
+        val a = when (lr) {
+            is EvalResult.Value -> lr.value
+            EvalResult.Indeterminate -> return CondTruth.INDETERMINATE
+            EvalResult.Undefined -> return CondTruth.UNDEFINED
+        }
+        val rr = evalExpr(right, coords, exactCoords, negZero, tol)
+        val b = when (rr) {
+            is EvalResult.Value -> rr.value
+            EvalResult.Indeterminate -> return CondTruth.INDETERMINATE
+            EvalResult.Undefined -> return CondTruth.UNDEFINED
+        }
+        return compare(a, b)
     }
 }

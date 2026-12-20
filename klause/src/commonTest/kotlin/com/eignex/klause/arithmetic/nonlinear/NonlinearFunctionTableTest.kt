@@ -25,6 +25,7 @@ import kotlin.math.tan
 import kotlin.math.tanh
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -104,13 +105,33 @@ class NonlinearFunctionTableTest {
 
     @Test
     fun `polynomial and power unary operators satisfy numerical enclosures`() {
-        checkUnaryNumerical(NonlinearOperator.Square, RealBox(-2.0, 3.0), doubleArrayOf(-2.0, -0.5, 0.0, 1.5, 3.0)) { it * it }
-        checkUnaryNumerical(NonlinearOperator.Reciprocal, RealBox(0.5, 4.0), doubleArrayOf(0.5, 1.0, 2.0, 4.0)) { 1.0 / it }
-        checkUnaryNumerical(NonlinearOperator.Reciprocal, RealBox(-4.0, -0.5), doubleArrayOf(-4.0, -2.0, -1.0, -0.5)) { 1.0 / it }
-        checkUnaryNumerical(NonlinearOperator.IntPower(3), RealBox(-2.0, 2.0), doubleArrayOf(-2.0, -1.0, 0.0, 1.0, 2.0)) { it * it * it }
-        checkUnaryNumerical(NonlinearOperator.IntPower(4), RealBox(-2.0, 2.0), doubleArrayOf(-2.0, -1.0, 0.0, 1.0, 2.0)) { it.pow(4) }
-        checkUnaryNumerical(NonlinearOperator.IntPower(-2), RealBox(0.5, 2.0), doubleArrayOf(0.5, 1.0, 1.5, 2.0)) { it.pow(-2) }
-        checkUnaryNumerical(NonlinearOperator.Sqrt, RealBox(0.0, 9.0), doubleArrayOf(0.0, 0.25, 1.0, 4.0, 9.0)) { sqrt(it) }
+        checkUnaryNumerical(NonlinearOperator.Square, RealBox(-2.0, 3.0), doubleArrayOf(-2.0, -0.5, 0.0, 1.5, 3.0)) {
+            it *
+                it
+        }
+        checkUnaryNumerical(NonlinearOperator.Reciprocal, RealBox(0.5, 4.0), doubleArrayOf(0.5, 1.0, 2.0, 4.0)) {
+            1.0 /
+                it
+        }
+        checkUnaryNumerical(NonlinearOperator.Reciprocal, RealBox(-4.0, -0.5), doubleArrayOf(-4.0, -2.0, -1.0, -0.5)) {
+            1.0 /
+                it
+        }
+        val pts5 = doubleArrayOf(-2.0, -1.0, 0.0, 1.0, 2.0)
+        checkUnaryNumerical(NonlinearOperator.IntPower(3), RealBox(-2.0, 2.0), pts5) {
+            it *
+                it *
+                it
+        }
+        checkUnaryNumerical(NonlinearOperator.IntPower(4), RealBox(-2.0, 2.0), pts5) {
+            it.pow(4)
+        }
+        checkUnaryNumerical(NonlinearOperator.IntPower(-2), RealBox(0.5, 2.0), doubleArrayOf(0.5, 1.0, 1.5, 2.0)) {
+            it.pow(-2)
+        }
+        checkUnaryNumerical(NonlinearOperator.Sqrt, RealBox(0.0, 9.0), doubleArrayOf(0.0, 0.25, 1.0, 4.0, 9.0)) {
+            sqrt(it)
+        }
         checkUnaryNumerical(
             NonlinearOperator.RationalPower(BigFraction.of(bigIntOf(3L), bigIntOf(2L))),
             RealBox(0.25, 4.0),
@@ -126,18 +147,24 @@ class NonlinearFunctionTableTest {
             RealBox(-2.0, 3.0),
             doubleArrayOf(-2.0, -0.5, 0.0, 1.0, 3.0),
         ) { sign(it) * abs(it).pow(1.5) }
-        checkUnaryNumerical(NonlinearOperator.Abs, RealBox(-3.0, 2.0), doubleArrayOf(-3.0, -1.0, 0.0, 1.0, 2.0)) { abs(it) }
+        checkUnaryNumerical(NonlinearOperator.Abs, RealBox(-3.0, 2.0), doubleArrayOf(-3.0, -1.0, 0.0, 1.0, 2.0)) {
+            abs(it)
+        }
     }
 
     @Test
     fun `exponential logarithmic and logistic operators satisfy numerical enclosures`() {
-        checkUnaryNumerical(NonlinearOperator.Exp, RealBox(-2.0, 2.0), doubleArrayOf(-2.0, -0.5, 0.0, 1.0, 2.0)) { exp(it) }
+        checkUnaryNumerical(NonlinearOperator.Exp, RealBox(-2.0, 2.0), doubleArrayOf(-2.0, -0.5, 0.0, 1.0, 2.0)) {
+            exp(it)
+        }
         checkUnaryNumerical(
             NonlinearOperator.ExpBase(BigFraction.ofLong(2L)),
             RealBox(-2.0, 3.0),
             doubleArrayOf(-2.0, 0.0, 1.5, 3.0),
         ) { 2.0.pow(it) }
-        checkUnaryNumerical(NonlinearOperator.Log, RealBox(0.25, 4.0), doubleArrayOf(0.25, 0.5, 1.0, 2.0, 4.0)) { ln(it) }
+        checkUnaryNumerical(NonlinearOperator.Log, RealBox(0.25, 4.0), doubleArrayOf(0.25, 0.5, 1.0, 2.0, 4.0)) {
+            ln(it)
+        }
         checkUnaryNumerical(
             NonlinearOperator.LogBase(BigFraction.ofLong(10L)),
             RealBox(0.1, 100.0),
@@ -157,22 +184,44 @@ class NonlinearFunctionTableTest {
 
     @Test
     fun `circular and inverse circular operators satisfy numerical enclosures`() {
-        checkUnaryNumerical(NonlinearOperator.Sin, RealBox(-1.0, 1.0), doubleArrayOf(-1.0, -0.5, 0.0, 0.5, 1.0)) { sin(it) }
-        checkUnaryNumerical(NonlinearOperator.Cos, RealBox(-1.0, 1.0), doubleArrayOf(-1.0, -0.5, 0.0, 0.5, 1.0)) { cos(it) }
-        checkUnaryNumerical(NonlinearOperator.Tan, RealBox(-0.8, 0.8), doubleArrayOf(-0.8, -0.3, 0.0, 0.4, 0.8)) { tan(it) }
-        checkUnaryNumerical(NonlinearOperator.Asin, RealBox(-0.8, 0.8), doubleArrayOf(-0.8, -0.3, 0.0, 0.4, 0.8)) { asin(it) }
-        checkUnaryNumerical(NonlinearOperator.Acos, RealBox(-0.8, 0.8), doubleArrayOf(-0.8, -0.3, 0.0, 0.4, 0.8)) { acos(it) }
-        checkUnaryNumerical(NonlinearOperator.Atan, RealBox(-2.0, 2.0), doubleArrayOf(-2.0, -0.5, 0.0, 0.5, 2.0)) { atan(it) }
+        checkUnaryNumerical(NonlinearOperator.Sin, RealBox(-1.0, 1.0), doubleArrayOf(-1.0, -0.5, 0.0, 0.5, 1.0)) {
+            sin(it)
+        }
+        checkUnaryNumerical(NonlinearOperator.Cos, RealBox(-1.0, 1.0), doubleArrayOf(-1.0, -0.5, 0.0, 0.5, 1.0)) {
+            cos(it)
+        }
+        checkUnaryNumerical(NonlinearOperator.Tan, RealBox(-0.8, 0.8), doubleArrayOf(-0.8, -0.3, 0.0, 0.4, 0.8)) {
+            tan(it)
+        }
+        checkUnaryNumerical(NonlinearOperator.Asin, RealBox(-0.8, 0.8), doubleArrayOf(-0.8, -0.3, 0.0, 0.4, 0.8)) {
+            asin(it)
+        }
+        checkUnaryNumerical(NonlinearOperator.Acos, RealBox(-0.8, 0.8), doubleArrayOf(-0.8, -0.3, 0.0, 0.4, 0.8)) {
+            acos(it)
+        }
+        checkUnaryNumerical(NonlinearOperator.Atan, RealBox(-2.0, 2.0), doubleArrayOf(-2.0, -0.5, 0.0, 0.5, 2.0)) {
+            atan(it)
+        }
     }
 
     @Test
     fun `hyperbolic and inverse hyperbolic operators satisfy numerical enclosures`() {
-        checkUnaryNumerical(NonlinearOperator.Sinh, RealBox(-2.0, 2.0), doubleArrayOf(-2.0, -0.5, 0.0, 0.5, 2.0)) { sinh(it) }
-        checkUnaryNumerical(NonlinearOperator.Cosh, RealBox(-2.0, 2.0), doubleArrayOf(-2.0, -0.5, 0.0, 0.5, 2.0)) { cosh(it) }
-        checkUnaryNumerical(NonlinearOperator.Tanh, RealBox(-2.0, 2.0), doubleArrayOf(-2.0, -0.5, 0.0, 0.5, 2.0)) { tanh(it) }
-        checkUnaryNumerical(NonlinearOperator.Asinh, RealBox(-2.0, 2.0), doubleArrayOf(-2.0, -0.5, 0.0, 0.5, 2.0)) { asinh(it) }
+        checkUnaryNumerical(NonlinearOperator.Sinh, RealBox(-2.0, 2.0), doubleArrayOf(-2.0, -0.5, 0.0, 0.5, 2.0)) {
+            sinh(it)
+        }
+        checkUnaryNumerical(NonlinearOperator.Cosh, RealBox(-2.0, 2.0), doubleArrayOf(-2.0, -0.5, 0.0, 0.5, 2.0)) {
+            cosh(it)
+        }
+        checkUnaryNumerical(NonlinearOperator.Tanh, RealBox(-2.0, 2.0), doubleArrayOf(-2.0, -0.5, 0.0, 0.5, 2.0)) {
+            tanh(it)
+        }
+        checkUnaryNumerical(NonlinearOperator.Asinh, RealBox(-2.0, 2.0), doubleArrayOf(-2.0, -0.5, 0.0, 0.5, 2.0)) {
+            asinh(it)
+        }
         checkUnaryNumerical(NonlinearOperator.Acosh, RealBox(1.1, 4.0), doubleArrayOf(1.1, 1.5, 2.5, 4.0)) { acosh(it) }
-        checkUnaryNumerical(NonlinearOperator.Atanh, RealBox(-0.8, 0.8), doubleArrayOf(-0.8, -0.3, 0.0, 0.4, 0.8)) { atanh(it) }
+        checkUnaryNumerical(NonlinearOperator.Atanh, RealBox(-0.8, 0.8), doubleArrayOf(-0.8, -0.3, 0.0, 0.4, 0.8)) {
+            atanh(it)
+        }
     }
 
     @Test
@@ -182,9 +231,11 @@ class NonlinearFunctionTableTest {
         val pFwd = NonlinearFunctionTable.forwardNumerical(NonlinearOperator.Product, pArgs)
         val pCuts = NonlinearFunctionTable.estimatorsNumerical(NonlinearOperator.Product, pArgs, pFwd)
         assertEquals(4, pCuts.size)
-        for (x in doubleArrayOf(-1.0, 0.5, 2.0)) for (z in doubleArrayOf(0.5, 1.5, 3.0)) {
+        for (x in doubleArrayOf(-1.0, 0.5, 2.0)) {
+            for (z in doubleArrayOf(0.5, 1.5, 3.0)) {
             assertTrue(x * z in pFwd)
             for (c in pCuts) assertTrue(c.violation(doubleArrayOf(x, z), x * z) <= 1e-9)
+        }
         }
 
         // Quotient
@@ -192,9 +243,11 @@ class NonlinearFunctionTableTest {
         val qFwd = NonlinearFunctionTable.forwardNumerical(NonlinearOperator.Quotient, qArgs)
         val qCuts = NonlinearFunctionTable.estimatorsNumerical(NonlinearOperator.Quotient, qArgs, qFwd)
         assertEquals(4, qCuts.size)
-        for (u in doubleArrayOf(-2.0, 1.0, 4.0)) for (v in doubleArrayOf(0.5, 1.0, 2.0)) {
+        for (u in doubleArrayOf(-2.0, 1.0, 4.0)) {
+            for (v in doubleArrayOf(0.5, 1.0, 2.0)) {
             assertTrue(u / v in qFwd)
             for (c in qCuts) assertTrue(c.violation(doubleArrayOf(u, v), u / v) <= 1e-9)
+        }
         }
 
         // VariablePower
@@ -204,10 +257,12 @@ class NonlinearFunctionTableTest {
             NonlinearOperator.VariablePower, vpArgs, vpFwd, doubleArrayOf(2.0, 1.0),
         )
         assertTrue(vpCuts.isNotEmpty())
-        for (x in doubleArrayOf(1.5, 2.0, 3.0)) for (z in doubleArrayOf(0.5, 1.0, 2.0)) {
+        for (x in doubleArrayOf(1.5, 2.0, 3.0)) {
+            for (z in doubleArrayOf(0.5, 1.0, 2.0)) {
             val y = x.pow(z)
             assertTrue(y in vpFwd)
             for (c in vpCuts) assertTrue(c.violation(doubleArrayOf(x, z), y) <= 1e-9)
+        }
         }
         val vpBwd = NonlinearFunctionTable.backwardNumerical(
             NonlinearOperator.VariablePower, vpArgs, RealBox(3.99, 4.01),
@@ -221,10 +276,12 @@ class NonlinearFunctionTableTest {
         val a2Fwd = NonlinearFunctionTable.forwardNumerical(a2Op, a2Args)
         val a2Cuts = NonlinearFunctionTable.estimatorsNumerical(a2Op, a2Args, a2Fwd, doubleArrayOf(1.0, 1.0))
         assertTrue(a2Cuts.isNotEmpty())
-        for (y in doubleArrayOf(0.5, 1.0, 2.0)) for (x in doubleArrayOf(0.5, 1.0, 2.0)) {
+        for (y in doubleArrayOf(0.5, 1.0, 2.0)) {
+            for (x in doubleArrayOf(0.5, 1.0, 2.0)) {
             val ang = atan2(y, x)
             assertTrue(ang in a2Fwd)
             for (c in a2Cuts) assertTrue(c.violation(doubleArrayOf(y, x), ang) <= 1e-9)
+        }
         }
 
         // EuclideanNorm
@@ -233,24 +290,34 @@ class NonlinearFunctionTableTest {
         val nFwd = NonlinearFunctionTable.forwardNumerical(nOp, nArgs)
         val nCuts = NonlinearFunctionTable.estimatorsNumerical(nOp, nArgs, nFwd, doubleArrayOf(1.0, 2.0))
         assertTrue(nCuts.size >= 5)
-        for (x in doubleArrayOf(-2.0, 0.0, 3.0)) for (z in doubleArrayOf(1.0, 2.0, 4.0)) {
+        for (x in doubleArrayOf(-2.0, 0.0, 3.0)) {
+            for (z in doubleArrayOf(1.0, 2.0, 4.0)) {
             val r = hypot(x, z)
             assertTrue(r in nFwd)
             for (c in nCuts) assertTrue(c.violation(doubleArrayOf(x, z), r) <= 1e-9)
+        }
         }
 
         // Minimum and Maximum
         val minOp = NonlinearOperator.Minimum(2)
         val minFwd = NonlinearFunctionTable.forwardNumerical(minOp, listOf(RealBox(1.0, 5.0), RealBox(2.0, 3.0)))
         assertEquals(RealBox(1.0, 3.0), minFwd)
-        val minBwd = NonlinearFunctionTable.backwardNumerical(minOp, listOf(RealBox(4.0, 5.0), RealBox(1.0, 5.0)), RealBox(2.0, 2.5))
+        val minBwd = NonlinearFunctionTable.backwardNumerical(
+            minOp,
+            listOf(RealBox(4.0, 5.0), RealBox(1.0, 5.0)),
+            RealBox(2.0, 2.5),
+        )
         assertNotNull(minBwd)
         assertTrue(minBwd[1].upper <= 2.5)
 
         val maxOp = NonlinearOperator.Maximum(2)
         val maxFwd = NonlinearFunctionTable.forwardNumerical(maxOp, listOf(RealBox(1.0, 2.0), RealBox(0.0, 5.0)))
         assertEquals(RealBox(1.0, 5.0), maxFwd)
-        val maxBwd = NonlinearFunctionTable.backwardNumerical(maxOp, listOf(RealBox(1.0, 2.0), RealBox(0.0, 5.0)), RealBox(3.0, 4.0))
+        val maxBwd = NonlinearFunctionTable.backwardNumerical(
+            maxOp,
+            listOf(RealBox(1.0, 2.0), RealBox(0.0, 5.0)),
+            RealBox(3.0, 4.0),
+        )
         assertNotNull(maxBwd)
         assertTrue(maxBwd[1].lower >= 3.0)
     }
@@ -265,14 +332,16 @@ class NonlinearFunctionTableTest {
 
     @Test
     fun `domain violations refute backward propagation cleanly`() {
-        assertNull(NonlinearFunctionTable.backwardNumerical(NonlinearOperator.Log, listOf(RealBox(-2.0, 0.0)), RealBox.ENTIRE))
-        assertNull(NonlinearFunctionTable.backwardNumerical(NonlinearOperator.Sqrt, listOf(RealBox(-3.0, -1.0)), RealBox.ENTIRE))
-        assertNull(NonlinearFunctionTable.backwardNumerical(NonlinearOperator.Exp, listOf(RealBox.ENTIRE), RealBox(-5.0, 0.0)))
-        assertNull(NonlinearFunctionTable.backwardNumerical(NonlinearOperator.Asin, listOf(RealBox(2.0, 3.0)), RealBox.ENTIRE))
-        assertNull(NonlinearFunctionTable.backwardNumerical(NonlinearOperator.Acosh, listOf(RealBox(0.0, 0.5)), RealBox.ENTIRE))
-        assertNull(NonlinearFunctionTable.backwardNumerical(NonlinearOperator.Atanh, listOf(RealBox(1.0, 2.0)), RealBox.ENTIRE))
-        assertNull(NonlinearFunctionTable.backwardNumerical(NonlinearOperator.Logistic, listOf(RealBox.ENTIRE), RealBox(1.0, 2.0)))
-        assertNull(NonlinearFunctionTable.backwardNumerical(NonlinearOperator.Cosh, listOf(RealBox.ENTIRE), RealBox(0.0, 0.5)))
+        fun bwd(op: NonlinearOperator, arg: RealBox, img: RealBox) =
+            NonlinearFunctionTable.backwardNumerical(op, listOf(arg), img)
+        assertNull(bwd(NonlinearOperator.Log, RealBox(-2.0, 0.0), RealBox.ENTIRE))
+        assertNull(bwd(NonlinearOperator.Sqrt, RealBox(-3.0, -1.0), RealBox.ENTIRE))
+        assertNull(bwd(NonlinearOperator.Exp, RealBox.ENTIRE, RealBox(-5.0, 0.0)))
+        assertNull(bwd(NonlinearOperator.Asin, RealBox(2.0, 3.0), RealBox.ENTIRE))
+        assertNull(bwd(NonlinearOperator.Acosh, RealBox(0.0, 0.5), RealBox.ENTIRE))
+        assertNull(bwd(NonlinearOperator.Atanh, RealBox(1.0, 2.0), RealBox.ENTIRE))
+        assertNull(bwd(NonlinearOperator.Logistic, RealBox.ENTIRE, RealBox(1.0, 2.0)))
+        assertNull(bwd(NonlinearOperator.Cosh, RealBox.ENTIRE, RealBox(0.0, 0.5)))
     }
 
     @Test
@@ -327,5 +396,32 @@ class NonlinearFunctionTableTest {
             NonlinearOperator.EuclideanNorm(2), listOf(posBox, posBox), ExactBox(q(0), q(4)), null, arith,
         )
         assertTrue(nCuts.size >= 5)
+    }
+
+    @Test
+    fun `variable power preserves negative base with integer exponents in unfixed interval`() {
+        val base = RealBox.point(-2.0)
+        val exp = RealBox(2.0, 3.0)
+        val numImg = NonlinearFunctionTable.forwardNumerical(NonlinearOperator.VariablePower, listOf(base, exp))
+        assertFalse(numImg.isEmpty)
+        assertTrue(4.0 in numImg, "expected 4.0 in $numImg")
+        assertTrue(-8.0 in numImg, "expected -8.0 in $numImg")
+
+        val noInt = NonlinearFunctionTable.forwardNumerical(
+            NonlinearOperator.VariablePower,
+            listOf(base, RealBox(2.2, 2.8)),
+        )
+        assertTrue(noInt.isEmpty)
+
+        val arith = TranscendentalArithmetic()
+        fun q(n: Long) = BigFraction.of(bigIntOf(n), bigIntOf(1L))
+        val exactImg = NonlinearFunctionTable.forwardExact(
+            NonlinearOperator.VariablePower,
+            listOf(ExactBox.point(q(-2)), ExactBox(q(2), q(3))),
+            arith,
+        )
+        assertFalse(exactImg.isEmpty)
+        assertTrue(q(4) in exactImg, "expected 4 in $exactImg")
+        assertTrue(q(-8) in exactImg, "expected -8 in $exactImg")
     }
 }

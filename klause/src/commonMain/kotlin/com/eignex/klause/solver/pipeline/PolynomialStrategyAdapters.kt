@@ -62,7 +62,14 @@ internal class PolynomialStrategyAdapters(
             else params.localSearch.withAssumptions(params.assumptions).assumptions
             val binding = EngineInvocation(plan, ModelIdentity.of(model.source, objective), objective,
                 params.assumptions, execution)
-            action(NonlinearRealWorkerAdapter.Polynomial(model, scope.worker(slot), params, binding, scope.workerCancellation(slot)))
+            val worker = NonlinearRealWorkerAdapter.Polynomial(
+                model,
+                scope.worker(slot),
+                params,
+                binding,
+                scope.workerCancellation(slot),
+            )
+            action(worker)
         }
     }
 

@@ -9,6 +9,7 @@ import com.eignex.util.numbers.BIG_TWO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.toLongExact
+import com.eignex.util.numbers.unaryMinus
 
 internal const val DEFAULT_EXACT_TERMS = 8
 private val EXACT_DYADIC_SCALE = BigFraction.ofLong(1L shl 32)
@@ -104,7 +105,10 @@ internal fun TranscendentalArithmetic.exactQuotientBox(num: ExactBox, den: Exact
     return exactBoxMul(num, exactReciprocalBox(den))
 }
 
-internal fun TranscendentalArithmetic.exactSqrtPoint(value: BigFraction, terms: Int): RationalEnclosure = execution.operation {
+internal fun TranscendentalArithmetic.exactSqrtPoint(
+    value: BigFraction,
+    terms: Int,
+): RationalEnclosure = execution.operation {
     require(value.signum() >= 0) { "exactSqrt requires nonnegative input" }
     if (value.isZero || value == BigFraction.ONE) return@operation RationalEnclosure.point(value)
     // Scale value by 4^(-k) into [1/4, 4] for fast convergence.
@@ -241,7 +245,10 @@ internal fun TranscendentalArithmetic.exactLogisticInverse(image: ExactBox, term
     return ExactBox(lo, hi)
 }
 
-internal fun TranscendentalArithmetic.exactSinhPoint(x: BigFraction, terms: Int): RationalEnclosure = execution.operation {
+internal fun TranscendentalArithmetic.exactSinhPoint(
+    x: BigFraction,
+    terms: Int,
+): RationalEnclosure = execution.operation {
     if (x.isZero) return@operation RationalEnclosure.point(BigFraction.ZERO)
     val ep = exp(RationalEnclosure.point(x), terms)
     val em = exp(RationalEnclosure.point(x.negated()), terms)
@@ -255,7 +262,10 @@ internal fun TranscendentalArithmetic.exactSinhBox(box: ExactBox, terms: Int): E
     return ExactBox(lo, hi)
 }
 
-internal fun TranscendentalArithmetic.exactCoshPoint(x: BigFraction, terms: Int): RationalEnclosure = execution.operation {
+internal fun TranscendentalArithmetic.exactCoshPoint(
+    x: BigFraction,
+    terms: Int,
+): RationalEnclosure = execution.operation {
     if (x.isZero) return@operation RationalEnclosure.point(BigFraction.ONE)
     val a = if (x.signum() < 0) x.negated() else x
     val ep = exp(RationalEnclosure.point(a), terms)
@@ -283,7 +293,10 @@ internal fun TranscendentalArithmetic.exactCoshBox(box: ExactBox, terms: Int): E
     return ExactBox(min, max)
 }
 
-internal fun TranscendentalArithmetic.exactTanhPoint(x: BigFraction, terms: Int): RationalEnclosure = execution.operation {
+internal fun TranscendentalArithmetic.exactTanhPoint(
+    x: BigFraction,
+    terms: Int,
+): RationalEnclosure = execution.operation {
     if (x.isZero) return@operation RationalEnclosure.point(BigFraction.ZERO)
     if (x.signum() < 0) return@operation negate(exactTanhPoint(x.negated(), terms))
     val e2 = exp(RationalEnclosure.point(multiply(TWO, x).negated()), terms)
@@ -302,7 +315,10 @@ internal fun TranscendentalArithmetic.exactTanhBox(box: ExactBox, terms: Int): E
     return ExactBox(lo, hi)
 }
 
-internal fun TranscendentalArithmetic.exactAsinhPoint(x: BigFraction, terms: Int): RationalEnclosure = execution.operation {
+internal fun TranscendentalArithmetic.exactAsinhPoint(
+    x: BigFraction,
+    terms: Int,
+): RationalEnclosure = execution.operation {
     if (x.isZero) return@operation RationalEnclosure.point(BigFraction.ZERO)
     if (x.signum() < 0) return@operation negate(exactAsinhPoint(x.negated(), terms))
     val root = exactSqrtPoint(add(multiply(x, x), BigFraction.ONE), terms)
@@ -316,7 +332,10 @@ internal fun TranscendentalArithmetic.exactAsinhBox(box: ExactBox, terms: Int): 
     return ExactBox(lo, hi)
 }
 
-internal fun TranscendentalArithmetic.exactAcoshPoint(x: BigFraction, terms: Int): RationalEnclosure = execution.operation {
+internal fun TranscendentalArithmetic.exactAcoshPoint(
+    x: BigFraction,
+    terms: Int,
+): RationalEnclosure = execution.operation {
     require(x >= BigFraction.ONE)
     if (x == BigFraction.ONE) return@operation RationalEnclosure.point(BigFraction.ZERO)
     val root = exactSqrtPoint(add(multiply(x, x), BigFraction.MINUS_ONE), terms)
@@ -333,7 +352,10 @@ internal fun TranscendentalArithmetic.exactAcoshBox(box: ExactBox, terms: Int): 
     return ExactBox(lo, hi)
 }
 
-internal fun TranscendentalArithmetic.exactAtanhPoint(x: BigFraction, terms: Int): RationalEnclosure = execution.operation {
+internal fun TranscendentalArithmetic.exactAtanhPoint(
+    x: BigFraction,
+    terms: Int,
+): RationalEnclosure = execution.operation {
     require(x > BigFraction.MINUS_ONE && x < BigFraction.ONE)
     if (x.isZero) return@operation RationalEnclosure.point(BigFraction.ZERO)
     val ratio = divide(add(BigFraction.ONE, x), add(BigFraction.ONE, x.negated()))
@@ -457,8 +479,28 @@ internal fun TranscendentalArithmetic.exactVariablePowerBox(
     if (base.isEmpty || exponent.isEmpty) return ExactBox.EMPTY
     if (exponent.isPoint && exponent.lower == BigFraction.ZERO) return ExactBox.ONE
     if (base.isPoint && base.lower == BigFraction.ONE) return ExactBox.ONE
+    val expPoint = exponent.lower
+    if (exponent.isPoint && expPoint != null && expPoint.den == BIG_ONE && expPoint.num.magnitudeBitLength() <= 30) {
+        return exactIntPowerBox(base, expPoint.num.toLongExact().toInt())
+    }
+    var hull = ExactBox.EMPTY
     val nonneg = base.intersect(ExactBox.NONNEGATIVE)
-    if (nonneg.isEmpty) return ExactBox.EMPTY
+    if (!nonneg.isEmpty) {
+        hull = hull.hull(exactNonnegVariablePowerBox(nonneg, exponent, terms))
+    }
+    if (base.lower == null || base.lower.signum() < 0) {
+        val neg = base.intersect(ExactBox(null, BigFraction.ZERO))
+        hull = hull.hull(exactNegativeBaseVariablePowerBox(neg, exponent, terms))
+    }
+    return hull
+}
+
+private fun TranscendentalArithmetic.exactNonnegVariablePowerBox(
+    nonneg: ExactBox,
+    exponent: ExactBox,
+    terms: Int,
+): ExactBox {
+    if (nonneg.isEmpty || exponent.isEmpty) return ExactBox.EMPTY
     if (nonneg.isPoint && nonneg.lower == BigFraction.ZERO) {
         return when {
             exponent.upper != null && exponent.upper.signum() < 0 -> ExactBox.EMPTY
@@ -470,6 +512,31 @@ internal fun TranscendentalArithmetic.exactVariablePowerBox(
         return exactExpBox(exactBoxMul(exponent, exactLogBox(nonneg, terms)), terms)
     }
     return ExactBox.NONNEGATIVE
+}
+
+private fun TranscendentalArithmetic.exactNegativeBaseVariablePowerBox(
+    neg: ExactBox,
+    exponent: ExactBox,
+    terms: Int,
+): ExactBox {
+    val absNeg = ExactBox(
+        lower = if (neg.upper != null && neg.upper.signum() < 0) neg.upper.negated() else BigFraction.ZERO,
+        upper = neg.lower?.negated(),
+    )
+    if (exponent.lower == null || exponent.upper == null) {
+        val mag = exactNonnegVariablePowerBox(absNeg, exponent, terms)
+        return if (mag.isEmpty) ExactBox.EMPTY else ExactBox(mag.upper?.negated(), mag.upper)
+    }
+    val kLoInt = exponent.lower.ceilInteger()
+    val kHiInt = exponent.upper.negated().ceilInteger().unaryMinus()
+    if (kLoInt > kHiInt) return ExactBox.EMPTY
+    if (kLoInt == kHiInt && kLoInt.magnitudeBitLength() <= 30) {
+        return exactIntPowerBox(neg, kLoInt.toLongExact().toInt())
+    }
+    val intExp = ExactBox(BigFraction.of(kLoInt, BIG_ONE), BigFraction.of(kHiInt, BIG_ONE))
+    val mag = exactNonnegVariablePowerBox(absNeg, intExp, terms)
+    if (mag.isEmpty) return ExactBox.EMPTY
+    return ExactBox(mag.upper?.negated(), mag.upper)
 }
 
 internal fun TranscendentalArithmetic.exactExpBaseBox(box: ExactBox, base: BigFraction, terms: Int): ExactBox {

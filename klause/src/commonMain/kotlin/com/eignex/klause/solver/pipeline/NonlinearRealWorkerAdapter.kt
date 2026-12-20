@@ -186,7 +186,8 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
             }
         var readIncumbent: () -> QuadraticIncumbent? = { null }
         var onAccepted: ((QuadraticIncumbent) -> Unit)? = null
-        private val stats: SolveStats get() = neighborhood?.let { sink.snapshot().mergedWith(it.stats) } ?: sink.snapshot()
+        private val stats: SolveStats get() = neighborhood?.let { sink.snapshot().mergedWith(it.stats) }
+            ?: sink.snapshot()
         private val repairCompletion = ExactNeighborhoodCompletion { condition, cancellation ->
             repairNeighborhood(condition, cancellation)
         }
@@ -220,7 +221,9 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
         }
 
         fun worker(arm: Int, prepared: PreparedSourcePlan = request.preparedPlan): PortfolioWorker = if (arm == 0) {
-            PortfolioWorker.ofMinimize("${armPrefix(arm)}+exact-quadratic", arm, resumable = { completeHandle() }) { _, _, _, _ ->
+            PortfolioWorker.ofMinimize("${armPrefix(arm)}+exact-quadratic", arm, resumable = {
+                completeHandle()
+            }) { _, _, _, _ ->
                 error("quadratic traversal runs by slice")
             }.bindSource(SourceWorkerBinding(identity, preparedPlan = prepared,
                 quadraticInvocation = proofScope))
@@ -330,11 +333,17 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
             val point = incumbent ?: return false
             val bound = rootBound ?: return false
             if (!policy.closesDeclaredGap(point.value, bound.value, sense, completion.algebraic) || stop()) return false
-            terminal = QuadraticOptimizationResult.Optimal(point, bound, bound.certificate, sense, stats, gapClosed = true)
+            terminal =
+                QuadraticOptimizationResult.Optimal(point, bound, bound.certificate, sense, stats, gapClosed = true)
             return true
         }
 
-        private fun record(point: QuadraticIncumbent, limit: AlgebraicReal, attained: Boolean, proof: SourceDerivation) {
+        private fun record(
+            point: QuadraticIncumbent,
+            limit: AlgebraicReal,
+            attained: Boolean,
+            proof: SourceDerivation,
+        ) {
             accept(point)
             branchProofs += proof
             val current = bestLimit
@@ -452,7 +461,8 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
                 if (value != null && value == neighborhood.upper[id]) {
                     val finiteVal = value.num.toLongExact()
                     check(BigFraction.ofLong(finiteVal) == value)
-                    if (assumptions.intValueOrNull(id)?.let { it != finiteVal } == true) return ExactNeighborhoodResult.Refuted
+                    if (assumptions.intValueOrNull(id)?.let { it != finiteVal } ==
+                        true) return ExactNeighborhoodResult.Refuted
                     repair = repair.withInt(id, finiteVal)
                 }
             }
@@ -469,7 +479,8 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
                 while (!cancellation()) {
                     when (val event = cursor.next()) {
                         is SearchOutcome.Found -> {
-                            val result = completion.check(event.sample, condition(event.sample, lower, upper), cancellation)
+                            val cond = condition(event.sample, lower, upper)
+                            val result = completion.check(event.sample, cond, cancellation)
                             val point = when (result) {
                                 is QuadraticBranchResult.Optimal -> result.incumbent
                                 is QuadraticBranchResult.Limit -> result.incumbent
@@ -485,7 +496,10 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
                         }
                         is SearchOutcome.Exhausted -> return repairPoint?.let {
                             ExactNeighborhoodResult.Witness(it.sample)
-                        } ?: if (event.indeterminate) ExactNeighborhoodResult.Undecided else ExactNeighborhoodResult.Refuted
+                        }
+                            ?: if (event.indeterminate) {
+                                ExactNeighborhoodResult.Undecided
+                            } else ExactNeighborhoodResult.Refuted
                         is SearchOutcome.BudgetCapped, null -> return ExactNeighborhoodResult.Undecided
                     }
                 }
@@ -536,13 +550,16 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
 
         private fun certified(sample: Sample): Sample = sample.also {
             val value = binding.executionObjective?.evaluateExact(it)?.toDouble()
-            it.witnessCertificate = EvidenceCertificate.published(CompletedEnginePublication.Witness(binding, it, value))
+            it.witnessCertificate =
+                EvidenceCertificate.published(CompletedEnginePublication.Witness(binding, it, value))
         }
 
         private fun backtrackParams(): BacktrackParams = params.backtrack.withAssumptions(params.assumptions).copy(
             cancellation = params.backtrack.cancellation.withAccounting(cancellation) or cancellation,
             valueSelector = params.backtrack.valueSelector.let { values ->
-                if (values is SolutionGuided) values else PolynomialWitnessValues(values, SearchCandidateHints { variable ->
+                if (values is SolutionGuided) values else PolynomialWitnessValues(values, SearchCandidateHints {
+                        variable
+                    ->
                     invocation.preferredBool(variable,
                         params.backtrack.cancellation.withAccounting(cancellation) or cancellation)
                 })
@@ -655,11 +672,19 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
         }
 
         fun worker(arm: Int, objective: LinearObjective?, slot: PortfolioWorkerSlot): PortfolioWorker = when (arm) {
-            0 -> PortfolioWorker.of("${armPrefix(0)}+exact-nra", 0, exactBacktrack().session(), backtrackParams(), objective)
+            0 -> PortfolioWorker.of(
+                "${armPrefix(0)}+exact-nra",
+                0,
+                exactBacktrack().session(),
+                backtrackParams(),
+                objective,
+            )
                 .bindEvidence(ModelIdentity.of(model.source, objective))
             1 -> neighborhood(false, objective) ?: PortfolioWorker.of(
                 "${armPrefix(1)}+exact-nra", 1, localSearch().session(), localParams(), objective,
-                withInstructionBudget = { p, units -> p.copy(maxInstructions = minOf(units, p.maxInstructions ?: units)) })
+                withInstructionBudget = { p, units ->
+                    p.copy(maxInstructions = minOf(units, p.maxInstructions ?: units))
+                })
                 .bindEvidence(ModelIdentity.of(model.source, objective), provesResults = false)
             2 -> neighborhood(true, objective) ?: retainedAlns(objective, slot)
             else -> error("unknown polynomial arm")
@@ -671,7 +696,8 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
             val driver = Alns(inner, session = session, backtrack = exactBacktrack(),
                 backtrackParams = backtrackParams(), repairOperators = BacktrackRepair.Defaults,
                 maxIterations = params.alnsIterations, rng = kotlin.random.Random(params.localSearch.randomSeed ?: 0))
-            if (objective != null) return PortfolioWorker.ofMinimize("${armPrefix(2)}+exact-nra", 2, countsInstructions = true,
+            if (objective !=
+                null) return PortfolioWorker.ofMinimize("${armPrefix(2)}+exact-nra", 2, countsInstructions = true,
                 resumable = { driver.resumable(objective, localParams()) }) { _, _, stop, instructions ->
                 sequenceOf(downgradeHeuristic(alnsMinimize(objective, stop, instructions)))
             }.bindEvidence(ModelIdentity.of(model.source, objective), provesResults = false)
@@ -705,7 +731,9 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
             check(!closed) { "transcendental worker is closed" }
             return nativeService ?: TranscendentalTheoryService(
                 source, external, params.maximumWork, params.maximumBits,
-                PolynomialLimits(params.maximumDenseCoefficients, params.maximumMatrixCells)).also { nativeService = it }
+                PolynomialLimits(params.maximumDenseCoefficients, params.maximumMatrixCells)).also {
+                nativeService = it
+            }
         }
         private var closedWork = 0L
         private var closedDecline = false
@@ -756,8 +784,9 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
                 FiniteEngine.ALNS -> walk(true)
                 FiniteEngine.MIXED -> error("mixed execution requires the shared invocation")
             }
+            val elapsed = started.elapsedNow().inWholeMilliseconds
             val stats = strategyStats.copy(
-                run = RunStats("transcendental-${engine.id}", started.elapsedNow().inWholeMilliseconds, params.timeout()),
+                run = RunStats("transcendental-${engine.id}", elapsed, params.timeout()),
                 search = strategyStats.search.copy(nodes = SumResult(strategyStats.search.nodes.sum + decisions)),
             )
             val published = when (val finished = result) {
@@ -782,13 +811,17 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
         fun worker(arm: Int, slot: PortfolioWorkerSlot): PortfolioWorker {
             finiteCompletion?.let { return it.worker(arm, slot, requireNotNull(binding).model) }
             val worker = if (arm == 0) {
-                PortfolioWorker.ofSolve("${armPrefix(arm)}+exact-transcendental", arm, resumable = { completeHandle() }) { global, _ ->
+                PortfolioWorker.ofSolve("${armPrefix(arm)}+exact-transcendental", arm, resumable = {
+                    completeHandle()
+                }) { global, _ ->
                     completeHandle().use { requireNotNull(it.runSlice(global, Long.MAX_VALUE, -1)) }
                 }
             } else exactNeighborhoodWorker(
                 "${armPrefix(arm)}+exact-transcendental", arm,
                 objective = null, lifetime = external or params.strategy.localSearch.cancellation,
-                timeout = params.timeout, exhausted = { service.exhausted || nodeBudget?.allowance?.exhausted() == true },
+                timeout = params.timeout, exhausted = {
+                    service.exhausted || nodeBudget?.allowance?.exhausted() == true
+                },
                 open = { neighborhood(arm == 2) },
             )
             return worker.bindEvidence(requireNotNull(binding).model, provesResults = arm == 0)
@@ -817,7 +850,8 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
                 private var run: SearchRun? = null
 
                 private fun openTraversal(rootUnknown: Boolean = false) {
-                    component = TranscendentalSearchComponent(source, service, condition, params.maximumDepth, rootUnknown)
+                    component =
+                        TranscendentalSearchComponent(source, service, condition, params.maximumDepth, rootUnknown)
                     session = SearchSession(listOf(requireNotNull(component)),
                         cancellation = lifetime, branchers = listOf(requireNotNull(component)))
                     run = requireNotNull(session).openRun(
@@ -841,7 +875,8 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
                         },
                         nodePolicy = object : SearchNodePolicy {
                             override fun beforeBranch(context: SearchContext): SearchNodeDisposition =
-                                if (deadline() || work >= end) SearchNodeDisposition.Pause else SearchNodeDisposition.Expand
+                                if (deadline() ||
+                                    work >= end) SearchNodeDisposition.Pause else SearchNodeDisposition.Expand
                         },
                     ).also { it.pauseBeforeDecision = { deadline() || work >= end } }
                 }
@@ -878,8 +913,11 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
                             } else openTraversal()
                         }
                         when (val event = requireNotNull(run).next()) {
-                            is SearchRunEvent.Satisfied -> finish(SolveResult.Sat(
-                                capture(requireNotNull(event.model.valueOf(requireNotNull(component).witnessKey))), stats))
+                            is SearchRunEvent.Satisfied -> {
+                                val key = requireNotNull(component).witnessKey
+                                val witnessVal = requireNotNull(event.model.valueOf(key))
+                                finish(SolveResult.Sat(capture(witnessVal), stats))
+                            }
                             SearchRunEvent.Exhausted -> finish(SolveResult.Unsat(stats = stats))
                             SearchRunEvent.Paused -> null
                             else -> finish(SolveResult.Unknown(terminationReason(), stats))
@@ -928,11 +966,15 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
             neighborhood.advance(stop or params.strategy.localSearch.cancellation, Long.MAX_VALUE)
             val result = neighborhood.solveResult(reason())
             strategyStats = strategyStats.mergedWith(result.stats)
-            if (result is SolveResult.Sat) OpenTheoryResult.Sat(TranscendentalAssignment(result.assignment), result.stats)
-            else OpenTheoryResult.Unknown(reason(), SolveStats.EMPTY)
+            if (result is SolveResult.Sat) {
+                OpenTheoryResult.Sat(TranscendentalAssignment(result.assignment), result.stats)
+            } else OpenTheoryResult.Unknown(reason(), SolveStats.EMPTY)
         }
 
-        override fun check(condition: ExactNeighborhoodCondition, cancellation: ExecutionControl): ExactNeighborhoodResult {
+        override fun check(
+            condition: ExactNeighborhoodCondition,
+            cancellation: ExecutionControl,
+        ): ExactNeighborhoodResult {
             require(condition.cutoff == null) { "transcendental satisfaction has no objective cutoff" }
             val pins = root.rational
             if (condition.bools.any { (id, value) -> pins.bools[id]?.let { it != value } == true }) {
@@ -1001,7 +1043,8 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
                     is TranscendentalFormula.And -> pending.addAll(node.operands)
                     is TranscendentalFormula.Atom -> if (node.relation == PolynomialRelation.EQ) {
                         for ((target, value) in listOf(node.left to node.right, node.right to node.left)) {
-                            if (target is TranscendentalExpression.Variable && value is TranscendentalExpression.Constant) {
+                            if (target is TranscendentalExpression.Variable &&
+                                value is TranscendentalExpression.Constant) {
                                 values[target.id.index] = BigFraction.of(value.value.numerator, value.value.denominator)
                             }
                         }

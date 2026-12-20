@@ -143,7 +143,10 @@ class SpatialBnbTest {
             val engine = BnbEngine(it, BnbConfig(boundPruningTolerance = 1e-7))
             val terminal = engine.run(ExecutionControl.Never)
             assertIs<BnbTerminal.Infeasible>(terminal)
-            assertTrue(engine.stats.nodesProcessed < 50L, "expected rapid pruning via real splits, got ${engine.stats.nodesProcessed}")
+            assertTrue(
+                engine.stats.nodesProcessed < 50L,
+                "expected rapid pruning via real splits, got ${engine.stats.nodesProcessed}",
+            )
             assertTrue(it.spatialSplits > 0L, "expected spatial real split before integer enumeration")
         }
     }
@@ -357,7 +360,6 @@ class SpatialBnbTest {
             maximize = inv.maximizeSourceObjective,
             assumptions = Assumptions.None,
             quadraticSource = quad,
-            feasibilityTol = 1e-7,
         )
         val ready = assertIs<SpatialBnbGraphResult.Ready>(built)
         val build = ready.build
@@ -391,5 +393,60 @@ class SpatialBnbTest {
             val opt = assertIs<BnbTerminal.Optimal>(term)
             assertEquals(8.0, opt.objective, 1e-6)
         }
+    }
+
+    @Test
+    fun `strict lower bound followed by interior equality does not report false conflict`() {
+        val graph = SpatialExpressionGraph(
+            columns = listOf(SpatialColumnSpec("x", BnbColumnKind.REAL, 0.0, 10.0)),
+            linearRows = listOf(
+                SpatialLinearRow(
+                    columns = intArrayOf(0),
+                    coefficients = doubleArrayOf(1.0),
+                    lower = 0.0,
+                    upper = Double.POSITIVE_INFINITY,
+                    strictLower = true,
+                ),
+                SpatialLinearRow(
+                    columns = intArrayOf(0),
+                    coefficients = doubleArrayOf(1.0),
+                    lower = 1.0,
+                    upper = 1.0,
+                ),
+            ),
+            ops = emptyList(),
+            objective = null,
+        )
+        val boxes = arrayOf(RealBox(0.0, 10.0))
+        val res = SpatialPropagator.propagateNumerical(graph, boxes)
+        assertIs<SpatialPropagationResult.Tightened>(res)
+        assertEquals(RealBox.point(1.0), boxes[0])
+    }
+
+    @Test
+    fun `strict lower bound at boundary singleton still reports conflict`() {
+        val graph = SpatialExpressionGraph(
+            columns = listOf(SpatialColumnSpec("x", BnbColumnKind.REAL, 0.0, 10.0)),
+            linearRows = listOf(
+                SpatialLinearRow(
+                    columns = intArrayOf(0),
+                    coefficients = doubleArrayOf(1.0),
+                    lower = 0.0,
+                    upper = Double.POSITIVE_INFINITY,
+                    strictLower = true,
+                ),
+                SpatialLinearRow(
+                    columns = intArrayOf(0),
+                    coefficients = doubleArrayOf(1.0),
+                    lower = 0.0,
+                    upper = 0.0,
+                ),
+            ),
+            ops = emptyList(),
+            objective = null,
+        )
+        val boxes = arrayOf(RealBox(0.0, 10.0))
+        val res = SpatialPropagator.propagateNumerical(graph, boxes)
+        assertIs<SpatialPropagationResult.Conflict>(res)
     }
 }

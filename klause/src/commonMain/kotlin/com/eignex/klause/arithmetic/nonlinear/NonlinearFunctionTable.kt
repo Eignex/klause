@@ -176,7 +176,8 @@ internal object NonlinearFunctionTable {
                 if (y.isEmpty) return null
                 listOf(args[0].intersect(RealBox.NONNEGATIVE).intersect(y.squareOutward()))
             }
-            is NonlinearOperator.RationalPower -> listOf(backwardRationalPowerNumerical(args[0], op.exponent, image, step))
+            is NonlinearOperator.RationalPower ->
+                listOf(backwardRationalPowerNumerical(args[0], op.exponent, image, step))
             is NonlinearOperator.SignedPower -> {
                 val invExp = op.exponent.reciprocal()
                 listOf(args[0].intersect(numericalSignedPowerBox(image, invExp, step)))
@@ -290,7 +291,9 @@ internal object NonlinearFunctionTable {
                         otherHi = outwardAddUpper(otherHi, sqBoxes[j].upper)
                     }
                     val maxSqI = outwardAddUpper(ySq.upper, -otherLo).coerceAtLeast(0.0)
-                    val minSqI = if (otherHi.isFinite()) outwardAddLower(ySq.lower, -otherHi).coerceAtLeast(0.0) else 0.0
+                    val minSqI = if (otherHi.isFinite()) {
+                        outwardAddLower(ySq.lower, -otherHi).coerceAtLeast(0.0)
+                    } else 0.0
                     val rHi = if (maxSqI.isFinite()) sqrt(maxSqI).nextUp() else Double.POSITIVE_INFINITY
                     val rLo = if (minSqI > 0.0) sqrt(minSqI).nextDown().coerceAtLeast(0.0) else 0.0
                     intersectSymmetricMagnitude(args[i], rLo, rHi)
@@ -302,7 +305,9 @@ internal object NonlinearFunctionTable {
                 listOf(intersectSymmetricMagnitude(args[0], y.lower, y.upper))
             }
             is NonlinearOperator.Minimum -> {
-                val out = MutableList(args.size) { i -> args[i].intersect(RealBox(image.lower, Double.POSITIVE_INFINITY)) }
+                val out = MutableList(args.size) { i ->
+                    args[i].intersect(RealBox(image.lower, Double.POSITIVE_INFINITY))
+                }
                 // If every other operand strictly exceeds image.upper, the unique remaining one must be <= image.upper.
                 var eligible = -1
                 var eligibleCount = 0
@@ -320,7 +325,9 @@ internal object NonlinearFunctionTable {
                 out
             }
             is NonlinearOperator.Maximum -> {
-                val out = MutableList(args.size) { i -> args[i].intersect(RealBox(Double.NEGATIVE_INFINITY, image.upper)) }
+                val out = MutableList(args.size) { i ->
+                    args[i].intersect(RealBox(Double.NEGATIVE_INFINITY, image.upper))
+                }
                 var eligible = -1
                 var eligibleCount = 0
                 for (i in out.indices) {
@@ -509,7 +516,9 @@ internal object NonlinearFunctionTable {
             NonlinearOperator.Asinh -> sCurveNumericalEstimators(
                 args[0], a0, convexBelowInflection = true, inflection = 0.0,
                 eval = { x -> numericalAsinhBox(RealBox.point(x), step) },
-                deriv = { x -> numericalReciprocalBox(RealBox.ONE.plusOutward(RealBox.point(x).squareOutward()).sqrtOutward()) },
+                deriv = { x ->
+                    numericalReciprocalBox(RealBox.ONE.plusOutward(RealBox.point(x).squareOutward()).sqrtOutward())
+                },
             )
             NonlinearOperator.Acosh -> {
                 val box = args[0].intersect(RealBox(1.0, Double.POSITIVE_INFINITY))
@@ -602,7 +611,8 @@ internal object NonlinearFunctionTable {
                 else ExactBox.fromEnclosure(arithmetic.acos(checkNotNull(dom.toEnclosure()), terms))
             }
             NonlinearOperator.Atan -> {
-                val halfPi = arithmetic.multiply(arithmetic.pi(terms), RationalEnclosure.point(BigFraction.of(BIG_ONE, BIG_TWO)))
+                val half = RationalEnclosure.point(BigFraction.of(BIG_ONE, BIG_TWO))
+                val halfPi = arithmetic.multiply(arithmetic.pi(terms), half)
                 val lo = args[0].lower?.let { arithmetic.atan(RationalEnclosure.point(it), terms).lower }
                     ?: halfPi.upper.negated()
                 val hi = args[0].upper?.let { arithmetic.atan(RationalEnclosure.point(it), terms).upper }
@@ -694,10 +704,12 @@ internal object NonlinearFunctionTable {
             NonlinearOperator.Product -> {
                 val a = args[0]
                 val b = args[1]
-                val newA = if (b.lower != null && b.lower.signum() > 0 || b.upper != null && b.upper.signum() < 0) {
+                val newA = if ((b.lower != null && b.lower.signum() > 0) || (b.upper != null && b.upper.signum() < 0)) {
                     a.intersect(arithmetic.exactQuotientBox(image, b))
                 } else a
-                val newB = if (newA.lower != null && newA.lower.signum() > 0 || newA.upper != null && newA.upper.signum() < 0) {
+                val newB = if ((newA.lower != null && newA.lower.signum() > 0) ||
+                    (newA.upper != null && newA.upper.signum() < 0)
+                ) {
                     b.intersect(arithmetic.exactQuotientBox(image, newA))
                 } else b
                 listOf(newA, newB)
@@ -711,19 +723,23 @@ internal object NonlinearFunctionTable {
                 val v = args[1]
                 if (v.isPoint && v.lower == BigFraction.ZERO) return null
                 val newU = u.intersect(arithmetic.exactBoxMul(image, v))
-                val newV = if (image.lower != null && image.lower.signum() > 0 || image.upper != null && image.upper.signum() < 0) {
+                val newV = if ((image.lower != null && image.lower.signum() > 0) ||
+                    (image.upper != null && image.upper.signum() < 0)
+                ) {
                     v.intersect(arithmetic.exactQuotientBox(newU, image))
                 } else v
                 if (newV.isPoint && newV.lower == BigFraction.ZERO) return null
                 listOf(newU, newV)
             }
-            is NonlinearOperator.IntPower -> listOf(backwardIntPowerExact(args[0], op.exponent, image, arithmetic, terms))
+            is NonlinearOperator.IntPower ->
+                listOf(backwardIntPowerExact(args[0], op.exponent, image, arithmetic, terms))
             NonlinearOperator.Sqrt -> {
                 val y = image.intersect(ExactBox.NONNEGATIVE)
                 if (y.isEmpty) return null
                 listOf(args[0].intersect(ExactBox.NONNEGATIVE).intersect(arithmetic.exactBoxSquare(y)))
             }
-            is NonlinearOperator.RationalPower -> listOf(backwardRationalPowerExact(args[0], op.exponent, image, arithmetic, terms))
+            is NonlinearOperator.RationalPower ->
+                listOf(backwardRationalPowerExact(args[0], op.exponent, image, arithmetic, terms))
             is NonlinearOperator.SignedPower -> {
                 val invExp = op.exponent.reciprocal()
                 listOf(args[0].intersect(arithmetic.exactSignedPowerBox(image, invExp, terms)))
@@ -767,7 +783,8 @@ internal object NonlinearFunctionTable {
             }
             NonlinearOperator.Tan -> listOf(args[0])
             NonlinearOperator.Asin -> {
-                val halfPi = arithmetic.multiply(arithmetic.pi(terms), RationalEnclosure.point(BigFraction.of(BIG_ONE, BIG_TWO)))
+                val half = RationalEnclosure.point(BigFraction.of(BIG_ONE, BIG_TWO))
+                val halfPi = arithmetic.multiply(arithmetic.pi(terms), half)
                 val y = image.intersect(ExactBox(halfPi.upper.negated(), halfPi.upper))
                 if (y.isEmpty) return null
                 val sinY = y.toEnclosure()?.let { ExactBox.fromEnclosure(arithmetic.sin(it, terms)) } ?: ExactBox.UNIT
@@ -781,7 +798,8 @@ internal object NonlinearFunctionTable {
                 listOf(args[0].intersect(ExactBox.UNIT).intersect(cosY))
             }
             NonlinearOperator.Atan -> {
-                val halfPi = arithmetic.multiply(arithmetic.pi(terms), RationalEnclosure.point(BigFraction.of(BIG_ONE, BIG_TWO)))
+                val half = RationalEnclosure.point(BigFraction.of(BIG_ONE, BIG_TWO))
+                val halfPi = arithmetic.multiply(arithmetic.pi(terms), half)
                 if (image.upper != null && image.upper <= halfPi.upper.negated()) return null
                 if (image.lower != null && image.lower >= halfPi.upper) return null
                 val tightened = if (image.lower != null && image.upper != null &&
@@ -904,7 +922,12 @@ internal object NonlinearFunctionTable {
         if (args.any { it.isEmpty } || image.isEmpty) return emptyList()
         arithmetic.step()
         val a0 = anchor?.getOrNull(0)
-        fun boundedLine(domain: RationalEnclosure, slope: BigFraction, intercept: BigFraction, upper: Boolean): ExactLinearCut? =
+        fun boundedLine(
+            domain: RationalEnclosure,
+            slope: BigFraction,
+            intercept: BigFraction,
+            upper: Boolean,
+        ): ExactLinearCut? =
             if (roundCoefficients) arithmetic.exactBoundedLine(domain, slope, intercept, upper)
             else ExactLinearCut(
                 intArrayOf(0),
@@ -945,12 +968,16 @@ internal object NonlinearFunctionTable {
                     box.lower != null && box.lower.signum() > 0 -> arithmetic.exactConvexEstimators(
                         box, a0,
                         eval = { x -> RationalEnclosure.point(arithmetic.divide(BigFraction.ONE, x)) },
-                        deriv = { x -> RationalEnclosure.point(arithmetic.divide(BigFraction.MINUS_ONE, arithmetic.multiply(x, x))) },
+                        deriv = { x ->
+                            RationalEnclosure.point(arithmetic.divide(BigFraction.MINUS_ONE, arithmetic.multiply(x, x)))
+                        },
                     )
                     box.upper != null && box.upper.signum() < 0 -> arithmetic.exactConcaveEstimators(
                         box, a0,
                         eval = { x -> RationalEnclosure.point(arithmetic.divide(BigFraction.ONE, x)) },
-                        deriv = { x -> RationalEnclosure.point(arithmetic.divide(BigFraction.MINUS_ONE, arithmetic.multiply(x, x))) },
+                        deriv = { x ->
+                            RationalEnclosure.point(arithmetic.divide(BigFraction.MINUS_ONE, arithmetic.multiply(x, x)))
+                        },
                     )
                     else -> emptyList()
                 }
@@ -971,18 +998,21 @@ internal object NonlinearFunctionTable {
                         eval = { x -> arithmetic.exactSqrtPoint(x, terms) },
                         deriv = { x ->
                             val r = arithmetic.exactSqrtPoint(x, terms)
-                            arithmetic.reciprocal(arithmetic.multiply(r, RationalEnclosure.point(BigFraction.ofLong(2L))))
+                            val two = RationalEnclosure.point(BigFraction.ofLong(2L))
+                            arithmetic.reciprocal(arithmetic.multiply(r, two))
                         },
                     )
                 }
             }
-            is NonlinearOperator.RationalPower -> exactRationalPowerEstimators(args[0], op.exponent, a0, arithmetic, terms)
+            is NonlinearOperator.RationalPower ->
+                exactRationalPowerEstimators(args[0], op.exponent, a0, arithmetic, terms)
             is NonlinearOperator.SignedPower -> exactSignedPowerEstimators(args[0], op.exponent, a0, arithmetic, terms)
             NonlinearOperator.VariablePower -> exactVariablePowerEstimators(args[0], args[1], anchor, arithmetic, terms)
             NonlinearOperator.Exp -> {
                 val cuts = ArrayList<ExactLinearCut>(3)
                 // Global supporting line exp(x) >= x + 1
-                cuts += ExactLinearCut(intArrayOf(0), listOf(BigFraction.ONE), BigFraction.MINUS_ONE, BigFraction.MINUS_ONE)
+                cuts +=
+                    ExactLinearCut(intArrayOf(0), listOf(BigFraction.ONE), BigFraction.MINUS_ONE, BigFraction.MINUS_ONE)
                 val domain = args[0].toEnclosure()
                 if (domain != null && !domain.isPoint) {
                     val mid = arithmetic.divide(arithmetic.add(domain.lower, domain.upper), BigFraction.ofLong(2L))
@@ -1016,7 +1046,8 @@ internal object NonlinearFunctionTable {
             NonlinearOperator.Log -> {
                 val cuts = ArrayList<ExactLinearCut>(3)
                 // Global supporting line log(x) <= x - 1
-                cuts += ExactLinearCut(intArrayOf(0), listOf(BigFraction.MINUS_ONE), BigFraction.ONE, BigFraction.MINUS_ONE)
+                cuts +=
+                    ExactLinearCut(intArrayOf(0), listOf(BigFraction.MINUS_ONE), BigFraction.ONE, BigFraction.MINUS_ONE)
                 val domain = args[0].toEnclosure()
                 if (domain != null && !domain.isPoint && domain.lower.signum() > 0) {
                     val mid = arithmetic.divide(arithmetic.add(domain.lower, domain.upper), BigFraction.ofLong(2L))
@@ -1049,7 +1080,8 @@ internal object NonlinearFunctionTable {
                 eval = { x -> arithmetic.logistic(RationalEnclosure.point(x), terms) },
                 deriv = { x ->
                     val s = arithmetic.logistic(RationalEnclosure.point(x), terms)
-                    arithmetic.multiply(s, arithmetic.add(RationalEnclosure.point(BigFraction.ONE), arithmetic.negate(s)))
+                    val oneMinusS = arithmetic.add(RationalEnclosure.point(BigFraction.ONE), arithmetic.negate(s))
+                    arithmetic.multiply(s, oneMinusS)
                 },
             )
             NonlinearOperator.Sin -> {
@@ -1151,7 +1183,8 @@ internal object NonlinearFunctionTable {
                 eval = { x -> arithmetic.exactTanhPoint(x, terms) },
                 deriv = { x ->
                     val t = arithmetic.exactTanhPoint(x, terms)
-                    arithmetic.add(RationalEnclosure.point(BigFraction.ONE), arithmetic.negate(arithmetic.multiply(t, t)))
+                    val tSq = arithmetic.multiply(t, t)
+                    arithmetic.add(RationalEnclosure.point(BigFraction.ONE), arithmetic.negate(tSq))
                 },
             )
             NonlinearOperator.Asinh -> arithmetic.exactSCurveEstimators(
@@ -1191,8 +1224,14 @@ internal object NonlinearFunctionTable {
             is NonlinearOperator.EuclideanNorm -> {
                 val cuts = ArrayList<ExactLinearCut>(2 * args.size + 1)
                 for (i in args.indices) {
-                    cuts += ExactLinearCut(intArrayOf(i), listOf(BigFraction.ONE), BigFraction.MINUS_ONE, BigFraction.ZERO)
-                    cuts += ExactLinearCut(intArrayOf(i), listOf(BigFraction.MINUS_ONE), BigFraction.MINUS_ONE, BigFraction.ZERO)
+                    cuts +=
+                        ExactLinearCut(intArrayOf(i), listOf(BigFraction.ONE), BigFraction.MINUS_ONE, BigFraction.ZERO)
+                    cuts += ExactLinearCut(
+                        intArrayOf(i),
+                        listOf(BigFraction.MINUS_ONE),
+                        BigFraction.MINUS_ONE,
+                        BigFraction.ZERO,
+                    )
                 }
                 val signCoeffs = ArrayList<BigFraction>(args.size)
                 var allSignDef = true
@@ -1211,12 +1250,19 @@ internal object NonlinearFunctionTable {
             NonlinearOperator.Abs -> {
                 val cuts = ArrayList<ExactLinearCut>(3)
                 cuts += ExactLinearCut(intArrayOf(0), listOf(BigFraction.ONE), BigFraction.MINUS_ONE, BigFraction.ZERO)
-                cuts += ExactLinearCut(intArrayOf(0), listOf(BigFraction.MINUS_ONE), BigFraction.MINUS_ONE, BigFraction.ZERO)
+                cuts += ExactLinearCut(
+                    intArrayOf(0),
+                    listOf(BigFraction.MINUS_ONE),
+                    BigFraction.MINUS_ONE,
+                    BigFraction.ZERO,
+                )
                 val enc = args[0].toEnclosure()
                 if (enc != null && !enc.isPoint) {
                     val fLo = if (enc.lower.signum() < 0) enc.lower.negated() else enc.lower
                     val fHi = if (enc.upper.signum() < 0) enc.upper.negated() else enc.upper
-                    val slope = arithmetic.divide(arithmetic.add(fHi, fLo.negated()), arithmetic.add(enc.upper, enc.lower.negated()))
+                    val df = arithmetic.add(fHi, fLo.negated())
+                    val dx = arithmetic.add(enc.upper, enc.lower.negated())
+                    val slope = arithmetic.divide(df, dx)
                     val intercept = arithmetic.add(fLo, arithmetic.multiply(slope, enc.lower).negated())
                     arithmetic.exactBoundedLine(enc, slope, intercept, upper = true)?.let(cuts::add)
                 }
@@ -1288,7 +1334,12 @@ internal object NonlinearFunctionTable {
         }
     }
 
-    private fun backwardRationalPowerNumerical(arg: RealBox, exponent: BigFraction, image: RealBox, step: () -> Unit): RealBox {
+    private fun backwardRationalPowerNumerical(
+        arg: RealBox,
+        exponent: BigFraction,
+        image: RealBox,
+        step: () -> Unit,
+    ): RealBox {
         if (exponent.isZero) return if (1.0 in image) arg else RealBox.EMPTY
         if (exponent.den == BIG_ONE) {
             val intExp = runCatching { exponent.num.toLongExact() }.getOrNull()
@@ -1446,7 +1497,12 @@ internal object NonlinearFunctionTable {
             }
         }
         return sCurveNumericalEstimators(
-            box, anchor, convexBelowInflection = exponent < BigFraction.ONE, inflection = 0.0, eval = eval, deriv = deriv,
+            box,
+            anchor,
+            convexBelowInflection = exponent < BigFraction.ONE,
+            inflection = 0.0,
+            eval = eval,
+            deriv = deriv,
         )
     }
 
@@ -1463,7 +1519,9 @@ internal object NonlinearFunctionTable {
         if (base.isPoint && base.lower > 0.0 && base.lower.isFinite()) {
             val exactBase = BigFraction.ofDouble(base.lower) ?: return emptyList()
             return expBaseNumericalEstimators(exp, exactBase, anchor?.getOrNull(1), step).map { cut ->
-                NumericalLinearCut(IntArray(cut.argIndices.size) { 1 }, cut.argCoeffs, cut.resultCoeff, cut.rhs, cut.strict)
+                NumericalLinearCut(IntArray(cut.argIndices.size) {
+                    1
+                }, cut.argCoeffs, cut.resultCoeff, cut.rhs, cut.strict)
             }
         }
         if (!base.isBounded || !exp.isBounded || base.lower <= 0.0) return emptyList()
@@ -1591,7 +1649,8 @@ internal object NonlinearFunctionTable {
         val rSq = ord.squareOutward().plusOutward(absBox.squareOutward())
         if (rSq.lower <= 0.0) return emptyList()
         val ya = anchor?.getOrNull(0)?.takeIf { it.isFinite() && it in ord } ?: (0.5 * ord.lower + 0.5 * ord.upper)
-        val xa = anchor?.getOrNull(1)?.takeIf { it.isFinite() && it in absBox } ?: (0.5 * absBox.lower + 0.5 * absBox.upper)
+        val xa =
+            anchor?.getOrNull(1)?.takeIf { it.isFinite() && it in absBox } ?: (0.5 * absBox.lower + 0.5 * absBox.upper)
         val fAt = RealBox.fromFloatInterval(
             atan2Image(ya, ya, xa, xa, op.negativeZeroOrdinate, op.negativeZeroAbscissa,
                 op.ordinateIncludesZero, op.abscissaIncludesZero, step),
@@ -1648,7 +1707,8 @@ internal object NonlinearFunctionTable {
         if (exponent < 0) {
             if (image.isPoint && image.lower == BigFraction.ZERO) return ExactBox.EMPTY
             val invImg = arithmetic.exactReciprocalBox(image)
-            return if (exponent == Int.MIN_VALUE) arg else backwardIntPowerExact(arg, -exponent, invImg, arithmetic, terms)
+            return if (exponent ==
+                Int.MIN_VALUE) arg else backwardIntPowerExact(arg, -exponent, invImg, arithmetic, terms)
         }
         val even = (exponent and 1) == 0
         return if (even) {
@@ -1688,7 +1748,8 @@ internal object NonlinearFunctionTable {
         val y = image.intersect(ExactBox.NONNEGATIVE)
         if (y.isEmpty) return ExactBox.EMPTY
         val base = arg.intersect(ExactBox.NONNEGATIVE)
-        if (base.isEmpty || (exponent.signum() < 0 && base.upper != null && base.upper.signum() <= 0)) return ExactBox.EMPTY
+        if (base.isEmpty ||
+            (exponent.signum() < 0 && base.upper != null && base.upper.signum() <= 0)) return ExactBox.EMPTY
         return base.intersect(arithmetic.exactRationalPowerBox(y, exponent.reciprocal(), terms))
     }
 
@@ -1710,7 +1771,8 @@ internal object NonlinearFunctionTable {
             if ((lnX.lower != null && lnX.lower.signum() > 0) || (lnX.upper != null && lnX.upper.signum() < 0)) {
                 newExp = newExp.intersect(arithmetic.exactQuotientBox(lnY, lnX))
             }
-            if ((newExp.lower != null && newExp.lower.signum() > 0) || (newExp.upper != null && newExp.upper.signum() < 0)) {
+            if ((newExp.lower != null && newExp.lower.signum() > 0) ||
+                (newExp.upper != null && newExp.upper.signum() < 0)) {
                 newBase = newBase.intersect(arithmetic.exactExpBox(arithmetic.exactQuotientBox(lnY, newExp), terms))
             }
         }
@@ -1774,11 +1836,14 @@ internal object NonlinearFunctionTable {
             checkNotNull(arithmetic.exactRationalPowerBox(ExactBox.point(x), exponent, terms).toEnclosure())
         }
         val deriv: (BigFraction) -> RationalEnclosure = { x ->
-            val p = checkNotNull(arithmetic.exactRationalPowerBox(ExactBox.point(x), exponent - BigFraction.ONE, terms).toEnclosure())
+            val p = checkNotNull(
+                arithmetic.exactRationalPowerBox(ExactBox.point(x), exponent - BigFraction.ONE, terms).toEnclosure(),
+            )
             arithmetic.multiply(RationalEnclosure.point(exponent), p)
         }
         return when {
-            exponent > BigFraction.ONE || exponent.signum() < 0 -> arithmetic.exactConvexEstimators(valid, anchor, eval, deriv)
+            exponent > BigFraction.ONE || exponent.signum() < 0 ->
+                arithmetic.exactConvexEstimators(valid, anchor, eval, deriv)
             else -> arithmetic.exactConcaveEstimators(valid, anchor, eval, deriv)
         }
     }
@@ -1798,9 +1863,16 @@ internal object NonlinearFunctionTable {
         }
         val deriv: (BigFraction) -> RationalEnclosure = { x ->
             val a = if (x.signum() < 0) x.negated() else x
-            if (a.isZero) RationalEnclosure.point(if (exponent == BigFraction.ONE) BigFraction.ONE else BigFraction.ZERO)
+            if (a.isZero) RationalEnclosure.point(if (exponent ==
+                BigFraction.ONE) BigFraction.ONE else BigFraction.ZERO)
             else {
-                val p = checkNotNull(arithmetic.exactRationalPowerBox(ExactBox.point(a), exponent - BigFraction.ONE, terms).toEnclosure())
+                val p = checkNotNull(
+                    arithmetic.exactRationalPowerBox(
+                        ExactBox.point(a),
+                        exponent - BigFraction.ONE,
+                        terms,
+                    ).toEnclosure(),
+                )
                 arithmetic.multiply(RationalEnclosure.point(exponent), p)
             }
         }
@@ -1850,14 +1922,16 @@ internal object NonlinearFunctionTable {
         val aEnc = absBox.toEnclosure() ?: return emptyList()
         val smooth = aEnc.lower.signum() > 0 || oEnc.lower.signum() > 0 || oEnc.upper.signum() < 0
         if (!smooth) return emptyList()
-        val rSq = arithmetic.exactBoxAdd(arithmetic.exactBoxSquare(ord), arithmetic.exactBoxSquare(absBox)).toEnclosure()
-            ?: return emptyList()
+        val rSq =
+            arithmetic.exactBoxAdd(arithmetic.exactBoxSquare(ord), arithmetic.exactBoxSquare(absBox)).toEnclosure()
+                ?: return emptyList()
         if (rSq.lower.signum() <= 0) return emptyList()
         val ya = anchor?.getOrNull(0)?.takeIf { oEnc.contains(it) }
             ?: arithmetic.divide(arithmetic.add(oEnc.lower, oEnc.upper), BigFraction.ofLong(2L))
         val xa = anchor?.getOrNull(1)?.takeIf { aEnc.contains(it) }
             ?: arithmetic.divide(arithmetic.add(aEnc.lower, aEnc.upper), BigFraction.ofLong(2L))
-        val fAt = arithmetic.exactAtan2Box(ExactBox.point(ya), ExactBox.point(xa), terms).toEnclosure() ?: return emptyList()
+        val fAt =
+            arithmetic.exactAtan2Box(ExactBox.point(ya), ExactBox.point(xa), terms).toEnclosure() ?: return emptyList()
         val invR = arithmetic.reciprocal(rSq)
         val dyBox = arithmetic.multiply(aEnc, invR)
         val dxBox = arithmetic.multiply(arithmetic.negate(oEnc), invR)
@@ -1875,8 +1949,10 @@ internal object NonlinearFunctionTable {
         arithmetic: TranscendentalArithmetic,
     ): List<ExactLinearCut> {
         val two = BigFraction.ofLong(2L)
-        val m0 = arithmetic.roundOutward(arithmetic.divide(arithmetic.add(g0Enc.lower, g0Enc.upper), two), upper = false)
-        val m1 = arithmetic.roundOutward(arithmetic.divide(arithmetic.add(g1Enc.lower, g1Enc.upper), two), upper = false)
+        val g0Mid = arithmetic.divide(arithmetic.add(g0Enc.lower, g0Enc.upper), two)
+        val g1Mid = arithmetic.divide(arithmetic.add(g1Enc.lower, g1Enc.upper), two)
+        val m0 = arithmetic.roundOutward(g0Mid, upper = false)
+        val m1 = arithmetic.roundOutward(g1Mid, upper = false)
         if (!m0.fitsExactLp() || !m1.fitsExactLp()) return emptyList()
         val e0a = arithmetic.add(m0, g0Enc.lower.negated())
         val e0b = arithmetic.add(g0Enc.upper, m0.negated())
@@ -1892,8 +1968,10 @@ internal object NonlinearFunctionTable {
         val d1 = if (d1a >= d1b) d1a else d1b
         val err = arithmetic.add(arithmetic.multiply(e0, d0), arithmetic.multiply(e1, d1))
         val lin = arithmetic.add(arithmetic.multiply(m0, a0), arithmetic.multiply(m1, a1))
-        val loInt = arithmetic.roundOutward(arithmetic.add(arithmetic.add(fAt.lower, lin.negated()), err.negated()), upper = false)
-        val hiInt = arithmetic.roundOutward(arithmetic.add(arithmetic.add(fAt.upper, lin.negated()), err), upper = true)
+        val loBase = arithmetic.add(arithmetic.add(fAt.lower, lin.negated()), err.negated())
+        val hiBase = arithmetic.add(arithmetic.add(fAt.upper, lin.negated()), err)
+        val loInt = arithmetic.roundOutward(loBase, upper = false)
+        val hiInt = arithmetic.roundOutward(hiBase, upper = true)
         val cuts = ArrayList<ExactLinearCut>(2)
         if (loInt.fitsExactLp()) {
             cuts += ExactLinearCut(intArrayOf(0, 1), listOf(m0, m1), BigFraction.MINUS_ONE, loInt.negated())

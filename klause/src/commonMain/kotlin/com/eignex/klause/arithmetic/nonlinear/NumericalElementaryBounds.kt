@@ -13,9 +13,7 @@ import kotlin.math.acosh
 import kotlin.math.asinh
 import kotlin.math.atanh
 import kotlin.math.ceil
-import kotlin.math.exp
 import kotlin.math.floor
-import kotlin.math.ln
 import kotlin.math.nextDown
 import kotlin.math.nextUp
 import kotlin.math.pow
@@ -82,8 +80,13 @@ internal fun numericalQuotientBox(num: RealBox, den: RealBox): RealBox {
 internal fun numericalExpBox(box: RealBox, step: () -> Unit): RealBox {
     if (box.isEmpty) return RealBox.EMPTY
     if (box.isPoint && box.lower == 0.0) return RealBox.ONE
-    val lo = if (box.lower == 0.0) 1.0 else if (box.lower.isFinite()) numericalExponential(box.lower, step).lower else 0.0
-    val hi = if (box.upper == 0.0) 1.0 else if (box.upper.isFinite()) numericalExponential(box.upper, step).upper else Double.POSITIVE_INFINITY
+    val lo = if (box.lower ==
+        0.0) 1.0 else if (box.lower.isFinite()) numericalExponential(box.lower, step).lower else 0.0
+    val hi = when {
+        box.upper == 0.0 -> 1.0
+        box.upper.isFinite() -> numericalExponential(box.upper, step).upper
+        else -> Double.POSITIVE_INFINITY
+    }
     return RealBox(lo.coerceAtLeast(0.0), hi)
 }
 
@@ -120,7 +123,11 @@ internal fun numericalLogisticPoint(x: Double, step: () -> Unit): RealBox {
 internal fun numericalLogisticBox(box: RealBox, step: () -> Unit): RealBox {
     if (box.isEmpty) return RealBox.EMPTY
     val lo = numericalLogisticPoint(box.lower, step).lower
-    val hi = if (box.isPoint) numericalLogisticPoint(box.lower, step).upper else numericalLogisticPoint(box.upper, step).upper
+    val hi = if (box.isPoint) {
+        numericalLogisticPoint(box.lower, step).upper
+    } else {
+        numericalLogisticPoint(box.upper, step).upper
+    }
     return RealBox(lo, hi)
 }
 
@@ -348,13 +355,22 @@ internal fun numericalIntPowerBox(box: RealBox, exponent: Int, step: () -> Unit)
             else -> 0.0
         }
         val far = maxOf(abs(box.lower), abs(box.upper))
-        val lo = if (near == 0.0) 0.0 else if (near.isFinite()) numericalIntPowerPoint(near, exponent, step).lower.coerceAtLeast(0.0)
+        val lo = if (near ==
+            0.0) 0.0 else if (near.isFinite()) numericalIntPowerPoint(near, exponent, step).lower.coerceAtLeast(0.0)
         else Double.POSITIVE_INFINITY
         val hi = if (far.isFinite()) numericalIntPowerPoint(far, exponent, step).upper else Double.POSITIVE_INFINITY
         RealBox(lo, hi)
     } else {
-        val lo = if (box.lower.isFinite()) numericalIntPowerPoint(box.lower, exponent, step).lower else Double.NEGATIVE_INFINITY
-        val hi = if (box.upper.isFinite()) numericalIntPowerPoint(box.upper, exponent, step).upper else Double.POSITIVE_INFINITY
+        val lo = if (box.lower.isFinite()) {
+            numericalIntPowerPoint(box.lower, exponent, step).lower
+        } else {
+            Double.NEGATIVE_INFINITY
+        }
+        val hi = if (box.upper.isFinite()) {
+            numericalIntPowerPoint(box.upper, exponent, step).upper
+        } else {
+            Double.POSITIVE_INFINITY
+        }
         RealBox(lo, hi)
     }
 }
@@ -365,7 +381,8 @@ internal fun numericalPositiveNthRoot(value: Double, n: Int, upper: Boolean, ste
     if (value <= 0.0) return 0.0
     if (value == 1.0 || n == 1) return value
     if (!value.isFinite()) return Double.POSITIVE_INFINITY
-    if (n == 2) return if (upper) kotlin.math.sqrt(value).nextUp() else kotlin.math.sqrt(value).nextDown().coerceAtLeast(0.0)
+    if (n ==
+        2) return if (upper) kotlin.math.sqrt(value).nextUp() else kotlin.math.sqrt(value).nextDown().coerceAtLeast(0.0)
     val estimate = value.pow(1.0 / n.toDouble())
     if (!estimate.isFinite()) return if (upper) Double.POSITIVE_INFINITY else 0.0
     val dir = if (upper) 1.0 else -1.0
@@ -402,12 +419,14 @@ internal fun numericalRationalPowerBox(box: RealBox, exponent: BigFraction, step
         numericalExpBox(expBox.timesOutward(logBox), step)
     } else if (positive) {
         val hiLog = if (valid.upper.isFinite()) numericalLogarithmEndpoint(valid.upper, upper = true, step) else null
-        val hi = if (hiLog != null) numericalExpBox(expBox.timesOutward(RealBox(Double.NEGATIVE_INFINITY, hiLog)), step).upper
+        val hi = if (hiLog !=
+            null) numericalExpBox(expBox.timesOutward(RealBox(Double.NEGATIVE_INFINITY, hiLog)), step).upper
         else Double.POSITIVE_INFINITY
         RealBox(0.0, hi)
     } else {
         val hiLog = if (valid.upper.isFinite()) numericalLogarithmEndpoint(valid.upper, upper = true, step) else null
-        val lo = if (hiLog != null) numericalExpBox(expBox.timesOutward(RealBox(hiLog, hiLog)), step).lower.coerceAtLeast(0.0)
+        val lo = if (hiLog !=
+            null) numericalExpBox(expBox.timesOutward(RealBox(hiLog, hiLog)), step).lower.coerceAtLeast(0.0)
         else 0.0
         RealBox(lo, Double.POSITIVE_INFINITY)
     }
@@ -438,8 +457,20 @@ internal fun numericalVariablePowerBox(base: RealBox, exponent: RealBox, step: (
     ) {
         return numericalIntPowerBox(base, exponent.lower.toInt(), step)
     }
+    var hull = RealBox.EMPTY
     val nonneg = base.intersect(RealBox.NONNEGATIVE)
-    if (nonneg.isEmpty) return RealBox.EMPTY
+    if (!nonneg.isEmpty) {
+        hull = hull.hull(numericalNonnegVariablePowerBox(nonneg, exponent, step))
+    }
+    if (base.lower < 0.0) {
+        val neg = base.intersect(RealBox(Double.NEGATIVE_INFINITY, 0.0))
+        hull = hull.hull(numericalNegativeBaseVariablePowerBox(neg, exponent, step))
+    }
+    return hull
+}
+
+private fun numericalNonnegVariablePowerBox(nonneg: RealBox, exponent: RealBox, step: () -> Unit): RealBox {
+    if (nonneg.isEmpty || exponent.isEmpty) return RealBox.EMPTY
     if (nonneg.isPoint && nonneg.lower == 0.0) {
         return when {
             exponent.upper < 0.0 -> RealBox.EMPTY
@@ -465,6 +496,55 @@ internal fun numericalVariablePowerBox(base: RealBox, exponent: RealBox, step: (
         numericalExpBox(exponent.timesOutward(RealBox(Double.NEGATIVE_INFINITY, logHi)), step)
     } else RealBox.NONNEGATIVE
     return posImg.hull(RealBox.ZERO)
+}
+
+private fun numericalNegativeBaseVariablePowerBox(neg: RealBox, exponent: RealBox, step: () -> Unit): RealBox {
+    val absNeg = RealBox(if (neg.upper < 0.0) -neg.upper else 0.0, -neg.lower)
+    if (!exponent.isBounded) {
+        val mag = numericalNonnegVariablePowerBox(absNeg, exponent, step)
+        return if (mag.isEmpty) RealBox.EMPTY else RealBox(-mag.upper, mag.upper)
+    }
+    val kLo = ceil(exponent.lower)
+    val kHi = floor(exponent.upper)
+    if (kLo > kHi) return RealBox.EMPTY
+    if (kLo == kHi) {
+        if (kLo in Int.MIN_VALUE.toDouble()..Int.MAX_VALUE.toDouble()) {
+            return numericalIntPowerBox(neg, kLo.toInt(), step)
+        }
+        val mag = numericalNonnegVariablePowerBox(absNeg, RealBox.point(kLo), step)
+        if (mag.isEmpty) return RealBox.EMPTY
+        return when {
+            abs(kLo) > 1e15 -> RealBox(-mag.upper, mag.upper)
+            kLo % 2.0 == 0.0 -> mag
+            else -> mag.negate()
+        }
+    }
+    if (abs(kLo) > 1e15 || abs(kHi) > 1e15) {
+        val mag = numericalNonnegVariablePowerBox(absNeg, RealBox(kLo, kHi), step)
+        return if (mag.isEmpty) RealBox.EMPTY else RealBox(-mag.upper, mag.upper)
+    }
+    var out = RealBox.EMPTY
+    val eLo = if (kLo % 2.0 == 0.0) kLo else kLo + 1.0
+    val eHi = if (kHi % 2.0 == 0.0) kHi else kHi - 1.0
+    if (eLo <= eHi) {
+        val evenImg = if (eLo == eHi && eLo in Int.MIN_VALUE.toDouble()..Int.MAX_VALUE.toDouble()) {
+            numericalIntPowerBox(neg, eLo.toInt(), step)
+        } else {
+            numericalNonnegVariablePowerBox(absNeg, RealBox(eLo, eHi), step)
+        }
+        out = out.hull(evenImg)
+    }
+    val oLo = if (kLo % 2.0 != 0.0) kLo else kLo + 1.0
+    val oHi = if (kHi % 2.0 != 0.0) kHi else kHi - 1.0
+    if (oLo <= oHi) {
+        val oddImg = if (oLo == oHi && oLo in Int.MIN_VALUE.toDouble()..Int.MAX_VALUE.toDouble()) {
+            numericalIntPowerBox(neg, oLo.toInt(), step)
+        } else {
+            numericalNonnegVariablePowerBox(absNeg, RealBox(oLo, oHi), step).negate()
+        }
+        out = out.hull(oddImg)
+    }
+    return out
 }
 
 internal fun numericalExpBaseBox(box: RealBox, base: BigFraction, step: () -> Unit): RealBox {

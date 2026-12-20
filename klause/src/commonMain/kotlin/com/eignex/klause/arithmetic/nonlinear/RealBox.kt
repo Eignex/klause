@@ -202,8 +202,10 @@ internal data class ExactBox(
         isEmpty -> other
         other.isEmpty -> this
         else -> ExactBox(
-            lower = if (lower == null || other.lower == null) null else if (lower <= other.lower) lower else other.lower,
-            upper = if (upper == null || other.upper == null) null else if (upper >= other.upper) upper else other.upper,
+            lower = if (lower == null ||
+                other.lower == null) null else if (lower <= other.lower) lower else other.lower,
+            upper = if (upper == null ||
+                other.upper == null) null else if (upper >= other.upper) upper else other.upper,
         )
     }
 

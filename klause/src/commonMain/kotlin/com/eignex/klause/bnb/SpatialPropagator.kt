@@ -10,6 +10,7 @@ import com.eignex.klause.arithmetic.nonlinear.outwardAddUpper
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -140,7 +141,7 @@ internal object SpatialPropagator {
     ): SpatialPropagationResult {
         val n = graph.numColumns
         val inQueue = BooleanArray(n)
-        val queue = ArrayDeque<Int>(n)
+        val queue = IntArrayDeque(initialCapacity = n.coerceAtLeast(8))
         val touched = BooleanArray(n)
         val strictLower = BooleanArray(n) { graph.columns[it].strictLower }
         val strictUpper = BooleanArray(n) { graph.columns[it].strictUpper }
@@ -172,14 +173,16 @@ internal object SpatialPropagator {
         // First enforce discrete integrality on initial boxes and seed the worklist.
         for (col in 0 until n) {
             val tightened = tightenDiscreteNumerical(graph.columns[col].kind, boxes[col], integralityTol)
-            if (tightened.isEmpty || (tightened.isPoint && (strictLower[col] || strictUpper[col]))) {
+            val nextStrictLo = if (tightened.lower > boxes[col].lower) false else strictLower[col]
+            val nextStrictHi = if (tightened.upper < boxes[col].upper) false else strictUpper[col]
+            if (tightened.isEmpty || (tightened.isPoint && (nextStrictLo || nextStrictHi))) {
                 val expl = premiseLog?.explainConflict(col, numericalSessionOnly = true)
                     ?: SpatialConflictExplanation(col, emptyList(), graph.columns[col].kind == BnbColumnKind.REAL, true)
                 return SpatialPropagationResult.Conflict(expl)
             }
             if (tightened != boxes[col]) {
-                if (tightened.lower > boxes[col].lower) strictLower[col] = false
-                if (tightened.upper < boxes[col].upper) strictUpper[col] = false
+                strictLower[col] = nextStrictLo
+                strictUpper[col] = nextStrictHi
                 boxes[col] = tightened
                 touched[col] = true
             }
@@ -242,7 +245,9 @@ internal object SpatialPropagator {
                     boxes[op.result].intersect(fwd),
                     integralityTol,
                 )
-                if (nextRes.isEmpty || (nextRes.isPoint && (strictLower[op.result] || strictUpper[op.result]))) {
+                val nextResStrictLo = if (nextRes.lower > boxes[op.result].lower) false else strictLower[op.result]
+                val nextResStrictHi = if (nextRes.upper < boxes[op.result].upper) false else strictUpper[op.result]
+                if (nextRes.isEmpty || (nextRes.isPoint && (nextResStrictLo || nextResStrictHi))) {
                     val expl = premiseLog?.explainConflict(
                         op.result,
                         SpatialPremise.Operator(opIdx, collectOpPremises(op, premiseLog)),
@@ -256,8 +261,8 @@ internal object SpatialPropagator {
                         if (nextRes.lower > boxes[op.result].lower) premiseLog.recordLower(op.result, prem)
                         if (nextRes.upper < boxes[op.result].upper) premiseLog.recordUpper(op.result, prem)
                     }
-                    if (nextRes.lower > boxes[op.result].lower) strictLower[op.result] = false
-                    if (nextRes.upper < boxes[op.result].upper) strictUpper[op.result] = false
+                    strictLower[op.result] = nextResStrictLo
+                    strictUpper[op.result] = nextResStrictHi
                     boxes[op.result] = nextRes
                     touched[op.result] = true
                     activateGuardedFor(op.result)
@@ -283,7 +288,9 @@ internal object SpatialPropagator {
                         boxes[argCol].intersect(bwd[k]),
                         integralityTol,
                     )
-                    if (nextArg.isEmpty || (nextArg.isPoint && (strictLower[argCol] || strictUpper[argCol]))) {
+                    val nextArgStrictLo = if (nextArg.lower > boxes[argCol].lower) false else strictLower[argCol]
+                    val nextArgStrictHi = if (nextArg.upper < boxes[argCol].upper) false else strictUpper[argCol]
+                    if (nextArg.isEmpty || (nextArg.isPoint && (nextArgStrictLo || nextArgStrictHi))) {
                         val expl = premiseLog?.explainConflict(
                             argCol,
                             SpatialPremise.Operator(opIdx, collectOpPremises(op, premiseLog)),
@@ -297,8 +304,8 @@ internal object SpatialPropagator {
                             if (nextArg.lower > boxes[argCol].lower) premiseLog.recordLower(argCol, prem)
                             if (nextArg.upper < boxes[argCol].upper) premiseLog.recordUpper(argCol, prem)
                         }
-                        if (nextArg.lower > boxes[argCol].lower) strictLower[argCol] = false
-                        if (nextArg.upper < boxes[argCol].upper) strictUpper[argCol] = false
+                        strictLower[argCol] = nextArgStrictLo
+                        strictUpper[argCol] = nextArgStrictHi
                         boxes[argCol] = nextArg
                         touched[argCol] = true
                         activateGuardedFor(argCol)
@@ -412,39 +419,39 @@ internal object SpatialPropagator {
                 integralityTol,
             )
             if (next.isEmpty) return col
-            var strictChanged = false
-            if (m == 1) {
-                val impStrictLo = if (a > 0.0) row.strictLower else row.strictUpper
-                val impStrictHi = if (a > 0.0) row.strictUpper else row.strictLower
-                if (impStrictLo && implied.lower.isFinite() && next.lower == implied.lower && !strictLower[col]) {
-                    strictLower[col] = true
-                    strictChanged = true
-                }
-                if (impStrictHi && implied.upper.isFinite() && next.upper == implied.upper && !strictUpper[col]) {
-                    strictUpper[col] = true
-                    strictChanged = true
-                }
-            }
-            if (next.isPoint && (strictLower[col] || strictUpper[col])) return col
+            val loMoved = next.lower > boxes[col].lower
+            val hiMoved = next.upper < boxes[col].upper
+            val impStrictLo = m == 1 && (if (a > 0.0) row.strictLower else row.strictUpper) &&
+                implied.lower.isFinite() && next.lower == implied.lower
+            val impStrictHi = m == 1 && (if (a > 0.0) row.strictUpper else row.strictLower) &&
+                implied.upper.isFinite() && next.upper == implied.upper
+            val nextStrictLo = if (loMoved) impStrictLo else (strictLower[col] || impStrictLo)
+            val nextStrictHi = if (hiMoved) impStrictHi else (strictUpper[col] || impStrictHi)
+            if (next.isPoint && (nextStrictLo || nextStrictHi)) return col
             if (isMeaningfulTightening(boxes[col], next)) {
                 val prem = if (rowIdx >= 0 && premiseLog != null) {
                     SpatialPremise.LinearRow(rowIdx, collectRowPremises(row, premiseLog))
                 } else null
                 if (prem != null) {
-                    if (next.lower > boxes[col].lower) premiseLog?.recordLower(col, prem)
-                    if (next.upper < boxes[col].upper) premiseLog?.recordUpper(col, prem)
+                    if (loMoved) premiseLog?.recordLower(col, prem)
+                    if (hiMoved) premiseLog?.recordUpper(col, prem)
                 }
-                if (next.lower > boxes[col].lower && !(m == 1 && (if (a > 0.0) row.strictLower else row.strictUpper))) {
-                    strictLower[col] = false
-                }
-                if (next.upper < boxes[col].upper && !(m == 1 && (if (a > 0.0) row.strictUpper else row.strictLower))) {
-                    strictUpper[col] = false
-                }
+                strictLower[col] = nextStrictLo
+                strictUpper[col] = nextStrictHi
                 boxes[col] = next
                 touched[col] = true
                 enqueue(col)
-            } else if (strictChanged) {
-                enqueue(col)
+            } else {
+                var strictChanged = false
+                if (!loMoved && nextStrictLo && !strictLower[col]) {
+                    strictLower[col] = true
+                    strictChanged = true
+                }
+                if (!hiMoved && nextStrictHi && !strictUpper[col]) {
+                    strictUpper[col] = true
+                    strictChanged = true
+                }
+                if (strictChanged) enqueue(col)
             }
         }
         return -1
@@ -460,7 +467,7 @@ internal object SpatialPropagator {
     ): SpatialPropagationResult {
         val n = graph.numColumns
         val inQueue = BooleanArray(n)
-        val queue = ArrayDeque<Int>(n)
+        val queue = IntArrayDeque(initialCapacity = n.coerceAtLeast(8))
         val touched = BooleanArray(n)
 
         fun enqueue(col: Int) {
@@ -474,7 +481,12 @@ internal object SpatialPropagator {
             val tightened = tightenDiscreteExact(graph.columns[col].kind, boxes[col])
             if (tightened.isEmpty) {
                 val expl = premiseLog?.explainConflict(col, numericalSessionOnly = false)
-                    ?: SpatialConflictExplanation(col, emptyList(), graph.columns[col].kind == BnbColumnKind.REAL, false)
+                    ?: SpatialConflictExplanation(
+                        col,
+                        emptyList(),
+                        graph.columns[col].kind == BnbColumnKind.REAL,
+                        false,
+                    )
                 return SpatialPropagationResult.Conflict(expl)
             }
             if (tightened != boxes[col]) {
@@ -669,7 +681,7 @@ internal object SpatialPropagator {
     }
 
     private fun isMeaningfulTightening(old: RealBox, next: RealBox): Boolean {
-        if (next.isEmpty) return true
+        if (next.isEmpty || (!old.isPoint && next.isPoint)) return true
         val loImproved = (!old.lower.isFinite() && next.lower.isFinite()) ||
             (next.lower > old.lower && (next.lower - old.lower) > MIN_REL_IMPROVEMENT * maxOf(1.0, abs(old.lower)))
         val hiImproved = (!old.upper.isFinite() && next.upper.isFinite()) ||

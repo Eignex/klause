@@ -30,6 +30,9 @@ internal fun FlatZincCompiler.emitFloatPower(c: FznConstraint) {
         factors.add(Power(coordinate(c.args[0]), expRef.value.toInt(), coordinate(c.args[2])))
         return
     }
+    if (exactFloats) {
+        unsupportedHere("float_pow under exact floats requires a fixed nonnegative integer exponent")
+    }
     val base = resolveFloatElement(c.args[0], "__float_pow_base_${floatVars.size}")
     val exp = resolveFloatElement(c.args[1], "__float_pow_exp_${floatVars.size}")
     val res = resolveFloatElement(c.args[2], "__float_pow_res_${floatVars.size}")

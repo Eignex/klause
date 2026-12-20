@@ -216,7 +216,8 @@ internal fun sCurveNumericalEstimators(
         // Mirror via g(x) = -f(x) which is convex on [lo, inflection] and concave on [inflection, hi].
         val negEval: (Double) -> RealBox = { x -> eval(x).negate() }
         val negDeriv: (Double) -> RealBox = { x -> deriv(x).negate() }
-        val mirrored = sCurveNumericalEstimators(box, anchor, convexBelowInflection = true, inflection, negEval, negDeriv)
+        val mirrored =
+            sCurveNumericalEstimators(box, anchor, convexBelowInflection = true, inflection, negEval, negDeriv)
         for (c in mirrored) {
             // c: a*x + r*(-y) <= rhs  <=>  a*x + (-r)*y <= rhs
             addFiniteCut(cuts, NumericalLinearCut(c.argIndices, c.argCoeffs, -c.resultCoeff, c.rhs, c.strict))

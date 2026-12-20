@@ -28,24 +28,61 @@ class RealFunction(
         /** Number of real input arguments. */
         val arity: Int,
     ) {
+        /** Principal square root `sqrt(x)`. */
         SQRT(1),
+
+        /** Natural exponential `exp(x)`. */
         EXP(1),
+
+        /** Natural logarithm `ln(x)`. */
         LN(1),
+
+        /** Base-2 logarithm `log2(x)`. */
         LOG2(1),
+
+        /** Base-10 logarithm `log10(x)`. */
         LOG10(1),
+
+        /** Sine `sin(x)`. */
         SIN(1),
+
+        /** Cosine `cos(x)`. */
         COS(1),
+
+        /** Tangent `tan(x)`. */
         TAN(1),
+
+        /** Arcsine `asin(x)`. */
         ASIN(1),
+
+        /** Arccosine `acos(x)`. */
         ACOS(1),
+
+        /** Arctangent `atan(x)`. */
         ATAN(1),
+
+        /** Hyperbolic sine `sinh(x)`. */
         SINH(1),
+
+        /** Hyperbolic cosine `cosh(x)`. */
         COSH(1),
+
+        /** Hyperbolic tangent `tanh(x)`. */
         TANH(1),
+
+        /** Inverse hyperbolic sine `asinh(x)`. */
         ASINH(1),
+
+        /** Inverse hyperbolic cosine `acosh(x)`. */
         ACOSH(1),
+
+        /** Inverse hyperbolic tangent `atanh(x)`. */
         ATANH(1),
+
+        /** Standard logistic function `1 / (1 + exp(-x))`. */
         LOGISTIC(1),
+
+        /** Binary real power `pow(x, y)`. */
         POW(2),
     }
 

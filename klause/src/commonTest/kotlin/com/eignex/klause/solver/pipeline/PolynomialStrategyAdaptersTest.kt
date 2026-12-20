@@ -255,8 +255,13 @@ class PolynomialStrategyAdaptersTest {
                     ModelIdentity.of(source),
                     sourceAssumptions = params.assumptions,
                 )
-                val result = NonlinearRealWorkerAdapter.Polynomial(shared, invocation, params, binding, ExecutionControl.Never)
-                    .solve(FiniteEngine.BACKTRACK)
+                val result = NonlinearRealWorkerAdapter.Polynomial(
+                    shared,
+                    invocation,
+                    params,
+                    binding,
+                    ExecutionControl.Never,
+                ).solve(FiniteEngine.BACKTRACK)
                 if (pin == 0L) assertIs<SolveResult.Unsat>(result) else assertIs<SolveResult.Sat>(result)
             }
         }

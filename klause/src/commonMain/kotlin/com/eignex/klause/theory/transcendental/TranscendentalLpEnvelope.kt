@@ -100,7 +100,8 @@ internal class TranscendentalLpEnvelope(
                     if (cut.argIndices.size != 1 || cut.argIndices[0] != 0) continue
                     when (cut.resultCoeff) {
                         BigFraction.ONE -> addBoundedLine(cut.argCoeffs[0].negated(), cut.rhs, upper = true, domain)
-                        BigFraction.MINUS_ONE -> addBoundedLine(cut.argCoeffs[0], cut.rhs.negated(), upper = false, domain)
+                        BigFraction.MINUS_ONE ->
+                            addBoundedLine(cut.argCoeffs[0], cut.rhs.negated(), upper = false, domain)
                     }
                 }
             }

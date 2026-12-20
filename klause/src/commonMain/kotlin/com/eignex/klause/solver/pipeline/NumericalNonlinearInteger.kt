@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
@@ -7,14 +8,13 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.relaxation.NumericalEnvelopeInterval
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.result.LpRoute
-import com.eignex.klause.solver.result.LpStatsSink
 import com.eignex.klause.solver.result.SolveStats
+import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.SearchComponent
@@ -28,10 +28,7 @@ import com.eignex.klause.theory.qfnia.checkNonlinearSource
 import com.eignex.klause.theory.qfnia.integerBounds
 import com.eignex.klause.theory.qfnia.integerCandidateTuples
 import com.eignex.klause.theory.qfnia.sourceIntegerHints
-import com.eignex.klause.theory.qfnra.NumericalPolynomialCompletion
-import com.eignex.klause.theory.qfnra.NumericalPolynomialSearch
 import com.eignex.klause.theory.qfnra.PolynomialCondition
-import com.eignex.klause.theory.qfnra.PolynomialTheoryService
 import com.eignex.klause.theory.qfnra.QfNraAssignment
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
@@ -73,7 +70,7 @@ internal fun executeNumericalNonlinearInteger(
             if (cp.cpId(id) < 0) put(id, BigFraction.ofLong(value))
         }
     }
-    val sink = LpStatsSink(LpRoute.STANDALONE)
+    val sink = SolveStatsSink("numerical-nonlinear-integer", LpRoute.STANDALONE)
     val component = NumericalNonlinearIntegerComponent(projection, cp, fixed, polynomial, scope, stop, work, sink)
     val solved = BacktrackSolver(cp.problem, LpSolveContext.finite(numerical = true)).solve(backtrack.copy(
         assumptions = backtrack.assumptions.forFiniteNonlinearPeer(cp),
@@ -89,7 +86,7 @@ internal fun executeNumericalNonlinearInteger(
         componentFactory = { listOf(component) },
     ))
     val deferredWitness = if (solved is SolveResult.Unknown && !stop()) component.completeDeferred() else null
-    val stats = solved.stats.copy(lp = solved.stats.lp.mergedWith(sink.snapshot()))
+    val stats = solved.stats.copy(lp = solved.stats.lp.mergedWith(sink.snapshot().lp))
     val result = when {
         solved is SolveResult.Sat && !stop() ->
             OpenTheoryResult.Sat(OpenTheoryAssignment.Sampled(solved.assignment), stats)
@@ -127,7 +124,7 @@ private class NumericalNonlinearIntegerComponent(
     private val scope: QuadraticNativeScope,
     private val stop: ExecutionControl,
     private val work: FiniteNonlinearIntegerWork,
-    private val sink: LpStatsSink,
+    private val sink: SolveStatsSink,
 ) : SearchComponent {
     private val source = projection.formula
     private val realAcceptance = projection.discreteWitnessFormula?.let { RealToleranceScope.of(projection.original) }
@@ -236,24 +233,18 @@ private class NumericalNonlinearIntegerComponent(
             witness = candidate
             return true
         }
-        val spatial = NumericalPolynomialSearch(
-            PolynomialTheoryService(source.formula, source.boolCount, source.numericCount),
-            arithmetic,
-            active,
-            sink.certificationObserver(LpRoute.STANDALONE),
-            enterNode = { enter(active) },
-            remainingWork = { params.maximumWork?.let { (it - scope.work).coerceAtLeast(0L) } },
-        )
-        yieldAll(search(windows, open, boxes, boolMap, arithmetic, spatial, active, ::checkPoint))
+        val tol = requireNotNull(source.semantics.effective.feasibilityTolerance)
+        val absoluteTol = BigFraction.of(tol.absolute.numerator, tol.absolute.denominator).toDouble()
+        yieldAll(search(windows, open, boxes, boolMap, arithmetic, absoluteTol, active, ::checkPoint))
     }
 
     private fun search(
         windows: List<IntegerWindow>,
         open: List<Int>,
-        boxes: List<NumericalEnvelopeInterval>,
+        boxes: List<RealBox>,
         bools: Map<Int, Boolean>,
         arithmetic: PolynomialArithmetic,
-        spatial: NumericalPolynomialSearch,
+        feasibilityTol: Double,
         active: ExecutionControl,
         check: (List<BigInt>, DoubleArray?) -> Boolean,
     ): Sequence<ComponentCheck> = sequence {
@@ -278,18 +269,28 @@ private class NumericalNonlinearIntegerComponent(
                     representable = false
                     break
                 }
-                pinned[column] = NumericalEnvelopeInterval(projected, projected)
+                pinned[column] = RealBox.point(projected)
             }
             if (representable) {
-                val result = spatial.search(
-                    bools, pinned, DoubleArray(0), 0.0, { check(integers, it) }, { false }, { 0.0 },
+                val result = solveNumericalPolynomialRegions(
+                    formula = source.formula,
+                    numericCount = source.numericCount,
+                    bools = bools,
+                    boxes = pinned,
+                    arithmetic = arithmetic,
+                    feasibilityTol = feasibilityTol,
+                    sink = sink,
+                    stop = active,
+                    remainingNodes = { work.remaining },
+                    spendNodes = { work.spend(it) },
+                    accept = { check(integers, it) },
                 )
-                if (result == NumericalPolynomialCompletion.WITNESS) {
+                if (result == NumericalSpatialOutcome.WITNESS) {
                     yield(ComponentCheck.Feasible)
                     return@sequence
                 }
                 if (
-                    result == NumericalPolynomialCompletion.EXHAUSTED && open.isEmpty() && projection.refutesNumerically
+                    result == NumericalSpatialOutcome.EXHAUSTED && open.isEmpty() && projection.refutesNumerically
                 ) {
                     yield(ComponentCheck.Infeasible())
                     return@sequence
@@ -302,12 +303,12 @@ private class NumericalNonlinearIntegerComponent(
         ) ComponentCheck.Infeasible() else ComponentCheck.Indeterminate)
     }
 
-    private fun interval(column: Int, windows: List<IntegerWindow>): NumericalEnvelopeInterval {
-        if (column in windows.indices) return NumericalEnvelopeInterval()
+    private fun interval(column: Int, windows: List<IntegerWindow>): RealBox {
+        if (column in windows.indices) return RealBox.ENTIRE
         val real = projection.model
         val id = column - windows.size
-        return if (id < real.numRealVars) NumericalEnvelopeInterval(real.realLower[id], real.realUpper[id])
-        else NumericalEnvelopeInterval()
+        return if (id < real.numRealVars) RealBox(real.realLower[id], real.realUpper[id])
+        else RealBox.ENTIRE
     }
 
     private fun enter(active: ExecutionControl): Boolean {

@@ -179,3 +179,13 @@ internal fun com.eignex.klause.ir.TranscendentalFunction.toNonlinearOperator(): 
     com.eignex.klause.ir.TranscendentalFunction.ACOS -> NonlinearOperator.Acos
     com.eignex.klause.ir.TranscendentalFunction.LOGISTIC -> NonlinearOperator.Logistic
 }
+
+internal fun com.eignex.klause.arithmetic.transcendental.CircularFunction.toNonlinearOperator(): NonlinearOperator =
+    when (this) {
+        com.eignex.klause.arithmetic.transcendental.CircularFunction.SIN -> NonlinearOperator.Sin
+        com.eignex.klause.arithmetic.transcendental.CircularFunction.COS -> NonlinearOperator.Cos
+        com.eignex.klause.arithmetic.transcendental.CircularFunction.TAN -> NonlinearOperator.Tan
+        com.eignex.klause.arithmetic.transcendental.CircularFunction.ASIN -> NonlinearOperator.Asin
+        com.eignex.klause.arithmetic.transcendental.CircularFunction.ACOS -> NonlinearOperator.Acos
+        com.eignex.klause.arithmetic.transcendental.CircularFunction.ATAN -> NonlinearOperator.Atan
+    }

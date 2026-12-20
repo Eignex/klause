@@ -9,6 +9,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
+import com.eignex.klause.factor.arithmetic.RealFunction
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.arithmetic.WideAffineInt
@@ -118,6 +119,7 @@ internal fun factorCodecSamples(): List<Pair<String, Factor>> = listOf(
     "product" to Product(0, 1, 2),
     "power" to Power(0, 2, 1),
     "power" to Power(Power.Coordinate.Real(SourceRealId(0)), 3, Power.Coordinate.Real(SourceRealId(1))),
+    "realFunction" to RealFunction(RealFunction.Kind.EXP, 0, 1),
     "product" to Product.mixed(0, 0, 1),
     "product" to Product.real(0, 1, 2),
     "product" to Product.real(

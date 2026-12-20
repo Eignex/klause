@@ -353,7 +353,8 @@ private class ToleranceWitness(
                 product(factor) ?: return Verification.Indeterminate("tolerance choice check cancelled")
             } else return rows(id, factor)
             is Power -> power(factor) ?: return Verification.Indeterminate("tolerance power check unavailable")
-            is RealFunction -> realFunction(factor) ?: return Verification.Indeterminate("tolerance function check cancelled")
+            is RealFunction -> realFunction(factor)
+                ?: return Verification.Indeterminate("tolerance function check cancelled")
             else -> return rows(id, factor)
         }
         if (cancellation()) return Verification.Indeterminate("tolerance relation check cancelled")

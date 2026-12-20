@@ -34,12 +34,9 @@ import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.io.StringCharSource
-import kotlin.math.abs
-import kotlin.math.acosh
 import kotlin.math.asinh
 import kotlin.math.cos
 import kotlin.math.exp
-import kotlin.math.ln
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.test.Test
@@ -73,7 +70,9 @@ class SpatialCarriedCasesTest {
                     )
                 },
                 polynomial = PolynomialTheoryParams(
-                    strategy = PolynomialStrategyParams(backtrack = BacktrackParams(nodeBudget = NodeBudget(nodeLimit))),
+                    strategy = PolynomialStrategyParams(
+                        backtrack = BacktrackParams(nodeBudget = NodeBudget(nodeLimit)),
+                    ),
                 ),
             ),
             SourceExecutionCallbacks(),
@@ -108,7 +107,9 @@ class SpatialCarriedCasesTest {
                     )
                 },
                 polynomial = PolynomialTheoryParams(
-                    strategy = PolynomialStrategyParams(backtrack = BacktrackParams(nodeBudget = NodeBudget(nodeLimit))),
+                    strategy = PolynomialStrategyParams(
+                        backtrack = BacktrackParams(nodeBudget = NodeBudget(nodeLimit)),
+                    ),
                 ),
             ),
             SourceExecutionCallbacks(),
@@ -139,7 +140,9 @@ class SpatialCarriedCasesTest {
                     )
                 },
                 polynomial = PolynomialTheoryParams(
-                    strategy = PolynomialStrategyParams(backtrack = BacktrackParams(nodeBudget = NodeBudget(nodeLimit))),
+                    strategy = PolynomialStrategyParams(
+                        backtrack = BacktrackParams(nodeBudget = NodeBudget(nodeLimit)),
+                    ),
                 ),
             ),
             SourceExecutionCallbacks(),
@@ -176,7 +179,9 @@ class SpatialCarriedCasesTest {
                     )
                 },
                 polynomial = PolynomialTheoryParams(
-                    strategy = PolynomialStrategyParams(backtrack = BacktrackParams(nodeBudget = NodeBudget(nodeLimit))),
+                    strategy = PolynomialStrategyParams(
+                        backtrack = BacktrackParams(nodeBudget = NodeBudget(nodeLimit)),
+                    ),
                 ),
             ),
             SourceExecutionCallbacks(),
@@ -207,7 +212,8 @@ class SpatialCarriedCasesTest {
         val resSearch = assertIs<SourceExecutionResult.Linear>(executeFzn(fznSearch, ExecutionOperation.OPTIMIZE))
         val searchOpt = assertIs<OpenTheoryExecution.Optimize>(resSearch.result).result
         val (xVal, objVal) = when (searchOpt) {
-            is OpenTheoryOptimum.Optimal -> parseRealDouble(searchOpt.assignment.realValue(0)) to searchOpt.value.toDouble()
+            is OpenTheoryOptimum.Optimal -> parseRealDouble(searchOpt.assignment.realValue(0)) to
+                searchOpt.value.toDouble()
             is OpenTheoryOptimum.Bounded -> {
                 val inc = requireNotNull(searchOpt.incumbent)
                 val v = requireNotNull(searchOpt.value)
@@ -240,7 +246,7 @@ class SpatialCarriedCasesTest {
         }
         assertEquals(0.0, exactMinVal, 1e-4)
 
-        // Golden-spiral-style polar radius & trig coordinates: r = exp(0.2 * theta), x = r * cos(theta), y = r * sin(theta).
+        // Golden-spiral polar coordinates: r = exp(0.2 * theta), x = r * cos(theta), y = r * sin(theta).
         val fznSpiral = """
             var 1.0..1.0: theta;
             var 0.2..0.2: scaled;
@@ -432,7 +438,7 @@ class SpatialCarriedCasesTest {
         val chkAsinh = AmplNl.checkWitness(nlAsinh, doubleArrayOf(parseRealDouble(asinhAssign.realValue(0))), 1e-4)
         assertIs<AmplNlWitnessCheck.Accepted>(chkAsinh)
 
-        // Minimize acosh(x) - 0.5 * x on x in [1, 4]: convex-concave -> derivative 1/sqrt(x^2-1) - 0.5 = 0 -> x = sqrt(5).
+        // Minimize acosh(x) - 0.5 * x on x in [1, 4]: derivative 1/sqrt(x^2-1) - 0.5 = 0 -> x = sqrt(5).
         val nlAcosh = """
             g3 1 1 0
              1 0 1 0 0 0
@@ -644,8 +650,7 @@ class SpatialCarriedCasesTest {
     @Test
     fun `guarded variable division and one variable conditional with strict distinct zero guard solve`() {
         // Guarded variable division: if (v0 != 0) then 1/v0 else 0, subject to v0 in [-2, 2], minimize result.
-        // Minimum is at v0 = -0.5? Wait: on [-2, 2], 1/v0 is unbounded below near 0-; bound v0 in [0.5, 2] or [-2, -0.5]
-        // OR maximize on [0, 2] with v0 = 0 allowed -> if (v0 != 0) 1/v0 else 0 subject to v0 in [0, 2] and v0 >= 0.5 or v0 = 0!
+        // Guarded reciprocal on v0 in [0, 2] with v0 >= 0.5 or v0 = 0.
         // Minimize (if (v0 != 0) then 1/v0 else 5) on v0 in [0, 2]:
         // At v0 = 0 -> 5; at v0 = 2 -> 0.5 -> unique minimum 0.5 at v0 = 2!
         val nlGuarded = """
@@ -715,8 +720,7 @@ class SpatialCarriedCasesTest {
 
     @Test
     fun `wide rational power and tightly bounded nested quotient and pinned real extrema solve`() {
-        // Wide mixed-analytic rational power: minimize v0^(3/2) + exp(v1) subject to v0 in [1, 100], v1 in [-2, 2], v0 + v1 >= 4.
-        // Min at v0 = 2, v1 = 2? No: d/dv0 (v0^1.5) = 1.5*sqrt(v0); at v0=4, v1=0: 8 + 1 = 9; at v0=2.5, v1=1.5: 3.95 + 4.48 = 8.43.
+        // Wide mixed-analytic rational power: minimize v0^(3/2) + exp(v1) on v0 in [1, 100], v1 in [-2, 2], v0 + v1 >= 4.
         val nlRatPow = """
             g3 1 1 0
              2 1 1 0 0 0
@@ -832,9 +836,7 @@ class SpatialCarriedCasesTest {
 
     @Test
     fun `standalone and combined nonconvex quadratic mps solve within 10000 numerical nodes`() {
-        // Nonconvex bilinear + quadratic constraints: minimize -x*y + 0.5*x^2 + 0.5*y^2 subject to x + y <= 3, x*y >= 1, x,y in [0, 3].
-        // Wait: (x-y)^2/2 >= 0 -> min 0 at x = y in [1, 1.5].
-        // Better nonconvex concave objective: minimize -x*y subject to x + y <= 3, x in [0, 3], y in [0, 3] -> min -2.25 at x=y=1.5!
+        // Nonconvex concave bilinear objective: minimize -x*y s.t. x + y <= 3, x,y in [0, 3] -> min -2.25 at x=y=1.5.
         val mpsQuad = """
             NAME NONCONVEX_BILINEAR
             ROWS
@@ -898,11 +900,64 @@ class SpatialCarriedCasesTest {
             assertIs<OpenTheoryExecution.Optimize>(resComb.result).result,
         )
         // At y = 2.18, x = 1/y ~ 0.4587, x^2 + y^2 = 4.96 <= 5 -> obj = 0.4587 - 4.36 + 0.105 ~ -3.796;
-        // Exact min on x*y = 1, x^2 + y^2 = 5 -> (x, y) = ((sqrt(7)-sqrt(3))/2, (sqrt(7)+sqrt(3))/2) ~ (0.45685, 2.18890):
+        // Exact min on x*y = 1, x^2 + y^2 = 5 -> (x, y) = ((sqrt(7)-sqrt(3))/2, (sqrt(7)+sqrt(3))/2):
         // obj = 0.45685 - 2*2.18890 + 0.5*0.45685^2 ~ -3.8166.
         val xStar = (sqrt(7.0) - sqrt(3.0)) / 2.0
         val yStar = (sqrt(7.0) + sqrt(3.0)) / 2.0
         val expected = xStar - 2.0 * yStar + 0.5 * xStar * xStar
         assertEquals(expected, optComb.value.toDouble(), 2e-2)
+    }
+
+    @Test
+    fun `ampl nl witness checker rejects impossible strict self comparison and declines overlapping enclosures`() {
+        // Logical constraint L0: v0 * v0 < v0 * v0, tested at v0 = 2.0 with zero tolerance.
+        val nlSquareSelfLt = """
+            g3 1 1 0
+             1 0 0 0 1
+             0 0
+             0 0
+             0 0 0 0
+             0 0 0 1
+             0 0 0 0 0
+             0 0 0 0 0
+             0 0
+             0 0 0 0 0
+            L0
+            o22
+            o2
+            v0
+            v0
+            o2
+            v0
+            v0
+            b
+            3
+        """.trimIndent()
+        val sqCheck = AmplNl.checkWitness(nlSquareSelfLt, doubleArrayOf(2.0), absoluteTolerance = 0.0)
+        assertIs<AmplNlWitnessCheck.Rejected>(sqCheck)
+
+        // Logical constraint L0: sin(v0) < sin(v0), tested at v0 = 1.0 -> overlapping outward enclosures must decline.
+        val nlSinSelfLt = """
+            g3 1 1 0
+             1 0 0 0 1
+             0 0
+             0 0
+             0 0 0 0
+             0 0 0 1
+             0 0 0 0 0
+             0 0 0 0 0
+             0 0
+             0 0 0 0 0
+            L0
+            o22
+            o41
+            v0
+            o41
+            v0
+            b
+            3
+        """.trimIndent()
+        val sinCheck = AmplNl.checkWitness(nlSinSelfLt, doubleArrayOf(1.0), absoluteTolerance = 0.0)
+        assertIs<AmplNlWitnessCheck.Unsupported>(sinCheck)
     }
 }

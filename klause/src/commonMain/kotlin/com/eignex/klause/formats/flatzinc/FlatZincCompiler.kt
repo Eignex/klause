@@ -31,7 +31,7 @@ internal class FlatZincCompiler(
     // Default domain for unbounded `var int` declarations.
     unboundedIntLo: Long? = null,
     unboundedIntHi: Long? = null,
-    exactFloats: Boolean = false,
+    internal val exactFloats: Boolean = false,
     private val settings: ProblemSettings = KlauseConfig.current.problemSettings(),
     internal val floatChoiceLimit: Int = 4096,
     internal val booleanZeroSumClauseLimit: Int = 32_768,

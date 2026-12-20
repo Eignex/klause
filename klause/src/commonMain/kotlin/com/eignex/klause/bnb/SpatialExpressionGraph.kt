@@ -14,6 +14,7 @@ import com.eignex.klause.lp.engine.ExactLpRow
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 
@@ -169,7 +170,7 @@ internal class SpatialExpressionGraph(
                 }
             }
         }
-        val queue = ArrayDeque<Int>(nOps)
+        val queue = IntArrayDeque(initialCapacity = nOps.coerceAtLeast(8))
         for (i in 0 until nOps) if (inDegree[i] == 0) queue.addLast(i)
         val order = IntArray(nOps)
         var out = 0
