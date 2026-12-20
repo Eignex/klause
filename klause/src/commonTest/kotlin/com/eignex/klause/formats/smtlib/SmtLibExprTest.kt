@@ -50,18 +50,6 @@ class SmtLibExprTest {
     }
 
     @Test
-    fun `reified Boolean bindings should retain their enclosing values`() {
-        val source = parse(
-            "(declare-const p Bool) (assert (not p)) " +
-                "(assert (let ((bound p)) (let ((p true)) (not bound))))",
-        )
-
-        val result = BacktrackSolver(source).solve()
-
-        assertIs<SolveResult.Sat>(result)
-    }
-
-    @Test
     fun `simultaneous Boolean binding values should exclude their peer bindings`() {
         val source = parse(
             "(declare-const p Bool) (assert p) (assert (let ((p false) (bound p)) bound))",

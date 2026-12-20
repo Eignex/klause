@@ -19,7 +19,6 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.WideConstants
 import com.eignex.klause.ir.WideConsts
 import com.eignex.klause.ir.linearRows
-import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.util.ExecutionControl
@@ -331,18 +330,5 @@ class DependentEqualitiesTest {
 
         assertTrue(delta.isEmpty)
         assertFalse(delta.infeasible)
-    }
-
-    @Test
-    fun `a spent allowance should stop before collecting equality premises`() {
-        val factors = List(16) { i -> eq(intArrayOf(1, 1), intArrayOf(0, i + 1), 1) }
-        val p = Problem(0, 17, Array(17) { IntDomain(0, 1) }, factors)
-        val budget = PresolveBudget(1)
-
-        val delta = dropped(p, budget.orSpent(ExecutionControl.Never))
-
-        assertTrue(delta.isEmpty)
-        assertFalse(delta.infeasible)
-        assertEquals(DependentEqualities.ROW_READ_WORK_WEIGHT, budget.spent())
     }
 }

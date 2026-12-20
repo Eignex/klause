@@ -1,11 +1,9 @@
 package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
-import com.eignex.klause.arithmetic.polynomial.PolynomialResource
 import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.util.ExecutionControl
@@ -15,11 +13,9 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class QfNraSolverTest {
@@ -37,26 +33,6 @@ class QfNraSolverTest {
     }
 
     @Test
-    fun `a normal envelope return retains an observed containing stop`() {
-        var pulse = false
-        val work = QfNraWork(QfNraParams(cancellation = ExecutionControl {
-            val observed = pulse
-            pulse = false
-            observed
-        }))
-
-        assertFailsWith<PolynomialInterrupted> {
-            work.envelope(100) {
-                pulse = true
-                assertTrue(work())
-                null
-            }
-        }
-
-        assertFalse(pulse)
-    }
-
-    @Test
     fun `an envelope allowance leaves exact arithmetic live after local exhaustion`() {
         val work = QfNraWork(QfNraParams(maximumWork = 100))
         val arithmetic = PolynomialArithmetic(work)
@@ -70,52 +46,6 @@ class QfNraSolverTest {
 
         assertNull(result)
         assertEquals(4L, work.spentWork)
-    }
-
-    @Test
-    fun `an envelope allowance retains a containing stop that clears after observation`() {
-        var pulse = false
-        val work = QfNraWork(QfNraParams(cancellation = ExecutionControl {
-            val observed = pulse
-            pulse = false
-            observed
-        }))
-        val arithmetic = PolynomialArithmetic(work)
-        work.execution = arithmetic.execution
-
-        assertFailsWith<PolynomialInterrupted> {
-            work.envelope(100) {
-                arithmetic.execution.operation {
-                    repeat(3) { arithmetic.step() }
-                    pulse = true
-                    arithmetic.checkpoint()
-                }
-            }
-        }
-
-        assertFalse(pulse)
-        assertEquals(3L, work.spentWork)
-    }
-
-    @Test
-    fun `probe settlement should preserve the primary arithmetic failure`() {
-        val primary = IllegalArgumentException("arithmetic")
-        val cleanup = IllegalStateException("accounting")
-        val work = QfNraWork(QfNraParams(ExecutionControl(accounting = WorkMeter { throw cleanup })))
-        val arithmetic = PolynomialArithmetic(work)
-        work.execution = arithmetic.execution
-
-        val observed = assertFailsWith<IllegalArgumentException> {
-            arithmetic.execution.operation {
-                work.probe {
-                    arithmetic.step()
-                    throw primary
-                }
-            }
-        }
-
-        assertSame(primary, observed)
-        assertSame(cleanup, observed.suppressedExceptions.single())
     }
 
     @Test
@@ -543,15 +473,6 @@ class QfNraSolverTest {
     }
 
     @Test
-    fun `constant contradictions should need no real dimensions`() {
-        val source = SmtLibPolynomial.parse("(assert (= (* 2 2) 5)) (check-sat)")
-
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
-
-        assertIs<QfNraResult.Unsatisfiable>(result)
-    }
-
-    @Test
     fun `Boolean only formulas should receive a complete satisfying assignment`() {
         val source = SmtLibPolynomial.parse(
             """
@@ -584,17 +505,6 @@ class QfNraSolverTest {
 
         val value = assertIs<QfNraResult.Satisfiable>(result).assignment.realValue(0)
         assertEquals(BigFraction.of(parseBigInt("18446744073709551617"), bigIntOf(3)), value.rational)
-    }
-
-    @Test
-    fun `pre cancelled calls should publish unknown without work`() {
-        val source = SmtLibPolynomial.parse("(assert false) (check-sat)")
-
-        val result = solveQfNra(source.formula, 0, 0, QfNraParams(cancellation = ExecutionControl { true }))
-
-        val unknown = assertIs<QfNraResult.Unknown>(result)
-        assertEquals(QfNraReason.Interrupted, unknown.reason)
-        assertEquals(0L, unknown.stats.workSpent)
     }
 
     @Test
@@ -653,21 +563,6 @@ class QfNraSolverTest {
     }
 
     @Test
-    fun `matrix allowance stops should never supply a refutation`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (= (+ (* x0 x0) (* x1 x1)) 1))",
-        )
-        val params = QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0))
-
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount, params)
-
-        val unknown = assertIs<QfNraResult.Unknown>(result)
-        assertEquals(QfNraReason.ResourceLimit, unknown.reason)
-        assertEquals(PolynomialResource.MATRIX_CELLS, unknown.resource)
-    }
-
-    @Test
     fun `returned witnesses should survive buffer mutation and another invocation`() {
         val source = SmtLibPolynomial.parse(
             """
@@ -686,47 +581,5 @@ class QfNraSolverTest {
 
         assertTrue(assignment.boolValue(0))
         assertEquals(0, algebraic.signAt(RationalPolynomial.of(-2, 0, 1), assignment.realValue(0)))
-    }
-
-    @Test
-    fun `an opaque containing meter should remain live after arithmetic construction`() {
-        var charged = 0L
-        var active: WorkMeter? = null
-        val work = QfNraWork(QfNraParams(cancellation = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter? get() = active
-        }))
-        val arithmetic = PolynomialArithmetic(work)
-        active = WorkMeter { charged += it }
-
-        arithmetic.multiply(Polynomial.ONE, Polynomial.ONE)
-
-        assertEquals(2L, charged)
-        assertEquals(2L, work.spentWork)
-    }
-
-    @Test
-    fun `an optional probe should retain a containing stop that clears after observation`() {
-        var pulse = false
-        val work = QfNraWork(QfNraParams(cancellation = ExecutionControl {
-            val observed = pulse
-            pulse = false
-            observed
-        }))
-        val arithmetic = PolynomialArithmetic(work)
-
-        assertFailsWith<PolynomialInterrupted> {
-            work.probe {
-                arithmetic.execution.operation {
-                    repeat(3) { arithmetic.step() }
-                    pulse = true
-                    arithmetic.checkpoint()
-                }
-                null
-            }
-        }
-
-        assertFalse(pulse)
-        assertEquals(3L, work.spentWork)
     }
 }

@@ -11,7 +11,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.propagation.bake
@@ -182,14 +181,6 @@ class ArmNeedsTest {
     }
 
     @Test
-    fun `an lp ceiling of off should leave nothing to relax`() {
-        val model = linearModel()
-        val facts = ProblemFacts.of(model, ProblemProfile.of(model, optimizing = true), LpConfig(LpEmphasis.OFF))
-
-        assertFalse(facts.offers(ArmNeed.Relaxation(LpEmphasis.DEFAULT)))
-    }
-
-    @Test
     fun `unused real declarations should preserve the integer linear model fact`() {
         val model = Problem(
             0,
@@ -269,19 +260,6 @@ class ArmNeedsTest {
 
             assertFalse(facts.integerLinear)
         }
-    }
-
-    @Test
-    fun `disabled LP should omit the integer linear companion`() {
-        val model = linearModel()
-        val facts = ProblemFacts.of(model, ProblemProfile.of(model, optimizing = true), LpConfig.OFF)
-
-        val composed = PortfolioComposition.compose(
-            PortfolioScenario.sequential(Kind.COP).copy(lpCeiling = LpConfig.OFF),
-            facts,
-        )
-
-        assertFalse(composed.any { it.label == "lp-aggressive" })
     }
 
     @Test

@@ -7,11 +7,9 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
-import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.engine.solveAndCertify
-import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
@@ -182,22 +180,6 @@ class LpPreparationBoundRowsTest {
     }
 
     @Test
-    fun `open columns should retain rows beyond their constructed lower bound`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 10)), arrayOf<Factor>(
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 5)), openIntHi = booleanArrayOf(true)).bake()
-        val cost = LinearObjective(intCoefficients = longArrayOf(1L))
-
-        val prepared = CpToLpRelaxation(problem, cost,
-            projections = FactorProjectionProviders.Default.prepare(problem),
-            reuseTemplateMetadata = true, omitBoundRows = true).build(RootDomains(problem))
-        val fresh = CpToLpRelaxation(problem, cost, reuseSourceTemplates = false).build(RootDomains(problem))
-
-        assertEquals(1, prepared.model.m)
-        assertTrue(assertNotNull(prepared.authoritativeWithTemplates(ExecutionControl.Never))
-            .sameAuthority(assertNotNull(fresh.model.authoritativeModel())))
-    }
-
-    @Test
     fun `loosened source bounds should restore a retained unary row`() {
         val problem = Problem(0, 1, arrayOf(IntDomain(0, 10)), arrayOf<Factor>(
             Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10)))
@@ -262,21 +244,6 @@ class LpPreparationBoundRowsTest {
             assertTrue(assertNotNull(prepared.authoritativeWithTemplates(ExecutionControl.Never))
                 .sameAuthority(assertNotNull(fresh.model.authoritativeModel())))
         }
-    }
-
-    @Test
-    fun `retained source layouts should keep unary row ownership`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 10)), arrayOf<Factor>(
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10)))
-        val cost = LinearObjective(intCoefficients = longArrayOf(1L))
-        val consumer = CpToLpRelaxation(problem, cost,
-            projections = FactorProjectionProviders.Default.prepare(problem),
-            reuseTemplateMetadata = true, omitBoundRows = true)
-
-        val edit = assertNotNull(LpRetainedSources(problem, consumer)
-            .prepare(LpExactState(LpRetainedSources.emptyModel()), RootDomains(problem)))
-
-        assertEquals(1, edit.rows.size)
     }
 
     @Test

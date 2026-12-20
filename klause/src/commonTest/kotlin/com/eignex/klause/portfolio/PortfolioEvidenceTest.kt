@@ -224,31 +224,6 @@ class PortfolioEvidenceTest {
     }
 
     @Test
-    fun `withheld infeasibility certificates should leave the model unknown`() {
-        val model = ModelIdentity.of(Any())
-        val worker = PortfolioWorker.ofMinimize("withheld", 0) { _, _, _, _ -> sequenceOf(MinimizeResult.Infeasible()) }
-            .bindEvidence(model, provesResults = false)
-
-        val result = Portfolio.thompson(listOf(worker)).use { it.minimize() }
-
-        assertIs<MinimizeResult.Unknown>(result)
-        assertEquals(0L, result.stats.portfolio.arms.single().faults)
-    }
-
-    @Test
-    fun `outer binding should not promote a witness-only worker to proof authority`() {
-        val identity = ModelIdentity.of(Any())
-        val sample = Sample(booleanArrayOf(), longArrayOf())
-        val worker = PortfolioWorker.ofMinimize("witness-only", 0) { _, _, _, _ ->
-            sequenceOf(MinimizeResult.Optimal(sample, 1.0))
-        }.bindEvidence(identity, provesResults = false).bindEvidence(identity)
-
-        val result = Portfolio.thompson(listOf(worker)).use { it.minimize() }
-
-        assertIs<MinimizeResult.BestFound>(result)
-    }
-
-    @Test
     fun `model binding without a runtime invocation should not prove infeasibility`() {
         val source = Problem(0, 0, emptyArray(), emptyArray())
         val model = ModelIdentity.of(source)

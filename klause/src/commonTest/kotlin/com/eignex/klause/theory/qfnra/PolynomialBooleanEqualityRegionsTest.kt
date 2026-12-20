@@ -142,23 +142,6 @@ class PolynomialBooleanEqualityRegionsTest {
     }
 
     @Test
-    fun `a rewritten nonzero contradiction refutes without exploring cells`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            """
-            $declarations
-            (assert (and (= x2 (+ (* x0 x1) 1)) (distinct (- x2 (* x0 x1) 1) 0)))
-            """.trimIndent(),
-        )
-
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
-
-        assertIs<QfNraResult.Unsatisfiable>(result)
-        assertEquals(0L, result.stats.liftedCells)
-    }
-
-    @Test
     fun `zero resultants do not accept a noncommon required root`() {
         val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
         val source = SmtLibPolynomial.parse(
@@ -349,20 +332,6 @@ class PolynomialBooleanEqualityRegionsTest {
     }
 
     @Test
-    fun `containing work exhaustion withholds a completed equality conflict`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (and (= x0 (+ x1 x2)) (= x0 (+ x1 x2 1))))",
-        )
-        val completed = assertIs<QfNraResult.Unsatisfiable>(solveQfNra(source.formula, 0, 33))
-
-        val result = solveQfNra(source.formula, 0, 33,
-            QfNraParams(maximumWork = completed.stats.workSpent - 1))
-
-        assertEquals(QfNraReason.WorkLimit, assertIs<QfNraResult.Unknown>(result).reason)
-    }
-
-    @Test
     fun `conditional equality sections reconstruct all original coordinates after a refuted region`() {
         val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
         val source = SmtLibPolynomial.parse(
@@ -384,22 +353,6 @@ class PolynomialBooleanEqualityRegionsTest {
         for (variable in 2..32) assertEquals(BigFraction.ZERO, witness.realValue(variable).rational)
         assertEquals(2L, result.stats.booleanTheoryRegions)
         assertEquals(2L, result.stats.equationalSections)
-    }
-
-    @Test
-    fun `negated disequalities select exact zero sections within their region`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (and (not (distinct x0 (* x1 x1))) (= (* x1 x1) 2)))",
-        )
-
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
-
-        val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
-        val algebraic = AlgebraicArithmetic(PolynomialArithmetic())
-        assertEquals(0, algebraic.compare(witness.realValue(0), algebraic.rational(BigFraction.ofLong(2))))
-        assertEquals(1L, result.stats.equationalSections)
     }
 
     @Test

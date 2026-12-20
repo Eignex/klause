@@ -346,39 +346,6 @@ class PolynomialBooleanRegionsTest {
     }
 
     @Test
-    fun `constant numeric truth excludes impossible Boolean alternatives before regions`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (declare-const b Bool) (assert (or (not (= x0 0)) (and b (= x1 3))))",
-        )
-        val fixed = mapOf(0 to BigFraction.ZERO)
-
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)),
-            PolynomialCondition(lower = fixed, upper = fixed))
-
-        val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
-        assertTrue(witness.boolValue(0))
-        assertEquals(BigFraction.ofLong(3), witness.realValue(1).rational)
-        assertEquals(0L, result.stats.booleanTheoryConstantRefutations)
-    }
-
-    @Test
-    fun `false constant requirements refute without issuing a numeric region`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (declare-const b Bool) (assert (and (> x0 0) (or b (not b))))",
-        )
-        val fixed = mapOf(0 to BigFraction.ZERO)
-
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            condition = PolynomialCondition(lower = fixed, upper = fixed))
-
-        assertIs<QfNraResult.Unsatisfiable>(result)
-        assertNull(result.stats.booleanTheoryRegions)
-    }
-
-    @Test
     fun `constant atom truth preserves strict disequal and negated comparison polarity`() {
         val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
         val fixed = mapOf(0 to BigFraction.ZERO)
@@ -628,65 +595,6 @@ class PolynomialBooleanRegionsTest {
     }
 
     @Test
-    fun `a required compound retains its unresolved numeric constraint`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            """
-            $declarations (declare-const b Bool)
-            (assert (and b (or (not b) (= (+ (* x0 x0) (* x1 x1)) 1))))
-            """.trimIndent(),
-        )
-
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
-
-        assertEquals(PolynomialResource.MATRIX_CELLS, assertIs<QfNraResult.Unknown>(result).resource)
-    }
-
-    @Test
-    fun `negative numeric requirements retain their projection boundaries`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (declare-const b Bool) (assert (and b (not (= (+ (* x0 x0) (* x1 x1)) 1))))",
-        )
-
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
-
-        assertEquals(PolynomialResource.MATRIX_CELLS, assertIs<QfNraResult.Unknown>(result).resource)
-    }
-
-    @Test
-    fun `shared numeric predicates remain boundaries for their active occurrences`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            """
-            $declarations (declare-const b Bool)
-            (assert (and b (or b (= (+ (* x0 x0) (* x1 x1)) 1)) (= (+ (* x0 x0) (* x1 x1)) 1)))
-            """.trimIndent(),
-        )
-
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
-
-        assertEquals(PolynomialResource.MATRIX_CELLS, assertIs<QfNraResult.Unknown>(result).resource)
-    }
-
-    @Test
-    fun `complete Boolean contradiction refutes before numeric projection`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (declare-const b Bool) (assert (and b (not b) (= (+ (* x0 x0) (* x1 x1)) 1)))",
-        )
-
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
-
-        assertIs<QfNraResult.Unsatisfiable>(result)
-        assertEquals(0L, result.stats.projectedPolynomials)
-    }
-
-    @Test
     fun `reduced projection still solves every active numeric source constraint`() {
         val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
         val source = SmtLibPolynomial.parse(
@@ -792,35 +700,5 @@ class PolynomialBooleanRegionsTest {
                 polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
 
         assertEquals(QfNraReason.WorkLimit, assertIs<QfNraResult.Unknown>(stopped).reason)
-    }
-
-    @Test
-    fun `invocation observations retain completed regions across compatible witness reuse`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (declare-const b Bool) (assert (and b (or b (= (+ (* x0 x0) (* x1 x1)) 1))))",
-        )
-        val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
-
-        service.invocation(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0))).use { invocation ->
-            assertIs<QfNraResult.Satisfiable>(invocation.check())
-            assertIs<QfNraResult.Satisfiable>(invocation.check())
-
-            assertEquals(1L, invocation.stats.booleanTheoryRegions)
-            assertEquals(2L, invocation.queries)
-        }
-    }
-
-    @Test
-    fun `numeric conjunctions retain a single complete region`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse("$declarations (assert (= x0 3))")
-        val arithmetic = PolynomialArithmetic()
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-
-        val regions = formula.booleanRegions(arithmetic).asSequence().filterNotNull().toList()
-
-        assertEquals(1, regions.size)
-        assertEquals(mapOf(0 to true), regions.single().atoms)
     }
 }

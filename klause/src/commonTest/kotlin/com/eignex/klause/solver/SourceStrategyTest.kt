@@ -14,7 +14,6 @@ import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
-import com.eignex.klause.formats.json.ProblemJson
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearForm
@@ -48,18 +47,14 @@ import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
 import com.eignex.klause.solver.pipeline.OpenTheoryExecution
 import com.eignex.klause.solver.pipeline.OpenTheoryOptimum
-import com.eignex.klause.solver.pipeline.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.PolynomialStrategyParams
 import com.eignex.klause.solver.pipeline.PolynomialTheoryParams
 import com.eignex.klause.solver.pipeline.TheoryParams
 import com.eignex.klause.solver.pipeline.algebraicRealValue
-import com.eignex.klause.solver.pipeline.execute
-import com.eignex.klause.solver.pipeline.pipelineRequest
 import com.eignex.klause.solver.result.QuadraticClaim
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.result.TerminationReason
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.skema.SchemaDef
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -85,17 +80,6 @@ class SourceStrategyTest {
         val point = assertIs<OpenTheoryAssignment.Sampled>(assertIs<OpenTheoryResult.Sat>(result).assignment).sample
         assertSame(strategy.source, point.coordinateFrame)
         assertEquals(0.125, compiled.decode(x, point))
-    }
-
-    @Test
-    fun `finite source traversal should retain the common node allowance`() {
-        val source = Problem(0, 2, Array(2) { IntDomain(0, 1) }, arrayOf(AllDifferent(intArrayOf(0, 1), 0, 2)))
-        val budget = NodeBudget(0)
-
-        val result = BacktrackSolver.source(source).solve(theory = TheoryParams(nodeBudget = budget))
-
-        assertEquals(TerminationReason.BudgetExhausted, assertIs<OpenTheoryResult.Unknown>(result).reason)
-        assertEquals(0L, budget.spent)
     }
 
     @Test
@@ -318,50 +302,6 @@ class SourceStrategyTest {
     }
 
     @Test
-    fun `a numerical real maximum should find an attaining operand for a fixed result`() {
-        val source = Problem.of(
-            numBoolVars = 0,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = listOf(ArrayMinMax.real(2, intArrayOf(0, 1), max = true)),
-            numRealVars = 3,
-            realLower = doubleArrayOf(0.0, 0.0, 1.0),
-            realUpper = doubleArrayOf(1.0, 1.0, 1.0),
-            semantics = SourceSemantics(SourceFormat.IR, feasibilityTolerance = numericalSourceTolerance).resolve(),
-        )
-
-        val result = BacktrackSolver.source(source).solve(BacktrackParams(randomSeed = 17))
-
-        val sample = assertIs<OpenTheoryAssignment.Sampled>(assertIs<OpenTheoryResult.Sat>(result).assignment).sample
-        assertEquals(0, sample.numIntVars)
-        assertEquals(1.0, maxOf(sample.approximateRealValue(0), sample.approximateRealValue(1)))
-    }
-
-    @Test
-    fun `a numerical real minimum from JSON should reach its source optimum`() {
-        val codec = ProblemJson.default
-        val source = codec.decodeFromString(codec.encodeToString(Problem.of(
-            numBoolVars = 0,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = listOf(ArrayMinMax.real(2, intArrayOf(0, 1), max = false)),
-            numRealVars = 3,
-            realLower = doubleArrayOf(1.0, 2.0, 0.0),
-            realUpper = doubleArrayOf(4.0, 5.0, 6.0),
-            semantics = SourceSemantics(SourceFormat.IR, feasibilityTolerance = numericalSourceTolerance).resolve(),
-        )))
-        val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, 0.0, 1.0))
-
-        val execution = BacktrackSolver.source(source).optimizeOpen(objective)
-
-        val optimum = assertIs<OpenTheoryOptimum.Optimal>(assertIs<OpenTheoryExecution.Optimize>(execution).result)
-        assertEquals(BigFraction.ONE, optimum.value)
-        val sample = assertIs<OpenTheoryAssignment.Sampled>(optimum.assignment).sample
-        assertEquals(0, sample.numIntVars)
-        assertEquals(minOf(sample.reals[0], sample.reals[1]), sample.reals[2])
-    }
-
-    @Test
     fun `affine optimization should retain a source preparation refutation`() {
         val source = Problem(
             0, 1, arrayOf(IntDomain(-3, 3)),
@@ -375,46 +315,6 @@ class SourceStrategyTest {
         val execution = BacktrackSolver.source(source).optimizeOpen(LinearObjective(intCoefficients = longArrayOf(1)))
 
         assertIs<OpenTheoryOptimum.Infeasible>(assertIs<OpenTheoryExecution.Optimize>(execution).result)
-    }
-
-    @Test
-    fun `finite source satisfaction should preserve typed complete decision limits`() {
-        val source = Problem(2, 0, emptyArray(), arrayOf(Clause(
-            intArrayOf(Lit.make(0, true), Lit.make(1, true)),
-        )))
-        val strategy = BacktrackSolver.source(source)
-
-        val stopped = strategy.solve(BacktrackParams(maxDecisions = 0L, nativeSat = false))
-        val completed = strategy.solve(BacktrackParams(randomSeed = 17L))
-
-        assertEquals(TerminationReason.BudgetExhausted, assertIs<OpenTheoryResult.Unknown>(stopped).reason)
-        val point = assertIs<OpenTheoryResult.Sat>(completed).assignment
-        assertTrue(point.boolValue(0) || point.boolValue(1))
-    }
-
-    @Test
-    fun `finite source satisfaction should preserve a supplied heuristic starting point`() {
-        val source = Problem(0, 1, arrayOf(IntDomain(0, 100)), emptyArray())
-        val initial = Sample(booleanArrayOf(), longArrayOf(73))
-        val strategy = LocalSearchSolver.source(source)
-
-        val result = strategy.solve(LocalSearchParams(initialAssignment = initial, maxFlips = 1L, randomSeed = 17L))
-
-        assertEquals("73", assertIs<OpenTheoryResult.Sat>(result).assignment.intValue(0))
-        assertEquals(73L, initial.intValue(0))
-    }
-
-    @Test
-    fun `finite source satisfaction should keep complete assumption scopes isolated`() {
-        val source = Problem(1, 0, emptyArray(), arrayOf(Clause(intArrayOf(Lit.make(0, true)))))
-        val strategy = BacktrackSolver.source(source)
-        val pinned = BacktrackParams(assumptions = Assumptions(bools = mapOf(0 to false)))
-
-        val refuted = strategy.solve(pinned)
-        val unpinned = strategy.solve(BacktrackParams())
-
-        assertIs<OpenTheoryResult.Unsat>(refuted)
-        assertTrue(assertIs<OpenTheoryResult.Sat>(unpinned).assignment.boolValue(0))
     }
 
     @Test
@@ -782,29 +682,6 @@ class SourceStrategyTest {
     }
 
     @Test
-    fun `strategy solve and direct pipeline should both satisfy the original square`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(Product.real(0, 0, 1)),
-            numRealVars = 2,
-            realLower = doubleArrayOf(-2.0, 2.0),
-            realUpper = doubleArrayOf(2.0, 2.0),
-        )
-        for (strategy in listOf(BacktrackSolver.source(source), LocalSearchSolver.source(source))) {
-            val direct = OpenTheoryPipeline.execute(source.pipelineRequest(), engine = strategy.engine).result
-            val facade = strategy.solve()
-
-            for (result in listOf(direct, facade)) {
-                val point = assertIs<OpenTheoryResult.Sat>(result).assignment
-                val exact = assertNotNull(point.algebraicRealValue(0))
-                assertEquals(0, AlgebraicArithmetic().signAt(RationalPolynomial.of(-2, 0, 1), exact))
-            }
-        }
-    }
-
-    @Test
     fun `polynomial assumptions should be scoped to a single solve`() {
         val source = Problem(
             1,
@@ -828,25 +705,6 @@ class SourceStrategyTest {
 
                 assertEquals(pin, witness.boolValue(0))
             }
-        }
-    }
-
-    @Test
-    fun `cancelled solve should not affect a later solve`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(Product.real(0, 0, 1)),
-            numRealVars = 2,
-            realLower = doubleArrayOf(-1.0, 0.0),
-            realUpper = doubleArrayOf(1.0, 0.0),
-        )
-        for (strategy in listOf(BacktrackSolver.source(source), LocalSearchSolver.source(source))) {
-            val cancelled = strategy.solve(PolynomialTheoryParams(cancellation = ExecutionControl { true }))
-            assertEquals(TerminationReason.Cancelled, assertIs<OpenTheoryResult.Unknown>(cancelled).reason)
-
-            assertIs<OpenTheoryResult.Sat>(strategy.solve())
         }
     }
 

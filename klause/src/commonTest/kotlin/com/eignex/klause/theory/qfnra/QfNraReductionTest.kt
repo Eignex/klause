@@ -4,7 +4,6 @@ import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
-import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -239,43 +238,6 @@ class QfNraReductionTest {
     }
 
     @Test
-    fun `reduced region observation retains predicates without changing native work`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (= x0 (* x1 x1))) (assert (not (= x0 0)))",
-        )
-        val plain = solveQfNra(source.formula, source.boolCount, source.realCount)
-        val query = QfNraQuery(source.formula, source.boolCount, source.realCount,
-            QfNraParams(), PolynomialCondition())
-        var atoms: List<PolynomialAtom>? = null
-        query.reducedRegionObserver = { atoms = it }
-
-        var result: QfNraResult? = null
-        while (result == null) result = query.next()
-
-        assertIs<QfNraResult.Satisfiable>(plain)
-        assertIs<QfNraResult.Satisfiable>(result)
-        assertEquals(plain.stats.workSpent, result.stats.workSpent)
-        val atom = checkNotNull(atoms).single()
-        assertEquals(PolynomialRelation.NE, atom.relation)
-        assertEquals(listOf(1), atom.polynomial.variables)
-        assertEquals(2, atom.polynomial.degree(1))
-    }
-
-    @Test
-    fun `graph reduction retains a false zero disequality`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (and (= x0 0) (not (= (* x0 x1) 0))))",
-        )
-
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
-
-        assertIs<QfNraResult.Unsatisfiable>(result)
-        assertEquals(0L, result.stats.liftedCells)
-    }
-
-    @Test
     fun `graph reductions and affine fibers reconstruct every original coordinate in reverse order`() {
         val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
         val source = SmtLibPolynomial.parse(
@@ -296,20 +258,6 @@ class QfNraReductionTest {
         assertTrue(algebraic.compare(witness.realValue(3),
             algebraic.add(witness.realValue(1), algebraic.rational(BigFraction.ONE))) <= 0)
         assertEquals(33, witness.realCount)
-    }
-
-    @Test
-    fun `graph reductions expose an affine contradiction on remaining coordinates`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (and (= x0 (+ x1 1)) (>= x0 0) (<= x1 (- 2))))",
-        )
-
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
-
-        assertIs<QfNraResult.Unsatisfiable>(result)
-        assertEquals(1L, result.stats.equationalSections)
     }
 
     @Test

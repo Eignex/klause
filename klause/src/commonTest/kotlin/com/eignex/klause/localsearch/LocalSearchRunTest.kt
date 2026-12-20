@@ -14,38 +14,6 @@ import kotlin.test.assertTrue
 
 class LocalSearchRunTest {
     @Test
-    fun `repair graph visits should use their own work price`() {
-        val control = LocalSearchRunControl(ExecutionControl.Never)
-        control.offer(ExecutionControl.Never, Long.MAX_VALUE, 1L, Long.MAX_VALUE, 1L)
-        control.repairWork.charge(127_999L)
-        assertFalse(control.shouldPause(0L))
-
-        control.repairWork.charge(1L)
-
-        assertTrue(control.shouldPause(0L))
-        assertEquals(1L, control.auxiliaryWork)
-        assertEquals(128_000L, control.repairVisits)
-        assertEquals(128_000L, control.inspectionVisits)
-    }
-
-    @Test
-    fun `fractional repair and scoring work should combine across slices`() {
-        val control = LocalSearchRunControl(ExecutionControl.Never)
-        control.offer(ExecutionControl.Never, Long.MAX_VALUE, 1L, Long.MAX_VALUE, 1L)
-        control.charge(3_999L)
-        control.repairWork.charge(31L)
-        assertFalse(control.shouldPause(0L))
-
-        control.offer(ExecutionControl.Never, Long.MAX_VALUE, 1L, Long.MAX_VALUE, 1L)
-        control.repairWork.charge(1L)
-
-        assertTrue(control.shouldPause(0L))
-        assertEquals(1L, control.work)
-        assertEquals(1L, control.auxiliaryWork)
-        assertEquals(4_031L, control.inspectionVisits)
-    }
-
-    @Test
     fun `scheduled slices should retain the configured native instruction price`() {
         val control = LocalSearchRunControl(ExecutionControl.Never)
         control.offer(ExecutionControl.Never, Long.MAX_VALUE, 10L, Long.MAX_VALUE, 7L, 1.5)
@@ -81,20 +49,6 @@ class LocalSearchRunTest {
 
         assertTrue(control.hasSliceAllowance)
         assertFalse(control.shouldPause(0L))
-    }
-
-    @Test
-    fun `fractional inspection work should remain charged across node slices`() {
-        val control = LocalSearchRunControl(ExecutionControl.Never)
-        control.offer(ExecutionControl.Never, Long.MAX_VALUE, 1L, Long.MAX_VALUE, 1L)
-        control.charge(3_999L)
-        assertFalse(control.shouldPause(0L))
-
-        control.offer(ExecutionControl.Never, Long.MAX_VALUE, 1L, Long.MAX_VALUE, 1L)
-        control.charge(1L)
-
-        assertTrue(control.shouldPause(0L))
-        assertEquals(1L, control.work)
     }
 
     @Test

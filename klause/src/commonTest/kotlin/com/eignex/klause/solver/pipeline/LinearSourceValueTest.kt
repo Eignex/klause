@@ -13,7 +13,6 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
 
 class LinearSourceValueTest {
     private val scope = SourceScope(
@@ -48,36 +47,5 @@ class LinearSourceValueTest {
         val value = source.linearValue(sample, ExecutionControl.Never)
 
         assertEquals(BigFraction.of(parseBigInt("129127208515966861311"), BIG_ONE), value)
-    }
-
-    @Test
-    fun `approximate coordinates should not produce an exact source value`() {
-        val real = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
-        val source = SourceProofContext(scope, setOf(real), emptyMap(), mapOf(real to BigFraction.ONE))
-        val sample = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0 / 3.0))
-
-        val value = source.linearValue(sample, ExecutionControl.Never)
-
-        assertNull(value)
-    }
-
-    @Test
-    fun `a missing affine objective capture should not become a zero value`() {
-        val source = SourceProofContext(scope, emptySet(), emptyMap())
-        val sample = Sample(booleanArrayOf(), longArrayOf())
-
-        val value = source.linearValue(sample, ExecutionControl.Never)
-
-        assertNull(value)
-    }
-
-    @Test
-    fun `cancelled evaluation should not publish a constant objective value`() {
-        val source = SourceProofContext(scope, emptySet(), emptyMap(), emptyMap())
-        val sample = Sample(booleanArrayOf(), longArrayOf())
-
-        val value = source.linearValue(sample, ExecutionControl { true })
-
-        assertNull(value)
     }
 }

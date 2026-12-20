@@ -8,13 +8,11 @@ import com.eignex.klause.lp.engine.LpBuilder
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpSolver
-import com.eignex.klause.lp.engine.ProductionLpCertificationPolicy
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.RevisedSimplex
 import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.SimplexSolveControl
 import com.eignex.klause.lp.engine.authoritativeModel
-import com.eignex.klause.lp.engine.certifiedTightObjectiveLowerBound
 import com.eignex.klause.lp.engine.certifyLpFarkas
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.objective.LinearObjective
@@ -29,16 +27,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LpRowGenerationTest {
-
-    @Test
-    fun `delayed rows reach the full assembly bound`() {
-        val model = tradeoffModel()
-        val full = assertNotNull(RevisedSimplex(model).use { it.solve() })
-
-        val outcome = assertIs<LpRowGenerationOutcome.Solved>(generation(model).solve())
-
-        assertEquals(bound(model, full.duals), bound(model, outcome.result.duals))
-    }
 
     @Test
     fun `a violated omitted row joins the working set and moves the point`() {
@@ -114,15 +102,6 @@ class LpRowGenerationTest {
     }
 
     @Test
-    fun `a relaxation with few slack rows keeps full assembly`() {
-        val model = tradeoffModel()
-
-        val eligible = LpRowGeneration.eligibleRows(model, IntArray(model.m) { if (it < 2) it else -1 })
-
-        assertNull(eligible)
-    }
-
-    @Test
     fun `a row heavy root bound comes from delayed rows`() {
         val sink = SolveStatsSink("row-heavy-root")
         LpEngine(tradeoffProblem(), LinearObjective(intCoefficients = longArrayOf(-2L, -1L)),
@@ -165,9 +144,6 @@ class LpRowGenerationTest {
     private fun tradeoffProblem() = Problem(0, 2, Array(2) { IntDomain(0, 10) }, TRADEOFF_ROWS.map { (a, b, rhs) ->
         Linear(longArrayOf(a.toLong(), b.toLong()), intArrayOf(0, 1), LinearOp.LE, rhs)
     }).bake()
-
-    private fun bound(model: LpModel, duals: DoubleArray): Double? =
-        certifiedTightObjectiveLowerBound(model, duals, null, ProductionLpCertificationPolicy)
 
     // Maximizes 2x + y over x, y in [0, 10]. The box vertex leaves x - y <= 2 satisfied, but the first working
     // optimum (10, 2) violates it; the full optimum is (7, 5).

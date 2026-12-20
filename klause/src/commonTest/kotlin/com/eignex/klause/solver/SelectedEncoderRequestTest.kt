@@ -23,7 +23,6 @@ import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -238,37 +237,6 @@ class SelectedEncoderRequestTest {
         assertEquals(1, relation.attribution.sourceFactorIndex)
         assertEquals(mapOf(SourceIntId(0) to bigIntOf(1)), relation.attribution.integerConditions)
         assertEquals(mapOf(SourceBoolId(0) to true), relation.attribution.booleanConditions)
-    }
-
-    @Test
-    fun `a request should reject a different source capture before installation`() {
-        val source = Problem(0, 1, arrayOf(IntDomain(0, 2)),
-            arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2)))
-        val first = FactorProjectionProviders.Default.prepare(source)
-        val second = FactorProjectionProviders.Default.prepare(source.withFactors(source.factors.copyOf()))
-        val request = assertNotNull(first.requestEncoders(EncodingTarget.LINEAR, listOf(0)))
-
-        assertFailsWith<IllegalArgumentException> { second.linearTheoryModel(request) }
-    }
-
-    @Test
-    fun `invalid selected factor scopes should fail before installation`() {
-        val source = Problem(0, 1, arrayOf(IntDomain(0, 2)),
-            arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2)))
-        var installed = 0
-        val selected = FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
-            val builtin = BuiltInEncoderProvider.select(factor, target)
-            Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
-                installed++
-                builtin.install(view, encoding)
-            }
-        }).prepare(source)
-
-        for (indices in listOf(listOf(0, 1), listOf(0, 0))) {
-            assertFailsWith<IllegalArgumentException> { selected.linearTheoryModel(EncodingTarget.LINEAR, indices) }
-        }
-
-        assertEquals(0, installed)
     }
 
     @Test

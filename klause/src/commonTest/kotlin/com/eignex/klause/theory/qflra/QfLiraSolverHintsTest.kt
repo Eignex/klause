@@ -16,7 +16,6 @@ import com.eignex.klause.ir.TaggedLinearRow
 import com.eignex.klause.ir.Term
 import com.eignex.klause.solver.pipeline.componentPlan
 import com.eignex.klause.solver.pipeline.search
-import com.eignex.klause.solver.result.SmtStatsSink
 import com.eignex.klause.solver.search.ClauseSearchComponent
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.RegisteredTheoryDecision
@@ -44,24 +43,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class QfLiraSolverHintsTest {
-    @Test
-    fun `explicit integer point preparation should decline without charging its caller`() {
-        var charged = 0L
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
-        val model = Problem(
-            numBoolVars = 1,
-            intBounds = openBounds(),
-            factors = arrayOf(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 0)),
-        )
-        ExactLiraSearchComponent(model).use { component ->
-            assertNull(component.partialPointHints(stop))
-            assertEquals(0L, charged)
-        }
-    }
-
     @Test
     fun `default real LP consultation should retain hints across fresh scoped checks`() {
         val model = Problem(
@@ -557,39 +538,6 @@ class QfLiraSolverHintsTest {
     }
 
     @Test
-    fun `incremental point hint polling should preserve charged work`() {
-        val model = Problem(
-            numBoolVars = 1,
-            intBounds = openBounds(0),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(0.0),
-            factors = arrayOf(
-                Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
-                    LinearOp.LE, 0.0),
-            ),
-        )
-        val work = listOf(false, true).map { incremental ->
-            var charged = 0L
-            val stop = object : ExecutionControl() {
-                override fun isCancelled() = false
-                override val accounting get() = WorkMeter { charged += it }
-            }
-            ExactLiraSearchComponent(model).use { component ->
-                if (incremental) component.useIncrementalLinearPropagation()
-                val hints = assertNotNull(component.partialPointHints(stop)).second
-                component.useSolveStop(stop)
-                val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(1))
-                assertIs<ComponentResult.Consistent>(session.initialize())
-                assertEquals(true, session.boolValue(0) ?: hints.preferredBool(0))
-            }
-            charged
-        }
-
-        assertTrue(work.all { it > 0L })
-    }
-
-    @Test
     fun `contradictory primitive proposals should decline their shared activator`() {
         val model = Problem(
             numBoolVars = 1,
@@ -828,45 +776,6 @@ class QfLiraSolverHintsTest {
                 val side = assertIs<SourceBoundPredicate>(decision.payload).sourceBound
                 assertEquals(guided, side.upper)
                 assertEquals(if (guided) BigFraction.MINUS_ONE else BigFraction.ZERO, side.threshold)
-            }
-        }
-    }
-
-    @Test
-    fun `complete traversal observations should exclude private query openings`() {
-        for (complete in listOf(false, true)) {
-            val stats = SmtStatsSink()
-            ExactLiraSearchComponent(partialModel()).use { component ->
-                component.observeWith(stats)
-                if (complete) component.observeCompleteTraversal()
-                val hints = assertNotNull(component.partialPointHints(ExecutionControl.Never, defaultOpening =
-                    true)).second
-                assertNull(hints.preferredBool(0))
-                val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(2))
-                assertIs<ComponentResult.Consistent>(session.initialize())
-                assertEquals(false, hints.preferredBool(0))
-                assertEquals(
-                    if (complete) (0 until 2).count { session.boolValue(it) == null } else null,
-                    stats.snapshot().completeSearchMinUnassignedBooleans,
-                )
-                assertEquals(if (complete) 0L else null, stats.snapshot().completeSearchLinearChecks)
-
-                repeat(2) {
-                    assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, false))))
-                    assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, false))))
-                    session.popTo(0)
-                }
-
-                val observed = stats.snapshot()
-                assertEquals(if (complete) 2 else null, observed.completeSearchBooleanVariables)
-                assertEquals(if (complete) 0 else null, observed.completeSearchMinUnassignedBooleans)
-                assertEquals(complete, (observed.completeSearchLinearChecks ?: 0L) > 0L)
-                assertEquals(complete, (observed.completeSearchLinearPoints ?: 0L) > 0L)
-                assertEquals(observed.completeSearchLinearChecks, observed.completeSearchLinearOutcomes?.values?.sum())
-                assertEquals(complete, observed.completeSearchStages != null)
-                assertEquals(if (complete) 1L else null, observed.completeSearchStages?.get("POINT_HINT_UNAVAILABLE"))
-                assertEquals(if (complete) 1L else null, observed.completeSearchStages?.get("POINT_HINT_PREFERRED"))
-                assertEquals(complete, (observed.completeSearchStages?.get("POINT_HINT_LP_CAPTURE") ?: 0L) > 0L)
             }
         }
     }

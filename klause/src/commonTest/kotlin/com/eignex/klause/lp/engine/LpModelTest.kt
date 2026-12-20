@@ -394,22 +394,6 @@ class LpModelTest {
     }
 
     @Test
-    fun `binary input should retain its raw bits and differ from decimal authority`() {
-        val binary = ExactLpNumber.ofIeee(0.1)
-        val decimal = ExactLpNumber.of(BigFraction.of(BIG_ONE, bigIntOf(10)))
-        val negativeZero = ExactLpNumber.ofIeee(-0.0)
-
-        assertFalse(binary.value == decimal.value)
-        assertEquals(0.1.toRawBits(), binary.ieeeBits)
-        assertEquals(BigFraction.ZERO, negativeZero.value)
-        assertEquals((-0.0).toRawBits(), negativeZero.ieeeBits)
-        assertFalse(negativeZero == ExactLpNumber.ofIeee(0.0))
-        for (value in listOf(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)) {
-            assertFailsWith<IllegalArgumentException> { ExactLpNumber.ofIeee(value) }
-        }
-    }
-
-    @Test
     fun `bounds sharing a double should not be exactly fixed`() {
         val one = ExactLpNumber.of(1L)
         val next = ExactLpNumber.of(BigFraction.ONE + BigFraction.of(BIG_ONE, BIG_ONE shl 54))

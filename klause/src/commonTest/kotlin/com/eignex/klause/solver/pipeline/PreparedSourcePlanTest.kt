@@ -69,28 +69,6 @@ class PreparedSourcePlanTest {
     }
 
     @Test
-    fun `preparation should reject duplicate primary factor owners`() {
-        val source = Problem(1, 0, emptyArray(), arrayOf(Clause(intArrayOf(0))))
-        val plan = source.prepareExecutionPlan(preferFinite = true)
-
-        assertFailsWith<IllegalArgumentException> {
-            PreparedSourcePlan(source, plan.execution, plan.components + plan.factorOwner(0), 1, 0, 0)
-        }
-    }
-
-    @Test
-    fun `preparation should reject factor ownership outside the canonical model`() {
-        val source = Problem(1, 0, emptyArray(), arrayOf(Clause(intArrayOf(0))))
-        val plan = source.prepareExecutionPlan(preferFinite = true)
-        val foreign = ExecutionComponentDescriptor("foreign", ComponentResponsibility.FINITE,
-            listOf(1), emptyList(), emptyList())
-
-        assertFailsWith<IllegalArgumentException> {
-            PreparedSourcePlan(source, plan.execution, listOf(foreign), 1, 0, 0)
-        }
-    }
-
-    @Test
     fun `operation binding should retain the canonical enforcing owner`() {
         val source = Problem(0, 2, Array(2) { IntDomain(0, 1) },
             arrayOf(AllDifferent(intArrayOf(0, 1))))

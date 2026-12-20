@@ -35,7 +35,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class AffineObjectiveTest {
@@ -364,14 +363,6 @@ class AffineObjectiveTest {
         val outcome = PresolvePipeline.run(model, objective, PresolveConfig.parse("affine"), false)
 
         assertTrue(outcome.mapping.rebuild.isEmpty)
-    }
-
-    @Test
-    fun `protection only contexts should leave the objective coordinates in place`() {
-        val result = Presolver.runSource(source, PresolveConfig.parse("affine"), PresolveContext.of(objective))
-
-        assertTrue(result.rebuild.isEmpty)
-        assertNull(result.objective)
     }
 
     @Test

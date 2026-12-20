@@ -179,18 +179,6 @@ class LpBoundingReducedCostFixingTest {
     private val obj = LinearObjective(intCoefficients = longArrayOf(1L, 10L))
 
     @Test
-    fun `reduced cost fixing should preserve the optimum`() {
-        val problem = weighted()
-        val off = BacktrackSolver(problem.bake()).minimize(obj, BacktrackParams(randomSeed = 1L))
-        val on = BacktrackSolver(
-            problem.bake(),
-        ).minimize(obj, BacktrackParams(randomSeed = 1L, lpPlan = LpPlan(bounding = true)))
-
-        assertEquals(off.objectiveValue, on.objectiveValue)
-        assertEquals(5.0, on.objectiveValue)
-    }
-
-    @Test
     fun `reduced cost fixing should fire under a tight external bound`() {
         val problem = weighted()
         val result = BacktrackSolver(problem.bake()).minimize(

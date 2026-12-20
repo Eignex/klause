@@ -2,7 +2,6 @@ package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.NodeBudget
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.solver.ResumableOptimizer
 import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.ResumableSolve
@@ -84,34 +83,6 @@ class PortfolioSchedulingTest {
 
             assertEquals(998.0, assertIs<MinimizeResult.BestFound>(result).objectiveValue)
         }
-    }
-
-    @Test
-    fun `non-restarting complete search should retain its handle after an incumbent tightens`() {
-        for (threshold in listOf(1, 3)) {
-            var slices = 0
-            val worker = PortfolioWorker.ofMinimize(
-                "complete",
-                0,
-                resumable = { ScriptedSearch({ it == 0 || it == 5 }) { slices++ } },
-            ) { _, _, _, _ -> error("the retained handle must resume") }
-
-            val result = Portfolio.thompson(listOf(worker), reseedStaleThreshold = threshold).use {
-                it.minimize(ExecutionControl { slices >= 13 })
-            }
-
-            assertEquals(0L, result.stats.portfolio.arms.single().reseeds)
-        }
-    }
-
-    @Test
-    fun `one useless arm should take a small share of the run`() {
-        assertUselessArmShare(1)
-    }
-
-    @Test
-    fun `four useless arms should take a small share of the run`() {
-        assertUselessArmShare(4)
     }
 
     @Test

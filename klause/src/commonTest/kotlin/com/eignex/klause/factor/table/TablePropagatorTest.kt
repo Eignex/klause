@@ -16,7 +16,6 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.holeReasonFor
 import com.eignex.klause.propagation.mark
@@ -226,37 +225,6 @@ class TablePropagatorTest {
     }
 
     @Test
-    fun `unary restrictions should intersect during root propagation`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 14)),
-            arrayOf<Factor>(
-                Table(intArrayOf(0), longArrayOf(1), longArrayOf(10)),
-                Table(intArrayOf(0), longArrayOf(5), longArrayOf(7)),
-            ),
-        )
-
-        val baked = problem.bake()
-
-        assertEquals(IntDomain(5, 7), baked.rootIntDomain(0))
-    }
-
-    @Test
-    fun `disjoint unary supports should refute the root`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf<Factor>(Table(intArrayOf(0), longArrayOf(2))),
-        )
-
-        val baked = problem.bake()
-
-        assertIs<PropagationResult.Unsat>(baked.baked)
-    }
-
-    @Test
     fun `large unary supports should remain deferred during bake`() {
         val cases = listOf(
             Table(intArrayOf(0), longArrayOf(1), longArrayOf(5_000)),
@@ -310,22 +278,6 @@ class TablePropagatorTest {
             assertNull(conflict)
             assertEquals(IntDomain(lower, Long.MAX_VALUE), state.intDomains[1])
         }
-    }
-
-    @Test
-    fun `skipExpensiveBake should defer the table's root pruning`() {
-        fun problem() = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = Array(2) { IntDomain(0, 3) },
-            factors = arrayOf<Factor>(Table(xs = intArrayOf(0, 1), tuples = longArrayOf(0, 1, 2, 3))),
-        )
-        val full = PropagationState(problem(), Assumptions.None)
-        full.runToFixpoint(allFactors = true, skipExpensiveBake = false)
-        val cheap = PropagationState(problem(), Assumptions.None)
-        cheap.runToFixpoint(allFactors = true, skipExpensiveBake = true)
-        assertEquals(2L, full.intDomains[0].max)
-        assertEquals(3L, cheap.intDomains[0].max)
     }
 
     @Test

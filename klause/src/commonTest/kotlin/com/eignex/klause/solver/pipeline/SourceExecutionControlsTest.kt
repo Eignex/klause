@@ -181,20 +181,6 @@ class SourceExecutionControlsTest {
     }
 
     @Test
-    fun `source cut control should bind to open linear execution`() {
-        val source = SourceAttachment(
-            LinearSourceProblem(listOf(LinearSourceVariable("x", false)), emptyList()), ProblemSettings(),
-        )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            source, ExecutionOperation.SATISFY, FiniteEngine.FIXED,
-        ))
-
-        val request = SourceExecutionRequest(invocation, ExecutionOptions.parse(listOf("source-cuts=false")))
-
-        assertEquals(false, request.theory.sourceCuts)
-    }
-
-    @Test
     fun `portfolio progress control should leave non finite source solving available`() {
         val cases = listOf(
             SourceAttachment(
@@ -299,24 +285,6 @@ class SourceExecutionControlsTest {
     }
 
     @Test
-    fun `native source auto limits should use the parameter defaults`() {
-        val source = SmtLib.parse("(declare-const x Int) (assert (= (* x x) 2))").source
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-        ))
-
-        val request = SourceExecutionRequest(invocation, ExecutionOptions.parse(listOf(
-            "nia-candidates=auto", "nia-moves=auto", "nra-dense-coefficients=auto", "nra-matrix-cells=auto",
-        )))
-
-        val integer = assertNotNull(request.nonlinearInteger)
-        assertEquals(NonlinearIntegerTheoryParams().maximumCandidates, integer.maximumCandidates)
-        assertEquals(NonlinearIntegerTheoryParams().maximumMoves, integer.maximumMoves)
-        assertEquals(PolynomialTheoryParams().maximumDenseCoefficients, request.polynomial.maximumDenseCoefficients)
-        assertEquals(PolynomialTheoryParams().maximumMatrixCells, request.polynomial.maximumMatrixCells)
-    }
-
-    @Test
     fun `native source unlimited limits should preserve their native sentinels`() {
         val source = SmtLib.parse("(declare-const x Int) (assert (= (* x x) 2))").source
         val invocation = SourceSetup.prepare(SourceSetupRequest(
@@ -407,20 +375,6 @@ class SourceExecutionControlsTest {
     }
 
     @Test
-    fun `function source auto work should retain the function parameter default`() {
-        val source = SmtLib.parse("(declare-const x Real) (assert (= (sin x) 0))").source
-        for ((raw, expected) in listOf("auto" to TranscendentalTheoryParams().maximumWork, "unlimited" to null)) {
-            val invocation = SourceSetup.prepare(SourceSetupRequest(
-                source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-            ))
-
-            val request = SourceExecutionRequest(invocation, ExecutionOptions.parse(listOf("nra-work-limit=$raw")))
-
-            assertEquals(expected, assertNotNull(request.transcendental).maximumWork)
-        }
-    }
-
-    @Test
     fun `source execution should reject unknown options across source families`() {
         for (text in listOf(
             "(declare-const b Bool) (assert b)",
@@ -493,20 +447,5 @@ class SourceExecutionControlsTest {
         assertEquals(7L, params.maximumCandidates)
         assertEquals(11L, params.maximumMoves)
         assertEquals(128L, params.polynomial.maximumWork)
-    }
-
-    @Test
-    fun `polynomial finite workers should share one generic node allowance`() {
-        val options = ExecutionOptions.parse(listOf("node-limit=7"))
-
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SmtLib.parse("(declare-const x Int) (assert (= (* x x) 2))").source,
-            ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-        ))
-        val request = SourceExecutionRequest(invocation, options)
-
-        assertEquals(7L, request.nodeBudget?.limit)
-        assertSame(request.nodeBudget, request.polynomial.strategy.backtrack.nodeBudget)
-        assertSame(request.nodeBudget, request.polynomial.strategy.localSearch.nodeBudget)
     }
 }

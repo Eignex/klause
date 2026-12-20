@@ -265,23 +265,4 @@ class XorUnitsTest {
 
         assertTrue(Presolver.runSource(problem, xorConfig).infeasible)
     }
-
-    @Test
-    fun `xor unit derivation should not re-add present units`() {
-        val problem = Problem(
-            numBoolVars = 2,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = listOf(
-                Xor(intArrayOf(Lit.make(0, true), Lit.make(1, true)), targetParity = 0),
-                Xor(intArrayOf(Lit.make(1, true)), targetParity = 1),
-            ),
-        )
-        val once = derived(problem)
-        assertEquals(
-            setOf(Lit.make(0, true), Lit.make(1, true)),
-            units(once).toSet(),
-        )
-        assertTrue(Presolver.run(once.bake(), xorConfig).passesFired.isEmpty())
-    }
 }

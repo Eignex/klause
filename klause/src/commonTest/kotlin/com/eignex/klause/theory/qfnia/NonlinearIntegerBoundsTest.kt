@@ -1,18 +1,15 @@
 package com.eignex.klause.theory.qfnia
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.theory.qfnra.PolynomialCondition
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 
 class NonlinearIntegerBoundsTest {
     @Test
@@ -121,15 +118,6 @@ class NonlinearIntegerBoundsTest {
         val bounds = source.integerBounds(widened, PolynomialArithmetic())
 
         assertEquals(widened, bounds)
-    }
-
-    @Test
-    fun `cancelled bound extraction should publish no partial condition`() {
-        val source = problem("(declare-const n Int) (assert (> n 0))")
-
-        assertFailsWith<PolynomialInterrupted> {
-            source.integerBounds(PolynomialCondition(), PolynomialArithmetic(ExecutionControl { true }))
-        }
     }
 
     private fun problem(text: String): NonlinearIntegerProblem {

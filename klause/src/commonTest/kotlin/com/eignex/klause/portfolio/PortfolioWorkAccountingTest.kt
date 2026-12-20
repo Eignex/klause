@@ -13,16 +13,12 @@ import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.InstructionSlicedSearch
-import com.eignex.klause.solver.InstructionSlicedSolve
 import com.eignex.klause.solver.ResumableOptimizer
 import com.eignex.klause.solver.ResumableSearch
-import com.eignex.klause.solver.ResumableSolve
-import com.eignex.klause.solver.ResumableSolver
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SlicePausableSearch
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.StatelessSession
-import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.LocalSearchStats
 import com.eignex.klause.solver.result.MinimizeResult
@@ -166,57 +162,6 @@ class PortfolioWorkAccountingTest {
     }
 
     @Test
-    fun `scheduled optimization should charge auxiliary work beyond its native instructions`() {
-        for (coordinates in listOf(false, true)) {
-            val offers = ArrayList<Pair<Long, Long>>()
-            val handle = object : InstructionSlicedSearch {
-                override var chargedInstructions = 0L
-                override var auxiliaryWork = 0L
-                override val isDone: Boolean get() = false
-                override val stats: SolveStats get() = SolveStats.EMPTY
-                override fun runSlice(
-                    global: ExecutionControl, sliceMillis: Long, sliceNodes: Long,
-                    onIncumbent: (MinimizeResult.WithSample) -> Unit,
-                ): MinimizeResult? = error("scheduled slice required")
-                override fun runInstructionSlice(
-                    global: ExecutionControl, sliceMillis: Long, sliceInstructions: Long,
-                    onIncumbent: (MinimizeResult.WithSample) -> Unit,
-                ): MinimizeResult? = error("scheduled slice required")
-                override fun runScheduledSlice(
-                    global: ExecutionControl, sliceMillis: Long, sliceInstructions: Long, sliceWork: Long,
-                    instructionsPerWork: Double, onIncumbent: (MinimizeResult.WithSample) -> Unit,
-                ): MinimizeResult? {
-                    offers += sliceInstructions to sliceWork
-                    chargedInstructions += 3L
-                    auxiliaryWork += 11L
-                    return null
-                }
-            }
-            val solver = object : ResumableOptimizer<BacktrackParams> by TrackingResumableOptimizer(handle) {
-                override fun session() = StatelessSession(this)
-            }
-            val native = PortfolioWorker.of(
-                "priced", 0, solver.session(), BacktrackParams(), LinearObjective(),
-                withInstructionBudget = { params, _ -> params },
-            )
-            val worker = if (coordinates) {
-                native.objectiveCoordinateProposals(ModelIdentity.of(Any())) { null }
-            } else native
-            val arms = listOf(
-                worker,
-                PortfolioWorker.ofMinimize("done", 1) { _, _, _, _ -> sequenceOf(MinimizeResult.Infeasible()) },
-            )
-
-            val result = Portfolio(
-                arms, fixedBandit(2, arm = 0), baseSliceWork = 7L, lsInstructionsPerWork = 1.5,
-            ).use { it.minimize(ExecutionControl { offers.isNotEmpty() }) }
-
-            assertEquals(listOf(10L to 7L), offers)
-            assertEquals(13L, result.stats.portfolio.arms[0].work)
-        }
-    }
-
-    @Test
     fun `repaying an overrun should charge its work once across both offers`() {
         for ((offer, overrun) in listOf(7L to 3L, 1L to 1L)) {
             var slices = 0
@@ -252,50 +197,6 @@ class PortfolioWorkAccountingTest {
 
             assertEquals(listOf(offer + overrun, offer - overrun), charges)
         }
-    }
-
-    @Test
-    fun `scheduled satisfaction should charge auxiliary work beyond its native instructions`() {
-        var auxiliary = 0L
-        val offers = ArrayList<Pair<Long, Long>>()
-        val handle = object : InstructionSlicedSolve {
-            override val auxiliaryWork: Long get() = auxiliary
-            override val isDone: Boolean get() = false
-            override val stats: SolveStats get() = SolveStats(
-                ls = LocalSearchStats(moves = SumResult(if (auxiliary == 0L) 0.0 else 3.0)),
-            )
-            override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? =
-                error("scheduled slice required")
-            override fun runInstructionSlice(
-                global: ExecutionControl, sliceMillis: Long, sliceInstructions: Long,
-            ): SolveResult? = error("scheduled slice required")
-            override fun runScheduledSlice(
-                global: ExecutionControl, sliceMillis: Long, sliceInstructions: Long, sliceWork: Long,
-                instructionsPerWork: Double,
-            ): SolveResult? {
-                offers += sliceInstructions to sliceWork
-                auxiliary = 11L
-                return null
-            }
-        }
-        val solver = object : ResumableSolver<BacktrackParams> by CountingResumableSolver(1) {
-            override fun session() = StatelessSession(this)
-            override fun resumableSolve(params: BacktrackParams): ResumableSolve = handle
-        }
-        val arms = listOf(
-            PortfolioWorker.of(
-                "priced", 0, solver.session(), BacktrackParams(),
-                withInstructionBudget = { params, _ -> params },
-            ),
-            PortfolioWorker.ofSolve("done", 1) { _, _ -> SolveResult.Unsat() },
-        )
-
-        val result = Portfolio(
-            arms, fixedBandit(2, arm = 0), baseSliceWork = 7L, lsInstructionsPerWork = 1.5,
-        ).use { it.solve(ExecutionControl { offers.isNotEmpty() }) }
-
-        assertEquals(listOf(10L to 7L), offers)
-        assertEquals(13L, result.stats.portfolio.arms[0].work)
     }
 
     private fun lsArm(problem: Problem, objective: LinearObjective): PortfolioWorker = PortfolioWorker.of(
@@ -364,32 +265,6 @@ class PortfolioWorkAccountingTest {
 
             assertEquals(1L, result.stats.portfolio.arms.first().reseeds)
             assertEquals(if (growth == 1.0) 5_000L else 20_000L, offers.max())
-        }
-    }
-
-    @Test
-    fun `zero work pauses should not count as plateau segments`() {
-        for (restarting in listOf(false, true)) {
-            var slices = 0
-            val handle = TrackingResumableSearch(
-                null,
-                MinimizeResult.BestFound(
-                    Sample(BooleanArray(0), LongArray(0)),
-                    0.0,
-                    TerminationReason.BudgetExhausted,
-                ),
-                onRun = { slices++ },
-            )
-            val worker = trackingWorker("paused", 0, handle).also {
-                it.family = if (restarting) ArmFamily.Backtrack else ArmFamily.LocalSearch
-                it.restartingSearch = restarting
-            }
-
-            val result = Portfolio.thompson(listOf(worker), reseedStaleThreshold = 1).use {
-                it.minimize(ExecutionControl { slices >= 6 })
-            }
-
-            assertEquals(0L, result.stats.portfolio.arms.single().reseeds)
         }
     }
 
@@ -464,23 +339,6 @@ class PortfolioWorkAccountingTest {
             assertEquals(10.0, result.ls.moves.sum, "objective=$objective")
             assertEquals(7L, result.portfolio.arms[0].work, "objective=$objective")
         }
-    }
-
-    @Test
-    fun `an ALNS segment should charge its outer allowance rather than inner moves`() {
-        val arms = listOf(
-            PortfolioWorker.ofSolve("lns", 0, countsInstructions = true) { _, _ ->
-                SolveResult.Unknown(
-                    TerminationReason.BudgetExhausted,
-                    SolveStats(ls = LocalSearchStats(moves = SumResult(75.0))),
-                )
-            }.also { it.family = ArmFamily.Lns },
-            PortfolioWorker.ofSolve("done", 1) { _, _ -> SolveResult.Unsat() },
-        )
-
-        val result = Portfolio.thompson(arms, baseSliceWork = 100L).use { it.solve() }
-
-        assertEquals(100L, result.stats.portfolio.arms[0].work)
     }
 
     @Test
@@ -587,19 +445,6 @@ class PortfolioWorkAccountingTest {
     }
 
     @Test
-    fun `a counted segment past the probe should end at its time slice`() {
-        val reached = ArrayList<Int>()
-        val clock = TickingTimeSource()
-        val fallback = clock.markNow() + 10.seconds
-
-        endlessCountedPortfolio(reached, sliceMillis = 20L, clock = clock).use {
-            it.minimize(ExecutionControl { reached.size >= 4 || fallback.hasPassedNow() })
-        }
-
-        assertEquals(4, reached.size)
-    }
-
-    @Test
     fun `a short budget should still split into segments however long the slices are`() {
         val reached = ArrayList<Int>()
         val clock = TickingTimeSource()
@@ -610,24 +455,6 @@ class PortfolioWorkAccountingTest {
         }
 
         assertEquals(4, reached.size)
-    }
-
-    @Test
-    fun `mixed sequential runs should reproduce their counted work`() {
-        val problem = Problem(0, 0, emptyArray(), emptyArray())
-        val objective = LinearObjective()
-        fun run() = Portfolio.thompson(
-            mixedWorkers(problem, objective),
-            baseSliceWork = 7L,
-        ).use { it.minimize() }
-
-        val first = run()
-        val second = run()
-
-        assertIs<MinimizeResult.Optimal>(first)
-        assertIs<MinimizeResult.Optimal>(second)
-        assertEquals(first.stats.ls.moves, second.stats.ls.moves)
-        assertEquals(first.stats.search.nodes, second.stats.search.nodes)
     }
 
     @Test

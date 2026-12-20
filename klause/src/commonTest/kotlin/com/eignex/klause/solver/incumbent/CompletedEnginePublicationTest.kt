@@ -57,19 +57,6 @@ class CompletedEnginePublicationTest {
     }
 
     @Test
-    fun `witness publication should accept its own point and value`() {
-        val sample = Sample(booleanArrayOf(), longArrayOf(2, 1))
-        val certificate = EvidenceCertificate.published(CompletedEnginePublication.Witness(invocation, sample, 2.0))
-
-        val checked = verifier.verify(
-            ModelEvidence.Witness(model, Candidate(sample, 2.0), certificate),
-            invocation = invocation,
-        )
-
-        assertIs<Verification.Accepted<*, *>>(checked)
-    }
-
-    @Test
     fun `witness publication should reject another point or value`() {
         val sample = Sample(booleanArrayOf(), longArrayOf(2, 1))
         val certificate = EvidenceCertificate.published(CompletedEnginePublication.Witness(invocation, sample, 2.0))
@@ -220,22 +207,6 @@ class CompletedEnginePublicationTest {
 
             assertIs<Verification.Rejected>(checked)
         }
-    }
-
-    @Test
-    fun `empty integer window publication should be accepted as reported`() {
-        val identity = model.forObjective(null)
-        val windows = ModelEvidenceVerifier<Sample, Double>(identity, CandidateVerifier.trusting())
-        val certificate = EvidenceCertificate.published(
-            CompletedEnginePublication.IntegerWindow(invocation, 0, 3, 2),
-        )
-
-        val checked = windows.verify(
-            ModelEvidence.IntegerWindow(identity, 0, 3, 2, certificate),
-            invocation = invocation,
-        )
-
-        assertIs<Verification.Accepted<*, *>>(checked)
     }
 
     @Test

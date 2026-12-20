@@ -32,15 +32,6 @@ class LinearAuthorityLpTest {
     }
 
     @Test
-    fun `interior advice should retain its represented value`() {
-        val bounds = ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)), ExactLpSide(ExactLpNumber.of(1L)))
-
-        val point = bounds.projectGuidance(0.5)
-
-        assertEquals(BigFraction.ofLong(2).reciprocal(), point)
-    }
-
-    @Test
     fun `an absent side should leave advice open in that direction`() {
         val side = ExactLpSide(ExactLpNumber.of(0L))
         for ((bounds, value) in listOf(

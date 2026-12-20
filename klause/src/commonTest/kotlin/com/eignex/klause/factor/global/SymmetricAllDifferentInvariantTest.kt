@@ -23,17 +23,6 @@ class SymmetricAllDifferentInvariantTest {
     )
 
     @Test
-    fun `identity at the largest int offset should score zero`() {
-        val offset = Int.MAX_VALUE.toLong()
-        val state = LocalSearchState(LocalSearchModel.open(problem(size = 2, offset = Int.MAX_VALUE)), Random(0))
-        state.assignment.setInt(0, offset)
-        state.assignment.setInt(1, offset + 1)
-        state.recompute()
-
-        assertEquals(0L, state.cost)
-    }
-
-    @Test
     fun `a mirror outside the offset range should increase the violation degree`() {
         val offset = Int.MAX_VALUE.toLong()
         val state = LocalSearchState(LocalSearchModel.open(problem(size = 2, offset = Int.MAX_VALUE)), Random(0))

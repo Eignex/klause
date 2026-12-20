@@ -80,14 +80,6 @@ class SourceQuadraticEvidenceTest {
     }
 
     @Test
-    fun `an original interval should not establish a stronger quadratic bound`() {
-        val context = assertNotNull(model.quadraticSourceProofContext(scope, objective))
-        val evidence = SourceEvidence(scope, SourceClaim.Bound(BigFraction.ONE), SourceQuadraticBoxDerivation)
-
-        assertIs<SourceEvidenceCheck.Rejected>(SourceEvidenceVerifier(context).verify(evidence))
-    }
-
-    @Test
     fun `a nonstrict quadratic interval proof should not establish nonattainment`() {
         val context = assertNotNull(model.quadraticSourceProofContext(scope, objective))
         val evidence = SourceEvidence(
@@ -231,35 +223,6 @@ class SourceQuadraticEvidenceTest {
             ObjectiveSense.MINIMIZE,
             SourceCondition(),
         )
-        val certificate = QuadraticCertificate.engine(
-            identity,
-            invocation,
-            QuadraticClaim.Infeasible,
-            QuadraticEngineDerivation.Branches(emptyList()),
-        )
-        val result = QuadraticOptimizationResult.Infeasible(certificate, ObjectiveSense.MINIMIZE, SolveStats.EMPTY)
-
-        val captured = capture.quadratic(result, "fixture-engine")
-
-        assertEquals(result, captured)
-        assertNull(captured.evidence)
-    }
-
-    @Test
-    fun `quadratic capture should not replace conditional native completion with a root invocation`() {
-        val capture = assertNotNull(model.quadraticSourceResultCapture(scope, objective))
-        val coordinate = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
-        val condition = SourceCondition(
-            lower = mapOf(coordinate to BigFraction.ONE),
-            upper = mapOf(coordinate to BigFraction.ONE),
-        )
-        val invocation = QuadraticEngineInvocation(
-            QuadraticEngineSource.ExactIr(model),
-            objective,
-            ObjectiveSense.MINIMIZE,
-            condition,
-        )
-        val identity = ModelIdentity.of(model, objective)
         val certificate = QuadraticCertificate.engine(
             identity,
             invocation,

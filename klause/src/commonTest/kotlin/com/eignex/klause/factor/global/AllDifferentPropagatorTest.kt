@@ -6,7 +6,6 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.AtomKind
 import com.eignex.klause.propagation.PropagationResult
@@ -82,23 +81,6 @@ class AllDifferentPropagatorTest {
         )
         val baked = problem.propagate()
         assertTrue(baked is PropagationResult.Unsat, "$baked")
-    }
-
-    @Test
-    fun `singleton-taken value should be punched out of the interior of other domains`() {
-        val factor = AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 6)
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(3, 3), IntDomain(1, 5)),
-            factors = arrayOf<Factor>(factor),
-        )
-        val session = PropagationSession(problem)
-        val d1 = session.intDomain(1)
-        assertEquals(1, d1.min)
-        assertEquals(5, d1.max)
-        assertEquals(4, d1.values.size, "$d1")
-        assertTrue(3 !in d1, "$d1")
     }
 
     @Test

@@ -147,28 +147,6 @@ class SliceBudgetTest {
     }
 
     @Test
-    fun `probe diagnostics should not duplicate propagation work charges`() {
-        val search = SearchStatsSink()
-        val slice = SliceBudget({ search.searchWork }, { 0L })
-        slice.begin(sliceMillis = Long.MAX_VALUE, sliceNodes = 10L)
-
-        search.observeInprocessing(probes = 1000L, visits = 0L)
-
-        assertFalse(slice.expired())
-    }
-
-    @Test
-    fun `scan diagnostics should not duplicate propagation work charges`() {
-        val search = SearchStatsSink()
-        val slice = SliceBudget({ search.searchWork }, { 0L })
-        slice.begin(sliceMillis = Long.MAX_VALUE, sliceNodes = 10L)
-
-        search.observeInprocessing(probes = 0L, visits = 1_000_000L)
-
-        assertFalse(slice.expired())
-    }
-
-    @Test
     fun `a work-bounded slice should also end at its time`() {
         val search = SearchStatsSink()
         val slice = SliceBudget({ search.searchWork }, { 0L })

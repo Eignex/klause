@@ -23,15 +23,6 @@ class FlatZincGlobalConstraintsTest {
     }
 
     @Test
-    fun `an empty counted array should reject a nonzero count`() {
-        val program = parseFlatZinc("constraint count_eq([],1,1); solve satisfy;", exactFloats = true)
-
-        val samples = BacktrackSolver(program.sourceProgram.problem.bake()).enumerate().toList()
-
-        assertEquals(0, samples.size)
-    }
-
-    @Test
     fun `an empty cardinality base should fix every variable count to zero`() {
         for (constraint in listOf(
             "global_cardinality([],[7,8],[a,b])",

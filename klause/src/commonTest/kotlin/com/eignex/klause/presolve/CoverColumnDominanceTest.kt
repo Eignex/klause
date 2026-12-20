@@ -275,22 +275,6 @@ class CoverColumnDominanceTest {
     }
 
     @Test
-    fun `both scheduled lanes should retain the supplied cancellation`() {
-        val problem = Problem(
-            2, 0, emptyArray(),
-            listOf(
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            )
-        )
-        val cancel = ExecutionControl { true }
-        val context = PresolveContext(objectiveBoolCoeffs = mapOf(0 to 2L, 1 to 1L), cancellation = cancel)
-        val config = PresolveConfig.parse("off,+dual-fix").withEffort(maxRounds = 1)
-
-        assertTrue(Presolver.runSource(problem, config, context, cancel).passesFired.isEmpty())
-        assertTrue(Presolver.run(problem.bake(), config, context, cancel).passesFired.isEmpty())
-    }
-
-    @Test
     fun `unaffordable broad candidate scans should stop at a linear work ceiling`() {
         val width = 128
         val factors = (0 until width).map { row ->

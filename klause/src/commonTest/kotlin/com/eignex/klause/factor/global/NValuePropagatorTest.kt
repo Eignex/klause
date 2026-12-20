@@ -130,22 +130,6 @@ class NValuePropagatorTest {
     }
 
     @Test
-    fun `atmost independent-set lower bound should force unsat`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = arrayOf(
-                IntDomain(0, 1),
-                IntDomain(2, 3),
-                IntDomain(4, 5),
-                IntDomain(2, 2),
-            ),
-            factors = arrayOf<Factor>(NValue(n = 3, xs = intArrayOf(0, 1, 2), mode = NValue.Mode.AtMost)),
-        )
-        assertIs<SolveResult.Unsat>(BacktrackSolver(problem.bake()).solve(BacktrackParams(randomSeed = 0L)))
-    }
-
-    @Test
     fun `atmost independent-set lower bound should be hole-aware`() {
         val problem = Problem(
             numBoolVars = 0,

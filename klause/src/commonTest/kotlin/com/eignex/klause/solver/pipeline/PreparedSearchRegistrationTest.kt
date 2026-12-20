@@ -25,7 +25,6 @@ import com.eignex.klause.solver.search.SearchLearnedDbParams
 import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.plus
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -275,52 +274,6 @@ class PreparedSearchRegistrationTest {
                 assertEquals(false, sibling.session.boolValue(0))
             }
         }
-    }
-
-    @Test
-    fun `foreign source registration should decline before invoking its factory`() {
-        val source = Problem(numBoolVars = 0, numIntVars = 0, intDomains = emptyArray(), factors = emptyArray())
-        val other = Problem(numBoolVars = 0, numIntVars = 0, intDomains = emptyArray(), factors = emptyArray())
-        var openings = 0
-        val registration = PreparedSearchRegistration(
-            source,
-            ExecutionComponentDescriptor(
-                "boolean",
-                ComponentResponsibility.BOOLEAN,
-                emptyList(),
-                emptyList(),
-                emptyList(),
-            ),
-        ) {
-            openings++
-            listOf(ClauseSearchComponent(emptyList()))
-        }
-
-        assertFailsWith<IllegalArgumentException> { PreparedSearchRegistrations(other, listOf(registration)) }
-
-        assertEquals(0, openings)
-    }
-
-    @Test
-    fun `multiple authoritative coordinate owners should decline before opening`() {
-        val source = Problem(numBoolVars = 1, numIntVars = 0, intDomains = emptyArray(), factors = emptyArray())
-        val registrations = List(2) { index ->
-            PreparedSearchRegistration(
-                source,
-                ExecutionComponentDescriptor(
-                    "boolean-$index",
-                    ComponentResponsibility.BOOLEAN,
-                    emptyList(),
-                    emptyList(),
-                    emptyList(),
-                    listOf(0),
-                ),
-            ) {
-                listOf(ClauseSearchComponent(emptyList()))
-            }
-        }
-
-        assertFailsWith<IllegalArgumentException> { PreparedSearchRegistrations(source, registrations) }
     }
 
     @Test

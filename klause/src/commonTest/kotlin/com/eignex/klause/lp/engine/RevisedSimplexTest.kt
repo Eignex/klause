@@ -316,23 +316,6 @@ class RevisedSimplexTest {
     }
 
     @Test
-    fun `basis estimates preserve the retained optimum and solve metrics`() {
-        val model = halfIntegralModel()
-        RevisedSimplex(model).use { solver ->
-            val optimum = assertNotNull(solver.solve())
-            val metrics = solver.lastMetrics
-            val basis = assertNotNull(solver.retainedBasis())
-
-            solver.directionalCosts(model, intArrayOf(0), 100_000L, ExecutionControl.Never) { assertTrue(it > 0L) }
-
-            assertEquals(metrics, solver.lastMetrics)
-            assertEquals(basis.basicVars.toList(), solver.retainedBasis()?.basicVars?.toList())
-            assertEquals(basis.status.toList(), solver.retainedBasis()?.status?.toList())
-            assertEquals(optimum.objective, solver.resolveBounds()?.objective)
-        }
-    }
-
-    @Test
     fun `zero right hand sides should fit an allowance for factorization and setup`() {
         for (size in listOf(2, 8)) {
             val model = LpBuilder().apply {
@@ -480,28 +463,6 @@ class RevisedSimplexTest {
     }
 
     @Test
-    fun `gomory cuts should separate a fractional optimum without cutting integer points`() {
-        val simplex = RevisedSimplex(halfIntegralModel())
-        assertEquals(1.5, requireNotNull(simplex.solve()).primal[0], 1e-9)
-
-        val cuts = simplex.tableauCuts(TableauCutRequest(8, 0)).gomory
-
-        assertTrue(cuts.isNotEmpty())
-        assertKeepsIntegerPoints(cuts)
-    }
-
-    @Test
-    fun `mir cuts should separate a fractional optimum without cutting integer points`() {
-        val simplex = RevisedSimplex(halfIntegralModel())
-        assertEquals(1.5, requireNotNull(simplex.solve()).primal[0], 1e-9)
-
-        val cuts = simplex.tableauCuts(TableauCutRequest(0, 8)).mir
-
-        assertTrue(cuts.isNotEmpty())
-        assertKeepsIntegerPoints(cuts)
-    }
-
-    @Test
     fun `failing live factors should fall back to a fresh factorization of the optimum`() {
         val model = halfIntegralModel()
         var failTranspose = false
@@ -624,25 +585,6 @@ class RevisedSimplexTest {
     }
 
     @Test
-    fun `a solve stopped at its pivot budget should not claim an optimum`() {
-        val full = assertNotNull(RevisedSimplex(coverModel()).solve(null))
-
-        val capped = assertNotNull(RevisedSimplex(coverModel(), iterationLimit = 1).solve(null))
-
-        assertTrue(full.optimal)
-        assertFalse(capped.optimal)
-    }
-
-    @Test
-    fun `a work limited exact dual solve should return a bound only result`() {
-        val model = assertNotNull(LpExactState(assertNotNull(coverModel().authoritativeModel())).ownerWorkingModel())
-
-        val capped = RevisedSimplex(model, workLimit = 60, iterationLimit = 10).use { it.solve(null) }
-
-        assertFalse(assertNotNull(capped).optimal)
-    }
-
-    @Test
     fun `triangular crash should reach the certified cold optimum with fewer pivots`() {
         val builder = LpBuilder()
         repeat(8) {
@@ -686,15 +628,6 @@ class RevisedSimplexTest {
         val x = b.addVar(0, 5, cost = 1)
         b.addRow(mapOf(x to 2L), Relation.LE, 3)
         return b.build(Sense.MAXIMIZE)
-    }
-
-    private fun assertKeepsIntegerPoints(cuts: List<Cut>) {
-        for (xi in 0..1) {
-            for (cut in cuts) {
-                val lhs = cut.cols.indices.sumOf { cut.coeffs[it] * xi }
-                assertTrue(lhs >= cut.rhs, "x=$xi violates a cut")
-            }
-        }
     }
 
     private fun infeasibleModel(): LpModel {

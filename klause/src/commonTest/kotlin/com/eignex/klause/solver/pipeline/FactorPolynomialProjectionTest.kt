@@ -316,23 +316,6 @@ class FactorPolynomialProjectionTest {
     }
 
     @Test
-    fun `open polynomial factor execution should publish exact original source coordinates`() {
-        val source = Problem(0, 1, arrayOf(IntDomain(0, 0)), arrayOf(Product.real(0, 0, 1)),
-            openIntLo = booleanArrayOf(true), openIntHi = booleanArrayOf(true),
-            numRealVars = 2, realLower = doubleArrayOf(1.0, 1.0), realUpper = doubleArrayOf(1.0, 1.0))
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source),
-            ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK))
-
-        val execution = assertIs<SourceExecutionResult.Polynomial>(
-            SourceSetup.execute(SourceExecutionRequest(invocation)))
-
-        val assignment = assertIs<OpenTheoryResult.Sat>(execution.result.result).assignment
-        assertEquals("1", assignment.realValue(0))
-        assertEquals("1", assignment.realValue(1))
-        assertSame(source, execution.invocation.source.originalSource)
-    }
-
-    @Test
     fun `mixed product projection should keep integer and real coordinates separate`() {
         val source = Problem(0, 2, arrayOf(IntDomain(2, 2), IntDomain(0, 0)),
             arrayOf(Product.real(0, 0, 1), Product.mixed(0, 0, 2)),

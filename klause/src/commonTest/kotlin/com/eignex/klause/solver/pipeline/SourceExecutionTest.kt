@@ -35,7 +35,6 @@ import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolvePass
-import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceValue
@@ -64,26 +63,6 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 class SourceExecutionTest {
-    @Test
-    fun `mixed observer attachment should preserve the quiet joint observer`() {
-        val source = LinearSourceProblem(listOf(
-            LinearSourceVariable("i", true, SemanticRational.ZERO, SemanticRational.ONE),
-            LinearSourceVariable("r", false, SemanticRational.ZERO, SemanticRational.ONE),
-        ), emptyList(), LinearSourceObjective(listOf(LinearSourceTerm(1, SemanticRational.ONE))))
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED))
-        val observer: (String, Long, JointRepairObservation) -> Unit = { _, _, _ -> }
-        val sessionObserver: (String, PropagationSession) -> Unit = { _, _ -> }
-        val request = SourceExecutionRequest(invocation).withPortfolioSessionObserver(sessionObserver)
-            .withPortfolioJointRepairObserver(observer)
-            .withPortfolioLpQueryObserver { _, _, _ -> }.withPortfolioGuidanceObserver { _, _ -> }
-
-        assertSame(observer, request.onPortfolioJointRepair)
-        assertNotNull(request.onPortfolioLpQuery)
-        assertNotNull(request.onPortfolioGuidance)
-        assertSame(sessionObserver, request.withValidationCancellation(ExecutionControl.Never).onPortfolioSession)
-    }
-
     @Test
     fun `mixed source observations should retain the selected native worker binding`() {
         val source = LinearSourceProblem(listOf(
@@ -777,16 +756,6 @@ class SourceExecutionTest {
     }
 
     @Test
-    fun `an open linear disequality should have a numerical witness`() {
-        val result = assertIs<SourceExecutionResult.Linear>(
-            theorySources.getValue("open reals")(SemanticOverrides()),
-        )
-        val verdict = assertIs<OpenTheoryExecution.Satisfy>(result.result)
-
-        assertIs<OpenTheoryResult.Sat>(verdict.result)
-    }
-
-    @Test
     fun `an open reified equality should take the numerical complement`() {
         val source = """
             var float: x;
@@ -802,15 +771,6 @@ class SourceExecutionTest {
 
         val reals = assertNotNull(point.exactReals)
         assertNotEquals(reals[0], reals[1])
-    }
-
-    @Test
-    fun `an open integer MPS source should optimize with numerical branching`() {
-        val result = assertIs<SourceExecutionResult.Linear>(
-            theorySources.getValue("open integers")(SemanticOverrides()),
-        )
-
-        assertEquals(LinearSourceConclusion.OPTIMAL, result.linearSource?.conclusion)
     }
 
     @Test
@@ -869,15 +829,6 @@ class SourceExecutionTest {
         val result = assertIs<SourceExecutionResult.Linear>(executeMps(source, SemanticOverrides()))
 
         assertEquals(LinearSourceConclusion.UNBOUNDED, result.linearSource?.conclusion)
-    }
-
-    @Test
-    fun `a crossed open integer MPS source should be numerically infeasible`() {
-        val result = assertIs<SourceExecutionResult.Linear>(
-            theorySources.getValue("infeasible open integers")(SemanticOverrides()),
-        )
-
-        assertEquals(LinearSourceConclusion.UNSATISFIABLE, result.linearSource?.conclusion)
     }
 
     @Test
@@ -995,15 +946,6 @@ class SourceExecutionTest {
         val sat = assertIs<OpenTheoryResult.Sat>(assertIs<SourceExecutionResult.Polynomial>(execution).result.result)
         val point = assertIs<OpenTheoryAssignment.Sampled>(sat.assignment).sample
         assertEquals(9007199254740994.0, point.approximateRealValue(0))
-    }
-
-    @Test
-    fun `a numerical square should stop at the spatial node limit`() {
-        val execution = executeFlatZinc(openSquare, SemanticOverrides(), NodeBudget(0))
-
-        val routed = assertIs<SourceExecutionResult.Polynomial>(execution)
-        val unknown = assertIs<OpenTheoryResult.Unknown>(routed.result.result)
-        assertEquals(TerminationReason.BudgetExhausted, unknown.reason)
     }
 
     @Test

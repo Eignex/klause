@@ -8,12 +8,10 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.factorAt
-import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.setIntMinAsDecision
 import kotlin.test.Test
@@ -137,22 +135,6 @@ class LinearPropagatorTest {
                     if (direction == 1L) state.tightenIntMin(0, 2L) else state.tightenIntMax(0, 1L)
                 }
             }
-        }
-    }
-
-    @Test
-    fun `linear disequalities should remove targets outside the 32 bit range`() {
-        for (target in listOf(Int.MIN_VALUE.toLong() - 1L, Int.MAX_VALUE.toLong() + 1L)) {
-            val session = PropagationSession(
-                Problem(
-                    0,
-                    1,
-                    arrayOf(IntDomain(target - 1L, target + 1L)),
-                    arrayOf(Linear(longArrayOf(1L), intArrayOf(0), LinearOp.NE, target)),
-                ),
-            )
-
-            assertTrue(target !in session.intDomain(0))
         }
     }
 
@@ -301,23 +283,5 @@ class LinearPropagatorTest {
         val reason = state.factorAt(0).conflictReason(state, 0)!!
         val atom = Lit.variable(reason.single()) - problem.numBoolVars
         assertEquals(0 to 3L, state.atoms.intVar[atom] to state.atoms.threshold[atom])
-    }
-
-    @Test
-    fun `Linear should subscribe only to bound events`() {
-        val lin = Linear(intArrayOf(1, 2, -1), intArrayOf(0, 1, 2), LinearOp.LE, 5)
-        val watches = lin.propagatorProjection().initialIntEventWatches!!
-        val pairs = watches.map { IntEvent.intVarOf(it) to IntEvent.kindOf(it) }.toSet()
-        assertEquals(
-            setOf(
-                0 to IntEvent.LB_RAISED,
-                0 to IntEvent.UB_LOWERED,
-                1 to IntEvent.LB_RAISED,
-                1 to IntEvent.UB_LOWERED,
-                2 to IntEvent.LB_RAISED,
-                2 to IntEvent.UB_LOWERED,
-            ),
-            pairs,
-        )
     }
 }

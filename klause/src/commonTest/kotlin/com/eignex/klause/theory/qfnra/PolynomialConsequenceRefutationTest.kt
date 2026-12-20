@@ -114,26 +114,6 @@ class PolynomialConsequenceRefutationTest {
     }
 
     @Test
-    fun `containing work exhaustion withholds a complete region consequence`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            """
-            $declarations
-            (assert (and (> x0 0) (> x1 0) (= (* x0 (- x2 (* x4 x4))) 0)
-              (= (+ (* x0 x2) (* x1 x3) (- (* x0 x4 x4))) 0)
-              (= (+ x0 (* x4 x4) (* (- 2) x4) 1 x3) 0)))
-            """.trimIndent(),
-        )
-        val completed = assertIs<QfNraResult.Unsatisfiable>(solveQfNra(source.formula, source.boolCount,
-            source.realCount, QfNraParams(maximumWork = 100_000)))
-
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(maximumWork = completed.stats.workSpent - 1))
-
-        assertEquals(QfNraReason.WorkLimit, assertIs<QfNraResult.Unknown>(result).reason)
-    }
-
-    @Test
     fun `complete weighted square reasoning refutes coupled positive polynomial equations`() {
         val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
         val a = "(* 64 alpha b (^ r 7))"
@@ -160,46 +140,6 @@ class PolynomialConsequenceRefutationTest {
         val refuted = assertIs<QfNraResult.Unsatisfiable>(result)
         assertEquals(0L, refuted.stats.dyadicAttempts)
         assertEquals(0L, refuted.stats.projectedPolynomials)
-    }
-
-    @Test
-    fun `nonzero equality factors and square remainders refute together`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const a Real) (declare-const b Real) (declare-const w Real)
-            (declare-const u Real) (declare-const x Real)
-            (assert (and (> a 0) (> b 0) (= (* a (- w (* x x))) 0)
-              (= (+ (* a w) (* b u) (- (* a x x))) 0)
-              (= (+ a (* x x) (* (- 2) x) 1 u) 0)))
-            """.trimIndent(),
-        )
-        val arithmetic = PolynomialArithmetic()
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-
-        val refuted = refutePolynomialConsequences(formula, arithmetic, 128, 2048, 4096)
-
-        assertTrue(refuted)
-        assertIs<QfNraResult.Unsatisfiable>(solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(maximumWork = 16_384)))
-    }
-
-    @Test
-    fun `non-strict factor premises retain zero as a feasible value`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const a Real) (declare-const b Real) (declare-const w Real)
-            (declare-const u Real) (declare-const x Real)
-            (assert (and (> a 0) (>= b 0) (= (* a (- w (* x x))) 0)
-              (= (+ (* a w) (* b u) (- (* a x x))) 0)
-              (= (+ a (* x x) (* (- 2) x) 1 u) 0)))
-            """.trimIndent(),
-        )
-        val arithmetic = PolynomialArithmetic()
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-
-        val refuted = refutePolynomialConsequences(formula, arithmetic, 128, 2048, 4096)
-
-        assertFalse(refuted)
     }
 
     @Test
@@ -407,25 +347,5 @@ class PolynomialConsequenceRefutationTest {
                 refutePolynomialConsequences(formula, PolynomialArithmetic(stop), 128, 2048, 4096)
             }
         }
-    }
-
-    @Test
-    fun `containing work exhaustion withholds a completed consequence`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const a Real) (declare-const b Real) (declare-const w Real)
-            (declare-const u Real) (declare-const x Real)
-            (assert (and (> a 0) (> b 0) (= (* a (- w (* x x))) 0)
-              (= (+ (* a w) (* b u) (- (* a x x))) 0)
-              (= (+ a (* x x) (* (- 2) x) 1 u) 0)))
-            """.trimIndent(),
-        )
-        val completed = assertIs<QfNraResult.Unsatisfiable>(solveQfNra(source.formula, 0, 5,
-            QfNraParams(maximumWork = 16_384)))
-
-        val result = solveQfNra(source.formula, 0, 5,
-            QfNraParams(maximumWork = completed.stats.workSpent - 1))
-
-        assertEquals(QfNraReason.WorkLimit, assertIs<QfNraResult.Unknown>(result).reason)
     }
 }

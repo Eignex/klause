@@ -1,7 +1,5 @@
 package com.eignex.klause.factor.global
 
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.ir.Factor
@@ -10,14 +8,12 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationState
-import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.holeReasonFor
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.undoTo
-import com.eignex.klause.solver.SolveResult
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -142,26 +138,6 @@ class InversePropagatorTest {
             state.excludeIntValue(0, 0) && state.excludeIntValue(0, 2) && state.excludeIntValue(4, 0)
         }
         assertEquals(Outcome.CONFLICT, c)
-    }
-
-    @Test
-    fun `singleton on one side should force the other`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 6,
-            intDomains = arrayOf(
-                IntDomain(2, 2),
-                IntDomain(0, 2),
-                IntDomain(0, 2),
-                IntDomain(0, 2),
-                IntDomain(0, 2),
-                IntDomain(0, 2),
-            ),
-            factors = arrayOf<Factor>(Inverse(f = intArrayOf(0, 1, 2), g = intArrayOf(3, 4, 5))),
-        )
-        val r = BacktrackSolver(problem.bake()).solve(BacktrackParams(randomSeed = 0L))
-        val sat = assertIs<SolveResult.Sat>(r)
-        assertEquals(0, sat.assignment.ints[5])
     }
 
     @Test

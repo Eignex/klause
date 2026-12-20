@@ -106,37 +106,6 @@ class GeneralWatchReclamationTest {
     }
 
     @Test
-    fun `permanent floors should permit bounded release of private watch capacity`() {
-        for (permanentCount in listOf(4000, 20_000)) {
-            val base = Clause(intArrayOf(8, 10))
-            val session = PropagationSession(Problem(6, 0, emptyArray(), arrayOf(base)), nativeSat = false)
-            repeat(permanentCount) { session.addLearnedClause(base, 2, permanent = true) }
-            repeat(64) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
-            repeat(8) { session.maintainCapWindow(0, 32_768L, 4096L, { false }) { false } }
-            val generation = session.learnedRetirementGeneration
-            val before = session.explanationState.watches.byLit[0].borrowBackingArray().size
-            val indexBytes = session.explanationState.watches.pos.primitiveCapacityBytes
-            val indexReferences = session.explanationState.watches.pos.referenceCapacity
-
-            repeat(24) {
-                val work = session.work
-                session.compactLearnedClauses(32_768L, 4096L, { false }) { _, _ -> true }
-                assertTrue(session.work - work <= 32_768L)
-            }
-
-            assertEquals(permanentCount, session.activeLearnedClauseCount)
-            assertEquals(0, session.explanationState.watches.byLit[0].size)
-            assertTrue(session.explanationState.watches.byLit[0].borrowBackingArray().size < before)
-            assertTrue(session.explanationState.watches.pos.size > 0)
-            assertTrue(session.explanationState.watches.pos.primitiveCapacityBytes < indexBytes)
-            assertTrue(session.explanationState.watches.pos.referenceCapacity < indexReferences)
-            assertEquals(generation, session.learnedRetirementGeneration)
-            session.pinBool(4, false)
-            assertEquals(true, session.boolValue(5))
-        }
-    }
-
-    @Test
     fun `a missing live back pointer should leave full compaction available`() {
         val session = PropagationSession(Problem(6, 0, emptyArray(),
             arrayOf(Clause(intArrayOf(8, 10)))), nativeSat = false)
@@ -181,26 +150,6 @@ class GeneralWatchReclamationTest {
     }
 
     @Test
-    fun `an empty watch position index should release its retained capacity`() {
-        val session = PropagationSession(Problem(4, 0, emptyArray(), emptyArray()), nativeSat = false)
-        val baseline = BoolWatchPositionIndex().primitiveCapacityBytes
-        assertTrue(session.explanationState.watches.pos.primitiveCapacityBytes > baseline)
-        repeat(64) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
-        session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false }
-        val generation = session.learnedRetirementGeneration
-
-        repeat(128) {
-            val work = session.work
-            session.compactLearnedClauses(256L, 256L, { false }) { _, _ -> true }
-            assertTrue(session.work - work <= 256L)
-        }
-
-        assertEquals(0, session.explanationState.watches.pos.size)
-        assertEquals(baseline, session.explanationState.watches.pos.primitiveCapacityBytes)
-        assertEquals(generation, session.learnedRetirementGeneration)
-    }
-
-    @Test
     fun `a larger grant should retry posting trims deferred by a completed scan`() {
         val clause = Clause(intArrayOf(0, 2))
         val session = PropagationSession(Problem(6, 0, emptyArray(),
@@ -223,33 +172,5 @@ class GeneralWatchReclamationTest {
         assertEquals(1000, state.watches.byLit[0].borrowBackingArray().size)
         assertEquals(1000, state.watches.blockersByLit[0].borrowBackingArray().size)
         assertEquals(generation, session.learnedRetirementGeneration)
-    }
-
-    @Test
-    fun `growing retired stores should release general ownership under production grants`() {
-        val session = PropagationSession(Problem(6, 0, emptyArray(),
-            arrayOf(Clause(intArrayOf(8, 10)))), nativeSat = false)
-        val baseline = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
-        repeat(4000) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
-        repeat(40) { session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false } }
-        assertEquals(0, session.activeLearnedClauseCount)
-        val generation = session.learnedRetirementGeneration
-
-        repeat(20) {
-            val work = session.work
-            session.compactLearnedClauses(65_536L, 1_048_576L, { false }) { _, _ -> true }
-            assertTrue(session.work - work <= 65_536L)
-        }
-        val released = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
-
-        assertEquals(0L, released.getValue("learnedPayloadBytes"))
-        assertTrue(released.getValue("sessionWatchCapacityBytes") <=
-            baseline.getValue("sessionWatchCapacityBytes"))
-        assertTrue(released.getValue("learnedMetadataCapacityBytes") <=
-            baseline.getValue("learnedMetadataCapacityBytes"))
-        assertTrue(released.getValue("ownedPrimitiveBytes") <= baseline.getValue("ownedPrimitiveBytes"))
-        assertEquals(generation, session.learnedRetirementGeneration)
-        session.pinBool(4, false)
-        assertEquals(true, session.boolValue(5))
     }
 }

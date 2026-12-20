@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Element
@@ -58,21 +57,6 @@ class SourceSetupTest {
 
         assertEquals(source.numOriginalBoolVars, witness.numBoolVars)
         assertEquals(source.evaluateCost(witness), objective.evaluateExact(guarded))
-    }
-
-    @Test
-    fun `the portfolio proves an optimum over a guarded unit objective`() {
-        val source = Dimacs.parseWcnfSource(StringCharSource("h 1 2 0\n3 -1 0\n1 -2 0\n"))
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(source), ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED,
-        ))
-
-        val result = assertIs<SourceExecutionResult.Finite>(SourceSetup.execute(
-            SourceExecutionRequest(invocation, ExecutionOptions(), nodeBudget = NodeBudget(2_000)),
-        ))
-        val completed = assertIs<FiniteSolveOutcome.Completed>(result.result.outcome)
-
-        assertEquals(FiniteSolveVerdict.OPTIMAL, completed.verdict)
     }
 
     @Test

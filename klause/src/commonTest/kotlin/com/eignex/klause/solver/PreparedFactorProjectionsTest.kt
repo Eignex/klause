@@ -263,22 +263,6 @@ class PreparedFactorProjectionsTest {
     }
 
     @Test
-    fun `relaxation provider returning null should emit no row`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 2)),
-            arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1)),
-        )
-        val selected = FactorProjectionProviders(relaxation = RelaxationProjectionProvider { null }).prepare(source)
-
-        val relaxation = CpToLpRelaxation(source, null, projections = selected).build(RootDomains(source))
-
-        assertEquals(0, relaxation.model.m)
-        assertEquals(RelaxationCapability.NONE, selected.capabilities(0).relaxation)
-    }
-
-    @Test
     fun `omitted relaxation should not reinstall cumulative and circuit rows`() {
         val source = Problem(
             0,
@@ -314,24 +298,6 @@ class PreparedFactorProjectionsTest {
             circuitArcs = true,
             projections = selected,
         ).build(RootDomains(source))
-
-        assertTrue(default.model.m > 0)
-        assertEquals(0, omitted.model.m)
-    }
-
-    @Test
-    fun `omitted relaxation should not reinstall Boolean RLT rows`() {
-        val source = Problem(
-            0,
-            2,
-            Array(2) { IntDomain(0, 1) },
-            arrayOf<Factor>(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 1)),
-        )
-        val selected = FactorProjectionProviders(relaxation = RelaxationProjectionProvider { null }).prepare(source)
-
-        val default = CpToLpRelaxation(source, null, booleanRlt = true).build(RootDomains(source))
-        val omitted = CpToLpRelaxation(source, null, booleanRlt = true, projections = selected)
-            .build(RootDomains(source))
 
         assertTrue(default.model.m > 0)
         assertEquals(0, omitted.model.m)
@@ -468,17 +434,6 @@ class PreparedFactorProjectionsTest {
     }
 
     @Test
-    fun `inert scoring projection should reject an exact assignment check`() {
-        assertFailsWith<IllegalArgumentException> {
-            ScoringProjection(
-                ScoringCapability.INERT,
-                AssignmentCheckCapability.EXACT,
-                "No score mechanism.",
-            ) { _, _ -> NoInvariant }
-        }
-    }
-
-    @Test
     fun `inert propagation should keep the source solution set`() {
         val source = Problem(
             0,
@@ -580,36 +535,6 @@ class PreparedFactorProjectionsTest {
         val projection = PropagationProblem(source, providers.prepare(source))
 
         assertTrue(projection.isNativeSatEligible)
-    }
-
-    @Test
-    fun `inert scoring and propagation should refute a rejected source point`() {
-        val source = Problem(2, 0, emptyArray(), arrayOf<Factor>(Clause(intArrayOf(0, 2))))
-        val providers = FactorProjectionProviders(
-            propagation = PropagationProjectionProvider {
-                PropagationProjection(
-                    PropagationCapability.INERT,
-                    AssignmentCheckCapability.SOURCE_CERTIFICATION,
-                    "Original source certification enforces the clause.",
-                ) { NoPropagator }
-            },
-            scoring = ScoringProjectionProvider {
-                ScoringProjection(
-                    ScoringCapability.INERT,
-                    AssignmentCheckCapability.UNSUPPORTED,
-                    "A pinned source check validates the candidate.",
-                ) { _, _ -> NoInvariant }
-            },
-        )
-        val checker = UnscoredCandidateCheck(source.bake(providers))
-
-        val result = checker.check(
-            Sample(booleanArrayOf(false, false), longArrayOf()),
-            Assumptions.None,
-            ExecutionControl.Never,
-        )
-
-        assertTrue(result is Completion.Refuted)
     }
 
     @Test

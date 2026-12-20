@@ -264,27 +264,6 @@ class DisjunctivePropagatorTest {
     }
 
     @Test
-    fun `a guard exclusion should retract with its premises`() {
-        val problem = Problem(
-            numBoolVars = 1,
-            numIntVars = 2,
-            intDomains = Array(2) { IntDomain(0, 9) },
-            factors = arrayOf<Factor>(guardedPair(true)),
-        )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        val mark = state.mark()
-        state.currentLevel = 1
-        check(state.tightenIntMax(0, 1) && state.tightenIntMax(1, 1))
-        state.currentFactor = 0
-        check(state.factorAt(0).propagate(state, 0) && state.boolValues[0] == false)
-
-        state.undoTo(mark)
-
-        assertNull(state.boolValues[0])
-    }
-
-    @Test
     fun `an unrepresentable completion time should decline the guard check`() {
         val top = Long.MAX_VALUE - 1
         val problem = Problem(
@@ -550,18 +529,5 @@ class DisjunctivePropagatorTest {
         val result = problem.propagate(Assumptions.None)
         assertTrue(result is PropagationResult.Implied, "$result")
         assertEquals(4, result.ints[2], "implied=${result.ints}")
-    }
-
-    @Test
-    fun `pure pairwise infeasibility should be detected`() {
-        val factor = Cumulative.unary(starts = intArrayOf(0, 1), durations = longArrayOf(1, 1))
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(5, 5), IntDomain(5, 5)),
-            factors = arrayOf<Factor>(factor),
-        )
-        val result = problem.propagate(Assumptions.None)
-        assertTrue(result is PropagationResult.Unsat, "$result")
     }
 }

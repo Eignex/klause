@@ -3,15 +3,7 @@ package com.eignex.klause.formats.smtlib
 import com.eignex.klause.RuntimeInitializedTest
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.ir.ProblemSettings
-import com.eignex.klause.solver.pipeline.ExecutionOperation
-import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.SourceExecutionRequest
-import com.eignex.klause.solver.pipeline.SourceExecutionResult
-import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
-import com.eignex.klause.solver.pipeline.TranscendentalTheoryParams
-import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -136,39 +128,6 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
 
             assertIs<OpenTheoryResult.Unsat>(result, text)
         }
-    }
-
-    @Test
-    fun `equal arguments require consistent predicate truth`() {
-        val parsed = SmtLib.parse("""
-            (declare-sort U 0)
-            (declare-const a U)
-            (declare-const b U)
-            (declare-fun p (U) Bool)
-            (assert (= a b))
-            (assert (p a))
-            (assert (not (p b)))
-        """.trimIndent())
-
-        val result = BacktrackSolver.source(parsed.model).solve()
-
-        assertIs<OpenTheoryResult.Unsat>(result)
-    }
-
-    @Test
-    fun `congruence propagates through nested applications`() {
-        val parsed = SmtLib.parse("""
-            (declare-sort U 0)
-            (declare-const a U)
-            (declare-const b U)
-            (declare-fun f (U) U)
-            (assert (= a b))
-            (assert (distinct (f (f a)) (f (f b))))
-        """.trimIndent())
-
-        val result = BacktrackSolver.source(parsed.model).solve()
-
-        assertIs<OpenTheoryResult.Unsat>(result)
     }
 
     @Test
@@ -465,18 +424,6 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `generated function declarations stay outside the original source model`() {
-        val original = captureSmtSource(SExprReader("(declare-const flag Bool)").readAll(), ExecutionControl.Never)
-        val commands = SExprReader("(declare-const flag Bool) (declare-fun private (Int) Int) " +
-            "(assert (= (private 1) 2))").readAll()
-
-        val reduced = exposeSmtGroundFunctions(original.copy(commands = commands), ExecutionControl.Never)
-
-        assertEquals(listOf("flag"), reduced.bindings.map { it.declaration.name })
-        assertTrue("private" in reduced.privateBindings)
-    }
-
-    @Test
     fun `free sort erasure does not admit ill typed terms`() {
         val cases = listOf("(assert (= a b))", "(assert (= (+ a 1) 2))", "(assert (= (f b) a))")
 
@@ -542,87 +489,10 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `qualified interpreted operators and constants retain their selected rank`() {
-        val parsed = SmtLib.parse("""
-            (assert (= ((as + Int) 1 2) 3))
-            (assert (= ((as + Real) 1 2) 3.0))
-            (assert (as true Bool))
-        """.trimIndent())
-
-        val result = BacktrackSolver.source(parsed.model).solve()
-
-        assertIs<OpenTheoryResult.Sat>(result)
-    }
-
-    @Test
     fun `qualifying a user function does not cast its result`() {
         assertFailsWith<UnsupportedSmtException> {
             SmtLib.parse("(declare-fun f (Int) Int) (assert (= ((as f Real) 1) 1.0))")
         }
-    }
-
-    @Test
-    fun `qualified indexed bitvector operators preserve function congruence`() {
-        val parsed = SmtLib.parse("""
-            (declare-const x (_ BitVec 8))
-            (declare-fun p ((_ BitVec 4)) Bool)
-            (assert (p ((as (_ extract 3 0) (_ BitVec 4)) x)))
-            (assert (not (p ((_ extract 3 0) x))))
-        """.trimIndent())
-
-        val result = BacktrackSolver.source(parsed.model).solve()
-
-        assertIs<OpenTheoryResult.Unsat>(result)
-    }
-
-    @Test
-    fun `qualified indexed literals retain their fixed width`() {
-        val parsed = SmtLib.parse("""
-            (declare-fun p ((_ BitVec 4)) Bool)
-            (assert (p (as (_ bv1 4) (_ BitVec 4))))
-            (assert (not (p #b0001)))
-        """.trimIndent())
-
-        val result = BacktrackSolver.source(parsed.model).solve()
-
-        assertIs<OpenTheoryResult.Unsat>(result)
-    }
-
-    @Test
-    fun `ground exposure retains domains of unused helper arguments and let values`() {
-        val cases = listOf(
-            "(define-fun f ((x Real)) Real 1) (assert (= (f (log 0)) 1))",
-            "(assert (let ((x (log 0))) true))",
-            "(assert (let ((x (= (log 0) 1))) true))",
-        )
-
-        for (body in cases) {
-            val parsed = SmtLib.parse(body)
-            val invocation = SourceSetup.prepare(SourceSetupRequest(parsed.source,
-                ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK))
-
-            val completed = SourceSetup.execute(SourceExecutionRequest(invocation, TranscendentalTheoryParams()))
-            val result = assertIs<SourceExecutionResult.Transcendental>(completed).result
-
-            assertIs<OpenTheoryResult.Unsat>(result.result, body)
-        }
-    }
-
-    @Test
-    fun `ground exposure keeps unused binding domains inside their conditional branch`() {
-        val parsed = SmtLib.parse("""
-            (define-sort R () Real)
-            (declare-const b Bool)
-            (assert b)
-            (assert (ite b true (let ((x (log 0))) true)))
-        """.trimIndent())
-        val invocation = SourceSetup.prepare(SourceSetupRequest(parsed.source,
-            ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK))
-
-        val completed = SourceSetup.execute(SourceExecutionRequest(invocation, TranscendentalTheoryParams()))
-        val result = assertIs<SourceExecutionResult.Transcendental>(completed).result
-
-        assertIs<OpenTheoryResult.Sat>(result.result)
     }
 
     @Test

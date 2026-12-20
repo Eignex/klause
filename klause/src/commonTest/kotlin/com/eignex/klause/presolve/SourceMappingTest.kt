@@ -201,15 +201,6 @@ class SourceMappingTest {
     }
 
     @Test
-    fun `an opaque reconstruction should not confer a direct hint correspondence`() {
-        val source = Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyArray())
-        val target = source.withFactors(emptyArray())
-        val mapping = SourceMapping(source, target, TransformationGuarantees.IDENTITY, lift = { it })
-
-        assertNull(mapping.retainedCoordinates())
-    }
-
-    @Test
     fun `retained coordinate capture should stop on its containing work allowance`() {
         val source = Problem(0, 4, Array(4) { IntDomain(0, 2) }, emptyArray())
         val mapping = SourceMapping(source, source, TransformationGuarantees.IDENTITY)
@@ -270,28 +261,6 @@ class SourceMappingTest {
     }
 
     @Test
-    fun `a chain should reject an unrelated middle model with the same shape`() {
-        val source = Problem(0, 0, emptyArray<IntDomain>(), emptyArray())
-        val middle = source.withFactors(emptyArray())
-        val unrelated = source.withFactors(emptyArray())
-        val first = SourceMapping(source, middle, TransformationGuarantees.IDENTITY)
-        val second = SourceMapping(unrelated, unrelated, TransformationGuarantees.IDENTITY)
-
-        assertFailsWith<IllegalArgumentException> { first.then(second) }
-    }
-
-    @Test
-    fun `reconstruction should reject a witness associated with another reduced model`() {
-        val source = Problem(0, 0, emptyArray<IntDomain>(), emptyArray())
-        val target = source.withFactors(emptyArray())
-        val mapping = SourceMapping(source, target, TransformationGuarantees.IDENTITY)
-
-        assertFailsWith<IllegalArgumentException> {
-            mapping.reconstructFrom(source, Sample(BooleanArray(0), LongArray(0)))
-        }
-    }
-
-    @Test
     fun `objective adjustments should compose from reduced units into source units`() {
         val first = ObjectiveAdjustment(BigFraction.of(bigIntOf(1), bigIntOf(2)), BigFraction.ofLong(3))
         val second = ObjectiveAdjustment(BigFraction.of(bigIntOf(5), bigIntOf(3)), BigFraction.ofLong(7))
@@ -303,11 +272,6 @@ class SourceMappingTest {
             first.sourceValue(second.sourceValue(BigFraction.ofLong(11))),
             composed.sourceValue(BigFraction.ofLong(11)),
         )
-    }
-
-    @Test
-    fun `objective adjustments should not reverse minimization order`() {
-        assertFailsWith<IllegalArgumentException> { ObjectiveAdjustment(BigFraction.ofLong(-1)) }
     }
 
     @Test

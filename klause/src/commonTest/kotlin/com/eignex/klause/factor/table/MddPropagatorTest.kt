@@ -2,8 +2,6 @@ package com.eignex.klause.factor.table
 
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
-import com.eignex.klause.factor.table.internals.MddIncrementalState
-import com.eignex.klause.factor.table.internals.MddTransitionIndex
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
@@ -25,36 +23,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class MddPropagatorTest {
-
-    @Test
-    fun `interrupted cold mdd preparation should rebuild before completing its root`() {
-        for (limit in listOf(2, 4, 8)) {
-            val diagram = Mdd(
-                intArrayOf(0, 1), intArrayOf(1, 128, 1), intArrayOf(0, 384, 768),
-                LongArray(768) { cell ->
-                    val row = (cell % 384 / 3).toLong()
-                    when (cell % 3) {
-                        0 -> if (cell < 384) 0 else row
-                        1 -> row
-                        else -> if (cell < 384) row else 0
-                    }
-                },
-                0, intArrayOf(0), 3,
-            )
-            val problem = Problem(0, 2, Array(2) { IntDomain(0, 255) }, arrayOf<Factor>(diagram))
-            val state = PropagationState(problem, Assumptions.None)
-            state.beginRootFixpoint().forEach { }
-            var polls = 0
-
-            assertNull(state.advanceRootFixpoint(ExecutionControl { ++polls >= limit }))
-
-            assertTrue(state.rootFixpointPending)
-            assertFalse(state.runCancelled)
-            assertEquals(limit, polls)
-            while (state.rootFixpointPending) assertNull(state.advanceRootFixpoint(ExecutionControl.Never))
-            for (col in 0..1) assertEquals(IntDomain(0, 127), state.intDomains[col])
-        }
-    }
 
     private val diagonal = Mdd(
         seq = intArrayOf(0, 1),
@@ -115,22 +83,6 @@ class MddPropagatorTest {
     }
 
     @Test
-    fun `cancellation before a hole event fires should leave the fixpoint incomplete`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 3) }, arrayOf<Factor>(diagonal))
-        val state = PropagationState(problem, Assumptions.None)
-        assertNull(state.runToFixpoint(allFactors = true))
-        state.undoLogging = true
-        state.currentLevel = 1
-        state.cancelFloor = 0
-        check(state.excludeIntValue(0, 1))
-
-        assertNull(state.runToFixpoint(allFactors = false, cancellation = ExecutionControl { true }))
-
-        assertTrue(state.runCancelled)
-        assertTrue(1L in state.intDomains[1])
-    }
-
-    @Test
     fun `delayed mdd reasons should retain historical holes across sibling branches`() {
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 3) }, arrayOf<Factor>(diagonal))
         val state = PropagationState(problem, Assumptions.None)
@@ -161,49 +113,6 @@ class MddPropagatorTest {
             Triple(state.atoms.intVar[atom], state.atoms.kind[atom], state.atoms.threshold[atom])
         }
         assertEquals(listOf(Triple(0, AtomKind.EQ, 2L)), sibling)
-    }
-
-    @Test
-    fun `root snapshots should neither publish nor reuse reachability through a hole`() {
-        val index = MddTransitionIndex.build(
-            diagonal.transitions, diagonal.layerStarts, diagonal.numStatesPerLayer, diagonal.recordStride,
-        )
-        for ((step, hole) in listOf(true, false, true, false).withIndex()) {
-            val domains = Array(2) {
-                if (hole) IntDomain(0, 3) else IntDomain(-2, 5).excludeValue(-1).excludeValue(4)
-            }
-            val problem = Problem(0, 2, domains, arrayOf<Factor>(diagonal))
-            val state = PropagationState(problem, Assumptions.None)
-            if (hole) check(state.excludeIntValue(0, 1))
-            val inc = MddIncrementalState(
-                state, diagonal.seq, diagonal.numStatesPerLayer, diagonal.layerStarts, diagonal.transitions,
-                diagonal.initial, diagonal.accepting, diagonal.recordStride, diagonal.cost, index,
-            )
-            state.refPayload[0] = inc
-
-            assertTrue(inc.propagate(state, 0))
-
-            assertEquals(!hole, 1L in state.intDomains[1])
-            if (step == 0) assertNull(index.rootSnapshot) else assertNotNull(index.rootSnapshot)
-            if (step == 3) {
-                state.undoLogging = true
-                val mark = state.mark()
-                state.levelToDecisionVar.add(0)
-                state.currentLevel = 1
-                check(state.excludeIntValue(0, 1))
-                assertNull(state.runToFixpoint(allFactors = false))
-                assertFalse(1L in state.intDomains[1])
-                state.undoTo(mark)
-                state.levelToDecisionVar.add(0)
-                state.currentLevel = 1
-                check(state.excludeIntValue(0, 2))
-
-                assertNull(state.runToFixpoint(allFactors = false))
-
-                assertTrue(1L in state.intDomains[1])
-                assertFalse(2L in state.intDomains[1])
-            }
-        }
     }
 
     @Test

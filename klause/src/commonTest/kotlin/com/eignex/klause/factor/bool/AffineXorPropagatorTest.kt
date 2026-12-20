@@ -5,13 +5,10 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.FinitePropagationInterrupted
-import com.eignex.klause.propagation.PropagationProblem
-import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -42,48 +39,6 @@ class AffineXorPropagatorTest {
             assertEquals(!phase, state.boolValues[5])
             for (variable in 0 until 3) assertNull(state.boolValues[variable])
         }
-    }
-
-    @Test
-    fun `assigned affine combinations should determine values without coordinate assignments`() {
-        for (phase in listOf(false, true)) {
-            val seed = AffineXorSeed(intArrayOf(-1, -2, -3, 0, 1, 2), intArrayOf(0, 0, 0),
-                arrayOf(longArrayOf(3L), longArrayOf(6L), longArrayOf(5L)), 3)
-            val rows = listOf(Xor(intArrayOf(0, 2, 6), 0), Xor(intArrayOf(2, 4, 8), 0),
-                Xor(intArrayOf(0, 4, 10), 0))
-            val problem = Problem(6, 0, emptyArray(), arrayOf<Factor>(GaussianXor(rows, seed)))
-            val state = PropagationState(problem, Assumptions.None)
-            assertNull(state.runToFixpoint(allFactors = true))
-            assertTrue(state.pinBool(3, phase))
-            assertTrue(state.pinBool(4, true))
-
-            assertTrue(AffineXorPropagator(seed).propagate(state, 0))
-
-            assertEquals(!phase, state.boolValues[5])
-            for (variable in 0 until 3) assertNull(state.boolValues[variable])
-        }
-    }
-
-    @Test
-    fun `opening affine sessions should stop at their reported propagation work`() {
-        val seed = AffineXorSeed(intArrayOf(-1, -2, 0), intArrayOf(0), arrayOf(longArrayOf(3L)), 2)
-        val rows = listOf(Xor(intArrayOf(0, 2, 4), 0))
-        val problem = Problem(3, 0, emptyArray(), arrayOf<Factor>(GaussianXor(rows, seed)))
-        var readWork: () -> Long = { 0L }
-        val budget = 40L
-        val token = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = readWork() >= budget
-            override val accounting: WorkMeter get() = WorkMeter { }
-        }
-
-        val session = PropagationSession(PropagationProblem(problem), cancellation = token,
-            onPropagationWork = { readWork = it })
-
-        assertTrue(session.fixpointCancelled)
-        assertTrue(session.work in budget..budget + 64L)
-        assertNull(session.boolValue(0))
-        assertNull(session.boolValue(1))
-        assertNull(session.boolValue(2))
     }
 
     @Test

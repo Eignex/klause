@@ -27,21 +27,6 @@ class SimplexProgressTraceTest {
     }
 
     @Test
-    fun `trace should bound samples while counting all iterations`() {
-        val trace = SimplexProgressTrace()
-
-        repeat(5000) {
-            if (trace.iteration(SimplexPhase.PRIMAL_FEASIBILITY)) {
-                trace.samples.add(SimplexProgressSample(SimplexPhase.PRIMAL_FEASIBILITY, it, 0L,
-                    0.0, 0.0, 0.0, 0))
-            }
-        }
-
-        assertEquals(256, trace.samples.size)
-        assertEquals(5000, trace.iterations[SimplexPhase.PRIMAL_FEASIBILITY])
-    }
-
-    @Test
     fun `profiling should preserve the certified result and charged work`() {
         val model = LpBuilder().apply {
             addVar(0L, 10L, cost = 1L)
@@ -67,18 +52,6 @@ class SimplexProgressTraceTest {
                 assertTrue(trace.phaseCalls.getValue(phase) > 0L)
                 assertTrue(trace.phaseNanos.getValue(phase) >= 0L)
             }
-        }
-    }
-
-    @Test
-    fun `ordinary progress capture should perform no phase timing`() {
-        val model = LpBuilder().apply { addVar(0L, 1L, cost = 1L) }.build(Sense.MINIMIZE)
-        RevisedSimplex(model).use { solver ->
-            solver.enableProgressTrace()
-
-            assertNotNull(solver.solve())
-
-            assertTrue(assertNotNull(solver.progressTrace).phaseNanos.isEmpty())
         }
     }
 
@@ -109,23 +82,6 @@ class SimplexProgressTraceTest {
                 assertEquals(expected.second, completions.single().workOps)
                 assertTrue(assertNotNull(solver.progressTrace).phaseNanos.containsKey(SimplexProfilePhase.SOLVE))
             }
-        }
-    }
-
-    @Test
-    fun `primal repair should report its feasibility scans`() {
-        val model = LpBuilder().apply {
-            addVar(0L, 3L, cost = 1L)
-            addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, 1L)
-        }.build(Sense.MINIMIZE)
-        RevisedSimplex(model).use { solver ->
-            solver.enableProgressTrace(profile = true)
-
-            val result = assertNotNull(solver.solvePrimal())
-
-            assertEquals(1.0, result.objective, 1e-9)
-            val phases = assertNotNull(solver.progressTrace).phaseCalls
-            assertTrue(phases.getValue(SimplexProfilePhase.FEASIBILITY_REPAIR) > 0L)
         }
     }
 

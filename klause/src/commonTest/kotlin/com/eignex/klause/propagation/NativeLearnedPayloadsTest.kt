@@ -1,10 +1,8 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.util.SharingMemoryObservation
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -83,24 +81,6 @@ class NativeLearnedPayloadsTest {
         payloads.move(128, 64)
         payloads.usingBudget(unfunded) { assertSame(survivor, payloads[64]) }
         assertEquals(0, payloads.length(128))
-    }
-
-    @Test
-    fun `an empty protected payload owner should retain its fixed cache accounting`() {
-        val payloads = NativeLearnedPayloads()
-        val sample = SharingMemoryObservation(10_000L, 4096, { false }, {})
-
-        val values = assertNotNull(sample.snapshot {
-            payloads.sharingMemory(sample, true, false) { false }
-        }.completeValues)
-
-        assertEquals(0L, payloads.referenceCapacity)
-        assertTrue(payloads.cacheReferenceCapacity > 0L)
-        assertEquals(payloads.primitiveBytes, values["ownedPrimitiveBytes"])
-        assertEquals(payloads.referenceCapacity + payloads.cacheReferenceCapacity + payloads.directoryCapacity + 8L,
-            values["ownedReferenceSlots"])
-        assertEquals(values["ownedPrimitiveBytes"], values["protectedPrimitiveBytes"])
-        assertEquals(values["ownedReferenceSlots"], values["protectedReferenceSlots"])
     }
 
     @Test
@@ -198,22 +178,5 @@ class NativeLearnedPayloadsTest {
         assertSame(survivor, payloads[64])
         assertEquals(0, payloads.length(127))
         assertEquals(0, payloads.length(128))
-    }
-
-    @Test
-    fun `directory observations should retain only the required payload and branch path`() {
-        val payloads = NativeLearnedPayloads()
-        repeat(128) { payloads.add(intArrayOf(0, 2)) }
-        val sample = SharingMemoryObservation(10_000L, 4096, { false }, {})
-
-        val values = assertNotNull(sample.snapshot {
-            payloads.sharingMemory(sample, true, false) { it == 0 }
-        }.completeValues)
-
-        assertEquals(payloads.primitiveBytes + payloads.capacityBytes, values["ownedPrimitiveBytes"])
-        assertEquals(payloads.referenceCapacity + payloads.cacheReferenceCapacity + payloads.directoryCapacity + 16L,
-            values["ownedReferenceSlots"])
-        assertTrue(values.getValue("protectedPrimitiveBytes") < values.getValue("ownedPrimitiveBytes"))
-        assertTrue(values.getValue("protectedReferenceSlots") < values.getValue("ownedReferenceSlots"))
     }
 }

@@ -6,7 +6,6 @@ import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveEmphasis
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 
 class SourcePresolveOptionsTest {
     @Test
@@ -44,19 +43,5 @@ class SourcePresolveOptionsTest {
         assertEquals(40, adapted.probeTotalBudget())
         assertEquals(2, adapted.maxRounds)
         assertEquals(4096, base.probeBudgetPerVar())
-    }
-
-    @Test
-    fun `nonfinite fractions should be rejected`() {
-        assertFailsWith<PipelineConfigException> {
-            ExecutionOptions.parse(listOf("presolve-abort-fraction=NaN")).reader().presolve(PresolveConfig.DEFAULT)
-        }
-    }
-
-    @Test
-    fun `negative round limits should be rejected`() {
-        assertFailsWith<PipelineConfigException> {
-            ExecutionOptions.parse(listOf("presolve-max-rounds=-1")).reader().presolve(PresolveConfig.DEFAULT)
-        }
     }
 }

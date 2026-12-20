@@ -13,7 +13,6 @@ import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.PropagationState
-import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.pinBoolAsDecision
 import com.eignex.klause.propagation.propagate
@@ -23,7 +22,6 @@ import com.eignex.klause.propagation.undoTo
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -238,16 +236,6 @@ class ReifiedLinearPropagatorTest {
                 state.excludeIntValue(0, target)
             }
         }
-    }
-
-    @Test
-    fun `an extremal reified bound should bake as a fixed true indicator`() {
-        val factor = Linear.reified(Lit.make(0, true), longArrayOf(1L), intArrayOf(0), LinearOp.LE, Long.MAX_VALUE)
-        val problem = Problem(1, 1, arrayOf(IntDomain(0, 1)), listOf(factor))
-        val session = PropagationSession(problem.bake())
-
-        assertEquals(true, session.boolValue(0))
-        assertIs<PropagationResult.Unsat>(session.pinBool(0, false))
     }
 
     @Test

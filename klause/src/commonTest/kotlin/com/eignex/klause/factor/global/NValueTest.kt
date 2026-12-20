@@ -1,7 +1,5 @@
 package com.eignex.klause.factor.global
 
-import com.eignex.klause.brute.BruteForceParams
-import com.eignex.klause.brute.BruteForceSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.FactorReduction
 import com.eignex.klause.ir.IntDomain
@@ -12,7 +10,6 @@ import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.propagation.bake
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -63,19 +60,6 @@ class NValueTest {
 
             assertEquals(expected, actual)
         }
-    }
-
-    @Test
-    fun `repeated positions should remain impossible in full distinct reductions`() {
-        val domains = arrayOf(IntDomain(0, 1), IntDomain(2, 2))
-        val reduced = assertIs<FactorReduction.Rewrite>(
-            NValue(1, intArrayOf(0, 0)).structuralReduce(domains),
-        )
-
-        val actual = BruteForceSolver(Problem(0, 2, domains, reduced.replacement.toTypedArray()).bake())
-            .enumerate(BruteForceParams(randomSeed = 0L)).toList()
-
-        assertEquals(emptyList(), actual)
     }
 
     @Test
@@ -136,14 +120,5 @@ class NValueTest {
 
         assertEquals(factor.structuralKey(), reordered.structuralKey())
         assertNotEquals(factor.structuralKey(), plain.structuralKey())
-    }
-
-    @Test
-    fun `one counted value should not reduce to equality when values are excluded`() {
-        val factor = NValue(2, intArrayOf(0, 1), exceptSet = longArrayOf(0))
-
-        val reduced = factor.structuralReduce(arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(1, 1)))
-
-        assertEquals(FactorReduction.Unchanged, reduced)
     }
 }

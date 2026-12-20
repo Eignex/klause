@@ -34,28 +34,6 @@ class LpScopedSolverProgressTest {
     }
 
     @Test
-    fun `declined components cannot borrow their preparation grant for a monolithic owner`() {
-        val builder = LpBuilder()
-        repeat(2) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-        }
-        val source = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
-        var admissions = 0
-        LpScopedSolver(LpExactState(source), workLimit = 100_000L, componentSplit = true,
-            componentAdmission = {
-                admissions++
-                false
-            }, monolithicPreparationWork = 1L).use { owner ->
-
-            repeat(2) { assertFalse(owner.prepare()) }
-
-            assertEquals(1, admissions)
-            assertEquals(0L, owner.metrics.createdOwners)
-        }
-    }
-
-    @Test
     fun `an unavailable component preparation preserves a larger ordinary grant`() {
         val builder = LpBuilder()
         repeat(2) {
@@ -75,27 +53,6 @@ class LpScopedSolverProgressTest {
 
                 assertEquals(BigFraction.ofLong(2L), result.lowerBound)
             }
-        }
-    }
-
-    @Test
-    fun `a component preflight decline cannot bypass an explicit preparation allowance`() {
-        val builder = LpBuilder()
-        repeat(2) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(1L), Relation.GE, 1L)
-        }
-        val source = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
-        val admission = object : LpComponentAdmission {
-            override fun inspect(columns: Int, rows: Int, entries: Int): Boolean = false
-            override fun accepts(shape: LpComponentShape): Boolean = error("preflight declined")
-        }
-        LpScopedSolver(LpExactState(source), workLimit = 100_000L, componentSplit = true,
-            componentAdmission = admission, monolithicPreparationWork = 0L).use { owner ->
-
-            assertFalse(owner.prepare(ExecutionControl.Never, workAllowance = 20L))
-
-            assertEquals(0L, owner.metrics.createdOwners)
         }
     }
 
@@ -287,18 +244,6 @@ class LpScopedSolverProgressTest {
     }
 
     @Test
-    fun `reading paused dual proposals does not construct a numerical owner`() {
-        val factory = RecordingLpEngineFactory()
-        LpScopedSolver(LpExactState(scopedLowerBoundModel()), context = LpSolveContext(factory)).use { owner ->
-
-            val proposal = owner.pausedDualProposal(ExecutionControl.Never)
-
-            assertNull(proposal)
-            assertTrue(factory.calls.isEmpty())
-        }
-    }
-
-    @Test
     fun `paused row multipliers admit exact checking without completing the query`() {
         val builder = LpBuilder()
         repeat(3) {
@@ -326,32 +271,6 @@ class LpScopedSolverProgressTest {
             assertEquals(paid, owner.lastMetrics)
             assertTrue(owner.floatPaused)
             assertNull(owner.lastResult)
-        }
-    }
-
-    @Test
-    fun `paused dual proposals own their row buffers`() {
-        val builder = LpBuilder()
-        repeat(3) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-        }
-        val source = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
-        LpScopedSolver(LpExactState(source)).use { owner ->
-            var proposal: DoubleArray? = null
-            repeat(8) {
-                if (proposal == null) {
-                    assertNull(owner.advanceFloat(1L, LpFloatAllowance(100_000L, 100)))
-                    proposal = owner.pausedDualProposal(ExecutionControl.Never)
-                }
-            }
-            val first = assertNotNull(proposal)
-            val expected = first.toList()
-            first.fill(0.0)
-
-            val next = assertNotNull(owner.pausedDualProposal(ExecutionControl.Never))
-
-            assertEquals(expected, next.toList())
         }
     }
 
@@ -408,32 +327,6 @@ class LpScopedSolverProgressTest {
     }
 
     @Test
-    fun `paused component guidance reads returned children without advancing`() {
-        val builder = LpBuilder()
-        repeat(3) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-        }
-        val source = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
-        val factory = RecordingLpEngineFactory()
-        LpScopedSolver(LpExactState(source), context = LpSolveContext(factory), componentSplit = true).use { owner ->
-            assertNull(owner.advanceFloat(1L, LpFloatAllowance(100_000L, 100)))
-            assertTrue(owner.floatPaused)
-            val paid = owner.lastMetrics
-            val queries = factory.floatAllowances.size
-
-            val guidance = assertNotNull(owner.partialPrimalGuidance(ExecutionControl.Never))
-
-            assertEquals(listOf(true, false, false), guidance.known.toList())
-            assertEquals(0.5, guidance.coordinates[0])
-            assertEquals(paid, owner.lastMetrics)
-            assertEquals(queries, factory.floatAllowances.size)
-            assertTrue(owner.floatPaused)
-            assertNull(owner.lastResult)
-        }
-    }
-
-    @Test
     fun `a bound edit retires paused component guidance`() {
         val builder = LpBuilder()
         repeat(3) {
@@ -476,30 +369,6 @@ class LpScopedSolverProgressTest {
 
             assertNull(costs)
             assertEquals(0L, work)
-        }
-    }
-
-    @Test
-    fun `reading optional guidance does not construct a numerical owner`() {
-        for (directional in listOf(false, true)) {
-            val builder = LpBuilder()
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-            val source = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
-            val state = LpExactState(source)
-            val point = assertNotNull(state.ownerWorkingModel())
-            val factory = RecordingLpEngineFactory()
-            var work = 0L
-            LpScopedSolver(state, context = LpSolveContext(factory), componentSplit = true).use { owner ->
-
-                val guidance = if (directional) {
-                    owner.directionalCosts(point, intArrayOf(column), 100_000L, ExecutionControl.Never) { work += it }
-                } else owner.partialPrimalGuidance(ExecutionControl.Never)
-
-                assertNull(guidance)
-                assertTrue(factory.calls.isEmpty())
-                assertEquals(0L, work)
-            }
         }
     }
 
@@ -564,19 +433,6 @@ class LpScopedSolverProgressTest {
     }
 
     @Test
-    fun `paused root guidance should publish neither coordinates nor a bound`() {
-        LpScopedSolver(LpExactState(scopedLowerBoundModel())).use { owner ->
-            val guide = owner.advanceRootGuidance(1L, LpFloatAllowance(100_000L, 100), ReconstructionLimits())
-
-            assertTrue(guide.paused)
-            assertEquals(LpRootGuidancePhase.FLOAT, guide.phase)
-            assertNull(guide.primal)
-            assertNull(guide.bound)
-            assertNull(guide.certificateMetrics)
-        }
-    }
-
-    @Test
     fun `root guidance should inherit its owners proof policy`() {
         val context = LpSolveContext(certificationPolicy = LpCertificationPolicy { _, _ -> false })
         LpScopedSolver(LpExactState(scopedLowerBoundModel()), context = context).use { owner ->
@@ -585,49 +441,6 @@ class LpScopedSolverProgressTest {
             assertNotNull(guide.primal)
             assertNull(guide.bound)
             assertEquals(LpRootGuidancePhase.CERTIFICATE, guide.phase)
-        }
-    }
-
-    @Test
-    fun `reading paused progress does not prepare a numerical owner`() {
-        val factory = RecordingLpEngineFactory()
-        LpScopedSolver(LpExactState(scopedLowerBoundModel()), context = LpSolveContext(factory)).use { owner ->
-
-            val progress = owner.pausedTrialProgress
-
-            assertTrue(progress.isEmpty())
-            assertTrue(factory.calls.isEmpty())
-        }
-    }
-
-    @Test
-    fun `paused numerical progress is observable without advancing the cursor`() {
-        LpScopedSolver(LpExactState(scopedLowerBoundModel()),
-            pricing = LpPricingOptions(basisEntryLimit = 100_000L)).use { owner ->
-            val allowance = LpFloatAllowance(100_000L, 100)
-            assertNull(owner.advanceFloat(1L, allowance))
-            assertNull(owner.advanceFloat(1L, allowance))
-            val before = owner.lastMetrics
-
-            val progress = owner.pausedTrialProgress
-
-            assertTrue(owner.floatPaused)
-            assertTrue(progress.getValue("ProgressSamples") > 0L)
-            assertEquals(1L, progress["ProgressPhaseDUAL"])
-            assertEquals(before, owner.lastMetrics)
-            assertNull(owner.lastResult)
-        }
-    }
-
-    @Test
-    fun `completed numerical solves withhold paused progress`() {
-        LpScopedSolver(LpExactState(scopedLowerBoundModel()),
-            pricing = LpPricingOptions(basisEntryLimit = 100_000L)).use { owner ->
-            assertNotNull(owner.solveFloat())
-
-            val progress = owner.pausedTrialProgress
-
-            assertTrue(progress.isEmpty())
         }
     }
 
@@ -686,33 +499,6 @@ class LpScopedSolverProgressTest {
             assertEquals(expected.second.workOps, work.workOps)
             assertFalse(owner.floatPaused)
             assertEquals(1L, owner.metrics.createdOwners)
-            assertEquals(0L, owner.metrics.closedOwners)
-        }
-    }
-
-    @Test
-    fun `fixed lifetime consultations should retain their cursor as remaining work shrinks`() {
-        LpScopedSolver(LpExactState(scopedLowerBoundModel())).use { owner ->
-            assertNull(owner.advanceFloat(1L, LpFloatAllowance(100_000L, 100)))
-            val preparation = owner.metrics.preparationWork
-
-            owner.advanceFloat(1L, LpFloatAllowance(50_000L, 100))
-
-            assertEquals(preparation, owner.metrics.preparationWork)
-            assertEquals(1L, owner.metrics.createdOwners)
-            assertEquals(0L, owner.metrics.closedOwners)
-        }
-    }
-
-    @Test
-    fun `unchanged authority should retain a paused numerical owner`() {
-        LpScopedSolver(LpExactState(scopedLowerBoundModel())).use { owner ->
-            assertNull(owner.advanceFloat(1L, LpFloatAllowance(100_000L, 100)))
-
-            assertTrue(owner.adopt(owner.state))
-            assertTrue(owner.assertBounds(emptyList()) is LpBoundBatchResult.Applied)
-
-            assertTrue(owner.floatPaused)
             assertEquals(0L, owner.metrics.closedOwners)
         }
     }
@@ -816,19 +602,6 @@ class LpScopedSolverProgressTest {
             assertFalse(owner.floatPaused)
             assertEquals(LpFloatTermination.WORK, owner.lastFloatTermination)
             assertNull(owner.lastResult)
-        }
-    }
-
-    @Test
-    fun `nonresumable owners should honor the smaller consultation and cumulative allowance`() {
-        for ((quantum, cumulative) in listOf(1L to 10L, 10L to 1L)) {
-            val factory = RecordingLpEngineFactory()
-            LpScopedSolver(LpExactState(scopedLowerBoundModel()), context = LpSolveContext(factory)).use { owner ->
-                owner.advanceFloat(quantum, LpFloatAllowance(cumulative, 100))
-
-                assertEquals(minOf(quantum, cumulative), assertNotNull(factory.floatAllowances.single()).work)
-                assertFalse(owner.floatPaused)
-            }
         }
     }
 

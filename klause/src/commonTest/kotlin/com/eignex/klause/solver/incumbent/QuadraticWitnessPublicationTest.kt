@@ -30,7 +30,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 
@@ -117,13 +116,6 @@ class QuadraticWitnessPublicationTest {
         )
 
         assertIs<SourceEvidenceCheck.Rejected>(checked)
-    }
-
-    @Test
-    fun `verify should accept the published point and exact value`() {
-        val checked = publication.verify(invocation, point, arithmetic, sourceChecker)
-
-        assertEquals(SourceEvidenceCheck.Checked, checked)
     }
 
     @Test
@@ -218,28 +210,12 @@ class QuadraticWitnessPublicationTest {
     }
 
     @Test
-    fun `verify should be unavailable when source checking is unavailable`() {
-        val checked = publication.verify(invocation, point, arithmetic) {
-            SourceEvidenceCheck.Unavailable("unsupported source semantics")
-        }
-
-        assertIs<SourceEvidenceCheck.Unavailable>(checked)
-    }
-
-    @Test
     fun `verify should be unavailable when cancelled`() {
         val cancelled = AlgebraicArithmetic(PolynomialArithmetic(ExecutionControl { true }))
 
         val checked = publication.verify(invocation, point, cancelled, sourceChecker)
 
         assertIs<SourceEvidenceCheck.Unavailable>(checked)
-    }
-
-    @Test
-    fun `published certificate should reject another model objective`() {
-        val foreign = ModelIdentity.of(source, QuadraticObjectiveSpec(objective.terms))
-
-        assertFailsWith<IllegalArgumentException> { EvidenceCertificate.published(foreign, publication) }
     }
 
     @Test

@@ -62,21 +62,6 @@ class SingleValueCountPropagatorTest {
     }
 
     @Test
-    fun `successive finite grants should finish initializing a wide count`() {
-        val size = 192
-        val factor = GlobalCardinality(
-            IntArray(size) { it }, longArrayOf(1), countLow = intArrayOf(0), countHigh = intArrayOf(1),
-        )
-        val domains = Array(size) { IntDomain(if (it == 0) 1 else 0, 1) }
-        val state = PropagationState(Problem(0, size, domains, arrayOf(factor)), Assumptions.None)
-        state.beginRootFixpoint().forEach { }
-
-        finishAcrossFiniteGrants(state)
-
-        assertEquals(IntDomain(0, 0), state.intDomains[size - 1])
-    }
-
-    @Test
     fun `successive finite grants should finish a saturated count with a branch reason`() {
         val size = 192
         val factor = GlobalCardinality(

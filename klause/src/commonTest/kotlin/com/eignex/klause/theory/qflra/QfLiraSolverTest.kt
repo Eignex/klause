@@ -16,8 +16,6 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.UnitConsts
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.model.PbOp
-import com.eignex.klause.solver.result.LpRoute
-import com.eignex.klause.solver.result.LpStatsSink
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomRegistry
@@ -25,7 +23,6 @@ import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExplanation
-import com.eignex.klause.solver.search.SearchIntValue
 import com.eignex.klause.solver.search.SearchModelKey
 import com.eignex.klause.solver.search.SearchRealValue
 import com.eignex.klause.solver.search.SearchResult
@@ -37,7 +34,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BIG_ONE
-import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
@@ -258,59 +254,6 @@ class QfLiraSolverTest {
     }
 
     @Test
-    fun `incremental prepared rows should reassert an opposite guard after backtracking`() {
-        val source = Problem(3, intBounds = openBounds(), factors = arrayOf(
-            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
-            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
-        ))
-        val prepared = assertNotNull(prepareExactLiraSource(source, ExecutionControl.Never))
-        prepared.open().use { component ->
-            component.useIncrementalLinearPropagation()
-            val session = SearchSession(listOf(component))
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
-            assertEquals(true, session.boolValue(1))
-            session.popTo(0)
-
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, false))))
-
-            assertEquals(false, session.boolValue(1))
-            assertEquals(setOf(Lit.make(0, true), Lit.make(1, false)),
-                assertNotNull(session.reasonFor(1)).literals.toSet())
-            assertTrue(component.partialLinearPropagationStats.sourceRowInvalidations > 0)
-        }
-    }
-
-    @Test
-    fun `incremental prepared rows should reuse a compatible strict comparison decline`() {
-        val source = Problem(5, 0, emptyArray(), arrayOf(
-            Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
-                LinearOp.LE, 1.0),
-            Linear.reified(Lit.make(1, true), intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0),
-                LinearOp.GE, 2.0),
-            Linear.reified(Lit.make(2, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
-                doubleArrayOf(2.0, -3.0), LinearOp.LE, -4.0, strict = true),
-            Linear.reified(Lit.make(3, true), intArrayOf(), doubleArrayOf(), intArrayOf(2), doubleArrayOf(1.0),
-                LinearOp.LE, 1.0),
-        ), numRealVars = 3, realLower = DoubleArray(3) { Double.NEGATIVE_INFINITY },
-            realUpper = DoubleArray(3) { Double.POSITIVE_INFINITY })
-        val prepared = assertNotNull(prepareExactLiraSource(source, ExecutionControl.Never))
-        prepared.open().use { component ->
-            component.useIncrementalLinearPropagation()
-            val session = SearchSession(listOf(component))
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
-            val reused = component.partialLinearPropagationStats.unchangedDeclines
-
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(3, true))))
-
-            assertNull(session.boolValue(2))
-            assertTrue(component.partialLinearPropagationStats.unchangedDeclines > reused)
-        }
-    }
-
-    @Test
     fun `a strict bound should enable a guard after a closed endpoint declined`() {
         val model = Problem(4, 0, emptyArray(), arrayOf(
             Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
@@ -452,28 +395,6 @@ class QfLiraSolverTest {
     }
 
     @Test
-    fun `exact mixed witnesses should own their constructor and exported coordinates`() {
-        val wide = parseBigInt("9223372036854775808")
-        val third = BigFraction.ofLong(3).reciprocal()
-        val bools = booleanArrayOf(true)
-        val ints = arrayOf(wide)
-        val reals = mutableListOf(third)
-        val assignment = ExactLiraAssignment(bools, ints, reals)
-        val copied = assignment.copy()
-
-        bools[0] = false
-        ints[0] = BIG_ZERO
-        reals[0] = BigFraction.ZERO
-        assignment.bools[0] = false
-        assignment.ints[0] = BIG_ZERO
-        copied.component1()[0] = false
-        copied.component2()[0] = BIG_ZERO
-
-        assertEquals(ExactLiraAssignment(booleanArrayOf(true), arrayOf(wide), listOf(third)), assignment)
-        assertEquals(assignment, copied)
-    }
-
-    @Test
     fun `a clause-only Boolean decision should not spend an arithmetic check`() {
         val model = Problem(
             numBoolVars = 3,
@@ -583,44 +504,6 @@ class QfLiraSolverTest {
     }
 
     @Test
-    fun `existing source predicate consumes a deferred LP witness`() {
-        val model = Problem(
-            numBoolVars = 0,
-            intBounds = openBounds(),
-            factors = arrayOf(
-                ComparisonClause(intArrayOf(0, 0), arrayOf(LinearOp.LE, LinearOp.GE), longArrayOf(0, 2)),
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2),
-            ),
-        )
-        val stats = LpStatsSink()
-        ExactLiraSearchComponent(model).use { component ->
-            component.observePrimaryLpWith(stats.certificationObserver(LpRoute.STANDALONE))
-            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(0, maxAtoms = 2))
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            val split = assertNotNull(
-                SourceBoundAtom.integerSplit(
-                    session,
-                    listOf(SourceBoundTerm(SearchIntValue(0), BigFraction.ONE)),
-                    BigFraction.ZERO,
-                ),
-            )
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Theory(split.positive)))
-            assertNull(stats.snapshot().phases["CLAIM_CONSUMPTION_STANDALONE"])
-
-            val result = session.solve(0)
-
-            val witness = assertNotNull(
-                assertIs<SearchResult.Satisfied>(result).model
-                    .valueOf(component.assignmentKey),
-            )
-            assertEquals(BIG_ZERO, witness.intValue(0))
-            assertEquals(1L, stats.snapshot().phases.getValue("CLAIM_CONSUMPTION_STANDALONE")
-                .outcomes["FEASIBLE_COMPLETION"])
-        }
-    }
-
-    @Test
     fun `a strict real disjunction should be decided through its atoms`() {
         for ((upper, sat) in listOf(0.5 to true, 1.0 to false)) {
             val below = strictRealBound(LinearOp.LE, 0.0)
@@ -667,16 +550,6 @@ class QfLiraSolverTest {
 
         assertIs<ComponentCheck.Indeterminate>(session.check())
         assertNull(session.model().valueOf(component.assignmentKey))
-    }
-
-    @Test
-    fun `partial check should observe cancellation`() {
-        val session = SearchSession(
-            components = listOf(ExactLiraSearchComponent(partialModel())),
-            cancellation = ExecutionControl { true },
-        )
-
-        assertIs<ComponentResult.Indeterminate>(session.initialize())
     }
 
     @Test

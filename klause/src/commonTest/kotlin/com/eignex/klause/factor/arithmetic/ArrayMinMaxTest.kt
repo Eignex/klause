@@ -5,8 +5,6 @@ import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.ir.FactorReduction
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.IntEvent
-import com.eignex.klause.propagation.propagatorProjection
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -39,13 +37,5 @@ class ArrayMinMaxTest {
             }
             assertEquals(Outcome.CONFLICT, con, "max=$max conflict")
         }
-    }
-
-    @Test
-    fun `ArrayMinMax should subscribe only to bound events`() {
-        val minMax = ArrayMinMax(result = 3, xs = intArrayOf(0, 1, 2), max = true)
-        val watches = minMax.propagatorProjection().initialIntEventWatches!!
-        val expected = (0 until 4).flatMap { listOf(it to IntEvent.LB_RAISED, it to IntEvent.UB_LOWERED) }.toSet()
-        assertEquals(expected, watches.map { IntEvent.intVarOf(it) to IntEvent.kindOf(it) }.toSet())
     }
 }

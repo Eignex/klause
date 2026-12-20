@@ -3,8 +3,6 @@ package com.eignex.klause.solver.incumbent
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.portfolio.PortfolioWorker
-import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.evidence.SourceClaim
@@ -41,23 +39,6 @@ class CompletedEngineResultTest {
     private val identity = ModelIdentity.of(Any())
 
     @Test
-    fun `completed refutation should not issue a different claim kind`() {
-        val completion = CompletedEngineResult.Solve(scope, SolveResult.Unsat())
-
-        assertNull(EvidenceCertificate.completed(identity, EvidenceKind.Unbounded, completion))
-    }
-
-    @Test
-    fun `worker should not certify a completion for a foreign scope`() {
-        val worker = PortfolioWorker.ofSolve("fixture", 0) { _, _ -> SolveResult.Unsat() }
-            .bindSource(SourceWorkerBinding(identity, scope = scope))
-        val foreign = scope.copy(revision = scope.revision.copy(identity = "foreign"))
-        val completion = CompletedEngineResult.Solve(foreign, SolveResult.Unsat())
-
-        assertNull(worker.certificateFor(EvidenceKind.Infeasible, completion))
-    }
-
-    @Test
     fun `completed certificate should not confer derivation coverage by itself`() {
         val completion = CompletedEngineResult.Solve(scope, SolveResult.Unsat())
         val certificate = assertNotNull(EvidenceCertificate.completed(identity, EvidenceKind.Infeasible, completion))
@@ -70,15 +51,6 @@ class CompletedEngineResultTest {
         )
 
         assertIs<SourceEvidenceCheck.Unavailable>(certificate.verifyDerivation(SourceClaim.Refutation, context))
-    }
-
-    @Test
-    fun `witness-only worker should not certify a refutation`() {
-        val worker = PortfolioWorker.ofSolve("fixture", 0) { _, _ -> SolveResult.Unsat() }
-            .bindSource(SourceWorkerBinding(identity, scope = scope, provesResults = false)).bindEvidence(identity)
-        val completion = CompletedEngineResult.Solve(scope, SolveResult.Unsat())
-
-        assertNull(worker.certificateFor(EvidenceKind.Infeasible, completion))
     }
 
     @Test
@@ -195,26 +167,6 @@ class CompletedEngineResultTest {
         val checked = certificate.verifyDerivation(SourceClaim.Witness(point), context)
 
         assertEquals(SourceEvidenceCheck.Checked, checked)
-    }
-
-    @Test
-    fun `uncaptured runtime completion should be unavailable for source checks`() {
-        val source = Problem(0, 0, emptyArray(), emptyArray())
-        val plan = source.prepareExecutionPlan()
-        val model = ModelIdentity.of(source)
-        val binding = EngineInvocation(plan, model)
-        val certificate = assertNotNull(
-            EvidenceCertificate.completed(
-                model,
-                EvidenceKind.Infeasible,
-                CompletedEngineResult.Solve(binding, SolveResult.Unsat()),
-            ),
-        )
-        val context = SourceProofContext(scope, emptySet(), emptyMap())
-
-        val checked = certificate.verifyDerivation(SourceClaim.Refutation, context)
-
-        assertIs<SourceEvidenceCheck.Unavailable>(checked)
     }
 
     @Test

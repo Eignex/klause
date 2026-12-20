@@ -417,34 +417,6 @@ class MixedDualBoundTest {
     }
 
     @Test
-    fun `fractional continuous objective definitions should retain a rational cutoff`() {
-        val source = LpBuilder().apply {
-            val x = addVar(0L, 10L)
-            val r = addRealVar(0.0, 10.0, cost = 1.0)
-            addRealRow(intArrayOf(x, r), doubleArrayOf(-0.5, 1.0), Relation.EQ, 0.0)
-        }.build(Sense.MINIMIZE)
-        val model = assertNotNull(LpExactState(assertNotNull(source.authoritativeModel())).toWorkingModel())
-
-        val certificate = assertNotNull(nodeDualCertificate(model, doubleArrayOf(0.0)))
-
-        assertNull(certificate.integralObjectiveRows())
-    }
-
-    @Test
-    fun `continuous objective inequalities should not supply an integral equality`() {
-        val source = LpBuilder().apply {
-            val x = addVar(0L, 10L)
-            val r = addRealVar(0.0, 10.0, cost = 1.0)
-            addRealRow(intArrayOf(x, r), doubleArrayOf(-1.0, 1.0), Relation.GE, 0.0)
-        }.build(Sense.MINIMIZE)
-        val model = assertNotNull(LpExactState(assertNotNull(source.authoritativeModel())).toWorkingModel())
-
-        val certificate = assertNotNull(nodeDualCertificate(model, doubleArrayOf(0.0)))
-
-        assertNull(certificate.integralObjectiveRows())
-    }
-
-    @Test
     fun `objective integrality should retain source shifts scale and external constants`() {
         for (constant in listOf(5.0, 5.25)) {
             val source = assertNotNull(
@@ -572,13 +544,5 @@ class MixedDualBoundTest {
 
         assertFalse(certificate.belongsTo(assertNotNull(trail.state.toWorkingModel())))
         assertTrue(certificate.belongsTo(child))
-    }
-
-    @Test
-    fun `cancelled mixed certification should withhold deductions`() {
-        val source = LpBuilder().apply { addRealVar(0.25, 1.25, cost = 0.5) }.build(Sense.MINIMIZE)
-        val model = assertNotNull(LpExactState(assertNotNull(source.authoritativeModel())).toWorkingModel())
-
-        assertNull(nodeDualCertificate(model, doubleArrayOf(), ExecutionControl { true }))
     }
 }

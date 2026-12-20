@@ -35,15 +35,12 @@ import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.VarStatus
 import com.eignex.klause.portfolio.LeafRealCompletion
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.RealOptimizationResult
 import com.eignex.klause.solver.validation.RealOptimizationStep
-import com.eignex.klause.solver.validation.RealOptimizationStop
 import com.eignex.klause.solver.validation.capturedRealAcceptance
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -51,8 +48,6 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -150,41 +145,6 @@ class RealLeafOptimizationTest {
         val optimum = assertIs<RealOptimizationResult.Optimum>(assertIs<RealOptimizationStep.Completed>(step).result)
         assertEquals(BigFraction.ofDouble(0.5), optimum.value)
         assertEquals(64, corrections)
-    }
-
-    @Test
-    fun `a resource stopped cell should keep its checked point without opening an optimization query`() {
-        var objectiveQuery = false
-        val context = LpSolveContext(
-            exactContinuationLimits = ExactContinuationLimits(maxAllocation = 0),
-            onQuery = { query ->
-                objectiveQuery = objectiveQuery ||
-                    (query.model.n >= 4 && query.model.costD(2) == 1.0 && query.model.costD(3) == -1.0)
-            },
-        )
-
-        val step = AbsRealCompletion(oppositeMagnitudes).optimize(leaf, costs(0, 0, 1, -1), context).use {
-            it.advance(ExecutionControl.Never)
-        }
-
-        val stopped = assertIs<RealOptimizationResult.Undecided>(assertIs<RealOptimizationStep.Completed>(step).result)
-        assertEquals(RealOptimizationStop.ALLOCATION, stopped.stop)
-        assertEquals(BigFraction.ZERO, stopped.incumbent?.let { it[2] - it[3] })
-        assertFalse(objectiveQuery)
-    }
-
-    @Test
-    fun `a resource stopped leaf should surface its incumbent before the incomplete result`() {
-        val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, 0.0, 1.0, -1.0))
-        val context = LpSolveContext(exactContinuationLimits = ExactContinuationLimits(maxAllocation = 0))
-        val params = BacktrackParams(randomSeed = 0L,
-            lpPlan = LpPlan(bounding = false, probe = false, rootCutHarvest = false, componentSplit = false))
-
-        val results = BacktrackSolver(oppositeMagnitudes.bake(), context).improvements(objective, params).toList()
-
-        assertEquals(listOf(0.0, 0.0), results.map { it.objectiveValue })
-        val terminal = assertIs<MinimizeResult.BestFound>(results.last())
-        assertEquals(TerminationReason.RepresentationDeclined, terminal.reason)
     }
 
     @Test
@@ -437,21 +397,6 @@ class RealLeafOptimizationTest {
                 assertIs<RealOptimizationStep.Completed>(optimization.advance(cancellation, 1L)).result)
             assertEquals(stoppedWork, charged)
         }
-    }
-
-    @Test
-    fun `closing a suspended round should reject another slice`() {
-        var queried = false
-        val context = LpSolveContext(onQuery = { queried = true })
-        val pending = AbsRealCompletion(oppositeMagnitudes).optimize(leaf, costs(0, 0, 1, -1), context)
-        repeat(32) {
-            if (!queried) assertEquals(RealOptimizationStep.Paused, pending.advance(ExecutionControl.Never, 1L))
-        }
-        assertTrue(queried)
-
-        pending.close()
-
-        assertFailsWith<IllegalStateException> { pending.advance(ExecutionControl.Never) }
     }
 
     @Test

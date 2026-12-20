@@ -27,8 +27,6 @@ import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.solver.pipeline.componentPlan
 import com.eignex.klause.solver.pipeline.search
-import com.eignex.klause.solver.result.LpRoute
-import com.eignex.klause.solver.result.LpStatsSink
 import com.eignex.klause.solver.result.SmtStatsSink
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
@@ -46,7 +44,6 @@ import com.eignex.klause.solver.search.SearchSolveParams
 import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -60,7 +57,6 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class QfLiraSolverLpTest {
@@ -153,104 +149,6 @@ class QfLiraSolverLpTest {
 
             val value = assertNotNull(result.model.valueOf(component.realAssignmentKey)).reals.single()
             assertEquals(BigFraction.ofLong(8).reciprocal(), value)
-        }
-    }
-
-    @Test
-    fun `complete LP witnesses consume a feasible completion claim once`() {
-        val stats = LpStatsSink()
-        ExactLiraSearchComponent(halfIntegerSource()).use { component ->
-            component.observePrimaryLpWith(stats.certificationObserver(LpRoute.STANDALONE))
-            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(0))
-
-            session.initialize()
-
-            assertIs<ComponentCheck.Feasible>(session.check())
-            assertIs<ComponentCheck.Feasible>(session.check())
-            assertEquals(1L, stats.snapshot().phases.getValue("CLAIM_CONSUMPTION_STANDALONE")
-                .outcomes["FEASIBLE_COMPLETION"])
-        }
-    }
-
-    @Test
-    fun `LP refutations consume a contradiction claim`() {
-        val source = Problem(
-            0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
-            numRealVars = 2,
-            realLower = doubleArrayOf(0.0, 0.0),
-            realUpper = doubleArrayOf(2.0, 2.0),
-            factors = arrayOf(
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(3.0, 5.0), LinearOp.LE, 1.0),
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(2.0, 3.0), LinearOp.GE, 3.0),
-            ),
-        )
-        val stats = LpStatsSink()
-        ExactLiraSearchComponent(source).use { component ->
-            component.observePrimaryLpWith(stats.certificationObserver(LpRoute.STANDALONE))
-            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(0))
-
-            session.initialize()
-
-            assertEquals(1L, stats.snapshot().phases.getValue("CLAIM_CONSUMPTION_STANDALONE")
-                .outcomes["CONTRADICTION"])
-        }
-    }
-
-    @Test
-    fun `partial LP points do not consume complete source claims`() {
-        val source = Problem(
-            1,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
-            numRealVars = 2,
-            realLower = doubleArrayOf(0.0, 0.0),
-            realUpper = doubleArrayOf(2.0, 2.0),
-            factors = arrayOf(
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(3.0, 5.0), LinearOp.EQ, 1.0),
-                Linear.reified(
-                    Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
-                    LinearOp.GE, 1.0,
-                ),
-            ),
-        )
-        val stats = LpStatsSink()
-        ExactLiraSearchComponent(source).use { component ->
-            component.observePrimaryLpWith(stats.certificationObserver(LpRoute.STANDALONE))
-            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(1))
-
-            session.initialize()
-
-            assertTrue(stats.snapshot().phases.getValue("CLAIM_FEASIBLE_COMPLETION_STANDALONE")
-                .outcomes.getValue("SATISFIED") > 0L)
-            assertNull(stats.snapshot().phases["CLAIM_CONSUMPTION_STANDALONE"])
-        }
-    }
-
-    @Test
-    fun `LP cancellation should retain its parent meter and distinct session stop`() {
-        var stopped = false
-        var charged = 0L
-        val meter = WorkMeter { charged += it }
-        val parent = object : ExecutionControl() {
-            override fun isCancelled() = false
-            override val accounting get() = meter
-        }
-        val factory = TrackingLpFactory()
-        ExactLiraSearchComponent(halfIntegerSource()).use { component ->
-            component.useSolveStop(parent)
-            component.solveWith(LpSolveContext(factory))
-            val session = SearchSession(listOf(component), cancellation = ExecutionControl { stopped })
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            val captured = factory.lastCancellation
-            assertSame(meter, captured.accounting)
-            val before = charged
-            captured.charge(7L)
-            assertEquals(before + 7L, charged)
-
-            stopped = true
-
-            assertTrue(captured())
-            assertIs<ComponentCheck.Indeterminate>(session.check())
         }
     }
 

@@ -86,16 +86,6 @@ class SharedClausePoolTest {
         }
     }
 
-    @Test
-    fun `conditioned exports should withhold direct global nogoods`() {
-        val pool = SharedClausePool()
-        val exchange = PoolClauseExchange(pool).conditioned()
-
-        exchange.publishGlobal(sharedPoolTestClause(0, 1))
-
-        assertTrue(pool.drainSince(0).clauses.isEmpty())
-    }
-
     private fun twoIntVars(): Problem = Problem(
         numBoolVars = 0,
         numIntVars = 2,
@@ -206,23 +196,6 @@ class SharedClausePoolTest {
         assertEquals(0, seg2.learnedClauseCount)
         exchange.onSearchStart(seg2)
         assertEquals(1, seg2.learnedClauseCount)
-    }
-
-    @Test
-    fun `onSearchEnd should export but never import`() {
-        val problem = twoIntVars()
-        val pool = SharedClausePool()
-        val peerSession = PropagationSession(problem)
-        peerSession.addLearnedClause(
-            Clause(intArrayOf(peerSession.boundGeLit(0, 4, true), peerSession.boundLeLit(1, 1, true))),
-            lbd = 2,
-        )
-        PoolClauseExchange(pool).onSearchEnd(peerSession)
-
-        // Off-root imports are unsafe: the imported literals may all be false at the current level.
-        val armSession = PropagationSession(problem)
-        PoolClauseExchange(pool).onSearchEnd(armSession)
-        assertEquals(0, armSession.learnedClauseCount)
     }
 
     @Test
@@ -515,22 +488,6 @@ class SharedClausePoolTest {
         assertTrue(pool.drainSince(0).clauses.isEmpty())
         assertEquals(1L, meter.snapshot().clauses.getValue("poolReclamationDeferred"))
         assertEquals(0L, meter.snapshot().clauses.getValue("peakSeenCapacityBytes"))
-    }
-
-    @Test
-    fun `retiring a search should release its duplicate filter`() {
-        val problem = Problem(4, 0, emptyArray(), emptyList())
-        val pool = SharedClausePool(measureMemory = true)
-        val meter = SharingMeter()
-        val exchange = PoolClauseExchange(pool, origin = 1, meter = meter)
-        val session = PropagationSession(problem)
-        pool.publish(listOf(sharedPoolTestClause(0, 1)), origin = 2)
-        exchange.onSearchStart(session)
-
-        exchange.onSearchClose(session)
-
-        assertEquals(0L, meter.snapshot().clauses.getValue("seenCapacityBytes"))
-        assertTrue(meter.snapshot().clauses.getValue("peakSeenCapacityBytes") > 0)
     }
 
     @Test

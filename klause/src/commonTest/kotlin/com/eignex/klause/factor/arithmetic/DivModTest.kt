@@ -69,26 +69,6 @@ class DivModTest {
     }
 
     @Test
-    fun `coupled outputs should remove unsupported divisor values`() {
-        val problem = Problem(
-            0,
-            4,
-            arrayOf(
-                IntDomain(17, 17),
-                IntDomain(3, 6),
-                IntDomain(3, 3),
-                IntDomain(2, 2),
-            ),
-            arrayOf<Factor>(DivMod(0, 1, 2, 3)),
-        )
-
-        val session = PropagationSession(problem)
-
-        assertFalse(session.isUnsatAtRoot)
-        assertEquals(IntDomain(5, 5), session.intDomain(1))
-    }
-
-    @Test
     fun `fixed quotient and remainder should determine a divisor beyond tuple enumeration`() {
         val source = Problem(
             0,

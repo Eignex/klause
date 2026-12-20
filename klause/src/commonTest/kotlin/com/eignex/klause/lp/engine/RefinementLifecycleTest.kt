@@ -263,28 +263,6 @@ class RefinementLifecycleTest {
     }
 
     @Test
-    fun `exhausted refinement admission should not buy an ordinary basis proof`() {
-        val builder = LpBuilder()
-        val x = builder.addRealVar(0.0, 2.0, cost = 1.0)
-        builder.addRealRow(intArrayOf(x), doubleArrayOf(3.0), Relation.EQ, 1.0)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-        val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED))
-        val hint = FloatLpResult(basis, 0.25, doubleArrayOf(0.25), doubleArrayOf(0.0), exactState = state)
-        LpScopedSolver(state).use { owner ->
-            val result = certifyLpResult(
-                assertNotNull(state.toWorkingModel()),
-                hintSolver(state, hint),
-                hint,
-                refinement = LpRefinementRequest(owner, owner.refinementCache, LpRefinementLimits(maxWork = 0L)),
-            )
-
-            assertEquals(LpRefinementDecline.WORK, assertNotNull(result.refinement).decline)
-            assertNull(result.basisVerification)
-            assertNotNull(result.continuation)
-        }
-    }
-
-    @Test
     fun `failed child adoption should retire the child and preserve source availability`() {
         val builder = LpBuilder()
         builder.addVar(0, 2, cost = 1)

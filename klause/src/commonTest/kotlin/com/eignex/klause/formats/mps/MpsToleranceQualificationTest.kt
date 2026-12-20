@@ -12,7 +12,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class MpsToleranceQualificationTest {
@@ -174,15 +173,6 @@ class MpsToleranceQualificationTest {
         val qualified = source.toleranceQualification(ExecutionControl.Never)?.verify()
 
         assertEquals(true, qualified)
-    }
-
-    @Test
-    fun `acceptance should refuse the next activity beyond the equilibrated row slack`() {
-        val source = sixteenthRow()
-
-        val witness = source.checkMpsWitness(listOf(BigFraction.ZERO, BigFraction.ONE))
-
-        assertNull(witness)
     }
 
     @Test

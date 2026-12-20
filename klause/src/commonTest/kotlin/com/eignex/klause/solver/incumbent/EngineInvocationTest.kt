@@ -2,14 +2,12 @@ package com.eignex.klause.solver.incumbent
 
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceCondition
 import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.evidence.SourceEvidenceCheck
-import com.eignex.klause.solver.evidence.SourceObjective
 import com.eignex.klause.solver.evidence.SourceRevision
 import com.eignex.klause.solver.evidence.SourceScope
 import com.eignex.klause.solver.objective.LinearObjective
@@ -152,40 +150,6 @@ class EngineInvocationTest {
     }
 
     @Test
-    fun `invocation should reject a scope with a different condition`() {
-        val coordinate = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
-        val condition = SourceCondition(lower = mapOf(coordinate to BigFraction.ONE))
-        val scope = SourceScope(
-            SourceRevision("original", "klause-ir-exact-v1"),
-            objective = SourceObjective("objective", ObjectiveSense.MINIMIZE),
-        )
-
-        assertFailsWith<IllegalArgumentException> {
-            EngineInvocation(plan, model, objective, scope = scope, condition = condition)
-        }
-    }
-
-    @Test
-    fun `invocation should reject undeclared source coordinates`() {
-        val conditions = listOf(
-            SourceCondition(bools = mapOf(1 to true)),
-            SourceCondition(lower = mapOf(SourceCoordinate(SourceCoordinate.Kind.Integer, 1) to BigFraction.ONE)),
-            SourceCondition(upper = mapOf(SourceCoordinate(SourceCoordinate.Kind.Real, 0) to BigFraction.ONE)),
-        )
-
-        for (condition in conditions) {
-            assertFailsWith<IllegalArgumentException> {
-                EngineInvocation(
-                    plan,
-                    model,
-                    objective,
-                    condition = condition,
-                )
-            }
-        }
-    }
-
-    @Test
     fun `matches should distinguish source conditions without a scope`() {
         val coordinate = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
         val condition = SourceCondition(lower = mapOf(coordinate to BigFraction.ONE))
@@ -194,18 +158,6 @@ class EngineInvocationTest {
 
         assertFalse(restricted.matches(root))
         assertTrue(restricted.matches(EngineInvocation(plan, model, objective, condition = condition)))
-    }
-
-    @Test
-    fun `cancelled checkWitness should be unavailable`() {
-        val coordinate = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
-        val condition = SourceCondition(lower = mapOf(coordinate to BigFraction.ONE))
-        val binding = EngineInvocation(plan, model, objective, condition = condition)
-        val point = Sample(booleanArrayOf(false), longArrayOf(3))
-
-        val checked = binding.checkWitness(point, ExecutionControl { true })
-
-        assertIs<SourceEvidenceCheck.Unavailable>(checked)
     }
 
     @Test

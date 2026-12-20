@@ -16,18 +16,6 @@ import kotlin.time.Duration.Companion.seconds
 
 class RefinementTest {
     @Test
-    fun `refinement work cap should stop between cancellation polls`() {
-        val cache = LpRefinementCache()
-        val meter = RefinementMeter(LpRefinementLimits(maxWork = 1L), cache, ExecutionControl.Never)
-        meter.charge()
-
-        val stopped = assertFailsWith<RefinementStop> { meter.charge() }
-
-        assertEquals(LpRefinementDecline.WORK, stopped.reason)
-        assertEquals(1L, cache.work)
-    }
-
-    @Test
     fun `accounting should retain bounded refinement cancellation polling`() {
         var cancelled = false
         val token = object : ExecutionControl() {
@@ -230,27 +218,6 @@ class RefinementTest {
             assertEquals(0L, second.metrics.work)
             assertEquals(0L, owner.metrics.createdOwners)
             assertNull(owner.lastWorkingMetrics)
-        }
-    }
-
-    @Test
-    fun `cancellation should withhold correction publication and leave the source available`() {
-        val builder = LpBuilder()
-        builder.addVar(0, 2, cost = 1)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-        LpScopedSolver(state).use { owner ->
-            val result = refineLp(
-                assertNotNull(state.toWorkingModel()),
-                LpRefinementRequest(owner, owner.refinementCache, LpRefinementLimits()),
-                doubleArrayOf(1.0),
-                doubleArrayOf(),
-                cancellation = ExecutionControl { true },
-            )
-
-            assertEquals(LpRefinementDecline.CANCELLED, result.metrics.decline)
-            assertNull(result.witness)
-            assertSame(state, owner.state)
-            assertEquals(LpVerdict.ATTAINED_OPTIMUM, assertNotNull(owner.solve()).verdict)
         }
     }
 

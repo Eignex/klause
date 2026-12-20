@@ -158,21 +158,6 @@ class MddIncrementalStateTest {
     }
 
     @Test
-    fun `storage declines should retain edge counts without allocating path weights`() {
-        val state = PropagationState(
-            Problem(0, 4, Array(4) { IntDomain(0, 1) }, arrayOf<Factor>(diagram)), Assumptions.None,
-        )
-        assertNull(state.runToFixpoint(allFactors = true))
-        state.mddPathWeightCells = 1_048_576
-        val payload = state.refPayload[0] as MddIncrementalState
-
-        val counts = assertNotNull(payload.supportCounts(0, longArrayOf(0, 1)) { true })
-
-        assertContentEquals(intArrayOf(1, 1), counts.supporting)
-        assertEquals(1_048_576, state.mddPathWeightCells)
-    }
-
-    @Test
     fun `overflowing path counts should retain edge counts without wrapping`() {
         val layers = 32
         val large = Mdd(

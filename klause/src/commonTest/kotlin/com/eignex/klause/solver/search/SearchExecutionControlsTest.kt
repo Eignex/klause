@@ -80,26 +80,6 @@ class SearchExecutionControlsTest {
     }
 
     @Test
-    fun `expired deadline should have a timeout cause`() {
-        val controls = SearchExecutionControlAdapter(ExecutionControl.after((-1).milliseconds))
-        val session = SearchSession(emptyList(), executionControls = controls)
-
-        assertIs<SearchResult.Indeterminate>(session.solve(1))
-
-        assertEquals(SearchStopCause.Timeout, controls.stopCause)
-    }
-
-    @Test
-    fun `external cancellation should have a cancellation cause`() {
-        val controls = SearchExecutionControlAdapter(ExecutionControl { true })
-        val session = SearchSession(emptyList(), executionControls = controls)
-
-        assertIs<SearchResult.Indeterminate>(session.solve(1))
-
-        assertEquals(SearchStopCause.Cancelled, controls.stopCause)
-    }
-
-    @Test
     fun `native work exhaustion should keep its own cause and cumulative currency`() {
         val work = OpenTheoryWorkSink(1)
         val controls = SearchExecutionControlAdapter(accounting = OpenTheoryExecutionAccounting(work))

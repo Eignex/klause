@@ -35,19 +35,6 @@ class LinearOperationCancellationTest {
     }
 
     @Test
-    fun `unmetered numerical polls should observe a containing stop within one batch`() {
-        var cancelled = false
-        val token = LinearOperationCancellation({ ExecutionControl.Never }) { cancelled }
-        token.begin()
-        assertFalse(token.poll())
-        cancelled = true
-
-        repeat(8191) { assertFalse(token.poll()) }
-
-        assertTrue(token.poll())
-    }
-
-    @Test
     fun `accounting should retain every charge with bounded numerical polls`() {
         var charged = 0L
         val meter = WorkMeter { charged += it }

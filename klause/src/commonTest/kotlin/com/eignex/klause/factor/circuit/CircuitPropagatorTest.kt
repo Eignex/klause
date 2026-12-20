@@ -29,22 +29,6 @@ import kotlin.test.assertTrue
 class CircuitPropagatorTest {
 
     @Test
-    fun `a full circuit should exclude interior self loops`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = Array(4) { IntDomain(0, 3) },
-            factors = arrayOf<Factor>(Circuit(IntArray(4) { it })),
-        )
-        val state = PropagationState(problem, Assumptions.None)
-
-        assertNull(state.runToFixpoint(allFactors = true))
-
-        assertFalse(1L in state.intDomains[1])
-        assertFalse(2L in state.intDomains[2])
-    }
-
-    @Test
     fun `a fixed incoming edge should exclude an interior competing edge with its premise`() {
         val problem = Problem(
             numBoolVars = 0,

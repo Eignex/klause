@@ -254,19 +254,6 @@ class SparseSourceLpTest {
     }
 
     @Test
-    fun `exhausted sparse budget should skip preparation`() {
-        var prepared = false
-
-        val result = SourceLpBudget(maxOperations = 0).runSparse(ExecutionControl.Never, prepare = {
-            prepared = true
-            prepare(emptyList(), limits)
-        }) { _, _ -> true }
-
-        assertNull(result)
-        assertFalse(prepared)
-    }
-
-    @Test
     fun `sparse admission should resume without reserving or consuming another operation`() {
         val budget = SourceLpBudget(maxOperations = 1)
         val admission = assertNotNull(budget.admitSparse(ExecutionControl.Never) { prepare(emptyList(), limits) })

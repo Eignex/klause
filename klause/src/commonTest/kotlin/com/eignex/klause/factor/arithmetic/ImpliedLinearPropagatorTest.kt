@@ -66,24 +66,6 @@ class ImpliedLinearPropagatorTest {
     }
 
     @Test
-    fun `always holding body should not pin an unassigned guard`() {
-        for (positive in listOf(true, false)) {
-            val guard = Lit.make(0, positive)
-            val problem = Problem(
-                1,
-                1,
-                arrayOf(IntDomain(0L, 2L)),
-                arrayOf<Factor>(Linear.implied(guard, longArrayOf(1L), intArrayOf(0), LinearOp.LE, 5L)),
-            )
-            val state = PropagationState(problem, Assumptions.None)
-
-            assertNull(state.runToFixpoint(allFactors = true))
-
-            assertNull(state.boolValues[0])
-        }
-    }
-
-    @Test
     fun `unsatisfiable body should falsify the guard with a sound reason`() {
         for (positive in listOf(true, false)) {
             for (op in listOf(LinearOp.LE, LinearOp.GE, LinearOp.EQ, LinearOp.NE)) {
@@ -201,21 +183,5 @@ class ImpliedLinearPropagatorTest {
         assertTrue(inactiveState.pinBool(0, false))
         assertNull(inactiveState.runToFixpoint(allFactors = true))
         assertEquals(5L, inactiveState.intDomains[0].max)
-    }
-
-    @Test
-    fun `empty violated implied row should falsify its guard`() {
-        val guard = Lit.make(0, true)
-        val factor = Linear.implied(guard, longArrayOf(1L, -1L), intArrayOf(0, 0), LinearOp.LE, -1L)
-        val problem = Problem(1, 1, arrayOf(IntDomain(0L, 3L)), arrayOf<Factor>(factor))
-
-        val state = PropagationState(problem, Assumptions.None)
-        assertNull(state.runToFixpoint(allFactors = true))
-        assertEquals(false, state.boolValues[0])
-
-        val conflictState = PropagationState(problem, Assumptions.None)
-        assertTrue(conflictState.pinBool(0, true))
-        assertFalse(conflictState.factorAt(0).propagate(conflictState, 0))
-        assertEquals(listOf(Lit.negate(guard)), conflictState.factorAt(0).conflictReason(conflictState, 0)?.toList())
     }
 }

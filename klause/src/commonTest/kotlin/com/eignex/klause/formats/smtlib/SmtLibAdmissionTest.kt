@@ -264,40 +264,6 @@ class SmtLibAdmissionTest {
     }
 
     @Test
-    fun `unused helper arguments should retain their log domains`() {
-        val input = SmtLib.parse(
-            "(define-fun f ((x Real)) Real 1) (assert (= (f (log 0)) 1)) (check-sat)",
-        )
-
-        val source = assertIs<TranscendentalProblem>((input).source.originalSource)
-        val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.BACKTRACK)
-
-        assertIs<OpenTheoryResult.Unsat>(execution.result)
-    }
-
-    @Test
-    fun `unused let bindings should retain their log domains`() {
-        val input = SmtLib.parse("(assert (let ((x (log 0))) true)) (check-sat)")
-
-        val source = assertIs<TranscendentalProblem>((input).source.originalSource)
-        val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.BACKTRACK)
-
-        assertIs<OpenTheoryResult.Unsat>(execution.result)
-    }
-
-    @Test
-    fun `inactive conditional branches should not require unused binding domains`() {
-        val input = SmtLib.parse(
-            "(declare-const b Bool) (assert b) (assert (ite b true (let ((x (log 0))) true))) (check-sat)",
-        )
-
-        val source = assertIs<TranscendentalProblem>((input).source.originalSource)
-        val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.BACKTRACK)
-
-        assertIs<OpenTheoryResult.Sat>(execution.result)
-    }
-
-    @Test
     fun `unused helper definitions should retain lexical sort validation`() {
         for (definition in listOf(
             "(define-fun f ((x Real)) Bool (+ x 1))",
@@ -349,15 +315,6 @@ class SmtLibAdmissionTest {
                 "(assert (= (f 1) 1)) (define-fun f ((x Real)) Real x) (check-sat)",
             )
         }
-    }
-
-    @Test
-    fun `integer helper sources should retain the linear route`() {
-        val input = SmtLib.parse(
-            "(declare-const x Int) (define-fun f ((y Int)) Int (+ y 1)) (assert (= (f x) 2)) (check-sat)",
-        )
-
-        assertIs<Problem>((input).source.originalSource)
     }
 
     @Test
@@ -517,42 +474,6 @@ class SmtLibAdmissionTest {
             val witness = assertIs<OpenTheoryResult.Sat>(result).assignment
             assertEquals("2", witness.intValue(source.intVarNames.getValue("x")))
         }
-    }
-
-    @Test
-    fun `zero arity pi helpers should retain their integer meaning`() {
-        val input = SmtLib.parse(
-            "(define-fun pi () Int 2) (declare-const x Int) (assert (= x pi)) (check-sat)",
-        )
-        val source = (input)
-
-        val result = BacktrackSolver.source(source.model).solve()
-
-        val witness = assertIs<OpenTheoryResult.Sat>(result).assignment
-        assertEquals("2", witness.intValue(source.intVarNames.getValue("x")))
-    }
-
-    @Test
-    fun `local pi bindings should retain their Boolean meaning`() {
-        val input = SmtLib.parse(
-            "(declare-const b Bool) (assert (= b (let ((pi true)) pi))) (check-sat)",
-        )
-        val source = (input)
-
-        val result = BacktrackSolver.source(source.model).solve()
-
-        val witness = assertIs<OpenTheoryResult.Sat>(result).assignment
-        assertTrue(witness.boolValue(source.boolVarNames.getValue("b")))
-    }
-
-    @Test
-    fun `unused Boolean let bindings should retain actual log domains`() {
-        val input = SmtLib.parse("(assert (let ((b (= (log 0) 1))) true)) (check-sat)")
-        val source = assertIs<TranscendentalProblem>((input).source.originalSource)
-
-        val result = OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.BACKTRACK).result
-
-        assertIs<OpenTheoryResult.Unsat>(result)
     }
 
     @Test

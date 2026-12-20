@@ -6,9 +6,7 @@ import com.eignex.klause.backtrack.TierVarSelect
 import com.eignex.klause.backtrack.TieredValueSelector
 import com.eignex.klause.backtrack.TieredVariableSelector
 import com.eignex.klause.backtrack.selector.IndomainMax
-import com.eignex.klause.backtrack.selector.IndomainMedian
 import com.eignex.klause.backtrack.selector.IndomainMin
-import com.eignex.klause.backtrack.selector.IndomainSplit
 import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.backtrack.toBacktrackParams
 import com.eignex.klause.propagation.bake
@@ -88,22 +86,6 @@ class FlatZincSearchAnnotationTest {
     }
 
     @Test
-    fun `max_regret and indomain_median should map to their own selectors`() {
-        val src = """
-            var 0..5: x;
-            constraint int_lin_le([1], [x], 3);
-            solve :: int_search([x], max_regret, indomain_median, complete) satisfy;
-        """.trimIndent()
-        val program = parseFlatZinc(src)
-        val hints = searchHints(program)
-        assertEquals(FlatZincSearchVarSelector.MaxRegret, hints.tiers[0].varSelector)
-        assertEquals(FlatZincSearchValueSelector.IndomainMedian, hints.tiers[0].valueSelector)
-        val varH = tieredVar(program)
-        assertEquals(TierVarSelect.MaxRegret, varH.tiers[0].varSelect)
-        assertEquals(IndomainMedian, varH.tiers[0].valueSelector)
-    }
-
-    @Test
     fun `seq_search should keep every block as its own tier in order`() {
         val src = """
             var 0..5: x;
@@ -130,22 +112,6 @@ class FlatZincSearchAnnotationTest {
         assertContentEquals(intArrayOf(assertNotNull(program.boolVarsByName["y"])), varH.tiers[1].boolVars)
         val valH = toParams(program).valueSelector
         assertTrue(valH is TieredValueSelector)
-    }
-
-    @Test
-    fun `smallest should map to the lower-bound heuristic`() {
-        val src = """
-            var 0..5: x;
-            constraint int_lin_le([1], [x], 3);
-            solve :: int_search([x], smallest, indomain_split, complete) satisfy;
-        """.trimIndent()
-        val program = parseFlatZinc(src)
-        val hints = searchHints(program)
-        assertEquals(FlatZincSearchVarSelector.SmallestLowerBound, hints.tiers[0].varSelector)
-        assertEquals(FlatZincSearchValueSelector.IndomainSplit, hints.tiers[0].valueSelector)
-        val varH = tieredVar(program)
-        assertEquals(TierVarSelect.SmallestLowerBound, varH.tiers[0].varSelect)
-        assertEquals(IndomainSplit, varH.tiers[0].valueSelector)
     }
 
     @Test

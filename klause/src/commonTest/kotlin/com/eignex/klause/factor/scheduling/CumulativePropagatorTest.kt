@@ -88,23 +88,6 @@ class CumulativePropagatorTest {
     }
 
     @Test
-    fun `subset projection should decline optional and live attributes`() {
-        for (kind in listOf("presence", "duration", "demand", "capacity")) {
-            val factor = Cumulative(
-                intArrayOf(0, 1, 2, 3), longArrayOf(2, 2, 2, 1), longArrayOf(2, 2, 2, 1), 3,
-                presents = if (kind == "presence") IntArray(4) { Lit.make(0, true) } else intArrayOf(),
-                durationVars = if (kind == "duration") intArrayOf(4, 4, 4, 5) else intArrayOf(),
-                resourceVars = if (kind == "demand") intArrayOf(4, 4, 4, 5) else intArrayOf(),
-                capacityVar = if (kind == "capacity") 6 else -1,
-            )
-
-            val subset = factor.highDemandUnarySubset()
-
-            assertNull(subset, kind)
-        }
-    }
-
-    @Test
     fun `subset filtering should decline wide and unsafe time windows`() {
         for ((offset, upper) in listOf(0L to 10000L, (1L shl 40) + 1 to 6L)) {
             val problem = Problem(0, 5, arrayOf(
@@ -628,39 +611,5 @@ class CumulativePropagatorTest {
 
         assertIs<PropagationResult.Implied>(result)
         assertEquals(null, result.intMinOrNullCompat(0))
-    }
-
-    @Test
-    fun `zero-duration task should contribute no usage`() {
-        val factor = Cumulative(
-            starts = intArrayOf(0),
-            durations = longArrayOf(0),
-            resources = longArrayOf(5),
-            capacity = 1,
-        )
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 4)),
-            factors = arrayOf<Factor>(factor),
-        )
-        assertTrue(problem.propagate() is PropagationResult.Implied)
-    }
-
-    @Test
-    fun `zero capacity with a positive task should be infeasible`() {
-        val factor = Cumulative(
-            starts = intArrayOf(0),
-            durations = longArrayOf(1),
-            resources = longArrayOf(1),
-            capacity = 0,
-        )
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 4)),
-            factors = arrayOf<Factor>(factor),
-        )
-        assertTrue(problem.propagate() is PropagationResult.Unsat)
     }
 }

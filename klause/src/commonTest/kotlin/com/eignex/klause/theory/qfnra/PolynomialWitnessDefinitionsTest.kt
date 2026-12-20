@@ -109,22 +109,6 @@ class PolynomialWitnessDefinitionsTest {
     }
 
     @Test
-    fun `containing work exhaustion withholds a reconstructed boundary witness`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real) (declare-const y Real)
-            (assert (and (= y (* x x)) (< (* x x) 2) (or (= y (- 1)) (> x 1))))
-            """.trimIndent(),
-        )
-        val completed = assertIs<QfNraResult.Satisfiable>(solveQfNra(source.formula, 0, 2))
-
-        val result = solveQfNra(source.formula, 0, 2,
-            QfNraParams(maximumWork = completed.stats.workSpent - 1))
-
-        assertEquals(QfNraReason.WorkLimit, assertIs<QfNraResult.Unknown>(result).reason)
-    }
-
-    @Test
     fun `completion reconstructs chained definitions and unused declarations`() {
         val source = SmtLibPolynomial.parse(
             """

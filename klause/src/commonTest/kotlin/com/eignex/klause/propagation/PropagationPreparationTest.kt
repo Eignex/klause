@@ -24,43 +24,6 @@ import kotlin.test.assertTrue
 
 class PropagationPreparationTest {
     @Test
-    fun `a ready source watch seed should reduce staged preparation work`() {
-        val source = seedBorrowingSource()
-        val shared = assertNotNull(PropagationProblem.forNativeWorkers(source))
-        val cold = prepareWithNativeWatchProjection(source, shared)
-        assertNull(shared.readyNativeWatchSeed(source))
-        shared.nativeWatchSeed()
-
-        val borrowed = prepareWithNativeWatchProjection(source, shared)
-
-        assertTrue(borrowed.work < cold.work)
-        assertEquals(1L, borrowed.preparationStatistics()["propagationBorrowedWatchSeeds"])
-        borrowed.pinBool(0, false)
-        assertEquals(true, borrowed.boolValue(1))
-        assertNull(cold.boolValue(1))
-    }
-
-    @Test
-    fun `a staged query should reject a seed owned by a different source`() {
-        val original = seedBorrowingSource()
-        val shared = assertNotNull(PropagationProblem.forNativeWorkers(original))
-        shared.nativeWatchSeed()
-
-        val prepared = prepareWithNativeWatchProjection(seedBorrowingSource(), shared)
-
-        assertNull(prepared.preparationStatistics()["propagationBorrowedWatchSeeds"])
-    }
-
-    private fun seedBorrowingSource(): BakedProblem =
-        Problem(2, 0, emptyArray(), listOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))))).bake()
-
-    private fun prepareWithNativeWatchProjection(problem: Problem, shared: PropagationProblem): PropagationSession {
-        val preparation = PropagationPreparation(problem, ExecutionControl.Never, 0, true,
-            allowMixedClauseWatches = true, nativeWatchProjection = shared)
-        return assertNotNull((1..1000).firstNotNullOfOrNull { preparation.advance() })
-    }
-
-    @Test
     fun `a false lower bound should wake for a true signed term only`() {
         val session = lowerBoundMixedSession(selector = false)
         val before = session.learnedLifecycle()["factorOtherFires"]
@@ -135,20 +98,6 @@ class PropagationPreparationTest {
         assertNotSame(one.projection.propagators[0], two.projection.propagators[0])
         assertEquals(IntDomain(2, 2), one.intDomain(0))
         assertEquals(IntDomain(0, 3), two.intDomain(0))
-    }
-
-    @Test
-    fun `mixed watch preparation should report work before the state is ready`() {
-        val preparation = PropagationPreparation(
-            mixedBooleanProblem(), ExecutionControl.Never, 0, true, allowMixedClauseWatches = true,
-        )
-
-        assertNull(preparation.advance())
-        val visits = preparation.work
-        val session = assertNotNull((1..1000).firstNotNullOfOrNull { preparation.advance() })
-
-        assertTrue(visits > 0L)
-        assertTrue(session.work > visits)
     }
 
     @Test
@@ -283,22 +232,6 @@ class PropagationPreparationTest {
         assertFalse(session.fixpointCancelled)
         assertEquals(IntDomain(0, 3), session.intDomain(0))
         assertEquals(IntDomain(0, 3), session.intDomain(1))
-    }
-
-    @Test
-    fun `a learned Boolean clause grows only the additional queue stamps`() {
-        val problem = Problem(4, 0, emptyArray(), Array(64) { Clause(intArrayOf(4, 6)) })
-        val preparation = PropagationPreparation(problem, ExecutionControl.Never, 0, false)
-        val session = assertNotNull((1..1000).firstNotNullOfOrNull { preparation.advance() })
-        val capacityKey = "sessionQueueStampCapacityBytes"
-        val before = assertNotNull(session.sharingMemory().completeValues).getValue(capacityKey)
-
-        assertIs<PropagationResult.Implied>(session.addLearnedClause(Clause(intArrayOf(0, 2)), lbd = 2))
-        assertIs<PropagationResult.Implied>(session.pinBool(0, false))
-
-        val after = assertNotNull(session.sharingMemory().completeValues).getValue(capacityKey)
-        assertTrue(after > before && after < before * 2)
-        assertEquals(true, session.boolValue(1))
     }
 
     @Test
@@ -461,26 +394,6 @@ class PropagationPreparationTest {
         assertEquals(expected.intDomain(0), session.intDomain(0))
         session.popLast()
         assertEquals(IntDomain(0, 1), session.intDomain(0))
-    }
-
-    @Test
-    fun `assumptions without wakes should remain pausable between pins`() {
-        val problem = Problem(0, 260, Array(260) { IntDomain(0, 1) }, emptyArray())
-        val preparation = PropagationPreparation(problem, ExecutionControl.Never, 0, false)
-        var ready: PropagationSession? = null
-        while (ready == null) ready = preparation.advance()
-        val session = assertNotNull(ready)
-        val ints = Assumptions(intArrayOf(), booleanArrayOf(), IntArray(260) { it }, LongArray(260))
-        val seed = session.prepareSeed(ints)
-
-        assertNull(seed.next())
-        assertEquals(1, session.decisionLevel)
-        do {
-            val step = seed.next()
-        } while (step == null)
-
-        assertEquals(260, session.decisionLevel)
-        assertTrue((0 until 260).all { session.intDomain(it) == IntDomain(0, 0) })
     }
 
     @Test

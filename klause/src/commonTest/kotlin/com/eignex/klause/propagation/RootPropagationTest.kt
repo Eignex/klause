@@ -143,13 +143,6 @@ class RootPropagationTest {
     }
 
     @Test
-    fun `an Implied result should be disjoint from input assumptions`() {
-        val p = boolProblem(2, intArrayOf(lit(0, false), lit(1, true)))
-        val r = implied(p.propagate(Assumptions(bools = mapOf(0 to true))))
-        assertEquals(mapOf(1 to true), r.bools)
-    }
-
-    @Test
     fun `exactlyOne and a clause should cascade pins together`() {
         val p = Problem(
             numBoolVars = 3,

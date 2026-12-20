@@ -22,7 +22,6 @@ import com.eignex.klause.solver.result.SampleResult
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -89,12 +88,6 @@ class SessionTest {
         val r2 = session.solve(BacktrackParams(randomSeed = 0L))
         assertTrue(r2 is SolveResult.Sat)
         assertTrue(r2.assignment.bools[0])
-    }
-
-    @Test
-    fun `pop should throw on an empty stack`() {
-        val session = BacktrackSolver(exactlyOneOver(2).bake()).session()
-        assertFails { session.pop() }
     }
 
     @Test

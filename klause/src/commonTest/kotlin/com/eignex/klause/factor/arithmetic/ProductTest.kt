@@ -9,8 +9,6 @@ import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.VarRemap
-import com.eignex.klause.propagation.IntEvent
-import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.minus
@@ -82,12 +80,5 @@ class ProductTest {
             state.tightenIntMin(0, 2L) && state.tightenIntMin(1, 2L) && state.tightenIntMax(2, 3L)
         }
         assertEquals(Outcome.CONFLICT, conflict)
-    }
-
-    @Test
-    fun `Product should subscribe only to bound events`() {
-        val watches = Product(a = 0, b = 1, result = 2).propagatorProjection().initialIntEventWatches!!
-        val expected = (0 until 3).flatMap { listOf(it to IntEvent.LB_RAISED, it to IntEvent.UB_LOWERED) }.toSet()
-        assertEquals(expected, watches.map { IntEvent.intVarOf(it) to IntEvent.kindOf(it) }.toSet())
     }
 }

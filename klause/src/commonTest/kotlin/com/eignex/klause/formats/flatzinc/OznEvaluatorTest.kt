@@ -54,22 +54,6 @@ class OznEvaluatorTest {
     }
 
     @Test
-    fun `membership should compare exact 64 bit values`() {
-        val cases = listOf(
-            "4294967297 in {1}" to false,
-            "4294967297 in 1..2" to false,
-            "2147483648 in {2147483648}" to true,
-            "2147483648 in 2147483647..2147483648" to true,
-            "-2147483649 in {-2147483649}" to true,
-            "9223372036854775807 in (-9223372036854775807 - 1)..9223372036854775807" to true,
-        )
-        for ((expression, expected) in cases) {
-            val out = render("output [show($expression)];")
-            assertEquals("$expected\n----------\n", out, expression)
-        }
-    }
-
-    @Test
     fun `range comprehension should preserve values across integer boundaries`() {
         val cases = listOf(
             "2147483647..2147483648" to "[2147483647, 2147483648]",

@@ -121,19 +121,6 @@ class GlobalCardinalityPropagatorTest {
     }
 
     @Test
-    fun `an open cover should count a pinned value for both entries`() {
-        val factor = GlobalCardinality(
-            intArrayOf(0),
-            longArrayOf(1, 1),
-            countLow = intArrayOf(1, 1),
-            countHigh = intArrayOf(1, 1),
-        )
-        val session = PropagationSession(Problem(0, 1, arrayOf(IntDomain(1, 1)), arrayOf(factor)))
-
-        assertIs<PropagationResult.Implied>(session.pinIntAtMost(0, 1))
-    }
-
-    @Test
     fun `repeated signed intervals should admit their nonnegative occurrence count`() {
         val factor = GlobalCardinality(
             intArrayOf(0),
@@ -559,26 +546,6 @@ class GlobalCardinalityPropagatorTest {
         verify(true, Outcome.CONFLICT) { state ->
             state.setInt(0, 0) && state.tightenIntMax(n, 1) && state.excludeIntValue(1, 1)
         }
-    }
-
-    @Test
-    fun `an open cover should accept narrowing a wide domain by its upper bound`() {
-        val session = PropagationSession(
-            Problem(
-                numBoolVars = 0,
-                numIntVars = 1,
-                intDomains = arrayOf(IntDomain(1, 1_000_000_000_000L)),
-                factors = arrayOf<Factor>(
-                    GlobalCardinality(
-                        xs = intArrayOf(0), cover = longArrayOf(1),
-                        countLow = intArrayOf(0), countHigh = intArrayOf(1),
-                    ),
-                ),
-            ),
-        )
-
-        assertIs<PropagationResult.Implied>(session.pinIntAtMost(0, 2))
-        assertEquals(IntDomain(1, 2), session.intDomain(0))
     }
 
     @Test

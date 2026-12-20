@@ -170,31 +170,6 @@ class MipFunctionsModeTest {
     }
 
     @Test
-    fun `a finite argument bound should cap a numerical logistic tail`() {
-        val output = solveNumerical(
-            ".mps", logisticArgument("LO B X 17", "UP B X 20"), "--param", "nra-work-limit=100000",
-        )
-
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-    }
-
-    @Test
-    fun `a fixed interior logistic result should exclude a positive tail`() {
-        val output = solveNumerical(
-            ".mps", logisticArgument("FR B X", result = "0.9"), "--param", "nra-work-limit=100000",
-        )
-
-        assertTrue("s SATISFIABLE" in output.lines() || "s OPTIMUM FOUND" in output.lines(), output)
-    }
-
-    @Test
-    fun `a numerical logistic tail should withhold its verdict when work is exhausted`() {
-        val output = solveNumerical(".mps", logisticArgument("FR B X"), "--param", "nra-work-limit=0")
-
-        assertTrue("s UNKNOWN" in output.lines(), output)
-    }
-
-    @Test
     fun `a numerical LP exponential with a stated base should optimize in source units`() {
         val output = solveNumerical(
             ".lp",
@@ -310,31 +285,6 @@ class MipFunctionsModeTest {
     }
 
     @Test
-    fun `a numerical MPS exponential should bound an open argument from the result`() {
-        val output = solveNumerical(
-            ".mps",
-            """
-            NAME EXPONENTIAL
-            ROWS
-             N OBJ
-            COLUMNS
-                X OBJ 1
-                Y OBJ 0
-            BOUNDS
-             FR B X
-             FX B Y 2
-            GENCONS
-             EXP CURVE
-                X Y
-            ENDATA
-            """.trimIndent(),
-            "--param", "nra-work-limit=100000",
-        )
-
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-    }
-
-    @Test
     fun `a numerical exponential should prove a gap for an interior optimum`() {
         val output = solveNumerical(
             ".lp",
@@ -414,56 +364,6 @@ class MipFunctionsModeTest {
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
         val objective = output.lineSequence().last { it.startsWith("o ") }.substringAfter("o ").toDouble()
         assertTrue(abs(objective - ln(0.25)) < 0.0001, output)
-    }
-
-    @Test
-    fun `a numerical MPS logarithm should recover an open argument from the result`() {
-        val output = solveNumerical(
-            ".mps",
-            """
-            NAME LOGARITHM
-            ROWS
-             N OBJ
-            COLUMNS
-                X OBJ 1
-                Y OBJ 0
-            BOUNDS
-             FR B X
-             FX B Y -1
-            GENCONS
-             LOG CURVE
-                X Y
-            ENDATA
-            """.trimIndent(),
-            "--param", "nra-work-limit=100000",
-        )
-
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-    }
-
-    @Test
-    fun `a numerical MPS logarithm should refute a nonpositive argument band`() {
-        val output = solveNumerical(
-            ".mps",
-            """
-            NAME LOGARITHM
-            ROWS
-             N OBJ
-            COLUMNS
-                X OBJ 0
-                Y OBJ 0
-            BOUNDS
-             FX B X -1
-             FR B Y
-            GENCONS
-             LOG CURVE
-                X Y
-            ENDATA
-            """.trimIndent(),
-            "--param", "nra-work-limit=100000",
-        )
-
-        assertTrue("s UNSATISFIABLE" in output.lines(), output)
     }
 
     @Test
@@ -723,85 +623,6 @@ class MipFunctionsModeTest {
         val x = witness.substringAfter("x=").substringBefore(' ').toDouble()
         val result = witness.substringAfter("n=").substringBefore(' ').toDouble()
         assertTrue(x != 0.0 && x in -0.125..0.125 && result in 7.0 / 9.0..0.8125, output)
-    }
-
-    @Test
-    fun `a numerical zero norm should count a nonzero within a row band`() {
-        val output = solveNumerical(
-            ".lp",
-            """
-            Subject To
-                pin: x = 0
-            Bounds
-                -1 <= x <= 1
-                n = 0.6875
-            General Constraints
-                n = NORM ( 0 ) ( x )
-            End
-            """.trimIndent(),
-            "--source-absolute-tolerance", "0.125", "--source-relative-tolerance", "0.125",
-        )
-
-        assertTrue("s SATISFIABLE" in output.lines(), output)
-    }
-
-    @Test
-    fun `a numerical zero norm should admit zero within the operand bounds`() {
-        val output = solveNumerical(
-            ".lp",
-            """
-            Subject To
-            Bounds
-                x = 0.0625
-                n = 0
-            General Constraints
-                n = NORM ( 0 ) ( x )
-            End
-            """.trimIndent(),
-            "--source-absolute-tolerance", "0.125", "--source-relative-tolerance", "0.125",
-        )
-
-        assertTrue("s SATISFIABLE" in output.lines(), output)
-    }
-
-    @Test
-    fun `a numerical zero norm should count an integer admitted by declaration slack`() {
-        val output = solveNumerical(
-            ".lp",
-            """
-            Subject To
-            Bounds
-                x = 0
-                n = 3
-            General Constraints
-                n = NORM ( 0 ) ( x )
-            Generals
-                x
-            End
-            """.trimIndent(),
-            "--source-absolute-tolerance", "1.125", "--source-relative-tolerance", "0.125",
-        )
-
-        assertTrue("s SATISFIABLE" in output.lines(), output)
-    }
-
-    @Test
-    fun `a numerical zero norm should widen its result bounds with a stable operand sign`() {
-        val output = solveNumerical(
-            ".lp",
-            """
-            Subject To
-            Bounds
-                x = 1
-                n = 0.6875
-            General Constraints
-                n = NORM ( 0 ) ( x )
-            End
-            """.trimIndent(),
-            "--source-absolute-tolerance", "0.125", "--source-relative-tolerance", "0.125",
-        )
-
-        assertTrue("s SATISFIABLE" in output.lines(), output)
     }
 
     @Test

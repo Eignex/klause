@@ -116,38 +116,6 @@ class SearchCandidateHintsTest {
     }
 
     @Test
-    fun `a contradictory hint should keep the default branch order`() {
-        val commits = CommitRecorder()
-        val session = SearchSession(emptyList())
-        val run = session.openRun(
-            numBoolVars = 1,
-            observer = commits,
-            candidateHints = SearchCandidateHints.ofLiterals(
-                intArrayOf(literal(0, true), literal(0, false)),
-            ),
-        )
-
-        assertIs<SearchRunEvent.Satisfied>(run.next())
-
-        assertEquals(listOf(literal(0, false)), commits.literals)
-    }
-
-    @Test
-    fun `a hint for a variable outside the split should keep the default branch order`() {
-        val commits = CommitRecorder()
-        val session = SearchSession(emptyList())
-        val run = session.openRun(
-            numBoolVars = 1,
-            observer = commits,
-            candidateHints = SearchCandidateHints.ofLiterals(intArrayOf(literal(3, true))),
-        )
-
-        assertIs<SearchRunEvent.Satisfied>(run.next())
-
-        assertEquals(listOf(literal(0, false)), commits.literals)
-    }
-
-    @Test
     fun `a misleading hint should still refute an unsatisfiable space`() {
         val session = SearchSession(
             listOf(

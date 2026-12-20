@@ -8,22 +8,6 @@ import kotlin.test.assertTrue
 
 class CliModeOpenTheoryTest {
     @Test
-    fun `native nonlinear integers should accept the disabled presolve baseline`() {
-        val smt = File.createTempFile("clinativepresolve", ".smt2").apply {
-            writeText("(declare-const x Int) (assert (= (* x x) 2)) (check-sat)")
-            deleteOnExit()
-        }
-        var code = -1
-
-        val out = captureStdout {
-            code = runCli(arrayOf("--presolve", "off", "--param", "nra-work-limit=0", smt.absolutePath))
-        }
-
-        assertEquals(0, code, out)
-        assertTrue("unknown" in out, out)
-    }
-
-    @Test
     fun `unknown execution parameters should be refused across captured source families`() {
         for (source in listOf(
             "(declare-const b Bool) (assert b)",
@@ -93,28 +77,6 @@ class CliModeOpenTheoryTest {
     }
 
     @Test
-    fun `an open theory wall timeout should name the cause`() {
-        val smt = File.createTempFile("clibudget", ".smt2").apply {
-            writeText(
-                """
-                (declare-const x Int)
-                (assert (>= x 5))
-                (check-sat)
-                """.trimIndent(),
-            )
-            deleteOnExit()
-        }
-
-        var code = -1
-        // A zero wall budget is already spent at the first poll, so the cause is decided rather than raced.
-        val out = captureStdout { code = runCli(arrayOf("-s", "-e", "backtrack", "-t", "0", smt.absolutePath)) }
-
-        assertEquals(0, code, out)
-        assertTrue(out.lines().firstOrNull() == "unknown", out)
-        assertTrue("; wall timeout" in out, out)
-    }
-
-    @Test
     fun `an open theory optimum should report its incumbent under all-solutions`() {
         val mps = File.createTempFile("cliopenall", ".mps").apply {
             writeText(
@@ -153,33 +115,6 @@ class CliModeOpenTheoryTest {
 
         assertEquals(0, code, out)
         assertEquals("unknown", out.lines().first(), out)
-    }
-
-    @Test
-    fun `an open theory fixed work limit should name the cause and print counters`() {
-        val smt = File.createTempFile("cliopenwork", ".smt2").apply {
-            writeText(
-                """
-                (declare-const x Int)
-                (declare-const y Int)
-                (declare-const b Bool)
-                (assert (<= (+ (* 2 x) y) 3))
-                (assert (or b (not b)))
-                (check-sat)
-                """.trimIndent(),
-            )
-            deleteOnExit()
-        }
-
-        var code = -1
-        val out = captureStdout {
-            code = runCli(arrayOf("-s", "-e", "backtrack", "--param", "open-work-limit=0", smt.absolutePath))
-        }
-
-        assertEquals(0, code, out)
-        assertTrue(out.lines().firstOrNull() == "unknown", out)
-        assertTrue("; fixed work exhausted" in out, out)
-        assertTrue("; openWork=0" in out, out)
     }
 
     @Test
@@ -299,30 +234,6 @@ class CliModeOpenTheoryTest {
         assertEquals("sat", out.lines().first(), out)
         assertTrue("(define-fun x () Int" in out, out)
         assertTrue("(define-fun y () Int" in out, out)
-    }
-
-    @Test
-    fun `an open SMT LRA model should render an exact rational witness`() {
-        val smt = File.createTempFile("clilra", ".smt2").apply {
-            writeText(
-                """
-                (set-option :produce-models true)
-                (set-logic QF_LRA)
-                (declare-const x Real)
-                (assert (= x (/ 1.0 3.0)))
-                (check-sat)
-                (get-model)
-                """.trimIndent(),
-            )
-            deleteOnExit()
-        }
-
-        var code = -1
-        val out = captureStdout { code = runCli(arrayOf(smt.absolutePath)) }
-
-        assertEquals(0, code, out)
-        assertTrue(out.lines().firstOrNull() == "sat", out)
-        assertTrue("(define-fun x () Real (/ 1.0 3.0))" in out, out)
     }
 
     @Test

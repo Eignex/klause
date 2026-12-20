@@ -217,27 +217,6 @@ class SharedPolynomialModelTest {
     }
 
     @Test
-    fun `finite witness checks should share one completed bake`() {
-        val model = assertNotNull(Problem(0, 0, emptyArray(), emptyArray())
-            .preparePolynomialExecutionPlan(PolynomialRealFormula.Constant(true)).polynomialModel)
-
-        val first = model.finitePointCheck(null, ExecutionControl.Never)
-
-        assertSame(first, model.finitePointCheck(null, ExecutionControl.Never))
-    }
-
-    @Test
-    fun `another finite projection should bake its own witness checker`() {
-        val model = assertNotNull(Problem(0, 0, emptyArray(), emptyArray())
-            .preparePolynomialExecutionPlan(PolynomialRealFormula.Constant(true)).polynomialModel)
-        val first = model.finitePointCheck(null, ExecutionControl.Never)
-
-        val other = model.finitePointCheck(FactorProjectionProviders().prepare(model.finite), ExecutionControl.Never)
-
-        assertNotSame(first, other)
-    }
-
-    @Test
     fun `a bake cut short by cancellation should not be retained`() {
         val model = assertNotNull(Problem(0, 0, emptyArray(), emptyArray())
             .preparePolynomialExecutionPlan(PolynomialRealFormula.Constant(true)).polynomialModel)

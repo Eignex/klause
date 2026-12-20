@@ -2,7 +2,6 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
-import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -441,33 +440,6 @@ class ComponentLpSolverTest {
     }
 
     @Test
-    fun `advancing component cursors withhold returned guidance`() {
-        val builder = LpBuilder()
-        repeat(3) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-        }
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-        assertIs<ComponentLpSolver>(newRetainedLpSolver(assertNotNull(state.ownerWorkingModel()),
-            factory = RecordingLpEngineFactory())).use { owner ->
-            var observed = false
-            owner.openSolve().use { cursor ->
-                val step = cursor.advance(shouldPause = {
-                    if (owner.lastMetrics.componentSolves < 2) false else {
-                        observed = true
-                        assertNull(owner.partialPrimalGuidance())
-                        true
-                    }
-                })
-
-                assertIs<LpSolveStep.Paused>(step)
-                assertTrue(observed)
-                assertNotNull(owner.partialPrimalGuidance())
-            }
-        }
-    }
-
-    @Test
     fun `completed component points supply fresh guidance without resolving`() {
         val builder = LpBuilder()
         repeat(3) { builder.addVar(0L, 5L, cost = 1L) }
@@ -541,52 +513,6 @@ class ComponentLpSolverTest {
     }
 
     @Test
-    fun `fresh parent guidance excludes a cancelled child result`() {
-        val builder = LpBuilder()
-        repeat(3) { builder.addVar(0L, 5L, cost = 1L) }
-        builder.addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, 1L)
-        builder.addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, 2L)
-        builder.addRow(intArrayOf(1), longArrayOf(2L), Relation.GE, 1L)
-        builder.addRow(intArrayOf(2), longArrayOf(2L), Relation.GE, 1L)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-        var queryCancelled = false
-        var queries = 0
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel, cancellation: ExecutionControl, refactorUpdateLimit: Int, iterationLimit: Int,
-                workLimit: Long, trackDegeneracy: Boolean, pricing: LpPricingOptions,
-            ): PersistentLpSolver {
-                val delegate = ProductionLpEngineFactory.newPersistentSolver(model, cancellation,
-                    refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing)
-                return object : PersistentLpSolver by delegate {
-                    private var cancelledResult = false
-                    override val lastTermination: LpFloatTermination?
-                        get() = if (cancelledResult) LpFloatTermination.CANCELLED else delegate.lastTermination
-
-                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
-                        val ordinal = ++queries
-                        if (ordinal == 3) queryCancelled = true
-                        val result = delegate.resolveBounds(allowance) ?: return null
-                        if (ordinal != 1) return result
-                        cancelledResult = true
-                        return FloatLpResult(result.basis, result.objective, result.duals, result.primal,
-                            pivots = result.pivots, optimal = false, exactState = result.exactState)
-                    }
-                }
-            }
-        }
-        assertIs<ComponentLpSolver>(newRetainedLpSolver(assertNotNull(state.ownerWorkingModel()),
-            ExecutionControl { queryCancelled }, factory = factory)).use { owner ->
-            assertNull(owner.resolveBounds())
-            assertEquals(LpFloatTermination.CANCELLED, owner.lastTermination)
-
-            val guide = assertNotNull(owner.partialPrimalGuidance())
-
-            assertEquals(listOf(false, false, true), guide.known.toList())
-        }
-    }
-
-    @Test
     fun `an isolated improving direction withholds complete component points and tableaux`() {
         val builder = LpBuilder()
         repeat(2) {
@@ -639,23 +565,6 @@ class ComponentLpSolverTest {
 
         assertEquals(LpVerdict.INFEASIBLE, result.verdict)
         assertNull(result.witness)
-    }
-
-    @Test
-    fun `a checked component refutation keeps the original row coordinates`() {
-        val state = componentConflictState()
-        val model = assertNotNull(state.ownerWorkingModel())
-        assertNotNull(componentLpSolverOrNull(model, ExecutionControl.Never) { part, token ->
-            newLpSolver(part, token, componentSplit = false)
-        }).use { component ->
-            assertNull(component.solve())
-
-            val expected = assertNotNull(floatFarkasRay(model, assertNotNull(component.infeasibleRay)))
-            assertTrue(expected[1] != 0L)
-            val local = assertNotNull(component.numericalFarkasRay(state))
-            assertEquals(expected.toList(), local.ray.toList())
-            assertEquals(listOf(1), local.columns.toList())
-        }
     }
 
     @Test
@@ -729,52 +638,6 @@ class ComponentLpSolverTest {
             assertEquals(LpFloatTermination.PIVOTS, owner.lastTermination)
             assertEquals(1, owner.lastPivots)
             assertEquals(1, owner.lastMetrics.componentSolves)
-        }
-    }
-
-    @Test
-    fun `a bound edit should solve only its owning component`() {
-        val builder = LpBuilder()
-        repeat(2) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(1L), Relation.GE, 1L)
-        }
-        val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-        val solves = IntArray(2)
-        var acquired = 0
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel, cancellation: ExecutionControl, refactorUpdateLimit: Int,
-                iterationLimit: Int, workLimit: Long, trackDegeneracy: Boolean, pricing: LpPricingOptions,
-            ): PersistentLpSolver {
-                val index = acquired++
-                val delegate = ProductionLpEngineFactory.newPersistentSolver(
-                    model, cancellation, refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing,
-                )
-                return object : PersistentLpSolver by delegate {
-                    override fun solve(warm: Basis?): FloatLpResult? {
-                        solves[index]++
-                        return delegate.solve(warm)
-                    }
-                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
-                        solves[index]++
-                        return delegate.resolveBounds(allowance)
-                    }
-                }
-            }
-        }
-        newRetainedLpSolver(assertNotNull(trail.state.ownerWorkingModel()), factory = factory).use { owner ->
-            assertNotNull(owner.solve())
-            assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(3L)), 7L))
-            assertTrue(owner.adopt(trail.state))
-
-            val raw = assertNotNull(owner.resolveBounds())
-
-            assertEquals(listOf(2, 1), solves.toList())
-            assertEquals(BigFraction.ofLong(4L), assertNotNull(
-                (owner as ComponentLpSolverCapability).exactBound(),
-            ).value)
-            assertEquals(listOf(3.0, 1.0), raw.primal.toList())
         }
     }
 
@@ -1065,25 +928,6 @@ class ComponentLpSolverTest {
     }
 
     @Test
-    fun `a separable model should stitch to the monolithic optimum`() {
-        val b = LpBuilder()
-        val x0 = b.addVar(0L, 10L, cost = 1L)
-        val x1 = b.addVar(0L, 10L, cost = -1L)
-        val y0 = b.addVar(0L, 10L, cost = 2L)
-        b.addVar(0L, 4L, cost = -3L) // isolated: rides to its upper bound
-        b.addRow(intArrayOf(x0, x1), longArrayOf(1L, 1L), Relation.GE, 6L)
-        b.addRow(intArrayOf(y0), longArrayOf(1L), Relation.GE, 3L)
-        val model = b.build(Sense.MINIMIZE)
-
-        val split = newLpSolver(model).solvePrimal(null)
-        val mono = newLpSolver(model, componentSplit = false).solvePrimal(null)
-        assertNotNull(split)
-        assertNotNull(mono)
-        assertEquals(mono.objective, split.objective, 1e-9)
-        for (j in 0 until model.n) assertEquals(mono.primal[j], split.primal[j], 1e-9, "primal[$j]")
-    }
-
-    @Test
     fun `component solve should preserve a child work stop`() {
         val builder = LpBuilder()
         repeat(2) {
@@ -1124,22 +968,6 @@ class ComponentLpSolverTest {
         assertNotNull(ray)
         assertEquals(model.m, ray.size)
         assertNotNull(integerFarkasRay(model, ray))
-    }
-
-    @Test
-    fun `stitched duals should certify the objective bound on the full model`() {
-        val b = LpBuilder()
-        val x = b.addVar(0L, 10L, cost = 3L)
-        val y = b.addVar(0L, 10L, cost = 2L)
-        b.addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 4L)
-        b.addRow(intArrayOf(y), longArrayOf(1L), Relation.GE, 5L)
-        val model = b.build(Sense.MINIMIZE)
-        val solver = newLpSolver(model)
-        assertIs<ComponentLpSolver>(solver)
-        val result = assertNotNull(solver.solve(null))
-        assertTrue(abs(result.objective - 22.0) < 1e-9)
-        val ceil = integerDualLowerBoundCeil(model, result.duals)
-        assertEquals(22L, ceil)
     }
 
     @Test

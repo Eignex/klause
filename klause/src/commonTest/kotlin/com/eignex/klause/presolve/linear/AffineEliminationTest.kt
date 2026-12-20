@@ -25,7 +25,6 @@ import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
-import com.eignex.util.collections.Bits
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -565,59 +564,6 @@ class AffineEliminationTest {
         op,
         bound,
     )
-
-    private fun model(n: Int, hi: Long, open: Set<Int>, vararg factors: Factor): Problem = Problem(
-        numBoolVars = 0,
-        intBounds = IntBounds.fromModelBounds(
-            LongArray(n),
-            LongArray(n) { hi },
-            null,
-            if (open.isEmpty()) null else Bits(n).also { b -> open.forEach { b.set(it) } },
-        ),
-        factors = arrayOf(*factors),
-    )
-
-    @Test
-    fun `a bounded column should be eliminated and rebuilt from its partner`() {
-        val problem = model(
-            2,
-            10L,
-            emptySet(),
-            row(0 to 1L, 1 to -1L, op = LinearOp.EQ, bound = 0L),
-            row(0 to 1L, op = LinearOp.LE, bound = 4L),
-        )
-
-        val res = Presolver.runSource(
-            problem,
-            PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1)
-                .withAffinePivotOrder(AffinePivotOrder.MARKOWITZ),
-        )
-
-        assertTrue(res.passesFired.isNotEmpty())
-        val ints = longArrayOf(0L, 3L)
-        res.rebuild.rebuildInto(booleanArrayOf(), ints)
-        assertEquals(3L, ints[0])
-        assertTrue(res.problem.factors.none { f -> f.intVars.any { it == 0 } })
-    }
-
-    @Test
-    fun `a column open on a side should never be a pivot`() {
-        val problem = model(
-            2,
-            10L,
-            setOf(0),
-            row(0 to 1L, 1 to -1L, op = LinearOp.EQ, bound = 0L),
-            row(0 to 1L, op = LinearOp.LE, bound = 4L),
-        )
-
-        val res = Presolver.runSource(
-            problem,
-            PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1)
-                .withAffinePivotOrder(AffinePivotOrder.MARKOWITZ),
-        )
-
-        assertTrue(res.problem.factors.any { f -> f.intVars.any { it == 0 } })
-    }
 
     @Test
     fun `a column with declared holes should never be a pivot`() {

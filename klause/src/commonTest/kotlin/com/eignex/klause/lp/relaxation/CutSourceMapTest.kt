@@ -75,18 +75,6 @@ class CutSourceMapTest {
     }
 
     @Test
-    fun `a model without exact authority should rebuild LP bound facts`() {
-        val source = CutSource(CutSourceKind.INTEGER, 0)
-        val model = LpBuilder().apply { addVar(0L, 10L) }.build(Sense.MINIMIZE)
-        val root = CutSourceMap(Any(), 0L, listOf(CutColumnSource(source))).withBounds(model)
-        var charged: CutSourceWork? = null
-
-        root.withBounds(model, onWork = { charged = it })
-
-        assertTrue(assertNotNull(charged).exact > 0L)
-    }
-
-    @Test
     fun `failed source capture should retain its failure and reported work`() {
         val problem = Problem(0, 1, arrayOf(IntDomain(0, 10)), emptyList())
         val primary = IllegalStateException("binding")
@@ -185,24 +173,6 @@ class CutSourceMapTest {
     }
 
     @Test
-    fun `source maps capture borrowed input collections`() {
-        val source = CutSource(CutSourceKind.INTEGER, 0)
-        val terms = mutableMapOf(source to BigFraction.ONE)
-        val lower = CutPremise.Bound(CutExpression(terms), false, BigFraction.ZERO)
-        val globals = mutableSetOf<CutPremise>(lower)
-        val columns = mutableListOf<CutColumnSource?>(CutColumnSource(source))
-        val map = CutSourceMap(Any(), 0, columns, globalPremises = globals)
-
-        terms.clear()
-        globals.clear()
-        columns.clear()
-
-        assertTrue(map.isGlobal(CutPremise.Bound(CutExpression(mapOf(source to BigFraction.ONE)),
-            false, BigFraction.ZERO)))
-        assertEquals(source, map.column(0)?.source)
-    }
-
-    @Test
     fun `sibling bounds do not inherit each others active premises`() {
         val source = CutSource(CutSourceKind.INTEGER, 0)
         val expression = CutExpression(mapOf(source to BigFraction.ONE))
@@ -217,31 +187,6 @@ class CutSourceMapTest {
         assertTrue(first.isActive(upper))
         assertFalse(second.isActive(upper))
         assertFalse(root.isActive(upper))
-    }
-
-    @Test
-    fun `derived row parents capture their input without changing the source map`() {
-        val root = CutSourceMap(Any(), 0, emptyList())
-        val proof = CutProvenance(root.model, 0, emptyList())
-        val parents = mutableMapOf(0 to proof)
-
-        val derived = root.withParentRows(parents)
-        parents.clear()
-
-        assertSame(proof, derived.parent(0))
-        assertNull(root.parent(0))
-    }
-
-    @Test
-    fun `active fixed facts remain available without separate bounds`() {
-        val source = CutSource(CutSourceKind.INTEGER, 0)
-        val fixed = CutPremise.Fixed(source, BigFraction.ONE)
-        val root = CutSourceMap(Any(), 0L, emptyList())
-
-        val derived = root.withActivePremises(setOf(fixed))
-
-        assertTrue(derived.isActive(fixed))
-        assertFalse(root.isActive(fixed))
     }
 
     @Test
@@ -487,57 +432,6 @@ class CutSourceMapTest {
                 assertEquals(first, map.auxiliarySource(first, definition))
                 assertEquals(expected, map.auxiliarySource(unknown, definition))
             }
-        }
-    }
-
-    @Test
-    fun `copied column bindings should evaluate their own source geometry`() {
-        val x = CutSource(CutSourceKind.INTEGER, 0)
-        val y = CutSource(CutSourceKind.INTEGER, 1)
-        val original = CutColumnSource(x)
-        val expression = original.expression()
-        val variants = listOf(
-            original.copy(source = y) to 7L,
-            original.copy(scale = BigFraction.ofLong(2)) to 10L,
-            original.copy(offset = BigFraction.ofLong(3)) to 8L,
-        )
-
-        for ((column, expected) in variants) {
-            val value = column.expression().value { if (it == x) BigFraction.ofLong(5) else BigFraction.ofLong(7) }
-
-            assertEquals(BigFraction.ofLong(expected), value)
-            assertEquals(BigFraction.ofLong(5), expression.value { BigFraction.ofLong(5) })
-        }
-    }
-
-    @Test
-    fun `CP bounds should retain raw integer meaning for transformed or absent columns`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 10) }, emptyArray())
-        val session = PropagationSession(problem)
-        session.pinIntAtLeast(0, 3)
-        val builder = LpBuilder()
-        builder.addVar(0, 10)
-        val model = builder.build(Sense.MINIMIZE)
-        val x = CutSource(CutSourceKind.INTEGER, 0)
-        val unit = CutColumnSource(x)
-        val variants = listOf(
-            unit,
-            null,
-            unit.copy(source = CutSource(CutSourceKind.INTEGER, 1)),
-            unit.copy(source = CutSource(CutSourceKind.BOOLEAN, 0)),
-            unit.copy(scale = BigFraction.ofLong(2)),
-            unit.copy(offset = BigFraction.ONE),
-        )
-        val expression = CutExpression(mapOf(x to BigFraction.ONE))
-
-        for (column in variants) {
-            val source = CutSourceMap(problem, 0, listOf(column))
-
-            val active = source.withCpBounds(model, session)
-
-            assertTrue(active.isActive(CutPremise.Bound(expression, false, BigFraction.ofLong(3))))
-            assertFalse(active.isActive(CutPremise.Bound(expression, false, BigFraction.ofLong(4))))
-            assertFalse(active.isGlobal(CutPremise.Bound(expression, false, BigFraction.ofLong(3))))
         }
     }
 

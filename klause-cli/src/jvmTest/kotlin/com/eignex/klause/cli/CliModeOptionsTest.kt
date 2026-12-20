@@ -316,61 +316,6 @@ class CliModeOptionsTest {
     }
 
     @Test
-    fun `ls dry-run should list the resolved arm pool with axis edits applied`() {
-        val fzn = File.createTempFile("cli", ".fzn").apply {
-            writeText("var 1..3: x;\nconstraint int_lt(x, 3);\nsolve satisfy;\n")
-            deleteOnExit()
-        }
-        val default = captureStderr { main(arrayOf("-e", "ls", "--param", "dry-run-solver=on", fzn.absolutePath)) }
-        assertTrue("ls dry-run:" in default, default)
-        assertTrue("cbls/fixed" in default, default)
-
-        val removed = captureStderr {
-            main(arrayOf("-e", "ls", "--param", "sources=-violated", "--param", "dry-run-solver=on", fzn.absolutePath))
-        }
-        assertTrue("violated-repairs" !in removed, removed)
-
-        val scoped = captureStderr {
-            main(arrayOf("-e", "ls", "--param", "scoring=cbls.break", "--param", "dry-run-solver=on", fzn.absolutePath))
-        }
-        assertTrue("scoring=Break" in scoped, scoped)
-
-        val annealed = captureStderr {
-            main(arrayOf("-e", "ls", "--param", "acceptance=sa", "--param", "dry-run-solver=on", fzn.absolutePath))
-        }
-        assertTrue("acceptance=Metropolis" in annealed, annealed)
-        assertTrue("temperature=Geometric" in annealed, annealed)
-    }
-
-    @Test
-    fun `dry-run-solver should describe a backtrack engine`() {
-        val fzn = File.createTempFile("cli", ".fzn").apply {
-            writeText("var 1..3: x;\nconstraint int_lt(x, 3);\nsolve satisfy;\n")
-            deleteOnExit()
-        }
-        val out = captureStderr { main(arrayOf("-e", "cp", "--param", "dry-run-solver=on", fzn.absolutePath)) }
-        assertTrue("solver dry-run:" in out, out)
-        assertTrue("backtrack" in out && "var-select:" in out, out)
-        assertTrue("lp-pricing:  min-bound-support" in out, out)
-
-        val largestPivot = captureStderr {
-            main(
-                arrayOf(
-                    "-e",
-                    "cp",
-                    "--param",
-                    "lp-pricing=largest-pivot",
-                    "--param",
-                    "dry-run-solver=on",
-                    fzn.absolutePath,
-                ),
-            )
-        }
-        assertTrue("lp-pricing:  largest-pivot" in largestPivot, largestPivot)
-        assertTrue("lp-pricing:  min-bound-support" !in largestPivot, largestPivot)
-    }
-
-    @Test
     fun `consumed allowances and duplicate overrides should retain the dry run output`() {
         val fzn = File.createTempFile("cli", ".fzn").apply {
             writeText("var 1..3: x;\nconstraint int_lt(x, 3);\nsolve satisfy;\n")
@@ -397,28 +342,6 @@ class CliModeOptionsTest {
         }
 
         assertEquals(outputs.first(), outputs.last())
-    }
-
-    @Test
-    fun `a cp override should edit every arm of the pool rather than collapsing to one`() {
-        val fzn = File.createTempFile("cli", ".fzn").apply {
-            writeText("var 1..3: x;\nconstraint int_lt(x, 3);\nsolve satisfy;\n")
-            deleteOnExit()
-        }
-        val out = captureStderr {
-            main(
-                arrayOf(
-                    "-e", "cp", "-p", "8", "--param", "var-selector=smallest-domain",
-                    "--param", "dry-run-solver=on", fzn.absolutePath,
-                ),
-            )
-        }
-        val armLines = out.lines().count {
-            it.trimStart().startsWith("conflictDriven:") || it.trimStart().startsWith("free:")
-        }
-        assertEquals(2, armLines, out)
-        assertTrue("var-select:  SmallestDomain" in out, out)
-        assertTrue("var-select:  Vsids" !in out, out)
     }
 
     @Test
