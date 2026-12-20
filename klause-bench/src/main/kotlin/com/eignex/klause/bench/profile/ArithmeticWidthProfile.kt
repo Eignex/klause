@@ -65,7 +65,8 @@ internal object ArithmeticWidthProfile {
             }
         })
         JarOutputStream(jar.outputStream().buffered()).use { out ->
-            for (file in lib.listFiles().orEmpty().filter { it.name.startsWith("klause-") || it.name.startsWith("util-jvm-") }) {
+            for (file in lib.listFiles().orEmpty()) {
+                if (file.extension != "jar" || !(file.name.startsWith("klause-") || file.name.startsWith("util-jvm-"))) continue
                 JarFile(file).use { source ->
                     for (member in source.entries()) {
                         val path = member.name
