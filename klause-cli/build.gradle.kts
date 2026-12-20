@@ -154,7 +154,7 @@ kotlin {
                 implementation("co.touchlab:kermit:2.1.0")
                 implementation("com.github.ajalt.clikt:clikt:5.2.1")
                 // SolveStats exposes kumulant summary types, rendered as %%%mzn-stat lines.
-                implementation("com.eignex:kumulant:0.3.4-ci.50550216270.1-20261219.225216-1")
+                implementation("com.eignex:kumulant:0.3.4-ci.50669543317.1-20261220.192743-1")
             }
         }
     }
