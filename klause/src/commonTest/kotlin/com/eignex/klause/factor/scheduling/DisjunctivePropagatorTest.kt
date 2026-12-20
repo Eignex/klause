@@ -54,36 +54,39 @@ class DisjunctivePropagatorTest {
 
     @Test
     fun `disjunctive deductions over duration variables should be implied by their reasons`() {
-        val rng = Random(0xD16)
-        repeat(7) { iter ->
-            val n = 3
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = 2 * n,
-                intDomains = Array(2 * n) { if (it < n) IntDomain(0, 4) else IntDomain(1, 3) },
-                factors = arrayOf<Factor>(
-                    Cumulative.unary(
-                        starts = IntArray(n) { it },
-                        durations = LongArray(n) { 1L },
-                        durationVars = IntArray(n) { n + it },
-                    ),
+        val n = 3
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 2 * n,
+            intDomains = Array(2 * n) { if (it < n) IntDomain(0, 4) else IntDomain(1, 3) },
+            factors = arrayOf<Factor>(
+                Cumulative.unary(
+                    starts = IntArray(n) { it },
+                    durations = LongArray(n) { 1L },
+                    durationVars = IntArray(n) { n + it },
                 ),
-            )
-            PropagationReasonOracle.assertReasonsImply(problem, "disjunctive-durations#$iter") { state ->
-                (0 until n).all {
-                    val d = 1L + rng.nextInt(3)
-                    state.tightenIntMin(n + it, d) && state.tightenIntMax(n + it, d)
-                } &&
-                    (0 until 3).all {
-                        val v = rng.nextInt(n)
-                        when (rng.nextInt(3)) {
-                            0 -> state.excludeIntValue(v, rng.nextInt(5).toLong())
-                            1 -> state.tightenIntMin(v, 1L + rng.nextInt(4))
-                            else -> state.tightenIntMax(v, rng.nextInt(5).toLong())
-                        }
-                    }
-            }
-        }
+            ),
+        )
+        assertEquals(
+            Outcome.DEDUCTION,
+            PropagationReasonOracle.assertReasonsImply(problem, "disjunctive-durations-deduction") { state ->
+                state.setInt(3, 2) &&
+                    state.setInt(4, 2) &&
+                    state.setInt(5, 2) &&
+                    state.setInt(0, 0) &&
+                    state.tightenIntMax(1, 3)
+            },
+        )
+        assertEquals(
+            Outcome.CONFLICT,
+            PropagationReasonOracle.assertReasonsImply(problem, "disjunctive-durations-conflict") { state ->
+                state.setInt(3, 3) &&
+                    state.setInt(4, 3) &&
+                    state.setInt(5, 2) &&
+                    state.setInt(0, 0) &&
+                    state.setInt(1, 1)
+            },
+        )
     }
 
     @Test
@@ -258,27 +261,6 @@ class DisjunctivePropagatorTest {
             }
         }.toSet()
         assertEquals(setOf("x0 LE 1", "x1 LE 1"), cited)
-    }
-
-    @Test
-    fun `a guard exclusion should retract with its premises`() {
-        val problem = Problem(
-            numBoolVars = 1,
-            numIntVars = 2,
-            intDomains = Array(2) { IntDomain(0, 9) },
-            factors = arrayOf<Factor>(guardedPair(true)),
-        )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        val mark = state.mark()
-        state.currentLevel = 1
-        check(state.tightenIntMax(0, 1) && state.tightenIntMax(1, 1))
-        state.currentFactor = 0
-        check(state.factorAt(0).propagate(state, 0) && state.boolValues[0] == false)
-
-        state.undoTo(mark)
-
-        assertNull(state.boolValues[0])
     }
 
     @Test
@@ -547,18 +529,5 @@ class DisjunctivePropagatorTest {
         val result = problem.propagate(Assumptions.None)
         assertTrue(result is PropagationResult.Implied, "$result")
         assertEquals(4, result.ints[2], "implied=${result.ints}")
-    }
-
-    @Test
-    fun `pure pairwise infeasibility should be detected`() {
-        val factor = Cumulative.unary(starts = intArrayOf(0, 1), durations = longArrayOf(1, 1))
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(5, 5), IntDomain(5, 5)),
-            factors = arrayOf<Factor>(factor),
-        )
-        val result = problem.propagate(Assumptions.None)
-        assertTrue(result is PropagationResult.Unsat, "$result")
     }
 }

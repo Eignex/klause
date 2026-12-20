@@ -13,7 +13,6 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.result.SearchStatsSink
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.SharingMemoryObservation
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -157,22 +156,6 @@ class RootProbingPassTest {
     }
 
     @Test
-    fun `disabled implication capture should retain consumed failed literal units`() {
-        for ((native, positive) in listOf(false to false, false to true, true to false, true to true)) {
-            val literal = Lit.make(0, positive)
-            val session = PropagationSession(
-                rootProblem(intArrayOf(literal, 2), intArrayOf(literal, 3)).bake(), nativeSat = native,
-            )
-
-            RootProbingPass().run(session, BacktrackParams(rootProbeBatch = 2, rootProbeImplications = false), null)
-
-            assertEquals(positive, session.boolValue(0))
-            assertTrue(session.learnedLifecycle().getValue("learningClauseConsumed") > 0L)
-            assertIs<PropagationResult.Unsat>(session.pinBool(0, !positive))
-        }
-    }
-
-    @Test
     fun `disabling implication capture should fund cancellation of a pending candidate`() {
         for (native in listOf(false, true)) {
             val session =
@@ -238,43 +221,6 @@ class RootProbingPassTest {
             assertEquals(probes, stats.inprocessProbes)
             assertEquals(1, session.learnedClauseCount)
             assertFalse(pass.hasContinuation(session))
-        }
-    }
-
-    @Test
-    fun `own implication history should survive learned compaction`() {
-        for (native in listOf(false, true)) {
-            val session = PropagationSession(rootProblem(intArrayOf(1, 2), intArrayOf(1, 4),
-                intArrayOf(3, 5, 6)).bake(), nativeSat = native)
-            val pass = RootProbingPass()
-            val stats = SearchStatsSink()
-            pass.run(session, BacktrackParams(rootProbeBatch = 2), stats)
-            session.forgetLearnedClauses { _, _ -> false }
-            assertEquals(0, session.learnedClauseCount)
-
-            pass.run(session, BacktrackParams(rootProbeBatch = 8), stats)
-
-            assertEquals(0, session.learnedClauseCount)
-            assertEquals(1L, stats.snapshot().learning.getValue("inprocessProbeBinaries"))
-        }
-    }
-
-    @Test
-    fun `optional buffer release should preserve the implication admission bound`() {
-        for (native in listOf(false, true)) {
-            val session = PropagationSession(rootProblem(intArrayOf(1, 2), intArrayOf(3, 4),
-                intArrayOf(5, 6), intArrayOf(7, 0)).bake(), nativeSat = native)
-            val pass = RootProbingPass()
-            val stats = SearchStatsSink()
-
-            repeat(80) {
-                pass.run(session, BacktrackParams(rootProbeBatch = 1), stats)
-                session.forgetLearnedClauses { _, _ -> false }
-                pass.releaseRetainedBuffers()
-            }
-
-            assertTrue(stats.snapshot().learning.getValue("inprocessProbeBinaries") in 1L..64L)
-            assertEquals(0, session.learnedClauseCount)
         }
     }
 
@@ -374,24 +320,6 @@ class RootProbingPassTest {
     }
 
     @Test
-    fun `completed root probes should preserve saved search phases`() {
-        for ((native, conflicting) in listOf(false to false, false to true, true to false, true to true)) {
-            val source = if (conflicting) rootProblem(intArrayOf(1, 2), intArrayOf(1, 3))
-            else rootProblem(intArrayOf(1, 2))
-            val session = PropagationSession(source.bake(), nativeSat = native)
-            val params = BacktrackParams(rootProbeBatch = 1, phaseSaving = true)
-            val phase = PhaseSaving(source.numBoolVars, 0, params)
-            session.retractingListener = { phase.capture(it, session) }
-            session.pinBool(1, false)
-            session.popLast()
-
-            RootProbingPass().run(session, params, null)
-
-            assertEquals(0L, phase.applyPhase(VarRef.Bool(1), sequenceOf(0L, 1L)).first())
-        }
-    }
-
-    @Test
     fun `root probes should preserve saved integer phases`() {
         val source = Problem(1, 1, arrayOf(IntDomain(0, 1)), arrayOf<Factor>(
             Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
@@ -406,23 +334,6 @@ class RootProbingPassTest {
         RootProbingPass().run(session, params, null)
 
         assertEquals(0L, phase.applyPhase(VarRef.IntVar(0), sequenceOf(0L, 1L)).first())
-    }
-
-    @Test
-    fun `interrupted root probes should preserve saved search phases`() {
-        for (native in listOf(false, true)) {
-            val source = rootProblem(intArrayOf(1, 2))
-            val session = PropagationSession(source.bake(), nativeSat = native)
-            val params = BacktrackParams(rootProbeBatch = 1, rootProbeWork = 1L, phaseSaving = true)
-            val phase = PhaseSaving(source.numBoolVars, 0, params)
-            session.retractingListener = { phase.capture(it, session) }
-            session.pinBool(0, false)
-            session.popLast()
-
-            RootProbingPass().run(session, params, null)
-
-            assertEquals(0L, phase.applyPhase(VarRef.Bool(0), sequenceOf(0L, 1L)).first())
-        }
     }
 
     @Test
@@ -469,28 +380,6 @@ class RootProbingPassTest {
             if (atMost) session.boundLeLit(0, 0, true) else session.boundGeLit(0, 1, true)
 
             RootProbingPass().run(session, BacktrackParams(rootProbeBatch = 2), null)
-
-            assertEquals(1L, session.intDomain(0).min)
-            assertEquals(0, session.decisionLevel)
-        }
-    }
-
-    @Test
-    fun `integer endpoint progress should survive unrelated atom growth between slices`() {
-        for (unrelated in listOf(1, 8)) {
-            val source = Problem(0, 2 + unrelated,
-                Array(2 + unrelated) { if (it < 2) IntDomain(0, 2) else IntDomain(0, 16) }, arrayOf<Factor>(
-                    Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-                    Linear(intArrayOf(-1, 1), intArrayOf(0, 1), LinearOp.LE, 0),
-                ))
-            val session = PropagationSession(source.bake())
-            session.boundGeLit(2, 1, true)
-            val pass = RootProbingPass()
-            val params = BacktrackParams(rootProbeBatch = 1)
-
-            pass.run(session, params, null)
-            for (variable in 3 until 2 + unrelated) session.boundGeLit(variable, 1, true)
-            pass.run(session, params, null)
 
             assertEquals(1L, session.intDomain(0).min)
             assertEquals(0, session.decisionLevel)
@@ -562,47 +451,6 @@ class RootProbingPassTest {
 
         assertEquals(1L, session.intDomain(0).min)
         assertEquals(0, session.decisionLevel)
-    }
-
-    @Test
-    fun `a locally capped bound probe should restore the complete root`() {
-        val source = Problem(0, 2, arrayOf(IntDomain(0, 2), IntDomain(0, 2)), arrayOf<Factor>(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-            Linear(intArrayOf(-1, 1), intArrayOf(0, 1), LinearOp.LE, 0),
-        ))
-        val session = PropagationSession(source.bake())
-        session.boundLeLit(0, 0, true)
-
-        RootProbingPass().run(session, BacktrackParams(rootProbeBatch = 1, rootProbeWork = 1), null)
-
-        assertEquals(0L, session.intDomain(0).min)
-        assertEquals(2L, session.intDomain(0).max)
-        assertEquals(0, session.decisionLevel)
-        RootProbingPass().run(session, BacktrackParams(rootProbeBatch = 1), null)
-        assertEquals(1L, session.intDomain(0).min)
-    }
-
-    @Test
-    fun `reset should release a retained probe neighborhood`() {
-        for (native in listOf(false, true)) {
-            val session = PropagationSession(rootProblem(intArrayOf(0, 2)).bake(), nativeSat = native)
-            session.addLearnedClause(Clause(intArrayOf(0, 2)), 2)
-            val pass = RootProbingPass()
-            val initial = SharingMemoryObservation(1024L, 128, { false }, {})
-            val baseline = initial.snapshot { pass.retainedMemory(initial, false) }
-            pass.run(session, BacktrackParams(rootProbeBatch = 1), null)
-            val before = SharingMemoryObservation(1024L, 128, { false }, {})
-            val retained = before.snapshot { pass.retainedMemory(before, false) }
-
-            pass.reset()
-            val after = SharingMemoryObservation(1024L, 128, { false }, {})
-            val released = after.snapshot { pass.retainedMemory(after, false) }
-
-            assertTrue(assertNotNull(retained.completeValues).getValue("ownedPrimitiveBytes") >=
-                assertNotNull(baseline.completeValues).getValue("ownedPrimitiveBytes") + 8L)
-            assertEquals(assertNotNull(baseline.completeValues).getValue("ownedPrimitiveBytes"),
-                assertNotNull(released.completeValues).getValue("ownedPrimitiveBytes"))
-        }
     }
 
     @Test

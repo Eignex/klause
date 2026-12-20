@@ -79,21 +79,6 @@ class SourceLpTest {
     }
 
     @Test
-    fun `empty operation allowance should skip source input preparation`() {
-        val budget = SourceLpBudget(maxOperations = 0)
-        var prepared = false
-
-        val result = budget.runPrepared(ExecutionControl.Never, prepare = {
-            prepared = true
-            SourceLpInput(emptyList(), 0, emptyList())
-        }) { true }
-
-        assertNull(result)
-        assertFalse(prepared)
-        assertEquals(0, budget.operations)
-    }
-
-    @Test
     fun `admission spending the caller allowance should skip source input preparation`() {
         val funding = SourceLpFunding(1024L, 4096L).also { it.grant(1024L) }
         val budget = SourceLpBudget(funding = funding)

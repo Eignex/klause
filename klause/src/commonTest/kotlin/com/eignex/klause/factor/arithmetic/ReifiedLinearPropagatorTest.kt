@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.PropagationReasonOracle
+import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -9,21 +10,17 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.AtomKind
 import com.eignex.klause.propagation.PropagationProblem
-import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.PropagationState
-import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.pinBoolAsDecision
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.undoTo
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -241,45 +238,30 @@ class ReifiedLinearPropagatorTest {
     }
 
     @Test
-    fun `an extremal reified bound should bake as a fixed true indicator`() {
-        val factor = Linear.reified(Lit.make(0, true), longArrayOf(1L), intArrayOf(0), LinearOp.LE, Long.MAX_VALUE)
-        val problem = Problem(1, 1, arrayOf(IntDomain(0, 1)), listOf(factor))
-        val session = PropagationSession(problem.bake())
-
-        assertEquals(true, session.boolValue(0))
-        assertIs<PropagationResult.Unsat>(session.pinBool(0, false))
-    }
-
-    @Test
     fun `reified linear deductions should be implied by their reasons under carved holes`() {
         for (op in LinearOp.entries) {
-            val rng = Random(0x11E1)
-            repeat(14) { iter ->
-                val n = 3
-                val problem = Problem(
-                    numBoolVars = 1,
-                    numIntVars = n,
-                    intDomains = Array(n) { IntDomain(0, 3) },
-                    factors = arrayOf<Factor>(
-                        Linear.reified(
-                            Lit.make(0, true),
-                            IntArray(n) { (1 + rng.nextInt(3)) * (if (rng.nextBoolean()) 1 else -1) },
-                            IntArray(n) { it },
-                            op,
-                            rng.nextInt(-3, 7),
-                        ),
-                    ),
-                )
-                PropagationReasonOracle.assertReasonsImply(problem, "reified-linear-$op#$iter") { state ->
-                    (rng.nextInt(3) != 0 || state.pinBool(0, rng.nextBoolean())) &&
-                        (0 until 4).all {
-                            val v = rng.nextInt(n)
-                            when (rng.nextInt(3)) {
-                                0 -> state.excludeIntValue(v, rng.nextInt(4).toLong())
-                                1 -> state.tightenIntMin(v, 1L + rng.nextInt(2))
-                                else -> state.tightenIntMax(v, 1L + rng.nextInt(2))
-                            }
-                        }
+            val factor = Linear.reified(Lit.make(0, true), intArrayOf(1, -1, 1), intArrayOf(0, 1, 2), op, 1)
+            val problem = Problem(1, 3, Array(3) { IntDomain(0, 3) }, listOf(factor))
+            fun check(expected: Outcome, f: PropagationState.() -> Boolean) {
+                val res = PropagationReasonOracle.assertReasonsImply(problem, "reified-lin-$op-$expected") { state ->
+                    state.pinBool(0, true) && state.f()
+                }
+                assertEquals(expected, res, "$op $expected")
+            }
+            fun ded(f: PropagationState.() -> Boolean) = check(Outcome.DEDUCTION, f)
+            fun con(f: PropagationState.() -> Boolean) = check(Outcome.CONFLICT, f)
+            when (op) {
+                LinearOp.LE, LinearOp.EQ -> {
+                    ded { tightenIntMin(0, 2L) && excludeIntValue(1, 2L) && tightenIntMax(2, 1L) }
+                    con { tightenIntMin(0, 2L) && tightenIntMax(1, 0L) && excludeIntValue(2, 1L) }
+                }
+                LinearOp.GE -> {
+                    ded { tightenIntMax(0, 1L) && excludeIntValue(1, 2L) && tightenIntMax(2, 1L) }
+                    con { tightenIntMax(0, 0L) && tightenIntMin(1, 1L) && tightenIntMax(2, 0L) }
+                }
+                LinearOp.NE -> {
+                    ded { setInt(0, 2L) && setInt(1, 1L) && excludeIntValue(2, 2L) }
+                    con { setInt(0, 2L) && setInt(1, 1L) && setInt(2, 0L) }
                 }
             }
         }

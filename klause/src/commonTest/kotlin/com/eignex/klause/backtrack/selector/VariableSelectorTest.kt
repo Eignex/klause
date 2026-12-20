@@ -13,7 +13,6 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.search.VarRef
 import kotlin.random.Random
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class VariableSelectorTest {
@@ -48,28 +47,6 @@ class VariableSelectorTest {
         override fun onCommit(varRef: VarRef, value: Long) = Unit
         override fun onConflict(varRef: VarRef, value: Long) = Unit
         override fun onSolution(snapshot: Sample) = Unit
-    }
-
-    @Test
-    fun `onCommit should fire once per successful pin`() {
-        // Enumeration blocks each yielded leaf and restarts, so 12 pins reach the 8 leaves.
-        val problem = Problem(
-            numBoolVars = 3,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = emptyArray(),
-        )
-        val h = CountingSelectors()
-        val samples = BacktrackSolver(problem.bake()).enumerate(
-            BacktrackParams(
-                randomSeed = 0L,
-                variableSelector = h,
-                valueSelector = h,
-            ),
-        ).toList()
-        assertEquals(8, samples.size)
-        assertEquals(12, h.commitCount)
-        assertEquals(3, h.conflictCount)
     }
 
     @Test

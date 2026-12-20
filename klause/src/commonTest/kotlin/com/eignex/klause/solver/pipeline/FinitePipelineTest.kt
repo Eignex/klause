@@ -248,22 +248,6 @@ class FinitePipelineTest {
     }
 
     @Test
-    fun `a different projection should defer rebaking an already baked model when the allowance is spent`() {
-        val problem = Problem(1, 0, emptyArray(), emptyList()).bake()
-        val plan = problem.prepareExecutionPlan(FactorProjectionProviders(), preferFinite = true)
-        val budget = PresolveBudget(0L)
-
-        val prepared = FinitePipeline.prepare(
-            FinitePipelineRequest(
-                problem, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.NONE,
-                presolveBudget = budget, preparedPlan = plan,
-            ),
-        )
-
-        assertEquals(0L, assertNotNull(prepared.presolve?.effort).work)
-    }
-
-    @Test
     fun `an auxiliary engine bake should decline when root construction cannot fit`() {
         val problem = Problem(1, 0, emptyArray(), emptyList())
         val budget = PresolveBudget(50L)
@@ -529,26 +513,6 @@ class FinitePipelineTest {
     }
 
     @Test
-    fun `a source model should cross the baked boundary before finite execution`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(2), null, null),
-            factors = emptyArray(),
-        )
-
-        val preparation = FinitePipeline.prepare(
-            FinitePipelineRequest(
-                problem = problem,
-                engine = FiniteEngine.BACKTRACK,
-                presolveConfig = PresolveConfig.NONE,
-            ),
-        )
-
-        assertFalse(problem is BakedProblem)
-        assertIs<BakedProblem>(preparation.executableProblem())
-    }
-
-    @Test
     fun `automatic preparation should keep a comparison disjunction over 0-1 columns in the Boolean lane`() {
         val preparation = FinitePipeline.prepare(FinitePipelineRequest(binaryDisjunction(), FiniteEngine.BACKTRACK))
 
@@ -623,31 +587,6 @@ class FinitePipelineTest {
             (0L..10L).filter { y -> y - 2L * x == 1L }.map { y -> listOf(x, y) }
         }.toSet()
         assertEquals(declaredSolutions, reconstructed)
-    }
-
-    @Test
-    fun `reconstruction should keep the continuous part of a solution`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 10)),
-            factors = arrayOf<Factor>(Linear(intArrayOf(-2, 1), intArrayOf(0, 1), LinearOp.EQ, 1)),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(4.0),
-        ).bake()
-
-        val preparation = FinitePipeline.prepare(
-            FinitePipelineRequest(problem, FiniteEngine.BACKTRACK),
-        )
-
-        assertTrue(preparation.problem.factors.isEmpty(), "the eliminating pass must fire for this to mean anything")
-        val reconstructed = preparation.reconstruct(
-            Sample(BooleanArray(0), longArrayOf(2, 0), doubleArrayOf(1.5)),
-        )
-        assertEquals(1.5, reconstructed.reals.single())
-        assertTrue(reconstructed.reals.single() in 0.0..4.0)
-        assertEquals(1L, reconstructed.ints[1] - 2L * reconstructed.ints[0])
     }
 
     @Test

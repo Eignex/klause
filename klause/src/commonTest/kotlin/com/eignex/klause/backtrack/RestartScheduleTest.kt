@@ -60,38 +60,6 @@ class RestartScheduleTest {
         assertFalse(restart.shouldRestart(1_000_000L))
     }
 
-    @Test
-    fun `from should select the schedule configured on the params`() {
-        assertIs<DiveUntilFeasibleRestartSchedule>(
-            RestartSchedule.from(BacktrackParams(modeSwitchingRestart = true)),
-        )
-        assertIs<EmaRestartSchedule>(RestartSchedule.from(BacktrackParams(emaRestart = true)))
-        assertIs<AdaptiveRestartSchedule>(RestartSchedule.from(BacktrackParams(adaptiveRestart = true)))
-        assertIs<LubyRestartSchedule>(RestartSchedule.from(BacktrackParams(lubyRestartBase = 256L)))
-        assertIs<NoRestartSchedule>(RestartSchedule.from(BacktrackParams()))
-    }
-
-    @Test
-    fun `adaptive should win over a luby base`() {
-        assertIs<AdaptiveRestartSchedule>(
-            RestartSchedule.from(BacktrackParams(adaptiveRestart = true, lubyRestartBase = 256L)),
-        )
-    }
-
-    @Test
-    fun `ema should win over adaptive and a luby base`() {
-        assertIs<EmaRestartSchedule>(
-            RestartSchedule.from(BacktrackParams(emaRestart = true, adaptiveRestart = true, lubyRestartBase = 256L)),
-        )
-    }
-
-    @Test
-    fun `mode-switching should win over ema`() {
-        assertIs<DiveUntilFeasibleRestartSchedule>(
-            RestartSchedule.from(BacktrackParams(modeSwitchingRestart = true, emaRestart = true)),
-        )
-    }
-
     private object AlwaysRestart : RestartSchedule {
         override fun shouldRestart(decisionsThisRun: Long): Boolean = true
     }

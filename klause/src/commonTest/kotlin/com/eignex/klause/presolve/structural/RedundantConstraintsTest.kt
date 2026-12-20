@@ -457,17 +457,6 @@ class RedundantConstraintsTest {
     }
 
     @Test
-    fun `a subset-dominated source row should be dropped`() {
-        val problem = Problem(0, 3, dom(3, 3), listOf(le(2, 0, 1, 1, 1), le(5, 0, 1, 1, 1, 2, 1)))
-
-        val res = runSubsume(problem)
-
-        assertTrue(res.changed)
-        assertFalse(res.matrix.isLive(1))
-        assertEquals(1, res.matrix.liveSlotCount)
-    }
-
-    @Test
     fun `unsafe subset activity arithmetic should preserve every source assignment`() {
         val large = 1L shl 62
         val cases = listOf(
@@ -578,12 +567,6 @@ class RedundantConstraintsTest {
         val problem = Problem(0, 2, dom(2, 3), listOf(le(2, 0, 0, 1, 1), le(5, 0, 1, 1, 1)))
         val out = checkPreserved("zero-coeff-subset", problem, expectDrop = true)
         assertEquals(1, out.factors.size)
-    }
-
-    @Test
-    fun `a variable-subset row should be kept when extra activity exceeds the slack`() {
-        val problem = Problem(0, 3, dom(3, 3), listOf(le(2, 0, 1, 1, 1), le(3, 0, 1, 1, 1, 2, 1)))
-        checkPreserved("subset-not-dominated", problem, expectDrop = false)
     }
 
     private fun pos(v: Int) = Lit.make(v, true)

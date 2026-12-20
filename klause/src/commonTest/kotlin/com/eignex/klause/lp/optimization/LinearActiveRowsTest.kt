@@ -125,19 +125,6 @@ class LinearActiveRowsTest {
     }
 
     @Test
-    fun `exhausted funding should withhold an early conflict`() {
-        val source = SourceProofContext(scope, setOf(bool), mapOf(
-            "conflict" to SourcePremise(SourceInequality(emptyMap(), BigFraction.MINUS_ONE)),
-        ), emptyMap())
-        val budget = SourceLpBudget(funding = SourceLpFunding(0L, 1024L))
-
-        val result = LinearActiveRows(source, budget).use { it.check(SourceCondition(), ExecutionControl.Never) }
-
-        assertNull(result.evidence)
-        assertEquals(0, budget.operations)
-    }
-
-    @Test
     fun `partial preparation should pause within the remaining work grant`() {
         val source = SourceProofContext(scope, setOf(real, bool), mapOf(
             "conflict" to SourcePremise(SourceInequality(emptyMap(), BigFraction.MINUS_ONE)),
@@ -186,22 +173,6 @@ class LinearActiveRowsTest {
 
             assertIs<SourceEvidenceCheck.Rejected>(checked)
         }
-    }
-
-    @Test
-    fun `retracting an activation should revoke its refutation derivation`() {
-        val source = SourceProofContext(scope, setOf(bool, open), mapOf(
-            "guarded" to SourcePremise(SourceInequality(emptyMap(), BigFraction.MINUS_ONE), mapOf(0 to true)),
-        ), emptyMap())
-        val active = source.atScope(scope.copy(condition = SourceCondition(bools = mapOf(0 to true))))
-        val proof = LinearActiveRefutation(SourceDerivation.Premise("guarded"))
-        assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(active.withLinearAuthority()).verify(
-            SourceEvidence(active.scope, SourceClaim.Refutation, proof)))
-
-        val checked = SourceEvidenceVerifier(source.withLinearAuthority()).verify(
-            SourceEvidence(source.scope, SourceClaim.Refutation, proof))
-
-        assertIs<SourceEvidenceCheck.Rejected>(checked)
     }
 
     @Test

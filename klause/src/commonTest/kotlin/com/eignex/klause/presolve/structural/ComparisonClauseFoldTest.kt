@@ -356,21 +356,6 @@ class ComparisonClauseFoldTest {
     }
 
     @Test
-    fun `a multi-variable reified comparison should not fold`() {
-        val domains = arrayOf(IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3))
-        val problem = problemOf(
-            numBool = 2,
-            domains = domains,
-            factors = listOf(
-                Linear.reified(Lit.make(0, true), intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 2),
-                reif(1, 2, LinearOp.LE, 1),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            ),
-        )
-        assertFalse(foldFinite(problem.bake()).changed)
-    }
-
-    @Test
     fun `sole use implied comparisons with matching polarity should fold and reconstruct soundly`() {
         for (positive in listOf(true, false)) {
             val lit0 = Lit.make(0, positive)

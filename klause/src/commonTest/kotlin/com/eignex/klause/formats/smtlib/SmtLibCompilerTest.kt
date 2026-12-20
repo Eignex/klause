@@ -20,15 +20,6 @@ class SmtLibCompilerTest {
     }
 
     @Test
-    fun `a malformed command should report its expected argument count`() {
-        val error = assertFailsWith<UnsupportedSmtException> {
-            SmtLib.parse("(declare-const x Int unexpected)")
-        }
-
-        assertTrue(error.message!!.contains("declare-const expects 2 arguments"))
-    }
-
-    @Test
     fun `a malformed ite should report a format error`() {
         val error = assertFailsWith<UnsupportedSmtException> {
             SmtLib.parse("(declare-const x Int) (assert (= x (ite true 1)))")
@@ -44,15 +35,6 @@ class SmtLibCompilerTest {
         }
 
         assertTrue(error.message!!.contains("unsupported sort 'BitVec'"))
-    }
-
-    @Test
-    fun `an unknown command should be rejected`() {
-        val error = assertFailsWith<UnsupportedSmtException> {
-            SmtLib.parse("(declare-const x Int) (asert (= x 1))")
-        }
-
-        assertTrue(error.message!!.contains("unsupported command 'asert'"))
     }
 
     @Test

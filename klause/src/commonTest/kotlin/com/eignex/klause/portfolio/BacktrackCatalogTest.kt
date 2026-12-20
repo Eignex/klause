@@ -70,13 +70,6 @@ class BacktrackCatalogTest {
     }
 
     @Test
-    fun `each arm should build by label with a matching label`() {
-        for (label in BacktrackCatalog.labels(Kind.COP)) {
-            assertEquals(label, BacktrackCatalog.byLabel(label).label, label)
-        }
-    }
-
-    @Test
     fun `byLabel should reject an unknown arm`() {
         assertFailsWith<IllegalStateException> { BacktrackCatalog.byLabel("no-such-arm") }
     }

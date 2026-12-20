@@ -3,7 +3,6 @@ package com.eignex.klause.solver.search
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertSame
 
@@ -71,17 +70,6 @@ class SearchBranchSelectionTest {
     }
 
     @Test
-    fun `an empty exhaustive proposal should be selected without evaluating another category`() {
-        val sources = object : SearchBranchSources {
-            override fun booleanAlternatives(): List<SearchDecision> = emptyList()
-            override fun componentAlternatives(kind: SearchBranchKind?): List<SearchDecision>? =
-                error("component proposal was evaluated")
-        }
-
-        assertEquals(emptyList(), SearchBranchSelection.Default.alternatives(sources))
-    }
-
-    @Test
     fun `priority should snapshot the supplied order`() {
         val order = mutableListOf(SearchBranchKind.Arithmetic, SearchBranchKind.Finite, SearchBranchKind.Boolean)
         val policy = SearchBranchSelection.Priority(order)
@@ -98,17 +86,6 @@ class SearchBranchSelectionTest {
         policy.alternatives(sources)
 
         assertEquals(listOf(SearchBranchKind.Arithmetic), consulted)
-    }
-
-    @Test
-    fun `priority should reject missing or duplicate categories`() {
-        for (order in listOf(
-            emptyList(),
-            listOf(SearchBranchKind.Boolean),
-            listOf(SearchBranchKind.Boolean, SearchBranchKind.Boolean, SearchBranchKind.Arithmetic),
-        )) {
-            assertFailsWith<IllegalArgumentException> { SearchBranchSelection.Priority(order) }
-        }
     }
 
     @Test

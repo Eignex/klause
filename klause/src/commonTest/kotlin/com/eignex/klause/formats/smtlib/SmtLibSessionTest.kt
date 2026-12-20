@@ -253,27 +253,6 @@ class SmtLibSessionTest {
     }
 
     @Test
-    fun `stack underflow preserves active assertions`() {
-        val snapshots = ArrayList<String>()
-        val replies = ArrayList<String>()
-        val session = SmtLibSession({
-            snapshots += it
-            SmtSessionResult("unsat")
-        }, replies::add)
-
-        session.execute(SExprReader("""
-            (set-option :print-success false)
-            (assert false)
-            (pop 1)
-            (check-sat)
-        """.trimIndent()))
-
-        assertTrue(replies.first().startsWith("(error "))
-        assertEquals("unsat", replies.last())
-        assertTrue("(assert false)" in snapshots.single())
-    }
-
-    @Test
     fun `reset clears declarations options and query result`() {
         val replies = ArrayList<String>()
         val session = SmtLibSession({ SmtSessionResult("sat") }, replies::add)

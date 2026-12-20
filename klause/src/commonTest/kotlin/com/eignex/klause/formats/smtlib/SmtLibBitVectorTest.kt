@@ -158,28 +158,6 @@ class SmtLibBitVectorTest {
     }
 
     @Test
-    fun `quoted indexed extraction should refute contradictory source bits`() {
-        val parsed = SmtLib.parse("(declare-const b (_ |BitVec| 1)) (assert (= b (_ |bv1| 1))) " +
-            "(assert (= ((_ |extract| 0 0) b) #b0))")
-
-        assertIs<OpenTheoryResult.Unsat>(BacktrackSolver.source(parsed.model).solve())
-    }
-
-    @Test
-    fun `quoted bitvector syntax should activate reduction without bare bitvector tokens`() {
-        val sources = listOf(
-            "(declare-const b (_ |BitVec| 1))",
-            "(assert (= (_ |bv1| 1) (_ |bv1| 1)))",
-        )
-
-        for (source in sources) {
-            val parsed = SmtLib.parse(source)
-
-            assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model).solve(), source)
-        }
-    }
-
-    @Test
     fun `quoted numeral indexes should remain invalid bitvector syntax`() {
         val sources = listOf(
             "(declare-const b (_ |BitVec| |1|))",

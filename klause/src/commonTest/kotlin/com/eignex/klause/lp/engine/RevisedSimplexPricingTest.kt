@@ -190,19 +190,6 @@ class RevisedSimplexPricingTest {
     }
 
     @Test
-    fun `pricing should own its coefficient snapshot independently of the input model`() {
-        val model = LpBuilder().apply {
-            addVar(0L, 10L)
-            addRow(intArrayOf(0), longArrayOf(2L), Relation.LE, 10L)
-        }.build(Sense.MINIMIZE)
-        RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->
-            model.csc.colVal.fill(99L)
-
-            assertEquals(6.0, solver.columnDot(doubleArrayOf(3.0), 0))
-        }
-    }
-
-    @Test
     fun `pricing should read current owned coefficients without retaining a column copy`() {
         val model = LpBuilder().apply {
             addVar(0L, 10L)

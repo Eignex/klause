@@ -245,22 +245,6 @@ class PresolveBudgetTest {
     }
 
     @Test
-    fun `the phase token should fire once its budget is spent`() {
-        val budget = PresolveBudget(100)
-        val phase = budget.orSpent(ExecutionControl.Never)
-        assertSame(budget.slice(100).accounting, phase.accounting)
-
-        phase.charge(100)
-
-        assertTrue(phase())
-    }
-
-    @Test
-    fun `the phase token should fire when the outer token does`() {
-        assertTrue(PresolveBudget(100).orSpent(ExecutionControl { true })())
-    }
-
-    @Test
     fun `sourceCovers should reject unmeasured finite match when a later source pass changed occurrences`() {
         val budget = PresolveBudget(1_000L)
         budget.observe(

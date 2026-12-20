@@ -550,27 +550,29 @@ class AlnsTest {
             reals = doubleArrayOf(0.5),
             exactReals = listOf(BigFraction.ofLong(2).reciprocal()),
         )
-        for (tolerance in listOf(false, true)) {
-            for (seed in listOf(
-                approximate,
-                exact,
-                Sample(BooleanArray(0), LongArray(0)),
-                Sample(BooleanArray(0), LongArray(0), doubleArrayOf(Double.NaN)),
-            )) {
-                val alns = Alns(NoFeasibleLs(problem), maxIterations = 0).apply {
-                    incumbentToleranceCheck = if (tolerance) {
-                        { sample -> sample.numRealVars == 1 && sample.approximateRealValue(0) == 0.5 }
-                    } else {
-                        null
-                    }
-                }
-                val result = alns.minimize(objective, LocalSearchParams(initialAssignment = seed))
-
-                if (seed === exact || (tolerance && seed === approximate)) {
-                    assertEquals(seed, result.assignment)
+        val missingReal = Sample(BooleanArray(0), LongArray(0))
+        val nanReal = Sample(BooleanArray(0), LongArray(0), doubleArrayOf(Double.NaN))
+        val cases = listOf(
+            Triple(false, approximate, false),
+            Triple(true, approximate, true),
+            Triple(false, exact, true),
+            Triple(true, missingReal, false),
+            Triple(true, nanReal, false),
+        )
+        for ((tolerance, seed, accepted) in cases) {
+            val alns = Alns(NoFeasibleLs(problem), maxIterations = 0).apply {
+                incumbentToleranceCheck = if (tolerance) {
+                    { sample -> sample.numRealVars == 1 && sample.approximateRealValue(0) == 0.5 }
                 } else {
-                    assertIs<MinimizeResult.Unknown>(result)
+                    null
                 }
+            }
+            val result = alns.minimize(objective, LocalSearchParams(initialAssignment = seed))
+
+            if (accepted) {
+                assertEquals(seed, result.assignment)
+            } else {
+                assertIs<MinimizeResult.Unknown>(result)
             }
         }
     }

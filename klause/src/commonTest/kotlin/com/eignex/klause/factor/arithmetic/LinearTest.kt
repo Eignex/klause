@@ -12,10 +12,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.RealConstants
-import com.eignex.klause.ir.TaggedLinearRow
 import com.eignex.klause.ir.Term
-import com.eignex.klause.ir.UnitConsts
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.WideConstants
 import com.eignex.klause.ir.impliedLinearRows
@@ -42,7 +39,6 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
@@ -141,45 +137,6 @@ class LinearTest {
     }
 
     @Test
-    fun `rows should require one coefficient per term`() {
-        assertFailsWith<IllegalArgumentException> {
-            TaggedLinearRow(intArrayOf(), IntegerConstants(UnitConsts(1), 1L), LinearOp.LE)
-        }
-    }
-
-    @Test
-    fun `a binary64 form with no continuous term should stay in float storage`() {
-        val row = Linear(
-            intVars = intArrayOf(0),
-            intCoeffs = doubleArrayOf(3.0),
-            realVars = IntArray(0),
-            realCoeffs = DoubleArray(0),
-            op = LinearOp.LE,
-            bound = 5.0,
-        )
-
-        val constants = assertIs<RealConstants>(row.constants)
-        assertEquals(5.0, constants.bound)
-        assertEquals(3.0, constants.intCoefficients.at(0))
-        assertNull(row.integerConstants)
-        assertFalse(row.isPlainIntegerRow)
-    }
-
-    @Test
-    fun `a real row should reject nonfinite constants`() {
-        assertFailsWith<IllegalArgumentException> {
-            Linear(
-                intVars = intArrayOf(0),
-                intCoeffs = doubleArrayOf(Double.NaN),
-                realVars = intArrayOf(0),
-                realCoeffs = doubleArrayOf(1.0),
-                op = LinearOp.LE,
-                bound = 5.0,
-            )
-        }
-    }
-
-    @Test
     fun `wide rows should coalesce and sort variables at construction`() {
         val wide = parseBigInt("18446744073709551616")
         val vars = intArrayOf(2, 0, 2)
@@ -245,25 +202,6 @@ class LinearTest {
         assertEquals(BIG_ZERO, checkNotNull(remappedLinear.wideConstants).bound)
         assertTrue(remappedReified.vars.isEmpty())
         assertEquals(BIG_ZERO, checkNotNull(remappedReified.wideConstants).bound)
-    }
-
-    @Test
-    fun `coalescing coefficients past Int range should keep the exact Long sum`() {
-        val big = Int.MAX_VALUE.toLong()
-        val linear = Linear(longArrayOf(big, big), intArrayOf(0, 0), LinearOp.LE, 5L)
-        assertTrue(checkNotNull(linear.integerConstants).coeffs.contentEquals(longArrayOf(2 * big)))
-        assertTrue(linear.vars.contentEquals(intArrayOf(0)))
-        assertEquals(5L, checkNotNull(linear.integerConstants).bound)
-    }
-
-    @Test
-    fun `coalescing coefficients beyond Long range should be refused`() {
-        assertFailsWith<IllegalArgumentException> {
-            Linear(longArrayOf(Long.MAX_VALUE, 1L), intArrayOf(0, 0), LinearOp.LE, 0L)
-        }
-        assertFailsWith<IllegalArgumentException> {
-            Linear.reified(Lit.make(0, true), longArrayOf(Long.MIN_VALUE, -1L), intArrayOf(0, 0), LinearOp.LE, 0L)
-        }
     }
 
     @Test

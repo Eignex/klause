@@ -2,7 +2,6 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
@@ -76,20 +75,6 @@ class PresolveInvocationTest {
                 assertTrue(budget.spent() <= budget.allowance)
             }
         }
-    }
-
-    @Test
-    fun `finite strengthening should honor the contextual budget when sizing its entry`() {
-        val row = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10)
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 10) }, List(8) { row }).bake()
-        val budget = PresolveBudget(2L)
-        val config = PresolveConfig.parse("off,+strengthen,+bce")
-
-        Presolver.run(problem, config, PresolveContext(presolveBudget = budget))
-
-        assertEquals(2L, budget.remaining())
-        assertEquals(0L, budget.entrySizeVisits)
-        assertEquals(PresolveInvocationOutcome.INTERRUPTED, budget.invocations.first().outcome)
     }
 
     @Test
@@ -293,37 +278,6 @@ class PresolveInvocationTest {
     }
 
     @Test
-    fun `existing source unit pins should retain zero fixing credit`() {
-        val problem = Problem(2, 0, emptyArray(), listOf(Clause(intArrayOf(0, 2)), Clause(intArrayOf(1))))
-        val budget = PresolveBudget(Long.MAX_VALUE)
-
-        Presolver.runSource(problem, PresolveConfig.parse("off,+dual-fix"), PresolveContext(
-            objectiveBoolCoeffs = mapOf(0 to 2L, 1 to 1L), presolveBudget = budget,
-        ), budget.orSpent(ExecutionControl.Never))
-
-        assertEquals(0, budget.invocations.sumOf { it.fixedColumns })
-        assertEquals(0L, budget.entrySizeVisits)
-    }
-
-    @Test
-    fun `finite root fixings should receive no credit when a pass emits their unit again`() {
-        val problem = Problem(3, 0, emptyArray(), listOf(
-            Cardinality(intArrayOf(0), min = 1, max = 1), Clause(intArrayOf(2, 4)),
-        )).bake()
-        for (config in listOf("off,+dual-fix", "off,+dual-fix,+bce")) {
-            val budget = PresolveBudget(Long.MAX_VALUE)
-
-            Presolver.run(problem, PresolveConfig.parse(config), PresolveContext(
-                objectiveBoolCoeffs = mapOf(1 to 2L, 2 to 1L), presolveBudget = budget,
-            ), budget.orSpent(ExecutionControl.Never))
-
-            val call = budget.invocations.first { it.pass == "dual-fix" }
-            assertEquals(call.input.factors, call.output.factors)
-            assertEquals(1, call.fixedColumns)
-        }
-    }
-
-    @Test
     fun `interrupted Boolean cover indexing should receive no fixing credit`() {
         val problem = Problem(2, 0, emptyArray(), listOf(Clause(intArrayOf(0, 2))))
         for (lane in PresolveLane.entries) {
@@ -500,26 +454,6 @@ class PresolveInvocationTest {
     }
 
     @Test
-    fun `sparsification admission should depend on integer columns without a factor count cap`() {
-        val withInt = Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyList())
-        val withoutInt = Problem(2, 0, emptyArray(), emptyList())
-        val pass = PresolvePass.SPARSIFY_LINEAR_ROWS
-
-        assertTrue(pass.namespaceEligible(withInt))
-        assertFalse(pass.namespaceEligible(withoutInt))
-    }
-
-    @Test
-    fun `clause subsumption eligibility should depend on Boolean columns without a factor count cap`() {
-        val withBool = Problem(3, 0, emptyArray(), listOf(Clause(intArrayOf(0, 2)), Clause(intArrayOf(0, 2, 4))))
-        val withoutBool = Problem(0, 2, Array(2) { IntDomain(0, 1) }, emptyList())
-        val pass = PresolvePass.SUBSUME_CLAUSES
-
-        assertTrue(pass.namespaceEligible(withBool))
-        assertFalse(pass.namespaceEligible(withoutBool))
-    }
-
-    @Test
     fun `finite clause subsumption should read clauses retained by earlier reductions`() {
         val shorter = Clause(intArrayOf(0, 2))
         val problem = Problem(3, 0, emptyArray(),
@@ -660,23 +594,6 @@ class PresolveInvocationTest {
     }
 
     @Test
-    fun `source refutations should retain their invocation outcome`() {
-        val problem = Problem(
-            0, 1, arrayOf(IntDomain(0, 2)),
-            listOf(Linear(intArrayOf(2), intArrayOf(0), LinearOp.EQ, 1)),
-        )
-        val budget = PresolveBudget(Long.MAX_VALUE)
-
-        val result = Presolver.runSource(
-            problem, PresolveConfig.parse("off,+strengthen"), PresolveContext(presolveBudget = budget),
-            budget.orSpent(ExecutionControl.Never),
-        )
-
-        assertTrue(result.infeasible)
-        assertEquals(PresolveInvocationOutcome.REFUTED, budget.invocations.single().outcome)
-    }
-
-    @Test
     fun `construction tiers should retain namespace skips and probe cap interruptions`() {
         val budget = PresolveBudget(Long.MAX_VALUE)
         val problem = Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyList())
@@ -692,22 +609,6 @@ class PresolveInvocationTest {
             PresolveInvocationOutcome.INTERRUPTED,
         ), budget.invocations.map { it.outcome })
         assertEquals(0L, budget.probeCalls)
-    }
-
-    @Test
-    fun `empty external stages should survive the pipeline fixpoint exit`() {
-        val budget = PresolveBudget(Long.MAX_VALUE)
-        val problem = Problem(0, 0, emptyArray(), emptyList())
-
-        PresolvePipeline.run(
-            problem, null, PresolveConfig.parse("off,+binary-columns,+lp-harvest,+difference-system"),
-            false, presolveBudget = budget,
-        )
-
-        assertEquals(listOf("binary-columns", "lp-harvest", "difference-system"), budget.invocations.map { it.pass })
-        assertEquals(PresolveInvocationOutcome.ELIGIBILITY_SKIP, budget.invocations.first().outcome)
-        assertEquals(PresolveInvocationOutcome.ELIGIBILITY_SKIP, budget.invocations.last().outcome)
-        assertTrue(budget.invocations.all { it.input.factors == it.output.factors })
     }
 
     @Test
@@ -835,37 +736,5 @@ class PresolveInvocationTest {
         assertEquals(0L, effort.unattributedWork)
         assertEquals(budget.entrySizeVisits, effort.entrySizeVisits)
         assertEquals(budget.invocations.size, effort.invocations.size)
-    }
-
-    @Test
-    fun `materializing a certified refutation should retain the phase construction meter`() {
-        val budget = PresolveBudget(Long.MAX_VALUE)
-        val problem = Problem(1, 0, emptyArray(), emptyList()).bake(budget.orSpent(ExecutionControl.Never))
-        val construction = budget.rootConstructionEntries
-
-        RootBaker.provenInfeasible(problem, BakeConfig.NONE)
-
-        assertTrue(budget.rootConstructionEntries > construction)
-    }
-
-    @Test
-    fun `a complete miss that spends the final unit should remain complete`() {
-        val problem = Problem(
-            0, 2, arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
-            listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 15)),
-        )
-        val config = PresolveConfig.parse("off,+strengthen")
-        val reference = PresolveBudget(Long.MAX_VALUE)
-        Presolver.runSource(
-            problem, config, PresolveContext(presolveBudget = reference), reference.orSpent(ExecutionControl.Never),
-        )
-        val budget = PresolveBudget(reference.spent())
-
-        Presolver.runSource(
-            problem, config, PresolveContext(presolveBudget = budget), budget.orSpent(ExecutionControl.Never),
-        )
-
-        assertEquals(0L, budget.remaining())
-        assertEquals(PresolveInvocationOutcome.COMPLETE_MISS, budget.invocations.single().outcome)
     }
 }

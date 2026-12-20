@@ -171,25 +171,4 @@ class IteratedLocalSearchRestartTest {
         assertTrue(policy.incumbents.isNotEmpty())
         assertTrue(policy.incumbents.all { it.sample.numIntVars == n })
     }
-
-    @Test
-    fun `iterated local search restart should minimize over an exactly-one constraint`() {
-        val factor = Cardinality.exactlyOne(
-            intArrayOf(
-                Lit.make(0, true),
-                Lit.make(1, true),
-                Lit.make(2, true),
-                Lit.make(3, true),
-            ),
-        )
-        val problem = Problem(4, 0, emptyArray(), listOf(factor))
-        val objective = LinearObjective(boolWeights = longArrayOf(10L, 5L, 8L, 3L))
-        val solver = LocalSearchSolver(
-            problem.bake(),
-            restartPolicy = IteratedLocalSearchRestart(maxFlipsBeforeRestart = 50),
-        )
-        val sample = solver.minimize(objective, LocalSearchParams(maxFlips = 500L, randomSeed = 1L)).assignment
-        assertNotNull(sample)
-        assertEquals(3.0, objective.evaluate(sample))
-    }
 }

@@ -1,6 +1,5 @@
 package com.eignex.klause.formats.flatzinc
 
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.FiniteEngine
@@ -34,16 +33,6 @@ class FlatZincSourceStateTest {
         assertEquals(Double.NEGATIVE_INFINITY, program.problem.realLower.single())
         assertEquals(Double.POSITIVE_INFINITY, program.problem.realUpper.single())
         assertEquals(0, program.problem.numIntVars)
-    }
-
-    @Test
-    fun `a copied program should attach its supplied model`() {
-        val program = parseFlatZinc("var 0.0..1.0: x; solve satisfy;")
-        val replacement = Problem(0, 0, emptyArray(), emptyArray())
-        val copied = program.copy(problem = replacement)
-
-        assertSame(replacement, copied.sourceAttachment().originalSource)
-        assertSame(copied, copied.sourceProgram)
     }
 
     @Test

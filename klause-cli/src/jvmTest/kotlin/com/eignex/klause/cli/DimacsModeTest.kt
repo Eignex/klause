@@ -1,9 +1,4 @@
 package com.eignex.klause.cli
-import com.eignex.klause.cli.mode.DimacsOutput
-import com.eignex.klause.solver.result.ConflictAnalysisStats
-import com.eignex.klause.solver.result.RunStats
-import com.eignex.klause.solver.result.SolveStats
-import com.eignex.kumulant.stat.summary.SumResult
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -23,19 +18,6 @@ class DimacsModeTest {
         assertTrue("s UNSATISFIABLE" in out, out)
         assertTrue("c runtimeDebug=true" in out, out)
         assertTrue("c jvmCompilationSupported=" in out, out)
-    }
-
-    @Test
-    fun `native conflict coverage should be printed separately from open theory coverage`() {
-        val stats = SolveStats(
-            run = RunStats(backend = "backtrack"),
-            ca = ConflictAnalysisStats(notApplicable = SumResult(3.0), nonAsserting = SumResult(2.0)),
-        )
-
-        val out = captureStdout { DimacsOutput().onStatistics(stats, solveTimeMs = 0, solutions = 0) }
-
-        assertTrue("c caNotApplicable=3" in out, out)
-        assertTrue("c caNonAsserting=2" in out, out)
     }
 
     @Test

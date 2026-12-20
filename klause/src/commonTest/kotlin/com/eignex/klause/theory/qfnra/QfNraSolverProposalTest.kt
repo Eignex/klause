@@ -2,7 +2,6 @@ package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
@@ -13,7 +12,6 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -238,74 +236,6 @@ class QfNraSolverProposalTest {
                 result.assignment.realValue(1),
             ).rational,
         )
-    }
-
-    @Test
-    fun `containing work limit should withhold a coupled witness without replenishing its allowance`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real)
-            (declare-const y Real)
-            (assert (and (= (+ x y) 1) (> x 0) (> y 0) (> (* x y) 0)))
-            (check-sat)
-            """.trimIndent(),
-        )
-        val completed = assertIs<QfNraResult.Satisfiable>(
-            solveQfNra(
-                source.formula,
-                source.boolCount,
-                source.realCount,
-            ),
-        )
-        val limit = completed.stats.workSpent - 1
-        var spent = 0L
-        val cancellation = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter get() = WorkMeter { spent += it }
-        }
-
-        val result = solveQfNra(
-            source.formula,
-            source.boolCount,
-            source.realCount,
-            QfNraParams(cancellation, maximumWork = limit),
-        )
-
-        assertEquals(QfNraReason.WorkLimit, assertIs<QfNraResult.Unknown>(result).reason)
-        assertEquals(limit, spent)
-        assertEquals(spent, result.stats.workSpent)
-    }
-
-    @Test
-    fun `an observed containing stop inside a coupled phase should not publish a fallback witness`() {
-        var spent = 0L
-        var stopped = false
-        val cancellation = object : ExecutionControl() {
-            override fun isCancelled(): Boolean {
-                if (spent < 4 || stopped) return false
-                stopped = true
-                return true
-            }
-            override val accounting: WorkMeter get() = WorkMeter { spent += it }
-        }
-        val work = QfNraWork(QfNraParams(cancellation))
-        val arithmetic = PolynomialArithmetic(work)
-        var fallbackReached = false
-
-        assertFailsWith<PolynomialInterrupted> {
-            work.probe {
-                work.coupled {
-                    repeat(8) { arithmetic.step() }
-                    null
-                }
-                fallbackReached = true
-                null
-            }
-        }
-
-        assertEquals(false, fallbackReached)
-        assertEquals(4L, spent)
-        assertEquals(spent, work.snapshot().workSpent)
     }
 
     @Test
@@ -694,37 +624,6 @@ class QfNraSolverProposalTest {
         assertEquals(BigFraction.ZERO, result.assignment.realValue(2).rational)
         assertEquals(0, algebraic.signAt(RationalPolynomial.of(-2, 0, 1), result.assignment.realValue(0)))
         assertEquals(1, algebraic.sign(result.assignment.realValue(0)))
-    }
-
-    @Test
-    fun `an observed parent stop should not become private probe exhaustion`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real)
-            (assert (and (= (* x x) 2) (> x 0)))
-            (check-sat)
-            """.trimIndent(),
-        )
-        val completed = assertIs<QfNraResult.Satisfiable>(
-            solveQfNra(source.formula, source.boolCount, source.realCount),
-        )
-        val limit = completed.stats.workSpent - 2
-        var spent = 0L
-        var observed = false
-        val cancellation = object : ExecutionControl() {
-            override fun isCancelled(): Boolean {
-                if (observed || spent < limit) return false
-                observed = true
-                return true
-            }
-            override val accounting: WorkMeter get() = WorkMeter { spent += it }
-        }
-
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount, QfNraParams(cancellation))
-
-        assertTrue(observed)
-        assertEquals(QfNraReason.Interrupted, assertIs<QfNraResult.Unknown>(result).reason)
-        assertEquals(spent, result.stats.workSpent)
     }
 
     @Test

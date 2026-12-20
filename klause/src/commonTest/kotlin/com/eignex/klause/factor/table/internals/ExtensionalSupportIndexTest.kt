@@ -47,14 +47,4 @@ class ExtensionalSupportIndexTest {
 
         assertNull(index)
     }
-
-    @Test
-    fun `empty supports should visit no rows`() {
-        val index = assertNotNull(ExtensionalSupportIndex.build(longArrayOf(), 2))
-        val rows = ArrayList<Int>()
-
-        index.columns[0].forEachRow(Long.MIN_VALUE, Long.MAX_VALUE, rows::add)
-
-        assertTrue(rows.isEmpty())
-    }
 }

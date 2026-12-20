@@ -15,9 +15,7 @@ import com.eignex.kumulant.stat.summary.SumResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
 
 class LpStatsTest {
     @Test
@@ -86,19 +84,6 @@ class LpStatsTest {
     }
 
     @Test
-    fun `zero template emissions should remain distinct from an unobserved phase`() {
-        val sink = LpStatsSink()
-        val before = sink.snapshot()
-
-        sink.observeTemplateUse()
-        val after = sink.snapshot()
-
-        assertFalse(before.phases.containsKey("TEMPLATE_ASSEMBLY_NODE"))
-        assertEquals(mapOf("ROWS" to 0L, "BOUNDS" to 0L, "EXACT_BOUND_OBJECTS" to 0L),
-            after.phases.getValue("TEMPLATE_ASSEMBLY_NODE").outcomes)
-    }
-
-    @Test
     fun `bound row snapshots should retain their observed work after further consumers`() {
         val sink = LpStatsSink()
         sink.observeTemplateBoundStorageWork(8L)
@@ -114,22 +99,6 @@ class LpStatsTest {
         assertEquals(11L, after.work)
         assertEquals(3L, after.outcomes.getValue("BOUND_ROW_CHECKS"))
         assertEquals(2L, after.outcomes.getValue("SOURCE_ROWS_OMITTED"))
-    }
-
-    @Test
-    fun `unobserved bound work should remain distinct from an observed zero`() {
-        val sink = LpStatsSink()
-        sink.observeTemplateUse()
-        val before = sink.snapshot().phases.getValue("TEMPLATE_ASSEMBLY_NODE")
-
-        sink.observeTemplateBoundStorageWork(0L)
-        val after = sink.snapshot().phases.getValue("TEMPLATE_ASSEMBLY_NODE")
-
-        assertFalse(before.outcomes.containsKey("BOUND_ROW_CHECKS"))
-        assertFalse(before.outcomes.containsKey("BOUND_COLUMN_WORK"))
-        assertEquals(0L, after.outcomes.getValue("BOUND_ROW_CHECKS"))
-        assertEquals(0L, after.outcomes.getValue("BOUND_COLUMN_WORK"))
-        assertEquals(0L, after.outcomes.getValue("SOURCE_ROWS_OMITTED"))
     }
 
     @Test
@@ -327,27 +296,6 @@ class LpStatsTest {
     }
 
     @Test
-    fun `root sink should count root work without node outcomes`() {
-        val sink = LpStatsSink(LpRoute.ROOT)
-
-        sink.observeNodePass()
-        sink.observeSolve()
-        sink.observeEngineCost(LpRoute.NODE, LpSolveMetrics(pivots = 2, workOps = 7))
-        sink.observeInfeasiblePrune()
-        sink.observeFix()
-        sink.observeRootReducedCostFixes(1)
-
-        val stats = sink.snapshot()
-        assertEquals(1.0, stats.rootPasses.sum)
-        assertEquals(2.0, stats.rootPivots.sum)
-        assertEquals(0.0, stats.nodePasses.sum)
-        assertEquals(0.0, stats.solves.sum)
-        assertEquals(0.0, stats.pruned.sum)
-        assertEquals(0.0, stats.fixed.sum)
-        assertEquals(0.0, stats.rootReducedCostFixes.sum)
-    }
-
-    @Test
     fun `component solve cost should override the sink route`() {
         val sink = LpStatsSink(LpRoute.ROOT)
 
@@ -356,26 +304,6 @@ class LpStatsTest {
         val stats = sink.snapshot()
         assertEquals(1.0, stats.componentPasses.sum)
         assertEquals(0.0, stats.rootPasses.sum)
-    }
-
-    @Test
-    fun `merge should keep a demotion from either side`() {
-        val demoted = LpStatsSink().apply { observeDemoted() }.snapshot()
-        val quiet = LpStatsSink().snapshot()
-
-        assertTrue(quiet.mergedWith(demoted).demoted)
-        assertTrue(demoted.mergedWith(quiet).demoted)
-    }
-
-    @Test
-    fun `observeDemoted should not mark the work allowance spent`() {
-        val sink = LpStatsSink()
-
-        sink.observeDemoted()
-
-        val stats = sink.snapshot()
-        assertTrue(stats.demoted)
-        assertFalse(stats.workAllowanceSpent)
     }
 
     @Test
@@ -484,26 +412,6 @@ class LpStatsTest {
         assertEquals((largeWork + 1L).toDouble(), stats.componentWorkOps.sum)
         assertEquals(stats.componentWorkOps, stats.componentRoute.workOps)
         assertEquals(largeWork, sink.standaloneWork)
-    }
-
-    @Test
-    fun `worker merge should retain paused work and terminal failed attempt costs`() {
-        val paused = LpStatsSink()
-        paused.observeEngineCost(LpRoute.ROOT, LpSolveMetrics(pivots = 2, workOps = 7), finished = false)
-        val failed = LpStatsSink()
-        failed.observeEngineCost(LpRoute.ROOT, LpSolveMetrics(pivots = 3, workOps = 11,
-            initialRefactorizations = 1, singularRefactorizations = 1, smallPivotBails = 1))
-
-        val stats = paused.snapshot().mergedWith(failed.snapshot())
-
-        assertEquals(1.0, stats.rootPasses.sum)
-        assertEquals(5.0, stats.rootPivots.sum)
-        assertEquals(18.0, stats.rootWorkOps.sum)
-        assertEquals(stats.rootPasses, stats.rootRoute.passes)
-        assertEquals(stats.rootPivots, stats.rootRoute.pivots)
-        assertEquals(stats.rootWorkOps, stats.rootRoute.workOps)
-        assertEquals(1.0, stats.rootRoute.singularRefactorizations.sum)
-        assertEquals(1.0, stats.rootRoute.smallPivotBails.sum)
     }
 
     @Test

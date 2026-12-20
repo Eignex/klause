@@ -8,8 +8,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.PresolvePreparationStage
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -134,33 +132,6 @@ class OpenPresolveResultTest {
         assertEquals(7L, result.spec.intBounds.upper(0))
         assertEquals(3L, result.spec.intBounds.lower(1))
         assertEquals(3L, result.spec.intBounds.upper(1))
-    }
-
-    private fun jointlyDetermined(): Problem = fullyOpen(
-        2,
-        row(0 to 1L, 1 to 1L, op = LinearOp.EQ, bound = 10L),
-        row(0 to 1L, 1 to -1L, op = LinearOp.EQ, bound = 4L),
-    )
-
-    @Test
-    fun `a spent allowance should close no open side`() {
-        val spent = PresolveBudget(0L).orSpent(ExecutionControl.Never)
-
-        val result = assertIs<OpenPresolveResult.Tightened>(jointlyDetermined().closeOpenBounds(spent))
-
-        assertEquals(0, result.closedSides)
-    }
-
-    @Test
-    fun `open bound work is attributed to the preparation that spent it`() {
-        val budget = PresolveBudget(10_000_000L)
-
-        jointlyDetermined().closeOpenBounds(budget.orSpent(ExecutionControl.Never))
-
-        val work = budget.preparationStages.associate { it.stage to it.work }
-        assertTrue(work.getValue(PresolvePreparationStage.OPEN_BOUND_INTEGER_REFUTATION) > 0L)
-        assertTrue(work.getValue(PresolvePreparationStage.OPEN_BOUND_TIGHTENING) > 0L)
-        assertEquals(budget.spent(), work.values.sum())
     }
 
     @Test

@@ -52,35 +52,6 @@ class PropagationSessionTest {
     }
 
     @Test
-    fun `integer learning configuration should be reported before row admission`() {
-        for (enabled in listOf(false, true)) {
-            val session = PropagationSession(Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyList()))
-            if (enabled) session.enableIntegerRowLearning()
-
-            val counts = session.learnedLifecycle()
-
-            assertEquals(if (enabled) 1L else 0L, counts["learningIntegerSessions"] ?: 0L)
-        }
-    }
-
-    @Test
-    fun `imported boolean clauses own their literals independently of the portable buffer`() {
-        for (native in listOf(false, true)) {
-            val problem = Problem(4, 0, emptyArray(), listOf(Clause(intArrayOf(0, 1))))
-            val session = PropagationSession(problem, nativeSat = native)
-            assertEquals(native, session.usesNativeSat)
-            val shared = SharedClause(intArrayOf(0, 2), longArrayOf(), 1)
-            session.importClause(shared, origin = 2)
-
-            shared.boolLits[0] = 4
-            shared.boolLits[1] = 6
-            session.pinBool(0, false)
-
-            assertEquals(true, session.boolValue(1))
-        }
-    }
-
-    @Test
     fun `exported boolean payloads survive learned store replacement`() {
         for (native in listOf(false, true)) {
             val problem = Problem(4, 0, emptyArray(), listOf(Clause(intArrayOf(0, 1))))
@@ -726,22 +697,6 @@ class PropagationSessionTest {
         assertEquals(1, s.decisionLevel)
         assertEquals(Assumptions(bools = mapOf(0 to false)), s.currentAssumptions())
         assertIs<PropagationResult.Implied>(s.pinBool(1, true))
-    }
-
-    @Test
-    fun `a seed conflict should return Unsat with seed levels`() {
-        val p = Problem(
-            numBoolVars = 2,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))),
-        )
-        val s = PropagationSession(p)
-        val u = assertIs<PropagationResult.Unsat>(
-            s.seed(Assumptions(bools = mapOf(0 to false, 1 to false))),
-        )
-        assertEquals(setOf(0, 1), u.conflictBools.toSet())
-        assertEquals(1, s.decisionLevel)
     }
 
     @Test

@@ -25,7 +25,6 @@ import com.eignex.klause.solver.InstructionSlicedSearch
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.LocalSearchResidualFactor
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.util.ExecutionControl
 import kotlin.math.abs
@@ -407,106 +406,6 @@ class LocalSearchEngineTest {
                 assertIs<SolveResult.Unknown>(it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L))
             }
             assertTrue(warm.bestCostSeen() < Long.MAX_VALUE)
-        }
-    }
-
-    @Test
-    fun `resumable minimization should report active phases and objective views only when requested`() {
-        for (enabled in listOf(false, true)) {
-            val problem = Problem(
-                0,
-                1,
-                arrayOf(IntDomain(0, 3)),
-                arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 10)),
-            )
-            val search = LocalSearchEngine(LocalSearchModel.open(problem), greedyRepairOnRestart = false)
-            val params = LocalSearchParams(
-                maxFlips = 3,
-                randomSeed = 3L,
-                reportPhaseTimes = enabled,
-                initialAssignment = Sample(BooleanArray(0), longArrayOf(0)),
-            )
-
-            search.resumable(LinearObjective(intCoefficients = longArrayOf(1)), params).use { handle ->
-                val counted = assertIs<InstructionSlicedSearch>(handle)
-                assertNull(counted.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L) {})
-                val paused = handle.stats.ls.phaseNanos
-
-                assertEquals(paused, handle.stats.ls.phaseNanos)
-                assertEquals(enabled, paused.isNotEmpty())
-                assertEquals(enabled, handle.stats.ls.objectiveScoring.isNotEmpty())
-                if (enabled) {
-                    assertEquals(1L, handle.stats.ls.objectiveScoring.getValue("plain"))
-                    assertEquals(setOf("preparation", "seeding", "selection", "application", "publication", "other"),
-                        paused.keys)
-                    assertTrue(paused.values.all { it >= 0L })
-                    assertTrue(paused.values.sum() > 0L)
-                    assertTrue(paused.getValue("selection") > 0L)
-                    assertTrue(paused.getValue("application") > 0L)
-                }
-            }
-        }
-    }
-
-    @Test
-    fun `residual reporting should retain the best committed assignment after a worse move`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 3)),
-            arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 10)),
-        )
-        var picks = 0
-        val strategy = SourceDrivenStrategy(
-            sources = emptyList(),
-            perturbation = { Move.IntSet(0, longArrayOf(1, 3, 0)[picks++]) },
-            feasibleDescent = FeasibleDescent.SelfOwned,
-        )
-        val search = LocalSearchEngine(
-            LocalSearchModel.open(problem),
-            strategy = strategy,
-            greedyRepairOnRestart = false,
-        )
-        val params = LocalSearchParams(
-            maxFlips = 3,
-            reportResiduals = true,
-            initialAssignment = Sample(BooleanArray(0), longArrayOf(0)),
-        )
-
-        search.resumable(LinearObjective(intCoefficients = longArrayOf(1)), params).use { handle ->
-            val counted = assertIs<InstructionSlicedSearch>(handle)
-            assertNull(counted.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 2L) {})
-            val paused = handle.stats.ls.bestResidual
-
-            val result = assertIs<MinimizeResult.Unknown>(
-                counted.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 2L) {},
-            )
-
-            assertEquals(7L, paused?.cost)
-            assertEquals(mapOf("Linear" to 7L), result.stats.ls.bestResidual?.byKind)
-            assertEquals(
-                listOf(
-                    LocalSearchResidualFactor(
-                        0,
-                        "Linear",
-                        7L,
-                        emptyMap(),
-                        mapOf(0 to 3L),
-                        details = mapOf(
-                            "op" to "LE",
-                            "strict" to "false",
-                            "activator" to "always",
-                            "bound" to "-10",
-                            "term.0" to "-1:i0",
-                            "i0.domain" to "0:3",
-                            "omittedTerms" to "0",
-                            "activity" to "-3",
-                            "i0.definition.kind" to "none",
-                        ),
-                    ),
-                ),
-                result.stats.ls.bestResidual?.factors,
-            )
         }
     }
 

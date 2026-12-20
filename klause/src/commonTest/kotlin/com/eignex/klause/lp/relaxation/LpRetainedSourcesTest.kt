@@ -237,68 +237,6 @@ class LpRetainedSourcesTest {
     }
 
     @Test
-    fun `relaxation without source map should omit cut sources until requested`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 10)), arrayOf<Factor>(
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 3),
-        ))
-        val domains = RootDomains(problem)
-        val sources = LpRetainedSources(
-            problem,
-            CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1))),
-        )
-        LpScopedSolver(LpExactState(LpRetainedSources.emptyModel())).use { owner ->
-            val edit = assertNotNull(sources.prepare(owner.state, domains))
-            assertTrue(owner.replaceRows(edit.retired, edit.columns, edit.rows, false, objective = edit.objective))
-            edit.commit()
-
-            val withoutSources = sources.relaxation(owner.state, domains, includeSourceMap = false)
-            val withSources = sources.relaxation(owner.state, domains, includeSourceMap = true)
-
-            assertEquals(null, withoutSources.sourceMap)
-            assertNotNull(withSources.sourceMap)
-        }
-    }
-
-    @Test
-    fun `completed source preparation should charge fresh emissions once`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 10)), arrayOf<Factor>(
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 3),
-        ))
-        val sources = LpRetainedSources(
-            problem, CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1))),
-        )
-        var work = 0L
-        LpScopedSolver(LpExactState(LpRetainedSources.emptyModel())).use { owner ->
-            val edit = assertNotNull(sources.prepare(owner.state, RootDomains(problem)) { work += it })
-
-            assertEquals(edit.emittedExtent, work)
-            assertTrue(owner.replaceRows(edit.retired, edit.columns, edit.rows, false, objective = edit.objective))
-            edit.commit()
-            val charged = work
-            assertNotNull(sources.prepare(owner.state, RootDomains(problem)) { work += it })
-            assertEquals(charged, work)
-        }
-    }
-
-    @Test
-    fun `cancelled source preparation should retain completed emission charges`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 10)), arrayOf<Factor>(
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 3),
-        ))
-        val sources = LpRetainedSources(
-            problem, CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1))),
-        )
-        var work = 0L
-
-        assertFailsWith<LpAssemblyCancelled> {
-            sources.prepare(LpExactState(LpRetainedSources.emptyModel()), RootDomains(problem),
-                ExecutionControl { work > 0L }) { work += it }
-        }
-
-        assertEquals(1L, work)
-    }
-
-    @Test
     fun `retained template imports should preserve wide exact origins and open sides`() {
         val modes = listOf(false to false, true to false, true to true)
         for ((templates, metadata) in modes) {

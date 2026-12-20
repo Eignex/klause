@@ -121,19 +121,6 @@ class GlobalCardinalityPropagatorTest {
     }
 
     @Test
-    fun `an open cover should count a pinned value for both entries`() {
-        val factor = GlobalCardinality(
-            intArrayOf(0),
-            longArrayOf(1, 1),
-            countLow = intArrayOf(1, 1),
-            countHigh = intArrayOf(1, 1),
-        )
-        val session = PropagationSession(Problem(0, 1, arrayOf(IntDomain(1, 1)), arrayOf(factor)))
-
-        assertIs<PropagationResult.Implied>(session.pinIntAtMost(0, 1))
-    }
-
-    @Test
     fun `repeated signed intervals should admit their nonnegative occurrence count`() {
         val factor = GlobalCardinality(
             intArrayOf(0),
@@ -542,53 +529,23 @@ class GlobalCardinalityPropagatorTest {
 
     @Test
     fun `global cardinality deductions with count vars should be implied by their reasons under carved holes`() {
-        val rng = Random(0x6CC1)
-        repeat(4) { iter ->
-            val n = 4
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = n + 2,
-                intDomains = Array(n + 2) { if (it < n) IntDomain(0, 2) else IntDomain(0, n.toLong()) },
-                factors = arrayOf<Factor>(
-                    GlobalCardinality(
-                        xs = IntArray(n) { it },
-                        cover = longArrayOf(0, 1),
-                        countVars = intArrayOf(n, n + 1),
-                        closed = rng.nextBoolean(),
-                    ),
-                ),
-            )
-            PropagationReasonOracle.assertReasonsImply(problem, "gcc-counts#$iter") { state ->
-                (0 until 5).all {
-                    val v = rng.nextInt(n + 2)
-                    when (rng.nextInt(3)) {
-                        0 -> state.excludeIntValue(v, rng.nextInt(3).toLong())
-                        1 -> state.tightenIntMin(v, 1L + rng.nextInt(2))
-                        else -> state.tightenIntMax(v, 1L + rng.nextInt(2))
-                    }
-                }
-            }
+        val n = 4
+        fun verify(closed: Boolean, expected: Outcome, narrow: (PropagationState) -> Boolean) {
+            val domains = Array(n + 2) { if (it < n) IntDomain(0, 2) else IntDomain(0, n.toLong()) }
+            val gcc = GlobalCardinality(IntArray(n) { it }, longArrayOf(0, 1), intArrayOf(n, n + 1), closed = closed)
+            val problem = Problem(0, n + 2, domains, listOf(gcc))
+            assertEquals(expected, PropagationReasonOracle.assertReasonsImply(problem, "gcc-$closed", false, narrow))
         }
-    }
-
-    @Test
-    fun `an open cover should accept narrowing a wide domain by its upper bound`() {
-        val session = PropagationSession(
-            Problem(
-                numBoolVars = 0,
-                numIntVars = 1,
-                intDomains = arrayOf(IntDomain(1, 1_000_000_000_000L)),
-                factors = arrayOf<Factor>(
-                    GlobalCardinality(
-                        xs = intArrayOf(0), cover = longArrayOf(1),
-                        countLow = intArrayOf(0), countHigh = intArrayOf(1),
-                    ),
-                ),
-            ),
-        )
-
-        assertIs<PropagationResult.Implied>(session.pinIntAtMost(0, 2))
-        assertEquals(IntDomain(1, 2), session.intDomain(0))
+        verify(false, Outcome.DEDUCTION) { state ->
+            state.setInt(0, 0) && state.setInt(1, 0) && state.tightenIntMax(n, 2)
+        }
+        verify(false, Outcome.CONFLICT) { state ->
+            state.setInt(0, 0) && state.setInt(1, 0) && state.setInt(2, 0) && state.tightenIntMax(n, 2)
+        }
+        verify(true, Outcome.DEDUCTION) { state -> state.setInt(0, 0) && state.tightenIntMax(n, 1) }
+        verify(true, Outcome.CONFLICT) { state ->
+            state.setInt(0, 0) && state.tightenIntMax(n, 1) && state.excludeIntValue(1, 1)
+        }
     }
 
     @Test

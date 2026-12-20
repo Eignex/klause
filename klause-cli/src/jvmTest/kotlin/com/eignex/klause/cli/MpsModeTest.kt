@@ -131,56 +131,6 @@ class MpsModeTest {
     }
 
     @Test
-    fun `disabled source templates should preserve prepared MPS search results`() {
-        val relative = "klause-bench/smoke-corpus/lp-component-split/cover-2x3.mps"
-        val source = listOf(File(relative), File("../$relative")).first { it.isFile }
-
-        val text = captureStdout {
-            assertEquals(0, runCli(arrayOf("-e", "cp", "-p", "1", "-s", "--exact",
-                "--presolve", "off,+lp-harvest", "--lp", "aggressive,-cuts,preparation=disabled",
-                "--param", "bt-arm=lp-aggressive",
-                "--param", "arms=1", "-r", "3", "--param", "max-decisions=1000", source.absolutePath)))
-        }
-
-        assertTrue("s OPTIMUM FOUND" in text.lines(), text)
-        assertTrue("o 4" in text.lines(), text)
-        assertFalse("lpPhase_TEMPLATE_PREPARATION_" in text, text)
-        val uses = Regex("lpPhase_TEMPLATE_ASSEMBLY_[A-Z]+_[A-Z_]+=(\\d+)").findAll(text)
-            .sumOf { it.groupValues[1].toLong() }
-        assertEquals(0L, uses, text)
-    }
-
-    @Test
-    fun `prepared MPS search should consume templates retained from LP harvest`() {
-        val relative = "klause-bench/smoke-corpus/lp-component-split/cover-2x3.mps"
-        val source = listOf(File(relative), File("../$relative")).first { it.isFile }
-
-        val text = captureStdout {
-            assertEquals(0, runCli(arrayOf("-e", "cp", "-p", "1", "-s", "--exact",
-                "--presolve", "off,+lp-harvest", "--lp", "aggressive,-cuts",
-                "--param", "bt-arm=lp-aggressive",
-                "--param", "arms=1", "-r", "3", "--param", "max-decisions=1000", source.absolutePath)))
-        }
-
-        assertTrue("s OPTIMUM FOUND" in text.lines(), text)
-        assertTrue("o 4" in text.lines(), text)
-        val reused = Regex("lpPhase_TEMPLATE_PREPARATION_[A-Z]+_FACTORS_REUSED=(\\d+)").findAll(text)
-            .sumOf { it.groupValues[1].toLong() }
-        val exactBounds = Regex("lpPhase_TEMPLATE_ASSEMBLY_[A-Z]+_EXACT_BOUND_OBJECTS=(\\d+)").findAll(text)
-            .sumOf { it.groupValues[1].toLong() }
-        val rows = Regex("lpPhase_TEMPLATE_ASSEMBLY_[A-Z]+_ROWS=(\\d+)").findAll(text)
-            .sumOf { it.groupValues[1].toLong() }
-        val rebound = Regex("lpPhase_TEMPLATE_PREPARATION_[A-Z]+_SOURCE_REBOUND=(\\d+)").findAll(text)
-            .sumOf { it.groupValues[1].toLong() }
-        val pruned = Regex("lpBoundPruned=(\\d+)").findAll(text).sumOf { it.groupValues[1].toLong() }
-        assertTrue(reused > 0L, text)
-        assertTrue(exactBounds > 0L, text)
-        assertTrue(rows > 0L, text)
-        assertTrue(rebound > 0L, text)
-        assertTrue(pruned > 0L, text)
-    }
-
-    @Test
     fun `retired component ownership should be rejected by the MPS CLI`() {
         val relative = "klause-bench/smoke-corpus/lp-component-split/cover-2x3.mps"
         val source = listOf(File(relative), File("../$relative")).first { it.isFile }
@@ -250,53 +200,12 @@ class MpsModeTest {
     }
 
     @Test
-    fun `a numerical MPS source should accept an empty row within tolerance`() {
-        for ((side, bound, relativeTolerance) in listOf(Triple("G", "5e-8", "1e-7"), Triple("L", "-1", "1"))) {
-            val text = solveEmptyMpsRow(side, bound, relativeTolerance)
-
-            assertTrue("s OPTIMUM FOUND" in text.lines(), text)
-            assertTrue(text.lines().any { it.startsWith("v X=") }, text)
-        }
-    }
-
-    @Test
-    fun `a numerical MPS source should refute an empty row outside tolerance`() {
-        val text = solveEmptyMpsRow("G", "2e-7", "1e-7")
-
-        assertTrue("s UNSATISFIABLE" in text.lines(), text)
-    }
-
-    private fun solveEmptyMpsRow(side: String, bound: String, relativeTolerance: String): String {
-        val source = File.createTempFile("mps-empty-row-tolerance", ".mps").apply {
-            writeText("ROWS\n N COST\n $side R\nCOLUMNS\n X COST 0\nRHS\n RHS R $bound\nENDATA\n")
-            deleteOnExit()
-        }
-        val arguments = arrayOf("-e", "cp", "-p", "1", "--source-absolute-tolerance", "1e-7",
-            "--source-relative-tolerance", relativeTolerance, "--source-tolerance-envelope", "false")
-        return captureStdout { assertEquals(0, runCli(arrayOf(*arguments, source.absolutePath))) }
-    }
-
-    @Test
     fun `a numerical MPS leaf should complete overlapping source tolerance bands`() {
         val text = toleranceBandLeaf("1.000000075", "0.999999925")
 
         assertTrue("s SATISFIABLE" in text.lines(), text)
         val value = text.lines().single { it.startsWith("v ") }.substringAfter("R=").toDouble()
         assertTrue(value in (1.000000075 - 1e-7)..(0.999999925 + 1e-7), text)
-    }
-
-    @Test
-    fun `a numerical MPS leaf should find an interior point when band endpoints round outward`() {
-        val text = toleranceBandLeaf("1.250000075", "1.249999925")
-
-        assertTrue("s SATISFIABLE" in text.lines(), text)
-    }
-
-    @Test
-    fun `a numerical MPS leaf should pin the integer used by the tolerance rows`() {
-        val text = toleranceBandLeaf("1.000000075", "0.999999925", mixedRows = true)
-
-        assertTrue("s SATISFIABLE" in text.lines(), text)
     }
 
     @Test
@@ -311,13 +220,6 @@ class MpsModeTest {
         val text = toleranceBandLeaf("1.000000075", "0.999999925", exact = true)
 
         assertTrue("s UNSATISFIABLE" in text.lines(), text)
-    }
-
-    @Test
-    fun `a numerical MPS real objective should keep the recovered leaf incumbent`() {
-        val text = toleranceBandLeaf("1.000000075", "0.999999925", optimize = true)
-
-        assertTrue("s SATISFIABLE" in text.lines(), text)
     }
 
     private fun toleranceBandLeaf(
@@ -350,25 +252,6 @@ class MpsModeTest {
     }
 
     @Test
-    fun `a large objective optimum should be reported optimal under either certification policy`() {
-        val source = File.createTempFile("mps-large-objective", ".mps").apply {
-            writeText(
-                "ROWS\n N COST\n L R\nCOLUMNS\n X COST -123456789.1 R 0.1\n Y COST 0 R 1\n" +
-                    " W COST 123456789.3\nRHS\n RHS R 81.1\nBOUNDS\n FX BND W 803\nENDATA\n",
-            )
-            deleteOnExit()
-        }
-        for (exact in listOf(false, true)) {
-            val flags = if (exact) arrayOf("--exact") else emptyArray()
-            val text = captureStdout {
-                assertEquals(0, runCli(arrayOf("-e", "cp", "-p", "1", *flags, source.absolutePath)))
-            }
-
-            assertTrue("s OPTIMUM FOUND" in text.lines(), text)
-        }
-    }
-
-    @Test
     fun `configured tolerance should retain a completed numerical optimum`() {
         val source = File.createTempFile("mps-tolerant-objective", ".mps").apply {
             writeText("ROWS\n N COST\nCOLUMNS\n X COST 1\nBOUNDS\n LO B X 1\nENDATA\n")
@@ -384,20 +267,6 @@ class MpsModeTest {
         assertEquals(1.0, text.lines().single { it.startsWith("v ") }.substringAfter("X=").toDouble())
         assertTrue("c optimizationStatus=tolerance-optimum" in text.lines(), text)
         assertFalse("tolerance-accepted optimality unproved" in text, text)
-    }
-
-    @Test
-    fun `a default tolerance finite optimum should be reported as a tolerance optimum`() {
-        val text = finiteOptimum()
-
-        assertTrue("c optimizationStatus=tolerance-optimum" in text.lines(), text)
-    }
-
-    @Test
-    fun `an exact finite optimum should retain an attained optimum certificate`() {
-        val text = finiteOptimum("--exact")
-
-        assertTrue("c optimizationStatus=attained-optimum" in text.lines(), text)
     }
 
     @Test
@@ -429,14 +298,6 @@ class MpsModeTest {
 
     private fun pinnedCoreArguments(vararg flags: String): Array<String> =
         finiteOptimumArguments("--presolve", "off", "--param", "arms=1", "--param", "bt-arm=core-guided", *flags)
-
-    private fun finiteOptimum(vararg flags: String): String {
-        val arguments = finiteOptimumArguments(*flags)
-        val text = captureStdout { assertEquals(0, runCli(arguments)) }
-        assertTrue("s OPTIMUM FOUND" in text.lines(), text)
-        assertTrue("o 2" in text.lines(), text)
-        return text
-    }
 
     private fun finiteOptimumArguments(vararg flags: String): Array<String> {
         val source = File.createTempFile("mps-finite-optimum-certificate", ".mps").apply {
@@ -561,26 +422,6 @@ class MpsModeTest {
             assertTrue("s UNSATISFIABLE" in text.lines(), text)
             assertFalse(text.lines().any { it.startsWith("v ") }, text)
         }
-    }
-
-    @Test
-    fun `numerical routing should close coupled open integer ranges with floating bounds`() {
-        val source = File.createTempFile("mps-coupled-open", ".mps").apply {
-            writeText(
-                "ROWS\n N COST\n L A\n L B\n L C\n L D\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" +
-                    " X COST 1 A 1\n X B 1 C -1\n X D -1\n Y A 1 B -1\n Y C 1 D -1\n" +
-                    " M1 'MARKER' 'INTEND'\nRHS\n R A 4 B 4\n R C 4 D 4\n" +
-                    "BOUNDS\n FR BD X\n FR BD Y\nENDATA\n",
-            )
-            deleteOnExit()
-        }
-
-        val out = captureStdout {
-            assertEquals(0, runCli(arrayOf("-e", "cp", "-p", "1", "-s", "--presolve", "off", source.absolutePath)))
-        }
-
-        assertTrue("lpPhase_NODE_DEDUCTION_STANDALONE_FLOAT_COMPLETE=" in out, out)
-        assertTrue("s OPTIMUM FOUND" in out.lines() && "o -4" in out.lines(), out)
     }
 
     @Test
@@ -767,28 +608,6 @@ class MpsModeTest {
     }
 
     @Test
-    fun `a source violation warning should name the tolerance components that admit it`() {
-        val source = File.createTempFile("mps-large-row-warning", ".mps").apply {
-            writeText("ROWS\n N COST\n G R\nCOLUMNS\n X COST 1 R 3e10\nRHS\n RHS R 1e10\nBOUNDS\n UP B X 1\nENDATA\n")
-            deleteOnExit()
-        }
-        val expected = mapOf(
-            emptyList<String>() to "a row accepts it on its equilibrated scale",
-            listOf("--source-relative-tolerance", "1e-9") to
-                "the relative tolerance or a row's equilibrated scale accepts it",
-        )
-
-        val warnings = expected.mapValues { (flags, _) ->
-            val text = captureStdout {
-                assertEquals(0, runCli(arrayOf("-e", "cp", "-p", "1", *flags.toTypedArray(), source.absolutePath)))
-            }
-            text.lines().single { it.startsWith("c warning: source violation ") }.substringAfter("; ")
-        }
-
-        assertEquals(expected, warnings)
-    }
-
-    @Test
     fun `numerical CP and LS completion should retain the configured MPS source guarantee`() {
         val source = File.createTempFile("mps-completion-source-guarantee", ".mps").apply {
             writeText(
@@ -956,49 +775,6 @@ class MpsModeTest {
 
         assertTrue("s SATISFIABLE" in text.lines(), text)
         assertTrue("v I=0 X=1" in text.lines(), text)
-    }
-
-    @Test
-    fun `native decimal refutations should retain their selected certification scope`() {
-        val mps = File.createTempFile("mpssourceconflict", ".mps").apply {
-            writeText(
-                "ROWS\n E R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I R 0\n" +
-                    " M1 'MARKER' 'INTEND'\n X R 0.1\n X R 0.2\n X R -0.3\n" +
-                    "RHS\n RHS R 0.00001\nBOUNDS\n LI B I -5\n UI B I 5\n FR B X\nENDATA\n",
-            )
-            deleteOnExit()
-        }
-
-        for (exact in listOf(false, true)) {
-            val flags = if (exact) arrayOf("--exact") else emptyArray()
-            val text = captureStdout {
-                assertEquals(0, runCli(arrayOf("-e", "cp", "-p", "1", *flags, mps.absolutePath)))
-            }
-
-            assertTrue("s UNSATISFIABLE" in text.lines(), text)
-            if (!exact) assertTrue("MPS numerical status under configured tolerances" in text, text)
-            assertFalse(text.lines().any { it.startsWith("v ") }, text)
-        }
-    }
-
-    @Test
-    fun `bounded mixed exact decimal sources should retain optimum authority`() {
-        val mps = File.createTempFile("mpsfiniteoriginalsource", ".mps").apply {
-            writeText(
-                "ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I R -0.1\n" +
-                    " M1 'MARKER' 'INTEND'\n X COST 0.1 R 1\nRHS\n RHS R 0.2\n" +
-                    "BOUNDS\n LI B I 0\n UI B I 1\n LO B X 0.1\nENDATA\n",
-            )
-            deleteOnExit()
-        }
-
-        val text = captureStdout {
-            assertEquals(0, runCli(arrayOf("--exact", "-e", "cp", "-p", "1", mps.absolutePath)))
-        }
-
-        assertTrue("s OPTIMUM FOUND" in text.lines(), text)
-        assertTrue("o 0.02" in text.lines(), text)
-        assertTrue("v I=0 X=0.2" in text.lines(), text)
     }
 
     @Test

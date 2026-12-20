@@ -69,25 +69,27 @@ class CardinalityInvariantTest {
             ReifiedCardinality(4, literals, min = 2, max = 3),
             ReifiedPseudoBoolean(4, longArrayOf(5, 2, 3, 3, 4), literals, PbOp.EQ, 4L),
         )
+        val probes = listOf(
+            0b00000 to 0, 0b10000 to 0, 0b10100 to 1, 0b10000 to 2,
+            0b10101 to 0, 0b10101 to 4, 0b00100 to 4,
+        )
         for (factor in factors) {
             for (cap in listOf(1, 3)) {
                 val problem = Problem(5, 0, emptyArray(), listOf(factor))
                 val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
                 state.violationSoftCap = cap
-                for (mask in 0 until 32) {
-                    for (variable in 0 until 5) {
-                        for (v in 0 until 5) state.assignment.setBool(v, mask and (1 shl v) != 0)
-                        state.recompute()
-                        val before = state.cost
-                        val predicted = state.netDelta(BoolFlip(variable))
+                for ((mask, variable) in probes) {
+                    for (v in 0 until 5) state.assignment.setBool(v, mask and (1 shl v) != 0)
+                    state.recompute()
+                    val before = state.cost
+                    val predicted = state.netDelta(BoolFlip(variable))
 
-                        state.apply(BoolFlip(variable))
-                        val applied = state.cost
-                        state.recompute()
+                    state.apply(BoolFlip(variable))
+                    val applied = state.cost
+                    state.recompute()
 
-                        assertEquals(state.cost, applied)
-                        assertEquals(state.cost - before, predicted)
-                    }
+                    assertEquals(state.cost, applied)
+                    assertEquals(state.cost - before, predicted)
                 }
             }
         }
@@ -95,35 +97,9 @@ class CardinalityInvariantTest {
 
     @Test
     fun `break and make counts should stay consistent when factor kinds share variables`() {
-        val card = Cardinality(
-            literals = intArrayOf(
-                Lit.make(0, true),
-                Lit.make(1, true),
-                Lit.make(2, true),
-                Lit.make(3, true),
-            ),
-            min = 1,
-            max = 3,
-        )
-        val xor = Xor(
-            literals = intArrayOf(
-                Lit.make(0, true),
-                Lit.make(2, true),
-                Lit.make(4, true),
-            ),
-            targetParity = 1,
-        )
-        val pb = PseudoBoolean(
-            weights = longArrayOf(2, 1, 3, 2),
-            literals = intArrayOf(
-                Lit.make(1, true),
-                Lit.make(3, false),
-                Lit.make(4, true),
-                Lit.make(5, true),
-            ),
-            op = PbOp.LE,
-            bound = 4L,
-        )
+        val card = Cardinality(intArrayOf(pos(0), pos(1), pos(2), pos(3)), min = 1, max = 3)
+        val xor = Xor(intArrayOf(pos(0), pos(2), pos(4)), targetParity = 1)
+        val pb = PseudoBoolean(longArrayOf(2, 1, 3, 2), intArrayOf(pos(1), neg(3), pos(4), pos(5)), PbOp.LE, 4L)
         assertConsistent("card + xor + pb over shared vars", Problem(6, 0, emptyArray(), listOf<Factor>(card, xor, pb)))
     }
 

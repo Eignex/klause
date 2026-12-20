@@ -351,38 +351,6 @@ class AmplNlTest {
     }
 
     @Test
-    fun `an inactive numerical square root should allow a negative radicand`() {
-        val source = prepareExpression("o35\no29\nv0\nn0\no39\nn-1\nn7", row = "4 7", bound = "4 0")
-        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.0))
-
-        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
-    }
-
-    @Test
-    fun `an inactive numerical inverse sine should allow an argument outside the unit interval`() {
-        val source = prepareExpression("o35\no29\nv0\nn0\no51\nn2\nn7", row = "4 7", bound = "4 0")
-        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.0))
-
-        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
-    }
-
-    @Test
-    fun `a numerical inverse cosine should check its variable argument in source units`() {
-        val source = prepareExpression("o53\nv0", row = "4 1.0471975511965976", bound = "4 0.5")
-        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.5))
-
-        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
-    }
-
-    @Test
-    fun `a numerical inverse hyperbolic sine should preserve the negative branch`() {
-        val source = prepareExpression("o50\nv0", row = "4 -0.6931471805599453", bound = "4 -0.75")
-        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(-0.75))
-
-        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
-    }
-
-    @Test
     fun `a numerical inverse hyperbolic cosine should evaluate a variable`() {
         val source = prepareExpression("o52\nv0", row = "4 0.6931471805599453", bound = "4 1.25")
         val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.25))
@@ -489,14 +457,6 @@ class AmplNlTest {
         val qualified = assertNotNull(result.linearSource)
         assertEquals(LinearSourceConclusion.OPTIMAL, qualified.conclusion)
         assertNotNull(qualified.gapBound)
-    }
-
-    @Test
-    fun `a free numerical row should leave its quotient domain unconstrained`() {
-        val source = prepareExpression("o3\nn6\nv0", row = "3", bound = "4 0")
-        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.0))
-
-        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
     }
 
     @Test

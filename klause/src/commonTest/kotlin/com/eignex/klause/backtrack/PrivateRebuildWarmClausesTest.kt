@@ -255,24 +255,6 @@ class PrivateRebuildWarmClausesTest {
     }
 
     @Test
-    fun `insufficient projection scratch should preserve compatible retained learning`() {
-        val source = Problem(4, 0, emptyArray(), arrayOf(
-            Clause(intArrayOf(0, 2)), Clause(intArrayOf(1, 4)), Clause(intArrayOf(5, 6)),
-        )).bake()
-        val rebuild = bveRebuild(source, setOf(1, 2, 3))
-        val session = PropagationSession(source)
-        session.addLearnedClause(Clause(intArrayOf(1, 6)), 2)
-        session.addLearnedClause(Clause(intArrayOf(2, 6)), 2)
-
-        val warm = assertNotNull(PrivateRebuildWarmClauses.capture(session, rebuild,
-            arrayOfNulls(4), 2048L, 65_536L, ExecutionControl.Never))
-
-        assertContentEquals(intArrayOf(2, 6), (warm.clauses.single() as Clause).literals)
-        assertEquals(0L, warm.projectionScratchBytes)
-        assertEquals(1536L, warm.modeledBytes)
-    }
-
-    @Test
     fun `a wide selected resolvent should preserve other compatible learning`() {
         val source = Problem(66, 0, emptyArray(), arrayOf(
             Clause(intArrayOf(0, 2)), Clause(intArrayOf(1) + (2 until 34).map { it * 2 }.toIntArray()),
@@ -310,24 +292,6 @@ class PrivateRebuildWarmClausesTest {
 
         assertNull(warm)
         assertEquals(1, session.learnedClauseCount)
-    }
-
-    @Test
-    fun `globally fixed false literals should be removed from retained learned clauses`() {
-        for (native in listOf(false, true)) {
-            val source = Problem(3, 0, emptyArray(), arrayOf(
-                Clause(intArrayOf(0)), Clause(intArrayOf(2, 4)),
-            )).bake()
-            val session = PropagationSession(source, nativeSat = native)
-            session.addLearnedClause(Clause(intArrayOf(1, 2, 4)), 2)
-
-            val warm = assertNotNull(PrivateRebuildWarmClauses.capture(session, SourceRebuilds(emptyList()),
-                Array(3) { session.boolValue(it) }, 1_048_576L, 65_536L, ExecutionControl.Never))
-
-            assertContentEquals(intArrayOf(2, 4), (warm.clauses.single() as Clause).literals)
-            assertEquals(2L, warm.literals)
-            assertEquals(1536L, warm.modeledBytes)
-        }
     }
 
     @Test

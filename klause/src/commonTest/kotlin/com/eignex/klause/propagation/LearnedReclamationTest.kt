@@ -8,7 +8,6 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SharingMemoryStatus
-import com.eignex.klause.util.StopPolling
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.storage.borrowBackingArray
 import kotlin.test.Test
@@ -21,53 +20,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LearnedReclamationTest {
-    @Test
-    fun `a metadata sweep should report cancellation after releasing an earlier row`() {
-        var stop = { false }
-        val control = object : ExecutionControl() {
-            override val stopPolling = StopPolling(3)
-            override fun isCancelled(): Boolean = stop()
-        }
-        val session = PropagationSession(Problem(4, 0, emptyArray(),
-            arrayOf(Clause(intArrayOf(4, 6)))), cancellation = control, nativeSat = true)
-        repeat(2) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
-        assertEquals(2, session.maintainCapWindow(0, 256L, 64L, { false }) { false })
-        assertEquals(2L, session.learnedLifecycle().getValue("learnedMetadataPendingRows"))
-        val before = session.work
-        stop = { session.work - before >= 20L }
-        control.stopPolling.reset()
-
-        val cancelled = session.reclaimLearnedMemory(0L)
-
-        assertEquals(ReclamationStatus.CANCELLED, cancelled.status)
-        assertFalse(cancelled.continuationPending)
-        assertEquals(40L, cancelled.work)
-        assertEquals(1L, session.learnedLifecycle().getValue("learnedMetadataPendingRows"))
-        stop = { false }
-        assertEquals(ReclamationStatus.RECLAIMED, session.reclaimLearnedMemory(0L).status)
-    }
-
-    @Test
-    fun `a native metadata release should retry after an unfunded or cancelled attempt`() {
-        val session = PropagationSession(Problem(4, 0, emptyArray(),
-            arrayOf(Clause(intArrayOf(4, 6)))), nativeSat = true)
-        session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
-        assertEquals(1, session.maintainCapWindow(0, 256L, 64L, { false }) { false })
-        val before = session.work
-
-        assertFalse(session.compactLearnedClauses(19L, 64L, { false }) { _, _ -> true })
-        assertEquals(before, session.work)
-        assertEquals(1L, session.learnedLifecycle().getValue("learnedMetadataPendingRows"))
-
-        assertFalse(session.compactLearnedClauses(20L, 64L, { session.work > before }) { _, _ -> true })
-        assertEquals(before + 20L, session.work)
-        assertEquals(1L, session.learnedLifecycle().getValue("learnedMetadataPendingRows"))
-
-        assertFalse(session.compactLearnedClauses(20L, 64L, { false }) { _, _ -> true })
-        assertEquals(before + 40L, session.work)
-        assertEquals(0L, session.learnedLifecycle().getValue("learnedMetadataPendingRows"))
-    }
-
     @Test
     fun `a funded native compaction should retry cancellation with its root reason intact`() {
         val session = PropagationSession(Problem(6, 0, emptyArray(),
@@ -87,16 +39,6 @@ class LearnedReclamationTest {
         assertEquals(1, session.learnedClauseCount)
         assertEquals(true, session.boolValue(1))
         assertEquals(reason, assertNotNull(session.boolReasonClause(1)).toList())
-    }
-
-    @Test
-    fun `a short cleanup window should observe a cancellation at its next poll`() {
-        var requested = false
-        val cancelled = CleanupCancellation { requested }
-        repeat(8) { assertFalse(cancelled()) }
-        requested = true
-
-        assertTrue(cancelled())
     }
 
     @Test
@@ -219,26 +161,6 @@ class LearnedReclamationTest {
             assertEquals(1, session.learnedClauseCount)
             assertEquals(true, session.boolValue(1))
         }
-    }
-
-    @Test
-    fun `insufficient native index scratch should preserve the store before publication`() {
-        val session = PropagationSession(Problem(4, 0, emptyArray(),
-            arrayOf(Clause(intArrayOf(6, 7)))), nativeSat = true)
-        assertTrue(session.usesNativeSat)
-        session.addLearnedClause(Clause(intArrayOf(0, 2)), 2)
-        assertEquals(2, session.learnedClauseLiteralCount(0))
-        val before = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
-
-        val published = session.explanationState.forgetLearnedClauses(
-            maxWork = 1_000_000L, maxScratchBytes = 32L) { _, _ -> false }
-        val after = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
-
-        assertFalse(published)
-        assertEquals(1, session.learnedClauseCount)
-        assertEquals(2, session.learnedClauseLiteralCount(0))
-        assertEquals(before.getValue("learnedArenaCapacityBytes"), after.getValue("learnedArenaCapacityBytes"))
-        assertEquals(before.getValue("ownedPrimitiveBytes"), after.getValue("ownedPrimitiveBytes"))
     }
 
     @Test

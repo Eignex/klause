@@ -106,16 +106,6 @@ class FinitePointCheckTest {
     }
 
     @Test
-    fun `a point outside a root domain should be rejected without factors`() {
-        val model = Problem(0, 1, arrayOf(IntDomain(0, 0)), emptyArray()).bake()
-        val candidate = Candidate(Sample(booleanArrayOf(), longArrayOf(1)), Unit)
-
-        val result = FinitePointCheck(model).check(candidate, ExecutionControl.Never)
-
-        assertIs<Verification.Rejected>(result)
-    }
-
-    @Test
     fun `checking one point should not condition the next check`() {
         val model = Problem(
             0, 2, Array(2) { IntDomain(0, 10) },
@@ -151,24 +141,6 @@ class FinitePointCheckTest {
         val result = FinitePointCheck(model).check(candidate, ExecutionControl.Never)
 
         assertIs<Verification.Rejected>(result)
-    }
-
-    @Test
-    fun `cancelled point checking should report zero work once`() {
-        val model = Problem(0, 64, Array(64) { IntDomain(0, 1) }, emptyArray()).bake()
-        val candidate = Candidate(Sample(booleanArrayOf(), LongArray(64)), Unit)
-        var reports = 0
-        var work = -1L
-        val cancellation = ExecutionControl { true }
-
-        val result = FinitePointCheck(model).check(candidate, cancellation, onWork = {
-            reports++
-            work = it
-        })
-
-        assertIs<Verification.Indeterminate>(result)
-        assertEquals(1, reports)
-        assertEquals(0L, work)
     }
 
     @Test

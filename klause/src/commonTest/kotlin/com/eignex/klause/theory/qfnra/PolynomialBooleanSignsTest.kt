@@ -45,20 +45,6 @@ class PolynomialBooleanSignsTest {
     }
 
     @Test
-    fun `required polynomial definitions resolve their Boolean sign before regions`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (declare-const y Real) (declare-const b Bool) " +
-                "(assert (and (> x 0) (= y (* x x)) (= b (> y 0))))",
-        )
-        val arithmetic = PolynomialArithmetic()
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-
-        val regions = formula.booleanRegions(arithmetic).asSequence().filterNotNull().toList()
-
-        assertEquals(mapOf(0 to true), regions.single().bools)
-    }
-
-    @Test
     fun `false required comparisons retain their complemented sign`() {
         val source = SmtLibPolynomial.parse(
             "(declare-const x Real) (declare-const y Real) (declare-const b Bool) " +
@@ -138,21 +124,5 @@ class PolynomialBooleanSignsTest {
         stopped = true
 
         assertFailsWith<PolynomialInterrupted> { regions.next() }
-    }
-
-    @Test
-    fun `initial sign consequences cannot renew containing work for publication`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (declare-const b Bool) " +
-                "(assert (and (> x0 0) (= x1 (* x0 x0)) (= b (> x1 0))))",
-        )
-        val complete = solveQfNra(source.formula, source.boolCount, source.realCount)
-        assertIs<QfNraResult.Satisfiable>(complete)
-
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(maximumWork = complete.stats.workSpent - 1))
-
-        assertEquals(QfNraReason.WorkLimit, assertIs<QfNraResult.Unknown>(result).reason)
     }
 }

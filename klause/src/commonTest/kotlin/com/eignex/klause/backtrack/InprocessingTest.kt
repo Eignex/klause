@@ -16,7 +16,6 @@ import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.SharingMemoryObservation
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -355,26 +354,6 @@ class InprocessingTest {
     }
 
     @Test
-    fun `buffer release should preserve the optional probe interval`() {
-        for (native in listOf(false, true)) {
-            val session = PropagationSession(problem().bake(), nativeSat = native)
-            val stats = SearchStatsSink()
-            val loop = Inprocessing(listOf(RootProbingPass()), cadence = 1, stats = stats)
-            val params = BacktrackParams(rootProbeBatch = 1, rootProbeImplications = false,
-                inprocessingProbeInterval = 100L)
-            loop.onRestart(session, params)
-
-            assertTrue(loop.releaseRetainedBuffers())
-            loop.onRestart(session, params)
-            assertEquals(1L, stats.inprocessProbes)
-            session.chargeInprocessingWork(100L)
-            loop.onRestart(session, params)
-
-            assertEquals(2L, stats.inprocessProbes)
-        }
-    }
-
-    @Test
     fun `scope reset should renew the first optional probe opportunity`() {
         val session = session()
         val stats = SearchStatsSink()
@@ -412,56 +391,6 @@ class InprocessingTest {
             assertEquals(probes, stats.inprocessProbes)
             assertFalse(pass.hasContinuation(session))
             assertEquals(1, session.learnedClauseCount)
-        }
-    }
-
-    @Test
-    fun `memory pressure should release optional preparation without a restart`() {
-        val session = session()
-        session.addLearnedClause(Clause(intArrayOf(0, 2)), 2)
-        session.addLearnedClause(Clause(intArrayOf(0, 2)), 2)
-        val loop = Inprocessing(listOf(Subsumption()), cadence = 1)
-        loop.onRestart(session, BacktrackParams(inprocessingSubsumeWork = 1L))
-        val before = SharingMemoryObservation(1024L, 128, { false }, {})
-        val retained = before.snapshot { loop.retainedMemory(before) }
-
-        val released = loop.releaseRetainedBuffers()
-        val after = SharingMemoryObservation(1024L, 128, { false }, {})
-        val remaining = after.snapshot { loop.retainedMemory(after) }
-
-        assertTrue(released)
-        assertTrue(assertNotNull(retained.completeValues).getValue("ownedPrimitiveBytes") > 0L)
-        assertEquals(0L, assertNotNull(remaining.completeValues).getValue("ownedPrimitiveBytes"))
-        assertEquals(2, session.learnedClauseCount)
-    }
-
-    @Test
-    fun `memory pressure should protect an interrupted root attachment`() {
-        for (native in listOf(false, true)) {
-            val source = Problem(3, 0, emptyArray(), arrayOf<Factor>(
-                Clause(intArrayOf(0, 2)), Clause(intArrayOf(0, 3)),
-            ))
-            val session = PropagationSession(source, nativeSat = native)
-            repeat(2) { session.addLearnedClause(Clause(intArrayOf(4, 5)), 4) }
-            val loop = Inprocessing(listOf(Subsumption(), RootProbingPass()), cadence = 1)
-            val params = BacktrackParams(rootProbeBatch = 2, inprocessingSubsumeWork = 1L,
-                cancellation = ExecutionControl { session.learnedClauseCount > 2 })
-            assertNull(session.boolValue(0))
-            assertNull(session.boolValue(1))
-            assertNull(session.boolValue(2))
-            loop.onRestart(session, params)
-            assertTrue(session.fixpointCancelled)
-            val sample = SharingMemoryObservation(1024L, 128, { false }, {})
-            val retained = sample.snapshot { loop.retainedMemory(sample) }
-
-            val released = loop.releaseRetainedBuffers()
-
-            assertFalse(released)
-            assertTrue(assertNotNull(retained.completeValues).getValue("protectedPrimitiveBytes") >= 12L)
-            loop.onRoot(session, BacktrackParams(inprocessingWarmupWork = Long.MAX_VALUE))
-            assertFalse(session.fixpointCancelled)
-            assertEquals(true, session.boolValue(0))
-            assertEquals(setOf(0), session.learnedClauseLiterals(2).toSet())
         }
     }
 

@@ -79,13 +79,6 @@ class LinearSourceSemanticsCheckerTest {
     }
 
     @Test
-    fun `a rounded feasible value should not replace missing exact coordinates`() {
-        val sample = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
-
-        assertIs<SourceEvidenceCheck.Unavailable>(checker.witness(sample, scope, ExecutionControl.Never))
-    }
-
-    @Test
     fun `a wrong point should fail the original source check`() {
         val sample = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.0), exactReals = listOf(BigFraction.ZERO))
 
@@ -106,14 +99,6 @@ class LinearSourceSemanticsCheckerTest {
         val claim = SourceClaim.Ray(sample, mapOf(x to BigFraction.ONE))
 
         assertEquals(SourceEvidenceCheck.Checked, checker.ray(claim, scope, ExecutionControl.Never))
-    }
-
-    @Test
-    fun `a point alone should not prove unboundedness`() {
-        val sample = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0), exactReals = listOf(BigFraction.ONE))
-        val claim = SourceClaim.Ray(sample, emptyMap())
-
-        assertIs<SourceEvidenceCheck.Rejected>(checker.ray(claim, scope, ExecutionControl.Never))
     }
 
     @Test

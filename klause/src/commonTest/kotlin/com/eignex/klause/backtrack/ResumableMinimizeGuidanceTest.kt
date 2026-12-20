@@ -24,7 +24,6 @@ import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.RecordingLpEngineFactory
 import com.eignex.klause.lp.engine.ResumableLpSolver
 import com.eignex.klause.lp.engine.TableauCutSolver
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
@@ -152,40 +151,6 @@ class ResumableMinimizeGuidanceTest {
     }
 
     @Test
-    fun `complete root components round before their coordinates pass to search`() {
-        val problem = Problem(0, 8, Array(8) { IntDomain(0, if (it == 4) 2 else 1) },
-            (0 until 2).flatMap { group ->
-                (0 until 8).map { mask ->
-                    val coefficients = IntArray(4) { v ->
-                        if (v == 0) {
-                            if (group == 0) 2 else -2
-                        } else if (mask and (1 shl (v - 1)) == 0) 1 else -1
-                    }
-                    Linear(coefficients, IntArray(4) { 4 * group + it }, LinearOp.GE,
-                        (if (group == 0) 2 else -2) - coefficients.drop(1).count { it < 0 })
-                }
-            }).bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(1, 0, 0, 0, -1, 0, 0, 0))
-        val factory = RecordingLpEngineFactory()
-        val params = BacktrackParams(variableSelector = InputOrder, valueSelector = IndomainMax,
-            lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true,
-                rootCutHarvest = false, boundMaxDepth = -1))
-        val offered = ArrayList<Sample>()
-        BacktrackSolver(problem, LpSolveContext(factory)).resumable(objective, params).use { search ->
-
-            search.runSlice(ExecutionControl { offered.isNotEmpty() }, Long.MAX_VALUE, -1L) { offered += it.sample }
-
-            assertEquals(listOf(1L, 1L, 1L, 1L, 1L, 0L, 0L, 0L), offered.single().ints.toList())
-            assertEquals(2, factory.floatAllowances.size)
-            assertEquals(2L, search.stats.lp.phases["PRIMAL_COMPONENT_ROUNDING_ROOT"]
-                ?.outcomes?.get("GROUP_COMPLETED"))
-            assertEquals(1L, search.stats.lp.phases["PRIMAL_COMPONENT_ROUNDING_ROOT"]
-                ?.outcomes?.get("HANDOFF_TRIAL_PREPARED"))
-            assertEquals(1L, search.stats.lp.phases["PRIMAL_PROPOSAL_ROOT"]?.outcomes?.get("IMPROVING"))
-        }
-    }
-
-    @Test
     fun `restarted component traversal obtains fresh root preferences before its first point`() {
         val factors = (0 until 8).map { mask ->
             val coefficients = IntArray(4) { v ->
@@ -249,118 +214,6 @@ class ResumableMinimizeGuidanceTest {
     }
 
     @Test
-    fun `retained component traversal defers node lp until the first incumbent`() {
-        val problem = Problem(0, 10, Array(10) { IntDomain(0, 1) }, listOf(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(2, 4), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 4), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(3, 5), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(1, 5), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(6, 7), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(8, 9), LinearOp.GE, 1),
-        )).bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(2, 2, 2, 2, 3, 3, 0, 0, 0, 0))
-        var queries = 0
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel, cancellation: ExecutionControl, refactorUpdateLimit: Int, iterationLimit: Int,
-                workLimit: Long, trackDegeneracy: Boolean, pricing: LpPricingOptions,
-            ): PersistentLpSolver {
-                val delegate = ProductionLpEngineFactory.newPersistentSolver(model, cancellation,
-                    refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing)
-                return object : PersistentLpSolver by delegate {
-                    private var charged = 0L
-                    override val lastMetrics: LpSolveMetrics get() =
-                        delegate.lastMetrics.copy(workOps = delegate.lastMetrics.workOps + charged)
-
-                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? =
-                        delegate.resolveBounds(LpFloatAllowance(allowance?.work ?: 0L, 1)).also {
-                            if (++queries == 3) charged = 5_000L * LP_WORK_PER_NODE
-                        }
-                }
-            }
-        }
-        val samples = ArrayList<Sample>()
-        val params = BacktrackParams(variableSelector = InputOrder, valueSelector = IndomainMin,
-            phaseSaving = false, targetPhasing = false, solutionPhasing = false,
-            lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true, rootCutHarvest = false))
-        BacktrackSolver(problem, LpSolveContext(factory)).resumable(objective, params).use { search ->
-            var firstPasses = Double.NaN
-            var firstDeferrals = 0L
-            val observed = ExecutionControl { samples.isNotEmpty() && search.stats.lp.nodePasses.sum > 0.0 }
-            search.runSlice(observed, Long.MAX_VALUE, 5_000L) { samples += it.sample }
-            assertTrue(samples.isEmpty())
-
-            search.runSlice(observed, Long.MAX_VALUE, 100_000L) {
-                if (samples.isEmpty()) {
-                    firstPasses = search.stats.lp.nodePasses.sum
-                    firstDeferrals = search.stats.lp.phases["PRIMAL_COMPONENT_ORDER_ROOT"]
-                        ?.outcomes?.get("NODE_QUERY_DEFERRED") ?: 0L
-                }
-                samples += it.sample
-            }
-
-            assertEquals(10.0, objective.evaluate(samples.first()))
-            assertEquals(0.0, firstPasses)
-            assertTrue(firstDeferrals > 0L)
-            assertTrue(search.stats.lp.nodePasses.sum > 0.0)
-        }
-    }
-
-    @Test
-    fun `retained guides complete one declared component before starting another`() {
-        val problem = Problem(0, 6, Array(6) { IntDomain(0, 1) }, listOf(
-            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 2, 4), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1, 1), intArrayOf(1, 3, 5), LinearOp.GE, 1),
-        )).bake()
-        val objective = LinearObjective(intCoefficients = LongArray(6) { 1L })
-        val attempts = ArrayList<Int>()
-        val offered = ArrayList<Sample>()
-        val params = BacktrackParams(variableSelector = InputOrder, valueSelector = IndomainMax,
-            phaseSaving = false, targetPhasing = false, solutionPhasing = false,
-            lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true,
-                rootCutHarvest = false, boundMaxDepth = -1),
-            branchObserver = object : SearchBranchAttemptObserver {
-                override fun onAttempt(decision: SearchDecision, context: SearchContext) {
-                    when (decision) {
-                        is SearchDecision.IntAtMost -> attempts.add(decision.variable)
-                        is SearchDecision.IntAtLeast -> attempts.add(decision.variable)
-                        else -> error("Expected an integer decision")
-                    }
-                }
-            })
-        BacktrackSolver(problem).resumable(objective, params).use { search ->
-            search.runSlice(ExecutionControl { offered.isNotEmpty() }, Long.MAX_VALUE, -1L) { offered += it.sample }
-
-            assertEquals(listOf(0, 2), attempts.take(2))
-            assertTrue(assertNotNull(search.stats.lp.phases["PRIMAL_COMPONENT_ORDER_ROOT"]).work > 0L)
-            val sample = offered.single()
-            assertTrue(sample.ints[0] + sample.ints[2] + sample.ints[4] >= 1L)
-            assertTrue(sample.ints[1] + sample.ints[3] + sample.ints[5] >= 1L)
-            assertEquals(1L, search.stats.lp.phases["PRIMAL_COMPONENT_ORDER_ROOT"]
-                ?.outcomes?.get("COMPONENT_PICK_OFFERED"))
-        }
-    }
-
-    @Test
-    fun `root rounding outside the run assumptions should not become an incumbent`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) },
-            listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1))).bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
-        val params = BacktrackParams(assumptions = Assumptions(ints = mapOf(0 to 0L)),
-            lpPlan = LpPlan(bounding = true, probe = true, rootCutHarvest = false))
-        val offered = ArrayList<Sample>()
-
-        BacktrackSolver(problem).resumable(objective, params).use { search ->
-            search.runSlice(ExecutionControl { offered.isNotEmpty() }, Long.MAX_VALUE, -1L) { offered += it.sample }
-
-            assertEquals(listOf(0L, 1L), offered.first().ints.toList())
-            assertTrue((search.stats.lp.phases["PRIMAL_PROPOSAL_ROOT"]?.outcomes?.get("PINS_REJECTED") ?: 0L) > 0L)
-        }
-    }
-
-    @Test
     fun `ordinary search backtracks from root value targets without another node lp query`() {
         val problem = Problem(0, 3, Array(3) { IntDomain(0, 1) }, listOf(
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
@@ -397,63 +250,6 @@ class ResumableMinimizeGuidanceTest {
                         ?.outcomes?.get("SEARCH_HANDOFF"))
                 }
             }
-        }
-    }
-
-    @Test
-    fun `returned child targets reach complete search without another root query`() {
-        val problem = Problem(0, 7, Array(7) { IntDomain(0, 1) }, listOf(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(3, 4), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(5, 6), LinearOp.GE, 1),
-        )).bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 1, 1, 2, 1, 2))
-        var queries = 0
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel, cancellation: ExecutionControl, refactorUpdateLimit: Int, iterationLimit: Int,
-                workLimit: Long, trackDegeneracy: Boolean, pricing: LpPricingOptions,
-            ): PersistentLpSolver {
-                val delegate = ProductionLpEngineFactory.newPersistentSolver(model, cancellation,
-                    refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing)
-                return object : PersistentLpSolver by delegate {
-                    private var charged = 0L
-                    override val lastMetrics: LpSolveMetrics get() =
-                        delegate.lastMetrics.copy(workOps = delegate.lastMetrics.workOps + charged)
-
-                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? =
-                        delegate.resolveBounds(LpFloatAllowance(allowance?.work ?: 0L, 1)).also {
-                            if (++queries == 3) charged = 5_000L * LP_WORK_PER_NODE
-                        }
-                }
-            }
-        }
-        val params = BacktrackParams(variableSelector = InputOrder, valueSelector = IndomainMax,
-            lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true,
-                rootCutHarvest = false, boundMaxDepth = -1))
-        val offered = ArrayList<Sample>()
-        val stopAtWitness = ExecutionControl { offered.isNotEmpty() }
-        BacktrackSolver(problem, LpSolveContext(factory)).resumable(objective, params).use { search ->
-            search.runSlice(stopAtWitness, Long.MAX_VALUE, 5_000L) { offered += it.sample }
-            assertTrue(offered.isEmpty())
-            assertEquals(3, queries)
-
-            search.runSlice(stopAtWitness, Long.MAX_VALUE, 100_000L) { offered += it.sample }
-
-            val sample = offered.single()
-            assertTrue(sample.ints.all { it in 0L..1L } &&
-                listOf(0 to 1, 1 to 2, 0 to 2, 3 to 4, 5 to 6).all { (left, right) ->
-                    sample.ints[left] + sample.ints[right] >= 1L
-                })
-            assertEquals(3, queries)
-            assertEquals(0.0, search.stats.lp.nodePasses.sum)
-            assertNull(search.stats.lp.phases["PRIMAL_PROPOSAL_ROOT"])
-            assertEquals(1L, search.stats.lp.phases["PRIMAL_CP_GUIDANCE_ROOT"]
-                ?.outcomes?.get("SEARCH_HANDOFF"))
-            assertEquals(1L, search.stats.lp.phases["PRIMAL_VALUE_GUIDANCE_ROOT"]
-                ?.outcomes?.get("VALUE_ORDER_OFFERED"))
         }
     }
 

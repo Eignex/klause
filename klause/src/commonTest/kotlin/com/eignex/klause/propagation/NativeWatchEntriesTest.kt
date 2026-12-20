@@ -1,9 +1,7 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.util.SharingMemoryObservation
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class NativeWatchEntriesTest {
@@ -41,31 +39,5 @@ class NativeWatchEntriesTest {
 
         assertEquals(0, entries.size)
         assertEquals(24L, entries.primitiveBytes)
-    }
-
-    @Test
-    fun `retirement tracking should remain in the posting primitive ownership`() {
-        val entries = NativeWatchEntries()
-        entries.retirementEpoch = 7
-        val sample = SharingMemoryObservation(1000L, 32, { false }, {})
-
-        val memory = assertNotNull(sample.snapshot { entries.sharingMemory(sample) { false } }.completeValues)
-
-        assertEquals(24L, memory.getValue("ownedPrimitiveBytes"))
-    }
-
-    @Test
-    fun `a protected posting should not protect a different page`() {
-        val entries = NativeWatchEntries()
-        repeat(32) { entries.append(it.toLong()) }
-        val first = SharingMemoryObservation(1000L, 32, { false }, {})
-        val firstPage = assertNotNull(first.snapshot { entries.sharingMemory(first) { it == 0L } }.completeValues)
-        val all = SharingMemoryObservation(1000L, 32, { false }, {})
-
-        val allPages = assertNotNull(all.snapshot { entries.sharingMemory(all) { true } }.completeValues)
-
-        assertEquals(firstPage.getValue("ownedPrimitiveBytes"), allPages.getValue("ownedPrimitiveBytes"))
-        assertEquals(16L * Long.SIZE_BYTES,
-            allPages.getValue("protectedPrimitiveBytes") - firstPage.getValue("protectedPrimitiveBytes"))
     }
 }

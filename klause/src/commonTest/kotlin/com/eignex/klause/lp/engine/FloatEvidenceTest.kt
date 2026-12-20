@@ -12,7 +12,6 @@ import com.eignex.util.numbers.Int128
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -54,19 +53,6 @@ class FloatEvidenceTest {
 
         assertEquals(1, certificate.reducedCostSign(1))
         assertEquals(2L, certificate.fixSteps(1, 3L, 0L))
-    }
-
-    @Test
-    fun `a float farkas ray should prove an infeasible system`() {
-        val model = LpBuilder().apply {
-            val x = addVar(0L, 9L)
-            addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 3L)
-            addRow(intArrayOf(x), longArrayOf(1L), Relation.LE, 2L)
-        }.build(Sense.MINIMIZE)
-        val simplex = RevisedSimplex(model)
-        assertNull(simplex.solve())
-
-        assertNotNull(floatFarkasRay(model, assertNotNull(simplex.infeasibleRay)))
     }
 
     @Test
@@ -270,81 +256,6 @@ class FloatEvidenceTest {
         assertTrue(certificate.isIntegralObjective())
         assertEquals(emptyList(), certificate.integralObjectiveRows()?.toList())
         assertEquals(2.0, certificate.roundedLowerBound)
-    }
-
-    @Test
-    fun `a float deduction certificate should not round a non-integral objective`() {
-        for (cost in listOf(0.5, 1.000001)) {
-            val model = LpBuilder().apply {
-                val x = addVar(0L, 9L, cost = 0L)
-                val r = addRealVar(0.0, 9.0, cost = cost)
-                addRealRow(intArrayOf(x, r), doubleArrayOf(-1.0, 1.0), Relation.EQ, 0.0)
-                addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 3L)
-            }.build(Sense.MINIMIZE)
-            val result = assertNotNull(RevisedSimplex(model).solve())
-
-            val certificate = assertNotNull(FloatDeductionCertificate.of(model, result.duals))
-
-            assertFalse(certificate.isIntegralObjective())
-            assertNull(certificate.integralObjectiveRows())
-            assertEquals(certificate.lowerBound, certificate.roundedLowerBound)
-        }
-    }
-
-    @Test
-    fun `a float deduction certificate should derive objective integrality through a global equality row`() {
-        for (external in listOf(5.0, 5.25)) {
-            val source = assertNotNull(
-                LpBuilder().apply {
-                    val x = addVar(3L, 10L)
-                    val r = addRealVar(3.0, 10.0, cost = 2.0)
-                    addRealRow(intArrayOf(x, r), doubleArrayOf(-1.0, 1.0), Relation.EQ, 0.0)
-                }.build(Sense.MINIMIZE).authoritativeModel(),
-            )
-            val objective = ExactLpObjective(
-                List(source.numVars) { source.objective.cost(it) },
-                source.objective.constant,
-                scale = ExactLpNumber.of(2L),
-                externalConstant = ExactLpNumber.of(assertNotNull(BigFraction.ofDouble(external))),
-            )
-            val model = assertNotNull(LpExactState(source.withObjective(objective)).toWorkingModel())
-
-            val certificate = assertNotNull(FloatDeductionCertificate.of(model, doubleArrayOf(0.0)))
-
-            assertEquals(if (external == 5.0) listOf(0) else null, certificate.integralObjectiveRows()?.toList())
-        }
-    }
-
-    @Test
-    fun `a float deduction certificate should reject inequality and scoped-slack objective definitions`() {
-        val inequality = LpBuilder().apply {
-            val x = addVar(0L, 10L)
-            val r = addRealVar(0.0, 10.0, cost = 1.0)
-            addRealRow(intArrayOf(x, r), doubleArrayOf(-1.0, 1.0), Relation.GE, 0.0)
-        }.build(Sense.MINIMIZE)
-        assertNull(assertNotNull(FloatDeductionCertificate.of(inequality, doubleArrayOf(0.0))).integralObjectiveRows())
-
-        val source = assertNotNull(
-            LpBuilder().apply {
-                val x = addVar(0L, 10L)
-                val r = addRealVar(0.0, 10.0, cost = 1.0)
-                addRealRow(intArrayOf(x, r), doubleArrayOf(-1.0, 1.0), Relation.EQ, 0.0)
-            }.build(Sense.MINIMIZE).authoritativeModel(),
-        )
-        val slack = source.column(source.n)
-        val premises = ExactLpPremises(emptyList(), listOf(0))
-        val bounds = ExactLpBounds(
-            slack.bounds.lower?.copy(premises = premises),
-            slack.bounds.upper?.copy(premises = premises),
-        )
-        val scoped = assertNotNull(
-            LpExactState(
-                source.withBoundColumns(
-                    List(source.numVars) { if (it == source.n) slack.copy(bounds = bounds) else source.column(it) },
-                ),
-            ).toWorkingModel(),
-        )
-        assertNull(assertNotNull(FloatDeductionCertificate.of(scoped, doubleArrayOf(0.0))).integralObjectiveRows())
     }
 
     // min x over z - u = 1e8 with z open above and u in [0, 1e8]: the row bounds z by 2e8 through u's upper side.

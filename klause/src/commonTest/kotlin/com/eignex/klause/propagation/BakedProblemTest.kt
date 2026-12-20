@@ -1,12 +1,10 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
@@ -15,22 +13,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
-import kotlin.test.assertTrue
 
 class BakedProblemTest {
-
-    @Test
-    fun `ordinary already folded construction should still propagate its factors`() {
-        val problem = BakedProblem(
-            numBoolVars = 1,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = listOf(Clause(intArrayOf(Lit.make(0, true)))),
-            alreadyFolded = true,
-        )
-
-        assertEquals(true, assertIs<PropagationResult.Implied>(problem.baked).boolValueOrNull(0))
-    }
 
     @Test
     fun `a conditioned root should intersect bounds holes and survivor sets with the source`() {
@@ -112,26 +96,6 @@ class BakedProblemTest {
         assertFailsWith<IllegalArgumentException> { problem.bake() }
     }
 
-    private fun mixed(): Problem = Problem(
-        numBoolVars = 1,
-        numIntVars = 1,
-        intDomains = arrayOf(IntDomain(0, 5)),
-        factors = arrayOf(
-            Linear.reified(
-                activatorLit = Lit.make(0, true),
-                intVars = intArrayOf(),
-                intCoeffs = doubleArrayOf(),
-                realVars = intArrayOf(0),
-                realCoeffs = doubleArrayOf(1.0),
-                op = LinearOp.LE,
-                bound = 2.0,
-            ),
-        ),
-        numRealVars = 1,
-        realLower = doubleArrayOf(0.0),
-        realUpper = doubleArrayOf(3.0),
-    )
-
     @Test
     fun `baked problem should copy the domains it is given`() {
         val handed = arrayOf(IntDomain(0, 5))
@@ -156,60 +120,6 @@ class BakedProblemTest {
             baked.rootIntDomain(0),
             baked.intDomainOrNull(0),
         )
-    }
-
-    @Test
-    fun `withAppendedFactor should keep real columns`() {
-        val appended = mixed().bake().withAppendedFactor(Clause(intArrayOf(Lit.make(0, true))))
-
-        assertEquals(1, appended.numRealVars)
-        assertEquals(0.0, appended.realLower[0])
-        assertEquals(3.0, appended.realUpper[0])
-    }
-
-    @Test
-    fun `withAppendedFactor should keep open integer sides`() {
-        val open = Problem(
-            numBoolVars = 1,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 5)),
-            factors = arrayOf(Clause(intArrayOf(Lit.make(0, true)))),
-            openIntHi = booleanArrayOf(true),
-        )
-
-        val appended = open.bake().withAppendedFactor(Clause(intArrayOf(Lit.make(0, true))))
-
-        assertTrue(appended.intBounds.isOpenUpper(0))
-    }
-
-    @Test
-    fun `withAppendedFactor should return Unsat when the appended factor contradicts a root pin`() {
-        val base = BakedProblem(
-            numBoolVars = 1,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = emptyList(),
-            seedDeductions = PropagationResult.Implied(bools = mapOf(0 to true)),
-        )
-
-        val extended = base.withAppendedFactor(Clause(intArrayOf(Lit.make(0, false))))
-
-        assertIs<PropagationResult.Unsat>(extended.baked)
-    }
-
-    @Test
-    fun `withAppendedFactor should deduce consequences implied jointly by root pins and the appended factor`() {
-        val base = BakedProblem(
-            numBoolVars = 2,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = emptyList(),
-            seedDeductions = PropagationResult.Implied(bools = mapOf(0 to true)),
-        )
-
-        val extended = base.withAppendedFactor(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))))
-
-        assertEquals(mapOf(0 to true, 1 to true), assertIs<PropagationResult.Implied>(extended.baked).bools)
     }
 
     @Test

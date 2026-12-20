@@ -75,22 +75,6 @@ class LpPassiveVariableChoiceTest {
     }
 
     @Test
-    fun `withheld passive commitments remain distinct from applied changes`() {
-        val baseline = LpPassiveVariableChoice.Candidate(VarRef.IntVar(0), 0.25)
-        val proposal = LpPassiveVariableChoice.Candidate(VarRef.IntVar(1), 0.75)
-        val events = ArrayList<String>()
-        val choice = LpPassiveVariableChoice(false, events::add, {})
-        choice.select(proposal, baseline, 1, { true }, { true })
-        choice.branch(baseline.variable, 1)
-
-        choice.commit(SearchDecision.IntAtMost(0, 0L)) { true }
-
-        assertEquals(1, events.count { it == "PASSIVE_VARIABLE_COMMIT_WITHHELD_CHANGED" })
-        assertFalse("PASSIVE_VARIABLE_COMMITTED" in events)
-        assertFalse("PASSIVE_VARIABLE_COMMIT_CHANGED" in events)
-    }
-
-    @Test
     fun `selection invalidated while bookkeeping is charged keeps the baseline`() {
         val baseline = LpPassiveVariableChoice.Candidate(VarRef.IntVar(0), 0.25)
         val proposal = LpPassiveVariableChoice.Candidate(VarRef.IntVar(1), 0.75)

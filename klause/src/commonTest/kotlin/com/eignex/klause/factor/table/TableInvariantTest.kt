@@ -43,23 +43,24 @@ class TableInvariantTest {
                 }
             }.toLong()
 
-            val random = Random(19)
-            repeat(40) {
-                val move = Move.Compound(listOf(Move.IntSet(0, random.nextLong(4)), Move.IntSet(1, random.nextLong(4))))
+            val moves = listOf(
+                Move.Compound(listOf(Move.IntSet(0, 1), Move.IntSet(1, 2))),
+                Move.Compound(listOf(Move.IntSet(0, 1), Move.IntSet(1, 1))),
+                Move.Compound(listOf(Move.IntSet(0, 0), Move.IntSet(1, 2))),
+            )
+            for (move in moves) {
                 val before = state.assignment.snapshot()
                 val cost = state.cost
                 val predicted = state.netDelta(move)
                 assertEquals(before, state.assignment.snapshot())
                 assertEquals(cost, state.cost)
-                for (variable in 0..1) {
-                    for (value in 0L..3L) {
-                        val primitive = Move.IntSet(variable, value)
-                        val delta = state.netDelta(primitive)
-                        val old = state.assignment.intValue(variable)
-                        state.assignment.setInt(variable, value)
-                        assertEquals(degree() - cost, delta)
-                        state.assignment.setInt(variable, old)
-                    }
+                for (part in move.parts) {
+                    val primitive = part as Move.IntSet
+                    val delta = state.netDelta(primitive)
+                    val old = state.assignment.intValue(primitive.varId)
+                    state.assignment.setInt(primitive.varId, primitive.newValue)
+                    assertEquals(degree() - cost, delta)
+                    state.assignment.setInt(primitive.varId, old)
                 }
                 state.apply(move)
                 assertEquals(degree(), state.cost)

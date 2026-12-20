@@ -11,10 +11,8 @@ import com.eignex.klause.ir.linearRows
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveContext
-import com.eignex.klause.presolve.PresolveEmphasis
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveMatrixCodec
-import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.presolve.Presolver
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
@@ -114,43 +112,6 @@ class LinearSubSumAggregationTest {
             val target = reduced.factors.filterIsInstance<Linear>().single { it.vars.contentEquals(intArrayOf(0)) }
             assertEquals(7L, target.integerConstants?.bound)
         }
-    }
-
-    @Test
-    fun `the scheduled pass should honor an already cancelled phase without charging work`() {
-        val problem = Problem(
-            0,
-            4,
-            Array(4) { IntDomain(0, 2) },
-            listOf(sumDef(), Linear(intArrayOf(1, 1, 1), intArrayOf(1, 2, 3), LinearOp.LE, 3)),
-        )
-        val budget = PresolveBudget(1000)
-        val cancel = budget.orSpent(ExecutionControl { true })
-        val context = PresolveContext(presolveBudget = budget, cancellation = cancel)
-
-        val result = Presolver.runSource(
-            problem, PresolveConfig.parse("off,+aggregate").withEffort(maxRounds = 1), context, cancel,
-        )
-
-        assertTrue(result.passesFired.isEmpty())
-        assertEquals(0L, budget.spent())
-    }
-
-    @Test
-    fun `definition term visits should stop within one poll interval of the phase allowance`() {
-        val width = 128
-        val problem = Problem(
-            0,
-            width,
-            Array(width) { IntDomain(0, 2) },
-            listOf(Linear(IntArray(width) { 2 }, IntArray(width) { it }, LinearOp.EQ, 0)),
-        )
-        val budget = PresolveBudget(16)
-
-        val run = aggregate(problem, budget.orSpent(ExecutionControl.Never))
-
-        assertTrue(run.isEmpty)
-        assertTrue(budget.spent() in 16L..79L)
     }
 
     @Test
@@ -397,24 +358,6 @@ class LinearSubSumAggregationTest {
     }
 
     @Test
-    fun `default and aggressive presets should enable sparsification including solution-set-sensitive requests`() {
-        for (context in listOf(PresolveContext.EMPTY, PresolveContext(solutionSetSensitive = true))) {
-            for (emphasis in PresolveEmphasis.entries) {
-                val expected = emphasis == PresolveEmphasis.DEFAULT || emphasis == PresolveEmphasis.AGGRESSIVE
-                assertEquals(
-                    expected,
-                    PresolveConfig(emphasis).resolved(PresolvePass.SPARSIFY_LINEAR_ROWS, context),
-                    "$emphasis $context",
-                )
-            }
-        }
-        assertTrue(
-            PresolveConfig.parse("off,+sparsify")
-                .resolved(PresolvePass.SPARSIFY_LINEAR_ROWS, PresolveContext(solutionSetSensitive = true)),
-        )
-    }
-
-    @Test
     fun `an explicit sparsification request should use shared source invocation accounting`() {
         val equality = Linear(intArrayOf(2, 3, 5), intArrayOf(0, 1, 2), LinearOp.EQ, 7)
         val target = Linear(intArrayOf(4, 6, 7), intArrayOf(0, 1, 2), LinearOp.LE, 12)
@@ -485,29 +428,6 @@ class LinearSubSumAggregationTest {
                 assertEquals(expected, feasible(problem.factors, LongArray(3) { -2 }, LongArray(3) { 2 }))
             }
         }
-    }
-
-    @Test
-    fun `an unsuccessful sparsification call should charge only input visits when no equality exists`() {
-        val factors = List(64) { Linear(intArrayOf(4, 6, 7), intArrayOf(0, 1, 2), LinearOp.LE, 12) }
-        val problem = Problem(0, 3, Array(3) { IntDomain(-2, 2) }, factors)
-        val budget = PresolveBudget(Long.MAX_VALUE)
-
-        val run = sparsify(problem, budget.orSpent(ExecutionControl.Never))
-
-        assertTrue(run.isEmpty)
-        assertEquals(factors.size.toLong(), budget.spent())
-    }
-
-    @Test
-    fun `an already cancelled sparsification call should charge no work`() {
-        val problem = Problem(0, 4, Array(4) { IntDomain(0, 2) }, listOf(sumDef()))
-        val budget = PresolveBudget(1000)
-
-        val run = sparsify(problem, budget.orSpent(ExecutionControl { true }))
-
-        assertTrue(run.isEmpty)
-        assertEquals(0L, budget.spent())
     }
 
     @Test

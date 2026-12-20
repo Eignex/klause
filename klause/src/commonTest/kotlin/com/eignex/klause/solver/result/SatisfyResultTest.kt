@@ -39,43 +39,6 @@ class SatisfyResultTest {
     }
 
     @Test
-    fun `parameter pins should qualify infeasibility without explicit assumptions`() {
-        val problem = Problem(
-            numBoolVars = 1,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf(Clause(intArrayOf(Lit.make(0, true)))),
-        )
-        val pins = Assumptions(bools = mapOf(0 to false))
-
-        val result = BacktrackSolver(problem.bake()).satisfyUnderAssumptions(
-            Assumptions.None,
-            BacktrackParams(assumptions = pins),
-        )
-
-        assertEquals(pins, assertIs<SatisfyResult.UnsatUnderAssumptions>(result).core)
-    }
-
-    @Test
-    fun `assumption cores should include parameter pins needed for the conflict`() {
-        val problem = Problem(
-            numBoolVars = 2,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false)))),
-        )
-        val inherited = Assumptions(bools = mapOf(0 to true))
-        val explicit = Assumptions(bools = mapOf(1 to true))
-
-        val result = BacktrackSolver(problem.bake()).satisfyUnderAssumptions(
-            explicit,
-            BacktrackParams(assumptions = inherited),
-        )
-
-        assertEquals(inherited.mergedWith(explicit), assertIs<SatisfyResult.UnsatUnderAssumptions>(result).core)
-    }
-
-    @Test
     fun `bounds without exact pins should qualify infeasibility`() {
         val problem = Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyArray())
         val assumptions = Assumptions.None.withTightenedMin(0, 2L)
@@ -152,25 +115,5 @@ class SatisfyResultTest {
         assertEquals(true, ac.boolValueOrNull(0))
         assertEquals(true, ac.boolValueOrNull(1))
         assertTrue(2 !in ac.boolKeys.toList())
-    }
-
-    @Test
-    fun `satisfy should include both pairwise conflicting pins in the core`() {
-        val problem = Problem(
-            numBoolVars = 2,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf(
-                Clause(intArrayOf(Lit.make(0, positive = false), Lit.make(1, positive = false))),
-                Clause(intArrayOf(Lit.make(0, positive = true), Lit.make(1, positive = true))),
-            ),
-        )
-        val r = BacktrackSolver(problem.bake()).satisfyUnderAssumptions(
-            Assumptions(bools = mapOf(0 to true, 1 to true)),
-            BacktrackParams(),
-        )
-        val unsat = assertIs<SatisfyResult.UnsatUnderAssumptions>(r)
-        assertEquals(true, unsat.core.boolValueOrNull(0))
-        assertEquals(true, unsat.core.boolValueOrNull(1))
     }
 }

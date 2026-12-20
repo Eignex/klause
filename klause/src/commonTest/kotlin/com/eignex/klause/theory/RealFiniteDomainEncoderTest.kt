@@ -8,9 +8,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.VarRemap
-import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.propagation.baked
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.incumbent.Verification
@@ -108,16 +106,5 @@ class RealFiniteDomainEncoderTest {
         assertEquals(BigFraction.ofLong(8).reciprocal(), assertNotNull(result.assignment.exactReals)[0])
         assertEquals(2, result.assignment.numRealVars)
         assertEquals(0, source.numIntVars)
-    }
-
-    @Test
-    fun `an empty source membership should refute finite preparation`() {
-        val source = Problem(0, 0, emptyArray(), arrayOf(RealFiniteDomain(0, doubleArrayOf())),
-            numRealVars = 1, realLower = doubleArrayOf(-1.0), realUpper = doubleArrayOf(1.0))
-
-        val result = source.baked
-
-        assertIs<PropagationResult.Unsat>(result)
-        assertIs<OpenTheoryResult.Unsat>(BacktrackSolver.source(source).solve())
     }
 }

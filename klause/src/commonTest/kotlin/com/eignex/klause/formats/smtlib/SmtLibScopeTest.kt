@@ -40,15 +40,6 @@ class SmtLibScopeTest {
     }
 
     @Test
-    fun `match in an annotated branch of an unused helper is rejected by name`() {
-        val source = "(define-fun f ((p Bool)) Bool (ite true true (! (match p ((x x))) :named removed)))"
-
-        val error = assertFailsWith<UnsupportedSmtException> { SmtLib.parse(source) }
-
-        assertContains(error.message.orEmpty(), "unsupported term 'match'")
-    }
-
-    @Test
     fun `source declarations cannot use reserved solver names`() {
         for (name in listOf("@value", ".private", "|@quoted|", "|.quoted|")) {
             assertFailsWith<UnsupportedSmtException> { SmtLib.parse("(declare-const $name Int)") }

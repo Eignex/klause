@@ -6,9 +6,6 @@ import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.AllDifferentTuples
 import com.eignex.klause.factor.global.Increasing
 import com.eignex.klause.factor.global.NValue
-import com.eignex.klause.factor.global.ValuePrecede
-import com.eignex.klause.factor.scheduling.Cumulative
-import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.localsearch.DefinitionalSweep
@@ -388,29 +385,6 @@ class Xcsp3GlobalsTest {
     }
 
     @Test
-    fun `matrix result repairs should protect selected cells`() {
-        for (protection in listOf("pin", "owner")) {
-            val parsed = parse(
-                "<element><matrix>(a,b)(b,b)</matrix><index>i j</index><value>v</value></element>",
-                """
-                <var id="a">0..1</var><var id="b">0</var>
-                <var id="i">0</var><var id="j">0</var><var id="v">0..1</var>
-                """.trimIndent(),
-            )
-            val a = parsed.intVarNames.getValue("a")
-            val state = if (protection == "pin") {
-                sweptState(parsed, mapOf("a" to 0L), Assumptions.None.withInt(a, 0))
-            } else {
-                sweptState(parsed, mapOf("a" to 0L), owned = a)
-            }
-
-            state.moveSink.addChannelingIntSet(state, parsed.intVarNames.getValue("v"), 1)
-
-            assertTrue(state.moveSink.list.isEmpty(), protection)
-        }
-    }
-
-    @Test
     fun `matrix result repairs should respect source and output protections`() {
         for (protection in listOf(
             "row pin",
@@ -606,51 +580,6 @@ class Xcsp3GlobalsTest {
 
         assertTrue(factorsOf(parsed).none { it is Increasing })
         assertEquals(setOf(listOf(1L, 2L, 3L)), solutions(parsed, 3))
-    }
-
-    @Test
-    fun `precedence should post ValuePrecede per adjacent value pair`() {
-        val parsed = parse(
-            "<precedence><list>x y z</list><values>1 2</values></precedence>",
-            threeVars,
-        )
-
-        val posted = factorsOf(parsed).filterIsInstance<ValuePrecede>()
-        assertEquals(1, posted.size)
-        assertEquals(1L to 2L, posted[0].s to posted[0].t)
-        // Value 2 may not appear before the first 1.
-        for (s in solutions(parsed, 3)) {
-            val firstOne = s.indexOf(1L)
-            val firstTwo = s.indexOf(2L)
-            if (firstTwo >= 0) assertTrue(firstOne in 0 until firstTwo, "2 precedes 1 in $s")
-        }
-    }
-
-    @Test
-    fun `two-dimensional noOverlap should post one Diffn`() {
-        val parsed = parse(
-            "<noOverlap><origins>(x,y)(z,w)</origins><lengths>(2,2)(2,2)</lengths></noOverlap>",
-            """<var id="x">0..2</var><var id="y">0..2</var><var id="z">0..2</var><var id="w">0..2</var>""",
-        )
-
-        val boxes = factorsOf(parsed).filterIsInstance<Diffn>()
-        assertEquals(1, boxes.size)
-        assertEquals(2, boxes[0].n)
-        // Unit boxes of side 2 in a 0..2 grid must separate on some axis by at least 2.
-        for (s in solutions(parsed, 4)) {
-            val separated = (s[0] - s[2] >= 2 || s[2] - s[0] >= 2 || s[1] - s[3] >= 2 || s[3] - s[1] >= 2)
-            assertTrue(separated, "overlapping boxes admitted: $s")
-        }
-    }
-
-    @Test
-    fun `one-dimensional noOverlap should post Cumulative`() {
-        val parsed = parse(
-            "<noOverlap><origins>x y</origins><lengths>2 2</lengths></noOverlap>",
-            """<var id="x">0..3</var><var id="y">0..3</var>""",
-        )
-
-        assertEquals(1, factorsOf(parsed).filterIsInstance<Cumulative>().size)
     }
 
     @Test

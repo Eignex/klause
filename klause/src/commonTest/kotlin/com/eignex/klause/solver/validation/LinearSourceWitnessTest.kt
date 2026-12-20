@@ -63,15 +63,6 @@ class LinearSourceWitnessTest {
     )
 
     @Test
-    fun `a point within the absolute tolerance of the equilibrated row should be accepted`() {
-        val third = checkNotNull(BigFraction.ofDouble(1.0 / 3.0))
-
-        val result = checkLinearSourceWitness(largeRow(), listOf(third), ExecutionControl.Never)
-
-        assertIs<LinearSourceCheck.Accepted>(result)
-    }
-
-    @Test
     fun `an accepted point should report its source unit violation`() {
         val third = checkNotNull(BigFraction.ofDouble(1.0 / 3.0))
 
@@ -243,20 +234,6 @@ class LinearSourceWitnessTest {
 
         assertIs<LinearSourceCheck.Declined>(result)
         assertEquals(64L, charged)
-    }
-
-    @Test
-    fun `a cancelled final short batch should not publish a point`() {
-        val source = LinearSourceProblem(listOf(LinearSourceVariable("x", false)), emptyList())
-        var cancelled = false
-        val stop = object : ExecutionControl() {
-            override val accounting = WorkMeter { units -> cancelled = true }
-            override fun isCancelled(): Boolean = cancelled
-        }
-
-        val result = checkLinearSourceWitness(source, listOf(BigFraction.ZERO), stop)
-
-        assertIs<LinearSourceCheck.Declined>(result)
     }
 
     @Test

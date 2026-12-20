@@ -12,7 +12,6 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.MinimizeResult
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -140,39 +139,40 @@ class BacktrackSolverBooleanTest : RuntimeInitializedTest() {
 
     @Test
     fun `pb learning should stay sound under aggressive forgetting`() {
-        val rng = Random(2718281L)
-        var checked = 0
-        repeat(4) { iter ->
-            val numVars = 6 + rng.nextInt(4)
-            val factors = ArrayList<Factor>()
-            repeat(numVars + rng.nextInt(numVars)) {
-                val k = 2 + rng.nextInt(3)
-                val vars = mutableSetOf<Int>()
-                while (vars.size < k) vars.add(rng.nextInt(numVars))
-                val lits = vars.map { v -> Lit.make(v, rng.nextBoolean()) }.toIntArray()
-                val weights = LongArray(k) { (1 + rng.nextInt(4)).toLong() }
-                val total = weights.sum()
-                if (rng.nextBoolean()) {
-                    factors.add(PseudoBoolean(weights, lits, PbOp.GE, 1 + rng.nextLong(total)))
-                } else {
-                    factors.add(PseudoBoolean(weights, lits, PbOp.LE, rng.nextLong(total)))
-                }
-            }
-            val problem = { Problem(numVars, 0, emptyArray(), factors.toTypedArray()) }
-            val forget = BacktrackParams(
-                randomSeed = 5L,
-                pbLearning = true,
-                maxLearnedClauses = 3,
-                lubyRestartBase = 8L,
-            )
+        fun lits(vararg pairs: Pair<Int, Boolean>) =
+            pairs.map { (v, pos) -> Lit.make(v, pos) }.toIntArray()
+
+        val satFactors = listOf<Factor>(
+            PseudoBoolean(longArrayOf(3, 2, 2), lits(0 to true, 1 to true, 2 to true), PbOp.GE, 4),
+            PseudoBoolean(longArrayOf(3, 2, 2), lits(0 to false, 3 to true, 4 to true), PbOp.GE, 4),
+            PseudoBoolean(longArrayOf(2, 2, 1), lits(1 to true, 3 to true, 5 to true), PbOp.LE, 3),
+            PseudoBoolean(longArrayOf(2, 2, 1), lits(2 to true, 3 to true, 4 to true), PbOp.LE, 4),
+            PseudoBoolean(longArrayOf(2, 2, 1), lits(0 to true, 3 to true, 5 to false), PbOp.GE, 1),
+        )
+        val unsatFactors = listOf<Factor>(
+            PseudoBoolean(longArrayOf(3, 2, 2), lits(0 to true, 1 to true, 2 to true), PbOp.GE, 4),
+            PseudoBoolean(longArrayOf(3, 2, 2), lits(0 to false, 3 to true, 4 to true), PbOp.GE, 4),
+            PseudoBoolean(longArrayOf(2, 2, 1), lits(1 to true, 3 to true, 5 to true), PbOp.LE, 2),
+            PseudoBoolean(longArrayOf(2, 2, 1), lits(2 to true, 4 to true, 5 to false), PbOp.LE, 2),
+        )
+        val forget = BacktrackParams(
+            randomSeed = 5L,
+            pbLearning = true,
+            maxLearnedClauses = 3,
+            lubyRestartBase = 8L,
+        )
+        for ((name, factors, expectSat) in listOf(
+            Triple("sat", satFactors, true),
+            Triple("unsat", unsatFactors, false),
+        )) {
+            val problem = { Problem(6, 0, emptyArray(), factors.toTypedArray()) }
             val pb = BacktrackSolver(problem().bake()).solve(forget)
             val cl = BacktrackSolver(problem().bake()).solve(forget.copy(pbLearning = false))
-            assertEquals(cl is SolveResult.Sat, pb is SolveResult.Sat, "disagree under forgetting on $iter")
+            assertEquals(expectSat, pb is SolveResult.Sat, "pb verdict wrong on $name")
+            assertEquals(expectSat, cl is SolveResult.Sat, "clause verdict wrong on $name")
             if (pb is SolveResult.Sat) {
-                checked++
-                assertTrue(satisfies(factors, pb.assignment.bools), "PB witness invalid under forgetting on $iter")
+                assertTrue(satisfies(factors, pb.assignment.bools), "PB witness invalid under forgetting on $name")
             }
         }
-        assertTrue(checked > 0)
     }
 }

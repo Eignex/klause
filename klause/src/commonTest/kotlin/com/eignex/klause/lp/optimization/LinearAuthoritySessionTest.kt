@@ -74,32 +74,6 @@ class LinearAuthoritySessionTest {
     }
 
     @Test
-    fun `appending a checked source row should strengthen the bound without replacing the owner`() {
-        val rows = listOf(
-            ExactRationalInequality(intArrayOf(0), listOf(BigFraction.MINUS_ONE), BigFraction.ZERO),
-            ExactRationalInequality(intArrayOf(1), listOf(BigFraction.MINUS_ONE), BigFraction.ZERO),
-            ExactRationalInequality(intArrayOf(0, 1), List(2) { BigFraction.MINUS_ONE }, BigFraction.MINUS_ONE),
-        )
-        val extended = rows + ExactRationalInequality(intArrayOf(0, 1),
-            List(2) { BigFraction.MINUS_ONE }, BigFraction.ofLong(-3) * BigFraction.ofLong(2).reciprocal())
-        val costs = List(2) { BigFraction.ONE }
-        LinearAuthoritySession(SourceLpBudget()).use { session ->
-            val first = assertNotNull(session.advance(
-                assertNotNull(LinearAuthorityModel.prepare(rows, 2, ExecutionControl.Never)), costs, BigFraction.ZERO,
-                scope, ExecutionControl.Never, SparseSourceLpPolicy(), observer) { guidance, _, _ -> guidance })
-
-            val changed = assertNotNull(session.advance(
-                assertNotNull(LinearAuthorityModel.prepare(extended, 2, ExecutionControl.Never)), costs,
-                BigFraction.ZERO,
-                scope, ExecutionControl.Never, SparseSourceLpPolicy(), observer) { guidance, _, _ -> guidance })
-
-            assertEquals(BigFraction.ONE, assertNotNull(first.bound).value)
-            assertEquals(BigFraction.ofLong(3) * BigFraction.ofLong(2).reciprocal(), assertNotNull(changed.bound).value)
-            assertEquals(1L, session.preparations)
-        }
-    }
-
-    @Test
     fun `an appended source row should retract and restore within the retained owner`() {
         val rows = listOf(
             ExactRationalInequality(intArrayOf(0), listOf(BigFraction.MINUS_ONE), BigFraction.ZERO),

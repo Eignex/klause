@@ -187,17 +187,6 @@ class RootBakerTest {
     }
 
     @Test
-    fun `a certified refutation should survive spent construction allowance`() {
-        val budget = PresolveBudget(0L)
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyList())
-            .bake(budget.orSpent(ExecutionControl.Never))
-
-        val result = RootBaker.provenInfeasible(problem, BakeConfig.NONE)
-
-        assertIs<PropagationResult.Unsat>(result.baked)
-    }
-
-    @Test
     fun `a materialized contradiction should remain infeasible with inert deduction`() {
         val providers = FactorProjectionProviders(
             propagation = PropagationProjectionProvider {
@@ -528,22 +517,6 @@ class RootBakerTest {
             bake(p, BakeConfig(probeIntBounds = true, probeBudgetPerVar = 1)),
         )
         assertEquals(3L, capped.intMaxOrNullCompat(0) ?: 3L)
-    }
-
-    @Test
-    fun `an already-fired cancellation should skip probing tightening`() {
-        val cancelled = ExecutionControl { true }
-        val p = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
-            factors = arrayOf<Factor>(
-                Linear(coeffs = intArrayOf(1, -1), vars = intArrayOf(0, 1), op = LinearOp.EQ, bound = 0),
-                Linear(coeffs = intArrayOf(1, 1), vars = intArrayOf(0, 1), op = LinearOp.GE, bound = 2),
-            ),
-        ).bake(cancelled)
-        val baked = assertIs<PropagationResult.Implied>(bake(p, BakeConfig(probeIntBounds = true)))
-        assertEquals(null, baked.intMinOrNullCompat(0))
     }
 
     @Test

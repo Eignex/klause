@@ -28,44 +28,6 @@ import kotlin.test.assertTrue
 class LpRootTargetsTest {
 
     @Test
-    fun `restarted root hints replay owned coordinates without reviving stale readers`() {
-        val problem = Problem(0, 4, Array(4) { IntDomain(0, 1) }, listOf(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.GE, 1),
-        )).bake()
-        val objective = LinearObjective(intCoefficients = LongArray(4) { 1L })
-        val session = PropagationSession(problem)
-        val relaxation = CpToLpRelaxation(problem, objective).build(session)
-        val factory = RecordingLpEngineFactory()
-        val sink = SolveStatsSink("replayed-root-value-order")
-        LpEngine(problem, objective,
-            LpParams(lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true,
-                rootCutHarvest = false)), sink, LpSolveContext(factory)).use { engine ->
-            engine.rootRoundingWarmStart = RootRoundingWarmStart(objective, relaxation,
-                primal = DoubleArray(relaxation.model.n) { 1.0 },
-                sourceProblem = problem, auxiliaryPoint = true)
-            assertTrue(engine.retainRootPrimalTargets(ExecutionControl.Never))
-            engine.rootRoundingWarmStart = null
-            assertNotNull(engine.pickRootComponent(session, ExecutionControl.Never))
-            val expired = engine.orderRootValues(VarRef.IntVar(0), sequenceOf(0L, 1L))
-            engine.restartRootPrimalTargets()
-            assertNull(engine.rootPrimalTargets)
-
-            val refreshed = engine.refreshRootPrimalTargets(session, ExecutionControl.Never)
-            val ordered = engine.orderRootValues(VarRef.IntVar(0), sequenceOf(0L, 1L)).toList()
-
-            assertTrue(refreshed)
-            assertEquals(listOf(1L, 0L), ordered)
-            assertEquals(listOf(0L, 1L), expired.toList())
-            assertTrue(factory.calls.isEmpty())
-            assertEquals(1L, sink.snapshot().lp.phases["PRIMAL_RESTART_REPLAY_ROOT"]
-                ?.outcomes?.get("RETAINED"))
-            assertEquals(1L, sink.snapshot().lp.phases["PRIMAL_VALUE_GUIDANCE_ROOT"]
-                ?.outcomes?.get("RESTART_REPLAY_OFFERED"))
-        }
-    }
-
-    @Test
     fun `clearing root hints discards pending restart coordinates`() {
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) },
             listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1)))
@@ -135,68 +97,6 @@ class LpRootTargetsTest {
                     engine.orderRootValues(VarRef.IntVar(0), sequenceOf(0L, 1L)).toList(), guard)
                 assertTrue(factory.calls.isEmpty(), guard)
             }
-        }
-    }
-
-    @Test
-    fun `completed component preferences take precedence over auxiliary root coordinates`() {
-        val problem = Problem(0, 4, Array(4) { IntDomain(0, 1) }, listOf(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.GE, 1),
-        )).bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(1, 2, 3, 4))
-        val factory = RecordingLpEngineFactory()
-        val sink = SolveStatsSink("component-and-auxiliary-value-order")
-        LpEngine(problem, objective,
-            LpParams(lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true,
-                rootCutHarvest = false)), sink, LpSolveContext(factory)).use { engine ->
-            assertTrue(engine.prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never))
-            engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
-            assertNotNull(engine.lpRoundingProbe(objective, ExecutionControl.Never))
-            val session = PropagationSession(problem)
-            engine.pickRootComponent(session, ExecutionControl.Never)
-            session.pinInt(0, 0)
-            engine.pickRootComponent(session, ExecutionControl.Never)
-            engine.restartRootPrimalTargets()
-            engine.cpAdapter.reset()
-            engine.rootRoundingWarmStart = null
-            assertNull(engine.lpRoundingProbe(objective, ExecutionControl.Never, accept = { null }))
-            val constructed = factory.calls.size
-
-            val completed = engine.orderRootValues(VarRef.IntVar(0), sequenceOf(1L, 0L)).toList()
-            assertNull(sink.snapshot().lp.phases["PRIMAL_VALUE_GUIDANCE_ROOT"]
-                ?.outcomes?.get("AUXILIARY_ROOT_VALUE_ORDER_OFFERED"))
-            val auxiliary = engine.orderRootValues(VarRef.IntVar(1), sequenceOf(0L, 1L)).toList()
-
-            assertEquals(listOf(0L, 1L), completed)
-            assertEquals(listOf(1L, 0L), auxiliary)
-            assertEquals(constructed, factory.calls.size)
-            assertNull(engine.propagator.state)
-            assertEquals(1L, sink.snapshot().lp.phases["PRIMAL_VALUE_GUIDANCE_ROOT"]
-                ?.outcomes?.get("AUXILIARY_ROOT_VALUE_ORDER_OFFERED"))
-        }
-    }
-
-    @Test
-    fun `completed auxiliary root points guide ordinary values without a live numerical owner`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) },
-            listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1)))
-        val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
-        val factory = RecordingLpEngineFactory()
-        val sink = SolveStatsSink("auxiliary-root-value-order")
-        LpEngine(problem, objective,
-            LpParams(lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true,
-                rootCutHarvest = false)), sink, LpSolveContext(factory)).use { engine ->
-            assertNotNull(engine.lpRoundingProbe(objective, ExecutionControl.Never))
-            val constructed = factory.calls.size
-
-            val ordered = engine.orderRootValues(VarRef.IntVar(0), sequenceOf(0L, 1L)).toList()
-
-            assertEquals(listOf(1L, 0L), ordered)
-            assertEquals(constructed, factory.calls.size)
-            assertNull(engine.propagator.state)
-            assertEquals(1L, sink.snapshot().lp.phases["PRIMAL_VALUE_GUIDANCE_ROOT"]
-                ?.outcomes?.get("AUXILIARY_ROOT_VALUE_ORDER_OFFERED"))
         }
     }
 

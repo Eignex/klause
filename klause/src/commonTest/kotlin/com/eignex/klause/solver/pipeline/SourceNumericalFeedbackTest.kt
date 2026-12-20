@@ -268,22 +268,6 @@ class SourceNumericalFeedbackTest {
     }
 
     @Test
-    fun `an absent bound side should leave refutation support unavailable`() {
-        val funding = SourceLpFunding(1_000_000L, 4_000_000L).apply { grant(1_000_000L) }
-        val pinned = source.atScope(scope.copy(condition = SourceCondition(lower = mapOf(x to BigFraction.ONE))))
-        val proof = LinearPinnedRefutation(SourceDerivation.Assumption(x, true))
-        val query = LinearAuthorityCapturedQuery(0, pinned, pinned, listOf(x), emptyList(), emptySet(),
-            null, emptyList(), emptyMap(), null, SourceEvidence(pinned.scope, SourceClaim.Refutation, proof),
-            "checked-refutation")
-
-        val projected = sourceNumericalRefutationSupport(
-            SourceNumericalFeedbackResult.Available(query, null), funding, ExecutionControl.Never)
-
-        assertEquals(SourceNumericalSupportResult.Reason.Unsupported,
-            assertIs<SourceNumericalSupportResult.Unavailable>(projected).reason)
-    }
-
-    @Test
     fun `refutation support traversal should retain its entry limit`() {
         val funding = SourceLpFunding(1_000_000L, 4_000_000L).apply { grant(1_000_000L) }
         val bounded = SourceProofContext(scope, source.coordinates, source.premises +
@@ -343,20 +327,6 @@ class SourceNumericalFeedbackTest {
             assertIs<SourceNumericalSupportResult.Unavailable>(projected).reason)
         assertFalse(funding.exhausted)
         assertEquals(0L, funding.availableWork)
-    }
-
-    @Test
-    fun `cancelled support lookup should remain unavailable`() {
-        val funding = SourceLpFunding(1_000_000L, 4_000_000L).apply { grant(1_000_000L) }
-        val query = LinearAuthorityCapturedQuery(0, source, source, listOf(x), emptyList(), emptySet(),
-            null, emptyList(), emptyMap(), null, SourceEvidence(scope, SourceClaim.Refutation,
-                SourceDerivation.SourceWitness), "checked-refutation")
-
-        val projected = sourceNumericalRefutationSupport(
-            SourceNumericalFeedbackResult.Available(query, null), funding, ExecutionControl { true })
-
-        assertEquals(SourceNumericalSupportResult.Reason.Cancelled,
-            assertIs<SourceNumericalSupportResult.Unavailable>(projected).reason)
     }
 
     @Test

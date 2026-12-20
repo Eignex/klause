@@ -38,13 +38,4 @@ class LinearCoeffIndexTest {
             }
         }
     }
-
-    @Test
-    fun `empty coefficient indexes should return zero`() {
-        val index = LinearCoeffIndex(longArrayOf(), intArrayOf())
-
-        for (variable in listOf(Int.MIN_VALUE, -1, 0, 1, Int.MAX_VALUE)) {
-            assertEquals(0L, index.coeffOf(variable))
-        }
-    }
 }

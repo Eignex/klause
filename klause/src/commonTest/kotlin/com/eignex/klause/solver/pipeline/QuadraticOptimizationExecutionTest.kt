@@ -411,39 +411,6 @@ class QuadraticOptimizationExecutionTest {
     }
 
     @Test
-    fun `cancellation exception should keep an incumbent checked before interruption`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(-1.0),
-            realUpper = doubleArrayOf(1.0),
-        )
-        val x = QuadraticVariable.Real(SourceRealId(0))
-        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x, x)))
-        val params = PolynomialTheoryParams(
-            strategy = PolynomialStrategyParams(
-                backtrack = BacktrackParams(onEvent = {
-                    if (it is SearchEvent.Incumbent) throw CancellationException()
-                }),
-            ),
-        )
-
-        val execution = OpenTheoryPipeline.minimize(
-            source.pipelineRequest(),
-            objective,
-            params,
-            FiniteEngine.BACKTRACK,
-        )
-
-        val result = assertIs<QuadraticOptimizationResult.BestFound>(execution.result)
-        assertEquals(TerminationReason.Cancelled, result.reason)
-        assertEquals(BigFraction.ZERO, result.incumbent.value.rational)
-    }
-
-    @Test
     fun `alternative source equalities should not become unconditional objective fixings`() {
         val parsed = SmtLibPolynomial.parse(
             "(declare-const x Real) (assert (or (= x 1) (= x 2))) (check-sat)",

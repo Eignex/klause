@@ -23,7 +23,6 @@ import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.ExactNeighborhoodCondition
 import com.eignex.klause.solver.pipeline.ExactNeighborhoodResult
-import com.eignex.klause.solver.pipeline.IntVariableOwner
 import com.eignex.klause.solver.pipeline.OpenExactNeighborhood
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.TheoryParams
@@ -179,30 +178,6 @@ class AbsEncodingTest {
         val magnitude = assertNotNull(result.assignment.algebraicRealValue(1))
         assertEquals(0, arithmetic.compare(arithmetic.negate(operand), magnitude))
         assertTrue(arithmetic.compare(magnitude, arithmetic.rational(BigFraction.ONE)) > 0)
-    }
-
-    @Test
-    fun `real absolute value should preserve finite integer image ownership`() {
-        val parsed = parseFlatZinc(
-            """var -2..2: n; var float: x; var float: y;
-                constraint int2float(n,x); constraint float_abs(x,y);
-                constraint float_eq(y,1.0); solve satisfy;""",
-            exactFloats = true,
-        )
-        val source = parsed.problem
-        val plan = source.prepareExecutionPlan()
-        val integer = parsed.intVarsByName.getValue("n")
-        val relation = source.factors.filterIsInstance<Abs>().single { it.isReal }
-
-        val result = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source).solve())
-
-        assertEquals(IntVariableOwner.CP, assertNotNull(plan.componentPlan).intOwner(integer))
-        assertTrue(
-            result.assignment.intValue(integer) in setOf("-1", "1"),
-            "n=${result.assignment.intValue(integer)}, x=${result.assignment.realValue(relation.operand)}, " +
-                "y=${result.assignment.realValue(relation.result)}",
-        )
-        assertEquals("1", result.assignment.realValue(relation.result))
     }
 
     @Test

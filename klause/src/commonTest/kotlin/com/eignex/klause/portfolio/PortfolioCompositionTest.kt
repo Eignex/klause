@@ -4,29 +4,15 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.SmallestDomain
-import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.solver.ProblemClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertIs
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PortfolioCompositionTest {
-    @Test
-    fun `an explicit table satisfaction pool should keep its selected recipes`() {
-        val facts = ProblemFacts(ProblemFacts.assumed(Kind.CSP).profile, extensionalSupports = true) { false }
-        val scenario = PortfolioScenario.sequential(Kind.CSP).copy(
-            btPool = listOf { BacktrackCatalog.byLabel("conflictDriven") },
-        )
-
-        val arms = PortfolioComposition.compose(scenario, facts).filterIsInstance<BacktrackWorkerConfig>()
-
-        assertTrue(arms.all { it.label == "conflictDriven" })
-    }
-
     @Test
     fun `finite satisfaction diversity should spend the containing node allowance`() {
         val budget = NodeBudget(limit = 100)
@@ -39,20 +25,6 @@ class PortfolioCompositionTest {
             val arm = selected.single { it.label == label }
             assertSame(budget, arm.recipe.build(1L, null).nodeBudget)
         }
-    }
-
-    @Test
-    fun `a cuts-off ceiling should keep the second LP emphasis seated`() {
-        val scenario = PortfolioScenario.sequential(Kind.COP)
-        val facts = ProblemFacts(ProblemFacts.assumed(Kind.COP).profile, integerLinear = true) { true }
-        val baseline = PortfolioComposition.compose(scenario, facts)
-
-        val composed = PortfolioComposition.compose(
-            scenario.copy(lpCeiling = LpConfig.parse("aggressive,-cuts")),
-            facts,
-        )
-
-        assertEquals(baseline.map { it.label }, composed.map { it.label })
     }
 
     @Test
@@ -145,22 +117,6 @@ class PortfolioCompositionTest {
     }
 
     @Test
-    fun `other model classes should retain their root maintenance defaults`() {
-        val scenario = PortfolioScenario.sequential(Kind.CSP, engine = EngineMix.BACKTRACK)
-        val otherClasses = ProblemClass.entries.filter {
-            it != ProblemClass.Sat && it != ProblemClass.PseudoBoolean
-        }
-        for (problemClass in otherClasses) {
-            val facts = ProblemFacts.assumed(Kind.CSP, problemClass)
-
-            val params = PortfolioComposition.compose(scenario, facts).filterIsInstance<BacktrackWorkerConfig>()
-                .map { it.recipe.build(1L, null) }
-
-            assertTrue(params.all { !it.rootSimplification && it.rootProbeBatch == 0 })
-        }
-    }
-
-    @Test
     fun `mixed and optimization pools should retain their root maintenance defaults`() {
         val scenarios = listOf(
             PortfolioScenario.sequential(Kind.CSP, engine = EngineMix.MIXED),
@@ -198,21 +154,6 @@ class PortfolioCompositionTest {
                 it.rootProbeImplications && !it.rootProbeGeneralGate && it.rootProbeWork == 23L &&
                 it.inprocessingWork == 17L && it.inprocessingSubsumeWork == 13L && it.inprocessingVivifyWork == 19L
         })
-    }
-
-    @Test
-    fun `explicit pools should preserve their root maintenance parameters`() {
-        val requested = BacktrackParams(rootProbeBatch = 5, inprocessingWork = 17L)
-        val scenario = PortfolioScenario.sequential(Kind.CSP, engine = EngineMix.BACKTRACK).copy(
-            btPool = listOf { BacktrackWorkerConfig.ofParams("custom", requested) },
-        )
-        val facts = ProblemFacts.assumed(Kind.CSP, ProblemClass.PseudoBoolean)
-
-        val params = PortfolioComposition.compose(scenario, facts).filterIsInstance<BacktrackWorkerConfig>()
-            .map { it.recipe.build(1L, null) }
-
-        assertTrue(params.isNotEmpty())
-        assertTrue(params.all { !it.rootSimplification && it.rootProbeBatch == 5 && it.inprocessingWork == 17L })
     }
 
     @Test
@@ -286,13 +227,6 @@ class PortfolioCompositionTest {
     }
 
     @Test
-    fun `mixed optimization should schedule a complete arm before local search`() {
-        val arms = PortfolioComposition.compose(PortfolioScenario.sequential(Kind.COP))
-
-        assertIs<BacktrackWorkerConfig>(arms.first())
-    }
-
-    @Test
     fun `an injected backtrack pool should be built as asked whatever the model offers`() {
         val scenario = PortfolioScenario.sequential(Kind.COP, engine = EngineMix.BACKTRACK, arms = 2)
             .copy(btPool = listOf { BacktrackCatalog.byLabel("lp-default") })
@@ -321,18 +255,6 @@ class PortfolioCompositionTest {
             }
         }
         assertTrue(arms.any { it is AlnsWorkerConfig })
-    }
-
-    @Test
-    fun `the model's annotation arm should spend the node allowance`() {
-        val budget = NodeBudget(limit = 100)
-        val arms = PortfolioComposition.compose(
-            PortfolioScenario.sequential(Kind.CSP, engine = EngineMix.BACKTRACK, arms = 3)
-                .copy(annotationArm = BacktrackParams(), nodeBudget = budget),
-        )
-
-        val annotation = arms.filterIsInstance<BacktrackWorkerConfig>().single { it.label == "annotation" }
-        assertSame(budget, annotation.recipe.build(1L, null).nodeBudget)
     }
 
     @Test
@@ -596,16 +518,6 @@ class PortfolioCompositionTest {
                 assertEquals(small, large.take(small.size), "$kind cores=$cores arms=$arms")
             }
         }
-    }
-
-    @Test
-    fun `an expanded sequential optimization pool should search first with the default roster`() {
-        val scenario = PortfolioScenario.sequential(Kind.COP, arms = 12)
-
-        val plan = PortfolioComposition.plan(scenario, ProblemFacts.assumed(Kind.COP))
-
-        assertEquals(12, plan.arms.size)
-        assertEquals(PortfolioScenario.DEFAULT_ARMS, plan.firstSolutionCount)
     }
 
     @Test

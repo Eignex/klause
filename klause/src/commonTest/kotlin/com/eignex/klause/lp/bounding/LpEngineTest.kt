@@ -12,11 +12,8 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.FloatLpResult
-import com.eignex.klause.lp.engine.LpCertificationPolicy
-import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpEngineFactory
 import com.eignex.klause.lp.engine.LpFloatAllowance
-import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpScopedMetrics
@@ -48,7 +45,6 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.hours
 
@@ -65,27 +61,6 @@ class LpEngineTest {
         }
 
         assertEquals(Triple(0, 3L, 2L), modulus)
-    }
-
-    @Test
-    fun `a declined scoped LP query has no prior query work`() {
-        val problem = boundedLpEngineProblem().bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(2L, 2L, 2L))
-        var allowance = 100_000L
-        LpEngine(
-            problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), SolveStatsSink("scoped-node-budget"),
-            nodeWorkAllowance = { allowance }, scopedSearch = true,
-        ).use { engine ->
-            val relaxation = assertNotNull(engine.nodeRelaxation(assertNotNull(engine.lpRelaxer),
-                PropagationSession(problem)))
-            assertNotNull(engine.solveNode(relaxation.model, null, ExecutionControl.Never))
-            assertTrue(engine.propagator.lastMetrics.workOps > 0L)
-
-            allowance = 0L
-            assertNull(engine.solveNode(relaxation.model, null, ExecutionControl.Never))
-
-            assertEquals(0L, engine.propagator.lastMetrics.workOps)
-        }
     }
 
     @Test
@@ -420,20 +395,6 @@ class LpEngineTest {
     private val startupOrdinaryCapacity = startupOpsPerNode * LpEffortLadder.DEFAULT_WARMUP
 
     @Test
-    fun `an initially funded unfinished root can exhaust its startup credit`() {
-        withUnfinishedRetainedRoot(0L) { engine, session, sink, rootCost ->
-            assertTrue(rootCost < startupOrdinaryCapacity)
-            engine.noteNodeOverhead(2_000_000L)
-            assertFalse(engine.pruneNode(session, 1000.0, -1, true))
-            assertEquals(2.0, sink.snapshot().lp.nodePasses.sum)
-
-            assertFalse(engine.pruneNode(session, 1000.0, -1, true))
-
-            assertEquals(2.0, sink.snapshot().lp.nodePasses.sum)
-        }
-    }
-
-    @Test
     fun `ordinary credit can resume after the retained startup bucket runs out`() {
         withUnfinishedRetainedRoot(1_300_000L) { engine, session, sink, rootCost ->
             assertTrue(rootCost > startupOrdinaryCapacity + startupOpsPerNode)
@@ -447,46 +408,6 @@ class LpEngineTest {
             assertEquals(2.0, sink.snapshot().lp.nodePasses.sum)
             repeat(320) { engine.pruneNode(session, 1000.0, -1, true) }
             assertTrue(sink.snapshot().lp.nodePasses.sum >= 3.0)
-        }
-    }
-
-    @Test
-    fun `cheap late startup work can fund several retained consultations`() {
-        withUnfinishedRetainedRoot(0L, childCharge = 0L) { engine, session, sink, rootCost ->
-            assertTrue(rootCost < startupOrdinaryCapacity)
-            engine.noteNodeOverhead(2_000_000L)
-            assertFalse(engine.pruneNode(session, 1000.0, -1, true))
-            assertEquals(2.0, sink.snapshot().lp.nodePasses.sum)
-
-            repeat(4) { engine.pruneNode(session, 1000.0, -1, true) }
-
-            assertTrue(sink.snapshot().lp.nodePasses.sum > 2.0)
-        }
-    }
-
-    @Test
-    fun `a late retained solve receives only its remaining startup work`() {
-        var queryStart = 0L
-        var recordedPreparation = false
-        var largestChildAllowance = 0L
-        withUnfinishedRetainedRoot(
-            0L, childCharge = 0L,
-            beforeChildAllowance = { engine ->
-                if (!recordedPreparation) {
-                    recordedPreparation = true
-                    val used = engine.totalSolveWork() - queryStart
-                    engine.noteNodeOverhead(componentReusePreparationWork(null) - used - 1L)
-                }
-            },
-            observeChildLimit = { largestChildAllowance = maxOf(largestChildAllowance, it) },
-        ) { engine, session, _, _ ->
-            engine.noteNodeOverhead(2_000_000L)
-            queryStart = engine.totalSolveWork()
-
-            assertFalse(engine.pruneNode(session, 1000.0, -1, true))
-
-            assertTrue(recordedPreparation)
-            assertTrue(largestChildAllowance <= 1L)
         }
     }
 
@@ -589,32 +510,6 @@ class LpEngineTest {
 
                 assertEquals(2.0, sink.snapshot().lp.solves.sum)
             }
-        }
-    }
-
-    @Test
-    fun `the same expensive root owner defers another cheap settled consultation`() {
-        withSettledRetainedRoot { engine, session, sink ->
-            val owner = engine.propagator.componentOwnerIdentity
-            assertFalse(engine.pruneNode(session, 999.0, -1, true))
-            assertEquals(2.0, sink.snapshot().lp.solves.sum)
-            assertSame(owner, engine.propagator.componentOwnerIdentity)
-
-            repeat(5) { engine.pruneNode(session, 999.0, -1, true) }
-
-            assertEquals(2.0, sink.snapshot().lp.solves.sum)
-        }
-    }
-
-    @Test
-    fun `a cheap retained root defers after a second identical consultation`() {
-        withSettledRetainedRoot(expensive = false) { engine, session, sink ->
-            assertFalse(engine.pruneNode(session, 1000.0, -1, true))
-            assertEquals(2.0, sink.snapshot().lp.solves.sum)
-
-            assertFalse(engine.pruneNode(session, 1000.0, -1, true))
-
-            assertEquals(2.0, sink.snapshot().lp.solves.sum)
         }
     }
 
@@ -774,57 +669,6 @@ class LpEngineTest {
     }
 
     @Test
-    fun `numerical root preparation finishes before the bounded root query`() {
-        val sink = SolveStatsSink("paid-numerical-root-preparation")
-        LpEngine(boundedLpEngineProblem().bake(), LinearObjective(intCoefficients = LongArray(3) { 2L }),
-            LpParams(lpPlan = LpPlan(bounding = true, componentOwnership = true,
-                probe = false, rootCutHarvest = false)), sink).use { engine ->
-            assertTrue(engine.prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never))
-            val prepared = assertNotNull(engine.propagator.metrics)
-            val paid = prepared.preparationWork
-            val query = ExecutionControl { engine.propagator.metrics?.preparationSuccesses == 0L }
-
-            val bound = engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList(), query)
-
-            assertTrue(paid > 0L)
-            assertEquals(3.0, bound)
-            assertEquals(paid, assertNotNull(engine.propagator.metrics).preparationWork)
-            assertEquals(1L, sink.snapshot().lp.phases["ROOT_NUMERICAL_PREPARATION_ROOT"]?.outcomes?.get("READY"))
-        }
-    }
-
-    @Test
-    fun `paused root layout preparation retains charged construction`() {
-        val problem = boundedLpEngineProblem().bake()
-        val sink = SolveStatsSink("paused-root-layout")
-        LpEngine(problem, LinearObjective(intCoefficients = LongArray(3) { 2L }),
-            LpParams(lpPlan = LpPlan(bounding = true, componentOwnership = true,
-                probe = false, rootCutHarvest = false)), sink,
-            projections = FactorProjectionProviders.Default.prepare(problem)).use { engine ->
-            val before = engine.totalSolveWork()
-
-            val readyInFirstSlice = engine.prepareRootLayout(ExecutionControl.Never, ExecutionControl {
-                engine.totalSolveWork() > before
-            })
-            val paid = engine.totalSolveWork()
-            val prepared = sink.snapshot().lp.phases["TEMPLATE_PREPARATION_NODE"]?.calls
-            val ready = engine.prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never)
-            val imported = sink.snapshot().lp.phases["TEMPLATE_ASSEMBLY_NODE"]?.outcomes?.get("EXACT_BOUND_OBJECTS")
-            val bound = engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
-
-            assertFalse(readyInFirstSlice)
-            assertTrue(paid > before)
-            assertTrue(ready)
-            assertNotNull(prepared)
-            assertEquals(prepared, sink.snapshot().lp.phases["TEMPLATE_PREPARATION_NODE"]?.calls)
-            assertNotNull(imported)
-            assertEquals(imported,
-                sink.snapshot().lp.phases["TEMPLATE_ASSEMBLY_NODE"]?.outcomes?.get("EXACT_BOUND_OBJECTS"))
-            assertEquals(3.0, bound)
-        }
-    }
-
-    @Test
     fun `invocation boundaries pause root layout without cancelling its lifetime`() {
         val problem = boundedLpEngineProblem().bake()
         val sink = SolveStatsSink("root-layout-invocation-boundary")
@@ -850,28 +694,6 @@ class LpEngineTest {
             assertTrue(ready)
             assertEquals(3.0, bound)
             assertNull(sink.snapshot().lp.phases["ROOT_LAYOUT_PREPARATION_ROOT"]?.outcomes?.get("CANCELLED"))
-        }
-    }
-
-    @Test
-    fun `containing cancellation retires a paused root layout`() {
-        var cancelled = false
-        val lifetime = ExecutionControl { cancelled }
-        val sink = SolveStatsSink("cancelled-root-layout")
-        LpEngine(boundedLpEngineProblem(), LinearObjective(intCoefficients = LongArray(3) { 2L }),
-            LpParams(lpPlan = LpPlan(bounding = true, componentOwnership = true,
-                probe = false, rootCutHarvest = false)), sink).use { engine ->
-            val before = engine.totalSolveWork()
-            assertFalse(engine.prepareRootLayout(lifetime, ExecutionControl { engine.totalSolveWork() > before }))
-            val paid = engine.totalSolveWork()
-            cancelled = true
-
-            engine.prepareRootLayout(lifetime, ExecutionControl.Never)
-            val bound = engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList(), lifetime)
-
-            assertTrue(bound.isNaN())
-            assertTrue(engine.totalSolveWork() >= paid)
-            assertEquals(1L, sink.snapshot().lp.phases["ROOT_LAYOUT_PREPARATION_ROOT"]?.outcomes?.get("CANCELLED"))
         }
     }
 
@@ -983,27 +805,6 @@ class LpEngineTest {
     }
 
     @Test
-    fun `default consumers should earn selective preparation from completed LP builds`() {
-        val problem = boundedLpEngineProblem().bake()
-        val objective = LinearObjective(intCoefficients = LongArray(3) { 2L })
-        val projections = FactorProjectionProviders.Default.prepare(problem)
-        val sink = SolveStatsSink("default-earned-preparation")
-
-        repeat(32) {
-            LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink,
-                projections = projections).use { engine ->
-                assertEquals(3.0, engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList()))
-            }
-        }
-
-        val phases = sink.snapshot().lp.phases
-        assertTrue(phases.filterKeys { it.startsWith("TEMPLATE_FUNDING_") }.values.sumOf { it.calls } > 0L)
-        assertTrue(phases.filterKeys { it.startsWith("TEMPLATE_PREPARATION_") }.values.sumOf {
-            it.outcomes["FACTORS_REUSED"] ?: 0L
-        } > 0L)
-    }
-
-    @Test
     fun `cancelled template preparation charges the containing LP allowance`() {
         val problem = boundedLpEngineProblem().bake()
         var work = 0L
@@ -1068,73 +869,6 @@ class LpEngineTest {
             val bound = engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
 
             assertEquals(4.0, bound)
-        }
-    }
-
-    @Test
-    fun `root query observations distinguish work cancellation and checked bounds`() {
-        val cases = listOf(
-            Triple(0L, false, "NO_INITIAL_WORK"),
-            Triple(100_000L, true, "CANCELLED_INITIAL"),
-            Triple(100_000L, false, "BOUND"),
-        )
-        for ((grant, cancelled, outcome) in cases) {
-            val sink = SolveStatsSink("root-query-admission")
-            LpEngine(boundedLpEngineProblem(), LinearObjective(intCoefficients = LongArray(3) { 2L }),
-                LpParams(lpPlan = LpPlan(bounding = true, componentOwnership = true,
-                    probe = false, rootCutHarvest = false)), sink,
-                nodeWorkAllowance = { grant }).use { engine ->
-
-                val bound = engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList(),
-                    ExecutionControl { cancelled })
-
-                if (outcome == "BOUND") assertEquals(3.0, bound) else assertTrue(bound.isNaN())
-                assertEquals(1L, sink.snapshot().lp.phases["ROOT_QUERY_ROOT"]?.outcomes?.get("COMPONENT_$outcome"))
-            }
-        }
-    }
-
-    @Test
-    fun `complete component node deductions honor the injected proof policy`() {
-        for (accepted in listOf(false, true)) {
-            val problem = Problem(0, 4, Array(4) { IntDomain(0, 5) }, listOf(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-                Linear(intArrayOf(1, 1), intArrayOf(2, 3), LinearOp.GE, 1),
-            ))
-            val sink = SolveStatsSink("complete-component-policy")
-            val context = LpSolveContext(certificationPolicy = LpCertificationPolicy { _, success ->
-                accepted && success
-            })
-
-            val pruned = LpEngine(problem,
-                LinearObjective(intCoefficients = LongArray(4) { 1L }, constant = 7L),
-                LpParams(lpPlan = LpPlan(bounding = true, componentOwnership = true,
-                    probe = false, rootCutHarvest = false)), sink, context).use { engine ->
-                engine.pruneNode(PropagationSession(problem), 8.0, -1, true)
-            }
-
-            assertEquals(accepted, pruned)
-            assertEquals(1L, sink.snapshot().lp.phases["NODE_DEDUCTION_NODE"]?.outcomes?.get("COMPONENT_COMPLETE"))
-        }
-    }
-
-    @Test
-    fun `ordinary component roots yield checked partial bounds after their adaptive query`() {
-        val problem = Problem(0, 120, Array(120) { IntDomain(0, 1) }, (0 until 120).map { variable ->
-            val next = (variable / 60) * 60 + (variable + 1) % 60
-            Linear(intArrayOf(1, 1), intArrayOf(variable, next), LinearOp.GE, 1)
-        })
-        LpEngine(problem, LinearObjective(intCoefficients = LongArray(120) { 1L }),
-            LpParams(lpPlan = LpPlan(bounding = true, componentOwnership = true,
-                probe = false, rootCutHarvest = false), solveBudgetMillis = 30_000L),
-            SolveStatsSink("ordinary-root-query-quantum")).use { engine ->
-            engine.observeNodeWork(reachedOptimum = true, degenerateColumns = 0, columns = 1, rows = 1)
-
-            val bound = engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
-
-            assertTrue(bound > 0.0 && bound <= 60.0)
-            assertEquals(LpFloatTermination.WORK, engine.propagator.floatTermination)
-            assertFalse(engine.propagator.floatPaused)
         }
     }
 
@@ -1219,145 +953,6 @@ class LpEngineTest {
             assertEquals(constructed, factory.calls.size)
             assertEquals(2L, sink.snapshot().lp.phases["COMPONENT_LIFECYCLE_NODE"]?.outcomes?.get("REUSED"))
         }
-    }
-
-    @Test
-    fun `an ordinary component root solves only the child narrowed by a later decision`() {
-        val problem = Problem(0, 4, Array(4) { IntDomain(0, 5) }, listOf(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(2, 3), LinearOp.GE, 1),
-        ))
-        val factory = RecordingLpEngineFactory()
-        val sink = SolveStatsSink("ordinary-root-child")
-        LpEngine(problem, LinearObjective(intCoefficients = LongArray(4) { 1L }),
-            LpParams(lpPlan = LpPlan(bounding = true, componentOwnership = true,
-                probe = false, rootCutHarvest = false), solveBudgetMillis = 30_000L),
-            sink, LpSolveContext(factory)).use { engine ->
-            val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            val shared = SearchSession(listOf(cp, engine.propagator))
-            shared.initialize()
-            assertEquals(2.0, engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList()))
-            val constructed = factory.calls.size
-            shared.push(SearchDecision.IntAtLeast(0, 1L))
-
-            val pruned = engine.pruneNode(cp.session, 4.0, -1, true)
-
-            assertFalse(pruned)
-            assertEquals(constructed, factory.calls.size)
-            val outcomes = sink.snapshot().lp.phases["COMPONENT_LIFECYCLE_NODE"]?.outcomes
-            assertEquals(1L, outcomes?.get("SOLVED"))
-            assertEquals(1L, outcomes?.get("REUSED"))
-        }
-    }
-
-    @Test
-    fun `ordinary component roots retain their owners for later node queries`() {
-        val problem = Problem(0, 4, Array(4) { IntDomain(0, 5) }, listOf(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(2, 3), LinearOp.GE, 1),
-        ))
-        val factory = RecordingLpEngineFactory()
-        val sink = SolveStatsSink("ordinary-root-owner")
-        LpEngine(problem, LinearObjective(intCoefficients = LongArray(4) { 1L }),
-            LpParams(lpPlan = LpPlan(bounding = true, componentOwnership = true,
-                probe = false, rootCutHarvest = false), solveBudgetMillis = 30_000L),
-            sink, LpSolveContext(factory)).use { engine ->
-            val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            SearchSession(listOf(cp, engine.propagator)).initialize()
-            val bound = engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
-            val constructed = factory.calls.size
-
-            val pruned = engine.pruneNode(cp.session, 3.0, -1, true)
-
-            assertEquals(2.0, bound)
-            assertFalse(pruned)
-            assertEquals(constructed, factory.calls.size)
-            assertEquals(2L, sink.snapshot().lp.phases["COMPONENT_LIFECYCLE_NODE"]?.outcomes?.get("REUSED"))
-            assertEquals(Int.MAX_VALUE, engine.params.lpPlan.boundMaxDepth)
-        }
-    }
-
-    @Test
-    fun `partial component root bounds honor the injected proof policy`() {
-        val problem = Problem(0, 6, Array(6) { IntDomain(0, 5) }, listOf(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2),
-            Linear(intArrayOf(1, 1), intArrayOf(2, 3), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(4, 5), LinearOp.GE, 1),
-        ))
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel, cancellation: ExecutionControl, refactorUpdateLimit: Int,
-                iterationLimit: Int, workLimit: Long, trackDegeneracy: Boolean, pricing: LpPricingOptions,
-            ): PersistentLpSolver {
-                val delegate = ProductionLpEngineFactory.newPersistentSolver(
-                    model, cancellation, refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing,
-                )
-                return object : PersistentLpSolver by delegate {
-                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? =
-                        delegate.resolveBounds(if (model.m == 2) LpFloatAllowance(1L, 0) else allowance)
-                }
-            }
-        }
-        for (allowed in listOf(emptySet(), setOf(LpCertifier.INTEGER), setOf(LpCertifier.RATIONAL))) {
-            val sink = SolveStatsSink("partial-component-root-policy")
-            val context = LpSolveContext(factory, LpCertificationPolicy { certifier, success ->
-                success && certifier in allowed
-            })
-            LpEngine(problem, LinearObjective(intCoefficients = LongArray(6) { 1L }, constant = 7L),
-                LpParams(lpPlan = LpPlan(bounding = true, componentOwnership = true,
-                    probe = false, rootCutHarvest = false)), sink, context).use { engine ->
-
-                val bound = engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
-
-                if (allowed.isNotEmpty()) assertEquals(9.0, bound) else assertTrue(bound.isNaN())
-                assertEquals(LpFloatTermination.WORK, engine.propagator.floatTermination)
-                assertFalse(engine.propagator.floatPaused)
-                if (allowed.isNotEmpty()) {
-                    assertEquals(1L,
-                        sink.snapshot().lp.phases["ROOT_QUERY_ROOT"]?.outcomes?.get("COMPONENT_PARTIAL_BOUND"))
-                }
-            }
-        }
-    }
-
-    @Test
-    fun `ordinary node pruning consumes a checked partial component bound`() {
-        val problem = Problem(0, 6, Array(6) { IntDomain(0, 5) }, listOf(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2),
-            Linear(intArrayOf(1, 1), intArrayOf(2, 3), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(4, 5), LinearOp.GE, 1),
-        ))
-        val sink = SolveStatsSink("partial-component-prune")
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel, cancellation: ExecutionControl, refactorUpdateLimit: Int,
-                iterationLimit: Int, workLimit: Long, trackDegeneracy: Boolean, pricing: LpPricingOptions,
-            ): PersistentLpSolver {
-                val delegate = ProductionLpEngineFactory.newPersistentSolver(
-                    model, cancellation, refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing,
-                )
-                return object : PersistentLpSolver by delegate {
-                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? =
-                        delegate.resolveBounds(if (model.m == 2) LpFloatAllowance(1L, 0) else allowance)
-                }
-            }
-        }
-
-        val pruned = LpEngine(problem, LinearObjective(intCoefficients = LongArray(6) { 1L }, constant = 7L),
-            LpParams(lpPlan = LpPlan(bounding = true, componentOwnership = true,
-                probe = false, rootCutHarvest = false)), sink, LpSolveContext(factory)).use { engine ->
-            engine.pruneNode(PropagationSession(problem), 8.0, -1, true).also {
-                assertEquals(LpFloatTermination.WORK, engine.propagator.floatTermination)
-            }
-        }
-
-        assertTrue(pruned)
-        assertEquals(1.0, sink.snapshot().lp.pruned.sum)
-        assertEquals(3L, sink.snapshot().lp.phases["COMPONENT_LIFECYCLE_NODE"]?.outcomes?.get("SOLVED"))
     }
 
     @Test

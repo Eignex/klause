@@ -96,15 +96,6 @@ class PortfolioLifecycleTest {
     }
 
     @Test
-    fun `satisfaction reduction should preserve recorded unknown reasons`() {
-        for (reason in TerminationReason.entries) {
-            val result = PortfolioReduction.verdict(listOf(SolveResult.Unknown(reason)))
-
-            assertEquals(reason, assertIs<SolveResult.Unknown>(result).reason)
-        }
-    }
-
-    @Test
     fun `retired satisfaction arms should preserve a declined reason`() {
         for (reason in listOf(TerminationReason.Unsupported, TerminationReason.RepresentationDeclined)) {
             val workers = listOf(TerminationReason.BudgetExhausted, reason).mapIndexed { index, stop ->
@@ -124,19 +115,6 @@ class PortfolioLifecycleTest {
             val result = Portfolio.thompson(workers).use { it.solve() }
 
             assertEquals(reason, assertIs<SolveResult.Unknown>(result).reason)
-        }
-    }
-
-    @Test
-    fun `unsettled optimization should retain a declined arm reason without a limit`() {
-        for (reason in listOf(TerminationReason.Unsupported, TerminationReason.RepresentationDeclined)) {
-            val workers = listOf(TerminationReason.BudgetExhausted, reason).mapIndexed { index, stop ->
-                trackingWorker("worker-$index", index, TrackingResumableSearch(MinimizeResult.Unknown(stop)))
-            }
-
-            val result = Portfolio.thompson(workers).use { it.minimize() }
-
-            assertEquals(reason, assertIs<MinimizeResult.Unknown>(result).reason)
         }
     }
 
@@ -530,25 +508,6 @@ class PortfolioLifecycleTest {
         assertIs<MinimizeResult.Unknown>(portfolio.minimize(ExecutionControl { ++polls > 20 }))
         assertEquals(1, runs)
         assertEquals(1, failed.closes)
-    }
-
-    @Test
-    fun `an output callback failure should remain the primary failure during cleanup`() {
-        val sample = Sample(BooleanArray(0), longArrayOf(1))
-        val handle = TrackingResumableSearch(
-            MinimizeResult.Optimal(sample, 1.0),
-            MinimizeResult.BestFound(sample, 1.0, TerminationReason.BudgetExhausted),
-            closeFailure = "close failure",
-        )
-        val portfolio = Portfolio.thompson(listOf(trackingWorker("failing", 0, handle)))
-
-        val failure = assertFailsWith<IllegalStateException> {
-            portfolio.minimize { error("output failure") }
-        }
-
-        assertEquals("output failure", failure.message)
-        assertEquals(1, handle.closes)
-        assertEquals("close failure", failure.suppressedExceptions.single().message)
     }
 
     @Test

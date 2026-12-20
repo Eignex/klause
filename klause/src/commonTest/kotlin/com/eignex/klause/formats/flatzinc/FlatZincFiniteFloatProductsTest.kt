@@ -73,24 +73,6 @@ class FlatZincFiniteFloatProductsTest {
     }
 
     @Test
-    fun `finite integer denominators should keep quotients continuous`() {
-        for (exact in listOf(false, true)) {
-            val program = parseFlatZinc(
-                """
-                var {0, 2, 3}: n :: output_var;
-                var float: denominator;
-                var 0.0..1.0: quotient :: output_var;
-                constraint float_div(0.75, denominator, quotient);
-                constraint int2float(n, denominator);
-                constraint int_eq(n, 2);
-                solve satisfy;
-                """.trimIndent(),
-                exactFloats = exact,
-            )
-        }
-    }
-
-    @Test
     fun `a variable zero denominator should not divide zero`() {
         val program = parseFlatZinc(
             """

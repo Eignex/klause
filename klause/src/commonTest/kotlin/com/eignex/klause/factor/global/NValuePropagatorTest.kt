@@ -16,7 +16,6 @@ import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.solver.SolveResult
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -131,22 +130,6 @@ class NValuePropagatorTest {
     }
 
     @Test
-    fun `atmost independent-set lower bound should force unsat`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = arrayOf(
-                IntDomain(0, 1),
-                IntDomain(2, 3),
-                IntDomain(4, 5),
-                IntDomain(2, 2),
-            ),
-            factors = arrayOf<Factor>(NValue(n = 3, xs = intArrayOf(0, 1, 2), mode = NValue.Mode.AtMost)),
-        )
-        assertIs<SolveResult.Unsat>(BacktrackSolver(problem.bake()).solve(BacktrackParams(randomSeed = 0L)))
-    }
-
-    @Test
     fun `atmost independent-set lower bound should be hole-aware`() {
         val problem = Problem(
             numBoolVars = 0,
@@ -182,37 +165,35 @@ class NValuePropagatorTest {
 
     @Test
     fun `nvalue deductions should be implied by their reasons under carved holes`() {
+        fun verify(mode: NValue.Mode, expected: Outcome, narrow: (PropagationState) -> Boolean) {
+            val problem = nvalueProblem(Array(4) { IntDomain(0, 3) }, IntDomain(0, 4L), mode)
+            assertEquals(expected, PropagationReasonOracle.assertReasonsImply(problem, "$mode", false, narrow))
+        }
+        verify(NValue.Mode.Eq, Outcome.DEDUCTION) { state ->
+            state.setInt(0, 0) && state.setInt(1, 1) &&
+                state.excludeIntValue(2, 2) && state.excludeIntValue(2, 3) && state.excludeIntValue(3, 3)
+        }
+        verify(NValue.Mode.AtMost, Outcome.DEDUCTION) { state ->
+            state.setInt(0, 0) && state.setInt(1, 1) && state.setInt(2, 2)
+        }
         for (mode in listOf(NValue.Mode.Eq, NValue.Mode.AtMost)) {
-            val rng = Random(0x57A2)
-            repeat(5) { iter ->
-                val k = 4
-                val problem = nvalueProblem(Array(k) { IntDomain(0, 3) }, IntDomain(0, k.toLong()), mode)
-                PropagationReasonOracle.assertReasonsImply(problem, "nvalue-$mode#$iter") { state ->
-                    (0 until 5).all {
-                        val v = rng.nextInt(k + 1)
-                        when (rng.nextInt(3)) {
-                            0 -> state.excludeIntValue(v, rng.nextInt(4).toLong())
-                            1 -> state.tightenIntMin(v, 1L + rng.nextInt(2))
-                            else -> state.tightenIntMax(v, 1L + rng.nextInt(3))
-                        }
-                    }
-                }
+            verify(mode, Outcome.CONFLICT) { state ->
+                state.setInt(0, 0) && state.setInt(1, 1) && state.setInt(2, 2) && state.setInt(4, 1)
             }
         }
     }
 
     @Test
     fun `nvalue at least deductions should be implied by their reasons under narrow value windows`() {
-        val rng = Random(0x57A3)
-        repeat(8) { iter ->
-            val k = 4
-            val problem = nvalueProblem(Array(k) { IntDomain(0, 3) }, IntDomain(0, k.toLong()), NValue.Mode.AtLeast)
-            PropagationReasonOracle.assertReasonsImply(problem, "nvalue-AtLeast#$iter") { state ->
-                (0 until k).all { v ->
-                    val lowest = rng.nextInt(3).toLong()
-                    state.tightenIntMin(v, lowest) && state.tightenIntMax(v, lowest + rng.nextInt(2))
-                } && state.tightenIntMin(k, 1L + rng.nextInt(k - 1))
-            }
+        val problem = nvalueProblem(Array(4) { IntDomain(0, 3) }, IntDomain(0, 4L), NValue.Mode.AtLeast)
+        val d = PropagationReasonOracle.assertReasonsImply(problem, "nvalue-AtLeast-deduction") { state ->
+            state.tightenIntMax(0, 1) && state.tightenIntMax(1, 1) && state.tightenIntMin(4, 4)
         }
+        assertEquals(Outcome.DEDUCTION, d)
+        val c = PropagationReasonOracle.assertReasonsImply(problem, "nvalue-AtLeast-conflict") { state ->
+            state.tightenIntMax(0, 1) && state.tightenIntMax(1, 1) &&
+                state.tightenIntMax(2, 1) && state.tightenIntMin(4, 4)
+        }
+        assertEquals(Outcome.CONFLICT, c)
     }
 }

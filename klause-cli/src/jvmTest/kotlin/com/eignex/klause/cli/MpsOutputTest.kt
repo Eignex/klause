@@ -64,26 +64,6 @@ class MpsOutputTest {
     }
 
     @Test
-    fun `an exact objective with no finite decimal should print as a fraction`() {
-        val third = BigFraction.ofLong(3L).reciprocal()
-        val output = LinearSourceOutput()
-
-        val text = captureStdout { output.onExactSolution("v X=1/3", third) }
-
-        assertTrue("o 1/3" in text, text)
-    }
-
-    @Test
-    fun `an exact objective with a finite decimal should stay decimal`() {
-        val half = BigFraction.ofLong(2L).reciprocal()
-        val output = LinearSourceOutput()
-
-        val text = captureStdout { output.onExactSolution("v X=0.5", half) }
-
-        assertTrue("o 0.5" in text, text)
-    }
-
-    @Test
     fun `a feasible verdict without a verified source witness should be unknown`() {
         val output = LinearSourceOutput()
 

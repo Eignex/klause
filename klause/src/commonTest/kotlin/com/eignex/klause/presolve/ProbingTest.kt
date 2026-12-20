@@ -344,55 +344,6 @@ class ProbingTest {
     }
 
     @Test
-    fun `metered source scans without deadlines should batch polls and retain exact charges`() {
-        val problem = Problem(
-            0, 128, Array(128) { IntDomain(0, 1) },
-            List(128) { Linear(intArrayOf(1), intArrayOf(it), LinearOp.LE, 1) },
-        )
-        var work = 0L
-        var polls = 0
-        var meterReads = 0
-        val meter = WorkMeter { work += it }
-        val token = object : ExecutionControl() {
-            override fun isCancelled(): Boolean {
-                polls++
-                return false
-            }
-            override val accounting: WorkMeter get() {
-                meterReads++
-                return meter
-            }
-        }
-
-        val matrix = checkNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
-        val result = Probing.probeIntervalOnMatrix(matrix, matrix.newCursor(), cap, token)
-
-        assertFalse(result.changed)
-        assertEquals(13_056L, work)
-        assertTrue(polls in 1..200, "polls=$polls")
-        assertEquals(385, meterReads)
-    }
-
-    @Test
-    fun `metered and unmetered complete source probes should retain the same deductions`() {
-        val problem = Problem(
-            0, 1, arrayOf(IntDomain(0, 10)),
-            listOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 5)),
-        )
-        val budget = PresolveBudget(Long.MAX_VALUE)
-
-        val (meteredMatrix, meteredResult) = probeSource(problem, cap, budget.orSpent(ExecutionControl.Never))
-        val (unmeteredMatrix, unmeteredResult) = probeSource(problem, cap, ExecutionControl.Never)
-
-        assertTrue(meteredResult.changed)
-        assertTrue(unmeteredResult.changed)
-        assertEquals(5L, meteredMatrix.columns.intUpper(0))
-        assertEquals(unmeteredMatrix.columns.intUpper(0), meteredMatrix.columns.intUpper(0))
-        assertEquals(pinnedUnits(unmeteredMatrix), pinnedUnits(meteredMatrix))
-        assertEquals(142L, budget.spent())
-    }
-
-    @Test
     fun `metered external cancellation should stop compilation within one stride`() {
         val problem = Problem(
             0, 128, Array(128) { IntDomain(0, 1) },

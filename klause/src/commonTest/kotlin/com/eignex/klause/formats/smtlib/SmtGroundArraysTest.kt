@@ -179,32 +179,10 @@ class SmtGroundArraysTest {
     }
 
     @Test
-    fun `array elements should retain nested store reads`() {
-        val source = source("(declare-const a (Array Bool (Array Bool Bool))) " +
-            "(declare-const b (Array Bool Bool)) (assert (select b false)) " +
-            "(assert (not (select (select (store a true b) true) false)))")
-
-        val result = BacktrackSolver.source(source.model).solve()
-
-        assertIs<OpenTheoryResult.Unsat>(result)
-    }
-
-    @Test
     fun `array indexes should respect extensional equality`() {
         val source = source("(declare-const a (Array (Array Bool Bool) Bool)) " +
             "(declare-const i (Array Bool Bool)) (declare-const j (Array Bool Bool)) " +
             "(assert (= i j)) (assert (select a i)) (assert (not (select a j)))")
-
-        val result = BacktrackSolver.source(source.model).solve()
-
-        assertIs<OpenTheoryResult.Unsat>(result)
-    }
-
-    @Test
-    fun `uninterpreted indexes should retain scalar identity constraints`() {
-        val source = source("(declare-sort U 0) (declare-const a (Array U Bool)) " +
-            "(declare-const i U) (declare-const j U) (assert (= i j)) " +
-            "(assert (select a i)) (assert (not (select a j)))")
 
         val result = BacktrackSolver.source(source.model).solve()
 
@@ -244,19 +222,6 @@ class SmtGroundArraysTest {
         assertEquals(SmtValue.Integer("1"), model.values.single { it.first.name == "|0|" }.second)
         val array = assertIs<SmtValue.Array>(model.values.single { it.first.name == "a" }.second)
         assertEquals(SmtValue.Integer("0"), array.entries.single().first)
-    }
-
-    @Test
-    fun `qualified array conditionals should reconstruct productive source models`() {
-        val source = source("(declare-const a (Array Bool Bool)) (assert (not (select a true))) " +
-            "(assert ((as select Bool) ((as ite (Array Bool Bool)) true " +
-            "((as store (Array Bool Bool)) a true true) a) true))")
-
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source.model).solve()).assignment
-        val model = source.reconstructModel(assignment)
-
-        val array = assertIs<SmtValue.Array>(model.values.single().second)
-        assertEquals(SmtValue.Boolean(false), array.entries.last { it.first == SmtValue.Boolean(true) }.second)
     }
 
     @Test

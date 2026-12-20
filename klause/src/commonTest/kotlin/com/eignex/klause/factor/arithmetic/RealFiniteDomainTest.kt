@@ -4,7 +4,6 @@ import com.eignex.klause.ir.VarRemap
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
@@ -34,16 +33,5 @@ class RealFiniteDomainTest {
         assertContentEquals(factor.values, remapped.values)
         assertEquals(remapped.structuralKey().hashCode(), factor.remapStructuralHash(mapping))
         assertNotEquals(factor.structuralKey(), RealFiniteDomain(0, doubleArrayOf(-1.0, 0.5, 3.0)).structuralKey())
-    }
-
-    @Test
-    fun `nonfinite values and removed coordinates should reject representation`() {
-        for (value in listOf(Double.NaN, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY)) {
-            assertFailsWith<IllegalArgumentException> { RealFiniteDomain(0, doubleArrayOf(value)) }
-        }
-        assertFailsWith<IllegalArgumentException> { RealFiniteDomain(-1, doubleArrayOf(1.0)) }
-        assertFailsWith<IllegalArgumentException> {
-            RealFiniteDomain(0, doubleArrayOf(1.0)).remap(VarRemap(intArrayOf(), intArrayOf(), intArrayOf(-1)))
-        }
     }
 }

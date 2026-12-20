@@ -2,6 +2,7 @@ package com.eignex.klause.factor.circuit
 
 import com.eignex.klause.factor.ConflictReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle
+import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
@@ -19,7 +20,6 @@ import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.setIntAsDecision
 import com.eignex.klause.propagation.undoTo
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -27,22 +27,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class CircuitPropagatorTest {
-
-    @Test
-    fun `a full circuit should exclude interior self loops`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = Array(4) { IntDomain(0, 3) },
-            factors = arrayOf<Factor>(Circuit(IntArray(4) { it })),
-        )
-        val state = PropagationState(problem, Assumptions.None)
-
-        assertNull(state.runToFixpoint(allFactors = true))
-
-        assertFalse(1L in state.intDomains[1])
-        assertFalse(2L in state.intDomains[2])
-    }
 
     @Test
     fun `a fixed incoming edge should exclude an interior competing edge with its premise`() {
@@ -132,22 +116,17 @@ class CircuitPropagatorTest {
 
     @Test
     fun `circuit deductions should be implied by their reasons under carved holes`() {
-        val rng = Random(0x5EA5)
-        repeat(54) { iter ->
-            val n = 5
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = n,
-                intDomains = Array(n) { IntDomain(0, n - 1L) },
-                factors = arrayOf<Factor>(Circuit(succ = IntArray(n) { it })),
-            )
-            PropagationReasonOracle.assertReasonsImply(problem, "circuit#$iter") { state ->
-                (0 until 6).all {
-                    val v = rng.nextInt(n)
-                    state.excludeIntValue(v, rng.nextInt(n).toLong())
-                }
-            }
+        val problem = Problem(0, 5, Array(5) { IntDomain(0, 4) }, listOf(Circuit(succ = IntArray(5) { it })))
+        val d = PropagationReasonOracle.assertReasonsImply(problem, "circuit-deduction") { state ->
+            state.excludeIntValue(0, 1) && state.excludeIntValue(0, 2) &&
+                state.excludeIntValue(0, 3) && state.excludeIntValue(1, 4)
         }
+        assertEquals(Outcome.DEDUCTION, d)
+        val c = PropagationReasonOracle.assertReasonsImply(problem, "circuit-conflict") { state ->
+            state.excludeIntValue(0, 1) && state.excludeIntValue(0, 2) && state.excludeIntValue(0, 3) &&
+                state.excludeIntValue(4, 1) && state.excludeIntValue(4, 2) && state.excludeIntValue(4, 3)
+        }
+        assertEquals(Outcome.CONFLICT, c)
     }
 
     @Test

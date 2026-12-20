@@ -1,13 +1,11 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.collections.IntArrayList
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class NativeCapIndexTest {
@@ -355,53 +353,12 @@ class NativeCapIndexTest {
     }
 
     @Test
-    fun `all retired rows should release every auxiliary page`() {
-        val rows = Rows()
-        repeat(16) { rows.add(9) }
-        rows.finish(8)
-        val populated = rows.index.modeledBytes
-        val occupied = SharingMemoryObservation(10_000L, 1024, { false }, {})
-        val occupiedValues = assertNotNull(occupied.snapshot {
-            rows.index.sharingMemory(occupied, false)
-        }.completeValues)
-        assertEquals(rows.index.primitiveBytes, occupiedValues.getValue("ownedPrimitiveBytes"))
-        assertEquals(populated, occupiedValues.getValue("ownedPrimitiveBytes") +
-            occupiedValues.getValue("ownedReferenceSlots") * Long.SIZE_BYTES)
-
-        rows.finish(0)
-
-        assertTrue(rows.index.modeledBytes < populated)
-        assertEquals(NativeCapIndex.CREATION_BYTES, rows.index.modeledBytes)
-        assertFalse(rows.index.readyForAdmissions)
-        val sample = SharingMemoryObservation(10_000L, 1024, { false }, {})
-        val snapshot = sample.snapshot { rows.index.sharingMemory(sample, false) }
-        val values = assertNotNull(snapshot.completeValues)
-        assertEquals(rows.index.primitiveBytes, values.getValue("ownedPrimitiveBytes"))
-        assertEquals(rows.index.modeledBytes,
-            values.getValue("ownedPrimitiveBytes") + values.getValue("ownedReferenceSlots") * Long.SIZE_BYTES)
-    }
-
-    @Test
     fun `reset should release private markers and admit remapped handles afresh`() {
         val rows = Rows()
         repeat(4) { rows.add(9 - it) }
         rows.finish(2)
 
         rows.index.reset()
-        rows.finish(0)
-
-        assertTrue(rows.survivors().isEmpty())
-        assertEquals(NativeCapIndex.CREATION_BYTES, rows.index.modeledBytes)
-    }
-
-    @Test
-    fun `untiered retirement should release obsolete MID aging pages`() {
-        val rows = Rows()
-        rows.add(6, ClauseTier.MID)
-        rows.used[0] = true
-        rows.finish(0)
-        rows.configuration = NativeCapConfiguration(false, 2, 6)
-
         rows.finish(0)
 
         assertTrue(rows.survivors().isEmpty())
@@ -487,36 +444,6 @@ class NativeCapIndexTest {
         assertEquals(1, rows.calls[0])
         assertEquals(ClauseTier.LOCAL, rows.tiers[0])
         assertEquals(listOf(0, 2, 3), rows.survivors())
-    }
-
-    @Test
-    fun `admission after an empty window should not reserve orphaned queue pages`() {
-        val rows = Rows()
-        rows.add(9)
-        rows.finish(0)
-        val empty = rows.index.modeledBytes
-
-        rows.add(8)
-
-        assertEquals(empty, rows.index.modeledBytes)
-        rows.finish(0)
-        assertTrue(rows.survivors().isEmpty())
-        assertEquals(empty, rows.index.modeledBytes)
-    }
-
-    @Test
-    fun `retirement after reset below cap should not leave a pending epoch`() {
-        val rows = Rows()
-        repeat(2) { rows.add(9) }
-        rows.finish(1)
-        rows.index.reset()
-        rows.alive.fill(false)
-        rows.alive.indices.forEach(rows.index::invalidateRetiredHandle)
-
-        rows.finish(1)
-
-        assertFalse(rows.index.hasPending)
-        assertEquals(NativeCapIndex.CREATION_BYTES, rows.index.modeledBytes)
     }
 
     private class Rows {

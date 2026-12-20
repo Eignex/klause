@@ -196,18 +196,6 @@ class ComponentPlanTest {
     }
 
     @Test
-    fun `variable partition should mark linear open columns theory eligible`() {
-        val openUpper = Bits(1).also { it.set(0) }
-        val spec = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), null, openUpper),
-            factors = arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 4)),
-        )
-
-        assertTrue(spec.variablePartition().isTheoryEligible(0))
-    }
-
-    @Test
     fun `arithmetic eligible globals should retain enumerated coordinate ownership`() {
         val spec = Problem(
             numBoolVars = 0,

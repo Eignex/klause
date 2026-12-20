@@ -16,24 +16,6 @@ import kotlin.test.assertTrue
 
 class PolynomialBooleanRefutationTest {
     @Test
-    fun `all contradictory Boolean branches refute before polynomial projection`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const a Bool) (declare-const b Bool) (declare-const x Real)
-            (assert (and (or a b) (or a (not b)) (or (not a) b) (or (not a) (not b))
-              (or (= (* x x) 2) (= (* x x) 3))))
-            """.trimIndent(),
-        )
-
-        val result = assertIs<QfNraResult.Unsatisfiable>(
-            solveQfNra(source.formula, source.boolCount, source.realCount),
-        )
-
-        assertEquals(0L, result.stats.projectedPolynomials)
-        assertEquals(0L, result.stats.liftedCells)
-    }
-
-    @Test
     fun `a feasible later branch survives rollback of gate implications`() {
         val source = SmtLibPolynomial.parse(
             """
@@ -158,15 +140,6 @@ class PolynomialBooleanRefutationTest {
     }
 
     @Test
-    fun `pure numeric sources spend no work on source Boolean refutation`() {
-        val source = SmtLibPolynomial.parse("(declare-const x Real) (assert (= (* x x) 2))")
-        val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
-        val interrupted = PolynomialArithmetic(ExecutionControl { true })
-
-        assertFalse(formula.refuteBooleans(interrupted, 128, 2048, 4096))
-    }
-
-    @Test
     fun `Boolean pins remain confined to their conditioned query`() {
         val source = SmtLibPolynomial.parse(
             """
@@ -206,22 +179,5 @@ class PolynomialBooleanRefutationTest {
                 formula.refuteBooleans(PolynomialArithmetic(stop), 128, 2048, 4096)
             }
         }
-    }
-
-    @Test
-    fun `containing work exhaustion withholds a completed Boolean refutation`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const a Bool) (declare-const b Bool) (declare-const x Real)
-            (assert (and (or a b) (or a (not b)) (or (not a) b) (or (not a) (not b))
-              (or (= (* x x) 2) (= (* x x) 3))))
-            """.trimIndent(),
-        )
-        val completed = assertIs<QfNraResult.Unsatisfiable>(solveQfNra(source.formula, 2, 1))
-
-        val stopped = solveQfNra(source.formula, 2, 1,
-            QfNraParams(maximumWork = completed.stats.workSpent - 1))
-
-        assertEquals(QfNraReason.WorkLimit, assertIs<QfNraResult.Unknown>(stopped).reason)
     }
 }

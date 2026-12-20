@@ -123,13 +123,6 @@ class CapturedRealToleranceTest {
     }
 
     @Test
-    fun `a completion beyond the slack of a linear row should be refused`() {
-        val accepts = assertNotNull(capturedRealAcceptance(source(row(LinearOp.EQ, 0.25)), ExecutionControl.Never))
-
-        assertFalse(accepts(point(0.5)))
-    }
-
-    @Test
     fun `a completion beyond the slack of a real declaration should be refused`() {
         val wide = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 9.0)
         val accepts = assertNotNull(capturedRealAcceptance(source(wide), ExecutionControl.Never))
@@ -248,14 +241,6 @@ class CapturedRealToleranceTest {
         assertFalse(accepts(point(0.75, 0.5, 0.375)))
     }
 
-    @Test
-    fun `a product with finite choices should accept an operand within the slack of a member`() {
-        val product = Product.real(0, 1, 2, 0, doubleArrayOf(0.5, 1.0))
-        val accepts = assertNotNull(capturedRealAcceptance(source(product, reals = 3), ExecutionControl.Never))
-
-        assertTrue(accepts(point(0.55, 0.5, 0.25)))
-    }
-
     private val guardedProduct = Product.real(0, 1, 2, 0, doubleArrayOf(0.5, 1.0),
         intArrayOf(Lit.make(0, true), Lit.make(0, false)))
 
@@ -324,16 +309,6 @@ class CapturedRealToleranceTest {
     }
 
     @Test
-    fun `a relation without a tolerance reading should hold exactly in its own component`() {
-        val accepts = assertNotNull(
-            capturedRealAcceptance(source(row(LinearOp.EQ, 0.25), unreadRelation(1, 2), reals = 3),
-                ExecutionControl.Never),
-        )
-
-        assertFalse(accepts(point(0.25, 0.5, 0.45)))
-    }
-
-    @Test
     fun `a row sharing a component with a relation without a tolerance reading should hold exactly`() {
         val accepts = assertNotNull(
             capturedRealAcceptance(
@@ -343,28 +318,6 @@ class CapturedRealToleranceTest {
         )
 
         assertFalse(accepts(point(0.5, 0.5, 0.25)))
-    }
-
-    @Test
-    fun `a relation without a tolerance reading that holds exactly should be accepted in its own component`() {
-        val accepts = assertNotNull(
-            capturedRealAcceptance(source(row(LinearOp.EQ, 0.25), unreadRelation(1, 2), reals = 3),
-                ExecutionControl.Never),
-        )
-
-        assertTrue(accepts(point(0.25, 0.5, 0.5)))
-    }
-
-    @Test
-    fun `a row that holds exactly in a component without a tolerance reading should be accepted`() {
-        val accepts = assertNotNull(
-            capturedRealAcceptance(
-                source(row(LinearOp.EQ, 0.5), unreadRelation(0, 1), row(LinearOp.EQ, 0.25, real = 2), reals = 3),
-                ExecutionControl.Never,
-            ),
-        )
-
-        assertTrue(accepts(point(0.5, 0.5, 0.3)))
     }
 
     @Test

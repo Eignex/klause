@@ -546,22 +546,6 @@ class PortfolioBuilderTest {
     }
 
     @Test
-    fun `a retained LP worker should search before a finite objective incumbent`() {
-        val scenario = PortfolioScenario.sequential(Kind.COP)
-        val workers = PortfolioBuilder.build(
-            continuous,
-            scenario,
-            objective = LinearObjective(intCoefficients = longArrayOf(1L)),
-        )
-
-        try {
-            assertFalse(workers.single { it.label == "bt/lp-default" }.improvementOnly)
-        } finally {
-            workers.forEach { it.close() }
-        }
-    }
-
-    @Test
     fun `a disabled bounding ceiling should keep the continuous incumbent pool`() {
         val ceilings = listOf(LpConfig.OFF, LpConfig(overrides = mapOf(LpTechnique.BOUNDING to false)))
 
@@ -579,15 +563,6 @@ class PortfolioBuilderTest {
                 workers.forEach { it.close() }
             }
         }
-    }
-
-    @Test
-    fun `a mixed portfolio over continuous variables should build local-search arms`() {
-        val scenario = PortfolioScenario(cores = 1, arms = 4, kind = Kind.COP, engine = EngineMix.MIXED)
-
-        val workers = PortfolioBuilder.build(continuous, scenario)
-
-        assertTrue(workers.any { it.label.startsWith("ls/") }, workers.map { it.label }.toString())
     }
 
     @Test

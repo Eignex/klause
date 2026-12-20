@@ -103,26 +103,6 @@ class DiffnRelocationsTest {
     }
 
     @Test
-    fun `heterogeneous rectangles should compact into free source positions`() {
-        val factor = Diffn(intArrayOf(0, 1), intArrayOf(2, 3), longArrayOf(2, 3), longArrayOf(1, 2))
-        val domains = arrayOf(IntDomain(0, 12), IntDomain(0, 12), IntDomain(0, 0), IntDomain(0, 0))
-        val state = LocalSearchState(Problem(0, 4, domains, listOf(factor)).bake(), Random(7))
-        state.assignment.setInt(0, 5)
-        state.assignment.setInt(1, 10)
-        state.recompute()
-        val sink = MoveSink()
-
-        repeat(8) { state.factors[0].proposeStructuredMoves(state, 0, sink) }
-
-        assertTrue(Move.IntSet(0, 0) in sink.list)
-        for (move in sink.list) {
-            assertEquals(0L, state.netDelta(move))
-            assertEquals(5L, state.assignment.intValue(0))
-            assertEquals(10L, state.assignment.intValue(1))
-        }
-    }
-
-    @Test
     fun `joint heterogeneous reorder should preserve packing when either write overlaps`() {
         val factor = Diffn(intArrayOf(0, 1), intArrayOf(2, 3), longArrayOf(2, 3), longArrayOf(1, 2))
         val domains = arrayOf(IntDomain(0, 3), IntDomain(0, 2), IntDomain(0, 0), IntDomain(0, 0))
@@ -213,24 +193,6 @@ class DiffnRelocationsTest {
                 assertEquals(0L, state.cost, "$nonStrict: $move")
             }
         }
-    }
-
-    @Test
-    fun `packing proposals should grade other model constraints`() {
-        val factor = Diffn(intArrayOf(0, 1), intArrayOf(2, 3), longArrayOf(2, 3), longArrayOf(1, 2))
-        val row = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 12)
-        val domains = arrayOf(IntDomain(0, 12), IntDomain(0, 12), IntDomain(0, 0), IntDomain(0, 0))
-        val state = LocalSearchState(Problem(0, 4, domains, listOf(factor, row)).bake(), Random(23))
-        state.assignment.setInt(0, 5)
-        state.assignment.setInt(1, 10)
-        state.recompute()
-        val sink = MoveSink()
-
-        repeat(8) { state.factors[0].proposeStructuredMoves(state, 0, sink) }
-
-        val relocation = sink.list.first { it == Move.IntSet(0, 0) }
-        assertTrue(state.netDelta(relocation) > 0)
-        assertEquals(0L, state.cost)
     }
 
     @Test

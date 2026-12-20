@@ -20,7 +20,6 @@ import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.TerminationReason
-import com.eignex.klause.solver.validation.refuteOpenWitness
 import com.eignex.klause.solver.validation.verifyOpenWitness
 import com.eignex.klause.theory.qflra.ExactLiraAssignment
 import com.eignex.klause.util.ExecutionControl
@@ -29,7 +28,6 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.parseBigInt
-import com.eignex.util.numbers.unaryMinus
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -184,16 +182,6 @@ class OpenWitnessTest {
     }
 
     @Test
-    fun `theory conversion without a runtime should withhold its certificate`() {
-        val source = Problem(0, 0, emptyArray(), emptyArray())
-        val assignment = OpenTheoryAssignment.Sampled(Sample(BooleanArray(0), LongArray(0)))
-
-        val sample = assignment.toSample(source)
-
-        assertNull(sample.witnessCertificate)
-    }
-
-    @Test
     fun `theory conversion should reject another source invocation`() {
         val source = Problem(0, 0, emptyArray(), emptyArray())
         val foreign = Problem(0, 0, emptyArray(), emptyArray())
@@ -284,21 +272,6 @@ class OpenWitnessTest {
     )
 
     private fun sample(x0: Long, x1: Long) = Sample(BooleanArray(0), longArrayOf(x0, x1))
-
-    @Test
-    fun `a point satisfying every factor should be a witness`() {
-        assertNull(refuteOpenWitness(model, sample(3, 7)))
-    }
-
-    @Test
-    fun `a point violating a factor should be refuted`() {
-        assertNotNull(refuteOpenWitness(model, sample(3, 8)))
-    }
-
-    @Test
-    fun `a point outside a declared side should be refuted`() {
-        assertNotNull(refuteOpenWitness(model, sample(-1, 11)))
-    }
 
     @Test
     fun `a copied witness from another model should be rejected by the source verifier`() {

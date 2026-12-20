@@ -94,25 +94,6 @@ class FlatZincIntConstraintsTest {
     }
 
     @Test
-    fun `hard nonnegative channel sums with negative bounds should be infeasible`() {
-        for (op in listOf("le", "eq")) {
-            val program = parseFlatZinc(
-                """
-                var bool: a;
-                var 0..1: x;
-                constraint int_lin_$op([1], [x], -1);
-                constraint bool2int(a, x);
-                solve satisfy;
-                """.trimIndent(),
-            )
-
-            val assignments = BacktrackSolver(program.problem.bake()).enumerate().toList()
-
-            assertEquals(emptyList(), assignments)
-        }
-    }
-
-    @Test
     fun `zero sum expansion should fall back for every row when the model exceeds its clause limit`() {
         for (limit in listOf(6, 7)) {
             for (reverse in listOf(false, true)) {

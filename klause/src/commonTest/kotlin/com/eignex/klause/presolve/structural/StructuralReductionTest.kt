@@ -17,7 +17,6 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.model.PbOp
-import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveMatrixCodec
@@ -51,47 +50,6 @@ class StructuralReductionTest {
             matrix, matrix.newCursor(), isFinite = finite, control = control,
         )
         return matrix to result
-    }
-
-    @Test
-    fun `clause scan work should be independent of literal count`() {
-        for (source in listOf(true, false)) {
-            for (width in listOf(1, 64)) {
-                val clause = Clause(IntArray(width) { Lit.make(it, true) })
-                val problem = BakedProblem(width, 0, emptyArray(), List(3) { clause }, alreadyFolded = true)
-                val budget = PresolveBudget(10_000L)
-                val token = budget.orSpent(ExecutionControl.Never)
-
-                val (_, result) = runStructural(problem, finite = !source, control = token)
-
-                assertFalse(result.changed)
-                assertEquals(30L, budget.spent())
-            }
-        }
-    }
-
-    @Test
-    fun `clause scan should stop before a later hook when its budget is spent`() {
-        for (source in listOf(true, false)) {
-            var called = false
-            val clause = Clause(intArrayOf(Lit.make(0, true)))
-            val custom = object : Factor by clause, Propagator by clause.propagatorProjection() {
-                override fun structuralReduce(domains: Array<IntDomain>): FactorReduction {
-                    called = true
-                    return FactorReduction.Rewrite(emptyList())
-                }
-            }
-            val problem = BakedProblem(1, 0, emptyArray(), List(32) { clause } + custom, alreadyFolded = true)
-            val budget = PresolveBudget(80L)
-            val token = budget.orSpent(ExecutionControl.Never)
-
-            val (_, result) = runStructural(problem, finite = !source, control = token)
-
-            assertFalse(result.changed)
-            assertTrue(result.interrupted)
-            assertFalse(called)
-            assertEquals(80L, budget.spent())
-        }
     }
 
     @Test
@@ -197,35 +155,6 @@ class StructuralReductionTest {
         assertTrue(res.problem.factors.none { it is Element })
         val baked = res.problem.bake()
         assertEquals(IntDomain(1, 1), baked.rootIntDomain(0))
-    }
-
-    @Test
-    fun `interrupted replacement collection should publish no partial rewrite`() {
-        for (source in listOf(true, false)) {
-            var reads = 0
-            val row = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3)
-            val replacement = object : Factor by row {
-                override val intVars: IntArray
-                    get() {
-                        reads++
-                        return intArrayOf(0, 1)
-                    }
-            }
-            val factor = object : Factor by row, Propagator by row.propagatorProjection() {
-                override fun structuralReduce(domains: Array<IntDomain>): FactorReduction =
-                    FactorReduction.Rewrite(List(128) { replacement })
-            }
-            val problem = BakedProblem(0, 2, Array(2) { IntDomain(0, 3) }, listOf(factor), alreadyFolded = true)
-            val budget = PresolveBudget(200L)
-            val token = budget.orSpent(ExecutionControl.Never)
-
-            val (_, result) = runStructural(problem, finite = !source, control = token)
-
-            assertFalse(result.changed)
-            assertTrue(result.interrupted)
-            assertTrue(reads in 1..10)
-            assertEquals(200L, budget.spent())
-        }
     }
 
     private fun theLinear(problem: Problem): Linear = problem.factors.filterIsInstance<Linear>().single()

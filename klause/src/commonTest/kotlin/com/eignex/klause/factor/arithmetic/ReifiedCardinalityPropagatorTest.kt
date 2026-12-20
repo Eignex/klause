@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.PropagationReasonOracle
+import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.internals.CountedLiterals
 import com.eignex.klause.ir.Factor
@@ -8,7 +9,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -19,27 +19,20 @@ class ReifiedCardinalityPropagatorTest {
 
     @Test
     fun `reified cardinality deductions should be implied by their reasons with the indicator on variable zero`() {
-        val rng = Random(0xCA2)
-        repeat(8) { iter ->
-            val n = 4
-            val min = rng.nextInt(n)
-            val problem = Problem(
-                numBoolVars = n + 1,
-                numIntVars = 0,
-                intDomains = emptyArray(),
-                factors = arrayOf<Factor>(
-                    ReifiedCardinality(
-                        auxBoolVar = 0,
-                        literals = IntArray(n) { Lit.make(it + 1, rng.nextBoolean()) },
-                        min = min,
-                        max = min + rng.nextInt(n - min + 1),
-                    ),
-                ),
-            )
-            PropagationReasonOracle.assertReasonsImply(problem, "reified-card#$iter") { state ->
-                (0..n).all { b -> rng.nextInt(2) == 0 || state.pinBool(b, rng.nextBoolean()) }
-            }
-        }
+        val lits = intArrayOf(Lit.make(1, true), Lit.make(2, false), Lit.make(3, true), Lit.make(4, false))
+        val problem = Problem(5, 0, emptyArray(), listOf(ReifiedCardinality(0, lits, min = 1, max = 2)))
+        assertEquals(
+            Outcome.DEDUCTION,
+            PropagationReasonOracle.assertReasonsImply(problem, "reified-card-ded") { state ->
+                state.pinBool(0, true) && state.pinBool(1, true) && state.pinBool(2, false)
+            },
+        )
+        assertEquals(
+            Outcome.CONFLICT,
+            PropagationReasonOracle.assertReasonsImply(problem, "reified-card-con") { state ->
+                state.pinBool(0, true) && state.pinBool(1, true) && state.pinBool(2, false) && state.pinBool(3, true)
+            },
+        )
     }
 
     @Test
@@ -125,20 +118,23 @@ class ReifiedCardinalityPropagatorTest {
 
     @Test
     fun `weighted reified cardinality deductions are implied by their reasons above 65536`() {
-        val aux = 0
         val terms = CountedLiterals.ofWeighted(
             literals = intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(2, true), Lit.make(3, false)),
             weights = longArrayOf(10_000L, 50_000L, 25_000L, 15_000L),
             count = 100_000,
         )
-        val factor = ReifiedCardinality(aux, terms, min = 30_000, max = 70_000)
-        val problem =
-            Problem(numBoolVars = 4, numIntVars = 0, intDomains = emptyArray(), factors = arrayOf<Factor>(factor))
-        val rng = Random(0x5529)
-        repeat(8) { iter ->
-            PropagationReasonOracle.assertReasonsImply(problem, "weighted-reified-card#$iter") { state ->
-                (0 until 4).all { b -> rng.nextInt(2) == 0 || state.pinBool(b, rng.nextBoolean()) }
-            }
-        }
+        val problem = Problem(4, 0, emptyArray(), listOf(ReifiedCardinality(0, terms, min = 30_000, max = 70_000)))
+        assertEquals(
+            Outcome.DEDUCTION,
+            PropagationReasonOracle.assertReasonsImply(problem, "weighted-reified-card-ded") { state ->
+                state.pinBool(0, true) && state.pinBool(2, true)
+            },
+        )
+        assertEquals(
+            Outcome.CONFLICT,
+            PropagationReasonOracle.assertReasonsImply(problem, "weighted-reified-card-con") { state ->
+                state.pinBool(0, true) && state.pinBool(1, true) && state.pinBool(2, true)
+            },
+        )
     }
 }

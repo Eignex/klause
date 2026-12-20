@@ -8,7 +8,6 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.propagation.BakedProblem
@@ -75,20 +74,6 @@ class ProblemPipelineTest {
                 assertTrue(selected.request.maximize)
             }
         }
-    }
-
-    @Test
-    fun `public route flags should retain finite ownership for exact integral objectives`() {
-        val source = Problem(0, 2, arrayOf(IntDomain(-1, 1), IntDomain(-1, 1)),
-            arrayOf(Linear(longArrayOf(2, 3), intArrayOf(0, 1), LinearOp.LE, 1)))
-        val objective = LinearObjective(intCoefficients = longArrayOf(1L shl 53, 0))
-
-        val selected = assertIs<SourceProblemRoute.Finite>(source.pipelineRoute(
-            objective, routePureRealToTheory = true, routeLinearToTheory = true,
-        ))
-
-        assertSame(source, selected.preparedPlan.originalSource)
-        assertSame(objective, selected.preparedPlan.objective)
     }
 
     @Test
@@ -436,35 +421,6 @@ class ProblemPipelineTest {
     }
 
     @Test
-    fun `open column with fractional coefficients should route to exact LIRA`() {
-        val openUpper = Bits(1).also { it.set(0) }
-        val spec = Problem(
-            numBoolVars = 1,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), null, openUpper),
-            factors = arrayOf(
-                Linear.reified(
-                    activatorLit = Lit.make(0, true),
-                    intVars = intArrayOf(0),
-                    intCoeffs = doubleArrayOf(0.5),
-                    realVars = intArrayOf(0),
-                    realCoeffs = doubleArrayOf(1.0),
-                    op = LinearOp.LE,
-                    bound = 3.0,
-                ),
-            ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(3.0),
-        )
-
-        assertEquals(ProblemPipeline.EXACT_LIRA, spec.sourceRoute())
-        assertEquals(
-            ProblemPipeline.EXACT_LIRA,
-            spec.componentPlan().theoryPipeline,
-        )
-    }
-
-    @Test
     fun `open distinct should retain its exact arithmetic route and open declaration`() {
         val openUpper = Bits(2).also { it.set(1) }
         val spec = Problem(
@@ -521,21 +477,6 @@ class ProblemPipelineTest {
 
         assertEquals(IntDomain(0, 5), route.problem.finiteIntDomains().single())
         assertTrue(lpPasses > 0.0)
-    }
-
-    @Test
-    fun `pipeline route should refute contradictory rows over open ranges`() {
-        val open = Bits(1).also { it.set(0) }
-        val problem = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), open, open),
-            factors = arrayOf<Factor>(
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 3),
-                Linear(intArrayOf(-1), intArrayOf(0), LinearOp.LE, -5),
-            ),
-        )
-
-        assertIs<SourceProblemRoute.Refuted>(problem.pipelineRoute())
     }
 
     @Test

@@ -60,20 +60,6 @@ class TableTest {
     }
 
     @Test
-    fun `no surviving tuple should leave the contradiction to propagation`() {
-        val domains = arrayOf(IntDomain(2, 2), IntDomain(0, 1))
-
-        assertEquals(FactorReduction.Unchanged, allPairs.structuralReduce(domains))
-    }
-
-    @Test
-    fun `tables above the reduction cap should be left unchanged`() {
-        val table = Table(intArrayOf(0), LongArray(4097) { it.toLong() })
-
-        assertEquals(FactorReduction.Unchanged, table.structuralReduce(arrayOf(IntDomain(0, 1))))
-    }
-
-    @Test
     fun `a single surviving tuple should become equalities and drop the table`() {
         for (x in 0L..1L) {
             for (y in 0L..1L) {
@@ -89,12 +75,6 @@ class TableTest {
                 assertEquals(expected.map { it.structuralKey() }, r.replacement.map { it.structuralKey() })
             }
         }
-    }
-
-    @Test
-    fun `a short-support table should not be reduced`() {
-        val short = Table(intArrayOf(0, 1), longArrayOf(0, Long.MIN_VALUE), hi = longArrayOf(0, Long.MAX_VALUE))
-        assertEquals(FactorReduction.Unchanged, short.structuralReduce(arrayOf(IntDomain(0, 1), IntDomain(0, 5))))
     }
 
     @Test

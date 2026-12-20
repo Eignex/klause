@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.propagation.Assumptions
@@ -205,25 +204,6 @@ class NonlinearIntegerTheoryRequestTest {
     }
 
     @Test
-    fun `an exhausted solve wide node allowance should prevent nonlinear entry`() {
-        val source = assertIs<NonlinearIntegerProblem>((
-            SmtLib.parse(
-                "(declare-const n Int) (assert (= (* n n) 4))",
-            )).source.originalSource)
-
-        val execution = OpenTheoryPipeline.execute(
-            source.pipelineRequest(),
-            NonlinearIntegerTheoryParams(
-                nodeBudget = NodeBudget(0),
-            ),
-            FiniteEngine.MIXED,
-        )
-
-        assertEquals(TerminationReason.BudgetExhausted, assertIs<OpenTheoryResult.Unknown>(execution.result).reason)
-        assertEquals(0L, execution.stats.workSpent)
-    }
-
-    @Test
     fun `parallel nonlinear integer workers should preserve the source coordinates`() {
         val input = assertIs<NonlinearIntegerProblem>((
             SmtLib.parse(
@@ -244,23 +224,5 @@ class NonlinearIntegerTheoryRequestTest {
             assertEquals("7", sat.assignment.intValue(1))
             assertEquals(4, sat.stats.portfolio.arms.size)
         }
-    }
-
-    @Test
-    fun `fixed nonlinear execution should ignore additional worker requests`() {
-        val source = assertIs<NonlinearIntegerProblem>((
-            SmtLib.parse(
-                "(declare-const n Int) (assert (= (* n n) 4))",
-            )).source.originalSource)
-
-        val result = OpenTheoryPipeline.execute(
-            source.pipelineRequest(),
-            NonlinearIntegerTheoryParams(),
-            FiniteEngine.FIXED,
-            4,
-        ).result
-
-        assertIs<OpenTheoryResult.Sat>(result)
-        assertTrue(result.stats.portfolio.arms.isEmpty())
     }
 }

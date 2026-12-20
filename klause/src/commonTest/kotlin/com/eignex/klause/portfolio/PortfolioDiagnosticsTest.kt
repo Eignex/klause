@@ -54,9 +54,10 @@ class PortfolioDiagnosticsTest {
             }
         }
         val worker = trackingWorker("worker", 0, search)
+        val clock = TestTimeSource()
         val token = object : ExecutionControl() {
             override fun isCancelled(): Boolean = stopped
-            override fun deadline() = kotlin.time.TimeSource.Monotonic.markNow() + 100.milliseconds
+            override fun deadline() = clock.markNow() + 100.milliseconds
         }
 
         Portfolio.thompson(listOf(worker), baseSliceWork = 1,

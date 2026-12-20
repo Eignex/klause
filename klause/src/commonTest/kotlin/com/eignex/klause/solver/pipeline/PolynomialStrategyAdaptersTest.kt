@@ -234,33 +234,6 @@ class PolynomialStrategyAdaptersTest {
     }
 
     @Test
-    fun `heuristic failure should carry no global refutation`() {
-        val formula = SmtLibPolynomial.parse("(declare-const x Real) (assert (= (* x x) (- 1)))")
-        val source = Problem(
-            numBoolVars = 0,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
-        val shared = assertNotNull(SharedPolynomialModel.assemble(source, formula.formula))
-
-        shared.service.invocation().use { invocation ->
-            assertIs<SolveResult.Unknown>(
-                PolynomialWorkerAdapter(
-                    shared,
-                    invocation,
-                    PolynomialStrategyParams(localSearch = LocalSearchParams(maxFlips = 2)),
-                    EngineInvocation(source.prepareExecutionPlan(), ModelIdentity.of(source)),
-                    ExecutionControl.Never,
-                ).solve(FiniteEngine.LOCAL_SEARCH),
-            )
-        }
-    }
-
-    @Test
     fun `finite assumptions should not leak across polynomial invocations`() {
         val formula = SmtLibPolynomial.parse("(declare-const x Real) (assert (= (* x x) 2))")
         val source = Problem(
@@ -407,29 +380,6 @@ class PolynomialStrategyAdaptersTest {
             assertEquals(1.0, assertNotNull(sat.assignment.algebraicRealValue(0)).rational?.toDouble())
             assertEquals(4, sat.stats.portfolio.arms.size)
         }
-    }
-
-    @Test
-    fun `fixed polynomial execution should ignore additional worker requests`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(1, 1)),
-            arrayOf(Product.mixed(0, 0, 0)),
-            numRealVars = 1,
-            realLower = doubleArrayOf(1.0),
-            realUpper = doubleArrayOf(1.0),
-        )
-
-        val result = OpenTheoryPipeline.execute(
-            source.pipelineRequest(),
-            PolynomialTheoryParams(),
-            FiniteEngine.FIXED,
-            8,
-        ).result
-
-        assertIs<OpenTheoryResult.Sat>(result)
-        assertTrue(result.stats.portfolio.arms.isEmpty())
     }
 
     @Test

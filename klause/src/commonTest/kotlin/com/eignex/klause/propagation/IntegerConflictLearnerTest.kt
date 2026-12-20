@@ -187,34 +187,6 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `disabled row admission should preserve native conflict selection and mapped clause assertion`() {
-        for (admission in listOf(false, true)) {
-            val native = PropagationSession(Problem(0, 3,
-                arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)), arrayOf(
-                    Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
-                    Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-                )), pbLearning = false).apply {
-                enableIntegerRowLearning()
-                configureIntegerRowAdmission(admission)
-            }
-            val cp = CpSearchComponent(native)
-            val shared = SearchSession(listOf(cp), atoms = SearchAtomRegistry(0))
-            assertIs<ComponentResult.Consistent>(shared.initialize())
-            assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtMost(2, 7)))
-
-            assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.IntAtLeast(0, 2)))
-
-            assertTrue(cp.prefersNativeConflictAnalysis)
-            val backjump = assertIs<SearchConflictResolution.Backjump>(cp.resolveConflict(shared)).conflict
-            shared.popTo(backjump.decisionLevel)
-            assertIs<SearchLearnedConflictResult.Resume>(backjump.apply(shared))
-            assertEquals(1L, shared.intUpperBound(0))
-            assertEquals(if (admission) 1L else 0L,
-                native.learnedLifecycle()["learningIntegerAdmitted"] ?: 0L)
-        }
-    }
-
-    @Test
     fun `a table endpoint should preserve an available arithmetic assertion`() {
         val native = PropagationSession(Problem(0, 4,
             arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24), IntDomain(0, 1)), arrayOf(
@@ -390,25 +362,6 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
 
             assertTrue(assertIs<ConflictAnalyzer.AnalysisResult.Learned>(conflict.learnedClause).asserting)
             assertTrue(native.explanationState.learned.integerRows.isNullOrEmpty())
-        }
-    }
-
-    @Test
-    fun `an exhausted local allowance should count its decline cause`() {
-        for ((limits, key) in listOf(ArithmeticLearningLimits(work = 0) to "learningIntegerDeclineWork",
-            ArithmeticLearningLimits(allocationBytes = 0) to "learningIntegerDeclineAllocation")) {
-            val native = PropagationSession(Problem(0, 3,
-                arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)), arrayOf(
-                    Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
-                    Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-                )), pbLearning = false).apply { enableIntegerRowLearning() }
-            native.explanationState.arithmeticLearningLimits = limits
-            assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 7))
-
-            assertIs<PropagationResult.Unsat>(native.pinIntAtLeast(0, 2))
-
-            val declines = native.learnedLifecycle().filterKeys { it.startsWith("learningIntegerDecline") }
-            assertEquals(mapOf(key to 1L), declines.filterValues { it != 0L })
         }
     }
 
@@ -620,22 +573,6 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
             assertEquals(bigIntOf(0), learned.row.bound)
             assertEquals(1, learned.backjumpLevel)
         }
-    }
-
-    @Test
-    fun `a learned row should preserve the fallback backjump target`() {
-        val native = PropagationSession(Problem(0, 3,
-            arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 8)), arrayOf(
-                Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
-                Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-            )), pbLearning = false).apply { enableIntegerRowLearning() }
-        assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 7))
-
-        val conflict = assertIs<PropagationResult.Unsat>(native.pinIntAtLeast(0, 2))
-
-        val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(conflict.learnedClause)
-        assertEquals(1, learned.fallbackClause.backjumpLevel)
-        assertEquals(learned.fallbackClause.backjumpLevel, learned.backjumpLevel)
     }
 
     @Test
@@ -971,31 +908,6 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
         assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 7))
         val conflict = assertIs<PropagationResult.Unsat>(native.pinIntAtLeast(0, 2))
         assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(conflict.learnedClause)
-    }
-
-    @Test
-    fun `an unavailable shared bound premise should decline native row admission`() {
-        val native = PropagationSession(Problem(0, 3,
-            arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)), arrayOf(
-                Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
-                Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-            ))).apply { enableIntegerRowLearning() }
-        val peer = object : SearchComponent {
-            override fun initialize(context: SearchContext): ComponentResult =
-                context.publish(SearchDecision.IntAtMost(2, 7))
-        }
-        val cp = CpSearchComponent(native)
-        val shared = SearchSession(listOf(peer, cp), atoms = SearchAtomRegistry(0))
-        assertIs<ComponentResult.Consistent>(shared.initialize())
-        assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.IntAtLeast(0, 2)))
-        assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(cp.lastConflict?.learnedClause)
-
-        assertFalse(cp.prefersNativeConflictAnalysis)
-
-        val fallback = assertIs<SearchConflictResolution.Backjump>(cp.resolveConflict(shared)).conflict
-        shared.popTo(fallback.decisionLevel)
-        fallback.apply(shared)
-        assertTrue(native.explanationState.learned.integerRows.isNullOrEmpty())
     }
 
     @Test

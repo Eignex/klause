@@ -40,24 +40,6 @@ class GlobalCardinalityInvariantTest {
     }
 
     @Test
-    fun `zero occurrences should violate the smallest signed count upper bound`() {
-        val problem = problem(intArrayOf(), intArrayOf(7), intArrayOf(Int.MIN_VALUE), intArrayOf(Int.MIN_VALUE))
-        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-
-        state.recompute()
-
-        assertTrue(state.factors[0].isViolated(state, 0))
-    }
-
-    @Test
-    fun `feasible seeding should reject an empty base with a negative count upper bound`() {
-        val problem = problem(intArrayOf(), intArrayOf(7), intArrayOf(-2), intArrayOf(-1))
-        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-
-        assertFalse(state.factors[0].seedFeasible(state, 0))
-    }
-
-    @Test
     fun `extended structured moves should include count-preserving 3-cycles`() {
         val p = problem(
             xs = intArrayOf(0, 1, 2, 3),

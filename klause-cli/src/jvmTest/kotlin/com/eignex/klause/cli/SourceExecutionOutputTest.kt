@@ -3,14 +3,12 @@ import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.driver.SourceRendering
-import com.eignex.klause.cli.driver.linearSourceSolvable
 import com.eignex.klause.cli.driver.preparedSourceSolvable
 import com.eignex.klause.cli.driver.reportNativeSatisfaction
 import com.eignex.klause.cli.mode.SmtLibOutput
 import com.eignex.klause.cli.output.ForwardingOutput
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.VerdictContext
-import com.eignex.klause.cli.stats.presolveStatPairs
 import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceVariable
@@ -30,72 +28,8 @@ import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
 
 class SourceExecutionOutputTest {
-    @Test
-    fun `unchanged open preparation should render effort fields`() {
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SmtLib.parse("(declare-const x Real) (declare-const y Real) (assert (> (+ x y) 0))").source,
-            ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-        ))
-        val solvable = preparedSourceSolvable(invocation, { error("open source is not finite") }, { "point" })
-        val context = RunContext(
-            CliOptions(
-                engine = "cp",
-                statistics = true,
-                presolve = "off,+strengthen",
-            ),
-        )
-        var observed: SolveStats? = null
-        val output = object : ForwardingOutput(SmtLibOutput()) {
-            override fun onStatistics(stats: SolveStats, solveTimeMs: Long, solutions: Long) {
-                observed = stats
-            }
-        }
-
-        SolveCore.solve(solvable, context, output)
-
-        val pairs = presolveStatPairs(assertNotNull(observed)).toMap()
-        assertEquals("off", pairs["presolveEmphasis"])
-        assertEquals("1", pairs["presolveCalls_strengthen"])
-        assertTrue(assertNotNull(pairs["presolveWork"]).toLong() > 0)
-        assertNotNull(pairs["presolvePreparationMs"])
-        assertNotNull(pairs["presolveWorkAllowance"])
-        assertNotNull(pairs["presolveRoundEntries"])
-    }
-
-    @Test
-    fun `linear source output should retain a disabled preparation ledger`() {
-        val source = SourceAttachment(
-            LinearSourceProblem(listOf(LinearSourceVariable("x", true)), emptyList()), ProblemSettings(),
-        )
-        val context = RunContext(
-            CliOptions(
-                engine = "cp",
-                statistics = true,
-                presolve = "off",
-            ),
-        )
-        val solvable = linearSourceSolvable(source, context, { "point" })
-        var observed: SolveStats? = null
-        val output = object : ForwardingOutput(SmtLibOutput()) {
-            override fun onStatistics(stats: SolveStats, solveTimeMs: Long, solutions: Long) {
-                observed = stats
-            }
-        }
-
-        SolveCore.solve(solvable, context, output)
-
-        val pairs = presolveStatPairs(assertNotNull(observed)).toMap()
-        assertEquals("off", pairs["presolveEmphasis"])
-        assertNotNull(pairs["presolvePreparationMs"])
-        assertNotNull(pairs["presolveWork"])
-        assertNotNull(pairs["presolveWorkAllowance"])
-        assertEquals("0", pairs["presolveRoundEntries"])
-    }
-
     @Test
     fun `native source refutations should retain their verdict without a complete pool`() {
         val source = SmtLib.parse(

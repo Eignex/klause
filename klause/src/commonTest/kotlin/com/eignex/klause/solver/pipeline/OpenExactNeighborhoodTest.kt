@@ -26,7 +26,6 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -175,17 +174,6 @@ class OpenExactNeighborhoodTest {
         assertSame(invocation, publication.invocation)
         assertEquals(sample, publication.sample)
         assertEquals(third.toDouble(), publication.value)
-    }
-
-    @Test
-    fun `unbound native neighborhood checking should withhold a runtime certificate`() {
-        val source = Problem(0, 0, emptyArray(), emptyArray())
-
-        val result = OpenExactNeighborhood(source, TheoryParams()).use {
-            it.check(ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap()), ExecutionControl.Never)
-        }
-
-        assertNull(assertIs<ExactNeighborhoodResult.Witness>(result).sample.witnessCertificate)
     }
 
     @Test

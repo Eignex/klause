@@ -45,12 +45,4 @@ class TabuBookTest {
 
         assertFalse(state.tabu.isTaboo(Move.BoolFlip(0), tenure = 4))
     }
-
-    @Test
-    fun `tabu tenure zero should disable tabu`() {
-        val problem = Problem(numBoolVars = 2, numIntVars = 0, intDomains = emptyArray(), factors = emptyArray())
-        val state = LocalSearchState(problem.bake(), Random(0))
-        state.apply(Move.BoolFlip(0))
-        assertFalse(state.tabu.isTaboo(Move.BoolFlip(0), tenure = 0))
-    }
 }

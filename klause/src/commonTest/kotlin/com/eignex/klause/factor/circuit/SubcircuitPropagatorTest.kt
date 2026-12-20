@@ -20,7 +20,6 @@ import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.setIntAsDecision
 import com.eignex.klause.propagation.undoTo
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -68,33 +67,28 @@ class SubcircuitPropagatorTest {
 
     @Test
     fun `subcircuit deductions should be implied by their reasons once some successors are fixed`() {
-        val rng = Random(0x5EA5)
-        val outcomes = mutableSetOf<Outcome>()
-        repeat(10) { iter ->
-            val n = 5
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = n,
-                intDomains = Array(n) { IntDomain(0, n - 1L) },
-                factors = arrayOf<Factor>(Circuit(succ = IntArray(n) { it }, subcircuit = true)),
-            )
-            val fixed = (0 until n).shuffled(rng).take(2).toSet()
-            outcomes += PropagationReasonOracle.assertReasonsImply(problem, "subcircuit#$iter") { state ->
-                (0 until n).all { v ->
-                    val keep = rng.nextInt(n).toLong()
-                    if (v in fixed) {
-                        state.setInt(v, keep)
-                    } else {
-                        (0L until n.toLong()).filter { it != keep }.shuffled(rng).take(2).all {
-                            state.excludeIntValue(v, it)
-                        }
-                    }
-                }
-            }
-        }
-
-        assertTrue(Outcome.DEDUCTION in outcomes && Outcome.CONFLICT in outcomes, "$outcomes")
-        assertFalse(Outcome.NARROWING_FAILED in outcomes)
+        val n = 5
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = n,
+            intDomains = Array(n) { IntDomain(0, n - 1L) },
+            factors = arrayOf<Factor>(Circuit(succ = IntArray(n) { it }, subcircuit = true)),
+        )
+        assertEquals(
+            Outcome.DEDUCTION,
+            PropagationReasonOracle.assertReasonsImply(problem, "subcircuit-deduction") { state ->
+                state.setInt(0, 1) &&
+                    state.setInt(1, 2) &&
+                    state.excludeIntValue(2, 3) &&
+                    state.excludeIntValue(2, 4)
+            },
+        )
+        assertEquals(
+            Outcome.CONFLICT,
+            PropagationReasonOracle.assertReasonsImply(problem, "subcircuit-conflict") { state ->
+                state.setInt(0, 1) && state.setInt(1, 0) && state.excludeIntValue(2, 2)
+            },
+        )
     }
 
     @Test

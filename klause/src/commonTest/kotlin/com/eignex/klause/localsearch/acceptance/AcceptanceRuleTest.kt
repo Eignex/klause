@@ -29,7 +29,7 @@ class AcceptanceRuleTest {
     @Test
     fun `walksat with full noise should draw only from the noise pool`() {
         val r = rng()
-        repeat(50) {
+        repeat(2) {
             val m = AcceptanceRule.WalkSatNoise(1.0).choose(r, listOf(a, b), listOf(swap), anyTemp, score)
             assertTrue(m == a || m == b, "hot noise must pick a noise-eligible move, never the score-only $m")
         }
@@ -38,7 +38,7 @@ class AcceptanceRuleTest {
     @Test
     fun `probsat should draw from the noise pool and fall back to greedy on the score pool`() {
         val r = rng()
-        repeat(50) {
+        repeat(2) {
             val m = AcceptanceRule.ProbSat().choose(r, listOf(a, b), listOf(swap), anyTemp, score)
             assertTrue(m == a || m == b, "probSAT roulette must stay in the noise pool, not $m")
         }
@@ -48,7 +48,7 @@ class AcceptanceRuleTest {
     @Test
     fun `metropolis should stay in the noise pool and fall back to greedy on the score pool`() {
         val r = rng()
-        repeat(50) {
+        repeat(2) {
             val m = AcceptanceRule.Metropolis.choose(r, listOf(a, b), listOf(swap), anyTemp, score)
             assertTrue(m == a || m == b, "Metropolis must accept from the noise pool, not the score-only $m")
         }

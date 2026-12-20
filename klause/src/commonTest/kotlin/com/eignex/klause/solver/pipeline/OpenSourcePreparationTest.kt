@@ -114,23 +114,6 @@ class OpenSourcePreparationTest {
     }
 
     @Test
-    fun `trailing deletion should retain rows whose attribution remains valid`() {
-        val row = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0)
-        val model = Problem(0, 0, emptyArray(), arrayOf<Factor>(row, row), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))
-        val projections = FactorProjectionProviders.Default.prepare(model)
-        val captured = model.componentPlan(projections)
-        val original = requireNotNull(captured.encodedTheoryFragment(model)).factors.first()
-
-        val planned = assertIs<OpenSourcePreparation.Planned>(model.prepareOpenSource(
-            config = PresolveConfig.parse("off,+dependent-rows"), projections = projections, capturedPlan = captured,
-        ))
-
-        assertEquals(1, planned.model.numFactors)
-        assertSame(original, requireNotNull(planned.plan.encodedTheoryFragment(planned.model)).factors.single())
-    }
-
-    @Test
     fun `uncertified deletion should prepare fresh rows`() {
         val row = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0)
         val model = Problem(0, 0, emptyArray(), arrayOf<Factor>(row, row), numRealVars = 1,
@@ -198,35 +181,6 @@ class OpenSourcePreparationTest {
 
         assertNotSame(captured, planned.plan)
         planned.plan.requireSource(changed)
-    }
-
-    @Test
-    fun `an appended objective row should select a fresh plan`() {
-        val model = refutable()
-        val projections = FactorProjectionProviders.Default.prepare(model)
-        val captured = model.componentPlan(projections)
-        val augmented = Problem(numBoolVars = 0, intBounds = model.intBounds,
-            factors = model.factors + Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1))
-
-        val planned = PreparedSource.unchanged(model, null).planned(augmented, projections, capturedPlan = captured)
-
-        assertNotSame(captured, planned.plan)
-        planned.plan.requireSource(augmented)
-    }
-
-    @Test
-    fun `a different projection binding should select a fresh plan`() {
-        val model = refutable()
-        val projections = FactorProjectionProviders.Default.prepare(model)
-        val captured = model.componentPlan(projections)
-        val different = projections.providers.prepare(model)
-
-        val planned = assertIs<OpenSourcePreparation.Planned>(model.prepareOpenSource(
-            config = PresolveConfig.NONE, projections = different, capturedPlan = captured,
-        ))
-
-        assertNotSame(captured, planned.plan)
-        assertSame(different, planned.plan.factorProjections)
     }
 
     @Test

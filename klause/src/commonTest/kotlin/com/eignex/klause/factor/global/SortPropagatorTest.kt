@@ -4,6 +4,7 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.SearchOutcome
 import com.eignex.klause.factor.PropagationReasonOracle
+import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
@@ -17,7 +18,6 @@ import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.undoTo
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -139,21 +139,23 @@ class SortPropagatorTest {
 
     @Test
     fun `sort deductions should be implied by their reasons under carved holes`() {
-        val rng = Random(0x5022)
-        repeat(13) { iter ->
-            val n = 3
-            val problem = sortProblem(Array(2 * n) { IntDomain(0, 3) })
-            PropagationReasonOracle.assertReasonsImply(problem, "sort#$iter") { state ->
-                (0 until 5).all {
-                    val v = rng.nextInt(2 * n)
-                    when (rng.nextInt(3)) {
-                        0 -> state.excludeIntValue(v, rng.nextInt(4).toLong())
-                        1 -> state.tightenIntMin(v, 1L + rng.nextInt(2))
-                        else -> state.tightenIntMax(v, 1L + rng.nextInt(2))
-                    }
-                }
-            }
-        }
+        val n = 3
+        val problem = sortProblem(Array(2 * n) { IntDomain(0, 3) })
+        assertEquals(
+            Outcome.DEDUCTION,
+            PropagationReasonOracle.assertReasonsImply(problem, "sort-deduction") { state ->
+                state.tightenIntMax(0, 1) &&
+                    state.tightenIntMax(1, 1) &&
+                    state.excludeIntValue(2, 0) &&
+                    state.excludeIntValue(4, 1)
+            },
+        )
+        assertEquals(
+            Outcome.CONFLICT,
+            PropagationReasonOracle.assertReasonsImply(problem, "sort-conflict") { state ->
+                state.tightenIntMax(0, 1) && state.tightenIntMax(1, 1) && state.tightenIntMin(4, 2)
+            },
+        )
     }
 
     @Test

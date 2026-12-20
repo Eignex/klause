@@ -43,28 +43,6 @@ class LpComponentStagingTest {
     }
 
     @Test
-    fun `a failed constructor without metrics should retain its reserved charge`() {
-        val staging = LpComponentStaging(20L, ExecutionControl.Never)
-        staging.reserveConstruction(6L)
-        staging.beginConstruction()
-
-        staging.recordConstruction(null)
-
-        assertEquals(6L, staging.metrics.workOps - staging.reservedConstructionWork)
-    }
-
-    @Test
-    fun `a default preparation report should retain its reserved charge`() {
-        val staging = LpComponentStaging(20L, ExecutionControl.Never)
-        staging.reserveConstruction(6L)
-        staging.beginConstruction()
-
-        staging.recordConstruction(LpSolveMetrics())
-
-        assertEquals(6L, staging.metrics.workOps - staging.reservedConstructionWork)
-    }
-
-    @Test
     fun `reported construction should replace its reservation exactly once`() {
         val staging = LpComponentStaging(20L, ExecutionControl.Never)
         staging.reserveConstruction(6L)

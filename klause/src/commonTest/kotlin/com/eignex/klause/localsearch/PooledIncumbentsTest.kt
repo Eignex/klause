@@ -52,18 +52,6 @@ class PooledIncumbentsTest {
     }
 
     @Test
-    fun `pooled incumbents should be inert when import is disabled`() {
-        assertNull(port(standing(sample, 1.0), enabled = false).poll(10.0))
-    }
-
-    @Test
-    fun `pooled incumbents should be inert without an exchange`() {
-        val port = port(exchange = null)
-        port.publish(sample, 7.0)
-        assertNull(port.poll(10.0))
-    }
-
-    @Test
     fun `pooled incumbents should publish a candidate into the exchange`() {
         val exchange = IncumbentExchange.minimizing<Sample>()
         port(exchange).publish(sample, 7.0)

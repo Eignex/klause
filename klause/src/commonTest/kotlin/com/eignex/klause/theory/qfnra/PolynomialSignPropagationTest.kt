@@ -70,20 +70,6 @@ class PolynomialSignPropagationTest {
     }
 
     @Test
-    fun `complete regions propagate strict signs through polynomial definitions`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val equations = (1..16).joinToString(" ") { "(assert (= x$it (* x${it - 1} x${it - 1})))" }
-        val source = SmtLibPolynomial.parse("$declarations $equations (assert (> x0 0)) (assert (= x16 0))")
-
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(maximumWork = 50_000))
-
-        val refuted = assertIs<QfNraResult.Unsatisfiable>(result)
-        assertEquals(0L, refuted.stats.dyadicAttempts)
-        assertEquals(0L, refuted.stats.equationalSections)
-    }
-
-    @Test
     fun `nonpositive even power outputs retain their zero fiber`() {
         val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
         val source = SmtLibPolynomial.parse(

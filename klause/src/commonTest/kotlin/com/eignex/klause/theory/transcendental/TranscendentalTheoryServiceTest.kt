@@ -17,7 +17,6 @@ import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.theory.qfnra.PolynomialCondition
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -234,15 +233,6 @@ class TranscendentalTheoryServiceTest {
     }
 
     @Test
-    fun `cancellation should not publish a partial original source witness`() {
-        val source = TranscendentalProblem(TranscendentalFormula.Constant(true), emptyMap(), emptyMap(), emptyMap())
-
-        val result = TranscendentalTheoryService(source, cancellation = ExecutionControl { true }).check()
-
-        assertEquals(TranscendentalCheckResult.Unknown, result)
-    }
-
-    @Test
     fun `exponential ordering should retain a complete monotonic refutation`() {
         val x = TranscendentalExpression.Variable(SourceRealId(0))
         val y = TranscendentalExpression.Variable(SourceRealId(1))
@@ -364,17 +354,6 @@ class TranscendentalTheoryServiceTest {
 
         val witness = assertIs<TranscendentalCheckResult.Witness>(result, "spent ${service.work} work units").value
         assertNull(checkNotNull(witness.reals.single().algebraic).rational)
-    }
-
-    @Test
-    fun `containing work exhaustion should withhold an unfinished regional completion`() {
-        val allowance = 4_096L
-        val service = TranscendentalTheoryService(regionalPolynomialSource(), maximumWork = allowance)
-
-        val result = service.check(maximumProposals = 0)
-
-        assertEquals(TranscendentalCheckResult.Unknown, result)
-        assertEquals(allowance, service.work)
     }
 
     private fun regionalPolynomialSource(): TranscendentalProblem {

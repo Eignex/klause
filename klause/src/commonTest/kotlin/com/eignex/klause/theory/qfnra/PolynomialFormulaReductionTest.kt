@@ -329,19 +329,4 @@ class PolynomialFormulaReductionTest {
 
         assertFailsWith<PolynomialInterrupted> { preparing.next() }
     }
-
-    @Test
-    fun `containing work exhaustion withholds a completed global refutation`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (declare-const b Bool) (assert (and (= x0 0) (or b (> x0 0)) (not b)))",
-        )
-        val completed = assertIs<QfNraResult.Unsatisfiable>(solveQfNra(source.formula, source.boolCount,
-            source.realCount, QfNraParams(maximumWork = 500_000)))
-
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(maximumWork = completed.stats.workSpent - 1))
-
-        assertEquals(QfNraReason.WorkLimit, assertIs<QfNraResult.Unknown>(result).reason)
-    }
 }

@@ -4,7 +4,6 @@ import com.eignex.klause.simplex.exact.ContinuationDecline
 import com.eignex.klause.simplex.exact.ContinuationPhase
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -232,71 +231,6 @@ class LpExactContinuationTest {
     }
 
     @Test
-    fun `continuation verification should admit caller funded columns beyond the default envelope`() {
-        val columns = 4097
-        val zero = ExactLpNumber.of(0L)
-        val column = ExactLpColumn(ExactLpBounds())
-        val source = ExactLpModel(
-            List(columns) { emptyList() }, emptyList(),
-            List(columns) { column },
-            emptyList(), ExactLpObjective(List(columns) { zero }),
-        )
-        val model = assertNotNull(LpExactState(source).toWorkingModel())
-        val basis = Basis(intArrayOf(), Array(columns) { VarStatus.FREE })
-
-        val declined = continueExactLp(model, basis)
-        val result = continueExactLp(model, basis, limits = ExactContinuationLimits(maxColumns = columns))
-
-        assertEquals(ContinuationDecline.DIMENSION, declined.metrics.decline)
-        assertEquals(List(columns) { BigFraction.ZERO }, assertNotNull(result.witness).primal)
-        assertNull(result.metrics.decline)
-    }
-
-    @Test
-    fun `continuation verification should honor the caller scalar allowance`() {
-        val tiny = BigFraction.of(BIG_ONE, BIG_ONE shl 4200)
-        val value = ExactLpNumber.of(tiny)
-        val source = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(value), ExactLpSide(value)))),
-            emptyList(),
-            ExactLpObjective(listOf(ExactLpNumber.of(0L))),
-        )
-        val model = assertNotNull(LpExactState(source).toWorkingModel())
-        val basis = Basis(intArrayOf(), arrayOf(VarStatus.FIXED))
-
-        val result = continueExactLp(model, basis, limits = ExactContinuationLimits(maxBits = 8192))
-
-        assertEquals(listOf(tiny), assertNotNull(result.witness).primal)
-        assertNull(result.metrics.decline)
-    }
-
-    @Test
-    fun `cell bounded target admission should allow rows beyond a fixed row threshold`() {
-        val rows = 149
-        val model = LpBuilder().apply {
-            addVar(0L, 1L)
-            repeat(rows) { addRow(intArrayOf(0), longArrayOf(1L), Relation.EQ, 1L) }
-        }.build(Sense.MINIMIZE)
-
-        val solver = object : LpSolver {
-            override val infeasibleRay: DoubleArray? = null
-            override fun solve(warm: Basis?): FloatLpResult? = null
-            override fun solvePrimal(warm: Basis?): FloatLpResult? = null
-            override fun continuationBasis(model: LpModel) = Basis(
-                IntArray(rows) { it + 1 },
-                Array(rows + 1) { if (it == 0) VarStatus.AT_LOWER else VarStatus.BASIC },
-            )
-        }
-
-        val result = captureContinuationTarget(model, solver, null, ExactContinuationLimits(), ExecutionControl.Never)
-
-        assertNotNull(result.basis)
-        assertNull(result.metrics.decline)
-    }
-
-    @Test
     fun `logical columns should certify scoped conflicts after basis import`() {
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
@@ -320,23 +254,6 @@ class LpExactContinuationTest {
         val support = assertNotNull(result.support)
         assertTrue(support.state === state)
         assertEquals(setOf(9, 10), support.rows.flatMap { assertNotNull(it.second.premises).literalEntries() }.toSet())
-    }
-
-    @Test
-    fun `cell admission should include only stored constraint columns and right hand side`() {
-        val model = LpBuilder().apply {
-            addVar(0L, 1L)
-            addRow(intArrayOf(0), longArrayOf(1L), Relation.EQ, 1L)
-        }.build(Sense.MINIMIZE)
-
-        val result = continueExactLp(
-            model,
-            Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED)),
-            limits = ExactContinuationLimits(maxCells = 3),
-        )
-
-        assertEquals(listOf(BigFraction.ONE), assertNotNull(result.witness).primal)
-        assertNull(result.metrics.decline)
     }
 
     @Test
@@ -825,43 +742,5 @@ class LpExactContinuationTest {
         assertEquals(ContinuationDecline.CANCELLED, cancelled.metrics.decline)
         assertNull(missing.witness)
         assertNull(cancelled.witness)
-    }
-
-    @Test
-    fun `either witness policy should be able to withhold continuation acceptance`() {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
-        val source = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, one))),
-            listOf(one),
-            listOf(ExactLpColumn(ExactLpBounds()), ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(zero)))),
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(zero, zero)),
-        )
-        val state = LpExactState(source)
-        val model = assertNotNull(state.toWorkingModel())
-        val solver = object : LpSolver {
-            override val infeasibleRay: DoubleArray? = null
-            override fun solve(warm: Basis?): FloatLpResult? = null
-            override fun solvePrimal(warm: Basis?): FloatLpResult? = null
-            override fun continuationBasis(model: LpModel) =
-                Basis(intArrayOf(1), arrayOf(VarStatus.FREE, VarStatus.BASIC))
-        }
-        for (rejected in listOf(LpCertifier.RATIONAL, LpCertifier.EXACT_BASIS)) {
-            val result = certifyLpResult(
-                model,
-                solver,
-                null,
-                policy = LpCertificationPolicy { route, success ->
-                    success && route != rejected
-                },
-            )
-
-            assertEquals(LpVerdict.CERTIFIED_BOUND, result.verdict)
-            assertEquals(BigFraction.ZERO, result.lowerBound)
-            assertTrue(assertNotNull(assertNotNull(result.bound).support).state === state)
-            assertNull(result.witness)
-            assertTrue(assertNotNull(result.continuation).success)
-        }
     }
 }

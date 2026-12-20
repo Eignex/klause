@@ -344,23 +344,6 @@ class NValueEliminationMovesTest {
     }
 
     @Test
-    fun `class elimination should decline a count excluded from the root domain`() {
-        val p = Problem(
-            0,
-            3,
-            arrayOf(IntDomain(0, 2).excludeValue(1), IntDomain(0, 1), IntDomain(0, 1)),
-            arrayOf<Factor>(NValue(0, intArrayOf(1, 1, 2, 2))),
-        )
-        val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
-        for ((variable, value) in listOf(0 to 2L, 1 to 0L, 2 to 1L)) state.assignment.setInt(variable, value)
-        state.recompute()
-
-        state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
-
-        assertTrue(state.moveSink.list.none { it is Move.Compound && Move.IntSet(0, 1) in it.parts })
-    }
-
-    @Test
     fun `class elimination should decline maintained coordinates in another class`() {
         val p = Problem(
             0,

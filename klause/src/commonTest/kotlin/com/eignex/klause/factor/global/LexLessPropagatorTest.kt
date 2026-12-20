@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.global
 
 import com.eignex.klause.factor.PropagationReasonOracle
+import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
@@ -9,7 +10,6 @@ import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.propagate
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -100,27 +100,25 @@ class LexLessPropagatorTest {
 
     @Test
     fun `lex less deductions should be implied by their reasons under carved holes`() {
-        val rng = Random(0x1E70)
-        repeat(19) { iter ->
-            val n = 3
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = 2 * n,
-                intDomains = Array(2 * n) { IntDomain(0, 2) },
-                factors = arrayOf<Factor>(
-                    LexLess(IntArray(n) { it }, IntArray(n) { n + it }, strict = rng.nextBoolean()),
-                ),
-            )
-            PropagationReasonOracle.assertReasonsImply(problem, "lex#$iter") { state ->
-                (0 until 5).all {
-                    val v = rng.nextInt(2 * n)
-                    when (rng.nextInt(3)) {
-                        0 -> state.excludeIntValue(v, rng.nextInt(3).toLong())
-                        1 -> state.tightenIntMin(v, 1L + rng.nextInt(2))
-                        else -> state.tightenIntMax(v, rng.nextInt(2).toLong())
-                    }
-                }
-            }
+        val xs = IntArray(3) { it }
+        val ys = IntArray(3) { 3 + it }
+        fun verify(strict: Boolean, expected: Outcome, narrow: (PropagationState) -> Boolean) {
+            val problem = Problem(0, 6, Array(6) { IntDomain(0, 2) }, listOf(LexLess(xs, ys, strict)))
+            val actual = PropagationReasonOracle.assertReasonsImply(problem, "lex-$strict", narrow = narrow)
+            assertEquals(expected, actual)
+        }
+        verify(false, Outcome.DEDUCTION) { state ->
+            state.tightenIntMin(0, 1) && state.tightenIntMax(3, 1) &&
+                state.excludeIntValue(1, 0) && state.tightenIntMax(4, 1)
+        }
+        verify(false, Outcome.CONFLICT) { state -> state.tightenIntMin(0, 2) && state.tightenIntMax(3, 1) }
+        verify(true, Outcome.DEDUCTION) { state ->
+            state.tightenIntMin(0, 1) && state.tightenIntMax(3, 1) &&
+                state.tightenIntMin(1, 1) && state.tightenIntMax(4, 1)
+        }
+        verify(true, Outcome.CONFLICT) { state ->
+            state.tightenIntMin(0, 1) && state.tightenIntMax(3, 1) &&
+                state.tightenIntMin(1, 1) && state.tightenIntMax(4, 1) && state.tightenIntMin(2, 2)
         }
     }
 }

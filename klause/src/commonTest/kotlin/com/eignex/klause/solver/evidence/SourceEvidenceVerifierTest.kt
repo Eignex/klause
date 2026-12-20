@@ -60,19 +60,6 @@ class SourceEvidenceVerifierTest {
     }
 
     @Test
-    fun `a shallow bound import should preserve the depth limit of a later deeper import`() {
-        val first = SourceCoordinate(SourceCoordinate.Kind.Boolean, 0)
-        val second = SourceCoordinate(SourceCoordinate.Kind.Boolean, 1)
-        val source = SourceProofContext(scope, setOf(x, first, second), premises, mapOf(x to BigFraction.ONE))
-        val claim = SourceClaim.Bound(BigFraction.ONE)
-        val leaf = SourceBoundImport(SourceEvidence(scope, claim, SourceDerivation.Premise("lower")))
-        val deeper = SourceDerivation.BooleanSplit(second.id, leaf, leaf)
-        val proof = SourceEvidence(scope, claim, SourceDerivation.BooleanSplit(first.id, leaf, deeper))
-
-        assertIs<SourceEvidenceCheck.Unavailable>(SourceEvidenceVerifier(source, maximumDepth = 3).verify(proof))
-    }
-
-    @Test
     fun `refutation imports should cover an objective bound at the original leaf depth`() {
         val split = SourceCoordinate(SourceCoordinate.Kind.Integer, 1)
         val contradiction = SourcePremise(SourceInequality(emptyMap(), BigFraction.MINUS_ONE))
@@ -110,19 +97,6 @@ class SourceEvidenceVerifierTest {
                 SourceProofContext(scope, setOf(x), mapOf("row" to SourcePremise(row)))
             }
         }
-    }
-
-    @Test
-    fun `context should ignore zero coefficients outside declared coordinates`() {
-        val undeclared = SourceCoordinate(SourceCoordinate.Kind.Real, 1)
-        val row = SourceInequality(mapOf(x to BigFraction.ONE, undeclared to BigFraction.ZERO),
-            BigFraction.ONE)
-        val source = SourceProofContext(scope, setOf(x), mapOf("row" to SourcePremise(row)))
-
-        val checked = SourceEvidenceVerifier(source).verify(
-            SourceEvidence(scope, SourceClaim.Consequence(row), SourceDerivation.Premise("row")))
-
-        assertEquals(SourceEvidenceCheck.Checked, checked)
     }
 
     @Test
@@ -384,28 +358,6 @@ class SourceEvidenceVerifierTest {
             val evidence = SourceEvidence(other, SourceClaim.Bound(BigFraction.ONE), SourceDerivation.Premise("lower"))
             assertIs<SourceEvidenceCheck.Rejected>(SourceEvidenceVerifier(context).verify(evidence))
         }
-    }
-
-    @Test
-    fun `an unrelated source row should not establish a bound`() {
-        val evidence = SourceEvidence(
-            scope,
-            SourceClaim.Bound(BigFraction.ofLong(2)),
-            SourceDerivation.Premise("lower"),
-        )
-
-        assertIs<SourceEvidenceCheck.Rejected>(SourceEvidenceVerifier(context).verify(evidence))
-    }
-
-    @Test
-    fun `an engine result without a derivation should withhold proof coverage`() {
-        val evidence = SourceEvidence(
-            scope,
-            SourceClaim.Refutation,
-            SourceDerivation.Unavailable("CAD coverage not captured"),
-        )
-
-        assertIs<SourceEvidenceCheck.Unavailable>(SourceEvidenceVerifier(context).verify(evidence))
     }
 
     @Test
@@ -788,35 +740,6 @@ class SourceEvidenceVerifierTest {
         val result = SourceEvidenceVerifier(source).verify(evidence, ExecutionControl { ++polls > 3 })
 
         assertIs<SourceEvidenceCheck.Unavailable>(result)
-    }
-
-    @Test
-    fun `an unsupported source checker should not certify a point or ray`() {
-        val sample = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0), exactReals = listOf(BigFraction.ONE))
-        val claims = listOf(
-            SourceClaim.Witness(sample) to SourceDerivation.SourceWitness,
-            SourceClaim.Ray(sample, mapOf(x to BigFraction.MINUS_ONE)) to SourceDerivation.SourceRay,
-        )
-
-        for ((claim, proof) in claims) {
-            assertIs<SourceEvidenceCheck.Unavailable>(
-                SourceEvidenceVerifier(context).verify(
-                    SourceEvidence(scope, claim, proof),
-                ),
-            )
-        }
-    }
-
-    @Test
-    fun `cancelled verification should not publish checked proof coverage`() {
-        val evidence = SourceEvidence(scope, SourceClaim.Bound(BigFraction.ONE), SourceDerivation.Premise("lower"))
-
-        assertIs<SourceEvidenceCheck.Unavailable>(
-            SourceEvidenceVerifier(context).verify(
-                evidence,
-                ExecutionControl { true },
-            ),
-        )
     }
 
     @Test

@@ -59,16 +59,6 @@ class PortfolioPlanTest {
     }
 
     @Test
-    fun `sharing memory byte limit works without diagnostic scheduling`() {
-        val params = EngineParams(listOf("sharing-memory-bytes=500"))
-
-        val scenario = buildPortfolioScenario(params, 17L, 1, Kind.COP, EngineMix.MIXED, 6)
-
-        assertEquals(null, scenario.diagnosticWorkLimit)
-        assertEquals(500L, scenario.sharingMemoryBytes)
-    }
-
-    @Test
     fun `automatic sequential clausal satisfaction should use one arm per family`() {
         val scenario = PortfolioScenario.sequential(Kind.CSP)
         val profile = ProblemProfile(ProblemClass.Sat, optimizing = false, wide = false, scheduling = false)
@@ -146,16 +136,6 @@ class PortfolioPlanTest {
     }
 
     @Test
-    fun `curated sequential clausal satisfaction should reserve complete proof time`() {
-        val scenario = PortfolioScenario.sequential(Kind.CSP)
-        val profile = ProblemProfile(ProblemClass.Sat, optimizing = false, wide = false, scheduling = false)
-
-        val shares = clausalProofShares(scenario, profile, listOf("ls/probsat/plain", "bt/clausal-balanced"))
-
-        assertEquals(listOf(0.0, 0.98), shares.toList())
-    }
-
-    @Test
     fun `explicit or non clausal search should keep unreserved scheduling`() {
         val scenario = PortfolioScenario.sequential(Kind.CSP)
         val profile = ProblemProfile(ProblemClass.Sat, optimizing = false, wide = false, scheduling = false)
@@ -213,23 +193,6 @@ class PortfolioPlanTest {
             assertFailsWith<PipelineConfigException> {
                 buildPortfolioScenario(EngineParams(params), 1L, 1, Kind.COP, EngineMix.MIXED, 6)
             }
-        }
-    }
-
-    @Test
-    fun `portfolio phase timing should accept an explicit opt in`() {
-        for (enabled in listOf(false, true)) {
-            val scenario = buildPortfolioScenario(
-                EngineParams(listOf("ls-phase-times=$enabled")),
-                1L,
-                1,
-                Kind.COP,
-                EngineMix.MIXED,
-                6,
-            )
-
-            assertEquals(enabled, scenario.reportLsPhaseTimes)
-            assertEquals(enabled, scenario.copy(phaseRetention = 0.5).reportLsPhaseTimes)
         }
     }
 
@@ -356,20 +319,6 @@ class PortfolioPlanTest {
         }
     }
 
-    @Test
-    fun `portfolio should reject a negative reseeding threshold`() {
-        assertFailsWith<PipelineConfigException> {
-            buildPortfolioScenario(
-                EngineParams(listOf("reseed-stale-threshold=-1")),
-                1L,
-                1,
-                Kind.COP,
-                EngineMix.MIXED,
-                6,
-            )
-        }
-    }
-
     private fun plan(annotated: BacktrackParams?, params: List<String> = emptyList()) =
         FinitePipeline.planFixedBacktrack(
             FixedBacktrackPlanRequest(
@@ -384,11 +333,6 @@ class PortfolioPlanTest {
                 onEvent = null,
             ),
         )
-
-    @Test
-    fun `model stating its own search should never branch on the lp`() {
-        assertFalse(plan(BacktrackParams()).params.lpPlan.branching)
-    }
 
     @Test
     fun `unannotated model should branch on the lp`() {

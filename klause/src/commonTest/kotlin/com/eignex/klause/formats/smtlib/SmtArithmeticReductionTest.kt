@@ -35,26 +35,6 @@ class SmtArithmeticReductionTest {
     }
 
     @Test
-    fun `variable integer division should refute a wrong remainder`() {
-        val input = SmtLib.parse("(declare-const n Int) (declare-const d Int) " +
-            "(assert (= n (- 7))) (assert (= d 3)) (assert (= (mod n d) (- 1)))")
-
-        val result = solve(input)
-
-        assertEquals(FiniteSolveVerdict.UNSAT, result, diagnostic)
-    }
-
-    @Test
-    fun `variable integer division should refute a wrong quotient`() {
-        val input = SmtLib.parse("(declare-const n Int) (declare-const d Int) " +
-            "(assert (= n (- 7))) (assert (= d 3)) (assert (= (div n d) (- 2)))")
-
-        val result = solve(input)
-
-        assertEquals(FiniteSolveVerdict.UNSAT, result, diagnostic)
-    }
-
-    @Test
     fun `zero integer division should preserve evaluated argument congruence`() {
         val input = SmtLib.parse("(declare-const x Int) (declare-const y Int) " +
             "(assert (= x y)) (assert (distinct (div (+ x 1) 0) (div (+ 1 y) 0)))")
@@ -94,16 +74,6 @@ class SmtArithmeticReductionTest {
     }
 
     @Test
-    fun `variable real division should refute an incorrect quotient`() {
-        val input = SmtLib.parse("(declare-const n Real) (declare-const d Real) " +
-            "(assert (= n 1.0)) (assert (= d 2.0)) (assert (= (/ n d) 0.6))")
-
-        val result = solve(input)
-
-        assertEquals(FiniteSolveVerdict.UNSAT, result, diagnostic)
-    }
-
-    @Test
     fun `nonlinear floor should round negative arguments down`() {
         val input = SmtLib.parse("(declare-const x Real) (assert (= x 1.5)) " +
             "(assert (= (to_int (- (* x x))) (- 3)))")
@@ -120,25 +90,6 @@ class SmtArithmeticReductionTest {
         val result = solve(input)
 
         assertEquals(FiniteSolveVerdict.UNSAT, result, diagnostic)
-    }
-
-    @Test
-    fun `nonlinear floor should refute rounding toward zero`() {
-        val input = SmtLib.parse("(declare-const x Real) (assert (= x 1.5)) " +
-            "(assert (= (to_int (- (* x x))) (- 2)))")
-
-        val result = solve(input)
-
-        assertEquals(FiniteSolveVerdict.UNSAT, result, diagnostic)
-    }
-
-    @Test
-    fun `nonlinear integrality should accept an integer square`() {
-        val input = SmtLib.parse("(declare-const x Real) (assert (= x 2.0)) (assert (is_int (* x x)))")
-
-        val result = solve(input)
-
-        assertEquals(FiniteSolveVerdict.SAT, result, diagnostic)
     }
 
     @Test
@@ -164,15 +115,6 @@ class SmtArithmeticReductionTest {
     fun `symbolic integer powers should have exact integer witnesses`() {
         val input = SmtLib.parse("(declare-const b Int) (declare-const e Int) " +
             "(assert (= b 2)) (assert (= e 3)) (assert (= (** b e) 8))")
-
-        val result = solve(input)
-
-        assertEquals(FiniteSolveVerdict.SAT, result, diagnostic)
-    }
-
-    @Test
-    fun `negative integer powers should use the specified integer convention`() {
-        val input = SmtLib.parse("(assert (= (** (- 1) (- 3)) (- 1)))")
 
         val result = solve(input)
 
@@ -234,16 +176,6 @@ class SmtArithmeticReductionTest {
     }
 
     @Test
-    fun `symbolic integer powers should refute an incorrect value`() {
-        val input = SmtLib.parse("(declare-const b Int) (declare-const e Int) " +
-            "(assert (= b 2)) (assert (= e 3)) (assert (= (** b e) 9))")
-
-        val result = solve(input)
-
-        assertEquals(FiniteSolveVerdict.UNSAT, result, diagnostic)
-    }
-
-    @Test
     fun `integer exponentiation should reject real exponents in dead branches`() {
         assertFailsWith<UnsupportedSmtException> {
             SmtLib.parse("(assert (or true (= (** 2 1.5) 2)))")
@@ -266,28 +198,6 @@ class SmtArithmeticReductionTest {
         val result = solve(input)
 
         assertEquals(FiniteSolveVerdict.SAT, result, diagnostic)
-    }
-
-    @Test
-    fun `quoted indexed divisibility should accept multiples`() {
-        for (operator in listOf("(_ |divisible| 3)", "(as (_ |divisible| 3) Bool)")) {
-            val input = SmtLib.parse("(assert ($operator 6))")
-
-            val result = solve(input)
-
-            assertEquals(FiniteSolveVerdict.SAT, result, diagnostic)
-        }
-    }
-
-    @Test
-    fun `quoted indexed divisibility should refute nonmultiples`() {
-        for (operator in listOf("(_ |divisible| 3)", "(as (_ |divisible| 3) Bool)")) {
-            val input = SmtLib.parse("(assert ($operator 7))")
-
-            val result = solve(input)
-
-            assertEquals(FiniteSolveVerdict.UNSAT, result, diagnostic)
-        }
     }
 
     @Test

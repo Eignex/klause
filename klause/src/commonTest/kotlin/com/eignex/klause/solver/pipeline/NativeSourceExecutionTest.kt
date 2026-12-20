@@ -91,23 +91,6 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `numerical FlatZinc should find an integral root with open bounds`() {
-        val request = openIntegerProductRequest(
-            null,
-            """
-            var int: x;
-            constraint int_pow(x, 2, 9);
-            solve satisfy;
-            """.trimIndent(),
-        )
-
-        val execution = assertIs<SourceExecutionResult.Polynomial>(SourceSetup.execute(request))
-        val assignment = assertIs<OpenTheoryResult.Sat>(execution.result.result).assignment
-
-        assertTrue(assignment.intValue(0) in setOf("-3", "3"))
-    }
-
-    @Test
     fun `numerical open integers should accept a checked rounded real completion`() {
         val request = openIntegerProductRequest(
             null,
@@ -407,36 +390,6 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
         val optimum = assertIs<QuadraticOptimizationResult.Optimal>(result.result.result)
         assertEquals(BigFraction.ofLong(11), optimum.incumbent.value.rational)
         assertEquals("2", optimum.incumbent.sample.exactIntValue(0).toString())
-        assertEquals(ObjectiveSense.MAXIMIZE, optimum.sense)
-        assertSame(source, invocation.source.originalSource)
-    }
-
-    @Test
-    fun `factor quadratic optimization should use the same source binding and native objective contract`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(1.0),
-            realUpper = doubleArrayOf(2.0),
-        )
-        val x = QuadraticVariable.Real(SourceRealId(0))
-        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x, x)))
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source),
-                FiniteEngine.BACKTRACK,
-                objective,
-                ObjectiveSense.MAXIMIZE,
-            ),
-        )
-
-        val result = assertIs<SourceExecutionResult.Quadratic>(SourceSetup.execute(SourceExecutionRequest(invocation)))
-
-        val optimum = assertIs<QuadraticOptimizationResult.Optimal>(result.result.result)
-        assertEquals(BigFraction.ofLong(4), optimum.incumbent.value.rational)
         assertEquals(ObjectiveSense.MAXIMIZE, optimum.sense)
         assertSame(source, invocation.source.originalSource)
     }

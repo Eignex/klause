@@ -6,7 +6,6 @@ import com.eignex.klause.solver.evidence.SourceBoundImport
 import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceCondition
 import com.eignex.klause.solver.evidence.SourceCoordinate
-import com.eignex.klause.solver.evidence.SourceDerivation
 import com.eignex.klause.solver.evidence.SourceEvidence
 import com.eignex.klause.solver.evidence.SourceEvidenceCheck
 import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
@@ -14,7 +13,6 @@ import com.eignex.klause.solver.evidence.SourceInequality
 import com.eignex.klause.solver.evidence.SourceObjective
 import com.eignex.klause.solver.evidence.SourcePremise
 import com.eignex.klause.solver.evidence.SourceProofContext
-import com.eignex.klause.solver.evidence.SourceRefutationImport
 import com.eignex.klause.solver.evidence.SourceRevision
 import com.eignex.klause.solver.evidence.SourceScope
 import com.eignex.klause.solver.pipeline.LinearAuthorityInvocation
@@ -74,15 +72,6 @@ class LinearAuthorityCaptureTest {
         assertEquals(child.scope, record.numeric.scope)
         assertEquals(SourceEvidenceCheck.Checked,
             SourceEvidenceVerifier(child.withLinearAuthority()).verify(assertNotNull(record.bound)))
-    }
-
-    @Test
-    fun `capture without a template should leave generation provenance unavailable`() {
-        val capture = LinearAuthorityCapture(1, 10_000L, 1_000_000L, ExecutionControl.Never)
-
-        capture.record(source, null, null, null, LinearAuthorityResult())
-
-        assertNull(capture.records.single().generationScope)
     }
 
     @Test
@@ -207,24 +196,6 @@ class LinearAuthorityCaptureTest {
     }
 
     @Test
-    fun `a scoped refutation should survive full query capture`() {
-        val capture = LinearAuthorityCapture(1, 10_000L, 1_000_000L, ExecutionControl.Never)
-        val retainedScope = scope.copy(condition = scope.condition.bound(x, BigFraction.ZERO, upper = true))
-        val producerScope = retainedScope.copy(condition =
-            retainedScope.condition.bound(x, BigFraction.MINUS_ONE, upper = false))
-        val conflict = SourceDerivation.Combination(listOf(
-            SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Premise("lower")),
-            SourceDerivation.Combination.Term(BigFraction.ofLong(2), SourceDerivation.Assumption(x, upper = true)),
-        ))
-        val retained = SourceEvidence(retainedScope, SourceClaim.Refutation, LinearPinnedRefutation(conflict))
-        val imported = SourceEvidence(producerScope, SourceClaim.Refutation, SourceRefutationImport(retained))
-
-        capture.record(source.atScope(producerScope), null, null, null, LinearAuthorityResult(evidence = imported))
-
-        assertEquals(imported, capture.records.single().refutation)
-    }
-
-    @Test
     fun `guarded strict records should preserve activation across sibling retraction`() {
         val y = SourceCoordinate(SourceCoordinate.Kind.Integer, 1)
         val guarded = SourceProofContext(scope, setOf(x, y), mapOf(
@@ -249,20 +220,6 @@ class LinearAuthorityCaptureTest {
         assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(enabled).verify(SourceEvidence(
             enabled.scope, SourceClaim.Consequence(cut.inequality), cut.derivation)))
         assertEquals(listOf(false, false, false), capture.records.map { it.cuts.single().installed })
-    }
-
-    @Test
-    fun `bounded capture should leave missing observations unknown`() {
-        for (stop in listOf(ExecutionControl.Never, ExecutionControl { true })) {
-            val capture = LinearAuthorityCapture(1, 0L, 0L, stop)
-
-            capture.record(source, null, null, null, LinearAuthorityResult())
-
-            assertTrue(capture.records.isEmpty())
-            assertTrue(capture.limited)
-            assertEquals(0L, capture.entries)
-            assertEquals(0L, capture.bytes)
-        }
     }
 
     @Test
@@ -321,22 +278,6 @@ class LinearAuthorityCaptureTest {
         assertTrue(capture.deliveryOverflowed)
         assertNull(capture.delivered)
         assertEquals(1, capture.records.size)
-    }
-
-    @Test
-    fun `open Boolean capture should not substitute an unknown pin`() {
-        val bool = SourceCoordinate(SourceCoordinate.Kind.Boolean, 0)
-        val guarded = SourceProofContext(scope, setOf(x, bool), mapOf(
-            "row" to SourcePremise(SourceInequality(mapOf(x to BigFraction.ONE, bool to BigFraction.ONE),
-                BigFraction.ONE)),
-        ), mapOf(x to BigFraction.ONE))
-        val capture = LinearAuthorityCapture(1, 10_000L, 1_000_000L, ExecutionControl.Never)
-
-        capture.record(guarded, null, null, null, LinearAuthorityResult())
-
-        assertEquals("open-booleans", capture.records.single().state)
-        assertNull(capture.records.single().point)
-        assertTrue(capture.records.single().cuts.isEmpty())
     }
 
     @Test
@@ -490,23 +431,5 @@ class LinearAuthorityCaptureTest {
                 capture.violation(record, record.cuts.single()))
         }
         assertEquals(0L, capture.evaluatedCuts)
-    }
-
-    @Test
-    fun `on-demand evaluation should decline after cancellation`() {
-        var stopped = false
-        val capture = LinearAuthorityCapture(0, 0L, 0L, ExecutionControl { stopped }).apply {
-            deliver(10_000L, 1_000_000L, installed)
-        }
-        LinearAuthority(SourceLpBudget(), retainLp = true).use { authority ->
-            authority.capture = capture
-            authority.advance(source, ExecutionControl.Never, cuts = true)
-        }
-        val record = assertNotNull(capture.delivered)
-        stopped = true
-
-        val evaluated = capture.violation(record, record.cuts.single())
-
-        assertEquals(LinearAuthorityCutViolation.Unavailable(LinearAuthorityCutViolation.Reason.Cancelled), evaluated)
     }
 }

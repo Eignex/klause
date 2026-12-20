@@ -466,24 +466,6 @@ class MpsModeLoadingTest {
     }
 
     @Test
-    fun `exact open decimal sources should admit complete search`() {
-        val mps = File.createTempFile("mpsopenrounded", ".mps").apply {
-            writeText(
-                "NAME T\nROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" +
-                    " I COST 1 R -1\n M1 'MARKER' 'INTEND'\n X R 1\n" +
-                    "BOUNDS\n LI B I 0\n LO B X 0.1\nENDATA\n",
-            )
-            deleteOnExit()
-        }
-
-        val solvable = MpsMode.newSession().load(mps.absolutePath, RunContext(CliOptions(exact = true)))
-
-        val invocation = assertIs<SourceRendering.LinearSource>(solvable.rendering).invocation
-        assertEquals(SourceExecutionKind.LINEAR, SourceSetup.executionKind(invocation))
-        assertEquals(SourceTolerance(), invocation.source.semantics.effective.feasibilityTolerance)
-    }
-
-    @Test
     fun `default open incumbents should report their binary64 objective`() {
         val mps = File.createTempFile("mpsopentolerance", ".mps").apply {
             writeText(

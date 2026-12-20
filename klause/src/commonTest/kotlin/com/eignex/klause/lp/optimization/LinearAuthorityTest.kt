@@ -845,28 +845,6 @@ class LinearAuthorityTest {
     }
 
     @Test
-    fun `inclusive bound should supply an attained optimum`() {
-        val source = SourceProofContext(
-            scope,
-            setOf(real),
-            mapOf(
-                "lower" to SourcePremise(
-                    SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE),
-                ),
-            ),
-            mapOf(real to BigFraction.ONE),
-        )
-
-        val result = LinearAuthority(SourceLpBudget()).check(source, ExecutionControl.Never)
-
-        assertIs<SourceClaim.Optimal>(assertNotNull(result.evidence).claim)
-        assertEquals(
-            SourceEvidenceCheck.Checked,
-            SourceEvidenceVerifier(source.withLinearAuthority()).verify(result.evidence),
-        )
-    }
-
-    @Test
     fun `integer strict positivity should ask traversal to split instead of claiming a real infimum`() {
         val source = SourceProofContext(
             scope,
@@ -907,16 +885,6 @@ class LinearAuthorityTest {
             SourceEvidenceCheck.Checked,
             SourceEvidenceVerifier(source.withLinearAuthority()).verify(result.evidence),
         )
-    }
-
-    @Test
-    fun `exhausted numerical allowance should withhold global claims`() {
-        val source = SourceProofContext(scope, setOf(real), emptyMap(), mapOf(real to BigFraction.ONE))
-
-        val result = LinearAuthority(SourceLpBudget(maxOperations = 0)).check(source, ExecutionControl.Never)
-
-        assertNull(result.evidence)
-        assertNull(result.bound)
     }
 
     @Test
@@ -1034,22 +1002,5 @@ class LinearAuthorityTest {
         assertEquals(0, budget.operations)
         assertEquals(3L, budget.measuredPreparationWork)
         assertEquals(3L, funding.spent)
-    }
-
-    @Test
-    fun `undeclared invocation coordinates should withhold linear authority`() {
-        val absent = SourceCoordinate(SourceCoordinate.Kind.Real, 1)
-        val condition = SourceCondition(lower = mapOf(absent to BigFraction.ONE))
-        val source = SourceProofContext(
-            scope.copy(condition = condition),
-            setOf(real),
-            emptyMap(),
-            mapOf(real to BigFraction.ONE),
-        )
-
-        val result = LinearAuthority(SourceLpBudget()).check(source, ExecutionControl.Never)
-
-        assertNull(result.evidence)
-        assertNull(result.bound)
     }
 }

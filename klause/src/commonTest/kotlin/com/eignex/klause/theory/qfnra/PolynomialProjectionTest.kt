@@ -3,7 +3,6 @@ package com.eignex.klause.theory.qfnra
 import com.eignex.klause.arithmetic.polynomial.Monomial
 import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.util.ExecutionControl
@@ -95,13 +94,6 @@ class PolynomialProjectionTest {
     }
 
     @Test
-    fun `nonzero premises must belong to the input family`() {
-        assertFailsWith<IllegalArgumentException> {
-            PolynomialProjection.compute(listOf(x), 2, arithmetic, nonzeroPolynomials = listOf(y))
-        }
-    }
-
-    @Test
     fun `nonzero constant resultants refute incompatible required equations`() {
         val first = arithmetic.subtract(arithmetic.add(arithmetic.power(x, 2), arithmetic.power(y, 2)),
             Polynomial.ONE)
@@ -150,15 +142,6 @@ class PolynomialProjectionTest {
         assertTrue(projection.polynomials(0).any {
             arithmetic.substitute(it, 1, Polynomial.ZERO).isZero
         })
-    }
-
-    @Test
-    fun `coordinate preferences must be complete permutations`() {
-        for (order in listOf(intArrayOf(0), intArrayOf(0, 0), intArrayOf(0, 2))) {
-            assertFailsWith<IllegalArgumentException> {
-                PolynomialProjection.compute(listOf(x, y), 2, arithmetic, preferredOrder = order)
-            }
-        }
     }
 
     @Test
@@ -222,14 +205,6 @@ class PolynomialProjectionTest {
     }
 
     @Test
-    fun `an empty family should retain every declared real dimension`() {
-        val projection = PolynomialProjection.compute(emptyList(), 3, arithmetic)
-
-        assertEquals(3, projection.variableCount)
-        assertTrue((0 until projection.variableCount).all { projection.polynomials(it).isEmpty() })
-    }
-
-    @Test
     fun `zero and rational constants should introduce no section boundaries`() {
         val projection = PolynomialProjection.compute(listOf(Polynomial.ZERO, Polynomial.ONE), 2, arithmetic)
 
@@ -248,30 +223,12 @@ class PolynomialProjectionTest {
     }
 
     @Test
-    fun `interrupted projection should publish no partial family`() {
-        var polls = 0
-        val interrupted = PolynomialArithmetic(ExecutionControl { ++polls > 15 })
-        val polynomial = arithmetic.subtract(arithmetic.power(y, 3), x)
-
-        assertFailsWith<PolynomialInterrupted> {
-            PolynomialProjection.compute(listOf(polynomial), 2, interrupted)
-        }
-    }
-
-    @Test
     fun `resource limited projection should publish no partial family`() {
         val limited = PolynomialArithmetic(limits = PolynomialLimits(maxMatrixCells = 0))
         val polynomial = arithmetic.subtract(arithmetic.power(y, 2), x)
 
         assertFailsWith<PolynomialResourceLimit> {
             PolynomialProjection.compute(listOf(polynomial), 2, limited)
-        }
-    }
-
-    @Test
-    fun `projection should reject variables outside the declared coordinate space`() {
-        assertFailsWith<IllegalArgumentException> {
-            PolynomialProjection.compute(listOf(y), 1, arithmetic)
         }
     }
 

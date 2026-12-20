@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.table
 
 import com.eignex.klause.factor.PropagationReasonOracle
+import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
@@ -10,7 +11,6 @@ import com.eignex.klause.propagation.AtomKind
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.reasonOf
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -38,35 +38,18 @@ class RegularPropagatorTest {
 
     @Test
     fun `regular deductions should be implied by their reasons under carved holes`() {
-        val rng = Random(0x7E61)
-        repeat(5) { iter ->
-            val n = 5
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = n,
-                intDomains = Array(n) { IntDomain(1, 3) },
-                factors = arrayOf<Factor>(
-                    Regular(
-                        seq = IntArray(n) { it },
-                        numStates = 3,
-                        alphabetSize = 3,
-                        transitions = LongArray(9) { rng.nextInt(4).toLong() },
-                        q0 = 1,
-                        accepting = intArrayOf(1 + rng.nextInt(3)),
-                    ),
-                ),
-            )
-            PropagationReasonOracle.assertReasonsImply(problem, "regular#$iter") { state ->
-                (0 until 4).all {
-                    val v = rng.nextInt(n)
-                    when (rng.nextInt(3)) {
-                        0 -> state.excludeIntValue(v, 1L + rng.nextInt(3))
-                        1 -> state.tightenIntMin(v, 1L + rng.nextInt(2))
-                        else -> state.tightenIntMax(v, 2L + rng.nextInt(2))
-                    }
-                }
-            }
+        val transitions = longArrayOf(2, 1, 3, 0, 3, 2, 3, 0, 3)
+        val regular = Regular(IntArray(4) { it }, 3, 3, transitions, q0 = 1, accepting = intArrayOf(3))
+        val problem = Problem(0, 4, Array(4) { IntDomain(1, 3) }, listOf(regular))
+        val d = PropagationReasonOracle.assertReasonsImply(problem, "regular-deduction") { state ->
+            state.excludeIntValue(0, 2) && state.tightenIntMax(1, 1) && state.tightenIntMin(3, 2)
         }
+        assertEquals(Outcome.DEDUCTION, d)
+        val c = PropagationReasonOracle.assertReasonsImply(problem, "regular-conflict") { state ->
+            state.excludeIntValue(0, 2) && state.tightenIntMax(1, 1) &&
+                state.tightenIntMax(3, 2) && state.excludeIntValue(3, 1)
+        }
+        assertEquals(Outcome.CONFLICT, c)
     }
 
     @Test

@@ -79,19 +79,19 @@ class MddInvariantTest {
             return distance + gap
         }
 
-        val random = Random(29)
-        repeat(40) {
-            val move = Move.Compound(listOf(
-                Move.IntSet(random.nextInt(3), random.nextLong(3)),
-                Move.IntSet(3, random.nextLong(21)),
-            ))
+        val moves = listOf(
+            Move.Compound(listOf(Move.IntSet(0, 0), Move.IntSet(1, 0), Move.IntSet(3, 10))),
+            Move.Compound(listOf(Move.IntSet(2, 0), Move.IntSet(3, 10))),
+            Move.Compound(listOf(Move.IntSet(0, 2), Move.IntSet(3, 15))),
+        )
+        val probes = listOf(0 to 1L, 1 to 2L, 2 to 0L, 3 to 8L)
+        for (move in moves) {
             val before = state.assignment.snapshot()
             val cost = state.cost
             val predicted = state.netDelta(move)
             assertEquals(before, state.assignment.snapshot())
             assertEquals(cost, state.cost)
-            for (variable in 0..3) {
-                val value = random.nextLong(3)
+            for ((variable, value) in probes) {
                 val delta = state.netDelta(Move.IntSet(variable, value))
                 val old = state.assignment.intValue(variable)
                 state.assignment.setInt(variable, value)

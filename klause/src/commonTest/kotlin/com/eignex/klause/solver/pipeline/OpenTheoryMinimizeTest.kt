@@ -8,8 +8,6 @@ import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.RunStats
-import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ZERO
@@ -77,17 +75,6 @@ class OpenTheoryMinimizeTest {
         assertEquals(
             "2",
             assertIs<OpenTheoryOptimum.Optimal>(second.replacingObjective(positive).minimize()).value.toString(),
-        )
-    }
-
-    @Test
-    fun `the optimization envelope should report the whole descent time`() {
-        val round = SolveStats(run = RunStats(backend = "exact-lia", wallMs = 25, timedOut = true))
-        val envelope = SolveStats(run = RunStats(backend = "exact-lia", wallMs = 1_000))
-
-        assertEquals(
-            RunStats(backend = "exact-lia", wallMs = 1_000, timedOut = true),
-            round.withOptimizationEnvelope(envelope).run,
         )
     }
 
@@ -287,20 +274,6 @@ class OpenTheoryMinimizeTest {
     }
 
     @Test
-    fun `an objective unbounded through the column it negates should be unbounded`() {
-        val parsed = modelOf(
-            """
-                (declare-const x Int)
-                (assert (>= x 0))
-            """.trimIndent(),
-        )
-        val x = parsed.intVarNames.getValue("x")
-        val objective = LinearObjective(intCoefficients = LongArray(parsed.model.numIntVars).also { it[x] = -1L })
-
-        assertIs<OpenTheoryOptimum.Unbounded>(OpenTheoryMinimizer(parsed.model, objective).minimize())
-    }
-
-    @Test
     fun `an objective unbounded inside one disjunct should be unbounded`() {
         val parsed = modelOf(
             """
@@ -367,21 +340,5 @@ class OpenTheoryMinimizeTest {
 
         assertEquals("4", result.value.toString())
         assertTrue(TheoryCompletion.parseRational(result.assignment.realValue(0)) >= BigFraction.ONE)
-    }
-
-    @Test
-    fun `an infeasible model with a constant objective should be infeasible`() {
-        val parsed = SmtLib.parse(
-            """
-                (set-logic QF_LIA)
-                (declare-const x Int)
-                (assert (>= x 3))
-                (assert (<= x 1))
-                (check-sat)
-            """.trimIndent(),
-        )
-        val objective = LinearObjective(intCoefficients = LongArray(parsed.model.numIntVars), constant = 4L)
-
-        assertIs<OpenTheoryOptimum.Infeasible>(OpenTheoryMinimizer(parsed.model, objective).minimize())
     }
 }

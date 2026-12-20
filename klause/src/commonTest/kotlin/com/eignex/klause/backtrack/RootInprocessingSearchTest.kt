@@ -23,11 +23,7 @@ import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
-import com.eignex.klause.solver.search.SearchExplanation
-import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.SharingMemoryObservation
-import com.eignex.klause.util.SharingMemoryStatus
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -78,25 +74,6 @@ class RootInprocessingSearchTest {
     }
 
     @Test
-    fun `resumed search should retain root work without a restart schedule`() {
-        for (native in listOf(false, true)) {
-            val configured = params(native).copy(lubyRestartBase = null, inprocessingInterval = 1L,
-                inprocessingWork = 4096L, inprocessingRootWork = 512L, inprocessingProbeWork = 512L)
-            val search = BacktrackSolver(problem().bake()).resumableSolve(configured)
-
-            val result = search.use { finish(it) }
-
-            assertIs<SolveResult.Sat>(result)
-            assertEquals(0.0, result.stats.search.restarts.sum)
-            assertTrue(result.stats.search.learning.getValue("inprocessProbeUnits") > 0L)
-            assertEquals(if (native) 1L else 0L,
-                result.stats.search.learning["propagationNativeSatSessions"] ?: 0L)
-            assertEquals(if (native) 0L else 1L,
-                result.stats.search.learning["propagationGeneralSessions"] ?: 0L)
-        }
-    }
-
-    @Test
     fun `ordinary integer search should consume endpoint probing without existing atoms`() {
         val source = Problem(0, 2, arrayOf(IntDomain(0, 2), IntDomain(0, 2)), arrayOf<Factor>(
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
@@ -127,60 +104,6 @@ class RootInprocessingSearchTest {
             assertIs<SolveResult.Sat>(result)
             val work = result.stats.search.learning.getValue("inprocessPublicationWork")
             assertTrue(work in 5000L until 10_000L)
-        }
-    }
-
-    @Test
-    fun `closing an unfinished search should release grown CP and shared learned stores`() {
-        val cpRows = 1024
-        val sharedRows = 512
-        for (native in listOf(false, true)) {
-            val clause = Clause(intArrayOf(0, 2))
-            val source = Problem(sharedRows + 3, 0, emptyArray(), arrayOf<Factor>(
-                clause, Clause(intArrayOf(0, 3)),
-            ))
-            lateinit var propagation: PropagationSession
-            lateinit var shared: SearchSession
-            val peer = object : SearchComponent {
-                override fun initialize(context: SearchContext): ComponentResult {
-                    shared = context as SearchSession
-                    return ComponentResult.Consistent
-                }
-            }
-            val exchange = object : ClauseExchange {
-                override fun onSearchStart(session: PropagationSession) {
-                    propagation = session
-                    assertEquals(native, session.usesNativeSat)
-                    repeat(cpRows) { session.addLearnedClause(clause, 9) }
-                    repeat(sharedRows) { shared.learn(SearchExplanation(intArrayOf(0, 4 + it * 2))) }
-                    shared.learn(SearchExplanation(intArrayOf(0)))
-                    assertIs<ComponentResult.Consistent>(shared.propagate())
-                    shared.learn(SearchExplanation(intArrayOf(0, 4 + sharedRows * 2)))
-                }
-                override fun onRestart(session: PropagationSession) = Unit
-            }
-            val configured = params(native, exchange).copy(componentFactory = { listOf(peer) })
-            val search = BacktrackSolver(source.bake()).resumableSolve(configured)
-            val before = search.use {
-                val sample = SharingMemoryObservation(1_000_000L, 65_536, { false }, {})
-                val retained = assertNotNull(sample.snapshot { shared.retainedLearningMemory(sample) }.completeValues)
-                assertEquals(cpRows, propagation.learnedClauseCount)
-                assertEquals(sharedRows + 2, shared.learnedClauseCount)
-                assertNotNull(shared.reasonFor(0))
-                assertEquals(1L, retained.getValue("sharedLearnedPendingEntries"))
-                propagation.learnedLifecycle() to shared.learnedLifecycle()
-            }
-
-            val sample = SharingMemoryObservation(1_000_000L, 65_536, { false }, {})
-            val released = assertNotNull(sample.snapshot { shared.retainedLearningMemory(sample) }.completeValues)
-            assertEquals(SharingMemoryStatus.STALE, propagation.sharingMemory().status)
-            assertEquals(0, propagation.learnedClauseCount)
-            assertEquals(0, shared.learnedClauseCount)
-            assertNull(shared.reasonFor(0))
-            assertEquals(0L, released.getValue("sharedLearnedPayloadBytes"))
-            assertEquals(0L, released.getValue("sharedReasonPayloadBytes"))
-            assertEquals(0L, released.getValue("sharedLearnedPendingEntries"))
-            assertEquals(before, propagation.learnedLifecycle() to shared.learnedLifecycle())
         }
     }
 

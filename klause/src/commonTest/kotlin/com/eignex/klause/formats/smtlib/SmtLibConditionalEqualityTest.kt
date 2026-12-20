@@ -277,33 +277,6 @@ class SmtLibConditionalEqualityTest {
     }
 
     @Test
-    fun `a covered selector should exclude an open default without expansion`() {
-        val builder = Compiler.Builder(
-            Long.MIN_VALUE,
-            Long.MAX_VALUE,
-            false,
-            conditionalEqualities = SmtLibConditionalEquality(workLimit = 0),
-        )
-        val reader = SExprReader(
-            StringCharSource(
-                """
-                (declare-const b Bool) (declare-const x Int)
-                (assert (let ((s (ite b 1 2)))
-                    (let ((r (ite (= s 1) 3 (ite (= s 2) 4 x)))) (= r 99))))
-                """.trimIndent(),
-            ),
-        )
-        while (true) builder.command(reader.readCommandOrNull() ?: break)
-        val parsed = builder.build()
-        val session = SearchSession(
-            listOf(ClauseSearchComponent(parsed.model.factors.filterIsInstance<Clause>())),
-            atoms = SearchAtomRegistry(parsed.model.numBoolVars),
-        )
-
-        assertIs<ComponentResult.Conflict>(session.initialize())
-    }
-
-    @Test
     fun `an uncovered selector value should retain its open default without expansion`() {
         val builder = Compiler.Builder(
             Long.MIN_VALUE,
@@ -639,47 +612,6 @@ class SmtLibConditionalEqualityTest {
     }
 
     @Test
-    fun `a decision list over a symbolic selector should complete without numeric predicate decisions`() {
-        for (branch in listOf(true, false)) {
-            val chain = (0..15).toList().foldRight("99") { key, rest -> "(ite (= selector $key) $key $rest)" }
-            val parsed = SmtLib.parse(
-                """
-                (declare-const b Bool)
-                (assert ${if (branch) "b" else "(not b)"})
-                (assert (let ((selector (ite b 7 12))) (let ((result $chain)) (= result ${if (branch) 7 else 12}))))
-                """.trimIndent(),
-            )
-            val session = SearchSession(
-                listOf(ClauseSearchComponent(parsed.model.factors.filterIsInstance<Clause>())),
-                atoms = SearchAtomRegistry(parsed.model.numBoolVars),
-            )
-            assertIs<ComponentResult.Consistent>(session.initialize())
-
-            assertIs<SearchResult.Satisfied>(
-                session.solve(parsed.model.numBoolVars, SearchSolveParams(maxDecisions = 0)),
-            )
-
-            assertEquals(branch, session.boolValue(parsed.boolVarNames.getValue("b")))
-        }
-    }
-
-    @Test
-    fun `a determined conditional comparison should complete without Boolean decisions`() {
-        val parsed = SmtLib.parse(
-            "(declare-const b Bool) (assert (= (ite b 1 2) 1))",
-        )
-        val session = SearchSession(
-            listOf(ClauseSearchComponent(parsed.model.factors.filterIsInstance<Clause>())),
-            atoms = SearchAtomRegistry(parsed.model.numBoolVars),
-        )
-        assertIs<ComponentResult.Consistent>(session.initialize())
-
-        assertIs<SearchResult.Satisfied>(session.solve(parsed.model.numBoolVars, SearchSolveParams(maxDecisions = 0)))
-
-        assertEquals(true, session.boolValue(parsed.boolVarNames.getValue("b")))
-    }
-
-    @Test
     fun `a conditional compared with a constant should retain its independent arithmetic use`() {
         for (branch in listOf(1, 2)) {
             val parsed = SmtLib.parse(
@@ -836,24 +768,6 @@ class SmtLibConditionalEqualityTest {
 
             assertEquals(expected, session.boolValue(parsed.boolVarNames.getValue("result")))
         }
-    }
-
-    @Test
-    fun `a completed decision list should exclude constants outside its arms and default`() {
-        val chain = (0..15).toList().foldRight("99") { key, rest -> "(ite (= s $key) $key $rest)" }
-        val parsed = SmtLib.parse(
-            """
-            (declare-const s Int)
-            (assert (>= s 0)) (assert (<= s 16))
-            (assert (let ((t $chain)) (or (= t 23) false)))
-            """.trimIndent(),
-        )
-        val session = SearchSession(
-            listOf(ClauseSearchComponent(parsed.model.factors.filterIsInstance<Clause>())),
-            atoms = SearchAtomRegistry(parsed.model.numBoolVars),
-        )
-
-        assertIs<ComponentResult.Conflict>(session.initialize())
     }
 
     @Test

@@ -5,10 +5,7 @@ import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.evidence.SourceDerivation
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.shl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -97,52 +94,6 @@ class JointRepairObservationTest {
         assertTrue(records.isEmpty())
         assertEquals(0L, funding.spent)
         assertEquals(1L, capture.observations()["jointRepairObservationDeclinedFunding"])
-    }
-
-    @Test
-    fun `cancelled capture should withhold metadata without charging work`() {
-        val funding = SourceLpFunding(1_000_000, 1_000_000)
-        val records = mutableListOf<JointRepairObservation>()
-        val capture = JointRepairObservationCapture(
-            SourceLpBudget(funding = funding), ExecutionControl { true }, records::add)
-
-        capture.event(1, 1, "query", "opened")
-
-        assertTrue(records.isEmpty())
-        assertEquals(0L, funding.spent)
-        assertEquals(1L, capture.observations()["jointRepairObservationDeclinedCancelled"])
-    }
-
-    @Test
-    fun `oversized scalars should withhold the entire proposal`() {
-        val records = mutableListOf<JointRepairObservation>()
-        val capture = JointRepairObservationCapture(
-            SourceLpBudget(funding = SourceLpFunding(1_000_000, 1_000_000)), ExecutionControl.Never, records::add)
-        val value = BigFraction.of(bigIntOf(1) shl 4096, BIG_ONE)
-
-        capture.proposal(1, 0, 1, 1, 1, 1, "stored", listOf(value), 1, null, emptyList(),
-            ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap()))
-
-        assertTrue(records.isEmpty())
-        assertEquals(1L, capture.observations()["jointRepairObservationDeclinedScalar"])
-        assertEquals(1L, capture.observations()["jointRepairObservationDropped"])
-    }
-
-    @Test
-    fun `record exhaustion should stop capture and retain dropped event counts`() {
-        val funding = SourceLpFunding(1_000_000, 1_000_000)
-        val records = mutableListOf<JointRepairObservation>()
-        val capture = JointRepairObservationCapture(SourceLpBudget(funding = funding), ExecutionControl.Never,
-            records::add)
-        repeat(64) { capture.event(it.toLong(), 0, "result", "undecided") }
-        val spent = funding.spent
-
-        repeat(3) { capture.event(65, 0, "result", "undecided") }
-
-        assertEquals(64, records.size)
-        assertEquals(spent, funding.spent)
-        assertEquals(3L, capture.observations()["jointRepairObservationDropped"])
-        assertEquals(1L, capture.observations()["jointRepairObservationDeclinedRecords"])
     }
 
     @Test

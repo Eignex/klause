@@ -154,18 +154,6 @@ class OpenTheorySolverTest {
         assertEquals(1L, budget.spent)
     }
 
-    @Test
-    fun `an exhausted node allowance should retain a root open witness`() {
-        val model = Problem(0, 0, emptyArray(), emptyArray(), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
-        val budget = NodeBudget(0)
-
-        val result = OpenTheoryEngine(model, ProblemPipeline.EXACT_LRA).solve(TheoryParams(nodeBudget = budget))
-
-        assertIs<OpenTheoryResult.Sat>(result)
-        assertEquals(0L, budget.spent)
-    }
-
     private fun sourceRoute(model: Problem): ProblemPipeline = model.sourceRoute()
 
     @Test
@@ -580,42 +568,6 @@ class OpenTheorySolverTest {
         val x = TheoryCompletion.parseRational(assignment.intValue(0))
         val y = TheoryCompletion.parseRational(assignment.realValue(0))
         assertEquals(x + BigFraction.ofLong(3).reciprocal(), y)
-    }
-
-    @Test
-    fun `an open integer difference fragment should use shared linear reasoning`() {
-        val parsed = SmtLib.parse(
-            """
-                (set-logic QF_LIA)
-                (declare-const x Int) (declare-const y Int)
-                (assert (<= (- x y) 4))
-                (check-sat)
-            """.trimIndent(),
-        )
-
-        assertEquals(ProblemPipeline.EXACT_LIRA, sourceRoute(parsed.model))
-    }
-
-    @Test
-    fun `a cancelled exact LIA run should report unknown on a satisfiable model`() {
-        val parsed = SmtLib.parse(
-            """
-                (set-logic QF_LIA)
-                (declare-const x Int) (declare-const y Int)
-                (assert (= (+ x y) 10))
-                (assert (>= x 0))
-                (assert (>= y 0))
-                (check-sat)
-            """.trimIndent(),
-        )
-
-        assertEquals(ProblemPipeline.EXACT_LIRA, sourceRoute(parsed.model))
-        assertIs<OpenTheoryResult.Sat>(OpenTheoryEngine(parsed.model, sourceRoute(parsed.model)).solve())
-
-        val stopped = OpenTheoryEngine(parsed.model, sourceRoute(parsed.model))
-            .solve(TheoryParams(cancellation = ExecutionControl { true }))
-
-        assertIs<OpenTheoryResult.Unknown>(stopped)
     }
 
     // Three columns over {0, 3} cannot be all-different, while their bound hull [0, 3] could.

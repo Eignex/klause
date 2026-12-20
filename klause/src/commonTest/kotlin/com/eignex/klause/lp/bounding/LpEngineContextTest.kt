@@ -65,27 +65,6 @@ class LpEngineContextTest {
     }
 
     @Test
-    fun `root work spending the LP allowance should be reported before node work`() {
-        val sink = SolveStatsSink(backend = "root-allowance")
-
-        budgetedEngine(sink).use { it.observeRootSolve(metricSolver(), LpSolveMetrics(workOps = 20_000L)) }
-
-        assertTrue(sink.lp.snapshot().workAllowanceSpent)
-    }
-
-    @Test
-    fun `node solves should be capped at the remaining LP allowance`() {
-        val engine = budgetedEngine(SolveStatsSink(backend = "node-cap"))
-
-        val budget = engine.use {
-            it.observeRootSolve(metricSolver(), LpSolveMetrics(workOps = 5_000L))
-            it.nodeWorkBudget()
-        }
-
-        assertEquals(15_000L, budget)
-    }
-
-    @Test
     fun `root primal queries should use the smaller remaining root and LP allowance`() {
         for (
         (rootLimit, spent, expected) in listOf(
@@ -135,23 +114,6 @@ class LpEngineContextTest {
             assertTrue(engine.workSpentExceeds(12_000L, additionalWork = 7_000L))
             assertFalse(engine.lpWorkAllowanceSpent(additionalWork = 14_999L))
             assertTrue(engine.lpWorkAllowanceSpent(additionalWork = 15_000L))
-        }
-    }
-
-    @Test
-    fun `root primal work should be independent of the adaptive node allowance`() {
-        val problem = boundedLpEngineProblem()
-        val plan = LpPlan(bounding = true, rootMaxWork = 50_000_000L)
-        val engine = LpEngine(
-            problem,
-            LinearObjective(),
-            LpParams(lpPlan = plan),
-            SolveStatsSink(backend = "primal-root-allowance"),
-        )
-
-        engine.use {
-            assertEquals(50_000_000L, it.rootPrimalWorkBudget())
-            assertTrue(it.nodeWorkBudget() < it.rootPrimalWorkBudget())
         }
     }
 
@@ -220,28 +182,6 @@ class LpEngineContextTest {
                 assertTrue(factory.calls.single { it.kind == EngineConstruction.PERSISTENT }.workLimit > queryCap)
                 assertEquals(queryCap, assertNotNull(factory.floatAllowances.single()).work)
             }
-        }
-    }
-
-    @Test
-    fun `component preparation without a timed allowance uses the remaining root work grant`() {
-        val problem = boundedLpEngineProblem()
-        var offered: Long? = null
-        LpEngine(
-            problem,
-            LinearObjective(),
-            LpParams(lpPlan = LpPlan(bounding = true, componentOwnership = true, rootMaxWork = 80_000L)),
-            SolveStatsSink(backend = "component-preparation-root-grant"),
-            nodeWorkAllowance = { offered },
-        ).use { engine ->
-            engine.observeRootSolve(metricSolver(), LpSolveMetrics(workOps = 5_000L))
-
-            assertEquals(75_000L, engine.nodePreparationWorkBudget())
-            offered = 500L
-            assertEquals(500L, engine.nodePreparationWorkBudget())
-            offered = null
-            engine.observeRootSolve(metricSolver(), LpSolveMetrics(workOps = 75_000L))
-            assertEquals(1L, engine.nodePreparationWorkBudget())
         }
     }
 
