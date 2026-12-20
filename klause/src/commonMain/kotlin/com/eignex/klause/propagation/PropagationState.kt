@@ -171,8 +171,12 @@ class PropagationState private constructor(
 
     private val bakedRoot = problem as? BakedProblem
 
+    internal val bakedRootUnsat: PropagationResult.Unsat? =
+        bakedRoot?.settledRootDeductions as? PropagationResult.Unsat
+
     /** Whether the root declarations and the initial assumptions could both be installed. */
-    var seeded: Boolean = !(prepared?.rootDomainsRefuted ?: bakedRoot?.rootDomainsRefuted ?: false)
+    var seeded: Boolean = !(prepared?.rootDomainsRefuted ?: bakedRoot?.rootDomainsRefuted ?: false) &&
+        bakedRootUnsat == null
         private set
 
     /**
@@ -1097,6 +1101,40 @@ class PropagationState private constructor(
 
     init {
         if (prepared == null && seeded) seeded = seedAssumptions(assumptions)
+    }
+
+    // Installs Boolean pins carried on [BakedProblem.rootDeductions] that factor propagation alone did not derive
+    // (for example failed-literal probing or conditioned roots) as level-0 root facts.
+    // Returns 0 when nothing new was pinned, 1 when at least one Boolean was newly pinned, or -1 on conflict.
+    internal fun installBakedRootBools(): Int {
+        val deductions = bakedRoot?.settledRootDeductions as? PropagationResult.Implied ?: return 0
+        val keys = deductions.boolKeys
+        if (keys.isEmpty()) return 0
+        val values = deductions.boolValues
+        val prevLevel = currentLevel
+        val prevFactor = currentFactor
+        currentLevel = 0
+        currentFactor = -1
+        var added = false
+        try {
+            for (i in keys.indices) {
+                val v = keys[i]
+                val value = values[i]
+                if (boolAssigned.get(v)) {
+                    if (boolValueBits.get(v) != value) {
+                        pinBoolImpl(v, value, antecedents = null)
+                        return -1
+                    }
+                    continue
+                }
+                if (!pinBoolImpl(v, value, antecedents = null)) return -1
+                added = true
+            }
+        } finally {
+            currentLevel = prevLevel
+            currentFactor = prevFactor
+        }
+        return if (added) 1 else 0
     }
 
     /** Force bool `v` to [value]; returns false on conflict. */

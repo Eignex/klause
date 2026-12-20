@@ -89,16 +89,22 @@ class BakedProblem private constructor(
         return reader.refuted
     }
 
+    private var rootDeductionsSettled: Boolean = false
+
     internal val rootDeductions: PropagationResult = when {
         rootDomainsRefuted -> PropagationResult.Unsat()
         trustedRootDeductions != null -> trustedRootDeductions
         else -> rootBake(this, seedDeductions, cancellation)
     }
 
+    internal val settledRootDeductions: PropagationResult?
+        get() = if (rootDeductionsSettled) rootDeductions else null
+
     /** Time spent building and folding this propagation projection. */
     val bakeElapsed: Duration
 
     init {
+        rootDeductionsSettled = true
         if (!alreadyFolded) {
             val mark = TimeSource.Monotonic.markNow()
             foldRootDeductionsIntoDomains(rootDeductions)
