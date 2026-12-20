@@ -266,7 +266,9 @@ val recordAotCache = tasks.register<JavaExec>("recordAotCache") {
     val cases = aotTrainingCases
     inputs.files(cases.map { corpus.file(it.first()) }).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.property("trainingCases", cases)
-    jvmArgs(cliTierJvmOpt, aotLogJvmOpt)
+    // Training runs tiny smoke cases; cap the heap and clear inherited JVM option env vars so the training JVM
+    // and its `-XX:AOTMode=create` child do not each reserve a multi-gigabyte build heap in constrained containers.
+    jvmArgs(cliTierJvmOpt, aotLogJvmOpt, "-Xmx512m")
     jvmArgumentProviders += CommandLineArgumentProvider {
         listOf("-XX:AOTCacheOutput=${cache.get().asFile.absolutePath}")
     }
@@ -277,6 +279,8 @@ val recordAotCache = tasks.register<JavaExec>("recordAotCache") {
         }
     }
     doFirst {
+        environment.remove("JAVA_TOOL_OPTIONS")
+        environment.remove("JDK_JAVA_OPTIONS")
         cache.get().asFile.delete()
         release.get().asFile.delete()
     }
