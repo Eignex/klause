@@ -1,11 +1,22 @@
 package com.eignex.klause.factor.arithmetic
 
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchModel
+import com.eignex.klause.localsearch.LocalSearchParams
+import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.propagation.bake
+import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.result.SolveResult
 import kotlin.random.Random
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class RealRowInvariantTest {
@@ -28,5 +39,77 @@ class RealRowInvariantTest {
         state.recompute()
 
         assertTrue(state.cost > 0)
+    }
+
+    @Test
+    fun `discrete only boolean float row rejects slightly violated initial assignment`() {
+        val row = Linear.real(
+            intVars = intArrayOf(),
+            intCoeffs = doubleArrayOf(),
+            realVars = intArrayOf(),
+            realCoeffs = doubleArrayOf(),
+            op = LinearOp.LE,
+            bound = 1.0,
+            boolLits = intArrayOf(Lit.pos(0)),
+            boolCoeffs = doubleArrayOf(1.0000000001),
+        )
+        val repairable = Problem(1, 0, emptyArray(), arrayOf(row))
+        val initial = Sample(booleanArrayOf(true), longArrayOf())
+
+        val repaired = LocalSearchSolver(repairable.bake()).solve(
+            LocalSearchParams(initialAssignment = initial, maxFlips = 100, randomSeed = 1),
+        )
+        val sat = assertIs<SolveResult.Sat>(repaired)
+        assertFalse(sat.assignment.boolValue(0))
+
+        val forced = Problem(1, 0, emptyArray(), arrayOf(row, Clause(intArrayOf(Lit.pos(0)))))
+        val forcedResult = LocalSearchSolver(forced.bake()).solve(
+            LocalSearchParams(initialAssignment = initial, maxFlips = 100, randomSeed = 1),
+        )
+        assertIs<SolveResult.Unknown>(forcedResult)
+    }
+
+    @Test
+    fun `discrete only integer float row rejects slightly violated initial assignment`() {
+        val row = Linear.real(
+            intVars = intArrayOf(0),
+            intCoeffs = doubleArrayOf(1.0000000001),
+            realVars = intArrayOf(),
+            realCoeffs = doubleArrayOf(),
+            op = LinearOp.LE,
+            bound = 1.0,
+        )
+        val source = Problem(0, 1, arrayOf(IntDomain(0, 1)), arrayOf(row))
+        val initial = Sample(booleanArrayOf(), longArrayOf(1L))
+
+        val result = LocalSearchSolver(source.bake()).solve(
+            LocalSearchParams(initialAssignment = initial, maxFlips = 100, randomSeed = 1),
+        )
+        val sat = assertIs<SolveResult.Sat>(result)
+        assertEquals(0L, sat.assignment.intValue(0))
+    }
+
+    @Test
+    fun `discrete only float row preserves tiny residual across compensated sum`() {
+        val row = Linear.real(
+            intVars = intArrayOf(),
+            intCoeffs = doubleArrayOf(),
+            realVars = intArrayOf(),
+            realCoeffs = doubleArrayOf(),
+            op = LinearOp.LE,
+            bound = 1.0,
+            boolLits = intArrayOf(Lit.pos(0), Lit.pos(1)),
+            boolCoeffs = doubleArrayOf(1.0, 1e-17),
+        )
+        val source = Problem(2, 0, emptyArray(), arrayOf(row))
+        val state = LocalSearchState(LocalSearchModel.of(source.bake()), Random(1))
+        state.assignment.setBool(0, true)
+        state.assignment.setBool(1, true)
+        state.recompute()
+        assertTrue(state.cost > 0)
+
+        state.assignment.setBool(1, false)
+        state.recompute()
+        assertEquals(0, state.cost)
     }
 }
