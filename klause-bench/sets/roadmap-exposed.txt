@@ -427,3 +427,10 @@ klause-generated-3843-cohort-v1/gap-m5n14-1
 klause-generated-3843-cohort-v1/gap-m5n14-2
 klause-generated-3843-cohort-v1/gap-m5n14-3
 klause-generated-3843-cohort-v1/gap-m5n15-1
+
+# #3828 first use covers two independent component confirmation lineages and their related encodings.
+# Reservation: https://github.com/Eignex/klause/pull/5304
+# Scope: https://github.com/Eignex/klause/issues/3828#issuecomment-7893254471
+# Protocol freeze SHA-256: 317a7d940f20e4b8e3f5159b7a5f014d53186e7ad1fb6ab23e4396a1b09ca670
+klause-generated-3828-v2/power-ladders
+klause-generated-3828-v2/monotone-patches
