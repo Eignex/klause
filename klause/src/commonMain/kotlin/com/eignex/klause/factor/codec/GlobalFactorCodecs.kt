@@ -43,7 +43,7 @@ internal class AllDifferentPayload(
 @Serializable
 internal class AllDifferentTuplesPayload(val tuples: List<IntArray>)
 
-// Counts are either [countVars] columns or fixed [countLow]..[countHigh] ranges.
+// Counts are either `countVars` columns or fixed `countLow`..`countHigh` ranges.
 @Serializable
 internal class GlobalCardinalityPayload(
     val xs: IntArray,

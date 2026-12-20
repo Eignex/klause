@@ -97,7 +97,7 @@ fun <P : SolverParams> Solver<P>.satisfyUnderAssumptions(
     }.withSourceSemantics(problem.semantics)
 }
 
-// Runs the seed phase by hand so a seed-time conflict yields the applied prefix of [assumptions],
+// Runs the seed phase by hand so a seed-time conflict yields the applied prefix of `assumptions`,
 // including the transitive premises of propagated deductions.
 private fun satisfyUnderAssumptionsBacktrack(
     solver: BacktrackSolver,
@@ -208,7 +208,7 @@ private fun Assumptions.dropInt(id: Int): Assumptions {
     return Assumptions(boolKeys, boolValues, nk, nv, deductions.withoutSetRestrictions())
 }
 
-// Seed order is bools first, one level each from 1 in [Assumptions.boolKeys] order, then ints from
+// Seed order is bools first, one level each from 1 in `Assumptions.boolKeys` order, then ints from
 // `numBools + 1`. Levels outside the seed range are dropped so the result stays a subset of the input.
 internal fun projectSeedConflictToAssumptions(input: Assumptions, conflictLevels: IntArray): Assumptions {
     if (!input.deductions.isEmpty) return input

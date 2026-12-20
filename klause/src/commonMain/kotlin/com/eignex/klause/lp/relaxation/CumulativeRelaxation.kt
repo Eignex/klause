@@ -3,7 +3,6 @@ package com.eignex.klause.lp.relaxation
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpRowPremises
 import com.eignex.klause.lp.rootDomainOf
 import com.eignex.klause.lp.statesBothBounds
@@ -20,48 +19,43 @@ import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.subExact
 
-/**
- * Sound LP makespan lower bound for the scheduling globals ([Cumulative], and [Diffn] projected onto
- * its axes), coupling task energy to the makespan variable through an energetic makespan inequality.
- * See Baptiste, Le Pape and Nuijten, *Constraint-Based Scheduling* (Springer, 2001),
- * https://doi.org/10.1007/978-1-4615-1479-4.
- *
- * ## The bound
- * Fix a makespan variable `M` that is provably ≥ the end of every task in a set `T` (`M ≥ startᵢ +
- * durᵢ`), and a left edge `t1 ≤ M`. Every task `i ∈ T` runs entirely inside `[t1, M]` except for the
- * part it can left-shift before `t1`, so its energy inside the window is at least
- * `rᵢ · clamp(ectᵢ − t1, 0, durᵢ)` (`ectᵢ = estᵢ + durᵢ`). The window holds at most `cap·(M − t1)`
- * energy, hence
- *
- * ```
- *   cap·M  ≥  cap·t1 + Σ_{i∈T} rᵢ · clamp(estᵢ + durᵢ − t1, 0, durᵢ)
- * ```
- *
- * is valid at every integer solution. With `t1 = min estᵢ` (all energy counts) this is the plain
- * area / energy bound; sweeping `t1` over the task earliest-starts adds the
- * energetic windowing on top (the strongest left edge wins). Because the row is a single column over
- * `M`, only the strongest `t1` is ever binding, so each `(global, M)` pair emits exactly **one** row
- * carrying the best edge — and that keeps the row count structural (warm-start safe).
- *
- * The unary (no-overlap) case is the `cap = 1`, `rᵢ = 1` special case, where the bound collapses to the
- * one-machine `M ≥ minEst + Σ durᵢ`.
- *
- * ## Soundness
- * A missing or loose scheduling relaxation only loosens the objective bound; an over-tight one
- * silently corrupts optima. So the makespan variable is never *guessed*: [MakespanLinks] verifies
- * `M ≥ startᵢ + durᵢ` from the actual `Linear` rows (`M − startᵢ ≥ durᵢ`, any orientation) and from
- * `ArrayMinMax(max)` whose operands are the task ends — a task contributes to `M`'s row only when the
- * link is proven. Energy uses each task's **minimum** resource and its (constant) duration, capacity
- * uses its declared **maximum**, and `t1 ≤ M` is enforced because `M ≥ ectᵢ` for every counted task.
- * All products are checked ([mulExact] / [addExact]); an overflow degrades the row to the trivial
- * root bound `cap·M ≥ cap·M.rootMin`, never to a wrapped value. The row is [LpModel.rowGlobal] when its
- * earliest-starts are still the declared ones (so it holds at every solution) and otherwise records
- * the live start lower bounds it leaned on as [LpRowPremises], mirroring live-big-M reified `Linear`
- * rows.
- *
- * Optional tasks (presence literals) and variable durations are skipped — the makespan link is then
- * conditional / not linearly expressible — which only drops their energy from the bound (sound).
- */
+// Sound LP makespan lower bound for the scheduling globals (`Cumulative`, and `Diffn` projected onto
+// its axes), coupling task energy to the makespan variable through an energetic makespan inequality.
+// See Baptiste, Le Pape and Nuijten, Constraint-Based Scheduling (Springer, 2001),
+// https://doi.org/10.1007/978-1-4615-1479-4.
+//
+// Fix a makespan variable `M` that is provably ≥ the end of every task in a set `T` (`M ≥ startᵢ +
+// durᵢ`), and a left edge `t1 ≤ M`. Every task `i ∈ T` runs entirely inside `[t1, M]` except for the
+// part it can left-shift before `t1`, so its energy inside the window is at least
+// `rᵢ · clamp(ectᵢ − t1, 0, durᵢ)` (`ectᵢ = estᵢ + durᵢ`). The window holds at most `cap·(M − t1)`
+// energy, hence
+//
+//   cap·M  ≥  cap·t1 + Σ_{i∈T} rᵢ · clamp(estᵢ + durᵢ − t1, 0, durᵢ)
+//
+// is valid at every integer solution. With `t1 = min estᵢ` (all energy counts) this is the plain
+// area / energy bound; sweeping `t1` over the task earliest-starts adds the
+// energetic windowing on top (the strongest left edge wins). Because the row is a single column over
+// `M`, only the strongest `t1` is ever binding, so each `(global, M)` pair emits exactly one row
+// carrying the best edge — and that keeps the row count structural (warm-start safe).
+//
+// The unary (no-overlap) case is the `cap = 1`, `rᵢ = 1` special case, where the bound collapses to the
+// one-machine `M ≥ minEst + Σ durᵢ`.
+//
+// Soundness:
+// A missing or loose scheduling relaxation only loosens the objective bound; an over-tight one
+// silently corrupts optima. So the makespan variable is never guessed: `MakespanLinks` verifies
+// `M ≥ startᵢ + durᵢ` from the actual `Linear` rows (`M − startᵢ ≥ durᵢ`, any orientation) and from
+// `ArrayMinMax(max)` whose operands are the task ends — a task contributes to `M`'s row only when the
+// link is proven. Energy uses each task's minimum resource and its (constant) duration, capacity
+// uses its declared maximum, and `t1 ≤ M` is enforced because `M ≥ ectᵢ` for every counted task.
+// All products are checked (`mulExact` / `addExact`); an overflow degrades the row to the trivial
+// root bound `cap·M ≥ cap·M.rootMin`, never to a wrapped value. The row is `LpModel.rowGlobal` when its
+// earliest-starts are still the declared ones (so it holds at every solution) and otherwise records
+// the live start lower bounds it leaned on as `LpRowPremises`, mirroring live-big-M reified `Linear`
+// rows.
+//
+// Optional tasks (presence literals) and variable durations are skipped — the makespan link is then
+// conditional / not linearly expressible — which only drops their energy from the bound (sound).
 internal class CumulativeRelaxation(
     private val problem: Problem,
     private val includeCumulative: Boolean = true,

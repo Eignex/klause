@@ -17,8 +17,8 @@ internal fun tightenSuccToRange(state: PropagationState, succ: IntArray, n: Int)
     return true
 }
 
-/** Functional-graph cycle decomposition: `next(i)` is each node's single out-edge, -1 a sink.
- *  Counts closed cycles and the nodes on them. */
+// Functional-graph cycle decomposition: `next(i)` is each node's single out-edge, -1 a sink.
+// Counts closed cycles and the nodes on them.
 internal fun cycleScan(next: IntArray, n: Int): CycleScan {
     val unvisited = 0
     val onStack = 1

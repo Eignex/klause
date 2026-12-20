@@ -63,7 +63,7 @@ internal class ComparisonClausePropagator(
         return out.toIntArray()
     }
 
-    // The negation of the domain fact that falsifies literal [i], hence currently false.
+    // The negation of the domain fact that falsifies literal `i`, hence currently false.
     private fun falsifier(state: PropagationState, i: Int): Int {
         val v = vars[i]
         val c = consts[i]

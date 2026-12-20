@@ -228,7 +228,7 @@ internal class MddInvariant(
         state.violationSoftCap,
     )
 
-    // Distance of the cost variable from the accepted path's weight; [intVar] -1 means the current assignment.
+    // Distance of the cost variable from the accepted path's weight; `intVar` -1 means the current assignment.
     // Zero while the word is not accepted, which the accept distance already charges.
     private fun costGap(state: LocalSearchState, intVar: Int, newValue: Long): Long {
         if (cost < 0) return 0L
@@ -240,7 +240,7 @@ internal class MddInvariant(
         return if (c > weight) c - weight else weight - c
     }
 
-    // The weight of the path the word [symbolAt] traces, or null when it is not accepted.
+    // The weight of the path the word `symbolAt` traces, or null when it is not accepted.
     private inline fun acceptedWeight(poll: () -> Unit, symbolAt: (Int) -> Long): Long? {
         var current = initial
         var weight = 0L
@@ -683,7 +683,7 @@ internal class MddLsState(val forward: Array<IntArray>, val backward: Array<IntA
     var weight: Long? = null
 }
 
-// `forward(i)(q)`: min symbol changes over layers `0 until i` to reach `q` from [initial].
+// `forward(i)(q)`: min symbol changes over layers `0 until i` to reach `q` from `initial`.
 internal fun mddForwardLayers(
     n: Int,
     numStatesPerLayer: IntArray,

@@ -64,7 +64,7 @@ internal class NValuePropagator(
     private fun reasonOrNull(state: PropagationState, lits: Lits): IntArray? =
         if (state.currentLevel == 0) null else lits.toArray()
 
-    // Fail with [ant] plus [v]'s own domain, the bound a tightening of [v] ran into.
+    // Fail with `ant` plus `v`'s own domain, the bound a tightening of `v` ran into.
     private fun failOn(state: PropagationState, ant: IntArray?, v: Int): Boolean {
         state.propagatorFailures[this] = Lits().apply {
             addAll(ant)

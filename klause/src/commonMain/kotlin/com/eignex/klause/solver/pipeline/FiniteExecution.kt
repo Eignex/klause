@@ -698,7 +698,7 @@ private fun FiniteSolveRequest.admitsObjectiveCoordinates(preparation: FinitePip
     return recipes.pool == null && !recipes.dryRunSolver && options[ExecutionOption.backtrackArmsByLabel] == null
 }
 
-// A working gap bound reads in source-model units through the presolve [adjustment].
+// A working gap bound reads in source-model units through the presolve `adjustment`.
 private fun FiniteExecutionResult.toSolveOutcome(adjustment: ObjectiveAdjustment? = null): FiniteSolveOutcome =
     when (this) {
         is FiniteExecutionResult.DryRun -> FiniteSolveOutcome.DryRun(heading, lines)
@@ -736,8 +736,8 @@ private fun FiniteSolveOutcome.withPresolve(
     else -> this
 }
 
-// This result over the source [problem]. An unbounded verdict stands only if its witness and ray, lifted through
-// [reconstruct], still prove [objective] unbounded over [problem], exactly or within its declared tolerance; otherwise
+// This result over the source `problem`. An unbounded verdict stands only if its witness and ray, lifted through
+// `reconstruct`, still prove `objective` unbounded over `problem`, exactly or within its declared tolerance; otherwise
 // the witness remains a feasible assignment with no optimality proof.
 private fun FiniteExecutionResult.reconstructed(
     reconstruct: (Sample) -> Sample,

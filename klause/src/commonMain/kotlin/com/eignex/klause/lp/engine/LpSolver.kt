@@ -11,8 +11,8 @@ internal enum class LpCertifier { INTEGER, SAFE_OBJECTIVE, EXACT_BASIS, EXACT_FA
 
 // Each call site states where its work is accounted, so no certifier's work is left out of a ledger summing both.
 internal sealed interface LpCertifierCost {
-    // Charged through [LpCertificationObserver.observeBasisVerification] or
-    // [LpCertificationObserver.observeContinuation].
+    // Charged through `LpCertificationObserver.observeBasisVerification` or
+    // `LpCertificationObserver.observeContinuation`.
     data object Reported : LpCertifierCost
 
     data class Metered(val work: Long, val allocation: Long = 0L) : LpCertifierCost
@@ -63,8 +63,8 @@ internal enum class LpFloatTermination {
     OTHER,
 }
 
-// An unbounded-candidate stop: [point] is the primal-feasible iterate the stop left, not optimal and with zero duals
-// that bound nothing, and [direction] an improving ray from it over the structural columns. Both are in original
+// An unbounded-candidate stop: `point` is the primal-feasible iterate the stop left, not optimal and with zero duals
+// that bound nothing, and `direction` an improving ray from it over the structural columns. Both are in original
 // coordinates and unchecked.
 internal class FloatLpRecession(val point: FloatLpResult, val direction: DoubleArray)
 
@@ -102,7 +102,7 @@ internal data class LpSolveMetrics(
     val objectiveWarmAttempts: Int = 0,
     val objectiveWarmHits: Int = 0,
     val objectiveWarmRepairs: Int = 0,
-    // Scaling-view work the solve reported as preparation; it is outside [workOps] and the solve's work limit.
+    // Scaling-view work the solve reported as preparation; it is outside `workOps` and the solve's work limit.
     val preparationOps: Long = 0L,
     val sourceResidualCalls: Long = 0L,
     val sourceResidualNanos: Long = 0L,
@@ -209,7 +209,7 @@ internal data class LpSolveMetrics(
 // Engine-agnostic: any LP method can produce the primal and duals for the safe bound of Neumaier and Shcherbina
 // ("Safe bounds in linear and mixed-integer linear programming", Math. Program. 99, 2004,
 // https://doi.org/10.1007/s10107-003-0433-3) and a candidate Farkas ray. Cut generation is simplex-specific and lives
-// on [TableauCutSolver]. Returned values are double-precision guides; authoritative bounds come only from exact
+// on `TableauCutSolver`. Returned values are double-precision guides; authoritative bounds come only from exact
 // certification downstream.
 internal interface LpSolver : AutoCloseable {
     val trialProgress: Map<String, Long> get() = emptyMap()
@@ -222,29 +222,29 @@ internal interface LpSolver : AutoCloseable {
     // Null when the engine does not report a reason or has not solved.
     val lastTermination: LpFloatTermination? get() = null
 
-    // Null on non-convergence, dual unboundedness or a singular basis. [warm] changes only the pivot path, never the
+    // Null on non-convergence, dual unboundedness or a singular basis. `warm` changes only the pivot path, never the
     // result, and engines may decline it.
     fun solve(warm: Basis? = null): FloatLpResult?
 
     // For a feasible point even when the dual pass would not converge.
     fun solvePrimal(warm: Basis? = null): FloatLpResult?
 
-    // Null unless the last [solve] returned null on infeasibility.
+    // Null unless the last `solve` returned null on infeasibility.
     val infeasibleRay: DoubleArray?
 
     // In original coordinates. Unboundedness also requires an independently checked feasible point.
     val recessionDirection: DoubleArray? get() = null
 
-    // Null unless the last [solve] returned null on an unbounded candidate whose iterate and ray the engine kept.
+    // Null unless the last `solve` returned null on an unbounded candidate whose iterate and ray the engine kept.
     val floatRecession: FloatLpRecession? get() = null
 
     val scalingMetrics: LpScalingMetrics get() = LpScalingMetrics(decline = LpScalingDecline.DISABLED)
 
     // For the exact ray solve a model with an unbounded column needs. Null on an engine that keeps no basis;
-    // certification then falls back to rounding [infeasibleRay].
+    // certification then falls back to rounding `infeasibleRay`.
     val infeasibleBasis: Basis? get() = null
 
-    // The leaving row of [infeasibleBasis].
+    // The leaving row of `infeasibleBasis`.
     val infeasibleRow: Int get() = -1
 
     val solvedExactState: LpExactState? get() = null
@@ -255,7 +255,7 @@ internal interface LpSolver : AutoCloseable {
 
     fun continuationBasis(model: LpModel): Basis? = null
 
-    // Also counts solves that returned no [FloatLpResult]: reading it off the result would drop exactly the solves
+    // Also counts solves that returned no `FloatLpResult`: reading it off the result would drop exactly the solves
     // that prune.
     val lastPivots: Int get() = 0
 
@@ -263,14 +263,14 @@ internal interface LpSolver : AutoCloseable {
 
     val lastWarmStarted: Boolean get() = false
 
-    // Deterministic cost in [LpWork] operations: pivots alone miss that a dense pivot outweighs many sparse ones.
+    // Deterministic cost in `LpWork` operations: pivots alone miss that a dense pivot outweighs many sparse ones.
     val lastWorkOps: Long get() = 0L
 
     // The engine falls back to the slack cold start on a singular factorization, so this is the only trace that a
     // warm start was thrown away.
     val lastSingularRefactorizations: Int get() = 0
 
-    // Each is a solve lost outright, with no [FloatLpResult] to record it in.
+    // Each is a solve lost outright, with no `FloatLpResult` to record it in.
     val lastSmallPivotBails: Int get() = 0
 
     val lastMetrics: LpSolveMetrics get() = LpSolveMetrics(
@@ -376,7 +376,7 @@ internal interface PersistentLpSolver : RetainedLpSolver {
 
     fun takePendingPreparationWork(): Long = 0L
 
-    // Null [allowance] uses construction limits; zero work is unbounded and zero iterations uses the size-derived
+    // Null `allowance` uses construction limits; zero work is unbounded and zero iterations uses the size-derived
     // limit. Neither zero means exhausted.
     override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult?
 
@@ -385,8 +385,8 @@ internal interface PersistentLpSolver : RetainedLpSolver {
     fun resolveGated(enforced: BooleanArray): FloatLpResult?
 }
 
-// A separable model first decomposes into its column components ([ComponentLpSolver]) unless [componentSplit] is
-// off. [workLimit] bounds each solve in [LpWork] operations, 0 leaving it unbounded; a stopped solve yields at most
+// A separable model first decomposes into its column components (`ComponentLpSolver`) unless `componentSplit` is
+// off. `workLimit` bounds each solve in `LpWork` operations, 0 leaving it unbounded; a stopped solve yields at most
 // a bound to certify.
 internal fun newLpSolver(
     model: LpModel,
@@ -415,7 +415,7 @@ internal fun newLpSolver(
     return factory.newGeneralSolver(model, cancellation, workLimit, pricing)
 }
 
-// Never decomposes. [iterationLimit] and [workLimit] bound the dual solve, 0 leaving it to the engine; a truncated
+// Never decomposes. `iterationLimit` and `workLimit` bound the dual solve, 0 leaving it to the engine; a truncated
 // dual iterate supplies only a candidate to certify.
 internal fun newTableauCutSolver(
     model: LpModel,
@@ -465,7 +465,7 @@ internal fun LpPricingOptions.componentShare(columns: Int, totalColumns: Int, ro
 }
 
 // Monolithic: a decomposed model has no single basis to carry. A caller whose pivots accumulate across solves
-// raises [refactorUpdateLimit], since the default is sized for one solve's chain.
+// raises `refactorUpdateLimit`, since the default is sized for one solve's chain.
 internal fun newPersistentLpSolver(
     model: LpModel,
     cancellation: ExecutionControl = ExecutionControl.Never,

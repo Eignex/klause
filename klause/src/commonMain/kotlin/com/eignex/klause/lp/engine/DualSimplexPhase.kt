@@ -98,11 +98,11 @@ internal class DualSimplexPhase(
         val pivotRowEntry = pivotRowEntries // ρ·A_j per nonbasic, reused by the bound-flip ratio test
         val ratioBuf = enteringRatios // |d_j / a_j| per eligible nonbasic
         val elig = eligibleColumns
-        val eligOrdered = eligibleOrdered // scratch for the ratio-ordered permutation of [elig]
+        val eligOrdered = eligibleOrdered // scratch for the ratio-ordered permutation of `elig`
         val theoryCandidates = theoryColumns
         workspace.beginDualPass()
         var epoch = 0
-        // Whether an iterate's basic values are in [beta], so a solve that stops short can still hand
+        // Whether an iterate's basic values are in `beta`, so a solve that stops short can still hand
         // back its bound. The buffer is reused, and holds the last iterate the loop completed.
         var haveBeta = false
         iterations@ while (control.iterationsRemain(progress)) {
@@ -581,8 +581,8 @@ internal class DualSimplexPhase(
         for (position in 0 until elig.size) elig[position] = ordered[position]
     }
 
-    // The largest-pivot column from [from] on that can finish the [remaining] step within the Harris bound, or -1;
-    // every finishing column with a usable pivot is listed in [theoryCandidates].
+    // The largest-pivot column from `from` on that can finish the `remaining` step within the Harris bound, or -1;
+    // every finishing column with a usable pivot is listed in `theoryCandidates`.
     @Suppress("LongParameterList")
     private fun harrisFinishingColumn(
         elig: IntArrayList,

@@ -133,7 +133,7 @@ enum class LpEmphasis(
     val id: String,
     /** The [LpTiming] tiers this level permits absent an override. */
     val timings: Set<LpTiming>,
-    /** Accepted spellings besides [id]. */
+    // Accepted spellings besides `id`.
     private val aliases: List<String> = emptyList(),
 ) {
     /** No LP at all. */

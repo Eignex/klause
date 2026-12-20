@@ -48,7 +48,7 @@ internal class LinearSourceView(
     val atan2Coordinates: List<QuadraticSourceDefinition.Atan2> = emptyList(),
 )
 
-// [negativeZeroBound] reports whether a zero bound of source column `index` was written as binary64 -0.0; its
+// `negativeZeroBound` reports whether a zero bound of source column `index` was written as binary64 -0.0; its
 // sign is applied before the model takes ownership of the bound arrays.
 internal fun lowerLinearSource(
     source: LinearSourceProblem,

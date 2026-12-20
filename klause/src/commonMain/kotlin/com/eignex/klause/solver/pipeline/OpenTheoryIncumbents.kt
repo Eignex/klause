@@ -7,7 +7,7 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.compareTo
 
-// Installs a witness only when its value lies strictly below the standing incumbent's. Scored by [BigInt]: open
+// Installs a witness only when its value lies strictly below the standing incumbent's. Scored by `BigInt`: open
 // columns are unbounded, and a rounded width would order two incumbents by a value neither attains.
 //
 // The producer is trusted: a round decides the model plus the row demanding the objective beat the incumbent, so

@@ -11,7 +11,7 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.unaryMinus
 
-// [index] is strictly ascending, [value] is index-aligned, and no stored value is zero.
+// `index` is strictly ascending, `value` is index-aligned, and no stored value is zero.
 // Matrix kernels consume coefficients. Callers keep the relation's optional interval when attaching its sides.
 internal class SparseIntRow(
     val index: IntArray,
@@ -28,7 +28,7 @@ internal class SparseIntRow(
     fun withInterval(lower: BigInt?, upper: BigInt?): SparseIntRow =
         if (lower === this.lower && upper === this.upper) this else SparseIntRow(index, value, lower, upper)
 
-    // [Int.MAX_VALUE] when the row is zero.
+    // `Int.MAX_VALUE` when the row is zero.
     val lead: Int get() = if (index.isEmpty()) Int.MAX_VALUE else index[0]
 
     // The pivot in a lower-triangular form; -1 when zero.

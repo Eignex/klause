@@ -24,20 +24,20 @@ internal class ToleranceRowScale private constructor(
     private val groupStart: IntArray,
     private val exponents: IntArray,
 ) {
-    // `p` of row [position] of [group], zero for a row the scale does not hold.
+    // `p` of row `position` of `group`, zero for a row the scale does not hold.
     fun exponent(group: Int, position: Int = 0): Int {
         if (group !in 0 until groupStart.size - 1) return 0
         val row = groupStart[group] + position
         return if (position >= 0 && row < groupStart[group + 1]) exponents[row] else 0
     }
 
-    // `absolute * 2^-p`, the source residual [absolute] admits on a row of exponent [exponent].
+    // `absolute * 2^-p`, the source residual `absolute` admits on a row of exponent `exponent`.
     fun absoluteSlack(absolute: BigFraction, exponent: Int): BigFraction = absoluteRowSlack(absolute, exponent)
 
     companion object {
-        // Equilibrates the rows [forEachEntry] lists over [columns] columns. A non-finite coefficient leaves the
+        // Equilibrates the rows `forEachEntry` lists over `columns` columns. A non-finite coefficient leaves the
         // whole matrix unscaled, as does one whose nonzero magnitudes all lie inside the no-scaling window. Every
-        // row visit and equilibration pass charges its entries to [control]; null once [control] stops.
+        // row visit and equilibration pass charges its entries to `control`; null once `control` stops.
         fun of(
             columns: Int,
             groups: Int,
@@ -117,14 +117,14 @@ private class EntryBuffer {
 
 private const val INITIAL_ENTRIES = 16
 
-// `absolute * 2^-p`, the source residual [absolute] admits on a row of exponent [exponent].
+// `absolute * 2^-p`, the source residual `absolute` admits on a row of exponent `exponent`.
 internal fun absoluteRowSlack(absolute: BigFraction, exponent: Int): BigFraction = when {
     exponent == 0 || absolute.isZero -> absolute
     exponent < 0 -> absolute * BigFraction.of(BIG_ONE shl -exponent, BIG_ONE)
     else -> absolute * BigFraction.of(BIG_ONE, BIG_ONE shl exponent)
 }
 
-// One group per source row, over declaration-order columns; null once [control] stops.
+// One group per source row, over declaration-order columns; null once `control` stops.
 internal fun LinearSourceProblem.equilibratedRowScale(control: ExecutionControl): ToleranceRowScale? =
     ToleranceRowScale.of(variableValues.size, rowValues.size, { 1 }, control) { group, _, entry ->
         for (term in rowValues[group].termValues) entry(term.column, term.coefficient.toDouble())
@@ -144,8 +144,8 @@ internal val Factor.toleranceRows: List<LinearRow>
         }
     }
 
-// One group per factor holding its [toleranceRows], over Boolean, then integer, then real columns; null once
-// [control] stops.
+// One group per factor holding its `toleranceRows`, over Boolean, then integer, then real columns; null once
+// `control` stops.
 internal fun Problem.equilibratedRowScale(control: ExecutionControl): ToleranceRowScale? {
     val rows = Array<List<LinearRow>>(factors.size) { emptyList() }
     for (index in factors.indices) {

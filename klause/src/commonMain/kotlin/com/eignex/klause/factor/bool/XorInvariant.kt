@@ -13,7 +13,7 @@ internal class XorInvariant(
     private val targetParity: Int,
 ) : Invariant {
 
-    // Occurrence count in [literals], mod 2.
+    // Occurrence count in `literals`, mod 2.
     private val parityByVar: CoeffLookup = buildParityByVar(boolVars, literals)
 
     private fun parityOf(v: Int): Int = parityByVar.coeffOf(v)

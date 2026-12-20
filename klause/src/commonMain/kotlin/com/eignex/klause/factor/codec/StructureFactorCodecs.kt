@@ -10,7 +10,7 @@ import com.eignex.klause.factor.table.Table
 import com.eignex.klause.factor.tree.RootedTree
 import kotlinx.serialization.Serializable
 
-// A duration, demand or capacity that is a column is also named in [durationVars], [resourceVars] or [capacityVar].
+// A duration, demand or capacity that is a column is also named in `durationVars`, `resourceVars` or `capacityVar`.
 @Serializable
 internal class CumulativePayload(
     val starts: IntArray,
@@ -34,7 +34,7 @@ internal class DiffnPayload(
     val nonStrict: Boolean = false,
 )
 
-// `result = array(index - indexOffset)` over integer or binary64 ([real]) constants or column [vars].
+// `result = array(index - indexOffset)` over integer or binary64 (`real`) constants or column `vars`.
 @Serializable
 internal class ElementPayload(
     val index: Int,
@@ -46,7 +46,7 @@ internal class ElementPayload(
     val indexOffset: Int = 1,
 )
 
-// Allowed rows; [upper], when present, turns each cell into the range `tuples..upper`.
+// Allowed rows; `upper`, when present, turns each cell into the range `tuples..upper`.
 @Serializable
 internal class TablePayload(val vars: IntArray, val tuples: List<LongArray>, val upper: List<LongArray>? = null)
 

@@ -14,7 +14,7 @@ import com.eignex.util.collections.storage.primitiveCapacityBytes
 
 // Two-watched-literal BCP (Moskewicz et al., "Chaff: engineering an efficient SAT solver", DAC 2001,
 // https://doi.org/10.1145/378239.379017) for pure-Boolean problems. A trail-pointer literal sweep
-// avoids factor dispatch and order-literal atoms; the trail, pin machinery and [ConflictAnalyzer] stay shared.
+// avoids factor dispatch and order-literal atoms; the trail, pin machinery and `ConflictAnalyzer` stay shared.
 // Watches belong to the session and may drift across backtracking. Base literals are borrowed from the problem.
 internal class NativeSatState(
     private val state: PropagationState,
@@ -1126,7 +1126,7 @@ internal class NativeSatState(
         return true
     }
 
-    // The first [allFactors] call pins the base units at root; later calls resume from [bcpHead]. Returns the
+    // The first `allFactors` call pins the base units at root; later calls resume from `bcpHead`. Returns the
     // conflicting clause's decision levels, or null at a fixpoint.
     fun propagate(allFactors: Boolean, cancellation: ExecutionControl): IntArray? {
         if (pendingConflict) {

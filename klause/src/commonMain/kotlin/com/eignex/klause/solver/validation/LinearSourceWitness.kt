@@ -69,7 +69,7 @@ internal sealed interface LinearSourceCheck {
 }
 
 // Bounds read the absolute tolerance in source units. Row `i` reads it on the row the shared equilibration kernel
-// scales, `2^p(i) a(i)·x`, so in source units it admits `absolute * 2^-p(i)`: [LinearSourceProblem.toleranceRowScale]
+// scales, `2^p(i) a(i)·x`, so in source units it admits `absolute * 2^-p(i)`: `LinearSourceProblem.toleranceRowScale`
 // fixes `p` once per source.
 internal fun checkLinearSourceWitness(
     source: LinearSourceProblem,

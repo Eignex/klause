@@ -24,7 +24,7 @@ internal class SymmetricAllDifferentPropagator(
         out
     }
 
-    // The variables the last failed [propagate] rests on: two fixed to one value, or a fixed one and the mirror
+    // The variables the last failed `propagate` rests on: two fixed to one value, or a fixed one and the mirror
     // it could not pin.
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
         state.propagatorFailures[this]?.let { state.composeIntVarAtomAntecedents(it) }

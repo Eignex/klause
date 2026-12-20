@@ -41,10 +41,8 @@ internal fun presolveWorkFor(budgetMs: Long): Long = if (budgetMs > Long.MAX_VAL
     budgetMs * CliKnobs.PRESOLVE_WORK_PER_MS
 }
 
-/**
- * Per-run live execution state derived from immutable [CliOptions].
- * Holds invocation-scoped deadlines, budgets, cancellation tokens, diagnostics, and timing observations.
- */
+// Per-run live execution state derived from immutable `CliOptions`.
+// Holds invocation-scoped deadlines, budgets, cancellation tokens, diagnostics, and timing observations.
 internal class RunContext(
     val options: CliOptions = CliOptions(),
     val config: KlauseConfig = KlauseConfig.DEFAULT,

@@ -1,7 +1,6 @@
 package com.eignex.klause.factor.global.internals
 
 import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
-import com.eignex.klause.factor.arithmetic.internals.collectHoleAndBoundAntecedents
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.PropagationState
@@ -20,23 +19,21 @@ internal fun interface ReginDeletionMirror {
     fun remove(row: Int, value: Long, reason: IntArray?): Boolean
 }
 
-/**
- * Domain-consistency filtering for the alldifferent family (`AllDifferent` and both permutations of
- * `Inverse`). Returns null after pruning, or the Hall-violator variable ids on infeasibility.
- *
- * Régin, "A filtering algorithm for constraints of difference in CSPs", AAAI 1994,
- * https://mlanthology.org/aaai/1994/regin1994aaai-filtering
- *
- * Reachability walks the reverse graph from free values: a free value is a sink in the forward orientation,
- * so a forward walk would reach nothing and wrongly prune every slack edge.
- *
- * Each value in [exceptSet] becomes `n` capacity-1 copies, turning `alldifferent_except` into a pure
- * alldifferent over the expanded universe; excepted values are never pruned and the copies keep the
- * pigeonhole shortcut from misfiring.
- *
- * Antecedents come from [hallReason] over the sharp Hall set, citing bounds and holes as
- * [collectHoleAndBoundAntecedents] does, so learned clauses stay sound under holes.
- */
+// Domain-consistency filtering for the alldifferent family (`AllDifferent` and both permutations of
+// `Inverse`). Returns null after pruning, or the Hall-violator variable ids on infeasibility.
+//
+// Régin, "A filtering algorithm for constraints of difference in CSPs", AAAI 1994,
+// https://mlanthology.org/aaai/1994/regin1994aaai-filtering
+//
+// Reachability walks the reverse graph from free values: a free value is a sink in the forward orientation,
+// so a forward walk would reach nothing and wrongly prune every slack edge.
+//
+// Each value in `exceptSet` becomes `n` capacity-1 copies, turning `alldifferent_except` into a pure
+// alldifferent over the expanded universe; excepted values are never pruned and the copies keep the
+// pigeonhole shortcut from misfiring.
+//
+// Antecedents come from `hallReason` over the sharp Hall set, citing bounds and holes as
+// `collectHoleAndBoundAntecedents` does, so learned clauses stay sound under holes.
 internal fun reginFilter(
     state: PropagationState,
     filteredVars: IntArray,

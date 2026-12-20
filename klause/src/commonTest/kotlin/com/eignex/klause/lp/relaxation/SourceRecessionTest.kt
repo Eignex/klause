@@ -188,7 +188,7 @@ class SourceRecessionTest {
         for ((case, expected) in cases) assertEquals(expected, proves(case), case.name)
     }
 
-    // `x0` and `x1` within a tenth, free unless [lower] bounds `x0`, under the objective `x0`.
+    // `x0` and `x1` within a tenth, free unless `lower` bounds `x0`, under the objective `x0`.
     private fun provesWithinTenth(
         factors: List<Factor>,
         reals: List<BigFraction>,

@@ -86,7 +86,7 @@ private class StateInterner(sizeHint: Int) {
     }
 }
 
-// Src/symbol/dst columns of a regular/mdd transition list, states interned to dense ids `1..[numStates]`.
+// Src/symbol/dst columns of a regular/mdd transition list, states interned to dense ids `1..numStates`.
 private class InternedTransitions(
     val numStates: Int,
     val idOf: (String) -> Int,
@@ -154,8 +154,8 @@ private fun internTransitions(text: String, firstState: String? = null): Interne
     )
 }
 
-// Independent of the sequence it constrains, so a group's rows share it. [offset] shifts symbols to the 1-based
-// [transitions] table.
+// Independent of the sequence it constrains, so a group's rows share it. `offset` shifts symbols to the 1-based
+// `transitions` table.
 internal class RegularAutomaton(
     val numStates: Int,
     val alphabetSize: Int,
@@ -254,7 +254,7 @@ private fun mddRoot(trs: InternedTransitions, isSrc: BooleanArray, isDst: Boolea
     return -1
 }
 
-// Flattened-DFA fallback: a [Regular] automaton over the mdd's states (the sinks are the accepting set).
+// Flattened-DFA fallback: a `Regular` automaton over the mdd's states (the sinks are the accepting set).
 private fun buildMddAutomaton(trs: InternedTransitions): RegularAutomaton {
     val q = trs.numStates
     val isSrc = BooleanArray(q + 1)

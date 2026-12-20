@@ -3,12 +3,12 @@ package com.eignex.klause.factor.table.internals
 import kotlin.concurrent.Volatile
 
 // Root reachability, valid for any factor whose positions all admit the whole alphabet, where reachability is
-// purely structural. [survivors] holds per position the symbols, offset by `minSym`, that keep it alive; a reusing
+// purely structural. `survivors` holds per position the symbols, offset by `minSym`, that keep it alive; a reusing
 // factor tests its live domain against them instead of re-scanning the diagram.
 internal class MddRootSnapshot(val fwd: LongArray, val bwd: LongArray, val survivors: Array<LongArray>)
 
-// Per-layer CSR indices over the transition records, by source state ([fwdHead] into [fwdPtr], offsets into the
-// transition array) and by destination ([bwdHead] into [bwdSrc]/[bwdSym]). The backward side stores source and
+// Per-layer CSR indices over the transition records, by source state (`fwdHead` into `fwdPtr`, offsets into the
+// transition array) and by destination (`bwdHead` into `bwdSrc`/`bwdSym`). The backward side stores source and
 // symbol inline: transitions are source-major, so dereferencing offsets would cost a cache miss per incoming edge.
 // Records outside their layer's state range are dropped, since they never match a reachability bit. The index
 // depends only on the diagram's structure, so factors over the same diagram share it.

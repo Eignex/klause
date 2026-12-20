@@ -89,7 +89,7 @@ open class Problem internal constructor(
     // A fresh array, so a caller may narrow the result in place.
     internal fun finiteIntDomains(): Array<IntDomain> = Array(numIntVars) { finiteIntDomain(it) }
 
-    // The fixed scale an absolute feasibility tolerance reads this model's linear rows in, or null once [control] stops
+    // The fixed scale an absolute feasibility tolerance reads this model's linear rows in, or null once `control` stops
     // it. Built on the first completed read, under that reader's budget, so a model no tolerant reader visits never
     // pays for it; the scale holds only final arrays, so a concurrent reader sees it whole or builds its own.
     internal fun toleranceRowScale(control: ExecutionControl): ToleranceRowScale? =

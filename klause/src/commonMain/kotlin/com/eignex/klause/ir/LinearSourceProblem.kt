@@ -108,7 +108,7 @@ class LinearSourceProblem internal constructor(
     }
 
     // Fixed per source, so acceptance, its widened envelope and every rendered record read one scale; null once
-    // [control] stops it. Built on the first completed read, under that reader's budget; the scale holds only final
+    // `control` stops it. Built on the first completed read, under that reader's budget; the scale holds only final
     // arrays, so a concurrent reader sees it whole or builds its own.
     internal fun toleranceRowScale(control: ExecutionControl): ToleranceRowScale? =
         builtToleranceRowScale ?: equilibratedRowScale(control)?.also { builtToleranceRowScale = it }

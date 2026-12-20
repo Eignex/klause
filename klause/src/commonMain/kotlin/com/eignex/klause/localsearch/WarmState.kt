@@ -2,7 +2,7 @@ package com.eignex.klause.localsearch
 
 import com.eignex.util.arrays.emptyIntArray
 
-// Search state a [LocalSearchSession] carries across calls; a null field falls back to the strategy's default.
+// Search state a `LocalSearchSession` carries across calls; a null field falls back to the strategy's default.
 internal class WarmState {
     internal var factorWeights: DoubleArray? = null
 

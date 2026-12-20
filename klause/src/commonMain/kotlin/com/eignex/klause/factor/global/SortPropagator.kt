@@ -91,7 +91,7 @@ internal class SortWork(private val xs: IntArray, private val ys: IntArray, priv
     private fun Lits.bound(v: Int, lower: Boolean, need: Long) =
         add(state.boundLiteral(v, lower, need, state.undo.size, state.currentLevel))
 
-    // `ys` is `xs` sorted, so y(i) is the (i+1)-th smallest x: it is at most [b] once a later y is, or once
+    // `ys` is `xs` sorted, so y(i) is the (i+1)-th smallest x: it is at most `b` once a later y is, or once
     // i+1 of the xs are.
     private fun Lits.yAtMost(i: Int, b: Long): Boolean {
         for (k in i + 1 until n) {
@@ -119,7 +119,7 @@ internal class SortWork(private val xs: IntArray, private val ys: IntArray, priv
         return true
     }
 
-    // x(j) is at least [l] once the ys that may lie below l are all taken by other xs that must.
+    // x(j) is at least `l` once the ys that may lie below l are all taken by other xs that must.
     private fun Lits.xAtLeast(j: Int, l: Long): Boolean {
         val k0 = (0 until n).firstOrNull { ylb(it) >= l } ?: return false
         val below = (0 until n).filter { it != j && xub(it) <= l - 1 }
@@ -138,7 +138,7 @@ internal class SortWork(private val xs: IntArray, private val ys: IntArray, priv
         return true
     }
 
-    // The reason [witness] finds, or every variable's bounds when it finds none.
+    // The reason `witness` finds, or every variable's bounds when it finds none.
     private fun reason(witness: Lits.() -> Boolean): IntArray? {
         if (state.currentLevel == 0) return null
         val lits = Lits()

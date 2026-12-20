@@ -165,7 +165,7 @@ internal fun SourceMapping.affineReconstructions(
     return if (cancellation()) null else reconstructions
 }
 
-// [this] with every reconstructed column that equals one retained column exactly renamed onto it.
+// `this` with every reconstructed column that equals one retained column exactly renamed onto it.
 internal fun VarRemap.withAliases(reconstructions: Map<Int, AffineReconstruction>): VarRemap {
     val ints = IntArray(intCount) { int(it) }
     for ((variable, reconstruction) in reconstructions) {

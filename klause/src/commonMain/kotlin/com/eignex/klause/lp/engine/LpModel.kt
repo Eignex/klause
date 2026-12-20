@@ -41,13 +41,13 @@ internal class LpRowPremises(
     )
 }
 
-// [MAXIMIZE] is negated at build time.
+// `MAXIMIZE` is negated at build time.
 internal enum class Sense { MINIMIZE, MAXIMIZE }
 
-// The Long core holds integer data; real data rides in [doubleView] and exact rational data in [exactState].
-// [LpBuilder] preserves native [lower, upper] bounds per column (an absent side is open, ±∞), negates >= rows to <=,
+// The Long core holds integer data; real data rides in `doubleView` and exact rational data in `exactState`.
+// `LpBuilder` preserves native [lower, upper] bounds per column (an absent side is open, ±∞), negates >= rows to <=,
 // and appends logical slack column n + i per row so the all-slack basis is the identity. An equality has a fixed
-// slack [0, 0], and the width of a ranged row bounds its slack above. [loShift] holds per-column coordinate origins
+// slack [0, 0], and the width of a ranged row bounds its slack above. `loShift` holds per-column coordinate origins
 // (0 for builder-built models; non-zero only for recentered exact models).
 internal class LpModel(
     override val n: Int,
@@ -57,7 +57,7 @@ internal class LpModel(
     override val rhs: LongArray,
     // Minimization sense, length n + m.
     val cost: LongArray,
-    // Meaningful only where [hasUpper] is true.
+    // Meaningful only where `hasUpper` is true.
     override val upper: LongArray,
     override val hasUpper: BooleanArray,
     val loShift: LongArray,
@@ -65,7 +65,7 @@ internal class LpModel(
     val objConstant: Long,
     val sense: Sense,
     val tag: IntArray,
-    // Meaningful only where [hasLower] is true.
+    // Meaningful only where `hasLower` is true.
     override val lower: LongArray = LongArray(n + m),
     override val hasLower: BooleanArray = BooleanArray(n + m) { true },
     // True when row i holds at every integer solution of the problem, not only inside the current node's box.
@@ -75,7 +75,7 @@ internal class LpModel(
     // Strict over the reals. The float simplex ignores it, a sound relaxation; the exact deciders enforce it.
     override val rowStrict: BooleanArray = BooleanArray(m),
     // Citation fallback for non-global rows; null when validity is not expressible as bound atoms, and a certificate
-    // leaning on such a row is withheld. Always null where [rowGlobal] is true.
+    // leaning on such a row is withheld. Always null where `rowGlobal` is true.
     val rowPremises: Array<LpRowPremises?> = arrayOfNulls(m),
     // Unshifted right-hand sides retained for capture compatibility.
     val flippedRhs: LongArray = rhs,
@@ -105,14 +105,14 @@ internal class LpModel(
 
     fun rhsD(i: Int): Double = doubleView?.rhs?.get(i) ?: rhs[i].toDouble()
 
-    // Meaningful only where [hasFiniteUpper] is true.
+    // Meaningful only where `hasFiniteUpper` is true.
     fun upperD(j: Int): Double = doubleView?.upper?.get(j) ?: upper[j].toDouble()
 
     fun hasFiniteUpper(j: Int): Boolean = doubleView?.hasUpper?.get(j) ?: hasUpper[j]
 
     fun hasFiniteLower(j: Int): Boolean = doubleView?.hasLower?.get(j) ?: hasLower[j]
 
-    // Meaningful only where [hasFiniteLower] is true.
+    // Meaningful only where `hasFiniteLower` is true.
     fun lowerD(j: Int): Double = doubleView?.lower?.get(j) ?: lower[j].toDouble()
 
     fun fixed(j: Int): Boolean = exactState?.model?.column(j)?.bounds?.fixed
@@ -128,7 +128,7 @@ internal class LpModel(
 
     val objConstantD: Double get() = doubleView?.objConstant ?: objConstant.toDouble()
 
-    // From [doubleView] when present, else the Long CSC widened.
+    // From `doubleView` when present, else the Long CSC widened.
     inline fun forEachInColumnD(j: Int, action: (row: Int, value: Double) -> Unit) {
         val dv = doubleView
         if (dv != null) {
@@ -139,7 +139,7 @@ internal class LpModel(
     }
 
     // Same structure with fresh structural bounds in source coordinates; updates only the bound vectors in O(n),
-    // leaving [rhs], [objConstant] and [loShift] intact. Capture replay uses this copy to import source authority.
+    // leaving `rhs`, `objConstant` and `loShift` intact. Capture replay uses this copy to import source authority.
     fun rebind(lo: LongArray, hi: LongArray): LpModel {
         require(exactState == null) { "exact state bounds require the bound trail" }
         require(lo.size == n && hi.size == n) { "rebind expects $n bounds, got ${lo.size}/${hi.size}" }
@@ -257,7 +257,7 @@ internal class LpModel(
 
     fun slackCol(i: Int): Int = n + i
 
-    // Rows ascending; [j] must be structural, since slack columns are implicit.
+    // Rows ascending; `j` must be structural, since slack columns are implicit.
     inline fun forEachInColumn(j: Int, action: (row: Int, value: Long) -> Unit) {
         for (k in csc.colPtr[j] until csc.colPtr[j + 1]) action(csc.rowIdx[k], csc.colVal[k])
     }
@@ -284,14 +284,14 @@ internal class LpDoubleView(
     val cost: DoubleArray,
     override val upper: DoubleArray,
     override val hasUpper: BooleanArray,
-    // Mutable because [LpModel.withSingleColumnObjective] replaces it along with a copied [cost].
+    // Mutable because `LpModel.withSingleColumnObjective` replaces it along with a copied `cost`.
     var objConstant: Double,
     val loShift: DoubleArray,
-    // [colVal], [cost] or [loShift] rounded on conversion or when summing repeated entries. The engines and exact
+    // `colVal`, `cost` or `loShift` rounded on conversion or when summing repeated entries. The engines and exact
     // readers share these arrays, so no exact certificate may be taken over such a view.
     val inexactCoefficients: Boolean = false,
-    // The float engines solve the rounded arrays; every exact reader goes through [exactRhs], [exactLower] and
-    // [exactUpper].
+    // The float engines solve the rounded arrays; every exact reader goes through `exactRhs`, `exactLower` and
+    // `exactUpper`.
     val shifts: Lazy<LpExactShifts> = lazyOf(LpExactShifts.NONE),
     val rowMajor: LpDoubleRows? = null,
     override val lower: DoubleArray = DoubleArray(upper.size),
@@ -313,7 +313,7 @@ internal class LpDoubleView(
         return (exactLo ?: exactDouble(lower[j])) == (exactHi ?: exactDouble(upper[j]))
     }
 
-    // Rounded down when [outward], else up; null past Long.
+    // Rounded down when `outward`, else up; null past Long.
     fun integerLower(j: Int, outward: Boolean): Long? {
         shifts.value.lower(j)?.let { exact ->
             return if (outward) exact.floorLongSafe() else exact.ceilLong()
@@ -323,7 +323,7 @@ internal class LpDoubleView(
         return if (inLong) rounded.toLong() else null
     }
 
-    // Rounded up when [outward], else down; null past Long.
+    // Rounded up when `outward`, else down; null past Long.
     fun integerUpper(j: Int, outward: Boolean): Long? {
         shifts.value.upper(j)?.let { exact ->
             return if (outward) exact.ceilLong() else exact.floorLongSafe()
@@ -333,7 +333,7 @@ internal class LpDoubleView(
         return if (inLong) rounded.toLong() else null
     }
 
-    // [objConstant] is its binary64 rounding.
+    // `objConstant` is its binary64 rounding.
     fun exactObjConstant(): BigFraction {
         val arithmetic = ExactDoubleArithmetic()
         var sum = 0.0
@@ -450,7 +450,7 @@ internal class LpExactShifts(
     }
 }
 
-// Owns the normalizations described on [LpModel]. Columns keep their native [lower, upper] bounds directly
+// Owns the normalizations described on `LpModel`. Columns keep their native [lower, upper] bounds directly
 // without shifting lower bounds into row right-hand sides; absent sides are genuinely open (±∞).
 internal class LpBuilder {
     private val lo = LongArrayList()
@@ -501,7 +501,7 @@ internal class LpBuilder {
         override fun wordAt(index: Int): Long = terms.coefficientAt(index)
     }
 
-    // Owns its sorted nonzero coefficients; [inexactCoefficients] records binary64 rounding while merging duplicates.
+    // Owns its sorted nonzero coefficients; `inexactCoefficients` records binary64 rounding while merging duplicates.
     private class RealRow(
         private val cols: IntArray,
         private val doubles: DoubleArray,
@@ -603,7 +603,7 @@ internal class LpBuilder {
         )
     }
 
-    // [tag] is an opaque caller identifier carried through to [LpModel.tag].
+    // `tag` is an opaque caller identifier carried through to `LpModel.tag`.
     fun addVar(lower: Long, upper: Long, cost: Long = 0L, tag: Int = -1): Int {
         require(lower <= upper) { "empty domain [$lower, $upper]" }
         lo.add(lower)
@@ -747,8 +747,8 @@ internal class LpBuilder {
         return !arithmetic.rounded && checkedLower == lower
     }
 
-    // Repeated columns are summed; the arrays are copied. Pass [global] false for rows built from branch-tightened
-    // information, with [premises] naming the live bounds that justify them when expressible.
+    // Repeated columns are summed; the arrays are copied. Pass `global` false for rows built from branch-tightened
+    // information, with `premises` naming the live bounds that justify them when expressible.
     fun addRow(
         cols: IntArray,
         vals: LongArray,

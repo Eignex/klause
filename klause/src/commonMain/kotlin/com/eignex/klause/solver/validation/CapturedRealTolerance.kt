@@ -52,19 +52,19 @@ private val STRICT_REAL_MARGIN = BigFraction.of(BIG_ONE, bigIntOf(1_000_000))
 internal fun SourceTolerance?.strictMargin(): BigFraction =
     if (this == null || isExact) BigFraction.ZERO else STRICT_REAL_MARGIN
 
-// Whether this relation is an unconditional strict row over real coordinates that a positive [margin] states as the
+// Whether this relation is an unconditional strict row over real coordinates that a positive `margin` states as the
 // closed row `a·x <= b - margin`. That row reads no slack, so a point on the boundary `a·x = b` stays refused.
 internal fun Factor.statesStrictMargin(margin: BigFraction): Boolean =
     margin > BigFraction.ZERO && this is Linear && isUnconditional && isSingleComparison &&
         realConstants?.strict == true
 
-// The closed row a strict row states under a positive [margin]: `a·x <= b - margin`, or `a·x >= b + margin`.
+// The closed row a strict row states under a positive `margin`: `a·x <= b - margin`, or `a·x >= b + margin`.
 internal fun ExactComparison.withMargin(margin: BigFraction): ExactComparison {
     require(strict && (op == LinearOp.LE || op == LinearOp.GE)) { "only a strict inequality keeps a margin" }
     return ExactComparison(ordered, if (op == LinearOp.LE) bound - margin else bound + margin, op, false, hasReals)
 }
 
-// The closed source row a strict [Linear] states under a positive [margin], over the same coordinates.
+// The closed source row a strict `Linear` states under a positive `margin`, over the same coordinates.
 internal fun Linear.marginRow(margin: BigFraction): Linear {
     val constants = checkNotNull(realConstants) { "only a real row keeps a margin" }
     val coefficients = List(size) { index -> checkNotNull(constants.exactCoeff(index)) }
@@ -73,7 +73,7 @@ internal fun Linear.marginRow(margin: BigFraction): Linear {
 }
 
 // `max(absolute * 2^-rowExponent, relative * max(abs(bound), magnitude))`: a row of equilibrated exponent
-// [rowExponent] reads the absolute tolerance on its scaled form; declarations and residual rows read exponent zero.
+// `rowExponent` reads the absolute tolerance on its scaled form; declarations and residual rows read exponent zero.
 internal fun capturedSourceSlack(
     policy: SourceTolerance?,
     bound: BigFraction,
@@ -107,7 +107,7 @@ internal fun withinOptimalityGap(
 }
 
 // The tolerance verdict of a projected source point: every real declaration and every relation over a real
-// coordinate holds within [policy], and integer rows with a captured linear form read the same slack.
+// coordinate holds within `policy`, and integer rows with a captured linear form read the same slack.
 internal fun verifyCapturedRealTolerance(
     source: Problem,
     sample: Sample,
@@ -130,7 +130,7 @@ internal fun Problem.readsToleranceSlack(): Boolean =
 
 // Acceptance of numerical real completions checks declarations even when no relation reads a real coordinate.
 //
-// Every relation over real coordinates has a tolerance reading, defined once in [RealToleranceScope]. Real
+// Every relation over real coordinates has a tolerance reading, defined once in `RealToleranceScope`. Real
 // coordinates that share a relation form a component, and a component that contains a relation without one holds
 // exactly, declarations included, so such a relation never decides how an unrelated component is judged. Factors
 // over integers and Booleans alone are left to the engine that enforces them.
@@ -149,7 +149,7 @@ internal fun capturedRealAcceptance(source: Problem, cancellation: ExecutionCont
 // The tolerance reading of each relation over real coordinates, and which real coordinates hold exactly.
 //
 // Rows read the slack as MPS rows do: an active non-strict row holds within `max(absolute * 2^-p, relative *
-// max(abs(bound), sum(abs(a(i) * x(i)))))`, where `p` is the row's exponent in [Problem.toleranceRowScale]. An
+// max(abs(bound), sum(abs(a(i) * x(i)))))`, where `p` is the row's exponent in `Problem.toleranceRowScale`. An
 // unconditional strict row `a·x < b` over real coordinates holds as the
 // closed row `a·x <= b - 1e-6`, exactly and in every component. A strict row under an activator, a disequality and
 // a row whose activator is false hold exactly. A finite membership admits a value within the slack of a member,
@@ -169,10 +169,10 @@ internal class RealToleranceScope private constructor(
     // Whether some relation over a real coordinate reads the slack.
     val readsSlack: Boolean,
 ) {
-    // Whether real coordinate [id] lies in a component that holds exactly.
+    // Whether real coordinate `id` lies in a component that holds exactly.
     fun isExact(id: Int): Boolean = exact[id]
 
-    // The representative of the component real coordinate [id] lies in.
+    // The representative of the component real coordinate `id` lies in.
     fun component(id: Int): Int = roots[id]
 
     fun verify(
@@ -264,7 +264,7 @@ internal class RealToleranceScope private constructor(
     }
 }
 
-// How [RealToleranceScope] reads a relation over real coordinates. A relation without a reading holds its component
+// How `RealToleranceScope` reads a relation over real coordinates. A relation without a reading holds its component
 // exactly.
 internal enum class ToleranceReading {
     // Active non-strict rows within the slack; strict rows, disequalities and false activators exactly.
@@ -294,7 +294,7 @@ internal fun Factor.toleranceReading(): ToleranceReading? = when (this) {
     }
 }
 
-// Whether this relation over real coordinates has a tolerance reading, as [RealToleranceScope] defines it.
+// Whether this relation over real coordinates has a tolerance reading, as `RealToleranceScope` defines it.
 internal fun Factor.hasToleranceReading(): Boolean = toleranceReading() != null
 
 // Whether an active row reads the slack: a strict row and a disequality hold exactly.
@@ -461,7 +461,7 @@ private class ToleranceWitness(
         }
     }
 
-    // `result = base^exponent` read as a residual row. Beyond [EXACT_WITNESS_POWER_BITS], bit lengths can resolve
+    // `result = base^exponent` read as a residual row. Beyond `EXACT_WITNESS_POWER_BITS`, bit lengths can resolve
     // powers far from the result's slack. Comparable magnitudes use directed rounding to bracket the power.
     private fun powerResidual(result: BigFraction, base: BigFraction, exponent: Int): Boolean? {
         val magnitude = base.magnitude()
@@ -528,7 +528,7 @@ private fun rationalPower(value: BigFraction, exponent: Int, cancellation: Execu
 
 private fun BigFraction.width(): Long = num.magnitudeBitLength().toLong() + den.magnitudeBitLength()
 
-// `[lower, upper]` around `magnitude^exponent` for a positive [magnitude], each product rounded outward to [bits]
+// `[lower, upper]` around `magnitude^exponent` for a positive `magnitude`, each product rounded outward to `bits`
 // significant bits; null when cancelled or when the bracket leaves the range a fraction can hold.
 private fun powerBracket(
     magnitude: BigFraction,

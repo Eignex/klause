@@ -281,7 +281,7 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
         if (probeRoute == LpRoute.NODE) solves.update(1.0)
     }
 
-    // Pivot, work, warm-start and refactor totals are node-only so [solves] stays their denominator.
+    // Pivot, work, warm-start and refactor totals are node-only so `solves` stays their denominator.
     fun observeEngineCost(route: LpRoute, metrics: LpSolveMetrics, finished: Boolean = true) {
         recordEngineCost(route, metrics, finished)
     }
@@ -520,7 +520,7 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
         if (ops > 0L && probeRoute == LpRoute.NODE) overheadOpsTotal += ops
     }
 
-    // Independent running maxima: [luMaxDim] is not the dimension at which [luMaxDensity] occurred.
+    // Independent running maxima: `luMaxDim` is not the dimension at which `luMaxDensity` occurred.
     fun observeLuFill(fill: Double, density: Double, dimension: Int = 0) {
         if (fill > 0.0) luMaxFill.update(fill)
         if (density > 0.0) luMaxDensity.update(density)

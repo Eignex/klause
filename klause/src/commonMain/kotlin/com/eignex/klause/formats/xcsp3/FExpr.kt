@@ -87,7 +87,7 @@ sealed interface FExpr {
             is Num, is SetLit -> template
         }
 
-        // The index `i` of a `%i` placeholder [Ref] name, or `-1` for an ordinary variable reference.
+        // The index `i` of a `%i` placeholder `Ref` name, or `-1` for an ordinary variable reference.
         private fun placeholderIndex(name: String): Int {
             if (name.length < 2 || name[0] != '%') return -1
             for (k in 1 until name.length) if (!name[k].isDigit()) return -1
@@ -145,7 +145,7 @@ sealed interface FExpr {
 
         private fun readToken(): String {
             val start = pos
-            // `%` lets a group's scalar template parse its `%i` placeholders as [Ref]s ([substitute] then
+            // `%` lets a group's scalar template parse its `%i` placeholders as `Ref`s (`substitute` then
             // replaces them per instance); a real expression never contains `%` (modulo is `mod`).
             while (pos < s.length && (s[pos].isLetterOrDigit() || s[pos] in "_-[]%")) pos++
             require(pos > start) { "expected token in '$s' at $pos" }

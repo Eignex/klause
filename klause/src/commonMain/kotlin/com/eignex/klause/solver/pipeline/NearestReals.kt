@@ -11,11 +11,11 @@ import com.eignex.klause.solver.result.QuadraticIncumbent
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.util.ExecutionControl
 
-// This point with each algebraic real coordinate narrowed under [control] toward its nearest binary64 value, which
-// becomes its approximate coordinate; see [narrowToNearestDoubles]. The narrowed intervals are kept, so every reader
+// This point with each algebraic real coordinate narrowed under `control` toward its nearest binary64 value, which
+// becomes its approximate coordinate; see `narrowToNearestDoubles`. The narrowed intervals are kept, so every reader
 // of the exact coordinate rounds it the same way, and a certificate naming this point names the narrowed one. A
 // coordinate the narrowing leaves unsettled publishes its narrowest interval's rounded midpoint and is listed by
-// [undeterminedReals]. The exact values, and so any verdict, are unchanged. Only consumers that publish a binary64
+// `undeterminedReals`. The exact values, and so any verdict, are unchanged. Only consumers that publish a binary64
 // value call this; the theories publish their exact witnesses as captured.
 internal fun Sample.withNearestReals(
     control: ExecutionControl = publicationNarrowing(),

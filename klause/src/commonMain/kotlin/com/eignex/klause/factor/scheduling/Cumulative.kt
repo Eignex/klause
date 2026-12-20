@@ -104,7 +104,7 @@ class Cumulative(
     )
 
     // When the two smallest demands already exceed the capacity, the resource is never shared, so the
-    // cumulative is exactly the [unary] case, whose propagator is stronger and cheaper. A single demand
+    // cumulative is exactly the `unary` case, whose propagator is stronger and cheaper. A single demand
     // above capacity is left to the propagator to report infeasible.
     override fun structuralReduce(domains: Array<IntDomain>): FactorReduction {
         if (unary || durationVars.isNotEmpty() || resourceVars.isNotEmpty() || capacityVar >= 0 || n < 2) {

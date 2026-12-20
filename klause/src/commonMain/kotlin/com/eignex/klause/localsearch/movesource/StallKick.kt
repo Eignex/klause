@@ -111,7 +111,7 @@ class StallKick(
         /** Catalog id for this source. */
         val ID: MoveSourceId = MoveSourceId("stall-kick")
 
-        /** Rejection-sampling attempts allowed per kicked variable. */
+        // Rejection-sampling attempts allowed per kicked variable.
         private const val ATTEMPTS_PER_KICK = 4
     }
 }

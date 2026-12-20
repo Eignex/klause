@@ -101,7 +101,7 @@ class CliqueSwap(
 
         private val EMPTY_CLIQUES: Array<IntArray> = emptyArray()
 
-        /** Rejection-sampling attempts allowed per requested swap. */
+        // Rejection-sampling attempts allowed per requested swap.
         private const val ATTEMPTS_PER_SWAP = 4
     }
 }

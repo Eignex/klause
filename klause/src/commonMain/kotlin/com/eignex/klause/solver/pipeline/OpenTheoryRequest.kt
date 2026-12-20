@@ -51,7 +51,7 @@ class OpenTheoryRequest internal constructor(
     val objective: LinearObjective? = null,
     /** Whether [objective] is maximized rather than minimized. */
     val maximize: Boolean = false,
-    // Decomposition of the untransformed [model], which a frontend routes and renders by. Preparation
+    // Decomposition of the untransformed `model`, which a frontend routes and renders by. Preparation
     // retains it only for the identical model and projection binding; transformed sources select their own.
     internal val componentPlan: ComponentPlan,
     internal val presolveConfig: PresolveConfig = PresolveConfig.DEFAULT,

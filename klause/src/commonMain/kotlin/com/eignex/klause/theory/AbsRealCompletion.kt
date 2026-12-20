@@ -71,14 +71,14 @@ internal class AbsRealCompletion(private val source: Problem) {
         return Completed(if (counted()) Result.Undecided else found, work)
     }
 
-    // The minimization of `sum(costs(r) * x(r))` over the source reals at [sample]'s discrete coordinates.
+    // The minimization of `sum(costs(r) * x(r))` over the source reals at `sample`'s discrete coordinates.
     fun optimize(
         sample: Sample,
         costs: List<BigFraction>,
         solveContext: LpSolveContext = LpSolveContext.Production,
     ): RealLeafOptimization = RealLeafOptimization(this, sample, costs, solveContext)
 
-    // The completion model at [sample]'s discrete coordinates, or null when an encoder declines or [cancellation] stops
+    // The completion model at `sample`'s discrete coordinates, or null when an encoder declines or `cancellation` stops
     // the encoding.
     fun encoding(sample: Sample, cancellation: ExecutionControl): Problem? =
         encoders.finiteLinearModel(sample, cancellation)

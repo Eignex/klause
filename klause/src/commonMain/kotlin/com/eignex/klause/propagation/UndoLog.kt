@@ -9,7 +9,7 @@ import com.eignex.util.collections.storage.borrowBackingArray
 // Column-wise undo journal: each record captures a cell's prior value, so a pop costs O(changes since the mark)
 // rather than a snapshot's O(numVars). Tags: 0 bool pin (prior is always unassigned; int columns are padding),
 // 1 int change (the full prior int-var state), 2 interior carve (just the carved value). Atom slots have their own
-// trail in [AtomStore].
+// trail in `AtomStore`.
 internal class UndoLog(pagedBool: Boolean = false) {
     private val boolEntries = if (pagedBool) BooleanUndoEntries() else null
     private val tags = if (pagedBool) null else IntArrayList()

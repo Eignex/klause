@@ -87,60 +87,52 @@ internal fun initialProbeFraction(arm: Int, eligible: List<Int>, weights: IntArr
 class Portfolio(
     /** The arms; each carries its own engine, params, and objective form. */
     val workers: List<PortfolioWorker>,
-    /** Arm-selection policy over rewards in `[0, 1]`; see [thompson] for the default. */
+    // Arm-selection policy over rewards in `[0, 1]`; see `thompson` for the default.
     private val bandit: UnivariateBandit,
     /** Threads running segments at once; capped at the number of arms, since an arm runs on one lane at a time. */
     lanes: Int = 1,
-    /** First time slice of a non-resumable arm: the only bound on one with no work counter, an outer one on a
-     *  counted arm. */
+    // First time slice of a non-resumable arm: the only bound on one with no work counter, an outer one on a
+    // counted arm.
     private val baseSliceMillis: Long = 2_000,
-    /** Cap on a single segment's time slice. */
+    // Cap on a single segment's time slice.
     private val maxSliceMillis: Long = 60_000,
-    /** Geometric growth applied to a restarting arm's slice after each segment. */
+    // Geometric growth applied to a restarting arm's slice after each segment.
     private val sliceGrowth: Double = 1.5,
-    /**
-     * Work the first segment of a counted arm spends; later segments grow by [sliceGrowth] up to [maxSliceWork].
-     *
-     * Work is measured in node-equivalents for every engine: a backtrack arm spends one per search node plus its LP
-     * work, a local-search or ALNS arm one per [lsInstructionsPerWork] instructions. A common unit gives every arm a
-     * comparable turn.
-     *
-     * A counted segment ends at its work or its time slice, whichever comes first. A work-bound segment pauses at
-     * the same point for the same incoming state, where a time-bound one pauses somewhere different on every run.
-     * The time slice covers models where [lsInstructionsPerWork] misprices an arm's steps.
-     */
+    // Work the first segment of a counted arm spends; later segments grow by `sliceGrowth` up to `maxSliceWork`.
+    //
+    // Work is measured in node-equivalents for every engine: a backtrack arm spends one per search node plus its LP
+    // work, a local-search or ALNS arm one per `lsInstructionsPerWork` instructions. A common unit gives every arm a
+    // comparable turn.
+    //
+    // A counted segment ends at its work or its time slice, whichever comes first. A work-bound segment pauses at
+    // the same point for the same incoming state, where a time-bound one pauses somewhere different on every run.
+    // The time slice covers models where `lsInstructionsPerWork` misprices an arm's steps.
     private val baseSliceWork: Long = 5_000,
-    /** Cap on a single counted segment's work. */
+    // Cap on a single counted segment's work.
     private val maxSliceWork: Long = 150_000,
-    /** Wall-clock cap on a counted arm's probe segment, which every arm runs before the policy has seen any. */
+    // Wall-clock cap on a counted arm's probe segment, which every arm runs before the policy has seen any.
     private val probeSliceMillis: Long = 1_000,
-    /** Local-search instructions that cost as much as one search node. */
+    // Local-search instructions that cost as much as one search node.
     private val lsInstructionsPerWork: Double = LS_INSTRUCTIONS_PER_WORK,
-    /**
-     * Non-improving segments before an observable arm reseeds; scheduled restarting backtrack arms count
-     * equivalent base work segments. Whole lanes count each positive-work return. `0` disables re-seeding.
-     */
+    // Non-improving segments before an observable arm reseeds; scheduled restarting backtrack arms count
+    // equivalent base work segments. Whole lanes count each positive-work return. `0` disables re-seeding.
     private val reseedStaleThreshold: Int = 3,
-    /**
-     * Share of the bandit's evidence that survives the first incumbent. Finding a solution and improving one are
-     * different jobs, so the improvement phase starts with a weak memory of the feasibility phase. Applies to
-     * [thompson]'s policy and to priced family evidence; another policy keeps its evidence.
-     */
+    // Share of the bandit's evidence that survives the first incumbent. Finding a solution and improving one are
+    // different jobs, so the improvement phase starts with a weak memory of the feasibility phase. Applies to
+    // `thompson`'s policy and to priced family evidence; another policy keeps its evidence.
     private val phaseRetention: Double = DEFAULT_PHASE_RETENTION,
-    /** The model's classification, which sets the lean each engine family starts from; null leans none. */
+    // The model's classification, which sets the lean each engine family starts from; null leans none.
     private val profile: ProblemProfile? = null,
-    /** Checks every result an arm claims before it is accepted; null trusts the arms. */
+    // Checks every result an arm claims before it is accepted; null trusts the arms.
     private val witnessCheck: WitnessCheck? = null,
-    /** Told about each arm the run quarantines for a refuted claim. */
+    // Told about each arm the run quarantines for a refuted claim.
     private val onFault: ((ArmFault) -> Unit)? = null,
-    /**
-     * Minimum share per arm, measured in segment time or solve-wide node charges in bounded serial satisfaction.
-     * Empty owes none. An arm below its share is scheduled before the policy chooses.
-     */
+    // Minimum share per arm, measured in segment time or solve-wide node charges in bounded serial satisfaction.
+    // Empty owes none. An arm below its share is scheduled before the policy chooses.
     private val minShares: DoubleArray = DoubleArray(0),
-    /** Optional charged-work schedule and streaming diagnostics for reproducible experiments. */
+    // Optional charged-work schedule and streaming diagnostics for reproducible experiments.
     private val diagnostics: PortfolioDiagnostics? = null,
-    /** Physical progress stream; it grants no deterministic scheduling or proof authority. */
+    // Physical progress stream; it grants no deterministic scheduling or proof authority.
     private val onProgress: ((PortfolioEvent) -> Unit)? = null,
 ) : PortfolioExecutor {
     internal var runTimeSource: TimeSource.WithComparableMarks = TimeSource.Monotonic
@@ -192,7 +184,7 @@ class Portfolio(
 
     private val lanes = minOf(lanes, workers.size)
 
-    // The policy shares the run's time between families, not arms; see [remainingShare].
+    // The policy shares the run's time between families, not arms; see `remainingShare`.
     private val familyCount = workers.distinctBy { it.family }.size
 
     init {
@@ -488,7 +480,7 @@ class Portfolio(
         var terminalPublished = false
         var acceptedVersion = 0L
 
-        // Install a strictly-improving incumbent and credit it to [claim]'s arm. Called under the run's lock, so the
+        // Install a strictly-improving incumbent and credit it to `claim`'s arm. Called under the run's lock, so the
         // check, the callback and the install are one step: concurrent lanes report improvements in the order they
         // installed and never report one a peer already beat.
         fun install(claim: Claim, candidate: Candidate<MinimizeResult.WithSample, V>) {
@@ -529,7 +521,7 @@ class Portfolio(
             }
         }
 
-        // Check [claim]'s waiting candidate: refuted, it marks the arm faulty; verified, it goes to [install]. Checked
+        // Check `claim`'s waiting candidate: refuted, it marks the arm faulty; verified, it goes to `install`. Checked
         // outside the lock: re-deriving a whole assignment is the costly part, and peers need not wait.
         fun check(claim: Claim) {
             val candidate = pending[claim.arm] ?: return
@@ -545,10 +537,10 @@ class Portfolio(
             run.locked { install(claim, candidate) }
         }
 
-        // Offer [claim]'s arm's candidate. Re-deriving a whole assignment can cost far more than the search took to
+        // Offer `claim`'s arm's candidate. Re-deriving a whole assignment can cost far more than the search took to
         // find it, and on a model whose incumbents come a millisecond apart a check on each one leaves the arm
         // verifying instead of searching. So the best candidate waits, and is checked once checks have taken no more
-        // than [CHECK_SHARE] of the arm's time; whatever still waits is checked as the segment ends.
+        // than `CHECK_SHARE` of the arm's time; whatever still waits is checked as the segment ends.
         fun accept(claim: Claim, r: MinimizeResult.WithSample) {
             if (claim.fault != null) return
             val value = incumbents.valueOf(r) ?: return

@@ -36,7 +36,7 @@ import com.eignex.util.numbers.subExact
 // tasks whose compulsory parts block the shaved starts, an edge-finding bound the tasks of the overloaded set
 // and of the set the bound comes from, an exclusion the present tasks it would overload and the excluded tasks'
 // own windows and minimum durations, never their presence. All but the detectable precedence cost O(tasks) and
-// are built only when conflict analysis reads them, from the bounds as they stood ([explain]). Bounds are cited
+// are built only when conflict analysis reads them, from the bounds as they stood (`explain`). Bounds are cited
 // only as far as the deduction needs them.
 internal class DisjunctivePropagator(
     val intVars: IntArray,
@@ -119,7 +119,7 @@ internal class DisjunctivePropagator(
         if (reasonPrefix >= 0) state.checkFiniteWork()
     }
 
-    // A deduction's reason, recorded for [explain] to build from [payload] if analysis reads it.
+    // A deduction's reason, recorded for `explain` to build from `payload` if analysis reads it.
     private fun reasonFor(state: PropagationState, payload: IntArray): IntArray? = when {
         state.currentLevel == 0 -> null
 
@@ -239,7 +239,7 @@ internal class DisjunctivePropagator(
         return true
     }
 
-    // Exclude each pending unknown task that would overload Θ by [tau]; keep the rest pending for later windows.
+    // Exclude each pending unknown task that would overload Θ by `tau`; keep the rest pending for later windows.
     private fun excludeOverloading(
         state: PropagationState,
         w: OverloadWindows,
@@ -296,7 +296,7 @@ internal class DisjunctivePropagator(
         return out
     }
 
-    // The earliest completion time by which all of [w]'s tasks cannot fit, or null when they fit.
+    // The earliest completion time by which all of `w`'s tasks cannot fit, or null when they fit.
     private fun overloadTime(w: OverloadWindows): Long? {
         val m = w.tasks.size
         val estOrder = argsortBy(m) { a, b -> w.ests[a].compareTo(w.ests[b]) }
@@ -317,7 +317,7 @@ internal class DisjunctivePropagator(
         return null
     }
 
-    // Tightening [task]'s start failed against its other bound or a hole: the deduction's reason plus its own domain.
+    // Tightening `task`'s start failed against its other bound or a hole: the deduction's reason plus its own domain.
     private fun failWith(state: PropagationState, task: Int, build: View.() -> Unit): Boolean {
         state.propagatorFailures[this] = now(state).run {
             build()
@@ -363,7 +363,7 @@ internal class DisjunctivePropagator(
         return profile
     }
 
-    // Shave task [i]'s start endpoints that would add a unit overlap with the mandatory profile.
+    // Shave task `i`'s start endpoints that would add a unit overlap with the mandatory profile.
     private fun shaveAgainstProfile(state: PropagationState, profile: MandatoryProfile, i: Int, d: Long): Boolean {
         val v = starts[i]
         val dom = state.intDomains[v]
@@ -547,8 +547,8 @@ internal class DisjunctivePropagator(
         }
     }
 
-    // Push every task still outside Θ (from position [from] of the lct order) whose addition overloads [tau] past
-    // Θ's envelope [envTheta].
+    // Push every task still outside Θ (from position `from` of the lct order) whose addition overloads `tau` past
+    // Θ's envelope `envTheta`.
     private fun pushOutOfTheta(
         state: PropagationState,
         sweep: EdgeSweep,
@@ -587,7 +587,7 @@ internal class DisjunctivePropagator(
         return true
     }
 
-    // The tasks' bounds, durations and presence as of [atTrail], with the literals a reason collects.
+    // The tasks' bounds, durations and presence as of `atTrail`, with the literals a reason collects.
     private inner class View(val state: PropagationState, val atTrail: Int, val atLevel: Int) {
         private val seen = IntHashSet()
         private val out = IntArrayList()
@@ -611,7 +611,7 @@ internal class DisjunctivePropagator(
         fun startGe(i: Int, need: Long) = add(state.boundLiteral(starts[i], true, need, atTrail, atLevel))
         fun startLe(i: Int, need: Long) = add(state.boundLiteral(starts[i], false, need, atTrail, atLevel))
 
-        // Task [i] runs, for at least its duration.
+        // Task `i` runs, for at least its duration.
         fun task(i: Int) {
             lastsAtLeast(i)
             if (presents.isNotEmpty()) add(Lit.negate(presents[i]))
@@ -621,7 +621,7 @@ internal class DisjunctivePropagator(
             if (durationVars.isNotEmpty()) add(state.boundLiteral(durationVars[i], true, dur(i), atTrail, atLevel))
         }
 
-        // [before] precedes [after]: [after] cannot end before [before]'s latest start.
+        // `before` precedes `after`: `after` cannot end before `before`'s latest start.
         fun precedes(before: Int, after: Int) {
             task(before)
             task(after)
@@ -634,7 +634,7 @@ internal class DisjunctivePropagator(
             startLe(i, lst(i))
         }
 
-        // Task [k]'s compulsory part covers [t], as far as it must.
+        // Task `k`'s compulsory part covers `t`, as far as it must.
         private fun covers(k: Int, t: Long) {
             task(k)
             startLe(k, t)
@@ -648,8 +648,8 @@ internal class DisjunctivePropagator(
             }
         }
 
-        // Task [i]'s start moved to [bound] ([lower]) because every start it skipped overlaps another task's
-        // compulsory part: cite those parts that meet the skipped placements, and [i]'s own bound on that side.
+        // Task `i`'s start moved to `bound` (`lower`) because every start it skipped overlaps another task's
+        // compulsory part: cite those parts that meet the skipped placements, and `i`'s own bound on that side.
         fun timeTableReason(i: Int, lower: Boolean, bound: Long) {
             task(i)
             val d = dur(i)
@@ -679,19 +679,19 @@ internal class DisjunctivePropagator(
         private fun eft(i: Int, reversed: Boolean): Long = if (!reversed) est(i) else -(lst(i) + dur(i))
         private fun lct(i: Int, reversed: Boolean): Long = if (!reversed) lst(i) + dur(i) else -est(i)
 
-        // Task [i] starts at or after [e] in edge-finding coordinates.
+        // Task `i` starts at or after `e` in edge-finding coordinates.
         private fun estAtLeast(i: Int, e: Long, reversed: Boolean) {
             task(i)
             if (!reversed) startGe(i, e) else startLe(i, -e - dur(i))
         }
 
-        // Task [i] completes by [tau] in edge-finding coordinates.
+        // Task `i` completes by `tau` in edge-finding coordinates.
         private fun lctAtMost(i: Int, tau: Long, reversed: Boolean) {
             task(i)
             if (!reversed) startLe(i, tau - dur(i)) else startGe(i, -tau)
         }
 
-        // The tasks of [set] from the earliest-completion threshold that maximizes their earliest completion.
+        // The tasks of `set` from the earliest-completion threshold that maximizes their earliest completion.
         private fun ectSubset(set: IntArrayList, reversed: Boolean): Pair<Long, IntArrayList> {
             val order = argsortBy(set.size) { a, b -> eft(set[b], reversed).compareTo(eft(set[a], reversed)) }
             val sorted = IntArray(set.size) { set[order[it]] }
@@ -720,7 +720,7 @@ internal class DisjunctivePropagator(
             return out
         }
 
-        // The tasks completing by [tau] cannot all fit after their own earliest start: an overload.
+        // The tasks completing by `tau` cannot all fit after their own earliest start: an overload.
         fun overloadedBy(reversed: Boolean, tau: Long) {
             val (e, subset) = ectSubset(theta(reversed, tau, -1), reversed)
             for (k in 0 until subset.size) {
@@ -729,7 +729,7 @@ internal class DisjunctivePropagator(
             }
         }
 
-        // [cand] runs after every task the set completing by [tau] must hold: with it the set overflows [tau], so
+        // `cand` runs after every task the set completing by `tau` must hold: with it the set overflows `tau`, so
         // it follows each of its members; its bound is the earliest completion of the members that set it.
         fun edgeReason(reversed: Boolean, cand: Int, tau: Long) {
             val theta = theta(reversed, tau, cand)
@@ -749,8 +749,8 @@ internal class DisjunctivePropagator(
             }
         }
 
-        // Unknown task [cand], completing by [tau], would overload the present tasks completing by [tau]: the
-        // overloaded set's windows and minimum durations, and the presence of its members other than [cand].
+        // Unknown task `cand`, completing by `tau`, would overload the present tasks completing by `tau`: the
+        // overloaded set's windows and minimum durations, and the presence of its members other than `cand`.
         fun excludedBy(cand: Int, tau: Long) {
             val withCand = theta(reversed = false, tau, except = cand)
             withCand.add(cand)
@@ -763,8 +763,8 @@ internal class DisjunctivePropagator(
             }
         }
 
-        // The tasks sharing [member]'s presence literal and completing by [tau] would together overload the present
-        // tasks completing by [tau]: the overloaded set's windows and minimum durations, and the presence of its
+        // The tasks sharing `member`'s presence literal and completing by `tau` would together overload the present
+        // tasks completing by `tau`: the overloaded set's windows and minimum durations, and the presence of its
         // present members, never the shared literal.
         fun guardExcludedBy(member: Int, tau: Long) {
             val guard = presents[member]

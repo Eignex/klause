@@ -86,7 +86,7 @@ internal fun collectHoleAndBoundAntecedents(
 }
 
 // A linear deduction is driven by one sum extreme, so only the bounds on that side are cited, and only when
-// tighter than the root. Sharper than [collectLinearTightenAntecedents], so learned clauses generalise further.
+// tighter than the root. Sharper than `collectLinearTightenAntecedents`, so learned clauses generalise further.
 internal fun collectLinearDirAntecedents(
     state: PropagationState,
     coeffs: LongArray,
@@ -137,7 +137,7 @@ internal fun collectLinearDirAntecedents(
     return out.toIntArray()
 }
 
-// [collectLinearDirAntecedents] with each bound weakened as far as the deduction allows. [slack] is how far the
+// `collectLinearDirAntecedents` with each bound weakened as far as the deduction allows. `slack` is how far the
 // driving side may loosen before the deduction stops following; it is spent latest level first, so one conflict
 // refutes every value it rules out instead of one value per conflict. A bound loosened to its root value drops out.
 // Below the conflict level any weaker atom that still holds serves; at it, a literal may be resolved, so only the
@@ -180,8 +180,8 @@ internal fun collectLinearLiftedAntecedents(
     )
 }
 
-// The [collectLinearLiftedAntecedents] reason for a deduction recorded by [linearLazyReason], rebuilt from the
-// bounds as they stood at undo-log position [atTrail] and level [atLevel].
+// The `collectLinearLiftedAntecedents` reason for a deduction recorded by `linearLazyReason`, rebuilt from the
+// bounds as they stood at undo-log position `atTrail` and level `atLevel`.
 internal fun explainLinearBound(
     state: PropagationState,
     coeffs: LongArray,
@@ -214,7 +214,7 @@ internal fun explainLinearBound(
         val l = state.boundEstablishmentLevel(v, b, citeMin) ?: 0
         level[j] = l
         aboveRoot[j] = l > 0
-        // As [liftable], against the deduction's level: below it any weaker atom serves; at it, only a decision.
+        // As `liftable`, against the deduction's level: below it any weaker atom serves; at it, only a decision.
         // Only a level decided on this very variable can be one, so only then is the move's reason built.
         val decided = l in 1..decisions.size && decisions[l - 1] == numBools + v &&
             state.boundEstablishment(v, b, citeMin)?.reason == null
@@ -255,8 +255,8 @@ internal fun linearLazyReason(
 
 private const val LINEAR_PAYLOAD_SIZE = 6
 
-// Per term: its cited [bound], the [level] that established it, whether it may be cited weaker ([lift]), and
-// whether the variable sits above the root ([aboveRoot]).
+// Per term: its cited `bound`, the `level` that established it, whether it may be cited weaker (`lift`), and
+// whether the variable sits above the root (`aboveRoot`).
 @Suppress("LongParameterList")
 private fun liftedAntecedents(
     state: PropagationState,
@@ -305,7 +305,7 @@ private fun liftedAntecedents(
 }
 
 // The terms a reason cites: every one off its root bound on the cited side, and only those above the root when any
-// is. Its own method, as is [boundLiteralLiftedBy], so the lifting loop compiles small.
+// is. Its own method, as is `boundLiteralLiftedBy`, so the lifting loop compiles small.
 @Suppress("LongParameterList")
 private fun citedTerms(
     state: PropagationState,
@@ -436,8 +436,8 @@ private fun int128Sign(v: Int128): Int = when {
     else -> 1
 }
 
-// How far the other terms' cited side may loosen while `c·x ⟨op⟩ s` still yields the bound [t] on x, in sum
-// units: `c·t + |c| − 1 + offset`, where [offset] is `−s` for a `≤` row and `s` for a `≥` row (with [c] negated).
+// How far the other terms' cited side may loosen while `c·x ⟨op⟩ s` still yields the bound `t` on x, in sum
+// units: `c·t + |c| − 1 + offset`, where `offset` is `−s` for a `≤` row and `s` for a `≥` row (with `c` negated).
 // Zero on overflow, which lifts nothing.
 private fun liftBudget(c: Long, t: Long, offset: Long): Long {
     if (mulOverflows(c, t)) return 0L

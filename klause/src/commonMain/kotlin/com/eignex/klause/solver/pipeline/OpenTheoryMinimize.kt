@@ -233,10 +233,10 @@ class OpenTheoryMinimizer internal constructor(
         }
     }.withSourceSemantics(source.semantics)
 
-    // [externalBound] is an objective value another arm has reached, read as each round starts: a round
+    // `externalBound` is an objective value another arm has reached, read as each round starts: a round
     // refutes the better of it and the descent's own incumbent. Refuting an external bound proves only that
-    // nothing beats that arm's value, reported as [OpenTheoryOptimum.Bounded] by
-    // [TerminationReason.SearchExhausted].
+    // nothing beats that arm's value, reported as `OpenTheoryOptimum.Bounded` by
+    // `TerminationReason.SearchExhausted`.
     internal fun descent(params: TheoryParams, externalBound: () -> BigInt? = { null }): Descent =
         Descent(params, externalBound)
 
@@ -272,8 +272,8 @@ class OpenTheoryMinimizer internal constructor(
                 search = round?.progress ?: state.progress(null),
             )
 
-        // Advances until a verdict, [global] firing, or the slice ending after [sliceWork] `openWork` units
-        // (when non-negative) or [sliceMillis]. Returns null while the descent is paused.
+        // Advances until a verdict, `global` firing, or the slice ending after `sliceWork` `openWork` units
+        // (when non-negative) or `sliceMillis`. Returns null while the descent is paused.
         fun runSlice(
             global: ExecutionControl,
             sliceMillis: Long,
@@ -506,7 +506,7 @@ class OpenTheoryMinimizer internal constructor(
     // What the descent prepares once: the prepared source, its closed model, and the plan selected with the row.
     private class Opening(val prepared: PreparedSource, val base: Problem, val boundedPlan: ComponentPlan)
 
-    // Whether the objective descends without limit through the branch [witness] lies in.
+    // Whether the objective descends without limit through the branch `witness` lies in.
     //
     // Asked of the model without the descent's own row. The row states that nothing feasible sits at the
     // incumbent or above it, which is a fact about where the descent has reached rather than one about the
@@ -553,7 +553,7 @@ class OpenTheoryMinimizer internal constructor(
     // This model plus the row in the shape ownership is selected from.
     //
     // The right-hand side, not the bound, is what the route reads, so the widest one a 64-bit row can
-    // state is what is planned under: an objective bound would shift it by [LinearObjective.constant],
+    // state is what is planned under: an objective bound would shift it by `LinearObjective.constant`,
     // and a shifted-light row would offer the difference fragment — the one route that could not hold a
     // row the descent later widens — a selection the descent goes on to invalidate.
     private fun Problem.boundedForPlanning(): Problem =
@@ -561,7 +561,7 @@ class OpenTheoryMinimizer internal constructor(
 
     private fun Problem.boundedBy(bound: BigInt): Problem = withObjectiveRow { boundRow(bound) }
 
-    // This model plus [row], or itself when the objective weights no column.
+    // This model plus `row`, or itself when the objective weights no column.
     //
     // A constant objective has nothing to descend and no row to bound it by: the model is decided as it
     // stands and every feasible assignment is optimal. That is also the one case where a plan selected

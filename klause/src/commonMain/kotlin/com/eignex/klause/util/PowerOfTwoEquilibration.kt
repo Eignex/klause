@@ -12,11 +12,11 @@ internal const val NO_SCALING_MAX_MAGNITUDE: Double = 5.0
 internal const val MIN_SCALE_EXPONENT = -1022
 internal const val MAX_SCALE_EXPONENT = 1022
 
-// Geometric power-of-two equilibration of the column-major matrix `(colPtr, rowIdx, values)` with [n] columns and
-// [m] rows: each pass rounds the largest scaled magnitude of every row, then of every column, to one. The exponents
-// accumulate in [rowExponents] and [columnExponents], so the scaled entry is `2^(p(i) + q(j)) a(i, j)`. Zero
+// Geometric power-of-two equilibration of the column-major matrix `(colPtr, rowIdx, values)` with `n` columns and
+// `m` rows: each pass rounds the largest scaled magnitude of every row, then of every column, to one. The exponents
+// accumulate in `rowExponents` and `columnExponents`, so the scaled entry is `2^(p(i) + q(j)) a(i, j)`. Zero
 // magnitudes never move an exponent, and a line holding a non-finite one keeps its exponent. Each column visit charges
-// its entries to [control] and polls it; false when [control] stopped the passes, leaving the exponents partial.
+// its entries to `control` and polls it; false when `control` stopped the passes, leaving the exponents partial.
 internal fun equilibrateByPowersOfTwo(
     n: Int,
     m: Int,
@@ -80,7 +80,7 @@ internal fun withinNoScalingWindow(minimumMagnitude: Double, maximumMagnitude: D
 
 // `round(log2(magnitude))` with ties up, from the bits alone so every platform's math library agrees: the binary
 // exponent, plus one once the significand reaches `sqrt(2)`, where its own logarithm reaches one half. A zero
-// magnitude reads [NO_MAGNITUDE] and a non-finite one [NON_FINITE].
+// magnitude reads `NO_MAGNITUDE` and a non-finite one `NON_FINITE`.
 private fun roundedBinaryLog(magnitude: Double): Int {
     if (magnitude == 0.0) return NO_MAGNITUDE
     if (!magnitude.isFinite()) return NON_FINITE

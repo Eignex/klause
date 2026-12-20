@@ -4,18 +4,15 @@ import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
-import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.subExact
 
-/**
- * Exact minimum-cost bipartite assignment over [Long] costs, the AllDifferent Lagrangian subproblem: each of
- * [numVars] variables takes a distinct value from `0 until numValues` among the options given by [addOption].
- *
- * Solved as successive-shortest-paths min-cost flow with SPFA (Bellman–Ford queue), so the negative option costs
- * Lagrangian multipliers produce are handled directly. An overflow surfaces as [CheckedLongOverflowException],
- * for the caller to skip the bound at this node.
- */
+// Exact minimum-cost bipartite assignment over `Long` costs, the AllDifferent Lagrangian subproblem: each of
+// `numVars` variables takes a distinct value from `0 until numValues` among the options given by `addOption`.
+//
+// Solved as successive-shortest-paths min-cost flow with SPFA (Bellman–Ford queue), so the negative option costs
+// Lagrangian multipliers produce are handled directly. An overflow surfaces as `CheckedLongOverflowException`,
+// for the caller to skip the bound at this node.
 internal class MinCostAssignment(private val numVars: Int, private val numValues: Int) {
     private val source = 0
     private val sink = 1

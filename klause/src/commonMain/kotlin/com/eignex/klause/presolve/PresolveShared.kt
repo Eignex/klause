@@ -97,7 +97,7 @@ internal object PresolveShared {
         // Substitutions and objective views append Boolean coordinates, so every existing
         // factor still addresses the same variable.
         numBoolVars: Int = problem.numBoolVars,
-        // Root deductions the [factors] alone do not imply, carried into the rebuild's own bake.
+        // Root deductions the `factors` alone do not imply, carried into the rebuild's own bake.
         seedDeductions: PropagationResult = PropagationResult.Implied.EMPTY,
         cancellation: ExecutionControl = problem.cancellation,
         realLower: DoubleArray = problem.realLower,
@@ -144,7 +144,7 @@ internal object PresolveShared {
         return g
     }
 
-    // Saturates to [Long.MAX_VALUE] on overflow; reads endpoints only.
+    // Saturates to `Long.MAX_VALUE` on overflow; reads endpoints only.
     fun maxIntSpan(problem: Problem): Long {
         var widest = 0L
         for (v in 0 until problem.numIntVars) {
@@ -166,7 +166,7 @@ internal object PresolveShared {
         return base
     }
 
-    // Whether [transform] is an automorphism of the constraint set. A factor it cannot map (null) fails.
+    // Whether `transform` is an automorphism of the constraint set. A factor it cannot map (null) fails.
     fun matchesMultiset(factors: List<Factor>, base: Map<StructuralKey, Int>, transform: (Factor) -> Factor?): Boolean {
         val counts = HashMap<StructuralKey, Int>(base.size)
         for (f in factors) {

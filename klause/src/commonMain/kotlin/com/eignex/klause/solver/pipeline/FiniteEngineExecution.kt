@@ -122,12 +122,12 @@ internal sealed class FiniteExecutionResult {
         val bestSample: Sample?,
         // Excludes route planning and worker construction.
         val elapsedMs: Long,
-        // On [FiniteExecutionVerdict.UNBOUNDED], the recession ray of the reals through [bestSample].
+        // On `FiniteExecutionVerdict.UNBOUNDED`, the recession ray of the reals through `bestSample`.
         val unboundedDirection: List<BigFraction>? = null,
         val nativeSourceResult: SolveResult? = null,
         val nativeSourceMinimum: MinimizeResult? = null,
         val terminationReason: TerminationReason? = null,
-        // On [FiniteExecutionVerdict.OPTIMAL] within the optimality gap, the proved working objective bound.
+        // On `FiniteExecutionVerdict.OPTIMAL` within the optimality gap, the proved working objective bound.
         val gapBound: Double? = null,
     ) : FiniteExecutionResult() {
         var completeSearchAdmitted: Boolean? = null

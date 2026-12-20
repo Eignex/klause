@@ -7,7 +7,7 @@ import com.eignex.klause.util.OriginCounts
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.storage.borrowBackingArray
 
-// Every learned constraint is stored as a [Propagator], so clauses and PB constraints share the policy columns
+// Every learned constraint is stored as a `Propagator`, so clauses and PB constraints share the policy columns
 // and forgetting machinery. Registration, lookup and pruning live in `ClauseDb.kt`.
 internal class LearnedClauseDb(
     // Gates binary-resolution minimization. Never decremented on forgetting, which only costs a no-op pass.

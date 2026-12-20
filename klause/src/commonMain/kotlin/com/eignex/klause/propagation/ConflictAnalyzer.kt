@@ -8,7 +8,7 @@ import com.eignex.util.numbers.toLongExact
 
 // First-UIP conflict analysis (J. P. Marques-Silva, K. A. Sakallah, "GRASP: A Search Algorithm for Propositional
 // Satisfiability", IEEE Trans. Computers 48(5), 1999, https://doi.org/10.1109/12.769433). This driver owns the
-// implication-graph walk and pivot selection along the pin trail; a [ConflictResolvent] owns folding reasons
+// implication-graph walk and pivot selection along the pin trail; a `ConflictResolvent` owns folding reasons
 // into the nogood. The graph spans Boolean variables and order literals uniformly, so non-clause forces are
 // resolved through rather than treated as leaves; a variable with null antecedents is a decision, assumption
 // or root fact.
@@ -218,7 +218,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     }
 
     // A failed PB resolution (unsupported reason or overflow) re-runs the conflict through the always-sound
-    // clause resolvent. [seedFactorId] is -1 for an external clause seed.
+    // clause resolvent. `seedFactorId` is -1 for an external clause seed.
     private fun analyzeFromSeed(seedReason: IntArray, currentLevel: Int, seedFactorId: Int = -1,
         integerProbe: Boolean = false): AnalysisResult {
         state.arithmeticLearningTrace?.record("analysis.seed", seedFactorId.toLong(), currentLevel.toLong())
@@ -394,8 +394,8 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     // The pivot scans are their own methods: inside the resolution loop each is a loop C2 would otherwise compile
     // the whole analysis again on-stack for.
 
-    // Position on the pin trail of the most recent frontier literal at [currentLevel], scanning down from
-    // [scanFrom], or -1.
+    // Position on the pin trail of the most recent frontier literal at `currentLevel`, scanning down from
+    // `scanFrom`, or -1.
     private fun trailPivotPosition(
         resolvent: ConflictResolvent,
         scanFrom: Int,
@@ -411,7 +411,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         return -1
     }
 
-    // A frontier atom at [currentLevel] absent from the pin trail, or -1.
+    // A frontier atom at `currentLevel` absent from the pin trail, or -1.
     private fun offTrailPivot(resolvent: ConflictResolvent, currentLevel: Int, numBoolVars: Int): Int {
         val offTrail = resolvent.offTrailFrontier
         for (k in 0 until offTrail.size) {
@@ -421,7 +421,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         return -1
     }
 
-    // A live literal at [currentLevel] with a reason to resolve through, or -1: one on the trail that the
+    // A live literal at `currentLevel` with a reason to resolve through, or -1: one on the trail that the
     // descending cursor passed before a reason cited it, or an atom off the trail.
     private fun explainedPivot(resolvent: ConflictResolvent, currentLevel: Int, numBoolVars: Int): Int {
         for (i in state.boolPinOrder.size - 1 downTo 0) {

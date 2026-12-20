@@ -293,7 +293,7 @@ internal class LinearAuthoritySession(
     }
 
     /**
-     * Warm-started float strong-branching probe of `x[column] <= split` and `x[column] >= split + 1`
+     * Warm-started float strong-branching probe of `x(column) <= split` and `x(column) >= split + 1`
      * capped at [iterationLimit] iterations per side, with zero exact certification.
      */
     fun probeFloatDirectional(

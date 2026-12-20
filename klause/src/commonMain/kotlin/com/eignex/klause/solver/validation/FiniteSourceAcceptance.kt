@@ -31,7 +31,7 @@ internal interface RealCompletionOptimization : AutoCloseable {
     // Work charged so far, across every call.
     val work: Long
 
-    // Runs rounds until the optimization ends, or until [shouldPause] holds or [workLimit] units have been charged by
+    // Runs rounds until the optimization ends, or until `shouldPause` holds or `workLimit` units have been charged by
     // this call. Safe checkpoints within rounds retain the same search and cumulative accounting.
     fun advance(
         cancellation: ExecutionControl,
@@ -47,7 +47,7 @@ internal sealed interface RealOptimizationStep {
     class Completed(val result: RealOptimizationResult) : RealOptimizationStep
 }
 
-// What a [RealCompletionOptimization] decides. Points hold every relation exactly.
+// What a `RealCompletionOptimization` decides. Points hold every relation exactly.
 internal sealed interface RealOptimizationResult {
     class Optimum(val reals: List<BigFraction>, val value: BigFraction) : RealOptimizationResult
 
@@ -56,8 +56,8 @@ internal sealed interface RealOptimizationResult {
 
     data object Refuted : RealOptimizationResult
 
-    // The minimum was not decided: a stop, a declining encoder, or an infimum the model does not attain. [incumbent]
-    // is the best point found, when there is one. A complete search that refuted everything below [infimum] states it:
+    // The minimum was not decided: a stop, a declining encoder, or an infimum the model does not attain. `incumbent`
+    // is the best point found, when there is one. A complete search that refuted everything below `infimum` states it:
     // the model attains no value at or below it, and attains values arbitrarily close above it.
     class Undecided(
         val incumbent: List<BigFraction>?,
@@ -68,7 +68,7 @@ internal sealed interface RealOptimizationResult {
 
 internal enum class RealOptimizationStop { WORK, ALLOCATION, DIMENSION, SCALAR, PIVOTS, TIME, CANCELLED }
 
-// A finite objective's coefficients over [count] real coordinates as exact costs, or null when one is not finite.
+// A finite objective's coefficients over `count` real coordinates as exact costs, or null when one is not finite.
 internal fun exactRealCosts(coefficients: DoubleArray, count: Int): List<BigFraction>? = List(count) { real ->
     if (real < coefficients.size) BigFraction.ofDouble(coefficients[real]) ?: return null else BigFraction.ZERO
 }

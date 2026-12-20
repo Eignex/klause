@@ -317,9 +317,6 @@ class MatrixParallelRowsTest {
 
     @Test
     fun `exact mode non-dyadic double promotion re-indexes surviving wide row for incremental reconcile`() {
-        // Row 0: 3*r0 + 6*r1 <= 1  (scale 3, normalized upper = 1/3 — non-dyadic at scale 1)
-        // Row 1: 1*r0 + 2*r1 >= 1/4  (scale 1, normalized lower = 1/4)
-        // Wait: 1/4 * 3 = 3/4 (dyadic at scale 3!). To force non-dyadic at BOTH scales:
         // Row 0: 3*r0 + 6*r1 <= 1 (normalized upper = 1/3; at scale 5 -> 5/3 non-dyadic)
         // Row 1: 5*r0 + 10*r1 >= 1 (normalized lower = 1/5; at scale 3 -> 3/5 non-dyadic)
         val problem = Problem(

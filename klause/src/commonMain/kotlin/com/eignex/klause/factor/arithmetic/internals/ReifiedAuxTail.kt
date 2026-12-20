@@ -4,7 +4,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.PropagationState
 
 // Pins the aux when the relation always or never holds on the current range; otherwise an assigned aux selects
-// the body propagation, which receives the aux pin as its extra antecedent. [extraPin] is a relation-specific
+// the body propagation, which receives the aux pin as its extra antecedent. `extraPin` is a relation-specific
 // early pin returning its result, or null when it does not apply.
 internal inline fun PropagationState.reifiedAuxTail(
     auxBoolVar: Int,

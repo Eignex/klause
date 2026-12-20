@@ -116,7 +116,7 @@ internal class RegularIncrementalState(
 
     private fun prune(state: PropagationState, lo: Int, hi: Int): Boolean {
         // Reachability reads every symbol each position still holds. With the undo log a position's reason is
-        // the graph cut [RegularExplainer] builds if analysis reads it; without one nothing reads reasons.
+        // the graph cut `RegularExplainer` builds if analysis reads it; without one nothing reads reasons.
         val coarse by lazy(LazyThreadSafetyMode.NONE) { collectHoleAndBoundAntecedents(state, seq) }
         for (i in lo..hi) {
             val d = state.intDomains[seq[i]]

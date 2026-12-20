@@ -9,14 +9,12 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 
-/**
- * Shared pseudocost store for branch-and-bound.
- *
- * Maintains running averages of objective gain per unit of fractionality, per column and direction
- * (down = `x <= floor`, up = `x >= ceil`), with no visit expiry and no agreement test, persisting
- * across restarts, incumbents, and cut rounds. Every strong-branching probe counts as an observation.
- * Unseen columns fall back to the global average across all observed columns (never declaration order).
- */
+// Shared pseudocost store for branch-and-bound.
+//
+// Maintains running averages of objective gain per unit of fractionality, per column and direction
+// (down = `x <= floor`, up = `x >= ceil`), with no visit expiry and no agreement test, persisting
+// across restarts, incumbents, and cut rounds. Every strong-branching probe counts as an observation.
+// Unseen columns fall back to the global average across all observed columns (never declaration order).
 internal class PseudocostStore(
     val reliabilityThreshold: Int = 8,
 ) {
@@ -73,7 +71,7 @@ internal class PseudocostStore(
     fun estimatedDownGain(column: Int, fraction: Double): Double = pseudocostDown(column) * fraction
     fun estimatedUpGain(column: Int, fraction: Double): Double = pseudocostUp(column) * (1.0 - fraction)
 
-    /** Achterberg product score: `max(d-, eps) * max(d+, eps)`. */
+    // Achterberg product score: `max(d-, eps) * max(d+, eps)`.
     fun score(downGain: Double, upGain: Double): Double =
         max(downGain, SCORE_EPS) * max(upGain, SCORE_EPS)
 
@@ -98,7 +96,7 @@ internal sealed interface BranchSelection {
         val source: BnbBranchSource,
     ) : BranchSelection
 
-    /** A strong-branching probe discovered both children infeasible (or one infeasible child tightened the node). */
+    // A strong-branching probe discovered both children infeasible (or one infeasible child tightened the node).
     data class DomainTightening(
         val boundChanges: List<BnbBoundChange>,
         val nodeInfeasible: Boolean,
@@ -108,12 +106,10 @@ internal sealed interface BranchSelection {
     data object None : BranchSelection
 }
 
-/**
- * Reliability pseudocost branching with LP-iteration-budgeted strong-branching probes.
- *
- * Works identically for exact and numerical (float) modes: probing delegates to [BnbNodeAdapter.probeColumn],
- * which runs warm-started float dual simplex under an iteration cap without exact certification.
- */
+// Reliability pseudocost branching with LP-iteration-budgeted strong-branching probes.
+//
+// Works identically for exact and numerical (float) modes: probing delegates to `BnbNodeAdapter.probeColumn`,
+// which runs warm-started float dual simplex under an iteration cap without exact certification.
 internal class ReliabilityBrancher(
     val store: PseudocostStore,
     private val config: BnbConfig,

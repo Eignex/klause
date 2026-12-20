@@ -3,7 +3,7 @@ package com.eignex.klause.lowering
 import com.eignex.klause.factor.table.Mdd
 import com.eignex.util.collections.LongArrayList
 
-// The sequence-independent structure of a plain [Mdd], shared by a group of identical diagrams. Transitions
+// The sequence-independent structure of a plain `Mdd`, shared by a group of identical diagrams. Transitions
 // are `(srcLocal, symbol, dstLocal)` records grouped by layer.
 internal class LayeredMddData(
     val numStatesPerLayer: IntArray,

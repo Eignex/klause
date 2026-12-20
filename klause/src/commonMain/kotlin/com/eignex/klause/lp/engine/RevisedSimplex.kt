@@ -21,7 +21,7 @@ import com.eignex.util.numbers.saturatedAdd
 import kotlin.math.abs
 import kotlin.time.TimeSource
 
-// Double-precision guides only; the authoritative bound comes from exact certification of [basis].
+// Double-precision guides only; the authoritative bound comes from exact certification of `basis`.
 internal class FloatLpResult(
     val basis: Basis,
     val objective: Double,
@@ -49,11 +49,11 @@ internal class FloatLpResult(
 // Updates folded into the basis before it is rebuilt; bounds fill and rounding drift.
 internal const val DEFAULT_REFACTOR_UPDATE_LIMIT: Int = 64
 
-// Bounded-variable dual simplex in revised form: a [BasisSolver] owns the factors and updates, and the columns stay
+// Bounded-variable dual simplex in revised form: a `BasisSolver` owns the factors and updates, and the columns stay
 // in sparse CSC. May return null (non-convergence, dual unboundedness, singular basis); candidates need independent
 // certification against the source. A basis is named by index into `columns`, fixed for the solver's lifetime, so a
-// pivot hands the solver the spike it already computed. [refactorUpdateLimit] caps updates beyond what the solver
-// advises through [BasisUpdate.REFACTORIZE]. [iterationLimit] (0 derives one from size) and [workLimit] (0 is
+// pivot hands the solver the spike it already computed. `refactorUpdateLimit` caps updates beyond what the solver
+// advises through `BasisUpdate.REFACTORIZE`. `iterationLimit` (0 derives one from size) and `workLimit` (0 is
 // unbounded) may truncate a solve: every dual iterate is dual-feasible, so stopping short still bounds, while a
 // truncated primal iterate is withheld.
 // Devex pricing and Harris's two-pass ratio test: P. M. J. Harris, "Pivot selection methods of the Devex LP code",
@@ -198,7 +198,7 @@ internal class RevisedSimplex(
     private val alphaValues = workspace.alphaValues
     private val reconcileQueue = workspace.reconcileQueue
 
-    // Logical columns explicit, so [basicVar] names exactly what the basis solver factorizes.
+    // Logical columns explicit, so `basicVar` names exactly what the basis solver factorizes.
     private var columns: SparseMatrix = initialMatrix?.also {
         require(initialScaling != null && it.matches(numerical))
     }?.columns ?: lpColumns(numerical)
@@ -431,7 +431,7 @@ internal class RevisedSimplex(
     }
 
     // One carrier per role: a solver may reuse the form it kept when its own vector comes back to
-    // [BasisSolver.update], which keeps an update at one FTRAN; a shared vector would defeat that.
+    // `BasisSolver.update`, which keeps an update at one FTRAN; a shared vector would defeat that.
     private val spikeVec = workspace.spikeVec
     private val pricingSpikeVec = workspace.pricingSpikeVec
     private val pivotEtaVec = workspace.pivotEtaVec
@@ -452,7 +452,7 @@ internal class RevisedSimplex(
     override var infeasibleRow: Int = -1
         private set
 
-    // ρ = B⁻ᵀeᵣ; null unless [solve] returned null on infeasibility.
+    // ρ = B⁻ᵀeᵣ; null unless `solve` returned null on infeasibility.
     override var infeasibleRay: DoubleArray? = null
         private set
 
@@ -582,7 +582,7 @@ internal class RevisedSimplex(
         work.add(columnNnz(j))
     }
 
-    // One transposed pass gives each column the bits [columnDot] would; a logical's unit entry makes it yᵢ.
+    // One transposed pass gives each column the bits `columnDot` would; a logical's unit entry makes it yᵢ.
     private fun columnProducts(y: DoubleArray): DoubleArray {
         val out = columnProductValues
         for (j in 0 until n) {
@@ -647,7 +647,7 @@ internal class RevisedSimplex(
     private var repairStop: BasisRepairStop? = null
     private var repairCallbackFailure: Throwable? = null
 
-    // A singular factorization goes to basis repair; [SimplexBasisRefactor.FAILED] leaves this engine unable to solve
+    // A singular factorization goes to basis repair; `SimplexBasisRefactor.FAILED` leaves this engine unable to solve
     // until a later call succeeds.
     private fun refactorize(reason: LpRefactorReason): SimplexBasisRefactor = profiled(SimplexProfilePhase.REFACTOR) {
         if (repairStop != null) {
@@ -922,7 +922,7 @@ internal class RevisedSimplex(
         return carrier.gather(out)
     }
 
-    // Left exactly as the solver filled it, so [foldPivot] can hand it back without another solve.
+    // Left exactly as the solver filled it, so `foldPivot` can hand it back without another solve.
     private fun spike(q: Int) {
         scatterColumn(q, spikeVec)
         chargeSolve(spikeVec, SimplexBasisOperation.ENTERING_FTRAN)
@@ -937,7 +937,7 @@ internal class RevisedSimplex(
     }
 
     // Ratio tests choosing by strictly better step, or lowest index under Bland's rule, resolve near-ties in visit
-    // order; reading densely keeps that ascending by row. [spikeVec] keeps the indexed form for [foldPivot].
+    // order; reading densely keeps that ascending by row. `spikeVec` keeps the indexed form for `foldPivot`.
     private fun spikeDense(q: Int, out: DoubleArray): DoubleArray {
         spike(q)
         return spikeVec.gather(out)
@@ -961,8 +961,8 @@ internal class RevisedSimplex(
         btranDensity = pivotEtaVec.density
     }
 
-    // [basicVar] must already name the new basis, since a rebuild here factorizes it. [withPivotEta] offers
-    // [pivotEtaVec], which a dual pivot has in hand and a primal one does not.
+    // `basicVar` must already name the new basis, since a rebuild here factorizes it. `withPivotEta` offers
+    // `pivotEtaVec`, which a dual pivot has in hand and a primal one does not.
     private fun foldPivot(r: Int, q: Int, leaving: Int, withPivotEta: Boolean): PivotFold {
         work.add(m)
         nnzB += columnNnz(q) - columnNnz(leaving)
@@ -1081,7 +1081,7 @@ internal class RevisedSimplex(
     }
 
     // An unenforced row's slack is pivoted into the basis and never leaves or re-enters, so the row only defines it.
-    // Only [enforced] and the rhs change between calls, so the kept factorization carries over. Sound only for an
+    // Only `enforced` and the rhs change between calls, so the kept factorization carries over. Sound only for an
     // all-zero objective, where every basis is dual-feasible; with nothing kept this is a cold start, whose all-slack
     // basis already has every unenforced slack basic.
     override fun resolveGated(enforced: BooleanArray): FloatLpResult? {
@@ -2378,7 +2378,7 @@ internal class RevisedSimplex(
         }
     }
 
-    // Leaves [optimalBasis] and [optimalPrimal] alone, so tableau cut generation declines on its own.
+    // Leaves `optimalBasis` and `optimalPrimal` alone, so tableau cut generation declines on its own.
     private fun truncated(
         beta: DoubleArray,
         checkedDuals: DoubleArray? = null,
@@ -2899,7 +2899,7 @@ internal class RevisedSimplex(
     }
 
     // False (cold start) on a mismatch, a rejected basis, or a status the bounds cannot seat. A singular warm
-    // factorization is caught by [solveCore]'s refactor fallback.
+    // factorization is caught by `solveCore`'s refactor fallback.
     private fun tryWarmStart(warm: Basis): Boolean {
         if (rejectedExactBasis?.contentEquals(warm.basicVars) == true) return false
         basisCaptureEligible = basisCaptureEligible && warm.captureEligible
@@ -2996,7 +2996,7 @@ internal class RevisedSimplex(
     // Phase 2 prices by Dantzig's rule, switching to Bland's after a degenerate stall (R. G. Bland, "New finite
     // pivoting rules for the simplex method", Math. Oper. Res. 2 (1977), https://doi.org/10.1287/moor.2.2.103), and an
     // entering variable that reaches its opposite bound first just flips. Null on any failure, so the caller falls
-    // back to the dual path; the result is certified downstream like [solve]'s.
+    // back to the dual path; the result is certified downstream like `solve`'s.
     override fun solvePrimal(warm: Basis?): FloatLpResult? {
         check(activeSolve == null) { "LP solve is suspended" }
         val progress = SolveProgress()

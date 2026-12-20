@@ -19,7 +19,7 @@ internal fun buildSuccWatches(succ: IntArray): IntArray {
 }
 
 // Strong-connectivity DFS shared by the circuit and subcircuit propagators, forward over live successor
-// domains or reverse over [rev]. A forward arc is followed only when [arcAllowed] holds, and [rev] must be
+// domains or reverse over `rev`. A forward arc is followed only when `arcAllowed` holds, and `rev` must be
 // pre-filtered the same way: a subcircuit self-loop is an opt-out, not a tour edge.
 internal inline fun PropagationState.circuitReachesAll(
     succ: IntArray,
@@ -82,7 +82,7 @@ internal fun PropagationState.cpGateShouldSkip(factorId: Int): Boolean {
 
 internal class PredChain(val head: Int, val length: Int, val cycleDetected: Boolean)
 
-// `pred(j) = i` iff `succ(i)` is fixed to `j`, -1 for none. A walk that loops back to its head or exceeds [n]
+// `pred(j) = i` iff `succ(i)` is fixed to `j`, -1 for none. A walk that loops back to its head or exceeds `n`
 // steps reports a cycle.
 internal fun walkPredChain(pred: IntArray, from: Int, n: Int): PredChain {
     var head = from

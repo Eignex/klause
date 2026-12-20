@@ -62,7 +62,7 @@ class Regular(
     }
 
     // The `seq` values are the symbols, so a value permutation permutes the symbol axis:
-    // `δ'(q, valueMap(s)) = δ(q, s)`. Null unless [valueMap] permutes `1..alphabetSize`.
+    // `δ'(q, valueMap(s)) = δ(q, s)`. Null unless `valueMap` permutes `1..alphabetSize`.
     override fun remapValues(valueMap: (Long) -> Long): Factor? {
         val target = IntArray(alphabetSize + 1)
         val seen = BooleanArray(alphabetSize + 1)

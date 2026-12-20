@@ -23,7 +23,6 @@ import com.eignex.klause.lp.engine.ResumableLpSolver
 import com.eignex.klause.lp.engine.RevisedSimplex
 import com.eignex.klause.lp.engine.TableauCutSolver
 import com.eignex.klause.lp.engine.ceilLong
-import com.eignex.klause.lp.engine.certifiedTightObjectiveLowerBound
 import com.eignex.klause.lp.engine.certifyLpBoundOnly
 import com.eignex.klause.lp.engine.certifyLpIntegerBoundOnly
 import com.eignex.klause.lp.engine.hasIntegralObjective
@@ -42,10 +41,8 @@ import kotlin.math.nextDown
 import kotlin.math.round
 import kotlin.time.TimeSource
 
-/**
- * The sound global objective lower bound at the root ([certifiedTightObjectiveLowerBound]) with the
- * harvested cuts, or NaN when the relaxation is empty, not optimal or overflows.
- */
+// The sound global objective lower bound at the root (`certifiedTightObjectiveLowerBound`) with the
+// harvested cuts, or NaN when the relaxation is empty, not optimal or overflows.
 internal fun LpEngine.rootLpRelaxationBound(
     relaxer: CpToLpRelaxation,
     globalCuts: List<Cut>,

@@ -8,15 +8,12 @@ import com.eignex.klause.solver.incumbent.ModelEvidence
 import com.eignex.klause.solver.incumbent.ModelEvidenceVerifier
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
-import com.eignex.kumulant.core.Concurrency
 import com.eignex.util.concurrent.Mutex
 
-/**
- * The cross-arm objective lower bound of one minimisation portfolio: the maximum of the global lower bounds the
- * arms prove. With the pool's best incumbent it lets the executor prove optimality across arms, an arm with a good
- * incumbent and one with a strong bound closing the gap together, without any arm transferring
- * incumbent-relative deductions. The [lock] comes from the executor's [Concurrency].
- */
+// The cross-arm objective lower bound of one minimisation portfolio: the maximum of the global lower bounds the
+// arms prove. With the pool's best incumbent it lets the executor prove optimality across arms, an arm with a good
+// incumbent and one with a strong bound closing the gap together, without any arm transferring
+// incumbent-relative deductions. The `lock` comes from the executor's `Concurrency`.
 internal class SharedObjectiveBound(
     private val lock: Mutex = Mutex(concurrent = false),
     private val identity: ModelIdentity? = null,

@@ -1721,7 +1721,7 @@ internal class MatrixParallelRows {
         return !scan.stopped
     }
 
-    // Returns true if entry [a]'s upper side is at least as tight as [b]'s upper side in both nominal and slack bands.
+    // Returns true if entry `a`'s upper side is at least as tight as `b`'s upper side in both nominal and slack bands.
     private fun dominatesUpperNumerical(a: DoubleEntry, b: DoubleEntry, relTolZero: Boolean): Boolean {
         if (a.absScale == b.absScale) {
             val tighter = a.upper < b.upper || (a.upper == b.upper && (a.upperStrict || !b.upperStrict))

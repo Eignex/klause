@@ -19,7 +19,7 @@ internal enum class LpReplaySolverKind(val wireCode: Int) {
 }
 
 // A replay creates exactly one engine; persistent events reuse its basis and factors, while a portable warm start
-// holds only basis columns and statuses. [cancellationPollLimit] is the initial deterministic token, zero meaning
+// holds only basis columns and statuses. `cancellationPollLimit` is the initial deterministic token, zero meaning
 // never cancel; a rebind replaces it only when that event carries an explicit override.
 internal class LpReplaySettings(
     val label: String,
@@ -476,7 +476,7 @@ internal class LpCapture internal constructor(
     val model: LpCapturedModel,
     val events: List<LpReplayEvent>,
 ) {
-    // Every nested array was copied by [capture], so later mutations cannot alter these bytes.
+    // Every nested array was copied by `capture`, so later mutations cannot alter these bytes.
     fun encode(): ByteArray {
         validateFormat()
         val out = CaptureWriter()

@@ -37,7 +37,7 @@ class SearchRun internal constructor(
     private var sawIndeterminate = false
     private var indeterminateCause: SearchStopCause? = null
 
-    // Whether the last [applyLearnedConflict] call reached its backjump, so the conflict that produced it is spent.
+    // Whether the last `applyLearnedConflict` call reached its backjump, so the conflict that produced it is spent.
     private var learnedApplied = false
     private var resumeAfterSolution = false
     private var lastModel: AssembledSearchModel? = null

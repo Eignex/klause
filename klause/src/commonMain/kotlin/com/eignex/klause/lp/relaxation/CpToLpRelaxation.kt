@@ -1,16 +1,11 @@
 package com.eignex.klause.lp.relaxation
 
-import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.arithmetic.hasLiveLpCoefficients
-import com.eignex.klause.factor.bool.Cardinality
-import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.circuit.Circuit
-import com.eignex.klause.factor.global.GlobalCardinality
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -25,10 +20,8 @@ import com.eignex.klause.lp.LinearLpProjection
 import com.eignex.klause.lp.LpAuxiliaryColumn
 import com.eignex.klause.lp.NumericalLinearRange
 import com.eignex.klause.lp.NumericalLinearRow
-import com.eignex.klause.lp.RelaxationBuilder
 import com.eignex.klause.lp.SharedIndexChoices
 import com.eignex.klause.lp.cut.CircuitArcModel
-import com.eignex.klause.lp.cut.CircuitSeparator
 import com.eignex.klause.lp.cut.SourceCut
 import com.eignex.klause.lp.cut.orNull
 import com.eignex.klause.lp.emitLpRelaxation
@@ -36,7 +29,6 @@ import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutAuxiliaryDefinition
 import com.eignex.klause.lp.engine.CutProvenance
 import com.eignex.klause.lp.engine.LpBuilder
-import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpRowPremises
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.Sense
@@ -64,36 +56,34 @@ import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.subExact
 import kotlin.time.TimeSource
 
-/**
- * Walks `Problem.factors` and emits an [LpModel] relaxation for the LP-emittable factor types,
- * pulling variable bounds live from the current search node.
- *
- * ## What is encoded
- *  - [Linear]: unconditional rows (`LE`/`GE`/`EQ` mapped directly; `NE` skipped) and reified indicator
- *    rows via tight big-M.
- *  - [Cardinality], [Clause], [PseudoBoolean]: linear rows over the Boolean fan-in. A positive
- *    literal contributes `x_b`, a negative literal `1 − x_b`; the constant folds into the row's
- *    right-hand side.
- *  - [ArrayMinMax]: the extremum's envelope — `result ≥ xs(i)` for `max`, `result ≤ xs(i)` for
- *    `min`, one row per operand. Sound; the tight face (result equals some operand) is not a
- *    single LP cut, so only the envelope side is emitted.
- *  - The [LinearObjective] (always minimization): a cost on each variable's column. Every variable
- *    with a nonzero objective coefficient gets a column even if no constraint mentions it, so the
- *    LP objective is the complete relaxed objective and its optimum is a valid bound.
- *
- * The column-heavy hulls (Element, Table, NValue, Regular, Mdd, GCC counts, Circuit arcs, the
- * scheduling rows, McCormick products, Boolean RLT) are each gated by a constructor flag.
- *
- * ## What is skipped
- *  Factors without an LP projection (AllDifferent and the other hard globals) contribute nothing; they
- *  are handled by cut generation or Lagrangian relaxation. A missing constraint only loosens the
- *  relaxation, it never makes the bound unsound.
- *
- * ## Live bounds
- *  Integer columns take `[min, max]` from [RelaxationDomains.intDomain]; a Boolean column takes
- *  `[1, 1]` / `[0, 0]` when its variable is already pinned this node, else `[0, 1]`. Pinning a
- *  Boolean column collapses every big-M indicator that mentions it to the exact constraint.
- */
+// Walks `Problem.factors` and emits an `LpModel` relaxation for the LP-emittable factor types,
+// pulling variable bounds live from the current search node.
+//
+// What is encoded:
+//  - `Linear`: unconditional rows (`LE`/`GE`/`EQ` mapped directly; `NE` skipped) and reified indicator
+//    rows via tight big-M.
+//  - `Cardinality`, `Clause`, `PseudoBoolean`: linear rows over the Boolean fan-in. A positive
+//    literal contributes `x_b`, a negative literal `1 − x_b`; the constant folds into the row's
+//    right-hand side.
+//  - `ArrayMinMax`: the extremum's envelope — `result ≥ xs(i)` for `max`, `result ≤ xs(i)` for
+//    `min`, one row per operand. Sound; the tight face (result equals some operand) is not a
+//    single LP cut, so only the envelope side is emitted.
+//  - The `LinearObjective` (always minimization): a cost on each variable's column. Every variable
+//    with a nonzero objective coefficient gets a column even if no constraint mentions it, so the
+//    LP objective is the complete relaxed objective and its optimum is a valid bound.
+//
+// The column-heavy hulls (Element, Table, NValue, Regular, Mdd, GCC counts, Circuit arcs, the
+// scheduling rows, McCormick products, Boolean RLT) are each gated by a constructor flag.
+//
+// What is skipped:
+//  Factors without an LP projection (AllDifferent and the other hard globals) contribute nothing; they
+//  are handled by cut generation or Lagrangian relaxation. A missing constraint only loosens the
+//  relaxation, it never makes the bound unsound.
+//
+// Live bounds:
+//  Integer columns take `[min, max]` from `RelaxationDomains.intDomain`; a Boolean column takes
+//  `[1, 1]` / `[0, 0]` when its variable is already pinned this node, else `[0, 1]`. Pinning a
+//  Boolean column collapses every big-M indicator that mentions it to the exact constraint.
 internal class CpToLpRelaxation(
     private val problem: Problem,
     private val objective: LinearObjective?,
@@ -114,23 +104,23 @@ internal class CpToLpRelaxation(
     private val regularHull: Boolean = false,
     // Layered flow hull of the accepting paths, so a cost-MDD's cost variable gets an exact lower bound.
     private val mddHull: Boolean = false,
-    /** One-hot selector model for each count-variable [GlobalCardinality], an exact count bound;
-     *  O(Σ|domain|) columns. */
+    // One-hot selector model for each count-variable `GlobalCardinality`, an exact count bound;
+    // O(Σ|domain|) columns.
     private val gccCountHull: Boolean = false,
     // Only the factors touching LP-only real columns. Propagation already enforces the Boolean/integer
     // structure, so for a feasibility prune clause rows add no strength and only grow the basis.
     private val realResidual: Boolean = false,
-    /** Arc-indicator relaxation of each [Circuit]; a non-sub circuit also records a [CircuitArcModel] for
-     *  [CircuitSeparator]'s subtour cuts (a subcircuit's cutset structure differs). O(arcs) columns. */
+    // Arc-indicator relaxation of each `Circuit`; a non-sub circuit also records a `CircuitArcModel` for
+    // `CircuitSeparator`'s subtour cuts (a subcircuit's cutset structure differs). O(arcs) columns.
     private val circuitArcs: Boolean = false,
-    /** McCormick envelope of each [Product] `result = a·b`; four rows per product. */
+    // McCormick envelope of each `Product` `result = a·b`; four rows per product.
     private val productMcCormick: Boolean = false,
     private val booleanRlt: Boolean = false,
-    /** Tight face of each [ArrayMinMax] in big-M form: one-hot selectors force `result = xs(i)`, bounding
-     *  the extremum from the tight side as well as the envelope side. O(|xs|) columns.
-     *  Anderson, Huchette, Ma, Tjandraatmadja and Vielma, "Strong mixed-integer programming
-     *  formulations for trained neural networks", Math. Programming 183 (2020),
-     *  https://doi.org/10.1007/s10107-020-01474-5. */
+    // Tight face of each `ArrayMinMax` in big-M form: one-hot selectors force `result = xs(i)`, bounding
+    // the extremum from the tight side as well as the envelope side. O(|xs|) columns.
+    // Anderson, Huchette, Ma, Tjandraatmadja and Vielma, "Strong mixed-integer programming
+    // formulations for trained neural networks", Math. Programming 183 (2020),
+    // https://doi.org/10.1007/s10107-020-01474-5.
     private val linMaxTightFace: Boolean = false,
     internal val auxiliarySources: LpAuxiliarySources = LpAuxiliarySources(),
     deferred: Boolean = false,
@@ -407,7 +397,7 @@ internal class CpToLpRelaxation(
 
     private fun touchesReals(factor: Factor): Boolean = factor.variables.reals.isNotEmpty()
 
-    /** Per-build state; the [RelaxationBuilder] each factor projection emits into. */
+    // Per-build state; the `RelaxationBuilder` each factor projection emits into.
     private inner class Assembler(
         private val domains: RelaxationDomains,
         private val gated: Boolean = false,

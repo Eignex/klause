@@ -70,13 +70,11 @@ import kotlin.math.floor
 import kotlin.math.nextUp
 import kotlin.math.round
 
-/**
- * Pluggable finite-domain propagation and LP adapter for [BnbEngine].
- *
- * Bridges [PropagationSession], [CpToLpRelaxation], [BnbNodeLpDriver], unified `lp/cut` separators,
- * reduced-cost fixing, LP-guided rounding heuristics, and [LeafRealSolver] onto the modular B&B engine.
- * In numerical mode (`solveContext.numericalDeductions == true`), performs zero exact certification.
- */
+// Pluggable finite-domain propagation and LP adapter for `BnbEngine`.
+//
+// Bridges `PropagationSession`, `CpToLpRelaxation`, `BnbNodeLpDriver`, unified `lp/cut` separators,
+// reduced-cost fixing, LP-guided rounding heuristics, and `LeafRealSolver` onto the modular B&B engine.
+// In numerical mode (`solveContext.numericalDeductions == true`), performs zero exact certification.
 internal class FiniteBnbAdapter(
     val problem: BakedProblem,
     val objective: LinearObjective,
@@ -481,11 +479,9 @@ internal class FiniteBnbAdapter(
         return Double.NEGATIVE_INFINITY to null
     }
 
-    /**
-     * Bounded root cut rounds through unified `lp/cut` (structural separators + [ModelCutSeparator]
-     * Gomory/MIR/c-MIR/`{0, 1/2}`), appending global cuts permanently to `driver.solver` and
-     * re-solving warm-started.
-     */
+    // Bounded root cut rounds through unified `lp/cut` (structural separators + `ModelCutSeparator`
+    // Gomory/MIR/c-MIR/`{0, 1/2}`), appending global cuts permanently to `driver.solver` and
+    // re-solving warm-started.
     @Suppress("CyclomaticComplexMethod", "LongMethod")
     override fun separateRootCuts(
         node: BnbNode,
@@ -1175,10 +1171,8 @@ internal class FiniteBnbAdapter(
         private const val ROOT_CUT_SLICE_FRACTION = 0.4
         private const val TAILING_OFF_REL = 1e-5
 
-        /**
-         * Attempt to open a [FiniteBnbAdapter] for [problem] + [objective]. Distinguishes proven root
-         * infeasibility from models whose LP relaxation cannot be emitted.
-         */
+        // Attempt to open a `FiniteBnbAdapter` for `problem` + `objective`. Distinguishes proven root
+        // infeasibility from models whose LP relaxation cannot be emitted.
         @Suppress("LongParameterList")
         fun open(
             problem: BakedProblem,

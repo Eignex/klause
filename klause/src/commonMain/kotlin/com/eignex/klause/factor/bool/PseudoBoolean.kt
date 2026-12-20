@@ -95,9 +95,9 @@ class PseudoBoolean private constructor(
     private fun remapTerms(mapping: VarRemap): PseudoBooleanTerms =
         (authoredTerms ?: PseudoBooleanTerms(literals, constants)).remap(mapping)
 
-    // Unit weights make the row a [Cardinality], sharing its counting propagator and dedup. A vacuous bound
+    // Unit weights make the row a `Cardinality`, sharing its counting propagator and dedup. A vacuous bound
     // drops the factor; an infeasible one is left to propagation. Mixed-polarity literals carry over since
-    // [Cardinality] counts literals, not variables.
+    // `Cardinality` counts literals, not variables.
     override fun structuralReduce(domains: Array<IntDomain>): FactorReduction {
         val c = integerConstants ?: return Unchanged
         if ((0 until size).any { c.coeff(it) != 1L }) return Unchanged

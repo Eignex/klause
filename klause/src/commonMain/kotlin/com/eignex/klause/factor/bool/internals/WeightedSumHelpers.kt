@@ -494,7 +494,7 @@ internal fun propagatePbBounds(
         PbOp.EQ -> if (sumLo > bound || sumHi < bound) return false
     }
     // Snapshot the pre-fire assignment lazily on the first forced literal so later pins in the same
-    // fire cite only the pre-fire state that produced [sumLo]/[sumHi].
+    // fire cite only the pre-fire state that produced `sumLo`/`sumHi`.
     var assignedSnapshot: ByteArray? = null
     var snapshotHasDuplicates = false
     val needsAntecedents = state.needsBoolPinAntecedents

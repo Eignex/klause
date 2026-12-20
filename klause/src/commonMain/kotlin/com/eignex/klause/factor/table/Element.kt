@@ -30,7 +30,7 @@ internal sealed interface ElementEntries {
         override val isReal: Boolean get() = false
         override val isVars: Boolean get() = false
 
-        // A constant-array remap leaves [values] untouched, so its key fragment is carried across remaps,
+        // A constant-array remap leaves `values` untouched, so its key fragment is carried across remaps,
         // keeping the O(|arr|) encode out of symmetry refinement's per-round hot path.
         fun keyWords(): LongArray = cachedKey ?: StructuralKey.words {
             long(values.size.toLong())
@@ -171,7 +171,7 @@ class Element private constructor(
         )
     }
 
-    // A unit-scale shift of the index folds into [indexOffset]. A scaled index would reindex the array, and `x`
+    // A unit-scale shift of the index folds into `indexOffset`. A scaled index would reindex the array, and `x`
     // must appear only as the index so the rewrite removes every occurrence.
     override fun substituteAffine(x: Int, scale: Int, offset: Int, replacement: Int): Factor? {
         if (entries.isReal || x != idx || scale != 1 || x == result) return null
@@ -240,8 +240,8 @@ class Element private constructor(
         )
     }
 
-    // A constant array is embedded in the key but is not part of [intVars], so its size must be added
-    // explicitly; a variable array is already counted via [intVars].
+    // A constant array is embedded in the key but is not part of `intVars`, so its size must be added
+    // explicitly; a variable array is already counted via `intVars`.
     override val structuralKeyWeight: Int
         get() = when (entries) {
             is ElementEntries.RealVars, is ElementEntries.RealConstants ->

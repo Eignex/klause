@@ -122,7 +122,7 @@ internal class DiffnPropagator(
             moved(payload[1], lower = payload[2] == 1, bound = bound)
         }.literals()
 
-    // Rectangle origins and compulsory parts as of [atTrail] along one axis ([xAxis] primary), with the literals a
+    // Rectangle origins and compulsory parts as of `atTrail` along one axis (`xAxis` primary), with the literals a
     // reason over them collects.
     private inner class Region(
         val state: PropagationState,
@@ -212,7 +212,7 @@ internal class DiffnPropagator(
             }
         }
 
-        // [i]'s origin moved to [bound] ([lower]) past columns it could not take.
+        // `i`'s origin moved to `bound` (`lower`) past columns it could not take.
         fun moved(i: Int, lower: Boolean, bound: Long) {
             if (lower) {
                 ge(pos[i], lo(pos[i]))
@@ -223,7 +223,7 @@ internal class DiffnPropagator(
             }
         }
 
-        // [i] has no column left: every column of its range is blocked.
+        // `i` has no column left: every column of its range is blocked.
         fun stuck(i: Int) {
             ge(pos[i], lo(pos[i]))
             le(pos[i], hi(pos[i]))
@@ -310,7 +310,7 @@ internal class DiffnPropagator(
             return false
         }
 
-        // An origin move, recorded for [explain]; it rests on the compulsory parts that blocked the skipped columns.
+        // An origin move, recorded for `explain`; it rests on the compulsory parts that blocked the skipped columns.
         private fun movedReason(i: Int, lower: Boolean, bound: Long): IntArray? {
             if (state.currentLevel == 0) return null
             if (!state.undoLogging) return now().apply { moved(i, lower, bound) }.literals()

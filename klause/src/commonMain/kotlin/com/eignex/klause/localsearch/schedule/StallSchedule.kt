@@ -3,7 +3,7 @@ package com.eignex.klause.localsearch.schedule
 // Stalled after `afterStall` applied moves without a strict cost drop while still infeasible; the driver
 // then enables the stall-gated move sources and the noise level switches to `stallNoise`. A weight bump
 // does not reset the window, so it measures true no-progress. The round hooks are inert because the
-// window needs the engine step, which only [update] carries.
+// window needs the engine step, which only `update` carries.
 internal class StallSchedule(
     private val afterStall: Int,
     private val baseNoise: Double,

@@ -23,11 +23,11 @@ import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.subExact
 
-// CP propagator for [Cumulative]: energetic reasoning, profile-based height pruning, Θ-tree edge-finding
+// CP propagator for `Cumulative`: energetic reasoning, profile-based height pruning, Θ-tree edge-finding
 // in both directions, and time-tabling.
 //
 // Each deduction cites only the tasks it rests on, recorded lazily and built when conflict analysis reads it
-// from the bounds as they stood ([explain]): a time-table shave the compulsory parts that block the skipped
+// from the bounds as they stood (`explain`): a time-table shave the compulsory parts that block the skipped
 // starts, an edge-finding bound the set that must precede the task and the subset that sets the bound, an
 // energetic bound the tasks inside its window, a height bound the compulsory parts stacked on its peak.
 // Bounds are cited only as far as the deduction needs them, and each failure records its own reason.
@@ -84,7 +84,7 @@ internal class CumulativePropagator(
 
     private fun now(state: PropagationState) = View(state, state.undo.size, state.currentLevel)
 
-    // A deduction's reason, recorded for [explain] to build from [payload] if analysis reads it.
+    // A deduction's reason, recorded for `explain` to build from `payload` if analysis reads it.
     private fun reasonFor(state: PropagationState, payload: IntArray): IntArray? = when {
         state.currentLevel == 0 -> null
 
@@ -104,7 +104,7 @@ internal class CumulativePropagator(
         return false
     }
 
-    // Tightening variable [v] failed against its other bound or a hole: the deduction's reason plus [v]'s domain.
+    // Tightening variable `v` failed against its other bound or a hole: the deduction's reason plus `v`'s domain.
     private fun failTighten(state: PropagationState, v: Int, payload: IntArray): Boolean = fail(state) {
         explainPayload(payload)
         domainOf(v)
@@ -454,7 +454,7 @@ internal class CumulativePropagator(
         return true
     }
 
-    // The tasks' bounds, demands and presence as of [atTrail], with the literals a reason collects.
+    // The tasks' bounds, demands and presence as of `atTrail`, with the literals a reason collects.
     private inner class View(val state: PropagationState, val atTrail: Int, val atLevel: Int) {
         private val seen = IntHashSet()
         private val out = IntArrayList()
@@ -521,7 +521,7 @@ internal class CumulativePropagator(
             bound(v, false, d.max)
         }
 
-        // Task [k] runs over time [t] with at least its least height.
+        // Task `k` runs over time `t` with at least its least height.
         private fun covers(k: Int, t: Long) {
             task(k)
             durGe(k, durMin(k))
@@ -533,7 +533,7 @@ internal class CumulativePropagator(
         private fun coversPoint(k: Int, t: Long): Boolean =
             present(k) && durMin(k) > 0 && resMin(k) > 0 && lst(k) <= t && t < est(k) + durMin(k)
 
-        // The compulsory parts at [t], apart from [except]'s, load the resource past [room]: cite the tallest of
+        // The compulsory parts at `t`, apart from `except`'s, load the resource past `room`: cite the tallest of
         // them until they do, and the capacity they exceed.
         fun overloadAt(t: Long, except: Int, room: Long = capMax()) {
             val covering = IntArrayList()
@@ -549,7 +549,7 @@ internal class CumulativePropagator(
             capLe(capMax())
         }
 
-        // Task [i]'s start moved to [bound] ([lower]) because each start it skipped overloads the profile. When it
+        // Task `i`'s start moved to `bound` (`lower`) because each start it skipped overloads the profile. When it
         // retains a start after moving by at most its duration, the surviving placement isolates the point
         // blocking the last skipped start; otherwise every compulsory part meeting a skipped placement is cited.
         fun shaveReason(i: Int, lower: Boolean, bound: Long) {
@@ -603,7 +603,7 @@ internal class CumulativePropagator(
             return tasks.toIntArray()
         }
 
-        // Task [k] lies in the window from [from] to [tau] with at least its least energy.
+        // Task `k` lies in the window from `from` to `tau` with at least its least energy.
         private fun inWindow(k: Int, from: Long, tau: Long) {
             task(k)
             durGe(k, durMin(k))
@@ -613,7 +613,7 @@ internal class CumulativePropagator(
             startLe(k, tau - durMin(k))
         }
 
-        // The est-suffix of [set] that maximizes `C·est + energy`, as its threshold and members.
+        // The est-suffix of `set` that maximizes `C·est + energy`, as its threshold and members.
         private fun envelopeSubset(set: IntArray, cap: Long): Pair<Long, IntArray> {
             val order = argsortBy(set.size) { a, b -> est(set[b]).compareTo(est(set[a])) }
             val sorted = IntArray(set.size) { set[order[it]] }
@@ -633,16 +633,16 @@ internal class CumulativePropagator(
             return bestEst to subset.toIntArray()
         }
 
-        // The tasks completing by [tau] carry more energy than the capacity can place after their threshold.
+        // The tasks completing by `tau` carry more energy than the capacity can place after their threshold.
         fun thetaOverload(tau: Long) {
             val (e, subset) = envelopeSubset(theta(tau, -1), capMax())
             for (k in subset) inWindow(k, e, tau)
             capLe(capMax())
         }
 
-        // [i] ends after every task of a set completing by [tau]: with it, an est-suffix of the set overflows the
-        // capacity up to [tau]. Its new earliest start is the one an est-suffix of that set's energy beyond what
-        // fits beside [i] forces.
+        // `i` ends after every task of a set completing by `tau`: with it, an est-suffix of the set overflows the
+        // capacity up to `tau`. Its new earliest start is the one an est-suffix of that set's energy beyond what
+        // fits beside `i` forces.
         fun edgeReason(i: Int, tau: Long) {
             val cap = capMax()
             val c = resMin(i)
@@ -680,8 +680,8 @@ internal class CumulativePropagator(
             for (p in 0..bestAt) inWindow(byEstDesc[p], from, bestEnd)
         }
 
-        // The tasks inside `[xMin, xMax]` carry their least energy there: it bounds [i]'s height or duration by
-        // what is left ([kind]), the capacity from below, or overloads the window.
+        // The tasks inside `[xMin, xMax]` carry their least energy there: it bounds `i`'s height or duration by
+        // what is left (`kind`), the capacity from below, or overloads the window.
         fun energyReason(i: Int, kind: Int, xMin: Long, xMax: Long) {
             for (k in 0 until n) {
                 if (k == i || !present(k) || durMin(k) <= 0 || resMin(k) < 0) continue
@@ -702,7 +702,7 @@ internal class CumulativePropagator(
             if (kind == RESOURCE) durGe(i, durMin(i)) else resGe(i, resMin(i))
         }
 
-        // [i]'s height is bounded by the tallest stack of compulsory parts over its own compulsory part.
+        // `i`'s height is bounded by the tallest stack of compulsory parts over its own compulsory part.
         fun heightReason(i: Int) {
             val lo = lst(i)
             val hi = est(i) + durMin(i) - 1

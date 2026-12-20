@@ -188,7 +188,7 @@ private fun LinearRow.splitColumns(builder: RelaxationBuilder): WideSplit? {
     return WideSplit(nonNegative, straddling, plusUpper, minusUpper)
 }
 
-// A straddling column is split as `x = x⁺ − x⁻`; the part handles exist only after [seat].
+// A straddling column is split as `x = x⁺ − x⁻`; the part handles exist only after `seat`.
 private class WideSplit(
     private val nonNegative: BooleanArray,
     private val straddling: BooleanArray,

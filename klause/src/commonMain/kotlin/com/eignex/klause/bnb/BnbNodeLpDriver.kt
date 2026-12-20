@@ -14,11 +14,9 @@ import com.eignex.klause.lp.engine.validFor
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
-/**
- * Manages LCA-based synchronization of an [LpScopedSolver] with [BnbNode]s (applying Boolean, integer,
- * and real column `[l, u]` box updates alongside scoped local linear rows), parent-warm-started node
- * LP solves, and LP-iteration-budgeted float strong-branching probes.
- */
+// Manages LCA-based synchronization of an `LpScopedSolver` with `BnbNode`s (applying Boolean, integer,
+// and real column `[l, u]` box updates alongside scoped local linear rows), parent-warm-started node
+// LP solves, and LP-iteration-budgeted float strong-branching probes.
 internal class BnbNodeLpDriver(
     val solver: LpScopedSolver,
 ) : AutoCloseable {
@@ -29,10 +27,8 @@ internal class BnbNodeLpDriver(
 
     val currentDepth: Int get() = solver.state.depth
 
-    /**
-     * Synchronize [solver] from its currently loaded node to [target] via their lowest common ancestor.
-     * Returns `false` if a bound conflict made [target] infeasible, or null if stopped/declined.
-     */
+    // Synchronize `solver` from its currently loaded node to `target` via their lowest common ancestor.
+    // Returns `false` if a bound conflict made `target` infeasible, or null if stopped/declined.
     fun syncTo(
         target: BnbNode,
         extraBounds: List<BnbBoundChange> = emptyList(),
@@ -77,7 +73,7 @@ internal class BnbNodeLpDriver(
         return true
     }
 
-    /** Apply additional tightened bounds or local rows at the currently synced node's scope. */
+    // Apply additional tightened bounds or local rows at the currently synced node's scope.
     fun applyNodeEdits(
         boundChanges: List<BnbBoundChange>,
         localRows: List<BnbLocalRow>,
@@ -129,10 +125,8 @@ internal class BnbNodeLpDriver(
         return solver.state.conflict == null
     }
 
-    /**
-     * Solve the currently synced node LP, reusing the live LU factorization on a direct plunge from
-     * `node.parent` and warm-starting from [warm] on a tree jump.
-     */
+    // Solve the currently synced node LP, reusing the live LU factorization on a direct plunge from
+    // `node.parent` and warm-starting from `warm` on a tree jump.
     fun solveCurrentFloat(
         node: BnbNode,
         warm: Basis?,
@@ -154,10 +148,8 @@ internal class BnbNodeLpDriver(
         return solver.lastFloatTermination to attempt?.second
     }
 
-    /**
-     * Probe `x[column] <= floorValue` and `x[column] >= floorValue + 1` via warm-started float dual
-     * simplex capped at [iterationLimit] iterations per side. Runs no exact certification.
-     */
+    // Probe `x[column] <= floorValue` and `x[column] >= floorValue + 1` via warm-started float dual
+    // simplex capped at `iterationLimit` iterations per side. Runs no exact certification.
     fun probeColumnFloat(
         column: Int,
         floorValue: Long,
@@ -247,7 +239,7 @@ internal class BnbNodeLpDriver(
         }
     }
 
-    /** Reset tracked synced path after root cuts or model compaction change the base LP layout. */
+    // Reset tracked synced path after root cuts or model compaction change the base LP layout.
     fun resetSyncTracking() {
         syncedPath.clear()
         lastSolvedNode = null

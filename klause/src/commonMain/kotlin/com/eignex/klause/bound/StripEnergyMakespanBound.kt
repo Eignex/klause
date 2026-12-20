@@ -3,7 +3,6 @@ package com.eignex.klause.bound
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.lp.relaxation.MakespanLinks
 import com.eignex.klause.lp.relaxation.SchedulingView
 import com.eignex.klause.lp.relaxation.energeticRhs
 import com.eignex.klause.lp.relaxation.prepareMakespanLinks
@@ -23,15 +22,13 @@ import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.subExact
 
-/**
- * Tasks proven to end by the minimized objective `o` ([MakespanLinks.offsetsTo] gives `o ≥ s + d`) need room
- * for their energy before it (Baptiste, Le Pape and Nuijten, *Constraint-Based Scheduling*, Springer
- * 2001, https://doi.org/10.1007/978-1-4615-1479-4). For every left edge `t1`,
- * `cap·o ≥ cap·t1 + Σ rᵢ·clamp(estᵢ + dᵢ − t1, 0, dᵢ)`, and `o ≥ ⌈rhs / cap⌉` since `o` is integral. A resource
- * is a cumulative, or a constant-size diffn projected onto either axis with its perpendicular extent as
- * capacity. Starts the model leaves open below, and perpendicular coordinates open on either side, are skipped:
- * a search-box endpoint states no schedule or packing limit.
- */
+// Tasks proven to end by the minimized objective `o` (`MakespanLinks.offsetsTo` gives `o ≥ s + d`) need room
+// for their energy before it (Baptiste, Le Pape and Nuijten, Constraint-Based Scheduling, Springer
+// 2001, https://doi.org/10.1007/978-1-4615-1479-4). For every left edge `t1`,
+// `cap·o ≥ cap·t1 + Σ rᵢ·clamp(estᵢ + dᵢ − t1, 0, dᵢ)`, and `o ≥ ⌈rhs / cap⌉` since `o` is integral. A resource
+// is a cumulative, or a constant-size diffn projected onto either axis with its perpendicular extent as
+// capacity. Starts the model leaves open below, and perpendicular coordinates open on either side, are skipped:
+// a search-box endpoint states no schedule or packing limit.
 internal class StripEnergyMakespanBound(
     private val problem: Problem,
     val objectiveVar: Int,

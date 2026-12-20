@@ -18,7 +18,7 @@ import kotlin.time.TimeSource
 // Setup (preparation, bound closing and the root) runs whole in the first slice: cut short it would decide nothing
 // and have to start over. After it a slice ends only at a branch, once its `openWork` share or its time is spent
 // and at least one branch was expanded, so a theory check is never cut and every slice moves the search. The
-// global token passed to each [runSlice] stops it for good. [state] is shared when several runs make up one solve.
+// global token passed to each `runSlice` stops it for good. `state` is shared when several runs make up one solve.
 internal class ResumableOpenTheory(
     private val engine: OpenTheoryEngine,
     private val params: TheoryParams,
@@ -54,8 +54,8 @@ internal class ResumableOpenTheory(
         presolve = preparationStats, openTheory = state.work.snapshot(), search = progress,
     )
 
-    // Advances until a verdict, [global] firing, or the slice ending after [sliceWork] `openWork` units (when
-    // non-negative) or [sliceMillis]. Null while the search is paused.
+    // Advances until a verdict, `global` firing, or the slice ending after `sliceWork` `openWork` units (when
+    // non-negative) or `sliceMillis`. Null while the search is paused.
     fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceWork: Long): OpenTheoryResult? {
         verdict?.let { return it }
         globalToken = global.bindStopControl()

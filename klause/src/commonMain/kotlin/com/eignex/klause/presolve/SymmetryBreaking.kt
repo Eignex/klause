@@ -415,7 +415,7 @@ internal object SymmetryBreaking {
         }
     }
 
-    // Only factors reading [a] or [b] can change under the swap. [identity] is restored before returning.
+    // Only factors reading `a` or `b` can change under the swap. `identity` is restored before returning.
     private fun swapsOntoItself(
         problem: Problem,
         incident: Array<IntArrayList>,
@@ -588,7 +588,7 @@ internal object SymmetryBreaking {
         return incidence
     }
 
-    // Unions the value pairs whose transposition verifies; groups beyond [MAX_VERIFIED_GROUP] are skipped.
+    // Unions the value pairs whose transposition verifies; groups beyond `MAX_VERIFIED_GROUP` are skipped.
     private fun verifyValueOrbits(
         problem: Problem,
         base: Map<StructuralKey, Int>,
@@ -631,7 +631,7 @@ internal object SymmetryBreaking {
         refineColours(problem, FiniteSymmetryColumns(problem), emptySet(), emptySet())
 
     // Guards on the generator search: a size skip, a deterministic work budget, and bailing with what was
-    // found. All are sound: every returned permutation is verified by [isAutomorphism].
+    // found. All are sound: every returned permutation is verified by `isAutomorphism`.
 
     // A factor of degree `d` and key weight `w` costs `Θ(d·w)` per refinement round, and a data-heavy
     // factor such as a wide table has `w ≫ d`.
@@ -743,7 +743,7 @@ internal object SymmetryBreaking {
         return gens
     }
 
-    // Individualizes [firstIndiv] (int `v` is id `v`, bool `v` is `nInt + v`), then the lowest vertex of the
+    // Individualizes `firstIndiv` (int `v` is id `v`, bool `v` is `nInt + v`), then the lowest vertex of the
     // lowest non-singleton cell until discrete. Both rules are canonical, so leaves are comparable labelings.
     // Returns `leaf(rank) = globalVertex`, or null when the budget runs out.
     @Suppress("ReturnCount")
@@ -899,7 +899,7 @@ internal object SymmetryBreaking {
         return PresolveShared.matchesMultiset(problem.factors.asList(), base) { it.remap(mapping) }
     }
 
-    // Charges [pairCost] per pair tested, skipping pairs already connected.
+    // Charges `pairCost` per pair tested, skipping pairs already connected.
     private inline fun unionVerifiedPairs(
         ds: IntDisjointSet,
         scope: IntArray,

@@ -213,8 +213,8 @@ data class AllDifferent(
 }
 
 /**
- * `symmetric_all_different(xs)`: the assignment `i -> xs[i] - indexOffset` is an involution —
- * `xs[i] = j + indexOffset` iff `xs[j] = i + indexOffset`. A self-inverse permutation; each
+ * `symmetric_all_different(xs)`: the assignment `i -> xs(i) - indexOffset` is an involution —
+ * `xs(i) = j + indexOffset` iff `xs(j) = i + indexOffset`. A self-inverse permutation; each
  * term is also pairwise distinct. Terms must be bare integer handles.
  */
 @Serializable
@@ -222,7 +222,7 @@ data class AllDifferent(
 data class SymmetricAllDifferent(
     /** The permutation terms. */
     val terms: List<IntExpr>,
-    /** Value `xs[i] = i + indexOffset` denotes the self-paired position i. */
+    /** Value `xs(i) = i + indexOffset` denotes the self-paired position i. */
     val indexOffset: Int = 0,
 ) : BoolExpr {
     init {
@@ -231,8 +231,8 @@ data class SymmetricAllDifferent(
 }
 
 /**
- * `inverse(f, g)`: the two index arrays are mutual inverses — `f[i] = j + gOffset` iff
- * `g[j] = i + fOffset`. Channels a permutation against its inverse.
+ * `inverse(f, g)`: the two index arrays are mutual inverses — `f(i) = j + gOffset` iff
+ * `g(j) = i + fOffset`. Channels a permutation against its inverse.
  */
 @Serializable
 @SerialName("inverse")
@@ -253,9 +253,9 @@ data class InverseChannel(
 
 /**
  * MDD — sequence acceptance by a layered multi-valued decision diagram. Layer `i` of
- * the MDD restricts `seq[i]`. [transitions] is a row-major list of triples
+ * the MDD restricts `seq(i)`. [transitions] is a row-major list of triples
  * `(srcState, value, dstState)` per layer; [layerStarts] is the prefix-sum index into
- * [transitions] (layer `i` uses `transitions[layerStarts[i] until layerStarts[i+1]]`).
+ * [transitions] (layer `i` uses `transitions(layerStarts(i) until layerStarts(i+1))`).
  * [initial] is the start state; [accepting] is the set of accepting states at the final
  * layer.
  */
@@ -349,7 +349,7 @@ data class CostMddExpr(
 }
 
 /**
- * Hamiltonian-cycle constraint over a successor array. `succ[i]` is the index of node `i`'s
+ * Hamiltonian-cycle constraint over a successor array. `succ(i)` is the index of node `i`'s
  * successor; the assignment must form a single cycle visiting every node. [valueOffset] is
  * the integer that represents node 0 — `0` for klause's native 0-indexed form, `1` for
  * FlatZinc-style 1-indexed inputs.
@@ -368,13 +368,13 @@ data class CircuitExpr(
 }
 
 /**
- * Subcircuit — like [CircuitExpr] but `succ[i] = i + valueOffset` marks node `i` as
+ * Subcircuit — like [CircuitExpr] but `succ(i) = i + valueOffset` marks node `i` as
  * excluded; the included nodes (non-self-loops) must form a single cycle.
  */
 @Serializable
 @SerialName("subcircuit")
 data class SubcircuitExpr(
-    /** Successor per node; `succ[i] = i + valueOffset` excludes node i, the rest form one cycle. */
+    /** Successor per node; `succ(i) = i + valueOffset` excludes node i, the rest form one cycle. */
     val succ: List<IntExpr>,
     /** Integer representing node 0 (0 native, 1 for FlatZinc). */
     val valueOffset: Int = 0,
@@ -466,7 +466,7 @@ data class IncreasingExpr(
 }
 
 /**
- * `diffn`: rectangles at `(xs[i], ys[i])` of size `widths[i] × heights[i]` do not overlap.
+ * `diffn`: rectangles at `(xs(i), ys(i))` of size `widths(i) × heights(i)` do not overlap.
  * Widths and heights are constants.
  */
 @Serializable
@@ -564,7 +564,7 @@ data class XorExpr(
     }
 }
 
-/** Pseudo-Boolean constraint `Σ weights[k]·lits[k] ⟨op⟩ bound`. */
+/** Pseudo-Boolean constraint `Σ weights(k)·lits(k) ⟨op⟩ bound`. */
 @Serializable
 @SerialName("pb")
 data class PseudoBooleanExpr(
@@ -824,7 +824,7 @@ data class VariableCumulativeExpr(
 /**
  * One native factor over named variables, written in the factor-codec vocabulary that problem documents
  * use. [node] is a `{key: payload}` factor node whose variable ids index [bools], [ints] and [reals]:
- * Boolean id `i` is the Boolean or presence variable `bools[i]`, and so on. Compilation decodes the node
+ * Boolean id `i` is the Boolean or presence variable `bools(i)`, and so on. Compilation decodes the node
  * with its factor codecs, renames the ids to the compiled columns and posts the factor unchanged.
  * Asserted at the top level only.
  */

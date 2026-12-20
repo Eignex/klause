@@ -17,7 +17,7 @@ import com.eignex.klause.lowering.trueLit
 import com.eignex.klause.lowering.wideConstHolds
 import com.eignex.util.numbers.addExact
 
-// Head-op matching alone misjudges an int-sorted `ite`/`let` operand, hence the scope-aware [isBoolExpr].
+// Head-op matching alone misjudges an int-sorted `ite`/`let` operand, hence the scope-aware `isBoolExpr`.
 internal fun Compiler.Builder.isArithmeticRelation(t: SExpr.SList): Boolean {
     val arg = t.items.getOrNull(1) ?: return false
     return !isBoolExpr(arg)
@@ -51,7 +51,7 @@ private fun Compiler.Builder.postOrderChain(op: String, terms: List<IntComb>): B
     return true
 }
 
-/** A variable-free relation resolves to nothing or to the false literal, never an empty [Linear]. */
+// A variable-free relation resolves to nothing or to the false literal, never an empty `Linear`.
 internal fun Compiler.Builder.assertLinearRow(coeffs: LongArray, vars: IntArray, op: LinearOp, bound: Long) {
     if (vars.isEmpty()) {
         if (!constRelationHolds(op, bound)) forceTrue(Lit.negate(trueLit()))

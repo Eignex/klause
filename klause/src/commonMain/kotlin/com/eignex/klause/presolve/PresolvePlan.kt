@@ -15,7 +15,7 @@ enum class PresolveEmphasis(
     val probeBudgetPerVar: Int,
     /** Total cap on bake-time SAC `propagate` calls across all variables. */
     val probeTotalBudget: Int,
-    /** Accepted spellings besides [id]. */
+    // Accepted spellings besides `id`.
     private val aliases: List<String> = emptyList(),
 ) {
     /** No presolve. */
@@ -147,7 +147,7 @@ class PresolveConfig(
                 capability.supports(it.capability) &&
                 resolved(it, context)
         }
-        // The finite lane probes with [PresolvePass.PROBE] over root domains, and where that pass runs the
+        // The finite lane probes with `PresolvePass.PROBE` over root domains, and where that pass runs the
         // open-range form would repeat its source half.
         val probesElsewhere = capability == PresolvePass.Capability.FINITE || PresolvePass.PROBE in passes
         val scheduled = if (probesElsewhere) passes - PresolvePass.PROBE_OPEN_RANGES else passes

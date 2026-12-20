@@ -62,7 +62,7 @@ internal fun Compiler.Builder.sum(e: XmlElement) {
     }
 }
 
-// With [shareIndicators], a unit equality reads the shared eqValue01 indicator of its pair; callers that keep
+// With `shareIndicators`, a unit equality reads the shared eqValue01 indicator of its pair; callers that keep
 // positions distinct (`allDifferent`, `circuit`, channels) leave it off.
 internal fun Compiler.Builder.termVar(tok: String, shareIndicators: Boolean = false): Int {
     varIds[tok]?.let { return it }

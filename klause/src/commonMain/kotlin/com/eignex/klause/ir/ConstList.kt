@@ -66,7 +66,7 @@ class IntConsts(private val values: IntArray) : LongConstList {
 
     override fun toLongArray(): LongArray = LongArray(values.size) { values[it].toLong() }
 
-    // Widens through [constsOf] rather than negating in place: `-Int.MIN_VALUE` does not fit an [Int].
+    // Widens through `constsOf` rather than negating in place: `-Int.MIN_VALUE` does not fit an `Int`.
     override fun negated(): LongConstList = constsOf(LongArray(values.size) { -values[it].toLong() })
 }
 

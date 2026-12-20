@@ -92,7 +92,7 @@ internal interface ArithmeticOutput : OutputProtocol {
     fun onLinearSourceResult(result: SourceExecutionResult) {}
 }
 
-// Preserves both core and arithmetic delegation when decorating an [OutputProtocol].
+// Preserves both core and arithmetic delegation when decorating an `OutputProtocol`.
 internal open class ForwardingOutput(protected val delegate: OutputProtocol) : ArithmeticOutput {
     override fun begin(optimize: Boolean, maximize: Boolean) = delegate.begin(optimize, maximize)
 

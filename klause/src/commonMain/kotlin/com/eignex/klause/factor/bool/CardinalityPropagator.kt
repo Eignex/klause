@@ -143,7 +143,7 @@ internal class CardinalityPropagator(
         return out
     }
 
-    // [PropagationState.refPayload] holds the at-least watch indices in `[0, atLeastWatchSize)` and the
+    // `PropagationState.refPayload` holds the at-least watch indices in `[0, atLeastWatchSize)` and the
     // at-most ones after them.
     private fun propagateWatched(state: PropagationState, factorId: Int): Boolean {
         val watches = (state.refPayload[factorId] as IntArray?) ?: run {

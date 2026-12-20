@@ -1,6 +1,5 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.IntComb
@@ -52,7 +51,7 @@ private sealed interface Frame {
 }
 
 // A heap work-stack, since formulas nest thousands of operators deep. `let` scoping runs through
-// [Frame.MakeScope]/[Frame.PopScope] frames, so `let` chains stay off the call stack too.
+// `Frame.MakeScope`/`Frame.PopScope` frames, so `let` chains stay off the call stack too.
 internal fun Compiler.Builder.evalTerm(root: SExpr, sort: Sort): Res {
     val work = ArrayDeque<Frame>()
     val vals = ArrayDeque<Res>()
@@ -461,7 +460,7 @@ private fun Compiler.Builder.branchUnder(term: LinComb, knownLiteral: Int): LinC
         ?: term
 }
 
-/** A variable-free relation is checked for consistency rather than posted as an empty [Linear] row. */
+// A variable-free relation is checked for consistency rather than posted as an empty `Linear` row.
 internal fun Compiler.Builder.postLinearRel(a: LinComb, b: LinComb, op: LinearOp) {
     val (vars, coeffs, bound) = diff(a, b)
     assertLinearRow(coeffs, vars, op, bound)

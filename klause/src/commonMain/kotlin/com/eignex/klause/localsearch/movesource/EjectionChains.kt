@@ -48,7 +48,7 @@ class EjectionChains(
         /** Catalog id for this source. */
         val ID: MoveSourceId = MoveSourceId("ejection-chains")
 
-        /** First-move branch width per ejection-chain seed factor. */
+        // First-move branch width per ejection-chain seed factor.
         private const val CHAIN_FIRST_MOVES = 4
     }
 }

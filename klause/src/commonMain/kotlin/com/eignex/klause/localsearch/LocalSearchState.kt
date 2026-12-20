@@ -336,7 +336,7 @@ class LocalSearchState private constructor(
         return if (model.anchoredSampling) anchoredValue(d, assignment.intValue(v)) else d.randomValue(rng)
     }
 
-    // A value at a log-uniform distance below 2^ANCHOR_BITS from [near], so small steps and long jumps are both
+    // A value at a log-uniform distance below 2^ANCHOR_BITS from `near`, so small steps and long jumps are both
     // drawn while the search starts and moves near the values it already holds.
     private fun anchoredValue(d: IntDomain, near: Long): Long {
         val magnitude = rng.nextLong(1L shl rng.nextInt(ANCHOR_BITS + 1))
@@ -369,7 +369,7 @@ class LocalSearchState private constructor(
         if (cost < bestCostSeen) bestCostSeen = cost
     }
 
-    // The passes of [recompute] are separate methods: each loops over every factor or variable, and one body
+    // The passes of `recompute` are separate methods: each loops over every factor or variable, and one body
     // holding them all is compiled again on-stack for each loop it enters.
     internal fun clearViolationState() {
         for (i in 0 until problem.numFactors) violated.remove(i)

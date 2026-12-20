@@ -313,7 +313,7 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
 fun applyBacktrackParams(base: BacktrackParams, p: EngineParams): BacktrackParams =
     applyFixedBacktrackParams(base, p, allowSelectors = false)
 
-// [allowSelectors] is false only when a source annotation selects the heuristic; an unannotated model has
+// `allowSelectors` is false only when a source annotation selects the heuristic; an unannotated model has
 // none to preserve, so its single fixed run accepts selector overrides.
 internal fun applyFixedBacktrackParams(
     base: BacktrackParams,

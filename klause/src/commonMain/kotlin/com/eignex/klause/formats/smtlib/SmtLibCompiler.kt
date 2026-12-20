@@ -392,7 +392,7 @@ internal object Compiler {
         }
     }
 
-    // [isReal] lets the syntactic real classifier see through a macro reference, so a relation using a
+    // `isReal` lets the syntactic real classifier see through a macro reference, so a relation using a
     // `Real`-returning macro inlines its body in a real context.
     internal class Macro(
         val params: List<String>,

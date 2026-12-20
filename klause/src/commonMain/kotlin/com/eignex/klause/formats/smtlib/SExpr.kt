@@ -47,7 +47,7 @@ class SExprReader(private val reader: CharReader) {
     private fun readExpr(): SExpr {
         skipWs()
         if (reader.eof()) parseError("unexpected end of input")
-        // [readToken] would return an empty token without advancing on `)`, spinning [readAll] forever.
+        // `readToken` would return an empty token without advancing on `)`, spinning `readAll` forever.
         if (reader.peek() == ')'.code) parseError("unexpected ')'")
         if (reader.peek() != '('.code) return SExpr.Atom(readToken())
         // Iterative nesting via an explicit stack: SMT-LIB formulas nest thousands of lists deep,

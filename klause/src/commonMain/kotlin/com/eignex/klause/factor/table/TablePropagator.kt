@@ -175,7 +175,7 @@ internal class TablePropagator(
         }
     }
 
-    // Reason for [col]'s prune at [atTrail], or for running out of tuples when [col] = -1: the column's own domain,
+    // Reason for `col`'s prune at `atTrail`, or for running out of tuples when `col` = -1: the column's own domain,
     // and for each ruled-out tuple that held a removed value one column that ruled it out, preferring one already
     // cited, else the one needing fewest literals.
     private fun supportLoss(state: PropagationState, col: Int, atTrail: Int): IntArray {
@@ -382,7 +382,7 @@ internal class TablePropagator(
 
     // STR2 (Lecoutre, "STR2: optimized simple tabular reduction for table constraints", Constraints 16(4), 2011,
     // https://doi.org/10.1007/s10601-011-9107-6) over a sparse set of live tuples whose size
-    // [TableStr2State.numValid] is trailed, so a pop restores it in O(1). A short-support cell is feasible when its
+    // `TableStr2State.numValid` is trailed, so a pop restores it in O(1). A short-support cell is feasible when its
     // interval meets the live domain, and supports every live value it covers.
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         state.finiteWork.begin()

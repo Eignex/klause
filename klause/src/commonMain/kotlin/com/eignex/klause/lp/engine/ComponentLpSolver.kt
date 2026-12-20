@@ -6,10 +6,10 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.numbers.BigFraction
 
-// Blocks of columns coupled by shared rows solve as separate [LpModel]s and stitch into one full-model
-// [FloatLpResult]. Unlike a neighborhood restriction this is exact: no dropped row shares a variable with a kept one,
+// Blocks of columns coupled by shared rows solve as separate `LpModel`s and stitch into one full-model
+// `FloatLpResult`. Unlike a neighborhood restriction this is exact: no dropped row shares a variable with a kept one,
 // so the stitched optimum, primal and duals equal the monolithic solve's. An infeasible block's Farkas ray, zero on
-// the other blocks' rows, refutes the whole model. [isolated] columns sit at the bound their cost prefers; an infinite
+// the other blocks' rows, refutes the whole model. `isolated` columns sit at the bound their cost prefers; an infinite
 // preferred bound makes the LP unbounded, reported as a null result with an unbounded-candidate termination.
 // External warm-start handles are not split across blocks. Retained children keep their own bases; compatible
 // unchanged blocks also keep their result authority.

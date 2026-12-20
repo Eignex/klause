@@ -40,7 +40,7 @@ internal fun PropagationState.logIntChange(v: Int) {
 }
 
 // Replay re-inserts the carved value: restoring a retained domain snapshot would cost O(holes) per carve and make
-// deep searches on wide hole-list domains quadratic in retained heap. [UndoLog.maxReason] carries the prior
+// deep searches on wide hole-list domains quadratic in retained heap. `UndoLog.maxReason` carries the prior
 // hole-history length.
 internal fun PropagationState.logIntCarve(v: Int, value: Long) {
     undo.add(2, v)
@@ -145,7 +145,7 @@ internal fun PropagationState.undoTo(mark: PropagationState.LevelMark) {
     currentFactor = -1
 }
 
-// The replay passes of [undoTo] are separate functions: each is a loop over its own log, and one body holding
+// The replay passes of `undoTo` are separate functions: each is a loop over its own log, and one body holding
 // them all is compiled again on-stack for each loop a long backjump enters.
 private fun PropagationState.replayVarUndo(undoSize: Int) {
     // Pickers re-insert unassigned variables into their order heap (bool id `v`, int id `numBoolVars + v`).

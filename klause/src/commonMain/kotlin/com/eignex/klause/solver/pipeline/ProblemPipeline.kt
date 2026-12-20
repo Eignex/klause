@@ -416,7 +416,7 @@ private fun Problem.nativeFiniteSource(projections: PreparedFactorProjections, s
 // A model every side of which is proved finite is a finite model the finite lane owns; handing it to the
 // exact theory wastes the proof and can spend the whole budget inside one exact reduction.
 //
-// A partial closure is kept too: [componentPlan] owns a column CP or THEORY by whether its sides are
+// A partial closure is kept too: `componentPlan` owns a column CP or THEORY by whether its sides are
 // stated, and an open column a CP-only factor reads refuses the model outright. Tightening only closes
 // sides, so keeping it can move a column to CP or admit a complete fragment, never the reverse.
 private fun Problem.proveBounded(

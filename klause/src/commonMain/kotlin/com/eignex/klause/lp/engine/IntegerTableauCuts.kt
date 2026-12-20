@@ -75,7 +75,7 @@ internal class TableauCuts(
 
 // The transpose row ρ = B⁻ᵀeᵢ of one optimal basis slot, in source units.
 internal interface TableauRowReader {
-    // Charged before each [read].
+    // Charged before each `read`.
     val rowWork: Long
 
     // False on an arithmetic failure.
@@ -84,18 +84,18 @@ internal interface TableauRowReader {
 
 // Opened at the first fractional row, so an optimum without one pays no validity check.
 internal fun interface TableauRowSource {
-    // Null when the source cannot serve the basis; [charge] funds the check.
+    // Null when the source cannot serve the basis; `charge` funds the check.
     fun open(charge: (Long) -> Unit): TableauRowReader?
 }
 
 // For each fractional basic structural variable, the float tableau row ρ = B⁻ᵀeᵢ is rounded to integer multipliers
-// at a power-of-two scale ([roundDuals]). Aggregating the original rows with them gives an exact integer equality
+// at a power-of-two scale (`roundDuals`). Aggregating the original rows with them gives an exact integer equality
 // Σₖ gₖ zₖ + Σ_{≤-row r} w_r s_r = H over shifted columns zₖ ∈ [0, uₖ] and nonnegative ≤-row slacks s_r. A
 // super-additive f (⌊·/d⌋ for Chvátal–Gomory, the MIR function) gives Σ f(gₖ) zₖ + Σ f(w_r) s_r ≤ f(H);
 // substituting s_r = rhs_r − Σₖ A_{rk} zₖ leaves only structural columns. The divisor d maximizing violation wins.
-// Every step is exact in [Int128]; an overflow or a non-violated result drops the candidate, so cuts are valid, and a
-// row read from any factorization of the basis is only a guide. Each row is read once for both families: from [live]
-// when given, else from one fresh factorization of [basis], which serves every row from the first one [live] fails on.
+// Every step is exact in `Int128`; an overflow or a non-violated result drops the candidate, so cuts are valid, and a
+// row read from any factorization of the basis is only a guide. Each row is read once for both families: from `live`
+// when given, else from one fresh factorization of `basis`, which serves every row from the first one `live` fails on.
 // Gomory, "Outline of an algorithm for integer solutions to linear programs", Bull. AMS 64, 1958,
 // https://doi.org/10.1090/S0002-9904-1958-10224-4; MIR after Marchand and Wolsey, "Aggregation and mixed
 // integer rounding to solve MIPs", Oper. Res. 49(3), 2001, https://doi.org/10.1287/opre.49.3.363.11211.
@@ -315,7 +315,7 @@ private fun aggregatedColumn(input: IntegerTableauInput, w: LongArray, k: Int): 
     return g
 }
 
-// ⌊a/d⌋ for Chvátal–Gomory, (d−f0)·⌊a/d⌋ + max(0, (a mod d) − f0) (scaled MIR) when [mir]. Null on overflow.
+// ⌊a/d⌋ for Chvátal–Gomory, (d−f0)·⌊a/d⌋ + max(0, (a mod d) − f0) (scaled MIR) when `mir`. Null on overflow.
 private fun superAdditive(a: Int128, d: Long, f0: Long, mir: Boolean): Long? {
     val floor = a.floorDivPositive(d) ?: return null
     if (!mir) return floor

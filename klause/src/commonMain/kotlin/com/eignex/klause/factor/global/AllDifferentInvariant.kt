@@ -443,7 +443,7 @@ internal class AllDifferentInvariant(
         }
     }
 
-    // Walks at most [limit] values from a random offset when the domain is larger, so a scope whose domains fit the
+    // Walks at most `limit` values from a random offset when the domain is larger, so a scope whose domains fit the
     // limit is scanned in full without drawing a random value.
     private inline fun IntDomain.forEachUnusedCandidate(state: LocalSearchState, limit: Int, action: (Long) -> Unit) {
         val span = spanOrNull(DEFAULT_DOMAIN_WALK_CAP)

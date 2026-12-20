@@ -27,7 +27,7 @@ private inline fun dimacsRequire(cond: Boolean, msg: () -> String) {
     if (!cond) throw DimacsFormatException(msg())
 }
 
-// Parse a 32-bit [role] count, distinguishing a value that exceeds the range from a non-integer.
+// Parse a 32-bit `role` count, distinguishing a value that exceeds the range from a non-integer.
 private fun dimacsInt(token: String, role: String): Int = token.toIntOrNull() ?: dimacsError(
     if (token.toLongOrNull() != null) {
         "DIMACS $role exceeds the 32-bit integer range: '$token'"

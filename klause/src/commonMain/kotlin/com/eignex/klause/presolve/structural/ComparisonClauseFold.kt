@@ -28,12 +28,12 @@ internal class ComparisonClauseFoldResult(
     val interrupted: Boolean,
 )
 
-// Folds the reified encoding of a comparison disjunction into one [ComparisonClause]. A clause whose
+// Folds the reified encoding of a comparison disjunction into one `ComparisonClause`. A clause whose
 // indicators are each the sole-use aux of a single-variable reified comparison (`b ⇔ (c·x ⟨op⟩ k)`,
 // `|c| = 1`) is exactly the disjunction of those comparisons, so the indicator definitions drop out.
 // Reconstruction restores each indicator from its defining comparison.
 //
-// With `keepBinary`, a clause stays when a comparison reads a `{0, 1}` column [BinaryColumnSubstitution]
+// With `keepBinary`, a clause stays when a comparison reads a `{0, 1}` column `BinaryColumnSubstitution`
 // would turn into a literal: kept reified, it stays a Boolean clause that search branches on and conflict
 // analysis learns from, instead of holding the column in the integer lane.
 //

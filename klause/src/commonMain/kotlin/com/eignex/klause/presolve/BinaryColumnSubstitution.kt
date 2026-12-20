@@ -28,16 +28,16 @@ internal class MatrixBinarySubResult(
     val interrupted: Boolean,
 )
 
-// Substitutes each `{0, 1}` integer column with a Boolean literal, so its rows become [Clause],
-// [Cardinality] or [PseudoBoolean]. The gain is the lane: conflict analysis learns only from those
-// propagators, so as [Linear] rows the model gets no division-based learning, clique merging or
+// Substitutes each `{0, 1}` integer column with a Boolean literal, so its rows become `Clause`,
+// `Cardinality` or `PseudoBoolean`. The gain is the lane: conflict analysis learns only from those
+// propagators, so as `Linear` rows the model gets no division-based learning, clique merging or
 // coefficient strengthening over literals.
 // The column is substituted outright rather than channelled: a reified `x = 1 ⟺ b` per column would add a
 // factor each, and comparison-clause folding consumes single-variable indicators, stranding them.
-// A column qualifies only when every factor mentioning it is an integer-core non-`≠` [Linear] whose
-// positive-weight normalisation fits [Long] and whose columns all qualify (a fixpoint), or a
+// A column qualifies only when every factor mentioning it is an integer-core non-`≠` `Linear` whose
+// positive-weight normalisation fits `Long` and whose columns all qualify (a fixpoint), or a
 // single-variable reified relation whose truth differs at 0 and 1, which becomes the literal itself.
-// Objective columns stay protected unless [BinaryObjectiveView] gives an exact Boolean view.
+// Objective columns stay protected unless `BinaryObjectiveView` gives an exact Boolean view.
 // The substituted column is pinned to 0 so search never branches on it; that keeps the transform a
 // bijection on solutions, so it needs no solution-set-sensitivity gate.
 internal object BinaryColumnSubstitution {

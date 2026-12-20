@@ -121,7 +121,7 @@ internal class LocalSearchProbe(
     }
 
     // Pre-probe value of a functional objective the network does not maintain, valid while the assignment is
-    // unchanged since [committedObjectiveRevision]; every candidate of one pick shares it.
+    // unchanged since `committedObjectiveRevision`; every candidate of one pick shares it.
     private var committedObjectiveOf: FunctionalObjective? = null
     private var committedObjective: BigInt = BIG_ZERO
     private var committedObjectiveRevision = -1L

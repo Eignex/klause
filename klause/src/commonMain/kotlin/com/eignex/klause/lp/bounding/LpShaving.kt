@@ -89,9 +89,9 @@ internal class RedundantReduction(
 // A candidate `a·x <= b` is redundant when a safe upper bound on `a·x` over the constraints still kept is at
 // most `b` (Neumaier and Shcherbina, "Safe bounds in linear and mixed-integer linear programming", Math.
 // Program. 2004, https://doi.org/10.1007/s10107-003-0433-3); `>=` uses the safe minimum and `=` needs both.
-// Two-sided integer [Linear] range rows test each finite side independently so a redundant side can
+// Two-sided integer `Linear` range rows test each finite side independently so a redundant side can
 // drop cleanly while keeping the tight side. Judging each drop against the kept constraints means two
-// mutually implied rows are never both removed. The maximisation needs the primal pass ([LpSolver.solvePrimal]);
+// mutually implied rows are never both removed. The maximisation needs the primal pass (`LpSolver.solvePrimal`);
 // the dual simplex cannot optimise it.
 internal fun LpEngine.redundantConstraintReductions(token: ExecutionControl): RedundantReduction {
     if (lpRelaxer == null) return RedundantReduction(IntHashSet(), emptyList(), 0)

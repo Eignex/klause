@@ -12,11 +12,11 @@ import com.eignex.util.numbers.mulExact
 // structural column they touch. Only whole rows are dropped, so the sub-model is a relaxation: any bound proved on it
 // (probe optimum, dual bound, Farkas refutation) holds on the full model, at a factorization cost bounded by the cap.
 // Bounds, shifts, probe flags, tags, strictness, global validity, premises and the double view carry over. The same
-// [LpModel.restrictTo] carves connected components, where no dropped row shares a column with a kept one, so the
-// restriction is exact ([ComponentLpSolver]).
+// `LpModel.restrictTo` carves connected components, where no dropped row shares a column with a kept one, so the
+// restriction is exact (`ComponentLpSolver`).
 internal class LpNeighborhood(
     val model: LpModel,
-    // -1 outside; null when the caller tracks columns via [cols] alone, since full-length maps cost n × parts.
+    // -1 outside; null when the caller tracks columns via `cols` alone, since full-length maps cost n × parts.
     val colMap: IntArray?,
     // Original indices: sub-model row r is original row rows(r), and likewise for cols.
     val rows: IntArray,
@@ -25,7 +25,7 @@ internal class LpNeighborhood(
     fun colOf(j: Int): Int = checkNotNull(colMap) { "this restriction tracks columns via cols only" }[j]
 }
 
-// Built once in O(nnz) and shared across [columnNeighborhood] walks. Covers the exact state's nonzeros when present,
+// Built once in O(nnz) and shared across `columnNeighborhood` walks. Covers the exact state's nonzeros when present,
 // else the union of the Long core's and the double view's sparsity: the patterns differ on mixed models, and the
 // walk's whole-row soundness needs every entry of either.
 internal class LpRowIndex(val rowPtr: IntArray, val colIdx: IntArray)
@@ -105,7 +105,7 @@ internal inline fun LpModel.forEachUnionEntry(action: (j: Int, i: Int) -> Unit) 
 }
 
 // A row past the cap is dropped whole, never truncated. Costs are zero; a probing caller installs its objective via
-// [LpModel.withSingleColumnObjective].
+// `LpModel.withSingleColumnObjective`.
 internal fun LpModel.columnNeighborhood(seeds: IntArray, maxRows: Int, rowIndex: LpRowIndex): LpNeighborhood {
     val colMap = IntArray(n) { -1 }
     val takenRows = IntArrayList()
@@ -139,7 +139,7 @@ internal fun LpModel.columnNeighborhood(seeds: IntArray, maxRows: Int, rowIndex:
     return restrictTo(takenCols, takenRows, colMap, copyCosts = false)
 }
 
-// The caller guarantees every taken row's whole support is inside [takenCols]. Without [copyCosts] costs are zero
+// The caller guarantees every taken row's whole support is inside `takenCols`. Without `copyCosts` costs are zero
 // for a probing caller to overwrite.
 internal fun LpModel.restrictTo(
     takenCols: IntArrayList,

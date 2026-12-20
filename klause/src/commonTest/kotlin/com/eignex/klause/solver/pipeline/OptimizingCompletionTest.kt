@@ -18,7 +18,7 @@ import kotlin.test.assertTrue
 
 class OptimizingCompletionTest {
 
-    // An integer x and an open continuous y with x ≤ y ≤ x + 1, the lower side [strict]; the objective minimizes y.
+    // An integer x and an open continuous y with x ≤ y ≤ x + 1, the lower side `strict`; the objective minimizes y.
     private fun model(strict: Boolean) = Problem(
         numBoolVars = 0,
         numIntVars = 1,

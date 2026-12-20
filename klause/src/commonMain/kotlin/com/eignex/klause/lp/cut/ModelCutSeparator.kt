@@ -31,11 +31,9 @@ import kotlin.math.nextDown
 import kotlin.math.nextUp
 import kotlin.math.sqrt
 
-/**
- * One cut produced by [ModelCutSeparator] in the column coordinates of an [ExactLpModel] / [LpModel].
- * Every route (finite CP-LP, numerical MIP, and exact linear authority) separates through `lp/cut`
- * using this shared representation.
- */
+// One cut produced by `ModelCutSeparator` in the column coordinates of an `ExactLpModel` / `LpModel`.
+// Every route (finite CP-LP, numerical MIP, and exact linear authority) separates through `lp/cut`
+// using this shared representation.
 internal class ModelCut(
     val family: CutFamily,
     val columns: IntArray,
@@ -60,18 +58,16 @@ internal class ModelCut(
     }
 }
 
-/**
- * Unified model-level cut separator in `lp/cut` supporting both pure-integer and mixed-integer
- * [ExactLpModel]s under exact or numerical (float) mode:
- *
- * 1. Exact integer tableau Gomory + MIR cuts via [integerTableauCuts] when all columns are integer.
- * 2. Mixed-integer rounding (MIR) cuts over single active rows (Marchand & Wolsey, 2001) using
- *    directed binary64 enclosures in numerical mode (zero exact fallback) or exact rational rounding
- *    in exact mode.
- * 3. Bounded pairwise `{0, 1/2}`-Chvátal-Gomory aggregation cuts over integer rows sharing a
- *    fractional variable.
- * 4. Efficacy ranking and orthogonality filtering via [selectNonparallelCuts].
- */
+// Unified model-level cut separator in `lp/cut` supporting both pure-integer and mixed-integer
+// `ExactLpModel`s under exact or numerical (float) mode:
+//
+// 1. Exact integer tableau Gomory + MIR cuts via `integerTableauCuts` when all columns are integer.
+// 2. Mixed-integer rounding (MIR) cuts over single active rows (Marchand & Wolsey, 2001) using
+//    directed binary64 enclosures in numerical mode (zero exact fallback) or exact rational rounding
+//    in exact mode.
+// 3. Bounded pairwise `{0, 1/2}`-Chvátal-Gomory aggregation cuts over integer rows sharing a
+//    fractional variable.
+// 4. Efficacy ranking and orthogonality filtering via `selectNonparallelCuts`.
 internal object ModelCutSeparator {
     private const val FRAC_TOL = 1e-6
     private const val MIN_EFFICACY = 1e-4

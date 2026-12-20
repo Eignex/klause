@@ -66,8 +66,8 @@ internal class EngineInvocation(
         sourcePins == other.sourcePins && executionPins == other.executionPins && scope == other.scope &&
         sourceCondition == other.sourceCondition
 
-    // A point this invocation's engine produced already satisfies [other] when its conditions imply [other]'s and
-    // [other] adds no hole or value-set restriction of its own.
+    // A point this invocation's engine produced already satisfies `other` when its conditions imply `other`'s and
+    // `other` adds no hole or value-set restriction of its own.
     fun enforces(other: EngineInvocation): Boolean = preparedPlan === other.preparedPlan &&
         sourceCondition.implies(other.sourceCondition) &&
         sourceWitnessCondition.implies(other.sourceWitnessCondition) &&

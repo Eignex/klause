@@ -1,6 +1,5 @@
 package com.eignex.klause.lp.relaxation
 
-import com.eignex.klause.bound.CumulativeFlowBound
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.rootDomainOf
@@ -9,12 +8,10 @@ import com.eignex.klause.lp.statesUpperBound
 import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
 import com.eignex.klause.util.constructionLongArray
 
-/**
- * A [Cumulative] with constant durations, minimum demands and the declared maximum capacity, which keeps
- * every derived constraint a relaxation. Only cases [CumulativeRelaxation], [buildCumulativeTimeIndexed]
- * and [CumulativeFlowBound] all handle soundly are surfaced: a variable duration is no two-variable
- * makespan link, and a presence literal makes every obligation conditional.
- */
+// A `Cumulative` with constant durations, minimum demands and the declared maximum capacity, which keeps
+// every derived constraint a relaxation. Only cases `CumulativeRelaxation`, `buildCumulativeTimeIndexed`
+// and `CumulativeFlowBound` all handle soundly are surfaced: a variable duration is no two-variable
+// makespan link, and a presence literal makes every obligation conditional.
 internal class SchedulingView(
     val starts: IntArray,
     val durations: LongArray,

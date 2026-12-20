@@ -26,8 +26,8 @@ internal class BoolWatcherIndex(
     /** Factor ids to fire when the literal ([Lit.make] encoding) becomes false. */
     val byLit: Array<IntArrayList> = densePostings(numBoolVars)
 
-    // Index-aligned with [byLit]: a true blocker proves the watcher satisfied, so the wake is skipped. A stale
-    // blocker is sound because it is still a real literal of the factor. [NO_BLOCKER] always fires.
+    // Index-aligned with `byLit`: a true blocker proves the watcher satisfied, so the wake is skipped. A stale
+    // blocker is sound because it is still a real literal of the factor. `NO_BLOCKER` always fires.
     val blockersByLit: Array<IntArrayList> = densePostings(numBoolVars)
 
     // Back pointers map a factor and literal to its position in the mutable posting list.

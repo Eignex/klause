@@ -3,9 +3,9 @@ package com.eignex.klause.lp.engine
 import com.eignex.klause.util.SparseLongRow
 import com.eignex.util.numbers.BigFraction
 
-// A valid inequality over structural LP columns: it never removes an integer-feasible point. [global] cuts hold for
+// A valid inequality over structural LP columns: it never removes an integer-feasible point. `global` cuts hold for
 // every solution of the problem, not only inside the separating node's box; cuts derived from tightened domains or
-// the tableau are local. The flag feeds [LpModel.rowGlobal], which gates learning certificates over the cut model,
+// the tableau are local. The flag feeds `LpModel.rowGlobal`, which gates learning certificates over the cut model,
 // so `false` is the sound default.
 internal class Cut(
     val terms: SparseLongRow,

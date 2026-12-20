@@ -48,7 +48,7 @@ internal class CutPool(
     private class Entry(
         var cut: Cut?,
         var source: SourceCut? = null,
-        // The source a shared cut was imported from, or [NO_ORIGIN] for one derived here.
+        // The source a shared cut was imported from, or `NO_ORIGIN` for one derived here.
         val origin: Int = NO_ORIGIN,
         var activity: Double = 0.0,
         var inactiveCount: Int = 0,

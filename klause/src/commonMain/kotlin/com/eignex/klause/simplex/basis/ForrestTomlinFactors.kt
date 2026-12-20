@@ -110,12 +110,12 @@ internal class ForrestTomlinFactors private constructor(
 
     fun fillAdvice(factor: Double): Boolean = upperEntries.toDouble() + transformEntries > factor * initialEntries
 
-    // Work counters of the update in progress, reported in [lastUpdateWork] whether or not it publishes.
+    // Work counters of the update in progress, reported in `lastUpdateWork` whether or not it publishes.
     private var columnProducts = 0L
     private var rowProducts = 0L
     private var copiedEntries = 0L
 
-    // Each pass of [update] is its own method: one body holding every loop is compiled again for each loop it
+    // Each pass of `update` is its own method: one body holding every loop is compiled again for each loop it
     // enters on-stack, at the cost of the whole body each time.
     fun update(pivot: Int, spike: BasisWorkspace, tolerance: Double): Boolean {
         column.clear()
@@ -188,7 +188,7 @@ internal class ForrestTomlinFactors private constructor(
         return true
     }
 
-    // The spike column `U * spike` in [column].
+    // The spike column `U * spike` in `column`.
     private fun scatterSpike(spike: BasisWorkspace) {
         for (k in 0 until spike.count) {
             val j = spike.indices[k]
@@ -207,7 +207,7 @@ internal class ForrestTomlinFactors private constructor(
         }
     }
 
-    // The row view with [pivot]'s entry in every touched row replaced by the spike's.
+    // The row view with `pivot`'s entry in every touched row replaced by the spike's.
     private fun stageRowsWithSpike(pivot: Int) {
         val oldOverride = upper.overrideOrNull(pivot)
         val oldIndices = oldOverride?.indices ?: upper.baseIndices
@@ -235,7 +235,7 @@ internal class ForrestTomlinFactors private constructor(
         }
     }
 
-    // Eliminate the pivot row past its position in [order], visiting only reached columns in order.
+    // Eliminate the pivot row past its position in `order`, visiting only reached columns in order.
     private fun eliminateSpikeRow(position: Int) {
         heapSize = 0
         for (k in 0 until row.count) {
@@ -297,7 +297,7 @@ internal class ForrestTomlinFactors private constructor(
         return top
     }
 
-    // The column view with [pivot]'s column replaced by the spike and its row cleared from reached columns.
+    // The column view with `pivot`'s column replaced by the spike and its row cleared from reached columns.
     private fun stageColumnsWithSpike(pivot: Int) {
         val compacted = compact(column)
         columnEdits[pivot] = compacted
@@ -403,7 +403,7 @@ internal class ForrestTomlinFactors private constructor(
     }
 }
 
-// [entries] owns its compacted arrays and never changes, so forks share it directly.
+// `entries` owns its compacted arrays and never changes, so forks share it directly.
 internal class ForrestTomlinRow(val pivot: Int, val entries: BasisSlice) {
     var lastWork = 0L
         private set

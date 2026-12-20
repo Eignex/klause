@@ -7,7 +7,6 @@ import com.eignex.klause.localsearch.CostShaping
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchPreparation
-import com.eignex.klause.localsearch.LocalSearchSession
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.localsearch.ObjectiveGuidance
 import com.eignex.klause.localsearch.WeightedClauseOccurrences
@@ -26,10 +25,8 @@ import com.eignex.klause.solver.pipeline.finiteExactNeighborhoodWorker
 import com.eignex.klause.solver.pipeline.fixedDiscreteSample
 import com.eignex.klause.solver.result.SearchEvent
 
-/**
- * Materialises a [LocalSearchRecipe] into a [LocalSearchSession] worker. The recipe owns the search axes; this
- * adapter owns only the run-time wiring (λ-shaping, warm-start, event sink, node budget).
- */
+// Materialises a `LocalSearchRecipe` into a `LocalSearchSession` worker. The recipe owns the search axes; this
+// adapter owns only the run-time wiring (λ-shaping, warm-start, event sink, node budget).
 internal class LocalSearchWorkerConfig private constructor(
     val recipe: LocalSearchRecipe,
     val nodeBudget: NodeBudget?,

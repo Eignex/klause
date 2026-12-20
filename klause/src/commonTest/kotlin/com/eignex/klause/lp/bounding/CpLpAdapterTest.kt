@@ -859,14 +859,12 @@ class CpLpAdapterTest {
             val ownersAfterRoot = assertNotNull(engine.propagator.metrics).createdOwners
             assertEquals(1L, ownersAfterRoot)
 
-            // Push level 1: x >= 3
             shared.push(SearchDecision.IntAtLeast(0, 3L))
             val level1 = assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
             val level1Obj = assertNotNull(
                 engine.solveNode(level1.model, null, ExecutionControl.Never)?.second,
             ).objective
 
-            // Push level 2: b = true and x >= 5
             shared.push(SearchDecision.Bool(Lit.make(0, true)))
             cp.session.implyIntAtLeast(0, 5L)
             val level2 = assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
@@ -874,7 +872,6 @@ class CpLpAdapterTest {
                 engine.solveNode(level2.model, null, ExecutionControl.Never)?.second,
             ).objective
 
-            // Backtrack to level 1 and then root
             shared.popTo(1)
             val restored1 = assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
             val restored1Obj = assertNotNull(
@@ -889,8 +886,7 @@ class CpLpAdapterTest {
             assertEquals(ownersAfterRoot, assertNotNull(engine.propagator.metrics).createdOwners)
             assertTrue(engine.cpAdapter.hasFixedNodeLayout(cp.session))
 
-            // Verify exact optima match fresh rebuilds:
-            // root: x=0.5 (from x - y2 >= 0.5, y2 <= 1.5 -> x >= 0.5? No, y2 is open below so x=0, b=0, y0=4 -> 6.0)
+            // root: y2 is open below, so x=0, b=0, y0=4 -> 6.0
             assertEquals(6.0, rootObj, 1e-6)
             // level1: x=3, b=0, y0=1 -> 2*3 + 1.5*1 = 7.5
             assertEquals(7.5, level1Obj, 1e-6)
@@ -899,7 +895,6 @@ class CpLpAdapterTest {
             assertEquals(level1Obj, restored1Obj, 1e-6)
             assertEquals(rootObj, restored0Obj, 1e-6)
 
-            // Verify open and exact real bounds remained untouched across every rebind
             val exactModel = assertNotNull(restored0.model.exactState).model
             val r0Col = restored0.colRealId.indexOf(0)
             val r1Col = restored0.colRealId.indexOf(1)

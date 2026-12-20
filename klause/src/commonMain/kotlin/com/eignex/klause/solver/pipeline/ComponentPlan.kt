@@ -120,7 +120,7 @@ class ComponentPlan internal constructor(
     // Column ownership and every remaining factor's owner stay as selected, so the finite projection is
     // untouched and the theory fragment only loses a row; a complete theory deciding a fragment decides a
     // subset of it. Retained factors must be the selected source factors by identity, and declarations may
-    // only narrow their bounds. The resulting plan is bound to [spec].
+    // only narrow their bounds. The resulting plan is bound to `spec`.
     internal fun withoutAppendedFactor(spec: Problem): ComponentPlan {
         requireSamePrefix(spec, source.numFactors - 1)
         require(spec.factors.size == source.numFactors - 1) {

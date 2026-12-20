@@ -13,7 +13,7 @@ import com.eignex.util.numbers.CheckedLongOverflowException
 // The columns carry their true ranges, so a verdict refutes the unbounded model, not just a search clamp.
 // Interval propagation cannot move a bound when every column in a row is open, so `x + y ≤ 5` with
 // `x + y ≥ 10` is refutable only by a Farkas ray here. A float ray is only a candidate, which
-// [solveAndCertify] settles in exact rationals.
+// `solveAndCertify` settles in exact rationals.
 //
 // `false` means "no conclusion". A skipped row only relaxes the system, so a refutation without it holds.
 internal fun openLpInfeasible(

@@ -318,7 +318,7 @@ private fun countBareCells(text: String): Int {
     return count
 }
 
-// Parse a base-10 [Long] from `text[from, to)` (an optional sign then digits), without a substring.
+// Parse a base-10 `Long` from `text[from, to)` (an optional sign then digits), without a substring.
 private fun parseLongIn(text: String, from: Int, to: Int): Long {
     var a = from
     val neg = a < to && text[a] == '-'

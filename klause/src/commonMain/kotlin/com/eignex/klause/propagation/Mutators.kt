@@ -112,7 +112,7 @@ internal fun PropagationState.pinBoolImpl(v: Int, value: Boolean, antecedents: I
     // Packed bits avoid boxing a Boolean on each propagation pin.
     if (boolAssigned.get(v)) {
         if (boolValueBits.get(v) == value) return true
-        // Record [v] so the analyzer can seed a clause from the prior pin when a decision contradicts it.
+        // Record `v` so the analyzer can seed a clause from the prior pin when a decision contradicts it.
         recordConflictLevels(boolLevelAt(v), currentLevel)
         seedConflictFactor(boolReasonAt(v))
         seedConflictFactor(currentFactor)
@@ -355,7 +355,7 @@ internal fun PropagationState.excludeIntValueImpl(v: Int, value: Long, anteceden
     return true
 }
 
-// A value still in [prior] is one this batch excludes, covered by [base]; citing its eq atom would be circular.
+// A value still in `prior` is one this batch excludes, covered by `base`; citing its eq atom would be circular.
 internal fun PropagationState.citeCrossedSearchHoles(
     v: Int,
     from: Long,
@@ -385,8 +385,8 @@ internal fun PropagationState.citeCrossedSearchHoles(
     return out?.let { extendReason(base, it.toIntArray()) } ?: base
 }
 
-// Batched form of [excludeIntValueImpl]: excluding one value at a time rebuilds the hole array per value,
-// O(domain²). The atom end state equals folding the single-value path over [values].
+// Batched form of `excludeIntValueImpl`: excluding one value at a time rebuilds the hole array per value,
+// O(domain²). The atom end state equals folding the single-value path over `values`.
 internal fun PropagationState.excludeIntValues(v: Int, values: LongArray, antecedents: IntArray?): Boolean {
     if (values.isEmpty()) return true
     val d = intDomains[v]

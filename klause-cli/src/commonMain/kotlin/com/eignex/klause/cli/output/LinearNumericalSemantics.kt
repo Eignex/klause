@@ -16,7 +16,7 @@ internal fun linearOptimalityTolerance(semantics: EffectiveSourceSemantics): Str
 
 // The equilibrated scale of the rows a witness needs it for, as its own record beside the fixed semantics block:
 // `2^p` times row `r` is the row acceptance measures, and a row absent from `exponents` keeps `p = 0`, the absolute
-// tolerance as written. [exponents] maps source row indexes, in row order, into [rowNames].
+// tolerance as written. `exponents` maps source row indexes, in row order, into `rowNames`.
 internal fun linearFeasibilityRowScale(format: SourceFormat, rowNames: List<String>, exponents: Map<Int, Int>): String {
     val entries = exponents.entries.filter { it.value != 0 }
         .joinToString(",") { (index, exponent) ->

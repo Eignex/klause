@@ -2,8 +2,8 @@ package com.eignex.klause.propagation
 
 import com.eignex.util.collections.IntArrayList
 
-// The "reason → resolvent" step of 1UIP analysis, separate from the [ConflictAnalyzer] graph walk so one CDCL
-// core serves several learned-constraint algebras: [ClauseResolvent] by set union, [PbConflictResolvent] by
+// The "reason → resolvent" step of 1UIP analysis, separate from the `ConflictAnalyzer` graph walk so one CDCL
+// core serves several learned-constraint algebras: `ClauseResolvent` by set union, `PbConflictResolvent` by
 // cutting planes.
 internal interface ConflictResolvent {
     fun reset(universe: Int)
@@ -17,7 +17,7 @@ internal interface ConflictResolvent {
     fun isFrontier(v: Int): Boolean
 
     // Frontier atoms with no pin-trail position, swept once the trail is exhausted. A superset of the frontier
-    // atoms, so the scan re-checks [isFrontier].
+    // atoms, so the scan re-checks `isFrontier`.
     val offTrailFrontier: IntArrayList
 
     fun resolveOut(pivot: Int)

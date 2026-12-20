@@ -7,17 +7,15 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
-/**
- * Modular branch-and-bound engine.
- *
- * Owns:
- * - open-node tree ([BnbTree]) with persistent global dual bound across restarts and incumbents;
- * - warm-started node LP solves at every processed node;
- * - root cut separation via [BnbNodeAdapter.separateRootCuts] (`lp/cut`);
- * - reliability pseudocost branching with LP-iteration-budgeted strong-branching probes ([ReliabilityBrancher]);
- * - pluggable node domain propagation and feasibility checking ([BnbNodeAdapter]), supporting Boolean,
- *   integer, and real column `[l, u]` box updates and local linear rows.
- */
+// Modular branch-and-bound engine.
+//
+// Owns:
+// - open-node tree (`BnbTree`) with persistent global dual bound across restarts and incumbents;
+// - warm-started node LP solves at every processed node;
+// - root cut separation via `BnbNodeAdapter.separateRootCuts` (`lp/cut`);
+// - reliability pseudocost branching with LP-iteration-budgeted strong-branching probes (`ReliabilityBrancher`);
+// - pluggable node domain propagation and feasibility checking (`BnbNodeAdapter`), supporting Boolean,
+//   integer, and real column `[l, u]` box updates and local linear rows.
 internal class BnbEngine(
     private val adapter: BnbNodeAdapter,
     private val config: BnbConfig = BnbConfig(),
@@ -57,10 +55,8 @@ internal class BnbEngine(
     val globalDualBound: Double get() = tree.globalDualBound
     val globalExactDualBound: BigFraction? get() = tree.globalExactDualBound
 
-    /**
-     * Trigger a restart: stops the current plunge, returns any pending plunge child to the open-node
-     * heap without discarding any open node, and preserves the persistent global dual bound.
-     */
+    // Stops the current plunge, returns any pending plunge child to the open-node heap without
+    // discarding any open node, and preserves the persistent global dual bound.
     fun restart() {
         plungeNode?.let {
             tree.push(it)
@@ -72,7 +68,7 @@ internal class BnbEngine(
         refreshDualBound()
     }
 
-    /** Record an external or local incumbent improvement and prune dominated open nodes. */
+    // Record an external or local incumbent improvement and prune dominated open nodes.
     fun acceptIncumbent(objective: Double, exactObjective: BigFraction?, witness: Any): Boolean {
         val better = when {
             !incumbentObjective.isFinite() -> true
@@ -92,17 +88,15 @@ internal class BnbEngine(
         return true
     }
 
-    /** Run until completion or [stop]. */
+    // Run until completion or `stop`.
     fun run(stop: ExecutionControl): BnbTerminal {
         while (true) {
             runSlice(stop, Long.MAX_VALUE, -1L)?.let { return it }
         }
     }
 
-    /**
-     * Advance up to [sliceNodes] processed nodes or [sliceMillis] ms (whichever comes first),
-     * pausing cleanly while preserving the open-node tree, dual bound, and pseudocost store.
-     */
+    // Advance up to `sliceNodes` processed nodes or `sliceMillis` ms (whichever comes first),
+    // pausing cleanly while preserving the open-node tree, dual bound, and pseudocost store.
     @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
     fun runSlice(
         stop: ExecutionControl,

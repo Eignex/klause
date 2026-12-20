@@ -104,7 +104,7 @@ internal class ExactLinearInvariant(
         }
     }
 
-    // [sign] is the sign of `sum - bound`.
+    // `sign` is the sign of `sum - bound`.
     private fun holdsSign(sign: Int): Boolean = when (op) {
         LinearOp.LE -> sign <= 0
         LinearOp.GE -> sign >= 0
@@ -136,7 +136,7 @@ internal class ExactLinearInvariant(
         return degreeOf(residual.signum(), saturatedMagnitude(residual), aux, softCap)
     }
 
-    // Consumes [value] as scratch: it is turned into the residual.
+    // Consumes `value` as scratch: it is turned into the residual.
     private fun degreeOfWide(value: Int128, aux: Boolean, softCap: Int): Int {
         val sign = wideResidualSign(value)
         val magnitude = if (value.fitsLong()) magnitude(value.lo) else Long.MAX_VALUE
@@ -177,7 +177,7 @@ internal class ExactLinearInvariant(
         return compressViolation(if (distance < 0L) Long.MAX_VALUE else distance, softCap)
     }
 
-    // Leave in [Sum.candidate] the sum after [intVar] moves from [old] to [new]; false when that leaves 128 bits.
+    // Leave in `Sum.candidate` the sum after `intVar` moves from `old` to `new`; false when that leaves 128 bits.
     private fun stepWide(sum: Sum, intVar: Int, old: Long, new: Long): Boolean {
         val c = longCoeffOf(intVar)
         val candidate = sum.candidate
@@ -358,7 +358,7 @@ internal class ExactLinearInvariant(
         else -> (sum.big - bound).signum()
     }
 
-    // Turns the in-range sum in [value] into its residual and returns the residual's sign. The bound fits `Long`, so a
+    // Turns the in-range sum in `value` into its residual and returns the residual's sign. The bound fits `Long`, so a
     // subtraction that leaves 128 bits had operands of opposite signs: the residual keeps the sum's sign, the opposite
     // of the wrapped result's.
     private fun wideResidualSign(value: Int128): Int {
@@ -438,7 +438,7 @@ internal class ExactLinearInvariant(
         }
     }
 
-    // [remaining] is bound minus the rest of the row. Mirrors snapLinearTarget.
+    // `remaining` is bound minus the rest of the row. Mirrors snapLinearTarget.
     private fun target(c: BigInt, remaining: BigInt, want: Boolean): BigInt? {
         val positive = c > BIG_ZERO
         return when (op) {
