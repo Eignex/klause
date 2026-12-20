@@ -83,7 +83,10 @@ internal class QuadraticPortfolioInvocation(
             return QuadraticOptimizationResult.Unknown(
                 null, TerminationReason.Unsupported, sense, SolveStats.EMPTY)
         }
-        val factories = admission.arms.map { strategy ->
+        val selected = if (engine == FiniteEngine.MIXED && ExecutionStrategy.COMPLETE in admission.arms) {
+            listOf(ExecutionStrategy.COMPLETE)
+        } else admission.arms
+        val factories = selected.map { strategy ->
             val arm = when (strategy) {
                 ExecutionStrategy.COMPLETE -> 0
                 ExecutionStrategy.LOCAL_SEARCH -> 1

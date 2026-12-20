@@ -25,8 +25,6 @@ import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.pipeline.WeightedClauseRelaxation
-import com.eignex.klause.solver.pipeline.finiteExactNeighborhoodWorker
-import com.eignex.klause.solver.pipeline.fixedDiscreteSample
 import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.util.ExecutionControl
 import kotlin.math.abs
@@ -114,10 +112,6 @@ internal class AlnsWorkerConfig private constructor(
         pools: SharedPools?,
     ): PortfolioWorker {
         val floatLp = numericalLp || problem.semantics.relaxesFeasibility
-        val residualCompletion = numericalCompletion || floatLp
-        if (!residualCompletion && problem.numRealVars > 0) problem.fixedDiscreteSample()?.let { fixed ->
-            return finiteExactNeighborhoodWorker(problem, fixed, objective, nodeBudget, true, seed + index, armId)
-        }
         val evidenceModel = ModelIdentity.of(problem, objective)
         val matchedPools = pools?.takeIf { it.identity?.matches(evidenceModel) != false }
         val workerLabel = "alns/${profile.label}"
@@ -127,7 +121,7 @@ internal class AlnsWorkerConfig private constructor(
                 problem,
                 definitionalSweep = definitionalSweep,
                 perMoveInvariants = definitionalSweep != null,
-                completion = if (residualCompletion && problem.numRealVars > 0)
+                completion = if (problem.numRealVars > 0)
                     LeafRealCompletion(problem, objective, toleranceCheck, numericalLp = floatLp) else null,
             ).apply {
                 matchedPools?.localSearchProjection?.let { engine.projection = it }

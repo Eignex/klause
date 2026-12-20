@@ -20,8 +20,6 @@ import com.eignex.klause.solver.objective.FunctionalObjective
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.WeightedClauseObjective
-import com.eignex.klause.solver.pipeline.finiteExactNeighborhoodWorker
-import com.eignex.klause.solver.pipeline.fixedDiscreteSample
 import com.eignex.klause.solver.result.SearchEvent
 
 // Materialises a `LocalSearchRecipe` into a `LocalSearchSession` worker. The recipe owns the search axes; this
@@ -129,9 +127,6 @@ internal class LocalSearchWorkerConfig private constructor(
         pools: SharedPools?, // solutions only: local search neither learns nor consumes clauses or cuts
     ): PortfolioWorker {
         val floatLp = numericalLp || problem.semantics.relaxesFeasibility
-        if (!floatLp && !numericalCompletion && problem.numRealVars > 0) problem.fixedDiscreteSample()?.let { fixed ->
-            return finiteExactNeighborhoodWorker(problem, fixed, objective, nodeBudget, false, seed + index, armId)
-        }
         val evidenceModel = ModelIdentity.of(problem, objective)
         val matchedPools = pools?.takeIf { it.identity?.matches(evidenceModel) != false }
         // On a COP every arm optimizes: a violation-native recipe gets an `objective ≤ incumbent` ratchet overlaid

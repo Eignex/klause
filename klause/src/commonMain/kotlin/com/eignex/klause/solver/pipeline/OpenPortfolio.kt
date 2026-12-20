@@ -457,48 +457,7 @@ internal class OpenPortfolio(
         cancellation: ExecutionControl,
         objective: LinearObjective?,
     ): List<PortfolioArmFactory> {
-        if (completeOnly) return emptyList()
-        val route = preparedPlan.execution.finiteLinear?.ownership?.theoryPipeline ?: ProblemPipeline.UNSUPPORTED_OPEN
-        if (route != ProblemPipeline.UNSUPPORTED_OPEN && route != ProblemPipeline.FINITE_CP) {
-            return List(localSearchArms) { index ->
-                val adaptive = index == localSearchArms - 1 && localSearchArms > 1
-                PortfolioArmFactory(
-                    preparedPlan,
-                    firstArm + index,
-                    if (adaptive) ArmFamily.Lns else ArmFamily.LocalSearch,
-                ) { slot ->
-                    val local = workerParams(slot)
-                    lateinit var worker: PortfolioWorker
-                    val adapter = slot.own(
-                        OpenExactNeighborhood(
-                            sourceModel,
-                            local,
-                            objective,
-                            preparedPlan,
-                            invocation = { worker.evidenceInvocation },
-                        )
-                    )
-                    worker = exactNeighborhoodWorker(
-                        if (adaptive) "alns/exact-neighborhood" else "ls/exact-neighborhood",
-                        firstArm + index,
-                        objective,
-                        local.cancellation or local.timeout,
-                        timeout = local.timeout,
-                        exhausted = { adapter.exhausted },
-                        declined = { adapter.declined },
-                        open = {
-                            adapter.search(
-                                adaptive,
-                                slot.baseSeed + slot.index - firstArm,
-                                maximumImprovementMoves = if (adaptive) local.alnsIterations.toLong() else null,
-                            )
-                        },
-                    )
-                        .bindEvidence(ModelIdentity.of(sourceModel, objective), provesResults = false)
-                    worker
-                }
-            }
-        }
+        if (completeOnly || request != null) return emptyList()
         if (!searchesContinuousOnly && model.numIntVars == 0 && model.numBoolVars == 0) return emptyList()
         val searchModel = preparedPlan.factorProjections?.forEngineView(model)?.let {
             LocalSearchModel.open(model, it)

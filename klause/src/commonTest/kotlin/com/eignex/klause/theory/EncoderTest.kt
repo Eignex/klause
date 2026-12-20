@@ -28,7 +28,6 @@ import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.pipeline.ExactNeighborhoodCondition
 import com.eignex.klause.solver.pipeline.ExactNeighborhoodResult
 import com.eignex.klause.solver.pipeline.ExecutionStrategy
-import com.eignex.klause.solver.pipeline.FiniteExactNeighborhood
 import com.eignex.klause.solver.pipeline.IntVariableOwner
 import com.eignex.klause.solver.pipeline.OpenExactNeighborhood
 import com.eignex.klause.solver.pipeline.OpenTheoryExecution
@@ -358,42 +357,6 @@ class EncoderTest {
         val sample = assertIs<SolveResult.Sat>(result).assignment
         assertEquals(listOf(BigFraction.ONE), sample.exactReals)
         assertEquals(1, sample.reals.size)
-    }
-
-    @Test
-    fun `finite neighborhood should retry a cancelled conditioned installation without leaking auxiliaries`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0),
-            ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(2.0),
-        )
-        var interrupt = true
-        var cancelled = false
-        val providers = privateRealCopyProviders(LinearOp.EQ, BigFraction.ONE) {
-            if (interrupt) {
-                interrupt = false
-                cancelled = true
-            }
-        }
-        val fixed = Sample(BooleanArray(0), LongArray(0))
-        val condition = ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap())
-        val token = ExecutionControl { cancelled }
-        val queries = FiniteExactNeighborhood(source.bake(providers), fixed, TheoryParams(), null) {}
-
-        val witness = queries.use {
-            assertIs<ExactNeighborhoodResult.Undecided>(it.check(condition, token))
-            cancelled = false
-            assertIs<ExactNeighborhoodResult.Witness>(it.check(condition, token)).sample
-        }
-
-        assertEquals(listOf(BigFraction.ONE), witness.exactReals)
-        assertEquals(1, witness.reals.size)
     }
 
     @Test

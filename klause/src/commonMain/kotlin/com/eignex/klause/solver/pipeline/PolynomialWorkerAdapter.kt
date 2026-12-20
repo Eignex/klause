@@ -13,7 +13,6 @@ import com.eignex.klause.meta.alns.BacktrackRepair
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.propagation.conditionedRoot
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.incumbent.Candidate
@@ -56,24 +55,6 @@ internal class PolynomialWorkerAdapter(
     private fun exactBacktrack() = BacktrackSolver(finite, LpSolveContext.Production)
     private val enforcingFactors = model.finiteEnforcingFactors
     private val pointCheck = FinitePointCheck(finite, enforcingFactors)
-    private val fixed = if (params.assumptions.isEmpty && params.assumptions.deductions.isEmpty) {
-        finite.fixedDiscreteSample()
-    } else {
-        finite.conditionedRoot(params.assumptions, this.cancellation).fixedDiscreteSample()
-    }
-
-    private fun neighborhood(adaptive: Boolean, objective: LinearObjective? = null): PortfolioWorker? {
-        val point = fixed ?: return null
-        val adapter = PolynomialExactNeighborhood(model, invocation, finite, point, params.assumptions,
-            objective, ::certified)
-        return exactNeighborhoodWorker(if (adaptive) "alns+exact-nra-neighborhood" else "ls+exact-nra-neighborhood",
-            if (adaptive) 2 else 1, objective, cancellation or params.localSearch.cancellation,
-            exhausted = { cancellation() }, open = {
-                adapter.search(adaptive, params.localSearch.randomSeed ?: 0,
-                    params.localSearch.maxFlips, params.localSearch.maxInstructions ?: Long.MAX_VALUE,
-                    if (adaptive) params.alnsIterations.toLong() else null, params.localSearch.nodeBudget)
-            }).bindEvidence(ModelIdentity.of(model.source, objective), provesResults = false)
-    }
 
     private fun certified(sample: Sample): Sample = sample.also {
         val value = binding.executionObjective?.evaluateExact(it)?.toDouble()
@@ -146,10 +127,8 @@ internal class PolynomialWorkerAdapter(
 
     fun solve(engine: FiniteEngine): SolveResult = when (engine) {
         FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> exactBacktrack().solve(backtrackParams())
-        FiniteEngine.LOCAL_SEARCH -> neighborhood(false)?.solve(cancellation, params.localSearch.maxInstructions)
-            ?: heuristic(localSearch().solve(localParams()))
-        FiniteEngine.ALNS -> neighborhood(true)?.solve(cancellation, params.localSearch.maxInstructions)
-            ?: alns(cancellation)
+        FiniteEngine.LOCAL_SEARCH -> heuristic(localSearch().solve(localParams()))
+        FiniteEngine.ALNS -> alns(cancellation)
         FiniteEngine.MIXED -> error("mixed execution requires the shared invocation")
     }
 
@@ -159,12 +138,8 @@ internal class PolynomialWorkerAdapter(
         }
         return when (engine) {
             FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> exactBacktrack().minimize(objective, backtrackParams())
-            FiniteEngine.LOCAL_SEARCH -> neighborhood(false, objective)?.improvements(
-                { Double.POSITIVE_INFINITY }, cancellation, null, params.localSearch.maxInstructions,
-            )?.last() ?: heuristic(localSearch().minimize(objective, localParams()))
-            FiniteEngine.ALNS -> neighborhood(true, objective)?.improvements(
-                { Double.POSITIVE_INFINITY }, cancellation, null, params.localSearch.maxInstructions,
-            )?.last() ?: heuristic(alnsMinimize(objective, cancellation))
+            FiniteEngine.LOCAL_SEARCH -> heuristic(localSearch().minimize(objective, localParams()))
+            FiniteEngine.ALNS -> heuristic(alnsMinimize(objective, cancellation))
             FiniteEngine.MIXED -> error("mixed execution requires the shared invocation")
         }
     }
@@ -198,11 +173,11 @@ internal class PolynomialWorkerAdapter(
     fun worker(arm: Int, objective: LinearObjective?, slot: PortfolioWorkerSlot): PortfolioWorker = when (arm) {
         0 -> PortfolioWorker.of("bt+exact-nra", 0, exactBacktrack().session(), backtrackParams(), objective)
             .bindEvidence(ModelIdentity.of(model.source, objective))
-        1 -> neighborhood(false, objective) ?: PortfolioWorker.of(
+        1 -> PortfolioWorker.of(
             "ls+exact-nra", 1, localSearch().session(), localParams(), objective,
             withInstructionBudget = { p, units -> p.copy(maxInstructions = minOf(units, p.maxInstructions ?: units)) })
             .bindEvidence(ModelIdentity.of(model.source, objective), provesResults = false)
-        2 -> neighborhood(true, objective) ?: retainedAlns(objective, slot)
+        2 -> retainedAlns(objective, slot)
         else -> error("unknown polynomial arm")
     }
 

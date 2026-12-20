@@ -107,8 +107,17 @@ internal class LocalSearchEngine(
     private val completion: CandidateCompletion? = completion
 
     // An exact rational completion need not have a zero-violation floating representation.
-    private val continuousCompletion = completion != null && problem.numRealVars > 0 &&
-        problem.numBoolVars == 0 && problem.numIntVars == 0
+    private fun fixedDiscreteContinuous(state: LocalSearchState): Boolean {
+        if (completion == null || problem.numRealVars == 0) return false
+        for (b in 0 until problem.numBoolVars) {
+            if (state.assumptions.boolValueOrNull(b) == null) return false
+        }
+        for (i in 0 until problem.numIntVars) {
+            val d = state.rootDomains[i]
+            if (d.min != d.max && state.assumptions.intValueOrNull(i) == null) return false
+        }
+        return true
+    }
     private val unscoredCandidateCheck = UnscoredCandidateCheck(problem, model.selection,
         (completion as? FiniteFactorEnforcer)?.enforcingFiniteFactors(problem).orEmpty()).takeIf { it.required }
 
@@ -643,7 +652,8 @@ internal class LocalSearchEngine(
             var moves = 0L
             var restartCount = 0L
             var everFeasible = false
-            var checkContinuousStart = continuousCompletion
+            val continuousStart = fixedDiscreteContinuous(state)
+            var checkContinuousStart = continuousStart
             // Use the unwrapped restart policy so an adaptive one is detected past a sweep wrapper.
             val roundFeedback = RoundFeedback.of(strategy, configuredRestart)
 
@@ -658,7 +668,7 @@ internal class LocalSearchEngine(
                 flipsSinceYield++
                 restartCount++
                 flipsSinceRestart = 0
-                checkContinuousStart = continuousCompletion
+                checkContinuousStart = continuousStart
             }
 
             try {
@@ -698,7 +708,7 @@ internal class LocalSearchEngine(
                         }
                         if (decided !is Completion.Witness) {
                             if (checkpoint != null && decided is Completion.Undecided && params.cancellation()) {
-                                checkContinuousStart = continuousCompletion
+                                checkContinuousStart = continuousStart
                                 checkpoint.shouldPause(moves)
                                 reportProgress()
                                 yield(null)
