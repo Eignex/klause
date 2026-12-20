@@ -279,4 +279,101 @@ class NonlinearIntegerCursorTest {
 
         assertEquals("100000000000000000000", witness.realValue(0).rational.toString())
     }
+
+    @Test
+    fun `slice cancellation during initialization pauses and resumes to refutation`() {
+        val parsed = SmtLibPolynomial.parse(
+            "(declare-const x Int) (declare-const y Int) (assert (= (+ (* x x) (* y y) 1) 0))",
+            allowIntegers = true,
+        )
+        val source = NonlinearIntegerProblem(
+            parsed.formula,
+            parsed.realCount,
+            parsed.boolCount,
+            parsed.intVarNames,
+            parsed.realVarNames,
+            parsed.boolVarNames,
+        )
+
+        NonlinearIntegerCursor(
+            source,
+            NonlinearIntegerParams(strategy = NonlinearIntegerStrategy.SEARCH),
+            PolynomialCondition(),
+        ).use { cursor ->
+            var polls = 0
+            val first = cursor.runSlice(ExecutionControl { ++polls >= 4 })
+            assertNull(first)
+            val resumed = requireNotNull(cursor.runSlice())
+            assertIs<QfNraResult.Unsatisfiable>(resumed.result)
+        }
+    }
+
+    @Test
+    fun `slice cancellation during candidate check pauses without losing the witness`() {
+        val parsed = SmtLibPolynomial.parse(
+            "(declare-const x Int) (declare-const r Real) " +
+                "(assert (and (>= x 0) (<= x 3) (>= r 1) (= (* r r) (+ x 2))))",
+            allowIntegers = true,
+        )
+        val source = NonlinearIntegerProblem(
+            parsed.formula,
+            parsed.realCount,
+            parsed.boolCount,
+            parsed.intVarNames,
+            parsed.realVarNames,
+            parsed.boolVarNames,
+        )
+
+        NonlinearIntegerCursor(
+            source,
+            NonlinearIntegerParams(strategy = NonlinearIntegerStrategy.LOCAL_SEARCH, maximumCandidates = 1),
+            PolynomialCondition(),
+        ).use { cursor ->
+            var slices = 0
+            var completed: NonlinearIntegerExecution? = null
+            while (completed == null && slices < 1000) {
+                var polls = 0
+                slices++
+                completed = cursor.runSlice(ExecutionControl { ++polls >= 3 })
+            }
+            assertTrue(slices in 3..999)
+            val witness = assertIs<QfNraResult.Satisfiable>(requireNotNull(completed).result).assignment
+            assertEquals(BigFraction.ZERO, witness.realValue(0).rational)
+        }
+    }
+
+    @Test
+    fun `constant short slice budget advances a pending polynomial query to completion`() {
+        val parsed = SmtLibPolynomial.parse(
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (= (+ (* x x) (* y y) (- 5)) 0)) (assert (>= x 1)) (assert (>= y 2))",
+            allowIntegers = true,
+        )
+        val source = NonlinearIntegerProblem(
+            parsed.formula,
+            parsed.realCount,
+            parsed.boolCount,
+            parsed.intVarNames,
+            parsed.realVarNames,
+            parsed.boolVarNames,
+        )
+
+        NonlinearIntegerCursor(
+            source,
+            NonlinearIntegerParams(strategy = NonlinearIntegerStrategy.SEARCH),
+            PolynomialCondition(),
+        ).use { cursor ->
+            var slices = 0
+            var completed: NonlinearIntegerExecution? = null
+            while (completed == null && slices < 1000) {
+                var polls = 0
+                slices++
+                completed = cursor.runSlice(ExecutionControl { ++polls >= 3 })
+            }
+            assertTrue(slices in 2..999)
+            val witness = assertIs<QfNraResult.Satisfiable>(requireNotNull(completed).result).assignment
+            assertEquals(BigFraction.ONE, witness.realValue(0).rational)
+            assertEquals(BigFraction.ofLong(2), witness.realValue(1).rational)
+        }
+    }
 }
