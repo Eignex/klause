@@ -6,9 +6,13 @@ import com.eignex.klause.backtrack.PooledGuidanceKind
 import com.eignex.klause.backtrack.PooledGuidanceObservation
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.SolutionGuided
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpConfig
@@ -309,5 +313,49 @@ class BacktrackWorkerConfigTest {
             assertEquals(0L, stats.clauses.getValue("seenCapacityBytes"))
             assertEquals(1L, stats.clauses.getValue("memorySampleStale"))
         }
+    }
+
+    @Test
+    fun `lp default worker uses bnb on linear models and backtrack on models with cp globals`() {
+        val linearProblem = Problem(
+            numBoolVars = 0,
+            numIntVars = 3,
+            intDomains = Array(3) { IntDomain(0, 3) },
+            factors = arrayOf<Factor>(
+                Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.GE, 3),
+            ),
+        ).bake()
+        val globalProblem = Problem(
+            numBoolVars = 0,
+            numIntVars = 3,
+            intDomains = Array(3) { IntDomain(0, 3) },
+            factors = arrayOf<Factor>(
+                Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.GE, 3),
+                AllDifferent(intArrayOf(0, 1, 2)),
+            ),
+        ).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(1L, 2L, 3L))
+        val config = BacktrackWorkerConfig(BacktrackCatalog.byLabel("lp-default"))
+
+        val linearWorker = config.materialize(
+            linearProblem, index = 0, armId = 0, seed = 0L, lsLambda = 1.0,
+            objective = objective, lsObjective = null, definitionalSweep = null, onEvent = null, pools = allPools(),
+        )
+        val globalWorker = config.materialize(
+            globalProblem, index = 0, armId = 0, seed = 0L, lsLambda = 1.0,
+            objective = objective, lsObjective = null, definitionalSweep = null, onEvent = null, pools = allPools(),
+        )
+
+        val linearResult = linearWorker.use {
+            it.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never).last()
+        }
+        val globalResult = globalWorker.use {
+            it.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never).last()
+        }
+
+        assertEquals("bnb", linearResult.stats.run.backend)
+        assertTrue(globalResult.stats.run.backend != "bnb")
+        assertTrue(Contribution.Clause in globalWorker.sharing)
+        assertTrue(Contribution.Clause !in linearWorker.sharing)
     }
 }

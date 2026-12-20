@@ -13,6 +13,7 @@ import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.validFor
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.saturatedAdd
 
 // Manages LCA-based synchronization of an `LpScopedSolver` with `BnbNode`s (applying Boolean, integer,
 // and real column `[l, u]` box updates alongside scoped local linear rows), parent-warm-started node
@@ -24,6 +25,9 @@ internal class BnbNodeLpDriver(
     private var witnessSeq = 1L
     private var nextLocalRowId = 1L
     private var lastSolvedNode: BnbNode? = null
+
+    var probeLpWork: Long = 0L
+        private set
 
     val currentDepth: Int get() = solver.state.depth
 
@@ -219,7 +223,9 @@ internal class BnbNodeLpDriver(
             } else {
                 solver.solveFloat(warm = null, token = stop, allowance = allowance)
             }
-            val iters = solver.lastMetrics.pivots
+            val metrics = solver.lastMetrics
+            probeLpWork = saturatedAdd(probeLpWork, saturatedAdd(metrics.workOps, metrics.preparationOps))
+            val iters = metrics.pivots
             val term = solver.lastFloatTermination
             when (term) {
                 LpFloatTermination.INFEASIBLE_CANDIDATE -> BnbProbeSide(null, infeasible = true, iterations = iters)

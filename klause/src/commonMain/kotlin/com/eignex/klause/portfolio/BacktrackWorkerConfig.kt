@@ -9,6 +9,10 @@ import com.eignex.klause.backtrack.PooledGuidanceObservation
 import com.eignex.klause.backtrack.PooledGuidanceObserver
 import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.bnb.FiniteBnbSearch
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.ir.LinearForm
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.lp.bounding.LpAutoConfig
 import com.eignex.klause.lp.bounding.LpConfig
@@ -275,6 +279,7 @@ internal class BacktrackWorkerConfig(
             params.componentFactory == null &&
             !problem.requiresRealCompletionSearch() &&
             !problem.statesRealChoices() &&
+            isLinearBnbModel(problem) &&
             (recipe.label == BacktrackArm.LpDefault.label ||
                 recipe.label == BacktrackArm.LpAggressive.label ||
                 recipe.label == BacktrackArm.LpLbTree.label) &&
@@ -393,6 +398,15 @@ internal class BacktrackWorkerConfig(
                 )
             }
         }
+    }
+}
+
+// Pure linear and Boolean-linear models are represented completely by the LP relaxation, so B&B
+// branches on LP fractionality without needing CDCL learning over non-linear CP globals.
+private fun isLinearBnbModel(problem: Problem): Boolean = problem.factors.all { factor ->
+    when (factor) {
+        is Linear -> factor.op != LinearOp.NE && !factor.isImplied && !factor.isEquivalent
+        else -> factor.linearForm is LinearForm.Conjunction
     }
 }
 

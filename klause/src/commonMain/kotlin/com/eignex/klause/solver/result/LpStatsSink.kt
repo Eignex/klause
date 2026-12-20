@@ -252,6 +252,12 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
     private val standaloneComponents = LpRouteSolveStatsSink()
     internal val standaloneWork: Long
         get() = routeMetrics[LpRoute.STANDALONE.ordinal].work + standaloneComponents.work
+    internal val totalWork: Long
+        get() {
+            var sum = standaloneComponents.work
+            for (route in routeMetrics) sum = saturatedAdd(sum, route.work)
+            return sum
+        }
     private var cutCandidates = 0L
     private var cutSelected = 0L
     private val cutActive = MaxStat()

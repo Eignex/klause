@@ -195,6 +195,38 @@ class BnbEngineTest {
     }
 
     @Test
+    fun `finite bnb search accounts for lp work in node equivalents and retains it on close`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 6,
+            intDomains = Array(6) { IntDomain(0, 1) },
+            factors = arrayOf(
+                Linear(intArrayOf(3, 3, 3, 2, 2, 2), intArrayOf(0, 1, 2, 3, 4, 5), LinearOp.LE, 7),
+                Linear(intArrayOf(2, 2, 3, 3, 2, 1), intArrayOf(0, 1, 2, 3, 4, 5), LinearOp.LE, 7),
+                Linear(intArrayOf(1, 3, 2, 2, 3, 2), intArrayOf(0, 1, 2, 3, 4, 5), LinearOp.LE, 7),
+            ),
+        ).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(-5, -4, -6, -5, -4, -3))
+        val search = FiniteBnbSearch(
+            problem = problem,
+            objective = objective,
+            params = BacktrackParams(lpConfig = LpConfig(LpEmphasis.DEFAULT)),
+            lpConfig = LpConfig(LpEmphasis.DEFAULT),
+            solveContext = LpSolveContext.finite(true),
+            readExternalBound = { Double.POSITIVE_INFINITY },
+        )
+        val res = search.use {
+            val done = it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {}
+            assertIs<MinimizeResult.Optimal>(done)
+            val nodes = done.stats.search.learning["bnbNodes"] ?: 0L
+            assertTrue(it.work > nodes, "expected work (${it.work}) to include LP work beyond $nodes B&B nodes")
+            done
+        }
+        val nodes = res.stats.search.learning["bnbNodes"] ?: 0L
+        assertTrue(search.work > nodes, "expected retained work (${search.work}) to survive close")
+    }
+
+    @Test
     fun `numerical open linear mps runs on bnb engine with zero exact certification`() {
         val mpsText = """
             NAME          NUMBNB
