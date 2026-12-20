@@ -12,6 +12,7 @@ import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialSelection
 import com.eignex.klause.theory.qfnra.PolynomialCondition
+import com.eignex.klause.theory.qfnra.PolynomialLpBounds
 import com.eignex.klause.theory.qfnra.PolynomialTheoryService
 import com.eignex.klause.theory.qfnra.QfNraAssignment
 import com.eignex.klause.theory.qfnra.QfNraReason
@@ -156,25 +157,35 @@ internal class NonlinearIntegerCursor(
         if (stage == Stage.ENVELOPE_BOUNDS) {
             if (activeSlice()) return null
             val deductionWork = params.arithmetic.maximumWork?.let { (it - work.spent).coerceAtLeast(0L) / 4 }
-            val envelopes = arithmetic.execution.handoff {
-                invocation.bounds(condition, coordinates.toSet(), cancellation = sliceControl,
-                    workAllowance = deductionWork)
+            var envelopes: PolynomialLpBounds? = null
+            try {
+                arithmetic.execution.handoff {
+                    envelopes = invocation.bounds(
+                        condition,
+                        coordinates.toSet(),
+                        cancellation = sliceControl,
+                        workAllowance = deductionWork,
+                    )
+                }
+            } catch (interrupted: PolynomialInterrupted) {
+                if (envelopes == null) throw interrupted
             }
-            if (envelopes.stopped) {
+            val bounds = requireNotNull(envelopes)
+            if (bounds.stopped) {
                 if (work()) return unknown()
                 stage = Stage.SEEDS
                 return null
             }
-            if (envelopes.infeasible) return QfNraResult.Unsatisfiable(polynomialStats())
+            if (bounds.infeasible) return QfNraResult.Unsatisfiable(polynomialStats())
             val lower = condition.lower.toMutableMap()
             val upper = condition.upper.toMutableMap()
             for (id in coordinates) {
                 arithmetic.step()
-                envelopes.lower[id]?.let {
+                bounds.lower[id]?.let {
                     val bound = BigFraction.of(it.ceilInteger(), BIG_ONE)
                     if (lower[id]?.let { previous -> bound > previous } != false) lower[id] = bound
                 }
-                envelopes.upper[id]?.let {
+                bounds.upper[id]?.let {
                     val bound = BigFraction.of(-it.negated().ceilInteger(), BIG_ONE)
                     if (upper[id]?.let { previous -> bound < previous } != false) upper[id] = bound
                 }
@@ -332,7 +343,6 @@ internal class NonlinearIntegerCursor(
             QueryStep.Paused, QueryStep.SliceInterrupted -> return false
             is QueryStep.Done -> step.result
         }
-        if (repair.strategy == NonlinearIntegerStrategy.ALNS) repairs++
         when (guide) {
             is QfNraResult.Satisfiable -> {
                 current = current.mapIndexed { index, value ->
@@ -368,6 +378,7 @@ internal class NonlinearIntegerCursor(
             }
         }
         current = current.mapIndexed(::bounded)
+        if (repair.strategy == NonlinearIntegerStrategy.ALNS) repairs++
         moves++
         if (visited.contains(current)) {
             current = current.mapIndexed { index, value -> if (index == repair.first) value + radius else value }
@@ -411,24 +422,46 @@ internal class NonlinearIntegerCursor(
         val query = pendingQuery ?: run {
             if (activeSlice()) return QueryStep.Paused
             val queryCondition = if (fixed.isEmpty()) condition else conditioned(fixed)
-            arithmetic.execution.handoff {
-                invocation.prepareCheck(queryCondition, sliceControl)
-            }.also { pendingQuery = it }
+            var opened: Iterator<QfNraResult?>? = null
+            try {
+                arithmetic.execution.handoff {
+                    opened = invocation.prepareCheck(queryCondition, sliceControl).also { pendingQuery = it }
+                }
+            } catch (interrupted: PolynomialInterrupted) {
+                if (opened == null || work()) throw interrupted
+                return QueryStep.Paused
+            }
+            requireNotNull(opened)
         }
         while (true) {
             if (activeSlice() && !work()) return QueryStep.Paused
-            val result = arithmetic.execution.handoff { query.next() }
-            if (result == null) {
+            var result: QfNraResult? = null
+            var interruptedByHandoff = false
+            try {
+                arithmetic.execution.handoff {
+                    val step = query.next()
+                    if (step != null) pendingQuery = null
+                    result = step
+                }
+            } catch (interrupted: PolynomialInterrupted) {
+                if (result == null) {
+                    if (!work() && activeSlice()) return QueryStep.Paused
+                    throw interrupted
+                }
+                interruptedByHandoff = true
+            }
+            val outcome = result
+            if (outcome == null) {
                 if (activeSlice() && !work()) return QueryStep.Paused
                 continue
             }
-            pendingQuery = null
-            if (result is QfNraResult.Unknown && result.reason == QfNraReason.Interrupted &&
+            if (outcome is QfNraResult.Unknown && outcome.reason == QfNraReason.Interrupted &&
                 !work() && activeSlice()
             ) {
                 return QueryStep.SliceInterrupted
             }
-            return QueryStep.Done(result)
+            if (interruptedByHandoff && work()) throw PolynomialInterrupted()
+            return QueryStep.Done(outcome)
         }
     }
 
