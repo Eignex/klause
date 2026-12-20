@@ -2,6 +2,7 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticSourceProblem
+import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.presolve.OpenPresolveResult
 import com.eignex.klause.presolve.closeOpenBounds
 import com.eignex.klause.propagation.BakedProblem
@@ -363,8 +364,11 @@ private fun Problem.pipelineRouteObserved(
     val arithmeticRoute = arithmeticExecution.ownership.theoryPipeline
     val preferExact = exactObjective &&
         (arithmeticRoute == ProblemPipeline.EXACT_LRA || arithmeticRoute == ProblemPipeline.EXACT_LIRA)
-    val preferFinite = finiteIntegerRanges && !preferExact &&
-        (!routePureRealToTheory || arithmeticRoute != ProblemPipeline.EXACT_LRA) &&
+    val routeRealToTheory = routePureRealToTheory &&
+        (arithmeticRoute == ProblemPipeline.EXACT_LRA ||
+            (arithmeticRoute == ProblemPipeline.EXACT_LIRA && routed.numRealVars > 0 &&
+                routed.semantics.effective.format == SourceFormat.SMTLIB))
+    val preferFinite = finiteIntegerRanges && !preferExact && !routeRealToTheory &&
         finite.finiteRealCompletionSupported(finiteProjections)
     val prepared = if (preferFinite && (arithmeticRoute != ProblemPipeline.FINITE_CP || finite !== routed)) {
         finite.prepareExecutionPlan(
