@@ -1084,10 +1084,9 @@ class SpatialCarriedCasesTest {
             b
             0 -1.0 1.0
         """.trimIndent()
-        val parsed = AmplNl.parse(StringCharSource(nl))
-        val res = assertIs<SourceExecutionResult.Polynomial>(executeNl(parsed, ExecutionOperation.SATISFY))
+        val res = assertIs<SourceExecutionResult.Polynomial>(executeNl(nl, ExecutionOperation.SATISFY))
         val sat = assertIs<OpenTheoryResult.Sat>(res.result.result)
-        val v0 = sat.assignment.approximateRealValue(0)
+        val v0 = parseRealDouble(sat.assignment.realValue(0))
         assertTrue(v0 >= -1e-6, "Expected v0 >= 0 to select -0.0 branch, got $v0")
         val check = AmplNl.checkWitness(nl, doubleArrayOf(v0))
         assertIs<AmplNlWitnessCheck.Accepted>(check, "Witness rejected: $check")
@@ -1186,5 +1185,89 @@ class SpatialCarriedCasesTest {
             engine = FiniteEngine.FIXED,
         )
         assertIs<OpenTheoryResult.Sat>(exactExec.result)
+    }
+
+    @Test
+    fun `numerical fbbt encloses non binary64 integer coefficients outward`() {
+        val row = Linear.exact(
+            intArrayOf(com.eignex.klause.ir.Term.ofIntVar(0), com.eignex.klause.ir.Term.ofIntVar(1)),
+            listOf(
+                com.eignex.util.numbers.BigFraction.ofLong(9007199254740993L),
+                com.eignex.util.numbers.BigFraction.ofLong(-9007199254740992L),
+            ),
+            LinearOp.EQ,
+            com.eignex.util.numbers.BigFraction.ONE,
+        )
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 2,
+            intDomains = arrayOf(IntDomain(1, 1), IntDomain(1, 1)),
+            factors = arrayOf(row),
+        )
+        val built = assertIs<SpatialBnbGraphResult.Ready>(
+            SpatialBnbGraphBuilder.build(problem, null, false, Assumptions(), null),
+        )
+        val boxes = Array(built.build.graph.numColumns) { built.build.graph.columns[it].numericalBox() }
+        val prop = SpatialPropagator.propagateNumerical(built.build.graph, boxes)
+        assertIs<SpatialPropagationResult.Tightened>(prop)
+    }
+
+    @Test
+    fun `ampl nl witness checker certifies unary domains and preserves signed zero products`() {
+        // sqrt((v0*v0 - v0*v0) - 1e-20) = 0 at v0 = 2.0 is undefined (exact operand -1e-20 < 0).
+        val nlNegSqrt = """
+            g3 1 1 0
+             1 1 0 0 0 1
+             1 0
+             0 0
+             1 0 0
+             0 0 0 1
+             0 0 0 0 0
+             0 0
+             0 0
+             0 0 0 0 0
+            C0
+            o39
+            o1
+            o1
+            o2
+            v0
+            v0
+            o2
+            v0
+            v0
+            n1e-20
+            r
+            4 0
+            b
+            3
+        """.trimIndent()
+        assertIs<AmplNlWitnessCheck.Rejected>(AmplNl.checkWitness(nlNegSqrt, doubleArrayOf(2.0)))
+
+        // atan2((-0.0) * 1.0, -1.0) >= 3.0 is false (-pi < 3.0).
+        val nlNegZeroMul = """
+            g3 1 1 0
+             1 1 0 0 0 1
+             1 0
+             0 0
+             1 0 0
+             0 0 0 1
+             0 0 0 0 0
+             0 0
+             0 0
+             0 0 0 0 0
+            C0
+            o48
+            o2
+            o16
+            n0
+            n1
+            n-1
+            r
+            2 3.0
+            b
+            3
+        """.trimIndent()
+        assertIs<AmplNlWitnessCheck.Rejected>(AmplNl.checkWitness(nlNegZeroMul, doubleArrayOf(0.0)))
     }
 }

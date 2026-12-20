@@ -579,6 +579,34 @@ internal class SpatialBnbAdapter(
                 tryWitness(repaired, null, stop)?.let { accepted ->
                     return buildFeasibleOutcome(accepted, currentRes, isExactPoint = false)
                 }
+                if (numericalMode) {
+                    val rowProjected = projectOntoRelaxedLinearRows(basePrimal, slackFactor = 0.85)
+                    if (rowProjected != null) {
+                        val projRep = graph.repairForwardNumerical(rowProjected, stop)
+                        val projBand = pullOperatorsIntoResidualBand(rowProjected, projRep)
+                        if (projBand != null) {
+                            tryWitness(projBand, null, stop)?.let { accepted ->
+                                return buildFeasibleOutcome(accepted, currentRes, isExactPoint = false)
+                            }
+                        }
+                        tryWitness(projRep, null, stop)?.let { accepted ->
+                            return buildFeasibleOutcome(accepted, currentRes, isExactPoint = false)
+                        }
+                    }
+                    val rowNominal = projectOntoRelaxedLinearRows(basePrimal, slackFactor = 0.0)
+                    if (rowNominal != null) {
+                        val nomRep = graph.repairForwardNumerical(rowNominal, stop)
+                        val nomBand = pullOperatorsIntoResidualBand(rowNominal, nomRep)
+                        if (nomBand != null) {
+                            tryWitness(nomBand, null, stop)?.let { accepted ->
+                                return buildFeasibleOutcome(accepted, currentRes, isExactPoint = false)
+                            }
+                        }
+                        tryWitness(nomRep, null, stop)?.let { accepted ->
+                            return buildFeasibleOutcome(accepted, currentRes, isExactPoint = false)
+                        }
+                    }
+                }
                 val nudged = nudgeOffStrictBoundaries(basePrimal)
                 if (nudged != null) {
                     tryWitness(nudged, null, stop)?.let { accepted ->
@@ -630,7 +658,15 @@ internal class SpatialBnbAdapter(
             }
         }
 
-        // 3. Evaluate nonlinear operator violations and choose between spatial real split and discrete split.
+        // 3. Branch on any unfixed guarded-row activator whose guarded row is currently violated,
+        //    so discrete guards (e.g. float_ne selectors) are never starved behind unrelated nonlinear splits.
+        if (discreteInfo.allIntegral && hasViolatedUnfixedGuardedRow(currentPrimal)) {
+            findUnfixedGuardedActivatorBranch(node, currentPrimal)?.let {
+                return BnbIncumbentCheck.NeedsBranching(it)
+            }
+        }
+
+        // 4. Evaluate nonlinear operator violations and choose between spatial real split and discrete split.
         val violation = findWorstNonlinearViolation(currentPrimal, stop)
         val hasRealViolation = violation != null && violation.violation > violationTolerance(violation.scale)
 
@@ -840,9 +876,109 @@ internal class SpatialBnbAdapter(
             val box = nodeBoxes[g.activatorColumn]
             val p = out.getOrElse(g.activatorColumn) { 0.0 }
             val active = if (g.activeWhenTrue) box.lower >= 0.5 || p >= 0.5 else box.upper <= 0.5 || p < 0.5
-            if (active) nudgeStrictRow(g.row)
+            if (active) {
+                val beforeChanged = changed
+                nudgeStrictRow(g.row)
+                // If an unfixed guarded activator's chosen side is stuck on a strict boundary,
+                // flip the activator to its complementary side so the paired guarded row can nudge.
+                if (changed == beforeChanged && box.lower < 0.5 && box.upper > 0.5 && isStrictRowViolated(g.row, out)) {
+                    out[g.activatorColumn] = if (p >= 0.5) 0.0 else 1.0
+                    changed = true
+                }
+            }
+        }
+        // Second pass for any guarded rows newly activated by an activator flip above.
+        if (changed) {
+            for (g in graph.guardedRows) {
+                val box = nodeBoxes[g.activatorColumn]
+                val p = out.getOrElse(g.activatorColumn) { 0.0 }
+                val active = if (g.activeWhenTrue) box.lower >= 0.5 || p >= 0.5 else box.upper <= 0.5 || p < 0.5
+                if (active) nudgeStrictRow(g.row)
+            }
         }
         return if (changed) out else null
+    }
+
+    private fun isStrictRowViolated(row: SpatialLinearRow, point: DoubleArray): Boolean {
+        if (!row.strictLower && !row.strictUpper) return false
+        var act = 0.0
+        for (k in row.columns.indices) act += row.coefficients[k] * point[row.columns[k]]
+        return (row.strictLower && row.lower.isFinite() && act <= row.lower) ||
+            (row.strictUpper && row.upper.isFinite() && act >= row.upper)
+    }
+
+    private fun hasViolatedUnfixedGuardedRow(primal: DoubleArray): Boolean {
+        for (g in graph.guardedRows) {
+            val box = nodeBoxes[g.activatorColumn]
+            if (box.lower >= 0.5 || box.upper <= 0.5) continue
+            val p = primal.getOrElse(g.activatorColumn) { 0.0 }
+            val active = if (g.activeWhenTrue) p >= 0.5 else p < 0.5
+            if (!active) continue
+            var act = 0.0
+            for (k in g.row.columns.indices) act += g.row.coefficients[k] * primal[g.row.columns[k]]
+            val loViol = g.row.lower.isFinite() && (act < g.row.lower - config.feasibilityTolerance ||
+                (g.row.strictLower && act <= g.row.lower))
+            val hiViol = g.row.upper.isFinite() && (act > g.row.upper + config.feasibilityTolerance ||
+                (g.row.strictUpper && act >= g.row.upper))
+            if (loViol || hiViol) return true
+        }
+        return false
+    }
+
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
+    private fun projectOntoRelaxedLinearRows(point: DoubleArray, slackFactor: Double): DoubleArray? {
+        var copy: DoubleArray? = null
+        var anyChanged = false
+        for (row in graph.linearRows) {
+            if (!row.readsSlack) continue
+            val cur = copy ?: point
+            var act = 0.0
+            var mag = 0.0
+            var normSq = 0.0
+            for (k in row.columns.indices) {
+                val col = row.columns[k]
+                val a = row.coefficients[k]
+                val v = cur[col]
+                if (!v.isFinite()) {
+                    normSq = 0.0
+                    break
+                }
+                act += a * v
+                mag += abs(a * v)
+                if (graph.columns[col].kind == BnbColumnKind.REAL) normSq += a * a
+            }
+            if (normSq <= 0.0) continue
+            val target = when {
+                row.upper.isFinite() && !row.strictUpper -> {
+                    val slack = maxOf(row.rowAbsTol, row.rowRelTol * maxOf(abs(row.upper), mag))
+                    val allowed = row.upper + slackFactor * slack
+                    if (act > allowed) allowed else null
+                }
+                else -> null
+            } ?: when {
+                row.lower.isFinite() && !row.strictLower -> {
+                    val slack = maxOf(row.rowAbsTol, row.rowRelTol * maxOf(abs(row.lower), mag))
+                    val allowed = row.lower - slackFactor * slack
+                    if (act < allowed) allowed else null
+                }
+                else -> null
+            } ?: continue
+            val step = (target - act) / normSq
+            val out = copy ?: point.copyOf().also { copy = it }
+            for (k in row.columns.indices) {
+                val col = row.columns[k]
+                if (graph.columns[col].kind != BnbColumnKind.REAL) continue
+                val spec = graph.columns[col]
+                val lo = maxOf(nodeBoxes[col].lower, spec.exactLower?.toInwardLowerDouble() ?: Double.NEGATIVE_INFINITY)
+                val hi = minOf(nodeBoxes[col].upper, spec.exactUpper?.toInwardUpperDouble() ?: Double.POSITIVE_INFINITY)
+                val next = (out[col] + step * row.coefficients[k]).coerceIn(lo, hi)
+                if (next != out[col]) {
+                    out[col] = next
+                    anyChanged = true
+                }
+            }
+        }
+        return if (anyChanged) copy else null
     }
 
     private fun buildNarrowBandCenteredPoint(primal: DoubleArray): DoubleArray? {
@@ -1141,7 +1277,8 @@ internal class SpatialBnbAdapter(
                     anchor = anchor,
                 ) { stop.charge(1L) }
                 for (cut in cuts) {
-                    val viol = cut.violation(anchor, yVal)
+                    val slack = cutRelaxationDelta(op, cut) ?: continue
+                    val viol = cut.violation(anchor, yVal) - slack
                     if (viol.isFinite() && viol > tol * maxOf(1.0, abs(cut.rhs))) {
                         numericalCutToLocalRow(op, cut)?.let(rows::add)
                     }
@@ -1193,25 +1330,8 @@ internal class SpatialBnbAdapter(
             if (next.isZero) merged.remove(col) else merged[col] = next
         }
         if (merged.isEmpty()) return null
-        val relaxedRhs = if (cut.resultCoeff != 0.0 &&
-            (config.operatorResidualAbsTol > 0.0 || config.operatorResidualRelTol > 0.0)
-        ) {
-            if (config.operatorResidualRelTol >= 1.0) return null
-            val yBox = nodeBoxes[op.result]
-            if (config.operatorResidualRelTol > 0.0 && !yBox.isBounded) return null
-            val yMag = if (yBox.isBounded) maxOf(abs(yBox.lower), abs(yBox.upper)) else 0.0
-            val effRel = if (config.operatorResidualRelTol > 0.0) {
-                ((2.0 * config.operatorResidualRelTol) / (1.0 - config.operatorResidualRelTol)).nextUp()
-            } else {
-                0.0
-            }
-            val slack = maxOf(config.operatorResidualAbsTol, (effRel * yMag).nextUp())
-            val delta = (abs(cut.resultCoeff) * slack).nextUp()
-            if (!delta.isFinite()) return null
-            (cut.rhs + delta).nextUp()
-        } else {
-            cut.rhs
-        }
+        val delta = cutRelaxationDelta(op, cut) ?: return null
+        val relaxedRhs = if (delta > 0.0) (cut.rhs + delta).nextUp() else cut.rhs
         val rhsBf = BigFraction.ofDouble(relaxedRhs) ?: return null
         if (!rhsBf.fitsSpatialLp() || merged.values.any { !it.fitsSpatialLp() }) return null
         val terms = merged.entries.sortedBy { it.key }.map { (col, v) -> col to ExactLpNumber.of(v) }
@@ -1745,6 +1865,26 @@ internal class SpatialBnbAdapter(
             }
         }
         return copy
+    }
+
+    private fun cutRelaxationDelta(op: SpatialOpNode, cut: NumericalLinearCut): Double? {
+        if (cut.resultCoeff == 0.0 ||
+            (config.operatorResidualAbsTol <= 0.0 && config.operatorResidualRelTol <= 0.0)
+        ) {
+            return 0.0
+        }
+        if (config.operatorResidualRelTol >= 1.0) return null
+        val yBox = nodeBoxes[op.result]
+        if (config.operatorResidualRelTol > 0.0 && !yBox.isBounded) return null
+        val yMag = if (yBox.isBounded) maxOf(abs(yBox.lower), abs(yBox.upper)) else 0.0
+        val effRel = if (config.operatorResidualRelTol > 0.0) {
+            ((2.0 * config.operatorResidualRelTol) / (1.0 - config.operatorResidualRelTol)).nextUp()
+        } else {
+            0.0
+        }
+        val slack = maxOf(config.operatorResidualAbsTol, (effRel * yMag).nextUp())
+        val delta = (abs(cut.resultCoeff) * slack).nextUp()
+        return delta.takeIf { it.isFinite() }
     }
 
     private fun BigFraction.fitsSpatialLp(): Boolean =

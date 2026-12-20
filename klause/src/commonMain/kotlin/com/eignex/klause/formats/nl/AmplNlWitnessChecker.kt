@@ -522,8 +522,49 @@ internal object AmplNlWitnessChecker {
     private data class DirectVal(
         val box: RealBox,
         val exact: BigFraction? = null,
-        val negativeZero: Boolean = false,
+        val negativeZero: Boolean? = false,
     )
+
+    private fun DirectVal.isCertainZero(): Boolean =
+        exact?.isZero ?: (box.isPoint && box.lower == 0.0)
+
+    private fun DirectVal.mayBeZero(): Boolean =
+        exact?.isZero ?: (box.lower <= 0.0 && box.upper >= 0.0)
+
+    private fun DirectVal.signNegative(): Boolean? = when {
+        exact != null -> when {
+            exact.signum() < 0 -> true
+            exact.signum() > 0 -> false
+            else -> negativeZero
+        }
+        box.upper < 0.0 -> true
+        box.lower > 0.0 -> false
+        box.isPoint && box.lower == 0.0 -> negativeZero
+        else -> null
+    }
+
+    private fun DirectVal.negatedZeroSign(): Boolean? = when {
+        isCertainZero() -> negativeZero?.not()
+        mayBeZero() -> null
+        else -> false
+    }
+
+    private fun allNegativeZero(signs: List<Boolean?>, resultMayBeZero: Boolean): Boolean? {
+        if (!resultMayBeZero) return false
+        var allTrue = true
+        for (s in signs) {
+            if (s == false) return false
+            if (s == null) allTrue = false
+        }
+        return if (allTrue) true else null
+    }
+
+    private fun productZeroSign(a: DirectVal, b: DirectVal, resultMayBeZero: Boolean): Boolean? {
+        if (!resultMayBeZero) return false
+        val sa = a.signNegative()
+        val sb = b.signNegative()
+        return if (sa != null && sb != null) sa != sb else null
+    }
 
     private sealed interface EvalResult {
         data class Value(val value: DirectVal) : EvalResult
@@ -607,7 +648,7 @@ internal object AmplNlWitnessChecker {
         }
     }
 
-    @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
     private fun evalExpr(
         expr: DirectExpr,
         coords: Array<RealBox>,
@@ -635,84 +676,104 @@ internal object AmplNlWitnessChecker {
                 boxAcc = boxAcc.plusOutward(dsBox.timesOutward(hingeBox))
             }
             val exactAcc: BigFraction? = evalPiecewiseExact(expr, xVal.exact)
-            EvalResult.Value(DirectVal(boxAcc, exactAcc))
+            val nz = if (exactAcc?.isZero ?: (boxAcc.lower <= 0.0 && boxAcc.upper >= 0.0)) null else false
+            EvalResult.Value(DirectVal(boxAcc, exactAcc, nz))
         }
         is DirectExpr.Op -> when (expr.opcode) {
             0, 54 -> {
                 var acc = RealBox.ZERO
                 var exact: BigFraction? = BigFraction.ZERO
+                val signs = ArrayList<Boolean?>(expr.args.size)
                 for (a in expr.args) {
                     val r = evalExpr(a, coords, exactCoords, negZero, tol)
                     val v = (r as? EvalResult.Value)?.value ?: return r
                     acc = acc.plusOutward(v.box)
                     exact = exactAdd(exact, v.exact)
+                    signs.add(if (v.isCertainZero()) v.negativeZero else if (v.mayBeZero()) null else false)
                 }
-                EvalResult.Value(DirectVal(acc, exact))
+                val mayZero = exact?.isZero ?: (acc.lower <= 0.0 && acc.upper >= 0.0)
+                EvalResult.Value(DirectVal(acc, exact, allNegativeZero(signs, mayZero)))
             }
             1 -> evalBinary(expr.args[0], expr.args[1], coords, exactCoords, negZero, tol) { a, b ->
-                EvalResult.Value(DirectVal(a.box.minusOutward(b.box), exactSub(a.exact, b.exact)))
+                val diff = a.box.minusOutward(b.box)
+                val ex = exactSub(a.exact, b.exact)
+                val mayZero = ex?.isZero ?: (diff.lower <= 0.0 && diff.upper >= 0.0)
+                val aZeroSign = if (a.isCertainZero()) a.negativeZero else if (a.mayBeZero()) null else false
+                val nz = allNegativeZero(listOf(aZeroSign, b.negatedZeroSign()), mayZero)
+                EvalResult.Value(DirectVal(diff, ex, nz))
             }
             2 -> evalBinary(expr.args[0], expr.args[1], coords, exactCoords, negZero, tol) { a, b ->
-                EvalResult.Value(DirectVal(a.box.timesOutward(b.box), exactMul(a.exact, b.exact)))
+                val prod = a.box.timesOutward(b.box)
+                val ex = exactMul(a.exact, b.exact)
+                val mayZero = ex?.isZero ?: (prod.lower <= 0.0 && prod.upper >= 0.0)
+                EvalResult.Value(DirectVal(prod, ex, productZeroSign(a, b, mayZero)))
             }
             3 -> evalBinary(expr.args[0], expr.args[1], coords, exactCoords, negZero, tol) { a, b ->
+                if (b.exact != null) {
+                    if (b.exact.isZero) return@evalBinary EvalResult.Undefined
+                } else if (b.box.lower <= 0.0 && b.box.upper >= 0.0) {
+                    return@evalBinary if (b.box.isPoint) EvalResult.Undefined else EvalResult.Indeterminate
+                }
                 val q = NonlinearFunctionTable.forwardNumerical(NonlinearOperator.Quotient, listOf(a.box, b.box))
-                if (q.isEmpty) EvalResult.Undefined else EvalResult.Value(DirectVal(q, exactDiv(a.exact, b.exact)))
+                if (q.isEmpty) {
+                    EvalResult.Undefined
+                } else if (!q.isBounded) {
+                    EvalResult.Indeterminate
+                } else {
+                    val ex = exactDiv(a.exact, b.exact)
+                    val mayZero = ex?.isZero ?: (q.lower <= 0.0 && q.upper >= 0.0)
+                    EvalResult.Value(DirectVal(q, ex, productZeroSign(a, b, mayZero)))
+                }
             }
             5 -> evalBinary(expr.args[0], expr.args[1], coords, exactCoords, negZero, tol) { a, b ->
-                val intExp = if (b.box.isPoint && b.box.lower == b.box.lower.toInt().toDouble()) {
-                    b.box.lower.toInt()
-                } else null
-                val p = if (intExp != null) {
-                    NonlinearFunctionTable.forwardNumerical(NonlinearOperator.IntPower(intExp), listOf(a.box))
-                } else {
-                    NonlinearFunctionTable.forwardNumerical(NonlinearOperator.VariablePower, listOf(a.box, b.box))
-                }
-                val ex = if (intExp != null) exactIntPower(a.exact, intExp) else null
-                if (p.isEmpty) EvalResult.Undefined else EvalResult.Value(DirectVal(p, ex))
+                evalPower(a, b)
             }
             6 -> evalBinary(expr.args[0], expr.args[1], coords, exactCoords, negZero, tol) { a, b ->
                 val diff = a.box.minusOutward(b.box)
                 val exDiff = exactSub(a.exact, b.exact)?.let { if (it.signum() > 0) it else BigFraction.ZERO }
-                EvalResult.Value(DirectVal(RealBox(maxOf(0.0, diff.lower), maxOf(0.0, diff.upper)), exDiff))
+                val resBox = RealBox(maxOf(0.0, diff.lower), maxOf(0.0, diff.upper))
+                val mayZero = exDiff?.isZero ?: (resBox.lower <= 0.0 && resBox.upper >= 0.0)
+                val aZeroSign = if (a.isCertainZero()) a.negativeZero else if (a.mayBeZero()) null else false
+                val nz = allNegativeZero(listOf(aZeroSign, b.negatedZeroSign()), mayZero)
+                EvalResult.Value(DirectVal(resBox, exDiff, nz))
             }
             11 -> {
                 val vals = ArrayList<RealBox>(expr.args.size)
+                val items = ArrayList<DirectVal>(expr.args.size)
                 var exactMin: BigFraction? = null
                 var allExact = true
                 for (arg in expr.args) {
                     val r = evalExpr(arg, coords, exactCoords, negZero, tol)
                     val v = (r as? EvalResult.Value)?.value ?: return r
                     vals.add(v.box)
+                    items.add(v)
                     if (allExact && v.exact != null) {
                         exactMin = if (exactMin == null || v.exact < exactMin) v.exact else exactMin
                     } else allExact = false
                 }
-                EvalResult.Value(
-                    DirectVal(
-                        NonlinearFunctionTable.forwardNumerical(NonlinearOperator.Minimum(vals.size), vals),
-                        if (allExact) exactMin else null,
-                    ),
-                )
+                val resBox = NonlinearFunctionTable.forwardNumerical(NonlinearOperator.Minimum(vals.size), vals)
+                val ex = if (allExact) exactMin else null
+                val nz = extremumZeroSign(items, resBox, ex)
+                EvalResult.Value(DirectVal(resBox, ex, nz))
             }
             12 -> {
                 val vals = ArrayList<RealBox>(expr.args.size)
+                val items = ArrayList<DirectVal>(expr.args.size)
                 var exactMax: BigFraction? = null
                 var allExact = true
                 for (arg in expr.args) {
                     val r = evalExpr(arg, coords, exactCoords, negZero, tol)
                     val v = (r as? EvalResult.Value)?.value ?: return r
                     vals.add(v.box)
+                    items.add(v)
                     if (allExact && v.exact != null) {
                         exactMax = if (exactMax == null || v.exact > exactMax) v.exact else exactMax
                     } else allExact = false
                 }
-                EvalResult.Value(
-                    DirectVal(
-                        NonlinearFunctionTable.forwardNumerical(NonlinearOperator.Maximum(vals.size), vals),
-                        if (allExact) exactMax else null,
-                    ),
-                )
+                val resBox = NonlinearFunctionTable.forwardNumerical(NonlinearOperator.Maximum(vals.size), vals)
+                val ex = if (allExact) exactMax else null
+                val nz = extremumZeroSign(items, resBox, ex)
+                EvalResult.Value(DirectVal(resBox, ex, nz))
             }
             13 -> {
                 val r = evalExpr(expr.args[0], coords, exactCoords, negZero, tol)
@@ -724,20 +785,14 @@ internal object AmplNlWitnessChecker {
                 val r = evalExpr(expr.args[0], coords, exactCoords, negZero, tol)
                 val a = (r as? EvalResult.Value)?.value ?: return r
                 val ex = a.exact?.let { if (it.signum() < 0) it.negated() else it }
-                EvalResult.Value(
-                    DirectVal(NonlinearFunctionTable.forwardNumerical(NonlinearOperator.Abs, listOf(a.box)), ex),
-                )
+                val resBox = NonlinearFunctionTable.forwardNumerical(NonlinearOperator.Abs, listOf(a.box))
+                val nz = if (a.isCertainZero()) a.negativeZero else if (a.mayBeZero()) null else false
+                EvalResult.Value(DirectVal(resBox, ex, nz))
             }
             16 -> {
                 val r = evalExpr(expr.args[0], coords, exactCoords, negZero, tol)
                 val a = (r as? EvalResult.Value)?.value ?: return r
-                EvalResult.Value(
-                    DirectVal(
-                        a.box.negate(),
-                        a.exact?.negated(),
-                        a.box.isPoint && a.box.lower == 0.0 && !a.negativeZero,
-                    ),
-                )
+                EvalResult.Value(DirectVal(a.box.negate(), a.exact?.negated(), a.negatedZeroSign()))
             }
             35 -> when (evalCondition(expr.args[0], coords, exactCoords, negZero, tol)) {
                 CondTruth.TRUE -> evalExpr(expr.args[1], coords, exactCoords, negZero, tol)
@@ -853,6 +908,76 @@ internal object AmplNlWitnessChecker {
         return combine(a, b)
     }
 
+    @Suppress("CyclomaticComplexMethod", "ReturnCount")
+    private fun evalPower(a: DirectVal, b: DirectVal): EvalResult {
+        val intExp = when {
+            b.exact != null && b.exact.den == BIG_ONE -> {
+                val d = b.exact.toDouble()
+                if (d.isFinite() && d == d.toInt().toDouble()) d.toInt() else null
+            }
+            b.exact == null && b.box.isPoint && b.box.lower == b.box.lower.toInt().toDouble() ->
+                b.box.lower.toInt()
+            else -> null
+        }
+        if (intExp != null) {
+            if (intExp < 0) {
+                if (a.exact != null && a.exact.isZero) return EvalResult.Undefined
+                if (a.exact == null && a.box.lower <= 0.0 && a.box.upper >= 0.0) {
+                    return if (a.box.isPoint) EvalResult.Undefined else EvalResult.Indeterminate
+                }
+            }
+            val p = NonlinearFunctionTable.forwardNumerical(NonlinearOperator.IntPower(intExp), listOf(a.box))
+            if (p.isEmpty) return EvalResult.Undefined
+            if (!p.isBounded) return EvalResult.Indeterminate
+            val ex = exactIntPower(a.exact, intExp)
+            val nz = if (intExp > 0 && (intExp and 1) == 1 && a.mayBeZero()) a.negativeZero else false
+            return EvalResult.Value(DirectVal(p, ex, nz))
+        }
+        // Non-integer or non-point exponent: certify base >= 0 (and base > 0 when exponent < 0).
+        if (a.exact != null) {
+            if (a.exact.signum() < 0) return EvalResult.Undefined
+            if (a.exact.isZero) {
+                if (b.exact != null && b.exact.signum() < 0) return EvalResult.Undefined
+                if (b.exact == null && b.box.upper < 0.0) return EvalResult.Undefined
+                if (b.exact == null && b.box.lower < 0.0) return EvalResult.Indeterminate
+            }
+        } else {
+            if (a.box.upper < 0.0) return EvalResult.Undefined
+            if (a.box.lower < 0.0) return EvalResult.Indeterminate
+            if (a.box.lower == 0.0 && b.box.lower < 0.0) return EvalResult.Indeterminate
+        }
+        val p = NonlinearFunctionTable.forwardNumerical(NonlinearOperator.VariablePower, listOf(a.box, b.box))
+        if (p.isEmpty) return EvalResult.Undefined
+        if (!p.isBounded) return EvalResult.Indeterminate
+        val nz = if (a.negativeZero == false) false else if (p.lower <= 0.0 && p.upper >= 0.0) null else false
+        return EvalResult.Value(DirectVal(p, null, nz))
+    }
+
+    private fun extremumZeroSign(
+        items: List<DirectVal>,
+        resBox: RealBox,
+        resExact: BigFraction?,
+    ): Boolean? {
+        val mayZero = resExact?.isZero ?: (resBox.lower <= 0.0 && resBox.upper >= 0.0)
+        if (!mayZero) return false
+        var sawTrue = false
+        var sawFalse = false
+        for (item in items) {
+            if (!item.mayBeZero()) continue
+            when (item.negativeZero) {
+                true -> sawTrue = true
+                false -> sawFalse = true
+                null -> return null
+            }
+        }
+        return when {
+            sawTrue && !sawFalse -> true
+            sawFalse && !sawTrue -> false
+            else -> null
+        }
+    }
+
+    @Suppress("CyclomaticComplexMethod", "ReturnCount")
     private fun evalUnary(
         op: NonlinearOperator,
         arg: DirectExpr,
@@ -863,8 +988,59 @@ internal object AmplNlWitnessChecker {
     ): EvalResult {
         val r = evalExpr(arg, coords, exactCoords, negZero, tol)
         val v = (r as? EvalResult.Value)?.value ?: return r
+        // Certify domain membership before calling the propagation-oriented table, which clips undefined tails.
+        val domainError = checkUnaryDomain(op, v)
+        if (domainError != null) return domainError
         val img = NonlinearFunctionTable.forwardNumerical(op, listOf(v.box))
-        return if (img.isEmpty || !img.isBounded) EvalResult.Undefined else EvalResult.Value(DirectVal(img))
+        if (img.isEmpty) return EvalResult.Undefined
+        if (!img.isBounded) return EvalResult.Indeterminate
+        val preservesZeroSign = op == NonlinearOperator.Tanh || op == NonlinearOperator.Tan ||
+            op == NonlinearOperator.Sqrt || op == NonlinearOperator.Sinh || op == NonlinearOperator.Sin ||
+            op == NonlinearOperator.Atan || op == NonlinearOperator.Asin
+        val nz = if (preservesZeroSign && img.lower <= 0.0 && img.upper >= 0.0) {
+            if (v.isCertainZero()) v.negativeZero else null
+        } else {
+            false
+        }
+        return EvalResult.Value(DirectVal(img, null, nz))
+    }
+
+    @Suppress("CyclomaticComplexMethod", "ReturnCount")
+    private fun checkUnaryDomain(op: NonlinearOperator, v: DirectVal): EvalResult? {
+        val ex = v.exact
+        return when (op) {
+            NonlinearOperator.Sqrt -> when {
+                ex != null -> if (ex.signum() < 0) EvalResult.Undefined else null
+                v.box.upper < 0.0 -> EvalResult.Undefined
+                v.box.lower < 0.0 -> EvalResult.Indeterminate
+                else -> null
+            }
+            NonlinearOperator.Log, is NonlinearOperator.LogBase -> when {
+                ex != null -> if (ex.signum() <= 0) EvalResult.Undefined else null
+                v.box.upper <= 0.0 -> EvalResult.Undefined
+                v.box.lower <= 0.0 -> EvalResult.Indeterminate
+                else -> null
+            }
+            NonlinearOperator.Asin, NonlinearOperator.Acos -> when {
+                ex != null -> if (ex < BigFraction.MINUS_ONE || ex > BigFraction.ONE) EvalResult.Undefined else null
+                v.box.upper < -1.0 || v.box.lower > 1.0 -> EvalResult.Undefined
+                v.box.lower < -1.0 || v.box.upper > 1.0 -> EvalResult.Indeterminate
+                else -> null
+            }
+            NonlinearOperator.Acosh -> when {
+                ex != null -> if (ex < BigFraction.ONE) EvalResult.Undefined else null
+                v.box.upper < 1.0 -> EvalResult.Undefined
+                v.box.lower < 1.0 -> EvalResult.Indeterminate
+                else -> null
+            }
+            NonlinearOperator.Atanh -> when {
+                ex != null -> if (ex <= BigFraction.MINUS_ONE || ex >= BigFraction.ONE) EvalResult.Undefined else null
+                v.box.upper <= -1.0 || v.box.lower >= 1.0 -> EvalResult.Undefined
+                v.box.lower <= -1.0 || v.box.upper >= 1.0 -> EvalResult.Indeterminate
+                else -> null
+            }
+            else -> null
+        }
     }
 
     private fun truthOfValue(v: DirectVal): CondTruth {

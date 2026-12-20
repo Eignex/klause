@@ -66,6 +66,11 @@ internal class SpatialLinearRow(
     fun exactCoeff(index: Int): BigFraction =
         exactCoefficients?.get(index) ?: requireNotNull(BigFraction.ofDouble(coefficients[index]))
 
+    fun coeffBox(index: Int): RealBox {
+        val exact = exactCoefficients?.get(index) ?: return RealBox.point(coefficients[index])
+        return RealBox(exact.toOutwardLowerDouble(), exact.toOutwardUpperDouble())
+    }
+
     @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
     fun relaxedForLp(
         boxLower: (Int) -> BigFraction?,

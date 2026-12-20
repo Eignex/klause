@@ -378,9 +378,9 @@ internal object SpatialPropagator {
         var maxMag = 0.0
         var magFinite = true
         for (k in 0 until m) {
-            val a = row.coefficients[k]
-            if (a == 0.0) continue
-            val term = RealBox.point(a).timesOutward(boxes[row.columns[k]])
+            val coeffBox = row.coeffBox(k)
+            if (coeffBox.isPoint && coeffBox.lower == 0.0) continue
+            val term = coeffBox.timesOutward(boxes[row.columns[k]])
             termLo[k] = term.lower
             termHi[k] = term.upper
             if (term.lower.isFinite()) totalLo = outwardAddLower(totalLo, term.lower)
@@ -454,8 +454,8 @@ internal object SpatialPropagator {
         }
 
         for (k in 0 until m) {
-            val a = row.coefficients[k]
-            if (a == 0.0) continue
+            val coeffBox = row.coeffBox(k)
+            if (coeffBox.isPoint && coeffBox.lower == 0.0) continue
             val col = row.columns[k]
             val rhsLo: Double
             val rhsHi: Double
@@ -485,7 +485,7 @@ internal object SpatialPropagator {
                 }
             }
             if (!rhsLo.isFinite() && !rhsHi.isFinite()) continue
-            val implied = numericalQuotientBox(RealBox(rhsLo, rhsHi), RealBox.point(a))
+            val implied = numericalQuotientBox(RealBox(rhsLo, rhsHi), coeffBox)
             val next = tightenDiscreteNumerical(
                 graph.columns[col].kind,
                 boxes[col].intersect(implied),
@@ -494,9 +494,11 @@ internal object SpatialPropagator {
             if (next.isEmpty) return col
             val loMoved = next.lower > boxes[col].lower
             val hiMoved = next.upper < boxes[col].upper
-            val impStrictLo = m == 1 && (if (a > 0.0) row.strictLower else row.strictUpper) &&
+            val impStrictLo = m == 1 &&
+                ((coeffBox.lower > 0.0 && row.strictLower) || (coeffBox.upper < 0.0 && row.strictUpper)) &&
                 implied.lower.isFinite() && next.lower == implied.lower
-            val impStrictHi = m == 1 && (if (a > 0.0) row.strictUpper else row.strictLower) &&
+            val impStrictHi = m == 1 &&
+                ((coeffBox.lower > 0.0 && row.strictUpper) || (coeffBox.upper < 0.0 && row.strictLower)) &&
                 implied.upper.isFinite() && next.upper == implied.upper
             val nextStrictLo = if (loMoved) impStrictLo else (strictLower[col] || impStrictLo)
             val nextStrictHi = if (hiMoved) impStrictHi else (strictUpper[col] || impStrictHi)
