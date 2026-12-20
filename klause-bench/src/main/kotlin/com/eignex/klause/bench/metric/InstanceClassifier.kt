@@ -100,7 +100,8 @@ internal object InstanceClassifier {
     private val SMT_NONLINEAR_MUL_REGEX =
         Regex("""\(\s*\*\s+(?!-?\d+(?:\.\d+)?(?:\s|\)))[^\s()]+\s+(?!-?\d+(?:\.\d+)?(?:\s|\)))""")
 
-    private val MPS_INTORG_REGEX = Regex("""\bINTORG\b""")
+    private val MPS_INTORG_REGEX = Regex("""\bINTORG\b""", RegexOption.IGNORE_CASE)
+    private val MPS_INTEND_REGEX = Regex("""\bINTEND\b""", RegexOption.IGNORE_CASE)
     private val MPS_INTEGER_BOUNDS = setOf("BV", "LI", "UI")
     private val LP_INTEGER_HEADERS = setOf(
         "general", "generals", "gen", "integer", "integers", "binary", "binaries", "bin",
@@ -314,12 +315,12 @@ internal object InstanceClassifier {
                 inInteger = false
                 continue
             }
-            if ("'INTORG'" in line || (section != "COLUMNS" && MPS_INTORG_REGEX.containsMatchIn(line))) {
+            if (line.contains("INTORG", ignoreCase = true) && MPS_INTORG_REGEX.containsMatchIn(line)) {
                 hasInteger = true
                 if (section == "COLUMNS") inInteger = true
                 continue
             }
-            if ("'INTEND'" in line) {
+            if (line.contains("INTEND", ignoreCase = true) && MPS_INTEND_REGEX.containsMatchIn(line)) {
                 if (section == "COLUMNS") inInteger = false
                 continue
             }

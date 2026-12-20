@@ -178,6 +178,26 @@ class InstanceClassifierTest {
     }
 
     @Test
+    fun `mps models with unquoted INTORG and INTEND markers classify as mip`() {
+        val mps = """
+            NAME unquoted
+            ROWS
+             N obj
+            COLUMNS
+                M0 MARKER INTORG
+                x obj 1
+                M1 MARKER INTEND
+                y obj 2
+            ENDATA
+        """.trimIndent()
+        val pureInt = mps.replace("    y obj 2\n", "")
+
+        assertEquals("MIP", InstanceClassifier.fromSource(Format.MPS, mps).logic)
+        assertEquals(setOf("mip", "linear-real"), InstanceClassifier.fromSource(Format.MPS, mps).themes)
+        assertEquals(setOf("mip"), InstanceClassifier.fromSource(Format.MPS, pureInt).themes)
+    }
+
+    @Test
     fun `smtlib scripts with ALL or omitted logic infer themes from declared sorts and operations`() {
         val nia = "(set-logic ALL)\n(declare-const x Int)\n(assert (= (* x x) 2))\n(check-sat)"
         val powNia = "(set-logic ALL)\n(declare-const x Int)\n(assert (= (^ x 3) 27))\n(check-sat)"
