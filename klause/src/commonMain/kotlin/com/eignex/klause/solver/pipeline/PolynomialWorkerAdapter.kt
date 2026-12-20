@@ -145,6 +145,14 @@ internal class PolynomialWorkerAdapter(
     }
 
     private fun alns(stop: ExecutionControl, instructions: Long? = null): SolveResult {
+        if (!hasDiscreteVars) {
+            val local = localParams().copy(
+                cancellation = cancellation or stop,
+                maxInstructions = instructions?.let { minOf(it, params.localSearch.maxInstructions ?: it) }
+                    ?: params.localSearch.maxInstructions,
+            )
+            return heuristic(localSearch().solve(local))
+        }
         val objective = LinearObjective(intCoefficients = LongArray(finite.numIntVars) { 1L })
         val result = alnsMinimize(objective, stop, instructions)
         return result.assignment?.let { SolveResult.Sat(it, result.stats) }
@@ -169,10 +177,20 @@ internal class PolynomialWorkerAdapter(
             maxInstructions = instructions?.let { minOf(it, params.localSearch.maxInstructions ?: it) }
                 ?: params.localSearch.maxInstructions,
         )
+        if (!hasDiscreteVars) {
+            return when (val found = heuristic(inner.solve(local))) {
+                is SolveResult.Sat -> MinimizeResult.BestFound(
+                    found.assignment, objective.evaluate(found.assignment),
+                    TerminationReason.BudgetExhausted, found.stats,
+                )
+                is SolveResult.Unknown -> MinimizeResult.Unknown(found.reason, found.stats)
+                is SolveResult.Unsat -> MinimizeResult.Unknown(TerminationReason.BudgetExhausted, found.stats)
+            }
+        }
         return inner.session().use { session ->
             val alns = Alns(
                 inner, session = session,
-                backtrack = if (hasDiscreteVars) exactBacktrack() else null,
+                backtrack = exactBacktrack(),
                 backtrackParams = alnsBacktrackParams(local),
                 repairOperators = BacktrackRepair.Defaults, maxIterations = params.alnsIterations,
             )
@@ -195,6 +213,13 @@ internal class PolynomialWorkerAdapter(
         val inner = localSearch()
         val session = slot.own(inner.session())
         val local = localParams()
+        if (!hasDiscreteVars && objective == null) {
+            return PortfolioWorker.ofSolve("alns+exact-nra", 2, countsInstructions = true,
+                resumable = { session.resumableSolve(local) },
+            ) { stop, instructions ->
+                alns(stop, instructions)
+            }.bindEvidence(ModelIdentity.of(model.source, objective), provesResults = false)
+        }
         val driver = Alns(inner, session = session, backtrack = if (hasDiscreteVars) exactBacktrack() else null,
             backtrackParams = alnsBacktrackParams(local), repairOperators = BacktrackRepair.Defaults,
             maxIterations = params.alnsIterations, rng = kotlin.random.Random(params.localSearch.randomSeed ?: 0))
