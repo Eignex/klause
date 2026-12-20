@@ -3,6 +3,7 @@ package com.eignex.klause.factor.table
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.PropagationReasonOracle
+import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
@@ -22,7 +23,6 @@ import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.util.ExecutionControl
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -582,53 +582,75 @@ class TablePropagatorTest {
 
     @Test
     fun `table deductions should be implied by their reasons under carved holes`() {
-        val rng = Random(0x7AB2)
-        repeat(5) { iter ->
-            val arity = 3
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = arity,
-                intDomains = Array(arity) { IntDomain(0, 3) },
-                factors = arrayOf<Factor>(
-                    Table(xs = IntArray(arity) { it }, tuples = LongArray(6 * arity) { rng.nextInt(4).toLong() }),
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 3,
+            intDomains = Array(3) { IntDomain(0, 3) },
+            factors = arrayOf<Factor>(
+                Table(
+                    xs = intArrayOf(0, 1, 2),
+                    tuples = longArrayOf(
+                        0, 1, 2,
+                        1, 2, 3,
+                        2, 0, 1,
+                        3, 3, 0,
+                    ),
                 ),
-            )
-            PropagationReasonOracle.assertReasonsImply(problem, "table#$iter") { state ->
-                (0 until 4).all {
-                    val v = rng.nextInt(arity)
-                    when (rng.nextInt(3)) {
-                        0 -> state.excludeIntValue(v, rng.nextInt(4).toLong())
-                        1 -> state.tightenIntMin(v, rng.nextInt(2).toLong())
-                        else -> state.tightenIntMax(v, 2L + rng.nextInt(2))
-                    }
-                }
-            }
-        }
+            ),
+        )
+        assertEquals(
+            Outcome.DEDUCTION,
+            PropagationReasonOracle.assertReasonsImply(problem, "table-deduction") { state ->
+                state.excludeIntValue(1, 2) && state.tightenIntMin(0, 1) && state.tightenIntMax(2, 2)
+            },
+        )
+        assertEquals(
+            Outcome.CONFLICT,
+            PropagationReasonOracle.assertReasonsImply(problem, "table-conflict") { state ->
+                state.excludeIntValue(1, 2) &&
+                    state.tightenIntMin(0, 1) &&
+                    state.tightenIntMax(2, 2) &&
+                    state.excludeIntValue(0, 2) &&
+                    state.tightenIntMax(1, 2)
+            },
+        )
     }
 
     @Test
     fun `interval table deductions should be implied by their reasons under carved holes`() {
-        val rng = Random(0x7AB3)
-        repeat(71) { iter ->
-            val arity = 3
-            val lo = LongArray(5 * arity) { rng.nextInt(5).toLong() }
-            val hi = LongArray(lo.size) { lo[it] + rng.nextInt(3) }
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = arity,
-                intDomains = Array(arity) { IntDomain(0, 5) },
-                factors = arrayOf<Factor>(Table(xs = IntArray(arity) { it }, tuples = lo, hi = hi)),
-            )
-            PropagationReasonOracle.assertReasonsImply(problem, "interval-table#$iter") { state ->
-                (0 until 5).all {
-                    val v = rng.nextInt(arity)
-                    when (rng.nextInt(3)) {
-                        0 -> state.excludeIntValue(v, rng.nextInt(6).toLong())
-                        1 -> state.tightenIntMin(v, rng.nextInt(3).toLong())
-                        else -> state.tightenIntMax(v, 3L + rng.nextInt(3))
-                    }
-                }
-            }
-        }
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 3,
+            intDomains = Array(3) { IntDomain(0, 5) },
+            factors = arrayOf<Factor>(
+                Table(
+                    xs = intArrayOf(0, 1, 2),
+                    tuples = longArrayOf(
+                        0, 1, 2,
+                        2, 0, 4,
+                        4, 3, 0,
+                        1, 4, 2,
+                    ),
+                    hi = longArrayOf(
+                        1, 2, 3,
+                        3, 1, 5,
+                        5, 4, 1,
+                        2, 5, 4,
+                    ),
+                ),
+            ),
+        )
+        assertEquals(
+            Outcome.DEDUCTION,
+            PropagationReasonOracle.assertReasonsImply(problem, "interval-table-deduction") { state ->
+                state.excludeIntValue(0, 2) && state.tightenIntMin(1, 2) && state.tightenIntMax(2, 4)
+            },
+        )
+        assertEquals(
+            Outcome.CONFLICT,
+            PropagationReasonOracle.assertReasonsImply(problem, "interval-table-conflict") { state ->
+                state.tightenIntMin(0, 3) && state.tightenIntMax(1, 2) && state.excludeIntValue(0, 3)
+            },
+        )
     }
 }

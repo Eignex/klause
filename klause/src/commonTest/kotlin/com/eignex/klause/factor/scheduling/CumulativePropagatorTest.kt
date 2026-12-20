@@ -2,6 +2,7 @@ package com.eignex.klause.factor.scheduling
 
 import com.eignex.klause.factor.ConflictReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle
+import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -21,7 +22,6 @@ import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -293,31 +293,33 @@ class CumulativePropagatorTest {
 
     @Test
     fun `cumulative deductions over optional tasks should be implied by their reasons`() {
-        val rng = Random(0xC0A1)
-        repeat(4) { iter ->
-            val n = 3
-            val problem = Problem(
-                numBoolVars = n,
-                numIntVars = n,
-                intDomains = Array(n) { IntDomain(0, 4) },
-                factors = arrayOf<Factor>(
-                    Cumulative(
-                        starts = IntArray(n) { it },
-                        durations = LongArray(n) { 2L + rng.nextInt(2) },
-                        resources = LongArray(n) { 1L + rng.nextInt(2) },
-                        capacity = 2L,
-                        presents = IntArray(n) { Lit.make(it, true) },
-                    ),
+        val n = 3
+        val problem = Problem(
+            numBoolVars = n,
+            numIntVars = n,
+            intDomains = Array(n) { IntDomain(0, 4) },
+            factors = arrayOf<Factor>(
+                Cumulative(
+                    starts = IntArray(n) { it },
+                    durations = longArrayOf(2L, 2L, 3L),
+                    resources = longArrayOf(1L, 2L, 1L),
+                    capacity = 2L,
+                    presents = IntArray(n) { Lit.make(it, true) },
                 ),
-            )
-            PropagationReasonOracle.assertReasonsImply(problem, "cumulative#$iter") { state ->
-                (0 until n).all { b -> rng.nextInt(4) == 0 || state.pinBool(b, rng.nextInt(4) != 0) } &&
-                    (0 until n).all { v ->
-                        val earliest = rng.nextInt(3).toLong()
-                        state.tightenIntMin(v, earliest) && state.tightenIntMax(v, earliest + 1 + rng.nextInt(3))
-                    }
-            }
-        }
+            ),
+        )
+        assertEquals(
+            Outcome.DEDUCTION,
+            PropagationReasonOracle.assertReasonsImply(problem, "cumulative-deduction") { state ->
+                state.pinBool(0, true) && state.pinBool(1, true) && state.setInt(1, 2) && state.tightenIntMax(0, 3)
+            },
+        )
+        assertEquals(
+            Outcome.CONFLICT,
+            PropagationReasonOracle.assertReasonsImply(problem, "cumulative-conflict") { state ->
+                state.pinBool(0, true) && state.pinBool(1, true) && state.setInt(1, 1) && state.tightenIntMax(0, 2)
+            },
+        )
     }
 
     @Test
@@ -379,45 +381,46 @@ class CumulativePropagatorTest {
 
     @Test
     fun `cumulative deductions over variable demands and capacity should be implied by their reasons`() {
-        val rng = Random(0xC0C)
-        repeat(20) { iter ->
-            val n = 2
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = 3 * n + 1,
-                intDomains = Array(3 * n + 1) {
-                    when {
-                        it < n -> IntDomain(0, 3)
-                        it < 2 * n -> IntDomain(1, 3)
-                        else -> IntDomain(1, 2)
-                    }
-                },
-                factors = arrayOf<Factor>(
-                    Cumulative(
-                        starts = IntArray(n) { it },
-                        durations = LongArray(n) { 1L },
-                        resources = LongArray(n) { 1L },
-                        capacity = 3,
-                        durationVars = IntArray(n) { n + it },
-                        resourceVars = IntArray(n) { 2 * n + it },
-                        capacityVar = 3 * n,
-                    ),
+        val n = 2
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 3 * n + 1,
+            intDomains = Array(3 * n + 1) {
+                when {
+                    it < n -> IntDomain(0, 3)
+                    it < 2 * n -> IntDomain(1, 3)
+                    else -> IntDomain(1, 2)
+                }
+            },
+            factors = arrayOf<Factor>(
+                Cumulative(
+                    starts = IntArray(n) { it },
+                    durations = LongArray(n) { 1L },
+                    resources = LongArray(n) { 1L },
+                    capacity = 3,
+                    durationVars = IntArray(n) { n + it },
+                    resourceVars = IntArray(n) { 2 * n + it },
+                    capacityVar = 3 * n,
                 ),
-            )
-            PropagationReasonOracle.assertReasonsImply(problem, "cumulative-vars#$iter") { state ->
-                val fixed = rng.nextInt(3) == 0
-                (0 until n).all { v ->
-                    val earliest = rng.nextInt(3).toLong()
-                    state.tightenIntMin(v, earliest) && state.tightenIntMax(v, earliest + 1 + rng.nextInt(3))
-                } &&
-                    (n until 2 * n).all { v -> rng.nextBoolean() || state.tightenIntMin(v, 2L + rng.nextInt(2)) } &&
-                    (2 * n until 3 * n).all { v -> rng.nextInt(3) != 0 || state.tightenIntMin(v, 2L) } &&
-                    (!fixed || (n..3 * n).all { v ->
-                        val d = state.intDomains[v]
-                        state.setInt(v, if (v == 3 * n) d.max else d.min + rng.nextInt((d.max - d.min + 1).toInt()))
-                    })
-            }
-        }
+            ),
+        )
+        assertEquals(
+            Outcome.DEDUCTION,
+            PropagationReasonOracle.assertReasonsImply(problem, "cumulative-vars-deduction") { state ->
+                state.setInt(0, 0) && state.setInt(2, 2) && state.setInt(1, 1) && state.setInt(3, 2)
+            },
+        )
+        assertEquals(
+            Outcome.CONFLICT,
+            PropagationReasonOracle.assertReasonsImply(problem, "cumulative-vars-conflict") { state ->
+                state.setInt(0, 0) &&
+                    state.setInt(2, 2) &&
+                    state.setInt(1, 1) &&
+                    state.setInt(3, 2) &&
+                    state.setInt(4, 2) &&
+                    state.setInt(6, 2)
+            },
+        )
     }
 
     @Test

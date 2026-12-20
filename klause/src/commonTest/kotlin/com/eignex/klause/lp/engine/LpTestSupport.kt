@@ -1,7 +1,5 @@
 package com.eignex.klause.lp.engine
 
-internal fun exactLpOptimum(model: LpModel): Double = RevisedSimplex(model).solve()?.objective ?: Double.NaN
-
 internal enum class FloatLpStatus { OPTIMAL, INDETERMINATE }
 
 internal class LpSolution(

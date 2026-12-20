@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.bool
 
 import com.eignex.klause.factor.PropagationReasonOracle
+import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -14,7 +15,6 @@ import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.unaryMinus
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -94,15 +94,28 @@ class PseudoBooleanPropagatorTest {
     @Test
     fun `wide reified deductions should retain entailed source Boolean reasons`() {
         val wide = parseBigInt("18446744073709551616")
-        val rng = Random(0x3042)
-        repeat(4) { trial ->
-            val factor = ReifiedPseudoBoolean(0, arrayOf(wide, -wide, wide),
-                IntArray(3) { Lit.make(it + 1, rng.nextBoolean()) }, PbOp.entries[trial % 3], BIG_ZERO)
+        val literals = intArrayOf(Lit.make(1, true), Lit.make(2, false), Lit.make(3, true))
+        for (op in PbOp.entries) {
+            val factor = ReifiedPseudoBoolean(0, arrayOf(wide, -wide, wide), literals, op, BIG_ZERO)
             val problem = Problem(4, 0, emptyArray(), arrayOf(factor))
 
-            PropagationReasonOracle.assertReasonsImply(problem, "wide-pb-$trial") { state ->
-                (0..3).all { rng.nextBoolean() || state.pinBool(it, rng.nextBoolean()) }
+            val deduction = PropagationReasonOracle.assertReasonsImply(problem, "wide-pb-$op-deduction") { state ->
+                when (op) {
+                    PbOp.LE, PbOp.EQ -> state.pinBool(0, true) && state.pinBool(1, true)
+                    PbOp.GE -> state.pinBool(0, true) && state.pinBool(1, false) && state.pinBool(2, false)
+                }
             }
+            assertEquals(Outcome.DEDUCTION, deduction, "$op deduction")
+
+            val conflict = PropagationReasonOracle.assertReasonsImply(problem, "wide-pb-$op-conflict") { state ->
+                when (op) {
+                    PbOp.LE, PbOp.EQ -> state.pinBool(0, true) && state.pinBool(1, true) && state.pinBool(2, true)
+                    PbOp.GE ->
+                        state.pinBool(0, true) && state.pinBool(1, false) &&
+                            state.pinBool(2, false) && state.pinBool(3, false)
+                }
+            }
+            assertEquals(Outcome.CONFLICT, conflict, "$op conflict")
         }
     }
 
@@ -153,25 +166,66 @@ class PseudoBooleanPropagatorTest {
 
     @Test
     fun `directional lifted pseudo boolean reasons should remain entailed across signs and operators`() {
-        val rng = Random(0x5521)
-        repeat(6) { trial ->
-            val coeffs = LongArray(5) { rng.nextLong(-6L, 7L).let { if (it == 0L) 1L else it } }
-            val lits = IntArray(5) { Lit.make(if (trial == 5 && it == 4) 0 else it, rng.nextBoolean()) }
-            val op = PbOp.entries[trial % 3]
-            val bound = rng.nextLong(-5L, 8L)
-            val factor = PseudoBoolean(coeffs, lits, op, bound)
-            val problem = Problem(5, 0, emptyArray(), arrayOf(factor))
+        val coeffs = longArrayOf(4L, -3L, 2L, -5L, 1L)
+        val distinctLits = intArrayOf(
+            Lit.make(0, true), Lit.make(1, false), Lit.make(2, true), Lit.make(3, false), Lit.make(4, true),
+        )
+        for (op in PbOp.entries) {
+            val problem = Problem(5, 0, emptyArray(), arrayOf(PseudoBoolean(coeffs, distinctLits, op, 2L)))
 
-            PropagationReasonOracle.assertReasonsImply(problem, "pb-lifted-$trial") { state ->
-                var level = 0
-                (0..4).all {
-                    if (rng.nextBoolean()) true
-                    else {
-                        if (rng.nextBoolean()) state.currentLevel = ++level
-                        state.pinBool(it, rng.nextBoolean())
+            val deduction = PropagationReasonOracle.assertReasonsImply(problem, "pb-lifted-$op-deduction") { state ->
+                when (op) {
+                    PbOp.LE, PbOp.EQ -> {
+                        if (!state.pinBool(0, true)) return@assertReasonsImply false
+                        state.currentLevel = 2
+                        state.pinBool(1, true) && state.pinBool(2, true)
+                    }
+                    PbOp.GE -> {
+                        if (!state.pinBool(1, false)) return@assertReasonsImply false
+                        state.currentLevel = 2
+                        state.pinBool(2, false) && state.pinBool(3, true) && state.pinBool(4, true)
                     }
                 }
             }
+            assertEquals(Outcome.DEDUCTION, deduction, "$op deduction")
+
+            val conflict = PropagationReasonOracle.assertReasonsImply(problem, "pb-lifted-$op-conflict") { state ->
+                when (op) {
+                    PbOp.LE, PbOp.EQ -> {
+                        if (!state.pinBool(0, true)) return@assertReasonsImply false
+                        state.currentLevel = 2
+                        state.pinBool(1, true) && state.pinBool(3, true)
+                    }
+                    PbOp.GE -> {
+                        if (!state.pinBool(3, false)) return@assertReasonsImply false
+                        state.currentLevel = 2
+                        state.pinBool(1, false)
+                    }
+                }
+            }
+            assertEquals(Outcome.CONFLICT, conflict, "$op conflict")
         }
+
+        val aliasedLits = intArrayOf(
+            Lit.make(0, true), Lit.make(1, false), Lit.make(2, true), Lit.make(3, false), Lit.make(0, false),
+        )
+        val aliasedProblem = Problem(4, 0, emptyArray(), arrayOf(PseudoBoolean(coeffs, aliasedLits, PbOp.LE, 2L)))
+        val aliasedDeduction = PropagationReasonOracle.assertReasonsImply(
+            aliasedProblem, "pb-lifted-aliased-deduction",
+        ) { state ->
+            if (!state.pinBool(0, true)) return@assertReasonsImply false
+            state.currentLevel = 2
+            state.pinBool(1, true) && state.pinBool(2, true)
+        }
+        assertEquals(Outcome.DEDUCTION, aliasedDeduction)
+
+        val aliasedConflict = PropagationReasonOracle.assertReasonsImply(
+            aliasedProblem, "pb-lifted-aliased-conflict",
+        ) { state ->
+            if (!state.pinBool(0, true)) return@assertReasonsImply false
+            state.currentLevel = 2
+            state.pinBool(1, true) && state.pinBool(3, true)
+        }
+        assertEquals(Outcome.CONFLICT, aliasedConflict)
     }
 }

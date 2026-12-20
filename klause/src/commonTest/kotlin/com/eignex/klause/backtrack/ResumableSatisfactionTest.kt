@@ -30,7 +30,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeSource
+import kotlin.time.TestTimeSource
 
 class ResumableSatisfactionTest {
     @Test
@@ -462,7 +462,8 @@ class ResumableSatisfactionTest {
 
     @Test
     fun `a resumed satisfaction query should use its current containing deadline`() {
-        var deadline = TimeSource.Monotonic.markNow() - 1.seconds
+        val clock = TestTimeSource()
+        var deadline = clock.markNow() - 1.seconds
         val containing = object : ExecutionControl() {
             override fun isCancelled(): Boolean = deadline.hasPassedNow()
             override fun deadline() = deadline
@@ -473,10 +474,10 @@ class ResumableSatisfactionTest {
             BacktrackParams(nativeSat = false, nodeBudget = budget),
             containingSlice = containing,
         )
-        deadline = TimeSource.Monotonic.markNow() + 10.seconds
+        deadline = clock.markNow() + 10.seconds
 
         assertNull(search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L))
-        deadline = TimeSource.Monotonic.markNow() + 20.seconds
+        deadline = clock.markNow() + 20.seconds
         val result = search.use { runToVerdict(it, 1L) }
 
         assertEquals(TerminationReason.BudgetExhausted, assertIs<SolveResult.Unknown>(result).reason)

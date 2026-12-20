@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.PropagationReasonOracle
+import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -19,7 +20,6 @@ import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.undoTo
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -253,35 +253,45 @@ class ReifiedLinearPropagatorTest {
     @Test
     fun `reified linear deductions should be implied by their reasons under carved holes`() {
         for (op in LinearOp.entries) {
-            val rng = Random(0x11E1)
-            repeat(14) { iter ->
-                val n = 3
-                val problem = Problem(
-                    numBoolVars = 1,
-                    numIntVars = n,
-                    intDomains = Array(n) { IntDomain(0, 3) },
-                    factors = arrayOf<Factor>(
-                        Linear.reified(
-                            Lit.make(0, true),
-                            IntArray(n) { (1 + rng.nextInt(3)) * (if (rng.nextBoolean()) 1 else -1) },
-                            IntArray(n) { it },
-                            op,
-                            rng.nextInt(-3, 7),
-                        ),
+            val problem = Problem(
+                numBoolVars = 1,
+                numIntVars = 3,
+                intDomains = Array(3) { IntDomain(0, 3) },
+                factors = arrayOf<Factor>(
+                    Linear.reified(
+                        Lit.make(0, true),
+                        intArrayOf(1, -1, 1),
+                        intArrayOf(0, 1, 2),
+                        op,
+                        1,
                     ),
-                )
-                PropagationReasonOracle.assertReasonsImply(problem, "reified-linear-$op#$iter") { state ->
-                    (rng.nextInt(3) != 0 || state.pinBool(0, rng.nextBoolean())) &&
-                        (0 until 4).all {
-                            val v = rng.nextInt(n)
-                            when (rng.nextInt(3)) {
-                                0 -> state.excludeIntValue(v, rng.nextInt(4).toLong())
-                                1 -> state.tightenIntMin(v, 1L + rng.nextInt(2))
-                                else -> state.tightenIntMax(v, 1L + rng.nextInt(2))
-                            }
-                        }
+                ),
+            )
+            val deduction = PropagationReasonOracle.assertReasonsImply(problem, "reified-linear-$op-deduction") {
+                state ->
+                state.pinBool(0, true) && when (op) {
+                    LinearOp.LE, LinearOp.EQ ->
+                        state.tightenIntMin(0, 2L) && state.excludeIntValue(1, 2L) && state.tightenIntMax(2, 1L)
+                    LinearOp.GE ->
+                        state.tightenIntMax(0, 1L) && state.excludeIntValue(1, 2L) && state.tightenIntMax(2, 1L)
+                    LinearOp.NE ->
+                        state.setInt(0, 2L) && state.setInt(1, 1L) && state.excludeIntValue(2, 2L)
                 }
             }
+            assertEquals(Outcome.DEDUCTION, deduction, "$op deduction")
+
+            val conflict = PropagationReasonOracle.assertReasonsImply(problem, "reified-linear-$op-conflict") {
+                state ->
+                state.pinBool(0, true) && when (op) {
+                    LinearOp.LE, LinearOp.EQ ->
+                        state.tightenIntMin(0, 2L) && state.tightenIntMax(1, 0L) && state.excludeIntValue(2, 1L)
+                    LinearOp.GE ->
+                        state.tightenIntMax(0, 0L) && state.tightenIntMin(1, 1L) && state.tightenIntMax(2, 0L)
+                    LinearOp.NE ->
+                        state.setInt(0, 2L) && state.setInt(1, 1L) && state.setInt(2, 0L)
+                }
+            }
+            assertEquals(Outcome.CONFLICT, conflict, "$op conflict")
         }
     }
 

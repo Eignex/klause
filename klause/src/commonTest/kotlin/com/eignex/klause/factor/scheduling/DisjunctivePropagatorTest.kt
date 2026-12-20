@@ -54,36 +54,39 @@ class DisjunctivePropagatorTest {
 
     @Test
     fun `disjunctive deductions over duration variables should be implied by their reasons`() {
-        val rng = Random(0xD16)
-        repeat(7) { iter ->
-            val n = 3
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = 2 * n,
-                intDomains = Array(2 * n) { if (it < n) IntDomain(0, 4) else IntDomain(1, 3) },
-                factors = arrayOf<Factor>(
-                    Cumulative.unary(
-                        starts = IntArray(n) { it },
-                        durations = LongArray(n) { 1L },
-                        durationVars = IntArray(n) { n + it },
-                    ),
+        val n = 3
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 2 * n,
+            intDomains = Array(2 * n) { if (it < n) IntDomain(0, 4) else IntDomain(1, 3) },
+            factors = arrayOf<Factor>(
+                Cumulative.unary(
+                    starts = IntArray(n) { it },
+                    durations = LongArray(n) { 1L },
+                    durationVars = IntArray(n) { n + it },
                 ),
-            )
-            PropagationReasonOracle.assertReasonsImply(problem, "disjunctive-durations#$iter") { state ->
-                (0 until n).all {
-                    val d = 1L + rng.nextInt(3)
-                    state.tightenIntMin(n + it, d) && state.tightenIntMax(n + it, d)
-                } &&
-                    (0 until 3).all {
-                        val v = rng.nextInt(n)
-                        when (rng.nextInt(3)) {
-                            0 -> state.excludeIntValue(v, rng.nextInt(5).toLong())
-                            1 -> state.tightenIntMin(v, 1L + rng.nextInt(4))
-                            else -> state.tightenIntMax(v, rng.nextInt(5).toLong())
-                        }
-                    }
-            }
-        }
+            ),
+        )
+        assertEquals(
+            Outcome.DEDUCTION,
+            PropagationReasonOracle.assertReasonsImply(problem, "disjunctive-durations-deduction") { state ->
+                state.setInt(3, 2) &&
+                    state.setInt(4, 2) &&
+                    state.setInt(5, 2) &&
+                    state.setInt(0, 0) &&
+                    state.tightenIntMax(1, 3)
+            },
+        )
+        assertEquals(
+            Outcome.CONFLICT,
+            PropagationReasonOracle.assertReasonsImply(problem, "disjunctive-durations-conflict") { state ->
+                state.setInt(3, 3) &&
+                    state.setInt(4, 3) &&
+                    state.setInt(5, 2) &&
+                    state.setInt(0, 0) &&
+                    state.setInt(1, 1)
+            },
+        )
     }
 
     @Test

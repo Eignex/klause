@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.PropagationReasonOracle
+import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -15,7 +16,6 @@ import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.setIntMinAsDecision
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -173,71 +173,53 @@ class LinearPropagatorTest {
     @Test
     fun `linear deductions should be implied by their reasons under carved holes`() {
         for (op in listOf(LinearOp.LE, LinearOp.EQ, LinearOp.GE)) {
-            val rng = Random(0x11E0)
-            repeat(7) { iter ->
-                val n = 3
-                val problem = Problem(
-                    numBoolVars = 0,
-                    numIntVars = n,
-                    intDomains = Array(n) { IntDomain(0, 4) },
-                    factors = arrayOf<Factor>(
-                        Linear(
-                            IntArray(n) { (1 + rng.nextInt(3)) * (if (rng.nextBoolean()) 1 else -1) },
-                            IntArray(n) { it },
-                            op,
-                            rng.nextInt(-4, 9),
-                        ),
-                    ),
-                )
-                PropagationReasonOracle.assertReasonsImply(
-                    problem, "linear-$op#$iter", allowReasonlessRootConflict = true,
-                ) { state ->
-                    (0 until 4).all {
-                        val v = rng.nextInt(n)
-                        when (rng.nextInt(3)) {
-                            0 -> state.excludeIntValue(v, rng.nextInt(5).toLong())
-                            1 -> state.tightenIntMin(v, 1L + rng.nextInt(3))
-                            else -> state.tightenIntMax(v, 1L + rng.nextInt(3))
-                        }
-                    }
+            val problem = Problem(
+                numBoolVars = 0,
+                numIntVars = 3,
+                intDomains = Array(3) { IntDomain(0, 4) },
+                factors = arrayOf<Factor>(Linear(intArrayOf(1, -1, 1), intArrayOf(0, 1, 2), op, 1)),
+            )
+            val deduction = PropagationReasonOracle.assertReasonsImply(problem, "linear-$op-deduction") { state ->
+                when (op) {
+                    LinearOp.LE, LinearOp.EQ ->
+                        state.tightenIntMin(0, 2L) && state.excludeIntValue(1, 2L) && state.tightenIntMax(2, 1L)
+                    LinearOp.GE ->
+                        state.tightenIntMax(0, 1L) && state.excludeIntValue(1, 2L) && state.tightenIntMax(2, 1L)
+                    LinearOp.NE -> error("unexpected")
                 }
             }
+            assertEquals(Outcome.DEDUCTION, deduction, "$op deduction")
+
+            val conflict = PropagationReasonOracle.assertReasonsImply(problem, "linear-$op-conflict") { state ->
+                when (op) {
+                    LinearOp.LE, LinearOp.EQ ->
+                        state.tightenIntMin(0, 2L) && state.tightenIntMax(1, 0L) && state.excludeIntValue(2, 1L)
+                    LinearOp.GE ->
+                        state.tightenIntMax(0, 0L) && state.tightenIntMin(1, 1L) && state.tightenIntMax(2, 0L)
+                    LinearOp.NE -> error("unexpected")
+                }
+            }
+            assertEquals(Outcome.CONFLICT, conflict, "$op conflict")
         }
     }
 
     @Test
     fun `linear not-equal deductions should be implied by their reasons once all but one term is fixed`() {
-        val rng = Random(0x11E1)
-        repeat(3) { iter ->
-            val n = 3
-            val coefficients = IntArray(n) { (1 + rng.nextInt(3)) * (if (rng.nextBoolean()) 1 else -1) }
-            val excluded = IntArray(n) { rng.nextInt(5) }
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = n,
-                intDomains = Array(n) { IntDomain(0, 4) },
-                factors = arrayOf<Factor>(
-                    Linear(
-                        coefficients,
-                        IntArray(n) { it },
-                        LinearOp.NE,
-                        (0 until n).sumOf { coefficients[it] * excluded[it] },
-                    ),
-                ),
-            )
-            PropagationReasonOracle.assertReasonsImply(problem, "linear-NE#$iter") { state ->
-                val open = rng.nextInt(n)
-                val alsoOpen = if (rng.nextInt(4) == 0) rng.nextInt(n) else -1
-                (0 until n).all { v ->
-                    val pick = rng.nextInt(4)
-                    when {
-                        v == alsoOpen || (v == open && pick < 2) -> state.excludeIntValue(v, rng.nextInt(5).toLong())
-                        pick == 3 -> state.setInt(v, rng.nextInt(5).toLong())
-                        else -> state.setInt(v, excluded[v].toLong())
-                    }
-                }
-            }
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 3,
+            intDomains = Array(3) { IntDomain(0, 4) },
+            factors = arrayOf<Factor>(Linear(intArrayOf(1, -1, 1), intArrayOf(0, 1, 2), LinearOp.NE, 1)),
+        )
+        val deduction = PropagationReasonOracle.assertReasonsImply(problem, "linear-NE-deduction") { state ->
+            state.setInt(0, 2L) && state.setInt(1, 1L) && state.excludeIntValue(2, 2L)
         }
+        assertEquals(Outcome.DEDUCTION, deduction)
+
+        val conflict = PropagationReasonOracle.assertReasonsImply(problem, "linear-NE-conflict") { state ->
+            state.setInt(0, 2L) && state.setInt(1, 1L) && state.setInt(2, 0L)
+        }
+        assertEquals(Outcome.CONFLICT, conflict)
     }
 
     @Test

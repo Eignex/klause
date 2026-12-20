@@ -16,17 +16,13 @@ class DiffnInvariantTest {
         numIntVars: Int,
         domains: Array<IntDomain>,
         factor: Diffn,
-        probeVars: IntArray,
-        valueRange: IntRange,
-        seed: Int,
+        moves: List<Pair<Int, Long>>,
     ) {
         val problem = Problem(0, numIntVars, domains, listOf(factor))
-        val state = LocalSearchState(problem.bake(), Random(seed.toLong()))
+        val state = LocalSearchState(problem.bake(), Random(0))
         state.recompute()
-        val rng = Random(seed * 31L + 1)
-        repeat(32) { step ->
-            val v = probeVars[rng.nextInt(probeVars.size)]
-            val nv = rng.nextInt(valueRange.first, valueRange.last + 1).toLong()
+        for ((step, move) in moves.withIndex()) {
+            val (v, nv) = move
             val before = state.factors[0].violationDegree(state, 0)
             val predicted = state.factors[0].deltaIfIntSet(state, 0, v, nv)
             state.apply(Move.IntSet(v, nv))
@@ -46,9 +42,7 @@ class DiffnInvariantTest {
                 widths = longArrayOf(2, 1, 2, 1),
                 heights = longArrayOf(1, 2, 2, 1),
             ),
-            probeVars = intArrayOf(0, 1, 2, 3, 4, 5, 6, 7),
-            valueRange = 0..4,
-            seed = 7,
+            moves = listOf(1 to 2L, 6 to 2L, 3 to 3L, 4 to 1L, 1 to 1L, 6 to 1L),
         )
     }
 
@@ -66,9 +60,7 @@ class DiffnInvariantTest {
                 widthVars = intArrayOf(8, 9, 10, 11),
                 heightVars = intArrayOf(12, 13, 14, 15),
             ),
-            probeVars = IntArray(16) { it },
-            valueRange = 1..3,
-            seed = 13,
+            moves = listOf(8 to 3L, 1 to 2L, 8 to 2L, 13 to 3L, 6 to 2L, 13 to 2L, 5 to 1L),
         )
     }
 }

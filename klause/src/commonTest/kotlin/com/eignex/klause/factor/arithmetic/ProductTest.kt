@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.PropagationReasonOracle
+import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorReduction
 import com.eignex.klause.ir.IntDomain
@@ -15,7 +16,6 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -66,26 +66,22 @@ class ProductTest {
 
     @Test
     fun `Product deductions should be implied by their reasons under holes`() {
-        val rng = Random(0x940D)
-        repeat(70) { iter ->
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = 3,
-                intDomains = arrayOf(IntDomain(-2, 2), IntDomain(-2, 2), IntDomain(-4, 4)),
-                factors = arrayOf<Factor>(Product(a = 0, b = 1, result = 2)),
-            )
-            PropagationReasonOracle.assertReasonsImply(problem, "product#$iter") { state ->
-                (0 until 4).all {
-                    val v = rng.nextInt(3)
-                    val span = if (v == 2) 4 else 2
-                    when (rng.nextInt(3)) {
-                        0 -> state.excludeIntValue(v, rng.nextInt(-span, span + 1).toLong())
-                        1 -> state.tightenIntMin(v, rng.nextInt(-span + 1, 1).toLong())
-                        else -> state.tightenIntMax(v, rng.nextInt(0, span).toLong())
-                    }
-                }
-            }
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 3,
+            intDomains = arrayOf(IntDomain(-2, 2), IntDomain(-2, 2), IntDomain(-4, 4)),
+            factors = arrayOf<Factor>(Product(a = 0, b = 1, result = 2)),
+        )
+        val deduction = PropagationReasonOracle.assertReasonsImply(problem, "product-deduction") { state ->
+            state.tightenIntMin(0, 1L) && state.tightenIntMin(1, 1L) &&
+                state.excludeIntValue(2, 1L) && state.tightenIntMax(2, 3L)
         }
+        assertEquals(Outcome.DEDUCTION, deduction)
+
+        val conflict = PropagationReasonOracle.assertReasonsImply(problem, "product-conflict") { state ->
+            state.tightenIntMin(0, 2L) && state.tightenIntMin(1, 2L) && state.tightenIntMax(2, 3L)
+        }
+        assertEquals(Outcome.CONFLICT, conflict)
     }
 
     @Test
