@@ -66,6 +66,8 @@ internal object CommittedCorpusFeatures {
         "hakank" to listOf("minizinc/lib"),
     )
 
+    fun formatForExtension(ext: String): Format? = FORMAT_BY_EXTENSION[ext.lowercase()]
+
     fun file(workspace: File, id: String): File = File(workspace, "$DIRECTORY/$id.tsv.gz")
 
     fun load(
