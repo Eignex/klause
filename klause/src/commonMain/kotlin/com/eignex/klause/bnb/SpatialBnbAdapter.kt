@@ -37,6 +37,7 @@ import com.eignex.klause.solver.result.LpRoute
 import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -122,7 +123,7 @@ internal class SpatialBnbAdapter(
 ) : BnbNodeAdapter, AutoCloseable {
 
     private val cpSyncedPath = ArrayList<BnbNode>()
-    private val cpNodeLevels = ArrayList<Int>()
+    private val cpNodeLevels = IntArrayList()
     private val nodeBoxes = Array(graph.numColumns) { graph.columns[it].numericalBox() }
     private val nodeExactBoxes = Array(graph.numColumns) { graph.columns[it].exactBox() }
     private val maxFbbtLpBound: Double = run {
@@ -1180,7 +1181,7 @@ internal class SpatialBnbAdapter(
                 bestCol = col
             }
         }
-        if (bestCol < 0) return buildIntegerOperandSplitBranch(node, op, primal)
+        if (bestCol < 0) return null
         val box = nodeBoxes[bestCol]
         val pivot = chooseBoundedSplitPoint(box, primal.getOrElse(bestCol) { box.midpoint() }) ?: return null
         return buildRealSplitBranch(node, bestCol, pivot, primal.getOrElse(bestCol) { pivot })
@@ -1772,13 +1773,13 @@ internal class SpatialBnbAdapter(
         cp.popToLevel(targetLevel)
         while (cpSyncedPath.size > lcaIdx) {
             cpSyncedPath.removeAt(cpSyncedPath.lastIndex)
-            cpNodeLevels.removeAt(cpNodeLevels.lastIndex)
+            cpNodeLevels.removeAtSwap(cpNodeLevels.size - 1)
         }
         for (i in lcaIdx until targetPath.size) {
             if (stop()) return true
             val step = targetPath[i]
             if (!applyBoundsToCp(cp, step.boundChanges)) {
-                val revertLevel = if (cpNodeLevels.isEmpty()) rootCpLevel else cpNodeLevels.last()
+                val revertLevel = if (cpNodeLevels.isEmpty()) rootCpLevel else cpNodeLevels[cpNodeLevels.size - 1]
                 cp.popToLevel(revertLevel)
                 return false
             }
