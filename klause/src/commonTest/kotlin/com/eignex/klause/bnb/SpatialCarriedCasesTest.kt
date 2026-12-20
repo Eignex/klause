@@ -1480,5 +1480,28 @@ class SpatialCarriedCasesTest {
             3
         """.trimIndent()
         assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(nlMinIntExp, doubleArrayOf(1.0)))
+
+        // Large integer exponent beyond Int range: pow(v0, 2147483648) = 1 at v0 = -1.0 is valid.
+        val nlLargeEvenExp = """
+            g3 1 1 0
+             1 1 0 0 0 0
+             1 0
+             0 0
+             1 0 0
+             0 0 0 1
+             0 0 0 0 0
+             0 0
+             0 0
+             0 0 0 0 0
+            C0
+            o5
+            v0
+            n2147483648
+            r
+            4 1
+            b
+            3
+        """.trimIndent()
+        assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(nlLargeEvenExp, doubleArrayOf(-1.0)))
     }
 }

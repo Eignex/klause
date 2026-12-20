@@ -11,9 +11,13 @@ import com.eignex.util.io.StringCharSource
 import com.eignex.util.io.lineSequence
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.magnitudeBitLength
+import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.round
 
 /** Outcome of checking a candidate point directly against an original AMPL NL source. */
@@ -932,41 +936,74 @@ internal object AmplNlWitnessChecker {
         return combine(a, b)
     }
 
-    @Suppress("CyclomaticComplexMethod", "ReturnCount")
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
     private fun evalPower(a: DirectVal, b: DirectVal): EvalResult {
-        val intExp = when {
-            b.exact != null && b.exact.den == BIG_ONE -> {
-                val d = b.exact.toDouble()
-                if (d.isFinite() && d == d.toInt().toDouble()) d.toInt() else null
-            }
-            b.exact == null && b.box.isPoint && b.box.lower == b.box.lower.toInt().toDouble() ->
-                b.box.lower.toInt()
-            else -> null
+        val isIntegerExp = when {
+            b.exact != null -> b.exact.den == BIG_ONE
+            b.box.isPoint && b.box.lower.isFinite() && abs(b.box.lower) <= 9007199254740992.0 ->
+                floor(b.box.lower) == b.box.lower
+            else -> false
         }
-        if (intExp != null) {
-            if (intExp < 0) {
+        if (isIntegerExp) {
+            val intExp = when {
+                b.exact != null -> if (b.exact.num.fitsLong()) {
+                    b.exact.num.toLongExact().takeIf { it in Int.MIN_VALUE..Int.MAX_VALUE }?.toInt()
+                } else {
+                    null
+                }
+                b.box.lower in Int.MIN_VALUE.toDouble()..Int.MAX_VALUE.toDouble() -> b.box.lower.toInt()
+                else -> null
+            }
+            val expNegative = b.exact?.let { it.signum() < 0 } ?: (b.box.lower < 0.0)
+            if (expNegative) {
                 if (a.exact != null && a.exact.isZero) return EvalResult.Undefined
                 if (a.exact == null && a.box.lower <= 0.0 && a.box.upper >= 0.0) {
                     return if (a.box.isPoint) EvalResult.Undefined else EvalResult.Indeterminate
                 }
             }
-            val p = NonlinearFunctionTable.forwardNumerical(NonlinearOperator.IntPower(intExp), listOf(a.box))
+            if (intExp != null) {
+                val p = NonlinearFunctionTable.forwardNumerical(NonlinearOperator.IntPower(intExp), listOf(a.box))
+                if (p.isEmpty) return EvalResult.Undefined
+                if (!p.isBounded) return EvalResult.Indeterminate
+                val ex = exactIntPower(a.exact, intExp)
+                val nz = if (intExp > 0 && (intExp and 1) == 1 && a.mayBeZero()) a.negativeZero else false
+                return EvalResult.Value(DirectVal(p, ex, nz))
+            }
+            // Large integer exponent outside Int range: preserve negative-base integer semantics.
+            val p = NonlinearFunctionTable.forwardNumerical(NonlinearOperator.VariablePower, listOf(a.box, b.box))
             if (p.isEmpty) return EvalResult.Undefined
             if (!p.isBounded) return EvalResult.Indeterminate
-            val ex = exactIntPower(a.exact, intExp)
-            val nz = if (intExp > 0 && (intExp and 1) == 1 && a.mayBeZero()) a.negativeZero else false
-            return EvalResult.Value(DirectVal(p, ex, nz))
+            val exactLarge = if (a.exact != null && b.exact != null) {
+                val even = (b.exact.num.toString().last().digitToInt() and 1) == 0
+                when {
+                    a.exact.isZero -> BigFraction.ZERO
+                    a.exact == BigFraction.ONE -> BigFraction.ONE
+                    a.exact == BigFraction.MINUS_ONE -> if (even) BigFraction.ONE else BigFraction.MINUS_ONE
+                    else -> null
+                }
+            } else {
+                null
+            }
+            val nz = if (!expNegative && a.mayBeZero()) {
+                val odd = b.exact?.let { (it.num.toString().last().digitToInt() and 1) == 1 }
+                    ?: (abs(b.box.lower) <= 1e15 && b.box.lower % 2.0 != 0.0)
+                if (odd) a.negativeZero else false
+            } else {
+                false
+            }
+            return EvalResult.Value(DirectVal(p, exactLarge, nz))
         }
         // Non-integer or non-point exponent: certify base >= 0 (and base > 0 when exponent < 0).
+        val expMayBeInteger = b.exact == null && ceil(b.box.lower) <= floor(b.box.upper)
         if (a.exact != null) {
-            if (a.exact.signum() < 0) return EvalResult.Undefined
+            if (a.exact.signum() < 0) return if (expMayBeInteger) EvalResult.Indeterminate else EvalResult.Undefined
             if (a.exact.isZero) {
                 if (b.exact != null && b.exact.signum() < 0) return EvalResult.Undefined
                 if (b.exact == null && b.box.upper < 0.0) return EvalResult.Undefined
                 if (b.exact == null && b.box.lower < 0.0) return EvalResult.Indeterminate
             }
         } else {
-            if (a.box.upper < 0.0) return EvalResult.Undefined
+            if (a.box.upper < 0.0) return if (expMayBeInteger) EvalResult.Indeterminate else EvalResult.Undefined
             if (a.box.lower < 0.0) return EvalResult.Indeterminate
             if (a.box.lower == 0.0 && b.box.lower < 0.0) return EvalResult.Indeterminate
         }
