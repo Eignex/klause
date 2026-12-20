@@ -16,6 +16,7 @@ import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.meta.alns.Alns
 import com.eignex.klause.meta.alns.BacktrackRepair
+import com.eignex.klause.meta.alns.DestroyOperator
 import com.eignex.klause.meta.alns.DiffnOrderScope
 import com.eignex.klause.meta.alns.WeightedAlns
 import com.eignex.klause.propagation.BakedProblem
@@ -119,6 +120,11 @@ internal class AlnsWorkerConfig private constructor(
         val completion = if (problem.numRealVars > 0) {
             LeafRealCompletion(problem, objective, toleranceCheck, numericalLp = floatLp)
         } else null
+        val destroyOperators = buildList {
+            addAll(DestroyOperator.Defaults)
+            add(DestroyOperator.ObjectiveCluster)
+            matchedPools?.rootLpPoint?.let { add(DestroyOperator.rins(it)) }
+        }
         val alns = Alns(
             inner = LocalSearchSolver(
                 problem,
@@ -126,9 +132,11 @@ internal class AlnsWorkerConfig private constructor(
                 perMoveInvariants = definitionalSweep != null,
                 completion = completion,
             ).apply {
+                engine.sharedRootLpPoint = matchedPools?.rootLpPoint
                 matchedPools?.localSearchProjection?.let { engine.projection = it }
                 matchedPools?.localSearchInvariants?.let { engine.invariantNetwork = it }
             },
+            destroyOperators = destroyOperators,
             repairOperators = BacktrackRepair.Defaults,
             backtrack = BacktrackSolver(problem, LpSolveContext.finite(floatLp), matchedPools?.nativeProjection).apply {
                 sharedPropagationIndexes = matchedPools?.propagationIndexes
