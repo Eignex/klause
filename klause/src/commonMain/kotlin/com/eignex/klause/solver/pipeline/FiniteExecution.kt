@@ -521,7 +521,8 @@ internal fun FinitePipeline.solve(
         )
     }
     val execution = executeIndependent(
-        preparation.layout.takeIf { request.toleranceCheck == null },
+        // A custom LP policy can depend on the order of whole-model incumbent callbacks.
+        preparation.layout.takeIf { request.toleranceCheck == null && lpSolveContext == request.lpSolveContext },
         FiniteExecutionRequest(
             problem = preparation.executableProblem(),
             preparedPlan = executionPlan,
