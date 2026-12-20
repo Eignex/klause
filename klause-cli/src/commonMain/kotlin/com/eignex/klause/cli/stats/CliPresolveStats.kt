@@ -9,9 +9,16 @@ import com.eignex.util.process.printErrorLine
 internal fun presolveStatPairs(stats: SolveStats): List<Pair<String, String>> {
     val p = stats.presolve ?: return emptyList()
     if (p.passes.isEmpty() && p.constraintsRemoved == 0 && !p.infeasible && p.effort == null &&
-        p.modelSignature == null
+        p.modelSignature == null && p.components == null
     ) return emptyList()
     val out = ArrayList<Pair<String, String>>()
+    p.components?.let { components ->
+        components.blocks?.let { out += "presolveComponentCount" to "$it" }
+        out += "presolveComponentDetectionWork" to "${components.detectionWork}"
+        if (components.outcomes.isNotEmpty()) {
+            out += "componentOutcomes" to components.outcomes.joinToString(",")
+        }
+    }
     p.effort?.let { e ->
         out += "presolveEmphasis" to e.emphasis
         out += "presolveAbortFraction" to "${e.abortFraction}"

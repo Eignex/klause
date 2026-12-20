@@ -150,6 +150,7 @@ sealed interface OpenTheoryExecution {
     ) : OpenTheoryExecution {
         private var retainedPublication: SourceIncumbentPublication? = null
         internal var terminalValueMinimized: Boolean = false
+        internal var componentBound: BigFraction? = null
         internal var numericalLogisticRay: CheckedLogisticSourceRay? = null
         internal var numericalRecessionDirection: List<BigFraction>? = null
         internal var numericalNonrationalGapBound: BigFraction? = null
@@ -164,6 +165,7 @@ sealed interface OpenTheoryExecution {
         internal fun retainResultMetadata(source: Optimize) {
             retainPublication(source.acceptedIncumbent)
             terminalValueMinimized = source.terminalValueMinimized
+            componentBound = source.componentBound
             numericalLogisticRay = source.numericalLogisticRay
             numericalRecessionDirection = source.numericalRecessionDirection
             numericalNonrationalGapBound = source.numericalNonrationalGapBound
@@ -200,6 +202,10 @@ object OpenTheoryPipeline {
         val closed = planned.model.closeOpenBounds(request.presolveCancellation, lpStats)
         prepared.elapsed += mark.elapsedNow()
         val closingStats = lpStats.snapshot()
+        if (closed is OpenPresolveResult.Tightened) {
+            prepared.components = planned.plan.factorProjections.forEngineView(closed.spec)
+                .independentLayout(request.presolveCancellation, request.presolveBudget).stats
+        }
         val stats = if (!closingStats.hasActivity()) {
             prepared.stats
         } else {
@@ -241,7 +247,7 @@ object OpenTheoryPipeline {
         cores: Int,
         onAccepted: ((SourceIncumbentPublication) -> Unit)?,
     ): OpenTheoryExecution = observed(request.preparedPlan.sourceSemantics, onAccepted) { publication ->
-        portfolioExecution(request, params, cores, sourceObjective(request, params), publication)
+        executeObserved(request, params, FiniteEngine.MIXED, cores, sourceObjective(request, params), publication)
     }
 
     private fun portfolioExecution(
@@ -348,7 +354,12 @@ object OpenTheoryPipeline {
         if (!request.preparedPlan.capabilities.admission(engine, operation).runnable) {
             return unsupportedExecution(request.objective)
         }
-        return when (engine) {
+        val stop = params.cancellation.includingStop(params.timeout)
+        val layout = request.componentPlan.factorProjections.independentLayout(stop, request.presolveBudget)
+        if (layout.groups.size > 1 && request.linearContext == null) {
+            solveOpenBlocks(request, layout, params, engine, cores, values, publication)?.let { return it }
+        }
+        val whole = when (engine) {
             FiniteEngine.MIXED -> portfolioExecution(request, params, cores, values, publication)
             FiniteEngine.BACKTRACK -> if (cores > 1) {
                 portfolioExecution(request, params, cores, values, publication, completeOnly = true)
@@ -358,6 +369,9 @@ object OpenTheoryPipeline {
                 request.model, params, request.minimizedObjective, engine == FiniteEngine.ALNS, cores,
                 request.preparedPlan, values, publication,
             )
+        }
+        return whole.mapComponentStats { stats ->
+            stats.copy(presolve = (stats.presolve ?: PresolveStats()).copy(components = layout.stats))
         }
     }
 
@@ -523,7 +537,7 @@ object OpenTheoryPipeline {
         params: TheoryParams,
         onAccepted: ((SourceIncumbentPublication) -> Unit)?,
     ): OpenTheoryExecution = observed(request.preparedPlan.sourceSemantics, onAccepted) { publication ->
-        executeDirect(request, params, sourceObjective(request, params), publication)
+        executeObserved(request, params, FiniteEngine.FIXED, 1, sourceObjective(request, params), publication)
     }
 
     private fun executeDirect(

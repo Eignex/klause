@@ -326,6 +326,12 @@ prefix (`open*`, `nra*`, `quadratic*`, `transcendental*`) and, on a resource sto
 the limit that stopped them. The [search statistics](11-search-policies.md#statistics)
 define the conflict counters.
 
+`presolveComponentCount` counts connected groups of prepared factors.
+`presolveComponentDetectionWork` records the scan's coordinate and incidence
+visits even when it stops before producing a count. `componentOutcomes` lists
+the attempted block verdicts in first-factor order. Only the parent verdict
+describes the complete model.
+
 `lsIncumbentObjective` preserves the full binary64 objective, including on quadratic
 routes whose exact algebraic objective is narrowed for publication.
 
