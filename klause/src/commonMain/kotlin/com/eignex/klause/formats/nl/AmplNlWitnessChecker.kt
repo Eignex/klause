@@ -402,13 +402,32 @@ internal object AmplNlWitnessChecker {
                 )
             }
             var box = res.box
+            var exactObj = res.exact
             for ((col, c) in gradient) {
-                if (c != 0.0) box = box.plusOutward(RealBox.point(c).timesOutward(coordBoxes[col]))
+                if (c != 0.0) {
+                    box = box.plusOutward(RealBox.point(c).timesOutward(coordBoxes[col]))
+                    exactObj = exactAdd(exactObj, exactMul(BigFraction.ofDouble(c), coordExact[col]))
+                }
             }
             if (box.isEmpty || !box.isBounded) {
                 return AmplNlWitnessCheck.Rejected("objective is non-finite", Double.POSITIVE_INFINITY)
             }
-            box.midpoint()
+            if (exactObj != null) {
+                val exactDouble = exactObj.toDouble()
+                if (!exactDouble.isFinite()) {
+                    return AmplNlWitnessCheck.Rejected("objective is non-finite", Double.POSITIVE_INFINITY)
+                }
+                exactDouble
+            } else {
+                val objMag = maxOf(abs(box.lower), abs(box.upper))
+                val allowedWidth = 2.0 * maxOf(absTol, relTol * objMag, 1e-12 * maxOf(1.0, objMag))
+                if (box.width > allowedWidth) {
+                    return AmplNlWitnessCheck.Unsupported(
+                        "objective enclosure [${box.lower}, ${box.upper}] is too wide to report reliably",
+                    )
+                }
+                box.midpoint()
+            }
         } else null
 
         return AmplNlWitnessCheck.Accepted(objVal, maxViol)
@@ -799,7 +818,7 @@ internal object AmplNlWitnessChecker {
                 val a = (r as? EvalResult.Value)?.value ?: return r
                 EvalResult.Value(DirectVal(a.box.negate(), a.exact?.negated(), a.negatedZeroSign()))
             }
-            35 -> when (evalCondition(expr.args[0], coords, exactCoords, negZero, tol)) {
+            35 -> when (evalCondition(expr.args[0], coords, exactCoords, negZero, 0.0)) {
                 CondTruth.TRUE -> evalExpr(expr.args[1], coords, exactCoords, negZero, tol)
                 CondTruth.FALSE -> evalExpr(expr.args[2], coords, exactCoords, negZero, tol)
                 CondTruth.INDETERMINATE -> EvalResult.Indeterminate
@@ -839,7 +858,7 @@ internal object AmplNlWitnessChecker {
             59 -> {
                 var count = 0L
                 for (a in expr.args) {
-                    when (evalCondition(a, coords, exactCoords, negZero, tol)) {
+                    when (evalCondition(a, coords, exactCoords, negZero, 0.0)) {
                         CondTruth.TRUE -> count++
                         CondTruth.FALSE -> Unit
                         CondTruth.INDETERMINATE -> return EvalResult.Indeterminate
@@ -855,7 +874,7 @@ internal object AmplNlWitnessChecker {
                 for (i in 1 until expr.args.size) {
                     val vr = evalExpr(expr.args[i], coords, exactCoords, negZero, tol)
                     val v = (vr as? EvalResult.Value)?.value ?: return vr
-                    when (compareEq(v, target, tol)) {
+                    when (compareEq(v, target, 0.0)) {
                         CondTruth.TRUE -> count++
                         CondTruth.FALSE -> Unit
                         CondTruth.INDETERMINATE -> return EvalResult.Indeterminate

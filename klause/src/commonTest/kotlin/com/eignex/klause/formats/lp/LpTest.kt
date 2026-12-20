@@ -73,10 +73,9 @@ class LpTest {
             SemanticOverrides(feasibilityTolerance = tolerance),
         )
 
-        val source = assertNotNull(model.numericalFunctionSource())
+        val error = assertFailsWith<IllegalArgumentException> { model.numericalFunctionSource() }
 
-        assertTrue(source.definitions.any { it is com.eignex.klause.ir.QuadraticSourceDefinition.Logarithm })
-        assertTrue(source.definitions.any { it is com.eignex.klause.ir.QuadraticSourceDefinition.Exponential })
+        assertEquals("nonlinear POW with variable exponent requires a nonnegative base", error.message)
     }
 
     @Test

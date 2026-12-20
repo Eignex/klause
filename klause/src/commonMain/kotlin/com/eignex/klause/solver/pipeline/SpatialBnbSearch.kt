@@ -47,7 +47,6 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.solver.validation.RealToleranceScope
-import com.eignex.klause.solver.validation.capturedSourceSlack
 import com.eignex.klause.solver.validation.marginRow
 import com.eignex.klause.solver.validation.statesStrictMargin
 import com.eignex.klause.solver.validation.strictMargin
@@ -191,25 +190,14 @@ internal object SpatialBnbGraphBuilder {
             val lo = problem.realLower[r]
             val hi = problem.realUpper[r]
             if (lo > hi) return SpatialBnbGraphResult.Infeasible
-            val exactLoRaw = lo.takeIf { it.isFinite() }?.let { BigFraction.ofDouble(it) }
-            val exactHiRaw = hi.takeIf { it.isFinite() }?.let { BigFraction.ofDouble(it) }
-            val relaxDecl = tolerancePolicy != null && toleranceScope != null && !toleranceScope.isExact(r)
-            val exactLo = if (relaxDecl && exactLoRaw != null) {
-                exactLoRaw - capturedSourceSlack(tolerancePolicy, exactLoRaw)
-            } else {
-                exactLoRaw
-            }
-            val exactHi = if (relaxDecl && exactHiRaw != null) {
-                exactHiRaw + capturedSourceSlack(tolerancePolicy, exactHiRaw)
-            } else {
-                exactHiRaw
-            }
+            val exactLo = lo.takeIf { it.isFinite() }?.let { BigFraction.ofDouble(it) }
+            val exactHi = hi.takeIf { it.isFinite() }?.let { BigFraction.ofDouble(it) }
             columns.add(
                 SpatialColumnSpec(
                     name = "r$r",
                     kind = BnbColumnKind.REAL,
-                    lower = exactLo?.toOutwardLowerDouble() ?: Double.NEGATIVE_INFINITY,
-                    upper = exactHi?.toOutwardUpperDouble() ?: Double.POSITIVE_INFINITY,
+                    lower = lo,
+                    upper = hi,
                     exactLower = exactLo,
                     exactUpper = exactHi,
                     realVarId = r,

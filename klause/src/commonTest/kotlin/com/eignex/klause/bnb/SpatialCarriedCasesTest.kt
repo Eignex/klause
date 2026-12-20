@@ -1060,7 +1060,7 @@ class SpatialCarriedCasesTest {
         // atan2(if v0 >= 0 then -0.0 else 1.0, -1.0) <= -3.0, v0 in [-1, 1]
         val nl = """
             g3 1 1 0
-             1 1 0 0 0 1
+             1 1 0 0 0 0
              1 0
              0 0
              1 0 0
@@ -1109,7 +1109,7 @@ class SpatialCarriedCasesTest {
         // Constant row body 1.0 complemented with free variable v0 (bound code 3) -> invalid at v0 = 0.0.
         val nl = """
             g3 1 1 0
-             1 1 0 0 0 1
+             1 1 0 0 0 0
              0 0
              0 0
              0 0 0
@@ -1134,7 +1134,7 @@ class SpatialCarriedCasesTest {
         // Piecewise min(v0, 1) with slopes [1, 0], breakpoint [1], evaluated at v0 = 2^54 equals 1, not 0.
         val nl = """
             g3 1 1 0
-             1 1 0 0 0 1
+             1 1 0 0 0 0
              1 0
              0 0
              1 0 0
@@ -1175,9 +1175,14 @@ class SpatialCarriedCasesTest {
                 z = NL : ( POW , -1 , -1 ) ( VARIABLE , x , 0 ) ( VARIABLE , y , 0 )
             End
         """.trimIndent()
-        val numRes = assertIs<SourceExecutionResult.Linear>(executeLp(lp, ExecutionOperation.SATISFY))
-        val numExec = assertIs<OpenTheoryExecution.Satisfy>(numRes.result)
-        assertIs<OpenTheoryResult.Sat>(numExec.result)
+        val numRes = assertIs<SourceExecutionResult.Linear>(executeLp(lp, ExecutionOperation.OPTIMIZE))
+        val numExec = assertIs<OpenTheoryExecution.Optimize>(numRes.result)
+        val numVal = when (val r = numExec.result) {
+            is OpenTheoryOptimum.Optimal -> r.value.toDouble()
+            is OpenTheoryOptimum.Bounded -> requireNotNull(r.value).toDouble()
+            else -> error("Expected feasible LP optimum, got $r")
+        }
+        assertEquals(0.0, numVal, 1e-6)
 
         val exactSource = requireNotNull(Lp.parse(lp).functionSource())
         val exactExec = OpenTheoryPipeline.execute(
@@ -1217,7 +1222,7 @@ class SpatialCarriedCasesTest {
         // sqrt((v0*v0 - v0*v0) - 1e-20) = 0 at v0 = 2.0 is undefined (exact operand -1e-20 < 0).
         val nlNegSqrt = """
             g3 1 1 0
-             1 1 0 0 0 1
+             1 1 0 0 0 0
              1 0
              0 0
              1 0 0
@@ -1247,7 +1252,7 @@ class SpatialCarriedCasesTest {
         // atan2((-0.0) * 1.0, -1.0) >= 3.0 is false (-pi < 3.0).
         val nlNegZeroMul = """
             g3 1 1 0
-             1 1 0 0 0 1
+             1 1 0 0 0 0
              1 0
              0 0
              1 0 0
@@ -1276,7 +1281,7 @@ class SpatialCarriedCasesTest {
         // v0^v1 = 4 with v0 in [-5, 5], v1 in [1, 3] admits (-2)^2 = 4; must reject unsupported input.
         val nl = """
             g3 1 1 0
-             2 1 0 0 0 1
+             2 1 0 0 0 0
              1 0
              0 0
              2 0 0
@@ -1295,8 +1300,65 @@ class SpatialCarriedCasesTest {
             0 -5 5
             0 1 3
         """.trimIndent()
-        kotlin.test.assertFailsWith<com.eignex.klause.formats.nl.AmplNlFormatException> {
+        val err = kotlin.test.assertFailsWith<com.eignex.klause.formats.nl.AmplNlFormatException> {
             AmplNl.parse(nl)
         }
+        assertTrue("negative" in err.message.orEmpty(), "Unexpected NL error: ${err.message}")
+    }
+
+    @Test
+    fun `ampl nl witness checker uses exact conditional guards and exact objective values`() {
+        // (if v0 >= 0 then 0 else 1) = 0 at v0 = -5e-8 evaluates to 1, so must reject even at tol = 1e-7.
+        val nlCond = """
+            g3 1 1 0
+             1 1 0 0 0 0
+             1 0
+             0 0
+             1 0 0
+             0 0 0 1
+             0 0 0 0 0
+             0 0
+             0 0
+             0 0 0 0 0
+            C0
+            o35
+            o28
+            v0
+            n0
+            n0
+            n1
+            r
+            4 0
+            b
+            3
+        """.trimIndent()
+        assertIs<AmplNlWitnessCheck.Rejected>(AmplNl.checkWitness(nlCond, doubleArrayOf(-5e-8)))
+
+        // Piecewise objective min(v0, 1) at v0 = 2^54 has exact value 1.0 despite floating cancellation.
+        val nlObj = """
+            g3 1 1 0
+             1 0 1 0 0 0
+             0 1
+             0 0
+             0 1 0
+             0 0 0 1
+             0 0 0 0 0
+             0 0
+             0 0
+             0 0 0 0 0
+            O0 0
+            o64
+            2
+            n1
+            n1
+            n0
+            v0
+            b
+            3
+        """.trimIndent()
+        val objCheck = assertIs<AmplNlWitnessCheck.Accepted>(
+            AmplNl.checkWitness(nlObj, doubleArrayOf(18014398509481984.0)),
+        )
+        assertEquals(1.0, requireNotNull(objCheck.objective), 1e-9)
     }
 }

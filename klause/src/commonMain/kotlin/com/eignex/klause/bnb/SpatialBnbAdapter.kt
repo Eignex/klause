@@ -716,6 +716,10 @@ internal class SpatialBnbAdapter(
         if (fallbackSpatial != null) {
             return BnbIncumbentCheck.NeedsBranching(fallbackSpatial)
         }
+        val fallback = fallbackBranch(node, currentRes, stop)
+        if (fallback != null) {
+            return BnbIncumbentCheck.NeedsBranching(fallback)
+        }
         val bound = maxOf(node.dualBound, currentRes.certifiedBound)
         return BnbIncumbentCheck.UnresolvedLeaf(
             bound = bound,
@@ -1171,8 +1175,13 @@ internal class SpatialBnbAdapter(
     private fun chooseOpenSplitPoint(box: RealBox, lpPoint: Double): Double? {
         val lo = box.lower
         val hi = box.upper
+        val loMargin = if (lo.isFinite()) maxOf(1e-3, 1e-3 * abs(lo)) else 0.0
+        val hiMargin = if (hi.isFinite()) maxOf(1e-3, 1e-3 * abs(hi)) else 0.0
+        val lpInterior = lpPoint.isFinite() &&
+            (!lo.isFinite() || lpPoint >= lo + loMargin) &&
+            (!hi.isFinite() || lpPoint <= hi - hiMargin)
         val candidate = when {
-            lpPoint.isFinite() && lpPoint > lo && lpPoint < hi -> lpPoint.coerceIn(-1e6, 1e6)
+            lpInterior -> lpPoint.coerceIn(-1e6, 1e6)
             !lo.isFinite() && !hi.isFinite() -> 0.0
             !lo.isFinite() -> if (hi > 0.0) 0.0 else hi - maxOf(1.0, abs(hi))
             !hi.isFinite() -> if (lo < 0.0) 0.0 else lo + maxOf(1.0, abs(lo))

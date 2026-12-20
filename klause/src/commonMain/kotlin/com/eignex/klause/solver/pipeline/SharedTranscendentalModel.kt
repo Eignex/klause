@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.factor.arithmetic.ExactRealEquality
+import com.eignex.klause.factor.arithmetic.RealFunction
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
@@ -9,6 +10,7 @@ import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
+import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.lowering.PolynomialRealLowering
@@ -22,6 +24,8 @@ import com.eignex.klause.theory.EncoderFailure
 import com.eignex.klause.theory.EncodingAttribution
 import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
@@ -79,7 +83,10 @@ internal fun TranscendentalProblem.prepareFactorCompletion(
             if (native) finiteIndices += index else encoded += index
         }
         if (decline == null) {
-            val scope = encoded.filter { source.factors[it] !is ExactRealEquality }
+            val scope = encoded.filter {
+                val f = source.factors[it]
+                f !is ExactRealEquality && !(f is RealFunction && f.kind.toExactTranscendentalFunction() != null)
+            }
             val fixedIntegers = source.functionEncoderPins(projections, scope, stop)
             val request = projections.requestEncoders(EncodingTarget.POLYNOMIAL, scope,
                 fixedIntegers = fixedIntegers, cancellation = stop, onFailure = {
@@ -103,6 +110,13 @@ internal fun TranscendentalProblem.prepareFactorCompletion(
                         TranscendentalExpression.Variable(SourceRealId(realCoordinates[factor.id.index])),
                         PolynomialRelation.EQ, TranscendentalExpression.ExactValue(factor.value))
                     continue
+                }
+                if (factor is RealFunction) {
+                    val encodedFn = encodeRealFunction(factor, realCoordinates)
+                    if (encodedFn != null) {
+                        functionFormulas += encodedFn
+                        continue
+                    }
                 }
                 val encoder = selected.getValue(index)
                 val pins = encoder.requiredIntegers.associateWith { requireNotNull(request).fixedIntegers.getValue(it) }
@@ -220,6 +234,49 @@ private fun Problem.functionEncoderPins(
             if (lower == intBounds.upper(column)) put(id, bigIntOf(lower))
         }
     }
+}
+
+private fun encodeRealFunction(
+    factor: RealFunction,
+    realCoordinates: IntArray,
+): List<TranscendentalFormula>? {
+    val fn = factor.kind.toExactTranscendentalFunction() ?: return null
+    val argVar = TranscendentalExpression.Variable(SourceRealId(realCoordinates[factor.arguments[0]]))
+    val resVar = TranscendentalExpression.Variable(SourceRealId(realCoordinates[factor.result]))
+    val out = ArrayList<TranscendentalFormula>(3)
+    when (fn) {
+        TranscendentalFunction.LOG -> out += TranscendentalFormula.Atom(
+            argVar,
+            PolynomialRelation.GT,
+            TranscendentalExpression.Constant(PolynomialExpression.Constant.of(BIG_ZERO)),
+        )
+        TranscendentalFunction.ASIN, TranscendentalFunction.ACOS -> {
+            out += TranscendentalFormula.Atom(
+                argVar,
+                PolynomialRelation.GE,
+                TranscendentalExpression.Constant(PolynomialExpression.Constant.of(bigIntOf(-1L))),
+            )
+            out += TranscendentalFormula.Atom(
+                argVar,
+                PolynomialRelation.LE,
+                TranscendentalExpression.Constant(PolynomialExpression.Constant.of(BIG_ONE)),
+            )
+        }
+        else -> Unit
+    }
+    out += TranscendentalFormula.Atom(TranscendentalExpression.Function(fn, argVar), PolynomialRelation.EQ, resVar)
+    return out
+}
+
+private fun RealFunction.Kind.toExactTranscendentalFunction(): TranscendentalFunction? = when (this) {
+    RealFunction.Kind.EXP -> TranscendentalFunction.EXP
+    RealFunction.Kind.LN -> TranscendentalFunction.LOG
+    RealFunction.Kind.SIN -> TranscendentalFunction.SIN
+    RealFunction.Kind.COS -> TranscendentalFunction.COS
+    RealFunction.Kind.ATAN -> TranscendentalFunction.ATAN
+    RealFunction.Kind.ASIN -> TranscendentalFunction.ASIN
+    RealFunction.Kind.ACOS -> TranscendentalFunction.ACOS
+    else -> null
 }
 
 private fun Problem.functionEncodingDecline(
