@@ -371,15 +371,6 @@ class ExecutionOption<T> private constructor(
             "per-arm",
         )
 
-        /** The `mode-switching-restart` execution setting. */
-        val modeSwitchingRestart: ExecutionOption<Boolean> = ExecutionOption(
-            "mode-switching-restart",
-            ValueKind.BOOLEAN,
-            CAT_BACKTRACK,
-            "Alternate focused and stable search restart modes.",
-            "per-arm",
-        )
-
         /** The `phase-saving` execution setting. */
         val phaseSaving: ExecutionOption<Boolean> = ExecutionOption(
             "phase-saving",
@@ -1238,7 +1229,7 @@ class ExecutionOption<T> private constructor(
                 nraWorkLimit, nraDenseCoefficients, nraMatrixCells, niaCandidates, niaMoves,
                 maxFlips, maxInstructions, alnsIterations, sharedRestart, openBranching,
                 openLinearIncremental,
-                maxDecisions, luby, adaptiveRestart, emaRestart, modeSwitchingRestart,
+                maxDecisions, luby, adaptiveRestart, emaRestart,
                 phaseSaving, targetPhasing, solutionPhasing, rephaseInterval, maxLearned,
                 learnedMemoryBytes, learnedMemoryWork, learnedMemoryScratchBytes,
                 lbdGlue, tieredDb, midLbd, vivification, vivifyBatch,

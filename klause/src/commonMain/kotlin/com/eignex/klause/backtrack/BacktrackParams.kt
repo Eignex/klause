@@ -99,13 +99,6 @@ data class BacktrackParams(
      */
     val emaRestart: Boolean = false,
     /**
-     * Stable/focused mode-switching restarts: no restarts until a first feasible solution, then a stable mode
-     * (sparse Luby restarts, diving on the saved phase) alternating with focused modes (frequent adaptive
-     * restarts). See [ModeSwitchingRestartSchedule]. Takes precedence over [emaRestart], [adaptiveRestart], and
-     * [lubyRestartBase]. Disabled by default.
-     */
-    val modeSwitchingRestart: Boolean = false,
-    /**
      * Phase saving: a fresh descent tries each variable's last committed value first
      * (K. Pipatsrisawat, A. Darwiche, "A lightweight component caching scheme for
      * satisfiability solvers", SAT 2007, https://doi.org/10.1007/978-3-540-72788-0_28). Disabled by default.
@@ -122,7 +115,7 @@ data class BacktrackParams(
     val rephaseInterval: Long = 1000L,
     /**
      * Solution-based phasing: each new incumbent seeds the phase source with its Boolean polarities and integer
-     * values, so the stable phase and the `SOLUTION` rephase mode dive toward it. Disabled by default.
+     * values, so the `SOLUTION` rephase mode dives toward it. Disabled by default.
      */
     val solutionPhasing: Boolean = false,
     /**
