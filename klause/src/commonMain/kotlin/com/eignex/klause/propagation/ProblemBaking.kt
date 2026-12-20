@@ -69,8 +69,13 @@ private fun Problem.bakeSelected(
     if (this is BakedProblem && reusesBake(providers, selection)) return this
     val reader = RootIntDomainReader(this)
     val domains = Array(numIntVars, reader::domain)
+    val priorDeductions = (this as? BakedProblem)?.rootDeductions ?: PropagationResult.Implied.EMPTY
     val refuted = reader.refuted || (this as? BakedProblem)?.rootDomainsRefuted == true
-    val root = if (skipQuiescentNativeRoot && !refuted && selection?.nativePropagation == true) {
+    val root = if (
+        skipQuiescentNativeRoot && !refuted && selection?.nativePropagation == true &&
+        priorDeductions !is PropagationResult.Unsat &&
+        (priorDeductions as? PropagationResult.Implied)?.boolKeys?.isEmpty() != false
+    ) {
         quiescentNativeRoot(cancellation)
     } else null
     return BakedProblem(
@@ -80,6 +85,7 @@ private fun Problem.bakeSelected(
         numIntVars = numIntVars,
         intDomains = domains,
         factors = factors,
+        seedDeductions = priorDeductions,
         cancellation = cancellation,
         impliedFactorMask = impliedFactorMask,
         hasSymmetryBreaking = hasSymmetryBreaking,

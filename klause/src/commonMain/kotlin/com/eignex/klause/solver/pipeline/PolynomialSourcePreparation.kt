@@ -55,6 +55,8 @@ internal fun PolynomialTheoryRequest.afterSourcePreparation(
         }
         plan.polynomialRequest()
     } else this
+    prepared.components = selected.preparedPlan.factorProjections
+        ?.independentLayout(cancellation, prepared.budget)?.stats
     prepared.elapsed += mark.elapsedNow()
     return PolynomialTheoryRequest(selected.problem, selected.preparedPlan, prepared, preparedPlan, gapTolerance)
 }

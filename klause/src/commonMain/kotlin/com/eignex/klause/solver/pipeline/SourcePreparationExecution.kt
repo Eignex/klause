@@ -1,17 +1,21 @@
 package com.eignex.klause.solver.pipeline
 
-import kotlin.time.Duration
+import com.eignex.klause.solver.result.PresolveStats
 import kotlin.time.TimeSource
 
 internal fun prepareSourceExecution(request: SourceExecutionRequest): SourceExecutionResult.Prepared {
     val invocation = request.invocation
     val route = invocation.engineRoute as SourceProblemRoute.OpenTheory
     val original = route.request
-    if (invocation.usesNumericalOpenLinear) {
-        return SourceExecutionResult.Prepared(invocation, original.model,
-            OpenPreparation(original.model, null, closedSides = 0, infeasible = false), Duration.ZERO)
-    }
     val stop = invocation.cancellation or request.theory.cancellation or request.theory.timeout
+    if (invocation.usesNumericalOpenLinear) {
+        val mark = TimeSource.Monotonic.markNow()
+        val model = invocation.linearSource?.view?.model ?: original.preparedPlan.sourceModel ?: original.model
+        val layout = original.componentPlan.factorProjections.forEngineView(model)
+            .independentLayout(stop, request.presolveBudget)
+        return SourceExecutionResult.Prepared(invocation, model, OpenPreparation(
+            model, PresolveStats(components = layout.stats), closedSides = 0, infeasible = false), mark.elapsedNow())
+    }
     val preparation = original.withPresolve(
         request.presolveConfig ?: original.presolveConfig,
         cancellation = original.presolveCancellation.withAccounting(

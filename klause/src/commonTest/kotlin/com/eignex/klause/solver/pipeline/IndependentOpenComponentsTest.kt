@@ -9,6 +9,8 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.solver.FactorProjectionProviders
+import com.eignex.klause.solver.evidence.SourceClaim
+import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.TerminationReason
@@ -19,6 +21,7 @@ import com.eignex.klause.theory.EncoderProvider
 import com.eignex.klause.theory.EncoderSupport
 import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -26,6 +29,56 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class IndependentOpenComponentsTest {
+    @Test
+    fun `strict independent rows retain proof of the unattained infimum`() {
+        val source = Problem(0, 0, emptyArray(), Array(2) { id ->
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(id), doubleArrayOf(1.0), LinearOp.GE, 0.0,
+                strict = true)
+        }, numRealVars = 2, realLower = DoubleArray(2) { Double.NEGATIVE_INFINITY },
+            realUpper = DoubleArray(2) { Double.POSITIVE_INFINITY })
+        val request = OpenTheoryRequest(source, LinearObjective(realCoefficients = doubleArrayOf(1.0, 1.0)))
+
+        val execution = OpenTheoryPipeline.execute(request)
+
+        val result = assertIs<OpenTheoryOptimum.Bounded>(assertIs<OpenTheoryExecution.Optimize>(execution).result)
+        val limit = assertIs<SourceClaim.Limit>(assertNotNull(result.linearResult?.terminal).claim)
+        assertEquals(SourceValue.Rational(BigFraction.ZERO), limit.value)
+    }
+
+    @Test
+    fun `a later contradiction overrides an improving ray without publishing its base`() {
+        val source = Problem(0, 2, Array(2) { IntDomain(0, 1) }, listOf(
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
+            Linear(intArrayOf(2), intArrayOf(1), LinearOp.EQ, 1),
+        ), openIntHi = booleanArrayOf(true, true))
+        val request = OpenTheoryRequest(source, LinearObjective(intCoefficients = longArrayOf(-1, 1)))
+
+        val execution = OpenTheoryPipeline.execute(request, TheoryParams()) { error("partial result") }
+
+        assertIs<OpenTheoryOptimum.Infeasible>(assertIs<OpenTheoryExecution.Optimize>(execution).result)
+    }
+
+    @Test
+    fun `an open maximum combines independent optima in original coordinates`() {
+        val source = Problem(0, 2, Array(2) { IntDomain(0, 1) }, listOf(
+            Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 4),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 7),
+        ), openIntHi = booleanArrayOf(true, true))
+        val objective = LinearObjective(intCoefficients = longArrayOf(2, 1), constant = 5)
+        val request = OpenTheoryRequest(source, objective, maximize = true)
+        val published = ArrayList<SourceIncumbentPublication>()
+
+        val execution = OpenTheoryPipeline.execute(request, TheoryParams(), FiniteEngine.BACKTRACK, 1) {
+            published.add(it)
+        }
+
+        val result = assertIs<OpenTheoryOptimum.Optimal>(assertIs<OpenTheoryExecution.Optimize>(execution).result)
+        assertEquals("-23", result.value.toString())
+        assertEquals("7", result.assignment.intValue(0))
+        assertEquals("4", result.assignment.intValue(1))
+        assertEquals(23L, objective.evaluateLong(published.single().sample))
+    }
+
     @Test
     fun `an independent arithmetic contradiction should refute an open CP source`() {
         val source = Problem(1, 3, Array(3) { IntDomain(0, 1) }, listOf(

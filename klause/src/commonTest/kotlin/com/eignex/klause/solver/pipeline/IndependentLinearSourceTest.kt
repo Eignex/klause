@@ -11,6 +11,7 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.checkLinearSourceWitness
@@ -26,6 +27,38 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 class IndependentLinearSourceTest {
+    @Test
+    fun `a linear source publishes only the joined optimum under its arithmetic policy`() {
+        val tiny = SemanticRational.of(BIG_ONE, bigIntOf(1_000_000))
+        for (tolerance in listOf(SourceTolerance(), SourceTolerance(absolute = tiny))) {
+            val source = LinearSourceProblem(
+                List(4) { LinearSourceVariable("x$it", true, SemanticRational.ZERO, SemanticRational.ofLong(3)) },
+                listOf(0, 2).map { first ->
+                    LinearSourceRow(listOf(LinearSourceTerm(first, SemanticRational.ONE),
+                        LinearSourceTerm(first + 1, SemanticRational.ONE)), lower = SemanticRational.ofLong(2))
+                },
+                LinearSourceObjective(List(4) { LinearSourceTerm(it, SemanticRational.ofLong(it + 1L)) },
+                    sense = ObjectiveSense.MINIMIZE),
+                SourceSemantics(SourceFormat.MPS, feasibilityTolerance = tolerance).resolve(),
+            )
+            val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
+                ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK))
+            val published = ArrayList<BigFraction?>()
+
+            val result = SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions(),
+                presolveConfig = PresolveConfig.NONE), SourceExecutionCallbacks(onLinearSourceIncumbent = {
+                published.add(it.objective)
+            }))
+
+            assertEquals(LinearSourceConclusion.OPTIMAL, result.linearSource?.conclusion)
+            assertEquals(BigFraction.ofLong(8), published.single())
+            val finite = assertIs<SourceExecutionResult.Finite>(result)
+            val solved = assertIs<FiniteSolveOutcome.Completed>(finite.result.outcome)
+            assertEquals(FiniteSolveVerdict.OPTIMAL, solved.verdict)
+            if (tolerance.isExact) assertEquals(BigFraction.ofLong(8), result.linearSource?.nativeObjectiveBound?.value)
+        }
+    }
+
     @Test
     fun `an unprojectable row should retain an independent exact refutation`() {
         val tiny = SemanticRational.of(BIG_ONE, parseBigInt("1" + "0".repeat(400)))

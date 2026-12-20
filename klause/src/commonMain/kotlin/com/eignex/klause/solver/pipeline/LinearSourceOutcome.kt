@@ -585,7 +585,19 @@ internal fun executeLinearSource(
 
         else -> LinearSourceConclusion.UNKNOWN
     }
-    val bound = when (result) {
+    val composed = when (result) {
+        is SourceExecutionResult.Linear -> (result.result as? OpenTheoryExecution.Optimize)?.componentBound
+        is SourceExecutionResult.Finite -> result.result.componentBound
+        else -> null
+    }
+    val bound = if (composed != null && nativeClaimsUnrestricted &&
+        (prepared.view.exact || prepared.acceptedModelExact) && prepared.view.source.objective != null
+    ) {
+        val sense = prepared.view.source.objective.sense
+        val value = if (sense == ObjectiveSense.MAXIMIZE) composed.negated() else composed
+        LinearSourceBound(value * prepared.view.objectiveScale.reciprocal(), sense, strict = false,
+            toleranceEnvelope = prepared.acceptedModelExact)
+    } else when (result) {
         is SourceExecutionResult.Linear -> (result.result as? OpenTheoryExecution.Optimize)?.result?.linearResult?.bound
             ?.let { prepared.qualifyBound(it, nativeClaimsUnrestricted) }
         is SourceExecutionResult.Finite -> {

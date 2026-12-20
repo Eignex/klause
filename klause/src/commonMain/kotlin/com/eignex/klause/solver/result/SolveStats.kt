@@ -238,10 +238,22 @@ data class PresolveStats(
     val componentProofRefuted: Boolean = false,
     /** Canonical SHA-256 digest of the prepared model, objective and root deductions, when captured. */
     val modelSignature: String? = null,
+    /** Factor connectivity on the prepared view, absent if preparation stopped before detection. */
+    val components: IndependentComponentStats? = null,
 ) {
     /** Deterministic SHA-256 signatures for the presolved model, pass outcomes, charges and observed passes/stages. */
     fun componentSignatures(): Map<String, String> = presolveComponentSignatures(this)
 }
+
+/** Independent factor blocks in stable first-factor order and the work spent finding them. */
+data class IndependentComponentStats(
+    /** Number of connected factor groups, or null if the scan was interrupted. */
+    val blocks: Int?,
+    /** Charged coordinate and incidence visits, including incomplete scans. */
+    val detectionWork: Long,
+    /** Terminal outcomes of the attempted block solves in traversal order. */
+    val outcomes: List<String> = emptyList(),
+)
 
 /** Request-local preparation observation; probe caps apply per bake tier, not to this aggregate. */
 data class PresolveEffortStats(

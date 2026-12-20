@@ -2,6 +2,7 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.concurrent.Mutex
 
 internal const val PROPAGATION_PREPARATION_BATCH_SIZE: Int = 256
@@ -69,6 +70,7 @@ internal class PropagationPreparation(
     private var rootQueue: Iterator<Unit>? = null
     internal var rootStarted = false
         private set
+    private var bakedRootBoolsInstalled = false
     private var sessions: Iterator<PropagationSession?>? = null
     private var result: PropagationSession? = null
 
@@ -108,9 +110,27 @@ internal class PropagationPreparation(
             }
             return null
         }
+        rootQueue?.let { queue ->
+            if (queue.hasNext()) queue.next() else rootQueue = null
+            return null
+        }
         val builder = sessions ?: run {
-            val conflict = live.advanceRootFixpoint(cancellation)
+            var conflict = live.advanceRootFixpoint(cancellation)
             if (conflict == null && live.rootFixpointPending) return null
+            if (conflict == null && !bakedRootBoolsInstalled) {
+                bakedRootBoolsInstalled = true
+                if (!live.runCancelled) {
+                    val installed = live.installBakedRootBools()
+                    if (installed < 0) {
+                        conflict = live.conflictLevels ?: emptyIntArray()
+                    } else if (installed > 0) {
+                        if (live.nativeBaseClauses == null) {
+                            rootQueue = live.beginSeedFixpoint(includeLearned = true)
+                        }
+                        return null
+                    }
+                }
+            }
             isUnsat = conflict != null
             PropagationSession.preparation(live, cancellation, conflict).also { sessions = it }
         }

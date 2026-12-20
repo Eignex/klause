@@ -1,5 +1,7 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Table
@@ -16,6 +18,7 @@ import com.eignex.klause.propagation.NoPropagator
 import com.eignex.klause.propagation.PropagationProjection
 import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.propagation.PropagationResult
+import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
@@ -25,6 +28,7 @@ import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.klause.solver.AssignmentCheckCapability
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.PropagationCapability
+import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
 import kotlin.random.Random
@@ -573,5 +577,56 @@ class RootBakerTest {
             ).bake()
             assertIs<PropagationResult.Unsat>(rebaked.baked)
         }
+    }
+
+    @Test
+    fun `reseed proving unsat by failed literal probing should make session and zero decision solve unsat`() {
+        val baked = Problem(
+            numBoolVars = 3,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = listOf(
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
+            ),
+        ).bake()
+        assertIs<PropagationResult.Implied>(baked.baked)
+
+        val reseeded = RootBaker.reseed(baked, BakeConfig(probeFailedLiterals = true))
+
+        assertIs<PropagationResult.Unsat>(reseeded.baked)
+        assertTrue(PropagationSession(reseeded).isUnsatAtRoot)
+        assertTrue(PropagationSession(reseeded, nativeSat = true).isUnsatAtRoot)
+        assertIs<SolveResult.Unsat>(BacktrackSolver(reseeded).solve(BacktrackParams(maxDecisions = 0)))
+    }
+
+    @Test
+    fun `reseed pinning a Boolean by failed literal probing should pin it in a session without extra assumptions`() {
+        val baked = Problem(
+            numBoolVars = 3,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = listOf(
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
+            ),
+        ).bake()
+        assertIs<PropagationResult.Implied>(baked.baked)
+
+        val reseeded = RootBaker.reseed(baked, BakeConfig(probeFailedLiterals = true))
+
+        for (nativeSat in listOf(false, true)) {
+            val session = PropagationSession(reseeded, nativeSat = nativeSat)
+            assertFalse(session.isUnsatAtRoot)
+            assertEquals(0, session.decisionLevel)
+            assertEquals(true, session.boolValue(0))
+            assertEquals(true, session.boolValue(2))
+        }
+        val solved = assertIs<SolveResult.Sat>(BacktrackSolver(reseeded).solve(BacktrackParams(maxDecisions = 1)))
+        assertEquals(true, solved.assignment.bools[0])
+        assertEquals(true, solved.assignment.bools[2])
     }
 }
