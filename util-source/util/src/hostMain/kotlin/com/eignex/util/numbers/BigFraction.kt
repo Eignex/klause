@@ -1,24 +1,56 @@
 package com.eignex.util.numbers
 
+import kotlin.concurrent.Volatile
+
 /** Immutable rational number over the multiplatform big integer, normalized with a positive denominator. */
 class BigFraction private constructor(
-    /** The reduced signed numerator. */
-    val num: BigInt,
-    /** The reduced positive denominator. */
-    val den: BigInt,
+    private val smallNum: Long,
+    private val smallDen: Long,
 ) {
+    // Every reduced pair that fits is stored as Longs. A zero denominator tags the wide representation.
+    private val compact: Boolean get() = smallDen != 0L
+
+    // Wide values supply both fields at construction. For compact values, publish each conversion
+    // on first use. Concurrent readers may compute the same immutable value independently.
+    @Volatile
+    private var bigNum: BigInt? = null
+
+    @Volatile
+    private var bigDen: BigInt? = null
+
+    private constructor(num: BigInt, den: BigInt) : this(0L, 0L) {
+        bigNum = num
+        bigDen = den
+    }
+
+    /** The reduced signed numerator. */
+    val num: BigInt get() = bigNum ?: bigIntOf(smallNum).also { bigNum = it }
+
+    /** The reduced positive denominator. */
+    val den: BigInt get() = bigDen ?: if (smallDen == 1L) BIG_ONE else bigIntOf(smallDen).also { bigDen = it }
 
     /** Whether this fraction is zero. */
-    val isZero: Boolean get() = num.isZero()
+    val isZero: Boolean get() = compact && smallNum == 0L
 
     /** The sign of this fraction: `-1`, `0`, or `1`. */
-    fun signum(): Int = num.signum()
+    fun signum(): Int = if (compact) smallNum.compareTo(0L) else num.signum()
 
     /** Returns the additive inverse of this fraction. */
-    fun negated(): BigFraction = if (isZero) this else BigFraction(-num, den)
+    fun negated(): BigFraction {
+        if (isZero) return this
+        if (compact && smallNum != Long.MIN_VALUE) return BigFraction(-smallNum, smallDen)
+        return reduced(-num, den)
+    }
 
     /** Returns the least integer greater than or equal to this fraction. */
     fun ceilInteger(): BigInt {
+        if (compact) {
+            if (smallDen == 1L) return num
+            val quotient = smallNum / smallDen
+            return bigIntOf(if (smallNum > 0) quotient + 1 else quotient)
+        }
+        val num = num
+        val den = den
         if (den.isOne) return num
         // A reduced fraction with denominator greater than one cannot divide evenly.
         val quotient = num / den
@@ -27,10 +59,18 @@ class BigFraction private constructor(
 
     /** Returns the nearest [Double], rounding ties to even. */
     fun toDouble(): Double {
+        if (compact) {
+            if (smallDen == 1L) return smallNum.toDouble()
+            // Divide directly only if both conversions are exact, to avoid double rounding.
+            if (smallNum in -EXACT_DOUBLE_LIMIT..EXACT_DOUBLE_LIMIT && smallDen <= EXACT_DOUBLE_LIMIT) {
+                return smallNum.toDouble() / smallDen.toDouble()
+            }
+        }
+        val num = num
+        val den = den
         if (den.isOne) return num.toDouble()
         val numeratorBits = num.magnitudeBitLength()
         val denominatorBits = den.magnitudeBitLength()
-        if (numeratorBits <= 53 && denominatorBits <= 53) return num.toDouble() / den.toDouble()
         val sign = if (num.signum() < 0) Long.MIN_VALUE else 0L
         var exponent = numeratorBits - denominatorBits
         if (exponent > 1024) return Double.fromBits(sign or 0x7ff0000000000000L)
@@ -60,88 +100,154 @@ class BigFraction private constructor(
 
     /** Returns the sum of this fraction and [other]. */
     operator fun plus(other: BigFraction): BigFraction =
-        if (isZero) other else sum(other) { a, b -> a + b }
+        if (isZero) other else sum(other, subtract = false)
 
     /** Returns this fraction minus [other]. */
     operator fun minus(other: BigFraction): BigFraction =
-        if (isZero) other.negated() else sum(other) { a, b -> a - b }
+        if (isZero) other.negated() else sum(other, subtract = true)
 
     // `num/den ± n/d` for a reduced `n/d`, normalized by Knuth's method (D. E. Knuth, The Art of Computer
     // Programming, Vol. 2, §4.5.1, https://www-cs-faculty.stanford.edu/~knuth/taocp.html): the gcds run on the
     // denominators and their quotient instead of on the full cross products, and vanish when a denominator is 1
     // or the denominators are coprime, since a reduced sum over coprime denominators is already reduced.
-    private inline fun sum(other: BigFraction, combine: (BigInt, BigInt) -> BigInt): BigFraction {
+    private fun sum(other: BigFraction, subtract: Boolean): BigFraction {
         if (other.isZero) return this
+        if (compact && other.compact) compactSum(other, subtract)?.let { return it }
+        fun combine(a: BigInt, b: BigInt) = if (subtract) a - b else a + b
+        val num = num
+        val den = den
         val n = other.num
         val d = other.den
-        if (d.isOne) return BigFraction(combine(num, if (den.isOne) n else n * den), den)
-        if (den.isOne) return BigFraction(combine(num * d, n), d)
+        if (d.isOne) return reduced(combine(num, if (den.isOne) n else n * den), den)
+        if (den.isOne) return reduced(combine(num * d, n), d)
         if (den === d || den.compareTo(d) == 0) return of(combine(num, n), den)
         val g = den.gcd(d)
-        if (g.isOne) return BigFraction(combine(num * d, n * den), den * d)
+        if (g.isOne) return reduced(combine(num * d, n * den), den * d)
         val dg = d / g
         val t = combine(num * dg, n * (den / g))
         val h = t.gcd(g)
-        return if (h.isOne) BigFraction(t, den * dg) else BigFraction(t / h, den / h * dg)
+        return if (h.isOne) reduced(t, den * dg) else reduced(t / h, den / h * dg)
+    }
+
+    // On overflow, retry from the original operands with BigInt, including when only a temporary was wide.
+    private fun compactSum(other: BigFraction, subtract: Boolean): BigFraction? {
+        if (smallDen == other.smallDen) {
+            val n = if (subtract) checkedSub(smallNum, other.smallNum) { return null }
+            else checkedAdd(smallNum, other.smallNum) { return null }
+            return normalize(n, smallDen)
+        }
+        val g = gcdMagnitude(smallDen, other.smallDen).toLong()
+        val left = checkedMul(smallNum, other.smallDen / g) { return null }
+        val right = checkedMul(other.smallNum, smallDen / g) { return null }
+        val n = if (subtract) checkedSub(left, right) { return null } else checkedAdd(left, right) { return null }
+        val h = gcdMagnitude(n, g).toLong()
+        val d = checkedMul(smallDen / h, other.smallDen / g) { return null }
+        return BigFraction(n / h, d)
     }
 
     /** Returns the product of this fraction and [other], reducing each numerator against the other denominator. */
     operator fun times(other: BigFraction): BigFraction {
         if (isZero || other.isZero) return ZERO
-        if (den.isOne && num.isUnit) return if (num.isOne) other else other.negated()
-        if (other.den.isOne && other.num.isUnit) return if (other.num.isOne) this else negated()
-        val g1 = if (den.isOne || other.num.isUnit) BIG_ONE else other.num.gcd(den)
-        val g2 = if (other.den.isOne || num.isUnit) BIG_ONE else num.gcd(other.den)
+        if (smallDen == 1L && smallNum in -1L..1L) return if (smallNum == 1L) other else other.negated()
+        if (other.smallDen == 1L && other.smallNum in -1L..1L) return if (other.smallNum == 1L) this else negated()
+        if (compact && other.compact) compactProduct(other)?.let { return it }
+        val num = num
+        val den = den
+        val otherNum = other.num
+        val otherDen = other.den
+        val g1 = if (den.isOne || otherNum.isUnit) BIG_ONE else otherNum.gcd(den)
+        val g2 = if (otherDen.isOne || num.isUnit) BIG_ONE else num.gcd(otherDen)
         val n1 = if (g2.isOne) num else num / g2
-        val d2 = if (g2.isOne) other.den else other.den / g2
-        val n2 = if (g1.isOne) other.num else other.num / g1
+        val d2 = if (g2.isOne) otherDen else otherDen / g2
+        val n2 = if (g1.isOne) otherNum else otherNum / g1
         val d1 = if (g1.isOne) den else den / g1
-        return BigFraction(n1 * n2, d1 * d2)
+        return reduced(n1 * n2, d1 * d2)
+    }
+
+    private fun compactProduct(other: BigFraction): BigFraction? {
+        val g1 = gcdMagnitude(other.smallNum, smallDen).toLong()
+        val g2 = gcdMagnitude(smallNum, other.smallDen).toLong()
+        val n = checkedMul(smallNum / g2, other.smallNum / g1) { return null }
+        val d = checkedMul(smallDen / g1, other.smallDen / g2) { return null }
+        return BigFraction(n, d)
     }
 
     /** Returns the multiplicative inverse of this non-zero fraction. */
     fun reciprocal(): BigFraction {
         require(!isZero) { "reciprocal of zero" }
-        return if (num.signum() < 0) BigFraction(-den, -num) else BigFraction(den, num)
+        if (compact && smallNum != Long.MIN_VALUE) {
+            return if (smallNum < 0) BigFraction(-smallDen, -smallNum) else BigFraction(smallDen, smallNum)
+        }
+        return if (signum() < 0) reduced(-den, -num) else reduced(den, num)
     }
 
     /** Compares this fraction with [other]. */
     operator fun compareTo(other: BigFraction): Int {
-        val sign = num.signum()
-        val otherSign = other.num.signum()
+        val sign = signum()
+        val otherSign = other.signum()
         if (sign != otherSign || sign == 0) return sign.compareTo(otherSign)
-        if (den === other.den || den.compareTo(other.den) == 0) return num.compareTo(other.num)
-        return (num * other.den).compareTo(other.num * den)
+        if (compact && other.compact) {
+            if (smallDen == other.smallDen) return smallNum.compareTo(other.smallNum)
+            val left = checkedMul(smallNum, other.smallDen) { return compareWide(other) }
+            val right = checkedMul(other.smallNum, smallDen) { return compareWide(other) }
+            return left.compareTo(right)
+        }
+        return compareWide(other)
     }
 
-    override fun equals(other: Any?): Boolean = this === other || (
-        other is BigFraction &&
-            (num === other.num || num.compareTo(other.num) == 0) &&
-            (den === other.den || den.compareTo(other.den) == 0)
-        )
+    private fun compareWide(other: BigFraction): Int {
+        val den = den
+        val otherDen = other.den
+        if (den === otherDen || den.compareTo(otherDen) == 0) return num.compareTo(other.num)
+        return (num * otherDen).compareTo(other.num * den)
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is BigFraction || compact != other.compact) return false
+        if (compact) return smallNum == other.smallNum && smallDen == other.smallDen
+        return num.compareTo(other.num) == 0 && den.compareTo(other.den) == 0
+    }
 
     override fun hashCode(): Int = num.hashCode() * 31 + den.hashCode()
 
-    override fun toString(): String = if (den == BIG_ONE) "$num" else "$num/$den"
+    override fun toString(): String {
+        if (compact) return if (smallDen == 1L) "$smallNum" else "$smallNum/$smallDen"
+        return if (den == BIG_ONE) "$num" else "$num/$den"
+    }
 
     /** Factories and constants for exact rational values. */
     companion object {
+        private const val EXACT_DOUBLE_LIMIT = 1L shl 53
+
         /** The additive identity. */
-        val ZERO = BigFraction(BIG_ZERO, BIG_ONE)
+        val ZERO = BigFraction(0L, 1L)
 
         /** The multiplicative identity. */
-        val ONE = BigFraction(BIG_ONE, BIG_ONE)
+        val ONE = BigFraction(1L, 1L)
 
         /** The additive inverse of [ONE]. */
-        val MINUS_ONE = BigFraction(-BIG_ONE, BIG_ONE)
+        val MINUS_ONE = BigFraction(-1L, 1L)
 
         /** Returns the integer fraction represented by [v]. */
         fun ofLong(v: Long): BigFraction = when (v) {
             0L -> ZERO
             1L -> ONE
             -1L -> MINUS_ONE
-            else -> BigFraction(bigIntOf(v), BIG_ONE)
+            else -> BigFraction(v, 1L)
         }
+
+        // d is positive, so even gcd(Long.MIN_VALUE, d) fits a signed Long.
+        private fun normalize(n: Long, d: Long): BigFraction {
+            if (n == 0L) return ZERO
+            if (d == 1L) return ofLong(n)
+            val g = gcdMagnitude(n, d).toLong()
+            return BigFraction(n / g, d / g)
+        }
+
+        private fun reduced(n: BigInt, d: BigInt): BigFraction =
+            if (n.fitsLong() && d.fitsLong()) BigFraction(n.toLong(), d.toLong())
+            else BigFraction(n, d)
 
         /** Returns the normalized fraction [num] / [den]. */
         fun of(num: BigInt, den: BigInt): BigFraction {
@@ -150,9 +256,10 @@ class BigFraction private constructor(
             val negative = den.signum() < 0
             val n = if (negative) -num else num
             val d = if (negative) -den else den
+            if (n.fitsLong() && d.fitsLong()) return normalize(n.toLong(), d.toLong())
             if (d.isOne || n.isUnit) return BigFraction(n, d)
             val g = n.gcd(d)
-            return if (g.isOne) BigFraction(n, d) else BigFraction(n / g, d / g)
+            return if (g.isOne) BigFraction(n, d) else reduced(n / g, d / g)
         }
 
         /** The exact rational value of a finite double: `v = ±m·2ᵉ` from its IEEE decomposition.
@@ -174,7 +281,7 @@ class BigFraction private constructor(
             e += tz
             val mag = bigIntOf(if (bits < 0L) -m else m)
             // The odd significand is coprime to the power-of-two denominator.
-            return if (e >= 0) BigFraction(mag shl e, BIG_ONE) else BigFraction(mag, BIG_ONE shl -e)
+            return if (e >= 0) reduced(mag shl e, BIG_ONE) else reduced(mag, BIG_ONE shl -e)
         }
     }
 }
