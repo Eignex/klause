@@ -16,8 +16,8 @@ class RunsDomainTest {
 
         assertEquals(50_002L, cut.max)
         assertEquals(50_004L, gap.max)
-        assertEquals(6, cut.size)
-        assertEquals(8, gap.size)
+        assertEquals(6L, cut.valueCount)
+        assertEquals(8L, gap.valueCount)
         assertFalse(4 in cut)
         assertFalse(4 in gap)
     }
