@@ -2,11 +2,12 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.simplex.basis.IndexedVector
+import com.eignex.klause.util.SparseSlices
 import kotlin.math.abs
 
 internal class PrimalSimplexPhases(
     basis: SimplexBasisLifecycle,
-    workspace: SimplexWorkspace,
+    private val workspace: SimplexWorkspace,
     private val control: SimplexSolveControl,
     private val observations: SimplexObservations,
     private val operations: PrimalBasisOperations,
@@ -17,7 +18,6 @@ internal class PrimalSimplexPhases(
     private val phaseOneBeta = workspace.phaseOneBeta
     private val phaseOneGradient = workspace.phaseOneGradient
     private val phaseOneDuals = workspace.phaseOneDuals
-    private val alphaValues = workspace.alphaValues
     private val work = control.work
     private val progressTrace: SimplexProgressTrace? get() = monitor.trace
     private var phaseOneRatio: PrimalPhaseOneRatio? = null
@@ -66,7 +66,6 @@ internal class PrimalSimplexPhases(
         }
         val gamma = phaseOneGradient
         val pi = phaseOneDuals
-        val alphaBuf = alphaValues
         var valueUpdates = 0
         while (control.iterationsRemain(progress)) {
             monitor.checkpoint(progress)
@@ -142,58 +141,62 @@ internal class PrimalSimplexPhases(
 
             progressTrace?.lastEnteringGain = best
             val spike = operations.spike(q)
-            val alpha = spike.gather(alphaBuf)
             val dir = if (qAtLower) 1.0 else -1.0
-            var tMax = numerical.boundRangeD(q)
+            val range = numerical.boundRangeD(q)
+            var tMax = range
             var leaving = -1
             var leavingToUpper = false
-            for (i in 0 until m) {
-                val rate = -alpha[i] * dir // dβ_i/dt
-                if (abs(rate) < tolerance) continue
-                val v = basicVar[i]
-                val hi = if (model.hasFiniteUpper(v)) numerical.upperD(v) else Double.MAX_VALUE
-                val lo = if (model.hasFiniteLower(v)) numerical.lowerD(v) else -Double.MAX_VALUE
-                var t = Double.MAX_VALUE
-                var toUpper = false
-                when {
-                    // Below its lower bound: a rising β_i reaches feasibility at l_i and may leave.
-                    gamma[i] < 0 -> if (rate > 0) t = (lo - beta[i]) / rate
-
-                    // Above its upper bound: a falling β_i reaches feasibility at u_i and may leave.
-                    gamma[i] > 0 -> if (rate < 0) {
-                        t = (beta[i] - hi) / -rate
-                        toUpper = true
-                    }
-
-                    // Feasible: blocks at whichever bound it heads toward.
-                    rate < 0 && model.hasFiniteLower(v) -> t = (beta[i] - lo) / -rate
-
-                    rate > 0 && hi < Double.MAX_VALUE -> {
-                        t = (hi - beta[i]) / rate
-                        toUpper = true
-                    }
-                }
-                if (t < tMax - tolerance) {
-                    tMax = t
-                    leaving = i
-                    leavingToUpper = toUpper
-                }
-            }
+            var longStepChosen = false
             if (phaseOneLongSteps) {
                 val ratio = phaseOneRatio ?: PrimalPhaseOneRatio(m).also { phaseOneRatio = it }
                 val step = ratio.choose(
-                    model, numerical, basicVar, beta, alpha, dir, numerical.boundRangeD(q), tolerance, work,
+                    model, numerical, basicVar, beta, spike, dir, range, tolerance, work,
                 )
                 if (step != null) {
                     tMax = step.length
                     leaving = step.leaving
                     leavingToUpper = step.toUpper
+                    longStepChosen = true
                     progressTrace?.let { it.passedPhaseOneBreakpoints += step.passed }
                 }
                 val cancelled = control.cancellation()
                 if (cancelled || control.workExhausted()) {
                     observations.termination = if (cancelled) LpFloatTermination.CANCELLED else LpFloatTermination.WORK
                     return PrimalPhaseResult.FAILED
+                }
+            }
+            if (!longStepChosen) {
+                spike.forEachStored { i, alphaI ->
+                    val rate = -alphaI * dir // dβ_i/dt
+                    if (abs(rate) < tolerance) return@forEachStored
+                    val v = basicVar[i]
+                    val hi = if (model.hasFiniteUpper(v)) numerical.upperD(v) else Double.MAX_VALUE
+                    val lo = if (model.hasFiniteLower(v)) numerical.lowerD(v) else -Double.MAX_VALUE
+                    var t = Double.MAX_VALUE
+                    var toUpper = false
+                    when {
+                        // Below its lower bound: a rising β_i reaches feasibility at l_i and may leave.
+                        gamma[i] < 0 -> if (rate > 0) t = (lo - beta[i]) / rate
+
+                        // Above its upper bound: a falling β_i reaches feasibility at u_i and may leave.
+                        gamma[i] > 0 -> if (rate < 0) {
+                            t = (beta[i] - hi) / -rate
+                            toUpper = true
+                        }
+
+                        // Feasible: blocks at whichever bound it heads toward.
+                        rate < 0 && model.hasFiniteLower(v) -> t = (beta[i] - lo) / -rate
+
+                        rate > 0 && hi < Double.MAX_VALUE -> {
+                            t = (hi - beta[i]) / rate
+                            toUpper = true
+                        }
+                    }
+                    if (t < tMax - tolerance || (leaving != -1 && t <= tMax + tolerance && i < leaving)) {
+                        if (t < tMax) tMax = t
+                        leaving = i
+                        leavingToUpper = toUpper
+                    }
                 }
             }
             if (tMax >= Double.MAX_VALUE) return PrimalPhaseResult.FAILED // no blocker
@@ -207,7 +210,7 @@ internal class PrimalSimplexPhases(
                 }
                 continue
             }
-            if (abs(alpha[leaving]) < tolerance) {
+            if (abs(spike[leaving]) < tolerance) {
                 observations.smallPivotBails++
                 return PrimalPhaseResult.NUMERICAL_FAILURE
             }
@@ -231,6 +234,7 @@ internal class PrimalSimplexPhases(
                     operations.basicValues(beta)
                     valueUpdates = 0
                 }
+                PivotFold.RESIDUAL_REBUILT -> return PrimalPhaseResult.RESTART
                 PivotFold.BASIS_CHANGED -> return PrimalPhaseResult.BASIS_CHANGED
                 PivotFold.FAILED -> return PrimalPhaseResult.FAILED
             }
@@ -292,18 +296,27 @@ internal class PrimalSimplexPhases(
         progressTrace?.let { it.primalValueUpdates++ }
     }
 
-    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount", "LongMethod")
+    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount", "LongMethod", "LongParameterList")
     suspend fun optimize(
         model: LpModel,
         numerical: LpScalingView,
         progress: SolveProgress,
         beta: DoubleArray,
         primalPricingTolerance: Double,
+        rowPtr: IntArray,
+        rowCols: IntArray,
+        rowVals: DoubleArray,
     ): PrimalPhaseResult {
         val m = model.m
         val numVars = model.numVars
         val blandStall = 2 * (m + numVars) + BLAND_STALL_BASE
-        val alphaBuf = alphaValues
+        val reducedCosts = workspace.enteringRatios
+        val carryDuals = m > 1
+        workspace.beginDualPass()
+        var epoch = 0
+        var valueUpdates = 0
+        var duals: DoubleArray? = null
+        var dualUpdates = 0
         unboundedRay = null
         while (control.iterationsRemain(progress)) {
             monitor.checkpoint(progress)
@@ -314,32 +327,45 @@ internal class PrimalSimplexPhases(
             val bland = progress.primalDegenerate >= blandStall
             if (bland && !progress.primalBlandActive) observations.numericalMetrics.primalBlandEntries++
             progress.primalBlandActive = bland
-            val y = operations.objectiveDuals()
-            when (operations.refactorAtSafePoint()) {
-                null -> Unit
+            val pricedFresh = duals == null
+            if (duals == null) {
+                val freshDuals = operations.objectiveDuals()
+                when (operations.refactorAtSafePoint()) {
+                    null -> Unit
 
-                PrimalPhaseRefactor.UNCHANGED -> {
-                    operations.basicValues(beta)
-                    continue
+                    PrimalPhaseRefactor.UNCHANGED -> {
+                        operations.basicValues(beta)
+                        valueUpdates = 0
+                        continue
+                    }
+
+                    PrimalPhaseRefactor.RESTART -> return PrimalPhaseResult.RESTART
+
+                    PrimalPhaseRefactor.BASIS_CHANGED -> return PrimalPhaseResult.RESTART
+
+                    PrimalPhaseRefactor.FAILED -> return PrimalPhaseResult.FAILED
                 }
-
-                PrimalPhaseRefactor.RESTART -> return PrimalPhaseResult.RESTART
-
-                PrimalPhaseRefactor.BASIS_CHANGED -> return PrimalPhaseResult.RESTART
-
-                PrimalPhaseRefactor.FAILED -> return PrimalPhaseResult.FAILED
+                monitor.profiled(SimplexProfilePhase.PRICING) {
+                    val products = operations.columnProducts(freshDuals)
+                    for (j in 0 until numVars) {
+                        if (status[j] == VarStatus.BASIC || model.fixed(j)) continue
+                        operations.chargeColumn(j)
+                        reducedCosts[j] = numerical.costD(j) - products[j]
+                    }
+                }
+                duals = freshDuals
+                dualUpdates = 0
             }
             var q = -1
             var qAtLower = true
             var best = primalPricingTolerance
             monitor.sample(SimplexPhase.PRIMAL_OBJECTIVE, beta)
             monitor.profiled(SimplexProfilePhase.PRICING) {
-                val products = operations.columnProducts(y)
                 for (j in 0 until numVars) {
                     if (status[j] == VarStatus.BASIC || model.fixed(j)) continue
                     progressTrace?.let { it.pricedColumns++ }
-                    operations.chargeColumn(j)
-                    val dj = numerical.costD(j) - products[j]
+                    if (!pricedFresh) work.add(1)
+                    val dj = reducedCosts[j]
                     val atLower = status[j] == VarStatus.AT_LOWER || (status[j] == VarStatus.FREE && dj < 0.0)
                     // From lower, increasing improves iff d_j < 0; from upper, decreasing improves iff d_j > 0.
                     val gain = if (atLower) -dj else dj
@@ -356,45 +382,91 @@ internal class PrimalSimplexPhases(
                     }
                 }
             }
-            if (q == -1) return PrimalPhaseResult.COMPLETE // no improving column ⇒ optimal
+            if (q == -1) {
+                if (dualUpdates > 0 || valueUpdates > 0) {
+                    if (valueUpdates > 0) {
+                        operations.basicValues(beta)
+                        valueUpdates = 0
+                        if (control.workExhausted()) return stopped(LpFloatTermination.WORK)
+                    }
+                    if (dualUpdates > 0) {
+                        duals = null
+                        dualUpdates = 0
+                        progress.primalIterations--
+                        continue
+                    }
+                    when (operations.refactorAtSafePoint()) {
+                        null -> Unit
+
+                        PrimalPhaseRefactor.UNCHANGED -> {
+                            operations.basicValues(beta)
+                            duals = null
+                            dualUpdates = 0
+                            progress.primalIterations--
+                            continue
+                        }
+
+                        PrimalPhaseRefactor.RESTART, PrimalPhaseRefactor.BASIS_CHANGED ->
+                            return PrimalPhaseResult.RESTART
+
+                        PrimalPhaseRefactor.FAILED -> return PrimalPhaseResult.FAILED
+                    }
+                }
+                return PrimalPhaseResult.COMPLETE // no improving column ⇒ optimal
+            }
 
             progressTrace?.lastEnteringGain = best
             val spike = operations.spike(q)
-            val alpha = spike.gather(alphaBuf) // α = B⁻¹ A_q
             val dir = if (qAtLower) 1.0 else -1.0 // x_q moves by dir·t, t ≥ 0
             // Ratio test with the entering variable's own bound flip as a candidate blocker.
             var tMax = numerical.boundRangeD(q)
             var leaving = -1
             var leavingToUpper = false
             var leavingVar = Int.MAX_VALUE
-            for (i in 0 until m) {
-                val rate = -alpha[i] * dir // dβ_i/dt
+            spike.forEachStored { i, alphaI ->
+                val rate = -alphaI * dir // dβ_i/dt
                 var t = Double.MAX_VALUE
                 var toUpper = false
-                if (rate < -tolerance && model.hasFiniteLower(basicVar[i])) {
-                    t = (beta[i] - numerical.lowerD(basicVar[i])) / -rate
-                } else if (rate > tolerance && model.hasFiniteUpper(basicVar[i])) {
-                    t = (numerical.upperD(basicVar[i]) - beta[i]) / rate // β_i rises to its upper bound
+                val v = basicVar[i]
+                if (rate < -tolerance && model.hasFiniteLower(v)) {
+                    t = (beta[i] - numerical.lowerD(v)) / -rate
+                } else if (rate > tolerance && model.hasFiniteUpper(v)) {
+                    t = (numerical.upperD(v) - beta[i]) / rate // β_i rises to its upper bound
                     toUpper = true
                 }
-                if (t == Double.MAX_VALUE) continue
-                // Strictly shorter step, or — under Bland's — an equal step leaving a lower-indexed variable.
+                if (t == Double.MAX_VALUE) return@forEachStored
                 val accept =
                     t < tMax - tolerance ||
-                        (bland && leaving != -1 && t <= tMax + tolerance && basicVar[i] < leavingVar)
+                        (leaving != -1 && t <= tMax + tolerance && if (bland) v < leavingVar else i < leaving)
                 if (accept) {
                     if (t < tMax) tMax = t
                     leaving = i
                     leavingToUpper = toUpper
-                    leavingVar = basicVar[i]
+                    leavingVar = v
                 }
             }
+            if (tMax < -feasibilityTolerance && valueUpdates > 0) {
+                operations.basicValues(beta)
+                valueUpdates = 0
+                progress.primalIterations--
+                continue
+            }
             if (tMax >= Double.MAX_VALUE) {
+                if (valueUpdates > 0 || dualUpdates > 0) {
+                    if (valueUpdates > 0) {
+                        operations.basicValues(beta)
+                        valueUpdates = 0
+                    }
+                    duals = null
+                    dualUpdates = 0
+                    progress.primalIterations--
+                    continue
+                }
                 // This basis is primal feasible; an unbounded objective does not make it dual feasible.
                 unboundedRay = DoubleArray(numVars).also { ray ->
                     ray[q] = dir
-                    for (i in 0 until m) {
-                        val rate = -alpha[i] * dir
+                    spike.forEachStored { i, alphaI ->
+                        val rate = -alphaI * dir
                         val column = basicVar[i]
                         val bounded = if (rate < 0.0) model.hasFiniteLower(column) else model.hasFiniteUpper(column)
                         if (!bounded) ray[column] = rate
@@ -405,34 +477,230 @@ internal class PrimalSimplexPhases(
             if (leaving == -1) {
                 // The entering variable reaches its opposite bound first: flip it, no basis change.
                 progressTrace?.step(SimplexPhase.PRIMAL_OBJECTIVE, tMax, tolerance, flip = true)
+                val carried = valueUpdates < PRIMAL_VALUE_REFRESH_INTERVAL - 1 &&
+                    carryPhaseTwoFlipValues(spike, beta, dir * tMax)
                 status[q] = if (qAtLower) VarStatus.AT_UPPER else VarStatus.AT_LOWER
-                operations.basicValues(beta)
+                if (carried) {
+                    valueUpdates++
+                } else {
+                    operations.basicValues(beta)
+                    valueUpdates = 0
+                }
                 continue
             }
-            if (abs(alpha[leaving]) < tolerance) {
+            val spikePivot = spike[leaving]
+            if (!spikePivot.isFinite() || abs(spikePivot) < tolerance) {
+                if (valueUpdates > 0 || dualUpdates > 0) {
+                    if (valueUpdates > 0) {
+                        operations.basicValues(beta)
+                        valueUpdates = 0
+                    }
+                    duals = null
+                    dualUpdates = 0
+                    progress.primalIterations--
+                    continue
+                }
                 observations.smallPivotBails++
                 return PrimalPhaseResult.NUMERICAL_FAILURE // numerically singular pivot
             }
             progress.primalDegenerate = if (tMax <= tolerance) progress.primalDegenerate + 1 else 0
             progressTrace?.step(SimplexPhase.PRIMAL_OBJECTIVE, tMax, tolerance)
             val evicted = basicVar[leaving]
-            status[evicted] = sideStatus(model, evicted, leavingToUpper)
+            val leavingSide = sideStatus(model, evicted, leavingToUpper)
+            var computedPivotRow = false
+            val currentDuals = duals
+            if (carryDuals && dualUpdates < PRIMAL_DUAL_REFRESH_INTERVAL - 1) {
+                val pivotRow = operations.pivotalRow(leaving)
+                computedPivotRow = true
+                if (epoch == Int.MAX_VALUE) {
+                    workspace.beginDualPass()
+                    epoch = 0
+                }
+                epoch++
+                val touchedCount = formPivotRow(epoch, pivotRow, rowPtr, rowCols, rowVals)
+                val advanced = monitor.profiled(SimplexProfilePhase.PRICING) {
+                    advancePhaseTwoDuals(
+                        model, checkNotNull(currentDuals), reducedCosts, pivotRow, epoch, touchedCount, q, evicted,
+                        spikePivot,
+                    )
+                }
+                if (advanced) {
+                    dualUpdates++
+                } else {
+                    duals = null
+                    dualUpdates = 0
+                }
+            } else {
+                duals = null
+                dualUpdates = 0
+            }
+            val carriedValues = valueUpdates < PRIMAL_VALUE_REFRESH_INTERVAL - 1 &&
+                carryPhaseTwoPivotValues(
+                    spike, beta, leaving, seat(numerical, leavingSide, evicted), seat(numerical, status[q], q),
+                )
+            status[evicted] = leavingSide
             basicVar[leaving] = q
             status[q] = VarStatus.BASIC
             observations.pivots++
-            when (operations.foldPivot(leaving, q, evicted)) {
-                PivotFold.UPDATED, PivotFold.REBUILT -> Unit
+            when (operations.foldPivot(leaving, q, evicted, withPivotEta = computedPivotRow)) {
+                PivotFold.UPDATED -> {
+                    if (carriedValues) {
+                        valueUpdates++
+                    } else {
+                        operations.basicValues(beta)
+                        valueUpdates = 0
+                    }
+                }
+                PivotFold.REBUILT -> {
+                    operations.basicValues(beta)
+                    valueUpdates = 0
+                    duals = null
+                    dualUpdates = 0
+                }
+                PivotFold.RESIDUAL_REBUILT -> return PrimalPhaseResult.RESTART
                 PivotFold.BASIS_CHANGED -> return PrimalPhaseResult.RESTART
                 PivotFold.FAILED -> return PrimalPhaseResult.FAILED
             }
-            operations.basicValues(beta)
         }
         return stopped(LpFloatTermination.PIVOTS) // budget exhausted
+    }
+
+    private fun carryPhaseTwoFlipValues(spike: IndexedVector, beta: DoubleArray, delta: Double): Boolean {
+        if (!delta.isFinite()) return false
+        if (delta == 0.0) {
+            progressTrace?.let { it.primalValueUpdates++ }
+            return true
+        }
+        val next = workspace.boundChange
+        work.add(2L * spike.count + 1L)
+        var finite = true
+        spike.forEachStored { row, value ->
+            val updated = beta[row] - value * delta
+            next[row] = updated
+            finite = finite && updated.isFinite()
+        }
+        if (!finite) return false
+        spike.forEachStored { row, _ -> beta[row] = next[row] }
+        progressTrace?.let { it.primalValueUpdates++ }
+        return true
+    }
+
+    private fun carryPhaseTwoPivotValues(
+        spike: IndexedVector,
+        beta: DoubleArray,
+        leaving: Int,
+        leavingSeat: Double,
+        enteringSeat: Double,
+    ): Boolean {
+        val delta = (beta[leaving] - leavingSeat) / spike[leaving]
+        val entered = enteringSeat + delta
+        if (!entered.isFinite()) return false
+        val next = workspace.boundChange
+        work.add(2L * spike.count + 1L)
+        var finite = true
+        spike.forEachStored { row, value ->
+            if (row != leaving) {
+                val updated = beta[row] - value * delta
+                next[row] = updated
+                finite = finite && updated.isFinite()
+            }
+        }
+        if (!finite) return false
+        spike.forEachStored { row, _ -> if (row != leaving) beta[row] = next[row] }
+        beta[leaving] = entered
+        progressTrace?.let { it.primalValueUpdates++ }
+        return true
+    }
+
+    private fun formPivotRow(
+        epoch: Int,
+        pivotRow: IndexedVector,
+        rowPtr: IntArray,
+        rowCols: IntArray,
+        rowVals: DoubleArray,
+    ): Int = monitor.profiled(SimplexProfilePhase.PRICING) {
+        var touchedCount = 0
+        val entries = workspace.pivotRowEntries
+        val epochs = workspace.columnEpochs
+        val touched = workspace.touchedColumns
+        pivotRow.forEachStored { i, rhoI ->
+            val from = rowPtr[i]
+            val length = rowPtr[i + 1] - from
+            work.add(length)
+            touchedCount = SparseSlices.scatterAxpyUnchecked(
+                rhoI, rowCols, from, rowVals, from, length,
+                entries, epochs, epoch, touched, 0, touchedCount,
+            )
+        }
+        touchedCount
+    }
+
+    // y' = y + step * rho with step = d(entering) / (rho * A(entering)), keeping reduced costs in sync.
+    @Suppress("LongParameterList", "ReturnCount")
+    private fun advancePhaseTwoDuals(
+        model: LpModel,
+        duals: DoubleArray,
+        reducedCosts: DoubleArray,
+        pivotRow: IndexedVector,
+        epoch: Int,
+        touchedCount: Int,
+        entering: Int,
+        leaving: Int,
+        spikePivot: Double,
+    ): Boolean {
+        val entries = workspace.pivotRowEntries
+        val epochs = workspace.columnEpochs
+        if (epochs[entering] != epoch || epochs[leaving] != epoch) return false
+        val alpha = entries[entering]
+        val step = reducedCosts[entering] / alpha
+        val pivotError = abs(alpha - spikePivot)
+        val driftAllowance = 0.25 * tolerance
+        val rowNorm = pivotRow.nrm2()
+        if (!step.isFinite() || !spikePivot.isFinite() ||
+            pivotError > abs(alpha) * PIVOT_RELATIVE_ERROR || abs(step) * pivotError > driftAllowance ||
+            !(abs(entries[leaving] - 1.0) <= driftAllowance / maxOf(1.0, abs(step))) ||
+            !(abs(step) * rowNorm <= driftAllowance / ROUNDING_MARGIN)
+        ) return false
+
+        work.add(touchedCount.toLong() + 2L * pivotRow.count)
+        val touched = workspace.touchedColumns
+        for (t in 0 until touchedCount) {
+            val column = touched[t]
+            if (column == leaving || column == entering || model.fixed(column)) continue
+            val change = step * entries[column]
+            if (!change.isFinite()) return false
+            if (status[column] == VarStatus.BASIC) {
+                if (abs(change) > driftAllowance) return false
+            } else {
+                val value = reducedCosts[column]
+                val updated = value - change
+                if (!updated.isFinite() || maxOf(abs(value), abs(change)) * ROUNDING_MARGIN > driftAllowance) {
+                    return false
+                }
+                reducedCosts[column] = updated
+            }
+        }
+        val next = workspace.boundChange
+        pivotRow.forEachStored { i, rho ->
+            val change = step * rho
+            val value = duals[i] + change
+            if (!value.isFinite() || maxOf(abs(duals[i]), abs(change)) * ROUNDING_MARGIN > driftAllowance) {
+                return false
+            }
+            next[i] = value
+        }
+        pivotRow.forEachStored { i, _ -> duals[i] = next[i] }
+        reducedCosts[leaving] = -step
+        reducedCosts[entering] = 0.0
+        return true
     }
 
     private companion object {
         const val BLAND_STALL_BASE: Int = 50
         const val PRIMAL_VALUE_REFRESH_INTERVAL: Int = 8
+        const val PRIMAL_DUAL_REFRESH_INTERVAL: Int = 8
+        const val PIVOT_RELATIVE_ERROR: Double = 1e-7
+        const val ROUNDING_MARGIN: Double = 1.0e-14
         const val CANCEL_POLL: Int = 32
     }
 }

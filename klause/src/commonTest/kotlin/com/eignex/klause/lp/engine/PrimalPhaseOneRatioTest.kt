@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.engine
 
+import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -78,9 +79,10 @@ class PrimalPhaseOneRatioTest {
         }
         val model = builder.build(Sense.MINIMIZE)
 
+        val spike = IndexedVector(2).apply { scatter(doubleArrayOf(-1.0, -1.0)) }
         val step = assertNotNull(PrimalPhaseOneRatio(2).choose(model,
             LpScalingView.create(model, LpScalingOptions(enabled = false)), intArrayOf(1, 2),
-            doubleArrayOf(-1.0, -3.0), doubleArrayOf(-1.0, -1.0), 1.0, 2.0, 1e-7, LpWork()))
+            doubleArrayOf(-1.0, -3.0), spike, 1.0, 2.0, 1e-7, LpWork()))
 
         assertEquals(2.0, step.length)
         assertEquals(-1, step.leaving)
