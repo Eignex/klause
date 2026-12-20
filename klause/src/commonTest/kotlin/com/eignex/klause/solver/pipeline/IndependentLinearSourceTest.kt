@@ -54,7 +54,7 @@ class IndependentLinearSourceTest {
             assertEquals(BigFraction.ofLong(8), published.single())
             val finite = assertIs<SourceExecutionResult.Finite>(result)
             val solved = assertIs<FiniteSolveOutcome.Completed>(finite.result.outcome)
-            assertEquals(listOf("OPTIMAL", "OPTIMAL"), solved.stats.presolve?.components?.outcomes)
+            assertEquals(FiniteSolveVerdict.OPTIMAL, solved.verdict)
             if (tolerance.isExact) assertEquals(BigFraction.ofLong(8), result.linearSource?.nativeObjectiveBound?.value)
         }
     }

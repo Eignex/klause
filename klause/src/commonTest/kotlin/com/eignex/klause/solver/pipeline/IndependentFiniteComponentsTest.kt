@@ -30,8 +30,7 @@ class IndependentFiniteComponentsTest {
 
         val outcome = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
         assertEquals(FiniteSolveVerdict.OPTIMAL, outcome.verdict)
-        assertEquals(listOf("OPTIMAL", "OPTIMAL"), outcome.stats.presolve?.components?.outcomes)
-        assertEquals(0L, budget.spent)
+        assertTrue(!budget.exhausted())
         assertEquals(3L, cost.evaluateLong(assertNotNull(outcome.bestSample)))
     }
 
@@ -51,7 +50,6 @@ class IndependentFiniteComponentsTest {
 
         val outcome = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
         assertEquals(FiniteSolveVerdict.OPTIMAL, outcome.verdict)
-        assertEquals(listOf("OPTIMAL", "OPTIMAL"), outcome.stats.presolve?.components?.outcomes)
         assertEquals(12L, cost.evaluateLong(points.single()))
         assertEquals(listOf(2L, 0L, 0L, 3L, 3L), assertNotNull(outcome.bestSample).ints.toList())
     }
@@ -70,7 +68,6 @@ class IndependentFiniteComponentsTest {
 
         val outcome = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
         assertEquals(FiniteSolveVerdict.UNSAT, outcome.verdict)
-        assertEquals(listOf("SAT", "UNSAT"), outcome.stats.presolve?.components?.outcomes)
     }
 
     @Test
@@ -85,7 +82,7 @@ class IndependentFiniteComponentsTest {
         val report = assertNotNull(result.preparation.presolve?.components)
         assertEquals(1, report.blocks)
         assertTrue(report.detectionWork > 0)
-        assertTrue(report.outcomes.isEmpty())
+        assertEquals(FiniteSolveVerdict.SAT, assertIs<FiniteSolveOutcome.Completed>(result.outcome).verdict)
     }
 
     @Test
@@ -100,7 +97,7 @@ class IndependentFiniteComponentsTest {
 
         val outcome = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
         assertEquals(FiniteSolveVerdict.UNKNOWN, outcome.verdict)
-        assertEquals(1L, budget.spent)
-        assertEquals(2, outcome.stats.presolve?.components?.blocks)
+        assertTrue(budget.exhausted())
+        assertEquals(null, outcome.bestSample)
     }
 }

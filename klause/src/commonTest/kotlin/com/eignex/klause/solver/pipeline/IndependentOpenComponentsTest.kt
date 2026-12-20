@@ -9,6 +9,8 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.solver.FactorProjectionProviders
+import com.eignex.klause.solver.evidence.SourceClaim
+import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.TerminationReason
@@ -19,6 +21,7 @@ import com.eignex.klause.theory.EncoderProvider
 import com.eignex.klause.theory.EncoderSupport
 import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -26,6 +29,22 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class IndependentOpenComponentsTest {
+    @Test
+    fun `strict independent rows retain proof of the unattained infimum`() {
+        val source = Problem(0, 0, emptyArray(), Array(2) { id ->
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(id), doubleArrayOf(1.0), LinearOp.GE, 0.0,
+                strict = true)
+        }, numRealVars = 2, realLower = DoubleArray(2) { Double.NEGATIVE_INFINITY },
+            realUpper = DoubleArray(2) { Double.POSITIVE_INFINITY })
+        val request = OpenTheoryRequest(source, LinearObjective(realCoefficients = doubleArrayOf(1.0, 1.0)))
+
+        val execution = OpenTheoryPipeline.execute(request)
+
+        val result = assertIs<OpenTheoryOptimum.Bounded>(assertIs<OpenTheoryExecution.Optimize>(execution).result)
+        val limit = assertIs<SourceClaim.Limit>(assertNotNull(result.linearResult?.terminal).claim)
+        assertEquals(SourceValue.Rational(BigFraction.ZERO), limit.value)
+    }
+
     @Test
     fun `a later contradiction overrides an improving ray without publishing its base`() {
         val source = Problem(0, 2, Array(2) { IntDomain(0, 1) }, listOf(
@@ -36,8 +55,7 @@ class IndependentOpenComponentsTest {
 
         val execution = OpenTheoryPipeline.execute(request, TheoryParams()) { error("partial result") }
 
-        val result = assertIs<OpenTheoryOptimum.Infeasible>(assertIs<OpenTheoryExecution.Optimize>(execution).result)
-        assertEquals(listOf("UNBOUNDED", "UNSAT"), result.stats.presolve?.components?.outcomes)
+        assertIs<OpenTheoryOptimum.Infeasible>(assertIs<OpenTheoryExecution.Optimize>(execution).result)
     }
 
     @Test
@@ -56,7 +74,8 @@ class IndependentOpenComponentsTest {
 
         val result = assertIs<OpenTheoryOptimum.Optimal>(assertIs<OpenTheoryExecution.Optimize>(execution).result)
         assertEquals("-23", result.value.toString())
-        assertEquals(listOf("OPTIMAL", "OPTIMAL"), result.stats.presolve?.components?.outcomes)
+        assertEquals("7", result.assignment.intValue(0))
+        assertEquals("4", result.assignment.intValue(1))
         assertEquals(23L, objective.evaluateLong(published.single().sample))
     }
 

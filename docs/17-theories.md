@@ -73,9 +73,11 @@ An open linear request with independent factor blocks projects its objective
 and declarations into each child. Each child receives a share of the finite
 allowances and the same arithmetic policy. The parent joins witnesses, sums
 minimized bounds and checks the gap once in the parent objective. An unbounded
-block needs a feasible point in every other block. Explicit original-source
-proof contexts stay with their owning traversal, as do numerical models whose
-auxiliary declarations require whole-source acceptance.
+block needs a feasible point in every other block. When an affine constraint
+is strict, optimization keeps the whole traversal so an unattained limit
+retains its checked approach in the original source coordinates. Explicit
+proof contexts and numerical models with auxiliary declarations also retain
+whole-source acceptance.
 
 When an exact open factor source lacks a whole-source route, complete and mixed
 execution retain complete arithmetic checks for independent connected components.

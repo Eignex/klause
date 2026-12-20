@@ -18,6 +18,8 @@ internal fun solveOpenBlocks(
     publication: SourcePublicationObserver,
 ): OpenTheoryExecution? {
     val stop = params.cancellation.includingStop(params.timeout)
+    // An unattained infimum needs a checked approach in the original source scope.
+    if (values?.context?.allPremises { _, premise -> !premise.inequality.strict && !stop() } == false) return null
     val blocks = layout.selection.projectBlocks(layout.groups, stop) ?: return null
     val objective = request.minimizedObjective
     val requests = blocks.map { block ->
