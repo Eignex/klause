@@ -244,24 +244,9 @@ final enum class com.eignex.klause.localsearch.strategy/FeasibleDescent : kotlin
     final fun values(): kotlin/Array<com.eignex.klause.localsearch.strategy/FeasibleDescent> // com.eignex.klause.localsearch.strategy/FeasibleDescent.values|values#static(){}[0]
 }
 
-final enum class com.eignex.klause.localsearch/BoardRestartOutcome : kotlin/Enum<com.eignex.klause.localsearch/BoardRestartOutcome> { // com.eignex.klause.localsearch/BoardRestartOutcome|null[0]
-    enum entry ChangedInputs // com.eignex.klause.localsearch/BoardRestartOutcome.ChangedInputs|null[0]
-    enum entry DeclinedPreparation // com.eignex.klause.localsearch/BoardRestartOutcome.DeclinedPreparation|null[0]
-    enum entry DeclinedRepair // com.eignex.klause.localsearch/BoardRestartOutcome.DeclinedRepair|null[0]
-    enum entry DeclinedUnavailable // com.eignex.klause.localsearch/BoardRestartOutcome.DeclinedUnavailable|null[0]
-    enum entry DeclinedUnchanged // com.eignex.klause.localsearch/BoardRestartOutcome.DeclinedUnchanged|null[0]
-
-    final val entries // com.eignex.klause.localsearch/BoardRestartOutcome.entries|#static{}entries[0]
-        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.localsearch/BoardRestartOutcome> // com.eignex.klause.localsearch/BoardRestartOutcome.entries.<get-entries>|<get-entries>#static(){}[0]
-
-    final fun valueOf(kotlin/String): com.eignex.klause.localsearch/BoardRestartOutcome // com.eignex.klause.localsearch/BoardRestartOutcome.valueOf|valueOf#static(kotlin.String){}[0]
-    final fun values(): kotlin/Array<com.eignex.klause.localsearch/BoardRestartOutcome> // com.eignex.klause.localsearch/BoardRestartOutcome.values|values#static(){}[0]
-}
-
 final enum class com.eignex.klause.localsearch/ObjectiveGuidance : kotlin/Enum<com.eignex.klause.localsearch/ObjectiveGuidance> { // com.eignex.klause.localsearch/ObjectiveGuidance|null[0]
     enum entry Canonical // com.eignex.klause.localsearch/ObjectiveGuidance.Canonical|null[0]
     enum entry Functional // com.eignex.klause.localsearch/ObjectiveGuidance.Functional|null[0]
-    enum entry Geometric // com.eignex.klause.localsearch/ObjectiveGuidance.Geometric|null[0]
 
     final val entries // com.eignex.klause.localsearch/ObjectiveGuidance.entries|#static{}entries[0]
         final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.localsearch/ObjectiveGuidance> // com.eignex.klause.localsearch/ObjectiveGuidance.entries.<get-entries>|<get-entries>#static(){}[0]
@@ -1655,8 +1640,6 @@ abstract interface com.eignex.klause.localsearch/Invariant { // com.eignex.klaus
     open fun deltaIfRealSet(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, kotlin/Int, kotlin/Double): kotlin/Int // com.eignex.klause.localsearch/Invariant.deltaIfRealSet|deltaIfRealSet(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;kotlin.Int;kotlin.Double){}[0]
     open fun initialize(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int) // com.eignex.klause.localsearch/Invariant.initialize|initialize(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int){}[0]
     open fun isViolated(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int): kotlin/Boolean // com.eignex.klause.localsearch/Invariant.isViolated|isViolated(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int){}[0]
-    open fun proposeExtendedRepairMoves(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, com.eignex.klause.localsearch/MoveSink) // com.eignex.klause.localsearch/Invariant.proposeExtendedRepairMoves|proposeExtendedRepairMoves(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;com.eignex.klause.localsearch.MoveSink){}[0]
-    open fun proposeExtendedStructuredMoves(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, com.eignex.klause.localsearch/MoveSink) // com.eignex.klause.localsearch/Invariant.proposeExtendedStructuredMoves|proposeExtendedStructuredMoves(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;com.eignex.klause.localsearch.MoveSink){}[0]
     open fun proposeRepairMoves(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, com.eignex.klause.localsearch/MoveSink) // com.eignex.klause.localsearch/Invariant.proposeRepairMoves|proposeRepairMoves(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;com.eignex.klause.localsearch.MoveSink){}[0]
     open fun proposeStructuredMoves(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, com.eignex.klause.localsearch/MoveSink) // com.eignex.klause.localsearch/Invariant.proposeStructuredMoves|proposeStructuredMoves(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;com.eignex.klause.localsearch.MoveSink){}[0]
     open fun seedFeasible(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int): kotlin/Boolean // com.eignex.klause.localsearch/Invariant.seedFeasible|seedFeasible(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int){}[0]
@@ -3229,20 +3212,6 @@ sealed interface com.eignex.klause.localsearch.acceptance/AcceptanceRule { // co
         final fun hashCode(): kotlin/Int // com.eignex.klause.localsearch.acceptance/AcceptanceRule.ProbSat.hashCode|hashCode(){}[0]
         final fun steered(kotlin/Double): com.eignex.klause.localsearch.acceptance/AcceptanceRule // com.eignex.klause.localsearch.acceptance/AcceptanceRule.ProbSat.steered|steered(kotlin.Double){}[0]
         final fun toString(): kotlin/String // com.eignex.klause.localsearch.acceptance/AcceptanceRule.ProbSat.toString|toString(){}[0]
-    }
-
-    final class Skew : com.eignex.klause.localsearch.acceptance/AcceptanceRule { // com.eignex.klause.localsearch.acceptance/AcceptanceRule.Skew|null[0]
-        constructor <init>(kotlin/Double) // com.eignex.klause.localsearch.acceptance/AcceptanceRule.Skew.<init>|<init>(kotlin.Double){}[0]
-
-        final val alpha // com.eignex.klause.localsearch.acceptance/AcceptanceRule.Skew.alpha|{}alpha[0]
-            final fun <get-alpha>(): kotlin/Double // com.eignex.klause.localsearch.acceptance/AcceptanceRule.Skew.alpha.<get-alpha>|<get-alpha>(){}[0]
-
-        final fun choose(kotlin.random/Random, kotlin.collections/List<com.eignex.klause.localsearch/Move>, kotlin.collections/List<com.eignex.klause.localsearch/Move>, kotlin/Double, kotlin/Function1<com.eignex.klause.localsearch/Move, kotlin/Double>): com.eignex.klause.localsearch/Move? // com.eignex.klause.localsearch.acceptance/AcceptanceRule.Skew.choose|choose(kotlin.random.Random;kotlin.collections.List<com.eignex.klause.localsearch.Move>;kotlin.collections.List<com.eignex.klause.localsearch.Move>;kotlin.Double;kotlin.Function1<com.eignex.klause.localsearch.Move,kotlin.Double>){}[0]
-        final fun component1(): kotlin/Double // com.eignex.klause.localsearch.acceptance/AcceptanceRule.Skew.component1|component1(){}[0]
-        final fun copy(kotlin/Double = ...): com.eignex.klause.localsearch.acceptance/AcceptanceRule.Skew // com.eignex.klause.localsearch.acceptance/AcceptanceRule.Skew.copy|copy(kotlin.Double){}[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.localsearch.acceptance/AcceptanceRule.Skew.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // com.eignex.klause.localsearch.acceptance/AcceptanceRule.Skew.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // com.eignex.klause.localsearch.acceptance/AcceptanceRule.Skew.toString|toString(){}[0]
     }
 
     final class WalkSatNoise : com.eignex.klause.localsearch.acceptance/AcceptanceRule { // com.eignex.klause.localsearch.acceptance/AcceptanceRule.WalkSatNoise|null[0]
@@ -6379,8 +6348,6 @@ final class <#A: kotlin/Any?> com.eignex.klause.solver.pipeline/ExecutionOption 
             final fun <get-sharedRestart>(): com.eignex.klause.solver.pipeline/ExecutionOption<kotlin/Long> // com.eignex.klause.solver.pipeline/ExecutionOption.Companion.sharedRestart.<get-sharedRestart>|<get-sharedRestart>(){}[0]
         final val sharingMemoryBytes // com.eignex.klause.solver.pipeline/ExecutionOption.Companion.sharingMemoryBytes|{}sharingMemoryBytes[0]
             final fun <get-sharingMemoryBytes>(): com.eignex.klause.solver.pipeline/ExecutionOption<kotlin/Long> // com.eignex.klause.solver.pipeline/ExecutionOption.Companion.sharingMemoryBytes.<get-sharingMemoryBytes>|<get-sharingMemoryBytes>(){}[0]
-        final val skewAlpha // com.eignex.klause.solver.pipeline/ExecutionOption.Companion.skewAlpha|{}skewAlpha[0]
-            final fun <get-skewAlpha>(): com.eignex.klause.solver.pipeline/ExecutionOption<kotlin/Double> // com.eignex.klause.solver.pipeline/ExecutionOption.Companion.skewAlpha.<get-skewAlpha>|<get-skewAlpha>(){}[0]
         final val sliceGrowth // com.eignex.klause.solver.pipeline/ExecutionOption.Companion.sliceGrowth|{}sliceGrowth[0]
             final fun <get-sliceGrowth>(): com.eignex.klause.solver.pipeline/ExecutionOption<kotlin/Double> // com.eignex.klause.solver.pipeline/ExecutionOption.Companion.sliceGrowth.<get-sliceGrowth>|<get-sliceGrowth>(){}[0]
         final val sliceMaxWork // com.eignex.klause.solver.pipeline/ExecutionOption.Companion.sliceMaxWork|{}sliceMaxWork[0]
@@ -9882,24 +9849,6 @@ final class com.eignex.klause.localsearch.movesource/ArgminJump : com.eignex.kla
     }
 }
 
-final class com.eignex.klause.localsearch.movesource/CliqueSwap : com.eignex.klause.localsearch.movesource/MoveSource { // com.eignex.klause.localsearch.movesource/CliqueSwap|null[0]
-    constructor <init>(kotlin/Int) // com.eignex.klause.localsearch.movesource/CliqueSwap.<init>|<init>(kotlin.Int){}[0]
-
-    final val id // com.eignex.klause.localsearch.movesource/CliqueSwap.id|{}id[0]
-        final fun <get-id>(): com.eignex.klause.localsearch.movesource/MoveSourceId // com.eignex.klause.localsearch.movesource/CliqueSwap.id.<get-id>|<get-id>(){}[0]
-    final val phase // com.eignex.klause.localsearch.movesource/CliqueSwap.phase|{}phase[0]
-        final fun <get-phase>(): com.eignex.klause.localsearch.movesource/Phase // com.eignex.klause.localsearch.movesource/CliqueSwap.phase.<get-phase>|<get-phase>(){}[0]
-    final val pool // com.eignex.klause.localsearch.movesource/CliqueSwap.pool|{}pool[0]
-        final fun <get-pool>(): com.eignex.klause.localsearch.movesource/Pool // com.eignex.klause.localsearch.movesource/CliqueSwap.pool.<get-pool>|<get-pool>(){}[0]
-
-    final fun generate(com.eignex.klause.localsearch/LocalSearchState, com.eignex.klause.localsearch/MoveSink) // com.eignex.klause.localsearch.movesource/CliqueSwap.generate|generate(com.eignex.klause.localsearch.LocalSearchState;com.eignex.klause.localsearch.MoveSink){}[0]
-
-    final object Companion { // com.eignex.klause.localsearch.movesource/CliqueSwap.Companion|null[0]
-        final val ID // com.eignex.klause.localsearch.movesource/CliqueSwap.Companion.ID|{}ID[0]
-            final fun <get-ID>(): com.eignex.klause.localsearch.movesource/MoveSourceId // com.eignex.klause.localsearch.movesource/CliqueSwap.Companion.ID.<get-ID>|<get-ID>(){}[0]
-    }
-}
-
 final class com.eignex.klause.localsearch.movesource/ConfiguredSource { // com.eignex.klause.localsearch.movesource/ConfiguredSource|null[0]
     constructor <init>(com.eignex.klause.localsearch.movesource/MoveSource, kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., com.eignex.klause.localsearch.movesource/Phase? = ...) // com.eignex.klause.localsearch.movesource/ConfiguredSource.<init>|<init>(com.eignex.klause.localsearch.movesource.MoveSource;kotlin.Int;kotlin.Boolean;kotlin.Boolean;com.eignex.klause.localsearch.movesource.Phase?){}[0]
 
@@ -9915,42 +9864,6 @@ final class com.eignex.klause.localsearch.movesource/ConfiguredSource { // com.e
         final fun <get-source>(): com.eignex.klause.localsearch.movesource/MoveSource // com.eignex.klause.localsearch.movesource/ConfiguredSource.source.<get-source>|<get-source>(){}[0]
     final val stallGated // com.eignex.klause.localsearch.movesource/ConfiguredSource.stallGated|{}stallGated[0]
         final fun <get-stallGated>(): kotlin/Boolean // com.eignex.klause.localsearch.movesource/ConfiguredSource.stallGated.<get-stallGated>|<get-stallGated>(){}[0]
-}
-
-final class com.eignex.klause.localsearch.movesource/EjectionChains : com.eignex.klause.localsearch.movesource/MoveSource { // com.eignex.klause.localsearch.movesource/EjectionChains|null[0]
-    constructor <init>(kotlin/Int, kotlin/Int) // com.eignex.klause.localsearch.movesource/EjectionChains.<init>|<init>(kotlin.Int;kotlin.Int){}[0]
-
-    final val id // com.eignex.klause.localsearch.movesource/EjectionChains.id|{}id[0]
-        final fun <get-id>(): com.eignex.klause.localsearch.movesource/MoveSourceId // com.eignex.klause.localsearch.movesource/EjectionChains.id.<get-id>|<get-id>(){}[0]
-    final val phase // com.eignex.klause.localsearch.movesource/EjectionChains.phase|{}phase[0]
-        final fun <get-phase>(): com.eignex.klause.localsearch.movesource/Phase // com.eignex.klause.localsearch.movesource/EjectionChains.phase.<get-phase>|<get-phase>(){}[0]
-    final val pool // com.eignex.klause.localsearch.movesource/EjectionChains.pool|{}pool[0]
-        final fun <get-pool>(): com.eignex.klause.localsearch.movesource/Pool // com.eignex.klause.localsearch.movesource/EjectionChains.pool.<get-pool>|<get-pool>(){}[0]
-
-    final fun generate(com.eignex.klause.localsearch/LocalSearchState, com.eignex.klause.localsearch/MoveSink) // com.eignex.klause.localsearch.movesource/EjectionChains.generate|generate(com.eignex.klause.localsearch.LocalSearchState;com.eignex.klause.localsearch.MoveSink){}[0]
-
-    final object Companion { // com.eignex.klause.localsearch.movesource/EjectionChains.Companion|null[0]
-        final val ID // com.eignex.klause.localsearch.movesource/EjectionChains.Companion.ID|{}ID[0]
-            final fun <get-ID>(): com.eignex.klause.localsearch.movesource/MoveSourceId // com.eignex.klause.localsearch.movesource/EjectionChains.Companion.ID.<get-ID>|<get-ID>(){}[0]
-    }
-}
-
-final class com.eignex.klause.localsearch.movesource/FlipAndPropagate : com.eignex.klause.localsearch.movesource/MoveSource { // com.eignex.klause.localsearch.movesource/FlipAndPropagate|null[0]
-    constructor <init>(kotlin/Int, kotlin/Int) // com.eignex.klause.localsearch.movesource/FlipAndPropagate.<init>|<init>(kotlin.Int;kotlin.Int){}[0]
-
-    final val id // com.eignex.klause.localsearch.movesource/FlipAndPropagate.id|{}id[0]
-        final fun <get-id>(): com.eignex.klause.localsearch.movesource/MoveSourceId // com.eignex.klause.localsearch.movesource/FlipAndPropagate.id.<get-id>|<get-id>(){}[0]
-    final val phase // com.eignex.klause.localsearch.movesource/FlipAndPropagate.phase|{}phase[0]
-        final fun <get-phase>(): com.eignex.klause.localsearch.movesource/Phase // com.eignex.klause.localsearch.movesource/FlipAndPropagate.phase.<get-phase>|<get-phase>(){}[0]
-    final val pool // com.eignex.klause.localsearch.movesource/FlipAndPropagate.pool|{}pool[0]
-        final fun <get-pool>(): com.eignex.klause.localsearch.movesource/Pool // com.eignex.klause.localsearch.movesource/FlipAndPropagate.pool.<get-pool>|<get-pool>(){}[0]
-
-    final fun generate(com.eignex.klause.localsearch/LocalSearchState, com.eignex.klause.localsearch/MoveSink) // com.eignex.klause.localsearch.movesource/FlipAndPropagate.generate|generate(com.eignex.klause.localsearch.LocalSearchState;com.eignex.klause.localsearch.MoveSink){}[0]
-
-    final object Companion { // com.eignex.klause.localsearch.movesource/FlipAndPropagate.Companion|null[0]
-        final val ID // com.eignex.klause.localsearch.movesource/FlipAndPropagate.Companion.ID|{}ID[0]
-            final fun <get-ID>(): com.eignex.klause.localsearch.movesource/MoveSourceId // com.eignex.klause.localsearch.movesource/FlipAndPropagate.Companion.ID.<get-ID>|<get-ID>(){}[0]
-    }
 }
 
 final class com.eignex.klause.localsearch.movesource/Frontier : com.eignex.klause.localsearch.movesource/MoveSource { // com.eignex.klause.localsearch.movesource/Frontier|null[0]
@@ -9996,7 +9909,7 @@ final class com.eignex.klause.localsearch.movesource/ObjectiveSeed : com.eignex.
 }
 
 final class com.eignex.klause.localsearch.movesource/PairSwap : com.eignex.klause.localsearch.movesource/MoveSource { // com.eignex.klause.localsearch.movesource/PairSwap|null[0]
-    constructor <init>(kotlin/Int, kotlin/Boolean = ...) // com.eignex.klause.localsearch.movesource/PairSwap.<init>|<init>(kotlin.Int;kotlin.Boolean){}[0]
+    constructor <init>(kotlin/Int) // com.eignex.klause.localsearch.movesource/PairSwap.<init>|<init>(kotlin.Int){}[0]
 
     final val id // com.eignex.klause.localsearch.movesource/PairSwap.id|{}id[0]
         final fun <get-id>(): com.eignex.klause.localsearch.movesource/MoveSourceId // com.eignex.klause.localsearch.movesource/PairSwap.id.<get-id>|<get-id>(){}[0]
@@ -10012,8 +9925,7 @@ final class com.eignex.klause.localsearch.movesource/PairSwap : com.eignex.klaus
             final fun <get-ID>(): com.eignex.klause.localsearch.movesource/MoveSourceId // com.eignex.klause.localsearch.movesource/PairSwap.Companion.ID.<get-ID>|<get-ID>(){}[0]
 
         final fun drawBoolSwap(com.eignex.klause.localsearch/LocalSearchState): com.eignex.klause.localsearch/Move.Compound? // com.eignex.klause.localsearch.movesource/PairSwap.Companion.drawBoolSwap|drawBoolSwap(com.eignex.klause.localsearch.LocalSearchState){}[0]
-        final fun drawIntSwap(com.eignex.klause.localsearch/LocalSearchState, kotlin/Boolean = ...): com.eignex.klause.localsearch/Move.Compound? // com.eignex.klause.localsearch.movesource/PairSwap.Companion.drawIntSwap|drawIntSwap(com.eignex.klause.localsearch.LocalSearchState;kotlin.Boolean){}[0]
-        final fun hotSpot(kotlin/Int): com.eignex.klause.localsearch.movesource/PairSwap // com.eignex.klause.localsearch.movesource/PairSwap.Companion.hotSpot|hotSpot(kotlin.Int){}[0]
+        final fun drawIntSwap(com.eignex.klause.localsearch/LocalSearchState): com.eignex.klause.localsearch/Move.Compound? // com.eignex.klause.localsearch.movesource/PairSwap.Companion.drawIntSwap|drawIntSwap(com.eignex.klause.localsearch.LocalSearchState){}[0]
         final fun intSwapMove(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, kotlin/Int, kotlin/Boolean, kotlin/Boolean): com.eignex.klause.localsearch/Move.Compound? // com.eignex.klause.localsearch.movesource/PairSwap.Companion.intSwapMove|intSwapMove(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;kotlin.Int;kotlin.Boolean;kotlin.Boolean){}[0]
     }
 }
@@ -10041,34 +9953,12 @@ final class com.eignex.klause.localsearch.movesource/SatisfiedStructured : com.e
     }
 
     final object Companion { // com.eignex.klause.localsearch.movesource/SatisfiedStructured.Companion|null[0]
-        final val EXTENDED_ID // com.eignex.klause.localsearch.movesource/SatisfiedStructured.Companion.EXTENDED_ID|{}EXTENDED_ID[0]
-            final fun <get-EXTENDED_ID>(): com.eignex.klause.localsearch.movesource/MoveSourceId // com.eignex.klause.localsearch.movesource/SatisfiedStructured.Companion.EXTENDED_ID.<get-EXTENDED_ID>|<get-EXTENDED_ID>(){}[0]
         final val ID // com.eignex.klause.localsearch.movesource/SatisfiedStructured.Companion.ID|{}ID[0]
             final fun <get-ID>(): com.eignex.klause.localsearch.movesource/MoveSourceId // com.eignex.klause.localsearch.movesource/SatisfiedStructured.Companion.ID.<get-ID>|<get-ID>(){}[0]
 
         final fun all(): com.eignex.klause.localsearch.movesource/SatisfiedStructured // com.eignex.klause.localsearch.movesource/SatisfiedStructured.Companion.all|all(){}[0]
         final fun elected(kotlin/Int): com.eignex.klause.localsearch.movesource/SatisfiedStructured // com.eignex.klause.localsearch.movesource/SatisfiedStructured.Companion.elected|elected(kotlin.Int){}[0]
-        final fun electedExtended(kotlin/Int): com.eignex.klause.localsearch.movesource/SatisfiedStructured // com.eignex.klause.localsearch.movesource/SatisfiedStructured.Companion.electedExtended|electedExtended(kotlin.Int){}[0]
         final fun sampled(kotlin/Int): com.eignex.klause.localsearch.movesource/SatisfiedStructured // com.eignex.klause.localsearch.movesource/SatisfiedStructured.Companion.sampled|sampled(kotlin.Int){}[0]
-        final fun sampledExtended(kotlin/Int): com.eignex.klause.localsearch.movesource/SatisfiedStructured // com.eignex.klause.localsearch.movesource/SatisfiedStructured.Companion.sampledExtended|sampledExtended(kotlin.Int){}[0]
-    }
-}
-
-final class com.eignex.klause.localsearch.movesource/StallKick : com.eignex.klause.localsearch.movesource/MoveSource { // com.eignex.klause.localsearch.movesource/StallKick|null[0]
-    constructor <init>(kotlin/Int, com.eignex.klause.localsearch/MoveSizeDistribution? = ...) // com.eignex.klause.localsearch.movesource/StallKick.<init>|<init>(kotlin.Int;com.eignex.klause.localsearch.MoveSizeDistribution?){}[0]
-
-    final val id // com.eignex.klause.localsearch.movesource/StallKick.id|{}id[0]
-        final fun <get-id>(): com.eignex.klause.localsearch.movesource/MoveSourceId // com.eignex.klause.localsearch.movesource/StallKick.id.<get-id>|<get-id>(){}[0]
-    final val phase // com.eignex.klause.localsearch.movesource/StallKick.phase|{}phase[0]
-        final fun <get-phase>(): com.eignex.klause.localsearch.movesource/Phase // com.eignex.klause.localsearch.movesource/StallKick.phase.<get-phase>|<get-phase>(){}[0]
-    final val pool // com.eignex.klause.localsearch.movesource/StallKick.pool|{}pool[0]
-        final fun <get-pool>(): com.eignex.klause.localsearch.movesource/Pool // com.eignex.klause.localsearch.movesource/StallKick.pool.<get-pool>|<get-pool>(){}[0]
-
-    final fun generate(com.eignex.klause.localsearch/LocalSearchState, com.eignex.klause.localsearch/MoveSink) // com.eignex.klause.localsearch.movesource/StallKick.generate|generate(com.eignex.klause.localsearch.LocalSearchState;com.eignex.klause.localsearch.MoveSink){}[0]
-
-    final object Companion { // com.eignex.klause.localsearch.movesource/StallKick.Companion|null[0]
-        final val ID // com.eignex.klause.localsearch.movesource/StallKick.Companion.ID|{}ID[0]
-            final fun <get-ID>(): com.eignex.klause.localsearch.movesource/MoveSourceId // com.eignex.klause.localsearch.movesource/StallKick.Companion.ID.<get-ID>|<get-ID>(){}[0]
     }
 }
 
@@ -10091,7 +9981,7 @@ final class com.eignex.klause.localsearch.movesource/StallSwaps : com.eignex.kla
 }
 
 final class com.eignex.klause.localsearch.movesource/ViolatedRepairs : com.eignex.klause.localsearch.movesource/MoveSource { // com.eignex.klause.localsearch.movesource/ViolatedRepairs|null[0]
-    constructor <init>(kotlin/Int, kotlin/Boolean = ...) // com.eignex.klause.localsearch.movesource/ViolatedRepairs.<init>|<init>(kotlin.Int;kotlin.Boolean){}[0]
+    constructor <init>(kotlin/Int) // com.eignex.klause.localsearch.movesource/ViolatedRepairs.<init>|<init>(kotlin.Int){}[0]
 
     final val id // com.eignex.klause.localsearch.movesource/ViolatedRepairs.id|{}id[0]
         final fun <get-id>(): com.eignex.klause.localsearch.movesource/MoveSourceId // com.eignex.klause.localsearch.movesource/ViolatedRepairs.id.<get-id>|<get-id>(){}[0]
@@ -10103,14 +9993,10 @@ final class com.eignex.klause.localsearch.movesource/ViolatedRepairs : com.eigne
     final fun generate(com.eignex.klause.localsearch/LocalSearchState, com.eignex.klause.localsearch/MoveSink) // com.eignex.klause.localsearch.movesource/ViolatedRepairs.generate|generate(com.eignex.klause.localsearch.LocalSearchState;com.eignex.klause.localsearch.MoveSink){}[0]
 
     final object Companion { // com.eignex.klause.localsearch.movesource/ViolatedRepairs.Companion|null[0]
-        final val EXTENDED_ID // com.eignex.klause.localsearch.movesource/ViolatedRepairs.Companion.EXTENDED_ID|{}EXTENDED_ID[0]
-            final fun <get-EXTENDED_ID>(): com.eignex.klause.localsearch.movesource/MoveSourceId // com.eignex.klause.localsearch.movesource/ViolatedRepairs.Companion.EXTENDED_ID.<get-EXTENDED_ID>|<get-EXTENDED_ID>(){}[0]
         final val ID // com.eignex.klause.localsearch.movesource/ViolatedRepairs.Companion.ID|{}ID[0]
             final fun <get-ID>(): com.eignex.klause.localsearch.movesource/MoveSourceId // com.eignex.klause.localsearch.movesource/ViolatedRepairs.Companion.ID.<get-ID>|<get-ID>(){}[0]
         final val SINGLE // com.eignex.klause.localsearch.movesource/ViolatedRepairs.Companion.SINGLE|{}SINGLE[0]
             final fun <get-SINGLE>(): com.eignex.klause.localsearch.movesource/ViolatedRepairs // com.eignex.klause.localsearch.movesource/ViolatedRepairs.Companion.SINGLE.<get-SINGLE>|<get-SINGLE>(){}[0]
-
-        final fun extended(kotlin/Int): com.eignex.klause.localsearch.movesource/ViolatedRepairs // com.eignex.klause.localsearch.movesource/ViolatedRepairs.Companion.extended|extended(kotlin.Int){}[0]
     }
 }
 
@@ -10611,8 +10497,6 @@ final class com.eignex.klause.localsearch/IteratedLocalSearchRestart : com.eigne
     final val populationSize // com.eignex.klause.localsearch/IteratedLocalSearchRestart.populationSize|{}populationSize[0]
         final fun <get-populationSize>(): kotlin/Int // com.eignex.klause.localsearch/IteratedLocalSearchRestart.populationSize.<get-populationSize>|<get-populationSize>(){}[0]
 
-    final var lastBoardRestartOutcome // com.eignex.klause.localsearch/IteratedLocalSearchRestart.lastBoardRestartOutcome|{}lastBoardRestartOutcome[0]
-        final fun <get-lastBoardRestartOutcome>(): com.eignex.klause.localsearch/BoardRestartOutcome? // com.eignex.klause.localsearch/IteratedLocalSearchRestart.lastBoardRestartOutcome.<get-lastBoardRestartOutcome>|<get-lastBoardRestartOutcome>(){}[0]
     final var perturbationStrength // com.eignex.klause.localsearch/IteratedLocalSearchRestart.perturbationStrength|{}perturbationStrength[0]
         final fun <get-perturbationStrength>(): kotlin/Int // com.eignex.klause.localsearch/IteratedLocalSearchRestart.perturbationStrength.<get-perturbationStrength>|<get-perturbationStrength>(){}[0]
 
@@ -16357,14 +16241,10 @@ final class com.eignex.klause.solver.result/LocalSearchResidualFactor { // com.e
 }
 
 final class com.eignex.klause.solver.result/LocalSearchStats { // com.eignex.klause.solver.result/LocalSearchStats|null[0]
-    constructor <init>(com.eignex.kumulant.stat.summary/SumResult = ..., com.eignex.kumulant.stat.summary/SumResult = ..., kotlin/Long = ..., kotlin/Double = ..., kotlin/Double = ..., com.eignex.kumulant.stat.summary/SumResult = ..., com.eignex.kumulant.stat.summary/SumResult = ..., com.eignex.kumulant.stat.summary/SumResult = ..., com.eignex.klause.solver.result/LocalSearchResidual? = ..., kotlin.collections/Map<kotlin/String, kotlin/Long> = ..., com.eignex.kumulant.stat.summary/SumResult = ..., com.eignex.kumulant.stat.summary/SumResult = ..., com.eignex.kumulant.stat.summary/SumResult = ..., com.eignex.kumulant.stat.summary/SumResult = ..., com.eignex.kumulant.stat.summary/SumResult = ..., kotlin.collections/Map<kotlin/String, kotlin/Long> = ..., com.eignex.kumulant.stat.summary/SumResult = ..., com.eignex.kumulant.stat.summary/SumResult = ..., com.eignex.kumulant.stat.summary/SumResult = ...) // com.eignex.klause.solver.result/LocalSearchStats.<init>|<init>(com.eignex.kumulant.stat.summary.SumResult;com.eignex.kumulant.stat.summary.SumResult;kotlin.Long;kotlin.Double;kotlin.Double;com.eignex.kumulant.stat.summary.SumResult;com.eignex.kumulant.stat.summary.SumResult;com.eignex.kumulant.stat.summary.SumResult;com.eignex.klause.solver.result.LocalSearchResidual?;kotlin.collections.Map<kotlin.String,kotlin.Long>;com.eignex.kumulant.stat.summary.SumResult;com.eignex.kumulant.stat.summary.SumResult;com.eignex.kumulant.stat.summary.SumResult;com.eignex.kumulant.stat.summary.SumResult;com.eignex.kumulant.stat.summary.SumResult;kotlin.collections.Map<kotlin.String,kotlin.Long>;com.eignex.kumulant.stat.summary.SumResult;com.eignex.kumulant.stat.summary.SumResult;com.eignex.kumulant.stat.summary.SumResult){}[0]
+    constructor <init>(com.eignex.kumulant.stat.summary/SumResult = ..., com.eignex.kumulant.stat.summary/SumResult = ..., kotlin/Long = ..., kotlin/Double = ..., kotlin/Double = ..., com.eignex.kumulant.stat.summary/SumResult = ..., com.eignex.kumulant.stat.summary/SumResult = ..., com.eignex.kumulant.stat.summary/SumResult = ..., com.eignex.klause.solver.result/LocalSearchResidual? = ..., kotlin.collections/Map<kotlin/String, kotlin/Long> = ..., kotlin.collections/Map<kotlin/String, kotlin/Long> = ..., com.eignex.kumulant.stat.summary/SumResult = ..., com.eignex.kumulant.stat.summary/SumResult = ..., com.eignex.kumulant.stat.summary/SumResult = ...) // com.eignex.klause.solver.result/LocalSearchStats.<init>|<init>(com.eignex.kumulant.stat.summary.SumResult;com.eignex.kumulant.stat.summary.SumResult;kotlin.Long;kotlin.Double;kotlin.Double;com.eignex.kumulant.stat.summary.SumResult;com.eignex.kumulant.stat.summary.SumResult;com.eignex.kumulant.stat.summary.SumResult;com.eignex.klause.solver.result.LocalSearchResidual?;kotlin.collections.Map<kotlin.String,kotlin.Long>;kotlin.collections.Map<kotlin.String,kotlin.Long>;com.eignex.kumulant.stat.summary.SumResult;com.eignex.kumulant.stat.summary.SumResult;com.eignex.kumulant.stat.summary.SumResult){}[0]
 
     final val bestResidual // com.eignex.klause.solver.result/LocalSearchStats.bestResidual|{}bestResidual[0]
         final fun <get-bestResidual>(): com.eignex.klause.solver.result/LocalSearchResidual? // com.eignex.klause.solver.result/LocalSearchStats.bestResidual.<get-bestResidual>|<get-bestResidual>(){}[0]
-    final val boardRestartChanges // com.eignex.klause.solver.result/LocalSearchStats.boardRestartChanges|{}boardRestartChanges[0]
-        final fun <get-boardRestartChanges>(): com.eignex.kumulant.stat.summary/SumResult // com.eignex.klause.solver.result/LocalSearchStats.boardRestartChanges.<get-boardRestartChanges>|<get-boardRestartChanges>(){}[0]
-    final val boardRestartDeclines // com.eignex.klause.solver.result/LocalSearchStats.boardRestartDeclines|{}boardRestartDeclines[0]
-        final fun <get-boardRestartDeclines>(): com.eignex.kumulant.stat.summary/SumResult // com.eignex.klause.solver.result/LocalSearchStats.boardRestartDeclines.<get-boardRestartDeclines>|<get-boardRestartDeclines>(){}[0]
     final val completions // com.eignex.klause.solver.result/LocalSearchStats.completions|{}completions[0]
         final fun <get-completions>(): com.eignex.kumulant.stat.summary/SumResult // com.eignex.klause.solver.result/LocalSearchStats.completions.<get-completions>|<get-completions>(){}[0]
     final val completionsPostcheckRefuted // com.eignex.klause.solver.result/LocalSearchStats.completionsPostcheckRefuted|{}completionsPostcheckRefuted[0]
@@ -16377,12 +16257,6 @@ final class com.eignex.klause.solver.result/LocalSearchStats { // com.eignex.kla
         final fun <get-completionsRefuted>(): com.eignex.kumulant.stat.summary/SumResult // com.eignex.klause.solver.result/LocalSearchStats.completionsRefuted.<get-completionsRefuted>|<get-completionsRefuted>(){}[0]
     final val completionsUndecided // com.eignex.klause.solver.result/LocalSearchStats.completionsUndecided|{}completionsUndecided[0]
         final fun <get-completionsUndecided>(): com.eignex.kumulant.stat.summary/SumResult // com.eignex.klause.solver.result/LocalSearchStats.completionsUndecided.<get-completionsUndecided>|<get-completionsUndecided>(){}[0]
-    final val geometricProposalCandidates // com.eignex.klause.solver.result/LocalSearchStats.geometricProposalCandidates|{}geometricProposalCandidates[0]
-        final fun <get-geometricProposalCandidates>(): com.eignex.kumulant.stat.summary/SumResult // com.eignex.klause.solver.result/LocalSearchStats.geometricProposalCandidates.<get-geometricProposalCandidates>|<get-geometricProposalCandidates>(){}[0]
-    final val geometricProposalDeclines // com.eignex.klause.solver.result/LocalSearchStats.geometricProposalDeclines|{}geometricProposalDeclines[0]
-        final fun <get-geometricProposalDeclines>(): com.eignex.kumulant.stat.summary/SumResult // com.eignex.klause.solver.result/LocalSearchStats.geometricProposalDeclines.<get-geometricProposalDeclines>|<get-geometricProposalDeclines>(){}[0]
-    final val geometricProposalRuns // com.eignex.klause.solver.result/LocalSearchStats.geometricProposalRuns|{}geometricProposalRuns[0]
-        final fun <get-geometricProposalRuns>(): com.eignex.kumulant.stat.summary/SumResult // com.eignex.klause.solver.result/LocalSearchStats.geometricProposalRuns.<get-geometricProposalRuns>|<get-geometricProposalRuns>(){}[0]
     final val incumbentObjective // com.eignex.klause.solver.result/LocalSearchStats.incumbentObjective|{}incumbentObjective[0]
         final fun <get-incumbentObjective>(): kotlin/Double // com.eignex.klause.solver.result/LocalSearchStats.incumbentObjective.<get-incumbentObjective>|<get-incumbentObjective>(){}[0]
     final val incumbentViolation // com.eignex.klause.solver.result/LocalSearchStats.incumbentViolation|{}incumbentViolation[0]
@@ -16400,15 +16274,10 @@ final class com.eignex.klause.solver.result/LocalSearchStats { // com.eignex.kla
 
     final fun component1(): com.eignex.kumulant.stat.summary/SumResult // com.eignex.klause.solver.result/LocalSearchStats.component1|component1(){}[0]
     final fun component10(): kotlin.collections/Map<kotlin/String, kotlin/Long> // com.eignex.klause.solver.result/LocalSearchStats.component10|component10(){}[0]
-    final fun component11(): com.eignex.kumulant.stat.summary/SumResult // com.eignex.klause.solver.result/LocalSearchStats.component11|component11(){}[0]
+    final fun component11(): kotlin.collections/Map<kotlin/String, kotlin/Long> // com.eignex.klause.solver.result/LocalSearchStats.component11|component11(){}[0]
     final fun component12(): com.eignex.kumulant.stat.summary/SumResult // com.eignex.klause.solver.result/LocalSearchStats.component12|component12(){}[0]
     final fun component13(): com.eignex.kumulant.stat.summary/SumResult // com.eignex.klause.solver.result/LocalSearchStats.component13|component13(){}[0]
     final fun component14(): com.eignex.kumulant.stat.summary/SumResult // com.eignex.klause.solver.result/LocalSearchStats.component14|component14(){}[0]
-    final fun component15(): com.eignex.kumulant.stat.summary/SumResult // com.eignex.klause.solver.result/LocalSearchStats.component15|component15(){}[0]
-    final fun component16(): kotlin.collections/Map<kotlin/String, kotlin/Long> // com.eignex.klause.solver.result/LocalSearchStats.component16|component16(){}[0]
-    final fun component17(): com.eignex.kumulant.stat.summary/SumResult // com.eignex.klause.solver.result/LocalSearchStats.component17|component17(){}[0]
-    final fun component18(): com.eignex.kumulant.stat.summary/SumResult // com.eignex.klause.solver.result/LocalSearchStats.component18|component18(){}[0]
-    final fun component19(): com.eignex.kumulant.stat.summary/SumResult // com.eignex.klause.solver.result/LocalSearchStats.component19|component19(){}[0]
     final fun component2(): com.eignex.kumulant.stat.summary/SumResult // com.eignex.klause.solver.result/LocalSearchStats.component2|component2(){}[0]
     final fun component3(): kotlin/Long // com.eignex.klause.solver.result/LocalSearchStats.component3|component3(){}[0]
     final fun component4(): kotlin/Double // com.eignex.klause.solver.result/LocalSearchStats.component4|component4(){}[0]
@@ -16417,7 +16286,7 @@ final class com.eignex.klause.solver.result/LocalSearchStats { // com.eignex.kla
     final fun component7(): com.eignex.kumulant.stat.summary/SumResult // com.eignex.klause.solver.result/LocalSearchStats.component7|component7(){}[0]
     final fun component8(): com.eignex.kumulant.stat.summary/SumResult // com.eignex.klause.solver.result/LocalSearchStats.component8|component8(){}[0]
     final fun component9(): com.eignex.klause.solver.result/LocalSearchResidual? // com.eignex.klause.solver.result/LocalSearchStats.component9|component9(){}[0]
-    final fun copy(com.eignex.kumulant.stat.summary/SumResult = ..., com.eignex.kumulant.stat.summary/SumResult = ..., kotlin/Long = ..., kotlin/Double = ..., kotlin/Double = ..., com.eignex.kumulant.stat.summary/SumResult = ..., com.eignex.kumulant.stat.summary/SumResult = ..., com.eignex.kumulant.stat.summary/SumResult = ..., com.eignex.klause.solver.result/LocalSearchResidual? = ..., kotlin.collections/Map<kotlin/String, kotlin/Long> = ..., com.eignex.kumulant.stat.summary/SumResult = ..., com.eignex.kumulant.stat.summary/SumResult = ..., com.eignex.kumulant.stat.summary/SumResult = ..., com.eignex.kumulant.stat.summary/SumResult = ..., com.eignex.kumulant.stat.summary/SumResult = ..., kotlin.collections/Map<kotlin/String, kotlin/Long> = ..., com.eignex.kumulant.stat.summary/SumResult = ..., com.eignex.kumulant.stat.summary/SumResult = ..., com.eignex.kumulant.stat.summary/SumResult = ...): com.eignex.klause.solver.result/LocalSearchStats // com.eignex.klause.solver.result/LocalSearchStats.copy|copy(com.eignex.kumulant.stat.summary.SumResult;com.eignex.kumulant.stat.summary.SumResult;kotlin.Long;kotlin.Double;kotlin.Double;com.eignex.kumulant.stat.summary.SumResult;com.eignex.kumulant.stat.summary.SumResult;com.eignex.kumulant.stat.summary.SumResult;com.eignex.klause.solver.result.LocalSearchResidual?;kotlin.collections.Map<kotlin.String,kotlin.Long>;com.eignex.kumulant.stat.summary.SumResult;com.eignex.kumulant.stat.summary.SumResult;com.eignex.kumulant.stat.summary.SumResult;com.eignex.kumulant.stat.summary.SumResult;com.eignex.kumulant.stat.summary.SumResult;kotlin.collections.Map<kotlin.String,kotlin.Long>;com.eignex.kumulant.stat.summary.SumResult;com.eignex.kumulant.stat.summary.SumResult;com.eignex.kumulant.stat.summary.SumResult){}[0]
+    final fun copy(com.eignex.kumulant.stat.summary/SumResult = ..., com.eignex.kumulant.stat.summary/SumResult = ..., kotlin/Long = ..., kotlin/Double = ..., kotlin/Double = ..., com.eignex.kumulant.stat.summary/SumResult = ..., com.eignex.kumulant.stat.summary/SumResult = ..., com.eignex.kumulant.stat.summary/SumResult = ..., com.eignex.klause.solver.result/LocalSearchResidual? = ..., kotlin.collections/Map<kotlin/String, kotlin/Long> = ..., kotlin.collections/Map<kotlin/String, kotlin/Long> = ..., com.eignex.kumulant.stat.summary/SumResult = ..., com.eignex.kumulant.stat.summary/SumResult = ..., com.eignex.kumulant.stat.summary/SumResult = ...): com.eignex.klause.solver.result/LocalSearchStats // com.eignex.klause.solver.result/LocalSearchStats.copy|copy(com.eignex.kumulant.stat.summary.SumResult;com.eignex.kumulant.stat.summary.SumResult;kotlin.Long;kotlin.Double;kotlin.Double;com.eignex.kumulant.stat.summary.SumResult;com.eignex.kumulant.stat.summary.SumResult;com.eignex.kumulant.stat.summary.SumResult;com.eignex.klause.solver.result.LocalSearchResidual?;kotlin.collections.Map<kotlin.String,kotlin.Long>;kotlin.collections.Map<kotlin.String,kotlin.Long>;com.eignex.kumulant.stat.summary.SumResult;com.eignex.kumulant.stat.summary.SumResult;com.eignex.kumulant.stat.summary.SumResult){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.result/LocalSearchStats.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.solver.result/LocalSearchStats.hashCode|hashCode(){}[0]
     final fun mergedWith(com.eignex.klause.solver.result/LocalSearchStats): com.eignex.klause.solver.result/LocalSearchStats // com.eignex.klause.solver.result/LocalSearchStats.mergedWith|mergedWith(com.eignex.klause.solver.result.LocalSearchStats){}[0]
@@ -19890,7 +19759,7 @@ final fun com.eignex.klause.formats.smtlib/solveSmtRecursiveSession(kotlin/Strin
 final fun com.eignex.klause.formats.xcsp3/parseXml(kotlin/String): com.eignex.klause.formats.xcsp3/XmlElement // com.eignex.klause.formats.xcsp3/parseXml|parseXml(kotlin.String){}[0]
 final fun com.eignex.klause.ir/constsOf(kotlin/IntArray): com.eignex.klause.ir/LongConstList // com.eignex.klause.ir/constsOf|constsOf(kotlin.IntArray){}[0]
 final fun com.eignex.klause.ir/constsOf(kotlin/LongArray): com.eignex.klause.ir/LongConstList // com.eignex.klause.ir/constsOf|constsOf(kotlin.LongArray){}[0]
-final fun com.eignex.klause.localsearch.strategy/Cbls(kotlin/Double = ..., kotlin/Int = ..., kotlin/Double = ..., kotlin/Double = ..., kotlin/Double = ..., kotlin/Double = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Double = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., com.eignex.klause.localsearch/TabuFilter = ..., com.eignex.klause.localsearch.scoring/MoveScoring = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Boolean = ...): com.eignex.klause.localsearch.strategy/SourceDrivenStrategy // com.eignex.klause.localsearch.strategy/Cbls|Cbls(kotlin.Double;kotlin.Int;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Double;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;com.eignex.klause.localsearch.TabuFilter;com.eignex.klause.localsearch.scoring.MoveScoring;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Boolean){}[0]
+final fun com.eignex.klause.localsearch.strategy/Cbls(kotlin/Double = ..., kotlin/Int = ..., kotlin/Double = ..., kotlin/Double = ..., kotlin/Double = ..., kotlin/Double = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Double = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., com.eignex.klause.localsearch/TabuFilter = ..., com.eignex.klause.localsearch.scoring/MoveScoring = ...): com.eignex.klause.localsearch.strategy/SourceDrivenStrategy // com.eignex.klause.localsearch.strategy/Cbls|Cbls(kotlin.Double;kotlin.Int;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Double;kotlin.Int;kotlin.Int;kotlin.Int;com.eignex.klause.localsearch.TabuFilter;com.eignex.klause.localsearch.scoring.MoveScoring){}[0]
 final fun com.eignex.klause.localsearch.strategy/FeasibilityJump(kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Double = ..., kotlin/Double = ..., kotlin/Int = ...): com.eignex.klause.localsearch.strategy/SourceDrivenStrategy // com.eignex.klause.localsearch.strategy/FeasibilityJump|FeasibilityJump(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Double;kotlin.Double;kotlin.Int){}[0]
 final fun com.eignex.klause.lowering/powerAsProducts(com.eignex.klause.ir/PolynomialExpression, kotlin/Int): com.eignex.klause.ir/PolynomialExpression // com.eignex.klause.lowering/powerAsProducts|powerAsProducts(com.eignex.klause.ir.PolynomialExpression;kotlin.Int){}[0]
 final fun com.eignex.klause.presolve/lpHarvest(com.eignex.klause.propagation/BakedProblem, com.eignex.klause.solver.objective/LinearObjective, com.eignex.klause.lp.bounding/LpPlan, com.eignex.klause.presolve/BakeConfig = ..., com.eignex.klause.util/ExecutionControl = ...): com.eignex.klause.ir/Problem // com.eignex.klause.presolve/lpHarvest|lpHarvest(com.eignex.klause.propagation.BakedProblem;com.eignex.klause.solver.objective.LinearObjective;com.eignex.klause.lp.bounding.LpPlan;com.eignex.klause.presolve.BakeConfig;com.eignex.klause.util.ExecutionControl){}[0]
