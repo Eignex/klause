@@ -240,9 +240,9 @@ private fun singleTermRelaxedLower(lo: BigFraction, absS: BigFraction, relS: Big
     val byAbs = lo - absS
     val byRelBound = lo - relS * lo.absFraction()
     val byRelVal = if (lo.signum() >= 0) {
-        lo / (BigFraction.ONE + relS)
+        lo * (BigFraction.ONE + relS).reciprocal()
     } else {
-        lo / (BigFraction.ONE - relS)
+        lo * (BigFraction.ONE - relS).reciprocal()
     }
     return minFraction(minFraction(byAbs, byRelBound), byRelVal)
 }
@@ -251,9 +251,9 @@ private fun singleTermRelaxedUpper(hi: BigFraction, absS: BigFraction, relS: Big
     val byAbs = hi + absS
     val byRelBound = hi + relS * hi.absFraction()
     val byRelVal = if (hi.signum() >= 0) {
-        hi / (BigFraction.ONE - relS)
+        hi * (BigFraction.ONE - relS).reciprocal()
     } else {
-        hi / (BigFraction.ONE + relS)
+        hi * (BigFraction.ONE + relS).reciprocal()
     }
     return maxFraction(maxFraction(byAbs, byRelBound), byRelVal)
 }

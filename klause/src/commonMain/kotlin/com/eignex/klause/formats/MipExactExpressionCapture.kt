@@ -73,17 +73,33 @@ internal class MipExactExpressionCapture(
         }
     }
 
+    @Suppress("ReturnCount")
     private fun power(base: TranscendentalExpression, exponent: TranscendentalExpression): TranscendentalExpression {
         rational(exponent)?.let { return rationalPower(base, it) }
         val fixedBase = rational(base)
         if (fixedBase != null) {
-            require(fixedBase.signum() > 0) { "nonlinear POW requires a positive constant base" }
-            if (fixedBase == BigFraction.ONE) return ONE
-        } else {
-            domains += relation(base, PolynomialRelation.GE, DOMAIN_MARGIN)
+            if (fixedBase.signum() > 0) {
+                if (fixedBase == BigFraction.ONE) return ONE
+                val logarithm = function(TranscendentalFunction.LOG, base)
+                return function(TranscendentalFunction.EXP, product(listOf(exponent, logarithm)))
+            }
+            if (fixedBase.isZero) {
+                domains += relation(exponent, PolynomialRelation.GE, ZERO)
+                return TranscendentalExpression.Conditional(functionEquality(exponent, ZERO), ONE, ZERO)
+            }
+            require(false) { "nonlinear POW requires a nonnegative constant base" }
         }
-        val logarithm = function(TranscendentalFunction.LOG, base)
-        return function(TranscendentalFunction.EXP, product(listOf(exponent, logarithm)))
+        val posBase = relation(base, PolynomialRelation.GT, ZERO)
+        val zeroBase = functionEquality(base, ZERO)
+        val nonnegExp = relation(exponent, PolynomialRelation.GE, ZERO)
+        domains += TranscendentalFormula.Or(
+            listOf(posBase, TranscendentalFormula.And(listOf(zeroBase, nonnegExp))),
+        )
+        val safeBase = TranscendentalExpression.Conditional(posBase, base, ONE)
+        val logarithm = function(TranscendentalFunction.LOG, safeBase)
+        val raised = function(TranscendentalFunction.EXP, product(listOf(exponent, logarithm)))
+        val zeroVal = TranscendentalExpression.Conditional(functionEquality(exponent, ZERO), ONE, ZERO)
+        return TranscendentalExpression.Conditional(posBase, raised, zeroVal)
     }
 
     private fun rationalPower(base: TranscendentalExpression, exponent: BigFraction): TranscendentalExpression {

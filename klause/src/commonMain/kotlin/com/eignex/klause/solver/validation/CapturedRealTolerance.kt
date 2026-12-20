@@ -354,7 +354,7 @@ private class ToleranceWitness(
             } else return rows(id, factor)
             is Power -> power(factor) ?: return Verification.Indeterminate("tolerance power check unavailable")
             is RealFunction -> realFunction(factor)
-                ?: return Verification.Indeterminate("tolerance function check cancelled")
+                ?: return Verification.Indeterminate("tolerance function residual unavailable")
             else -> return rows(id, factor)
         }
         if (cancellation()) return Verification.Indeterminate("tolerance relation check cancelled")
@@ -467,19 +467,37 @@ private class ToleranceWitness(
         }
     }
 
+    @Suppress("CyclomaticComplexMethod", "ReturnCount")
     private fun realFunction(factor: RealFunction): Boolean? {
         val args = List(factor.arguments.size) { reals[factor.arguments[it]].outwardRealBox() }
         val img = NonlinearFunctionTable.forwardNumerical(factor.toNonlinearOperator(), args) {
             cancellation.charge(1)
         }
         if (cancellation()) return null
-        if (img.isEmpty || !img.isBounded) return false
+        if (img.isEmpty) return false
+        if (!img.isBounded) return null
         val actual = reals[factor.result]
-        val imgLo = BigFraction.ofDouble(img.lower) ?: return false
-        val imgHi = BigFraction.ofDouble(img.upper) ?: return false
-        val slackLo = capturedSourceSlack(policy, imgLo)
-        val slackHi = capturedSourceSlack(policy, imgHi)
-        return actual >= imgLo - slackLo && actual <= imgHi + slackHi
+        val imgLo = BigFraction.ofDouble(img.lower) ?: return null
+        val imgHi = BigFraction.ofDouble(img.upper) ?: return null
+        val toLo = (actual - imgLo).magnitude()
+        val toHi = (actual - imgHi).magnitude()
+        val farthest = if (toLo >= toHi) toLo else toHi
+        val loMag = imgLo.magnitude()
+        val hiMag = imgHi.magnitude()
+        val minValMag = when {
+            imgLo.signum() <= 0 && imgHi.signum() >= 0 -> BigFraction.ZERO
+            loMag <= hiMag -> loMag
+            else -> hiMag
+        }
+        val maxValMag = if (loMag >= hiMag) loMag else hiMag
+        if (farthest <= capturedSourceSlack(policy, BigFraction.ZERO, actual.magnitude() + minValMag)) return true
+        val nearest = when {
+            actual >= imgLo && actual <= imgHi -> BigFraction.ZERO
+            toLo <= toHi -> toLo
+            else -> toHi
+        }
+        if (nearest > capturedSourceSlack(policy, BigFraction.ZERO, actual.magnitude() + maxValMag)) return false
+        return null
     }
 
     // `result = base^exponent` read as a residual row. Beyond `EXACT_WITNESS_POWER_BITS`, bit lengths can resolve

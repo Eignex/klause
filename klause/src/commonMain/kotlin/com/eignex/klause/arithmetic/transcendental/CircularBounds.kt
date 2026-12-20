@@ -82,7 +82,7 @@ private fun waveAt(value: Double, phase: Int, step: () -> Unit): FloatInterval {
     if (!value.isFinite()) return unitRange
     if (value == 0.0) return pointInterval(phase.toDouble())
     val turns = round(value / halfPiBounds.lo)
-    if (abs(turns) > EXACT_PHASE_LIMIT) return waveAtLarge(value, phase, step)
+    if (abs(turns) > FAST_REDUCE_LIMIT) return waveAtLarge(value, phase, step)
     val shift = checkNotNull(halfPiBounds.outwardProduct(pointInterval(turns)))
     val argument = checkNotNull(pointInterval(value).outwardSum(shift.reflected()))
     if (argument.lo < -1.0 || argument.hi > 1.0) return unitRange
@@ -102,19 +102,28 @@ private fun evalReducedQuadrant(quadrant: Int, argument: FloatInterval, step: ()
     return FloatInterval(maxOf(unitRange.lo, signed.lo), minOf(unitRange.hi, signed.hi))
 }
 
-// Payne-Hanek outward range reduction for finite binary64 arguments above EXACT_PHASE_LIMIT.
+// Payne-Hanek outward range reduction for finite binary64 arguments above FAST_REDUCE_LIMIT.
 private fun waveAtLarge(value: Double, phase: Int, step: () -> Unit): FloatInterval {
     step()
     val bits = value.toBits()
     val negative = bits < 0L
     val rawExp = ((bits ushr 52) and 0x7FFL).toInt()
     val exp = rawExp - 1023 - 52
-    if (exp < 0) return unitRange
-    val mantissa = (1L shl 52) or (bits and 0x000F_FFFF_FFFF_FFFFL)
-    val magnitude = bigIntOf(mantissa) shl exp
+    val mantissa = bigIntOf((1L shl 52) or (bits and 0x000F_FFFF_FFFF_FFFFL))
     val (invLo, invHi) = invHalfPiScaled
-    val scaledLo = magnitude * invLo
-    val scaledHi = magnitude * invHi
+    val scaledLo: BigInt
+    val scaledHi: BigInt
+    if (exp >= 0) {
+        val magnitude = mantissa shl exp
+        scaledLo = magnitude * invLo
+        scaledHi = magnitude * invHi
+    } else {
+        val shift = -exp
+        scaledLo = (mantissa * invLo) shr shift
+        val rawHi = mantissa * invHi
+        val shiftedHi = rawHi shr shift
+        scaledHi = if ((shiftedHi shl shift) < rawHi) shiftedHi + BIG_ONE else shiftedHi
+    }
     val n = (scaledLo + PAYNE_HALF) shr PAYNE_SCALE_BITS
     val base = n shl PAYNE_SCALE_BITS
     val remLo = scaledLo - base
@@ -238,6 +247,8 @@ internal fun FloatInterval.divide(other: FloatInterval): FloatInterval? {
     val upper = maxOf(a, b, c, d).nextUp()
     return if (lower.isFinite() && upper.isFinite()) FloatInterval(lower, upper) else null
 }
+
+private const val FAST_REDUCE_LIMIT = 1024.0
 
 // Beyond the exactly representable turn indices, their residues cannot narrow the global image.
 private const val EXACT_PHASE_LIMIT = 4503599627370496.0

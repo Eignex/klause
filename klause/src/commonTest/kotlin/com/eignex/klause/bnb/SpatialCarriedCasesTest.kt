@@ -27,6 +27,7 @@ import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.FiniteSolveRequest
 import com.eignex.klause.solver.pipeline.OpenTheoryExecution
 import com.eignex.klause.solver.pipeline.OpenTheoryOptimum
+import com.eignex.klause.solver.pipeline.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.PolynomialStrategyParams
 import com.eignex.klause.solver.pipeline.PolynomialTheoryParams
@@ -39,6 +40,7 @@ import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.SpatialBnbGraphBuilder
 import com.eignex.klause.solver.pipeline.SpatialBnbGraphResult
 import com.eignex.klause.solver.pipeline.execute
+import com.eignex.klause.solver.pipeline.pipelineRequest
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.io.StringCharSource
 import kotlin.math.asinh
@@ -1089,5 +1091,45 @@ class SpatialCarriedCasesTest {
         assertTrue(v0 >= -1e-6, "Expected v0 >= 0 to select -0.0 branch, got $v0")
         val check = AmplNl.checkWitness(nl, doubleArrayOf(v0))
         assertIs<AmplNlWitnessCheck.Accepted>(check, "Witness rejected: $check")
+    }
+
+    @Test
+    fun `flatzinc sin at large binary64 argument rejects zero witness`() {
+        val fzn = """
+            var 4503599627370496.0..4503599627370496.0: x;
+            var 0.0..0.0: y;
+            constraint float_sin(x, y);
+            solve satisfy;
+        """.trimIndent()
+        val res = assertIs<SourceExecutionResult.Polynomial>(executeFlatZinc(fzn, ExecutionOperation.SATISFY))
+        assertIs<OpenTheoryResult.Unsat>(res.result.result)
+    }
+
+    @Test
+    fun `lp variable power preserves zero base branch in numerical and exact capture`() {
+        val lp = """
+            Minimize
+                z
+            Subject To
+                fix_x: x = 0
+                fix_y: y = 2
+            Bounds
+                0 <= x <= 1
+                1 <= y <= 3
+                0 <= z <= 10
+            General Constraints
+                z = NL : ( POW , -1 , -1 ) ( VARIABLE , x , 0 ) ( VARIABLE , y , 0 )
+            End
+        """.trimIndent()
+        val numRes = assertIs<SourceExecutionResult.Linear>(executeLp(lp, ExecutionOperation.SATISFY))
+        val numExec = assertIs<OpenTheoryExecution.Satisfy>(numRes.result)
+        assertIs<OpenTheoryResult.Sat>(numExec.result)
+
+        val exactSource = requireNotNull(Lp.parse(lp).functionSource())
+        val exactExec = OpenTheoryPipeline.execute(
+            exactSource.problem.pipelineRequest(),
+            engine = FiniteEngine.FIXED,
+        )
+        assertIs<OpenTheoryResult.Sat>(exactExec.result)
     }
 }

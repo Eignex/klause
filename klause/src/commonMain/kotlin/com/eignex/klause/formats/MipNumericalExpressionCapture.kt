@@ -127,15 +127,40 @@ internal class MipNumericalExpressionCapture(
         multiply(numerator, Value.Column(graph.reciprocal(coordinate(divisor))))
     }
 
+    @Suppress("ReturnCount")
     private fun power(base: Value, exponent: Value): Value {
         if (exponent is Value.Constant) return rationalPower(base, exponent.value)
         if (base is Value.Constant) {
-            require(base.value.signum() > 0) { "nonlinear POW requires a positive constant base" }
-            if (base.value == BigFraction.ONE) return base
-            return exponentialPower(base, exponent)
+            if (base.value.signum() > 0) {
+                if (base.value == BigFraction.ONE) return base
+                return exponentialPower(base, exponent)
+            }
+            if (base.value.isZero) {
+                requireComparison(exponent, PolynomialRelation.GE, BigFraction.ZERO)
+                return select(
+                    exponent,
+                    PolynomialRelation.EQ,
+                    Value.Constant(BigFraction.ONE),
+                    Value.Constant(BigFraction.ZERO),
+                )
+            }
+            require(false) { "nonlinear POW requires a nonnegative constant base" }
         }
-        requireComparison(base, PolynomialRelation.GE, mipExpressionDomainMargin)
-        return exponentialPower(base, exponent)
+        val posBase = comparison(base, PolynomialRelation.GT, BigFraction.ZERO)
+        val zeroBase = comparison(base, PolynomialRelation.EQ, BigFraction.ZERO)
+        val nonnegExp = comparison(exponent, PolynomialRelation.GE, BigFraction.ZERO)
+        val zeroBranch = LinearSourcePredicate.Junction(listOf(1, 2), conjunction = true)
+        val valid = LinearSourcePredicate.Junction(listOf(0, 3), conjunction = false)
+        domains += LinearSourceExtension.Logical(listOf(posBase, zeroBase, nonnegExp, zeroBranch, valid), 4)
+        val safeBase = select(base, PolynomialRelation.GT, base, Value.Constant(BigFraction.ONE))
+        val raised = exponentialPower(safeBase, exponent)
+        val zeroVal = select(
+            exponent,
+            PolynomialRelation.EQ,
+            Value.Constant(BigFraction.ONE),
+            Value.Constant(BigFraction.ZERO),
+        )
+        return select(base, PolynomialRelation.GT, raised, zeroVal)
     }
 
     private fun rationalPower(base: Value, exponent: BigFraction): Value {
