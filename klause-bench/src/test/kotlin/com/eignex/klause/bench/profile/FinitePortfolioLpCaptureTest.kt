@@ -810,7 +810,7 @@ class FinitePortfolioLpCaptureTest {
         val parameters = FinitePortfolioLpCapture.parameters(options)
         val request = SourceExecutionRequest(invocation, ExecutionOptions.parse(parameters))
 
-        assertNotNull(request.finiteRequest)
+        assertTrue(request.finiteRequest != null)
     }
 
     @ParameterizedTest
