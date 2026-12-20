@@ -130,7 +130,7 @@ internal class DualSimplexPhase(
                 null -> Unit
 
                 SimplexBasisRefactor.UNCHANGED -> {
-                    pricingState.resetReference()
+                    pricingState.resetDevexReference()
                     reducedPricing.clear()
                     progress.dualIterations--
                     continue
@@ -152,6 +152,7 @@ internal class DualSimplexPhase(
             var belowLower = false
             var pivotRow: IndexedVector
             var pivotRowNorm: Double
+            var trueWeight: Double
             while (true) {
                 r = profiled(SimplexProfilePhase.PRICING) {
                     leavingPricing.select(numerical, beta, enforced, finiteLower, finiteUpper, refreshLeaving)
@@ -190,11 +191,14 @@ internal class DualSimplexPhase(
                     return DualPhaseResult.OPTIMAL // primal feasible ⇒ optimal
                 }
                 // Pivot row ρ = e_r^T B⁻¹ = B⁻ᵀ e_r, kept indexed: it is the hypersparse vector of a
-                // simplex iteration, and its true norm verifies the chosen Devex weight at no extra solve.
+                // simplex iteration, and its true norm verifies the maintained edge weight.
                 pivotRow = operations.pivotalRow(r)
                 pivotRowNorm = pivotRow.nrm2()
-                val trueWeight = pivotRowNorm * pivotRowNorm
-                if (!(gamma[r] < DEVEX_WEIGHT_THRESHOLD * trueWeight)) break
+                trueWeight = pivotRowNorm * pivotRowNorm
+                if (!(gamma[r] < DEVEX_WEIGHT_THRESHOLD * trueWeight)) {
+                    if (pricingState.steepestEdge) pricingState.correctWeight(r, trueWeight)
+                    break
+                }
                 pricingState.correctWeight(r, trueWeight)
                 profiled(SimplexProfilePhase.PRICING) { leavingPricing.correctWeight(r) }
                 observations.lastDevexWeightCorrections++
@@ -226,7 +230,7 @@ internal class DualSimplexPhase(
                 null -> Unit
 
                 SimplexBasisRefactor.UNCHANGED -> {
-                    pricingState.resetReference()
+                    pricingState.resetDevexReference()
                     reducedPricing.clear()
                     progress.dualIterations--
                     continue
@@ -295,7 +299,7 @@ internal class DualSimplexPhase(
                         SimplexBasisRefactor.BASIS_CHANGED -> return DualPhaseResult.RESTART
                         SimplexBasisRefactor.FAILED -> return DualPhaseResult.FAILED
                     }
-                    pricingState.resetReference()
+                    pricingState.resetDevexReference()
                     reducedPricing.clear()
                     progress.dualIterations-- // recovery is not a pivot and consumes no iteration allowance
                     continue
@@ -346,7 +350,14 @@ internal class DualSimplexPhase(
             }
             flipPassedBreakpoints(elig, choice.flipCount)
             if (choice.ministep) observations.lastHarrisMinistepSelections++
-            pricingState.update(spike, r)
+            if (pricingState.steepestEdge) {
+                val tau = if (spike.count > 1) operations.weightFtran(pivotRow) else null
+                if (pricingState.updateDse(spike, tau, r, trueWeight, pivotRowNorm)) {
+                    leavingPricing.begin(carryValues)
+                }
+            } else {
+                pricingState.updateDevex(spike, r)
+            }
             val dualStep = maxOf(0.0, ratioBuf[q])
             progressTrace?.step(if (!artificialBounds.active) SimplexPhase.DUAL else SimplexPhase.BOXED_DUAL,
                 dualStep, tolerance)
@@ -383,7 +394,7 @@ internal class DualSimplexPhase(
                     }
                 }
                 PivotFold.REBUILT, PivotFold.RESIDUAL_REBUILT -> {
-                    pricingState.resetReference()
+                    pricingState.resetDevexReference()
                     reducedPricing.clear()
                 }
                 PivotFold.BASIS_CHANGED -> return DualPhaseResult.RESTART
