@@ -39,6 +39,7 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
@@ -888,5 +889,48 @@ class LinearTest {
                 assertTrue(enabled.refutingFactors.contains(0))
             }
         }
+    }
+
+    @Test
+    fun `exact mixed rows with boolean terms should hash under focal colour ids without overflowing term refs`() {
+        val wide = parseBigInt("100000000000000000000")
+        for (scale in listOf(BIG_ONE, wide)) {
+            val coeff = BigFraction.of(scale, BIG_ONE)
+            val row = Linear.exact(
+                intArrayOf(
+                    Term.ofLit(Lit.make(0, true)),
+                    Term.ofLit(Lit.make(1, true)),
+                    Term.ofIntVar(0),
+                    Term.ofIntVar(1),
+                ),
+                listOf(coeff, coeff, coeff, coeff),
+                LinearOp.LE,
+                coeff,
+            )
+            val focalColour = 1_000_000_000
+            val firstBoolFocal = VarRemap(intArrayOf(focalColour, 0), intArrayOf(1, 1))
+            val secondBoolFocal = VarRemap(intArrayOf(0, focalColour), intArrayOf(1, 1))
+            val firstIntFocal = VarRemap(intArrayOf(0, 0), intArrayOf(focalColour, 1))
+            val secondIntFocal = VarRemap(intArrayOf(0, 0), intArrayOf(1, focalColour))
+
+            assertEquals(row.remapStructuralHash(firstBoolFocal), row.remapStructuralHash(secondBoolFocal))
+            assertEquals(row.remapStructuralHash(firstIntFocal), row.remapStructuralHash(secondIntFocal))
+        }
+    }
+
+    @Test
+    fun `exact mixed rows should match remapped keys when aliased boolean terms cancel`() {
+        val row = Linear.exact(
+            intArrayOf(Term.ofLit(Lit.make(0, true)), Term.ofLit(Lit.make(1, true)), Term.ofIntVar(0)),
+            listOf(BigFraction.ONE, BigFraction.ofLong(-1), BigFraction.ofLong(2)),
+            LinearOp.LE,
+            BigFraction.ofLong(5),
+        )
+        val cancelBools = VarRemap(intArrayOf(0, 0), intArrayOf(1))
+        val mergeBools = VarRemap(intArrayOf(2, 1), intArrayOf(0))
+
+        assertEquals(row.remap(cancelBools).structuralKey().hashCode(), row.remapStructuralHash(cancelBools))
+        assertEquals(row.remap(mergeBools).structuralKey().hashCode(), row.remapStructuralHash(mergeBools))
+        assertFailsWith<IllegalArgumentException> { row.remap(VarRemap(intArrayOf(-1, 0), intArrayOf(0))) }
     }
 }
