@@ -3,6 +3,7 @@ package com.eignex.klause.bench.metric
 import com.eignex.klause.bench.catalog.Format
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -115,5 +116,181 @@ class InstanceClassifierTest {
 
         assertEquals(setOf("mip", "linear-real"), InstanceClassifier.fromSource(Format.MPS, mixed).themes)
         assertEquals(setOf("mip"), InstanceClassifier.fromSource(Format.MPS, integer).themes)
+    }
+
+    @Test
+    fun `finite domain minizinc and xcsp3 models without globals classify as finite-cp`() {
+        val mzn = """
+            % include "globals.mzn"; % increasing(x)
+            array[1..4] of var 1..4: x;
+            constraint sum(x) = 10;
+            solve satisfy;
+        """.trimIndent()
+        val xcsp = """
+            <instance format="XCSP3" type="COP">
+              <variables><array id="x" size="[4]">0..5</array></variables>
+              <constraints><sum><list>x[]</list><condition>(eq,10)</condition></sum></constraints>
+            </instance>
+        """.trimIndent()
+
+        assertEquals(setOf("finite-cp"), InstanceClassifier.fromSource(Format.MINIZINC, mzn).themes)
+        assertEquals(setOf("finite-cp"), InstanceClassifier.fromSource(Format.XCSP3, xcsp).themes)
+    }
+
+    @Test
+    fun `minizinc file classification follows local includes and recognizes global variants`() {
+        val dir = Files.createTempDirectory("mzn-classify").toFile()
+        try {
+            dir.resolve("shared.mzn.model").writeText(
+                "var int: total;\nconstraint global_cardinality_closed([total], [1], [0], [1]);\n",
+            )
+            val main = dir.resolve("case.mzn").apply {
+                writeText("include \"shared.mzn.model\";\nconstraint total >= 0;\n")
+            }
+
+            val features = InstanceClassifier.classifyFile(Format.MINIZINC, main)
+
+            assertEquals("global", features.structure)
+            assertEquals(setOf("globals", "open-int"), features.themes)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `mps models with integer bounds but no INTORG markers classify as mip`() {
+        val mps = """
+            NAME bnd
+            ROWS
+             N obj
+            COLUMNS
+                x obj 1
+                y obj 2
+            BOUNDS
+             BV BND x
+            ENDATA
+        """.trimIndent()
+        val pureInt = mps.replace("    y obj 2\n", "")
+
+        assertEquals("MIP", InstanceClassifier.fromSource(Format.MPS, mps).logic)
+        assertEquals(setOf("mip", "linear-real"), InstanceClassifier.fromSource(Format.MPS, mps).themes)
+        assertEquals(setOf("mip"), InstanceClassifier.fromSource(Format.MPS, pureInt).themes)
+    }
+
+    @Test
+    fun `mps models with unquoted INTORG and INTEND markers classify as mip`() {
+        val mps = """
+            NAME unquoted
+            ROWS
+             N obj
+            COLUMNS
+                M0 MARKER INTORG
+                x obj 1
+                M1 MARKER INTEND
+                y obj 2
+            ENDATA
+        """.trimIndent()
+        val pureInt = mps.replace("    y obj 2\n", "")
+
+        assertEquals("MIP", InstanceClassifier.fromSource(Format.MPS, mps).logic)
+        assertEquals(setOf("mip", "linear-real"), InstanceClassifier.fromSource(Format.MPS, mps).themes)
+        assertEquals(setOf("mip"), InstanceClassifier.fromSource(Format.MPS, pureInt).themes)
+    }
+
+    @Test
+    fun `smtlib scripts with ALL or omitted logic infer themes from declared sorts and operations`() {
+        val nia = "(set-logic ALL)\n(declare-const x Int)\n(assert (= (* x x) 2))\n(check-sat)"
+        val powNia = "(set-logic ALL)\n(declare-const x Int)\n(assert (= (^ x 3) 27))\n(check-sat)"
+        val nra = "(set-logic ALL)\n(declare-const x Real)\n(assert (= (exp x) 2))\n(check-sat)"
+        val lra = "(declare-const x Real)\n(assert (>= x 1))\n(check-sat)"
+        val sat = "(declare-const b Bool)\n(assert b)\n(check-sat)"
+
+        assertEquals(setOf("open-int", "nonlinear-int"), InstanceClassifier.fromSource(Format.SMTLIB, nia).themes)
+        assertEquals(setOf("open-int", "nonlinear-int"), InstanceClassifier.fromSource(Format.SMTLIB, powNia).themes)
+        assertEquals(setOf("nonlinear-real"), InstanceClassifier.fromSource(Format.SMTLIB, nra).themes)
+        assertEquals(setOf("linear-real"), InstanceClassifier.fromSource(Format.SMTLIB, lra).themes)
+        assertEquals(setOf("sat"), InstanceClassifier.fromSource(Format.SMTLIB, sat).themes)
+    }
+
+    @Test
+    fun `deterministic formats classify without reading source bytes`() {
+        assertEquals(setOf("sat"), InstanceClassifier.classifyDeclared(Format.DIMACS, "satlib-ais")?.themes)
+        assertEquals(setOf("maxsat"), InstanceClassifier.classifyDeclared(Format.WCNF, "mse24-exact-weighted")?.themes)
+        assertEquals(setOf("pb"), InstanceClassifier.classifyDeclared(Format.OPB, "pb-comp-2025")?.themes)
+        assertEquals(
+            setOf("arrays", "bitvectors"),
+            InstanceClassifier.classifyDeclared(Format.SMTLIB, "smtlib-qf_abv")?.themes,
+        )
+    }
+
+    @Test
+    fun `ampl nl reads integrality from discrete variable header line`() {
+        val continuous = """
+            g3 2 1 0	# problem simple
+             2 1 1 0 0	# vars, constraints, objectives, ranges, eqns
+             0 0	# nonlinear constraints, objectives
+             0 0	# network constraints
+             0 0 0	# nonlinear vars
+             0 0 0 1	# linear network variables; functions; arith, flags
+             0 0 0 0 0	# discrete variables: binary, integer, nonlinear
+        """.trimIndent()
+        val mixedInt = continuous.replace(" 0 0 0 0 0\t#", " 1 0 0 0 0\t#")
+
+        assertEquals("LP", InstanceClassifier.fromSource(Format.AMPL_NL, continuous).logic)
+        assertEquals(setOf("linear-real"), InstanceClassifier.fromSource(Format.AMPL_NL, continuous).themes)
+        assertEquals("MIP", InstanceClassifier.fromSource(Format.AMPL_NL, mixedInt).logic)
+        assertEquals(setOf("mip", "linear-real"), InstanceClassifier.fromSource(Format.AMPL_NL, mixedInt).themes)
+    }
+
+    @Test
+    fun `lp distinguishes general constraints nonlinear sections and integer variable headers`() {
+        val nonlinearLp = """
+            Subject To
+            Bounds
+             1.5 <= x <= 2.5
+            General Constraints
+             y = POW ( x ^ 0.1 )
+            End
+        """.trimIndent()
+        val linearLp = """
+            Minimize
+             x + y
+            Subject To
+             x + y >= 1
+            End
+        """.trimIndent()
+        val mixedInt = """
+            Maximize
+            Subject To
+            Generals x
+            End
+        """.trimIndent()
+        val namedRowLp = """
+            Minimize
+             x + y
+            Subject To
+             gen: x + y >= 1
+            End
+        """.trimIndent()
+        val nonlinearMip = """
+            Maximize
+            Subject To
+            Generals
+             x
+            Nonlinear Objective
+             ( POW , -1 , -1 ) ( VARIABLE , x , 0 ) ( VARIABLE , y , 0 )
+            End
+        """.trimIndent()
+
+        assertEquals("LP", InstanceClassifier.fromSource(Format.LP, nonlinearLp).logic)
+        assertEquals(setOf("nonlinear-real"), InstanceClassifier.fromSource(Format.LP, nonlinearLp).themes)
+        assertEquals("LP", InstanceClassifier.fromSource(Format.LP, linearLp).logic)
+        assertEquals(setOf("linear-real"), InstanceClassifier.fromSource(Format.LP, linearLp).themes)
+        assertEquals("LP", InstanceClassifier.fromSource(Format.LP, namedRowLp).logic)
+        assertEquals(setOf("linear-real"), InstanceClassifier.fromSource(Format.LP, namedRowLp).themes)
+        assertEquals("MIP", InstanceClassifier.fromSource(Format.LP, mixedInt).logic)
+        assertEquals(setOf("mip", "linear-real"), InstanceClassifier.fromSource(Format.LP, mixedInt).themes)
+        assertEquals("MIP", InstanceClassifier.fromSource(Format.LP, nonlinearMip).logic)
+        assertEquals(setOf("mip", "nonlinear-real"), InstanceClassifier.fromSource(Format.LP, nonlinearMip).themes)
     }
 }
