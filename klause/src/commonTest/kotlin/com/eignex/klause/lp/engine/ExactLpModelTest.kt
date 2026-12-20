@@ -31,6 +31,21 @@ class ExactLpModelTest {
     }
 
     @Test
+    fun `Long projection respects signed limits and preserves IEEE provenance`() {
+        val min = BigFraction.ofLong(Long.MIN_VALUE)
+        val max = BigFraction.ofLong(Long.MAX_VALUE)
+        assertEquals(Long.MIN_VALUE, ExactLpNumber.of(min).integerModelLong())
+        assertEquals(Long.MAX_VALUE, ExactLpNumber.of(max).integerModelLong())
+        assertNull(ExactLpNumber.of(min - BigFraction.ONE).exactLong())
+        assertNull(ExactLpNumber.of(max + BigFraction.ONE).exactLong())
+        assertNull(ExactLpNumber.ofIeee(0.5).exactLong())
+        assertNull(ExactLpNumber.ofIeee(-Long.MIN_VALUE.toDouble()).exactLong())
+        val ieeeMin = ExactLpNumber.ofIeee(Long.MIN_VALUE.toDouble())
+        assertEquals(Long.MIN_VALUE, ieeeMin.exactLong())
+        assertNull(ieeeMin.integerModelLong())
+    }
+
+    @Test
     fun `invalid matrix row indices should be rejected`() {
         val one = ExactLpNumber.of(1L)
         val column = ExactLpColumn(ExactLpBounds())
