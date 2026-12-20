@@ -365,7 +365,7 @@ class ArgminJumpTest {
             numIntVars = 0,
             intDomains = emptyArray(),
             factors = arrayOf<Factor>(
-                Linear(longArrayOf(), intArrayOf(), doubleArrayOf(2.0), intArrayOf(0), LinearOp.EQ, 35.0),
+                Linear(longArrayOf(), intArrayOf(), doubleArrayOf(2.0), intArrayOf(0), LinearOp.EQ, 35L),
             ),
             numRealVars = 1,
             realLower = doubleArrayOf(0.0),
