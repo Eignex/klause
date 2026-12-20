@@ -253,14 +253,34 @@ class IndependentFiniteComponentsTest {
         val cost = LinearObjective(intCoefficients = longArrayOf(1, 2, 3, 4))
         val shape = FiniteSolveShape(problem, true, false, null, cost, null, null)
         val clock = TestTimeSource()
-        val deadline = ExecutionControl.until(clock.markNow() + 10.seconds)
+        val end = clock.markNow() + 9.seconds
+        var deadlineReads = 0
+        var justReadDeadline = false
+        var expiredSlice = false
+        val deadline = object : ExecutionControl() {
+            override fun isCancelled(): Boolean {
+                if (!expiredSlice && justReadDeadline && deadlineReads >= 2) {
+                    expiredSlice = true
+                    clock += 4.seconds
+                }
+                justReadDeadline = false
+                return end.hasPassedNow()
+            }
+
+            override fun deadline() = end.also {
+                deadlineReads++
+                justReadDeadline = true
+            }
+        }
         val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioArms = 2).finiteRequest(
             shape, FiniteEngine.MIXED, presolveConfig = PresolveConfig.NONE,
+            executionOptions = ExecutionOptions(ExecutionOption.reproducible(true)),
             cancellation = deadline, randomSeed = 17L,
         )
 
         val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}))
 
+        assertTrue(expiredSlice)
         val outcome = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
         assertEquals(FiniteSolveVerdict.OPTIMAL, outcome.verdict)
         assertEquals(8L, cost.evaluateLong(assertNotNull(outcome.bestSample)))
