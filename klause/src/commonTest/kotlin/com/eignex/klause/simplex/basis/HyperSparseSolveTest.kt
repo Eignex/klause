@@ -201,4 +201,48 @@ class HyperSparseSolveTest {
         }
         solver.close()
     }
+
+    @Test
+    fun `triangular solve should handle endpoint interior and omitted diagonals`() {
+        val unitUpper = SparseMatrix.ofColumns(
+            3,
+            3,
+            listOf(emptyList(), listOf(0 to 2.0), listOf(0 to -1.0, 1 to 3.0, 2 to 1.0)),
+        )
+        val unitWork = BasisWorkspace(3).apply {
+            set(0, 5.0)
+            set(1, 7.0)
+            set(2, 2.0)
+        }
+        HyperSparseSolve(unitUpper, lower = false, unitDiagonal = true, densityThreshold = 1.0).solve(unitWork, 0.0)
+        assertEquals(2.0, unitWork.values[2], 1e-12)
+        assertEquals(1.0, unitWork.values[1], 1e-12)
+        assertEquals(5.0, unitWork.values[0], 1e-12)
+
+        val permuted = BasisTriangularMatrix(
+            SparseMatrix.ofColumns(
+                3,
+                3,
+                listOf(
+                    listOf(0 to 2.0, 2 to 1.0),
+                    listOf(0 to 1.0, 1 to 4.0, 2 to 3.0),
+                    listOf(2 to 5.0),
+                ),
+            ),
+        ).apply { setOrder(intArrayOf(1, 0, 2)) }
+        val permWork = BasisWorkspace(3).apply {
+            set(0, 5.0)
+            set(1, 8.0)
+            set(2, 16.0)
+        }
+        HyperSparseSolve(permuted, lower = true, unitDiagonal = false, densityThreshold = 1.0).solve(permWork, 0.0)
+        assertEquals(2.0, permWork.values[1], 1e-12)
+        assertEquals(1.5, permWork.values[0], 1e-12)
+        assertEquals(1.7, permWork.values[2], 1e-12)
+
+        val missingDiag = SparseMatrix.ofColumns(2, 2, listOf(emptyList(), listOf(1 to 2.0)))
+        val failWork = BasisWorkspace(2).apply { set(0, 1.0) }
+        HyperSparseSolve(missingDiag, lower = true, unitDiagonal = false, densityThreshold = 1.0).solve(failWork, 0.0)
+        assertFailsWith<BasisArithmeticException> { failWork.requireFinite() }
+    }
 }
