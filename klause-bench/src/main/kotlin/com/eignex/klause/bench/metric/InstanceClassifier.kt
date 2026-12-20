@@ -102,7 +102,10 @@ internal object InstanceClassifier {
 
     private val MPS_INTORG_REGEX = Regex("""\bINTORG\b""")
     private val MPS_INTEGER_BOUNDS = setOf("BV", "LI", "UI")
-    private val LP_INTEGER_REGEX = Regex("""(?im)^\s*(?:generals?|integers?|binaries|bin|semi-?continuous|semis?)\b""")
+    private val LP_INTEGER_HEADERS = setOf(
+        "general", "generals", "gen", "integer", "integers", "binary", "binaries", "bin",
+        "semi-continuous", "semicontinuous", "semis", "semi",
+    )
     private val WHITESPACE_REGEX = Regex("""\s+""")
 
     // Deterministic features that depend only on format and collection identity, needing no source bytes.
@@ -438,7 +441,11 @@ internal object InstanceClassifier {
     }
 
     private fun lp(fmt: String, text: String): InstanceFeatures {
-        val logic = if (LP_INTEGER_REGEX.containsMatchIn(text)) "MIP" else "LP"
+        val hasIntegerSection = text.lineSequence().any { raw ->
+            val header = raw.substringBefore('\\').trim().lowercase()
+            header in LP_INTEGER_HEADERS
+        }
+        val logic = if (hasIntegerSection) "MIP" else "LP"
         return InstanceFeatures(fmt, "arithmetic", 0, 0, boolHeavy = false, logic = logic)
     }
 

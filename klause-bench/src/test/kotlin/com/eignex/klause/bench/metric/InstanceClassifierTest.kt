@@ -221,4 +221,28 @@ class InstanceClassifierTest {
         assertEquals("MIP", InstanceClassifier.fromSource(Format.AMPL_NL, mixedInt).logic)
         assertEquals(setOf("mip", "linear-real"), InstanceClassifier.fromSource(Format.AMPL_NL, mixedInt).themes)
     }
+
+    @Test
+    fun `lp distinguishes general constraints from integer variable headers`() {
+        val continuous = """
+            Subject To
+            Bounds
+             1.5 <= x <= 2.5
+            General Constraints
+             y = POW ( x ^ 0.1 )
+            End
+        """.trimIndent()
+        val mixedInt = """
+            Maximize
+            Subject To
+            Generals
+             x
+            End
+        """.trimIndent()
+
+        assertEquals("LP", InstanceClassifier.fromSource(Format.LP, continuous).logic)
+        assertEquals(setOf("linear-real"), InstanceClassifier.fromSource(Format.LP, continuous).themes)
+        assertEquals("MIP", InstanceClassifier.fromSource(Format.LP, mixedInt).logic)
+        assertEquals(setOf("mip", "linear-real"), InstanceClassifier.fromSource(Format.LP, mixedInt).themes)
+    }
 }
