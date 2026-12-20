@@ -478,7 +478,8 @@ model; all original factors and source checks remain.
 Guard changes activate difference edges with reversible state. Paths can
 tighten finite task or rectangle extents when affine definitions link them
 to graph endpoints. The corresponding defining rows and path guards remain
-premises of the deduction.
+premises of the deduction. Each shortest-path query marks the live endpoints
+in its own scratch before the caller reuses the endpoint list.
 
 ### Selected propagation projections
 
@@ -498,6 +499,8 @@ tuple support and diagram reachability stay state-owned.
 Inverse channels and unguarded affine integer `AllDifferent` can project support
 onto a bipartite graph. Mirrored and translated deductions use original-coordinate
 explanations and retain sound bounds filtering when complete matching is unavailable.
+Affine matchings share bounded adjacency storage within a search state. Each
+matching rebuilds its edges and saves independent Hall witnesses for explanations.
 
 Extensional support ordering (`val-selector=max-sd`) derives candidate priorities
 from current table or diagram support. The `propagation-guided` recipe can instead

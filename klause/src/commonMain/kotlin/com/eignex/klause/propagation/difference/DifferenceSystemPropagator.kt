@@ -517,7 +517,7 @@ internal class DifferenceSystemPropagator(
 
     private fun refuteBySearch(state: PropagationState, session: Session, v: Int, visits: ExecutionControl): Boolean {
         val graph = session.graph
-        graph.shortestPathsFrom(v, session.pendingTails.toIntArray(), visits)
+        graph.shortestPathsFrom(v, session.pendingTails, visits)
         for (k in 0 until session.pending.size) {
             val e = session.pending[k]
             if (state.litTruth(session.guards[e]) != null) continue // an earlier refutation in this sweep decided it

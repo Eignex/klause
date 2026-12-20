@@ -149,7 +149,7 @@ private fun reginFallbackFilter(
 
     // Matched value→var, unmatched var→value; variables are nodes 0 until n, values after.
     val total = n + numValues
-    val (adj, radj) = cache?.graphBuffers(total)
+    val (adj, radj) = cache?.graph?.buffers(total)
         ?: (Array(total) { IntArrayList() } to Array(total) { IntArrayList() })
     for (i in 0 until n) {
         for (vid in valuesPerVar[i]) {
@@ -273,11 +273,19 @@ internal class ReginCache {
         return cur
     }
 
-    // Reused adjacency buffers: fresh lists were the dominant per-fire allocation. They hold no level state.
+    val graph = ReginGraphScratch()
+
+    // The Hall violator of the latest propagate failure, read right after by the analyzer. It lives in the
+    // per-session cache, not the factor, so workers sharing one Problem never read another session's reason.
+    var conflictVars: IntArray? = null
+}
+
+// Only the first total rows are live. Edges are rebuilt on every borrow, including after undo.
+internal class ReginGraphScratch {
     private var adjBuf: Array<IntArrayList> = emptyArray()
     private var radjBuf: Array<IntArrayList> = emptyArray()
 
-    fun graphBuffers(total: Int): Pair<Array<IntArrayList>, Array<IntArrayList>> {
+    fun buffers(total: Int): Pair<Array<IntArrayList>, Array<IntArrayList>> {
         if (adjBuf.size < total) {
             val oldA = adjBuf
             val oldR = radjBuf
@@ -290,10 +298,6 @@ internal class ReginCache {
         }
         return adjBuf to radjBuf
     }
-
-    // The Hall violator of the latest propagate failure, read right after by the analyzer. It lives in the
-    // per-session cache, not the factor, so workers sharing one Problem never read another session's reason.
-    var conflictVars: IntArray? = null
 }
 
 // Matching and SCC labels on the undo trail, so a backtrack restores them in O(changes). Variable i is

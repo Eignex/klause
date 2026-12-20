@@ -11,6 +11,7 @@ import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.subExactOrNull
 
@@ -30,6 +31,7 @@ internal class IntegerDifferenceGuards private constructor(
     private val bucketEdge = IntArray(base.edges.count { it.guard != DifferenceEdge.ALWAYS })
     private val active = BooleanArray(base.edges.size)
     private val potential = LongArray(base.numNodes)
+    private val needed = IntArrayList()
     private val scratch = DifferencePathScratch(base.numNodes)
     private val graph = DifferencePathEdges(source, target, weights, adjacencyStart, adjacencyEdge)
     private var cursor = 0
@@ -153,12 +155,14 @@ internal class IntegerDifferenceGuards private constructor(
             if (first == end) continue
             stop.charge((end - first) * 2L)
             if (forcePoll()) return ComponentResult.Indeterminate
-            val needed = IntArray(end - first) { source[bucketEdge[first + it]] }
+            needed.clear()
             var open = false
             for (visit in first until end) {
                 stop.charge(1)
                 if (stop()) return ComponentResult.Indeterminate
-                if (context.boolValue(Lit.variable(base.edges[bucketEdge[visit]].guard)) == null) open = true
+                val edge = bucketEdge[visit]
+                needed.add(source[edge])
+                if (context.boolValue(Lit.variable(base.edges[edge].guard)) == null) open = true
             }
             if (!open) continue
             heads++
