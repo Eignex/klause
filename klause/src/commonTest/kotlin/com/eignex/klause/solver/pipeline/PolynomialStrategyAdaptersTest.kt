@@ -399,4 +399,29 @@ class PolynomialStrategyAdaptersTest {
             assertTrue(assertIs<SolveResult.Sat>(result).assignment.boolValue(0))
         }
     }
+
+    @Test
+    fun `mixed polynomial portfolio should run only complete search without free discrete variables`() {
+        val pureReal = SmtLibPolynomial.parse(
+            "(declare-const x Real) (assert (= (* x x) 2))",
+        ).realSource().pipelineRequest()
+        val fixedDiscrete = Problem(
+            numBoolVars = 0,
+            numIntVars = 1,
+            intDomains = arrayOf(IntDomain(1, 1)),
+            factors = arrayOf(Product.mixed(0, 0, 0)),
+            numRealVars = 1,
+            realLower = doubleArrayOf(1.0),
+            realUpper = doubleArrayOf(1.0),
+        ).pipelineRequest()
+
+        for (request in listOf(pureReal, fixedDiscrete)) {
+            val result = assertIs<OpenTheoryResult.Sat>(
+                OpenTheoryPipeline.execute(request, engine = FiniteEngine.MIXED).result,
+            )
+
+            assertNotNull(result.assignment.algebraicRealValue(0))
+            assertEquals(1, result.stats.portfolio.arms.size)
+        }
+    }
 }

@@ -6,12 +6,17 @@ import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.propagation.PropagationResult
+import com.eignex.klause.propagation.bake
+import com.eignex.klause.propagation.baked
+import com.eignex.klause.propagation.conditionedRoot
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.util.ExecutionControl
+import kotlin.coroutines.cancellation.CancellationException
 
 /** Finite strategy controls for polynomial satisfaction and finite-objective optimization. */
 data class PolynomialStrategyParams(
@@ -72,12 +77,49 @@ internal class PolynomialStrategyAdapters(
         localSearch = slot.localSearch(params.localSearch),
     )
 
+    private fun hasFreeDiscreteVars(): Boolean {
+        if (model.finite.numBoolVars == 0 && model.finite.numIntVars == 0) return false
+        val conditioned = if (cancellation()) {
+            null
+        } else {
+            val baked = plan.finiteFactorProjections?.let { selected ->
+                model.finite.bake(selected.forEngineView(model.finite), cancellation)
+            } ?: model.finite.bake(cancellation)
+            if (params.assumptions.isEmpty && params.assumptions.deductions.isEmpty) {
+                baked
+            } else {
+                try {
+                    baked.conditionedRoot(params.assumptions, cancellation)
+                } catch (_: CancellationException) {
+                    null
+                }
+            }
+        }
+        val root = conditioned?.baked as? PropagationResult.Implied
+        return conditioned == null || (
+            root != null && (
+                conditioned.rootIntDomainsInPlace.any { it.min != it.max } ||
+                    (0 until conditioned.numBoolVars).any { root.boolValueOrNull(it) == null }
+                )
+            )
+    }
+
     private fun portfolio(engine: FiniteEngine, objective: LinearObjective? = null): PortfolioInvocation {
         val identity = ModelIdentity.of(model.source, objective)
         val binding = EngineInvocation(plan, identity, objective, sourceAssumptions = params.assumptions)
         val operation = if (objective == null) ExecutionOperation.SATISFY else ExecutionOperation.OPTIMIZE
         val admitted = plan.capabilities.admission(engine, operation).arms
-        val factories = admitted.map { strategy ->
+        // Heuristic arms only explore the finite projection; without free discrete variables they repeat
+        // the complete arm's single polynomial check without resumable progress.
+        val selected = if (engine == FiniteEngine.MIXED &&
+            ExecutionStrategy.COMPLETE in admitted &&
+            !hasFreeDiscreteVars()
+        ) {
+            listOf(ExecutionStrategy.COMPLETE)
+        } else {
+            admitted
+        }
+        val factories = selected.map { strategy ->
             val arm = when (strategy) {
                 ExecutionStrategy.COMPLETE -> 0
                 ExecutionStrategy.LOCAL_SEARCH -> 1
