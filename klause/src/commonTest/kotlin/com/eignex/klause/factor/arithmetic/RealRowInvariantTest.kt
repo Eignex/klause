@@ -11,7 +11,7 @@ import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.result.SolveResult
+import com.eignex.klause.solver.SolveResult
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -50,7 +50,7 @@ class RealRowInvariantTest {
             realCoeffs = doubleArrayOf(),
             op = LinearOp.LE,
             bound = 1.0,
-            boolLits = intArrayOf(Lit.pos(0)),
+            boolLits = intArrayOf(Lit.make(0, true)),
             boolCoeffs = doubleArrayOf(1.0000000001),
         )
         val repairable = Problem(1, 0, emptyArray(), arrayOf(row))
@@ -62,7 +62,7 @@ class RealRowInvariantTest {
         val sat = assertIs<SolveResult.Sat>(repaired)
         assertFalse(sat.assignment.boolValue(0))
 
-        val forced = Problem(1, 0, emptyArray(), arrayOf(row, Clause(intArrayOf(Lit.pos(0)))))
+        val forced = Problem(1, 0, emptyArray(), arrayOf(row, Clause(intArrayOf(Lit.make(0, true)))))
         val forcedResult = LocalSearchSolver(forced.bake()).solve(
             LocalSearchParams(initialAssignment = initial, maxFlips = 100, randomSeed = 1),
         )
@@ -98,7 +98,7 @@ class RealRowInvariantTest {
             realCoeffs = doubleArrayOf(),
             op = LinearOp.LE,
             bound = 1.0,
-            boolLits = intArrayOf(Lit.pos(0), Lit.pos(1)),
+            boolLits = intArrayOf(Lit.make(0, true), Lit.make(1, true)),
             boolCoeffs = doubleArrayOf(1.0, 1e-17),
         )
         val source = Problem(2, 0, emptyArray(), arrayOf(row))
