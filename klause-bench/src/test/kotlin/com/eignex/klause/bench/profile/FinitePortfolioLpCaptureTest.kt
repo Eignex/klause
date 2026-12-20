@@ -1,7 +1,20 @@
 package com.eignex.klause.bench.profile
 
 import com.eignex.klause.bench.metric.sha256
+import com.eignex.klause.ir.LinearSourceObjective
+import com.eignex.klause.ir.LinearSourceProblem
+import com.eignex.klause.ir.LinearSourceTerm
+import com.eignex.klause.ir.LinearSourceVariable
+import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.lp.bounding.LpEmphasis
+import com.eignex.klause.solver.pipeline.ExecutionOperation
+import com.eignex.klause.solver.pipeline.ExecutionOptions
+import com.eignex.klause.solver.pipeline.FiniteEngine
+import com.eignex.klause.solver.pipeline.SourceAttachment
+import com.eignex.klause.solver.pipeline.SourceExecutionRequest
+import com.eignex.klause.solver.pipeline.SourceSetup
+import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
@@ -680,8 +693,7 @@ class FinitePortfolioLpCaptureTest {
 
         val parameters = FinitePortfolioLpCapture.parameters(options)
 
-        assertEquals(listOf("companion-active-ms=4000",
-            "source-incumbent-completion=$handoff", "portfolio-progress=true",
+        assertEquals(listOf("companion-active-ms=4000", "portfolio-progress=true",
             "phase-retention=0.25", "reseed-stale-threshold=3",
             "portfolio-proof-share=0.5"), parameters)
     }
@@ -698,7 +710,7 @@ class FinitePortfolioLpCaptureTest {
 
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
-    fun `complete coverage should preserve supported handoff selection`(handoff: Boolean) {
+    fun `complete coverage should retain companion settings without retired parameters`(handoff: Boolean) {
         val options = mapOf("suite" to "unused", "problem" to "unused", "sha256" to "unused",
             "seed" to "1", "handoff" to handoff.toString(), "portfolio-policy" to "complete")
 
@@ -706,7 +718,7 @@ class FinitePortfolioLpCaptureTest {
             it.substringBefore('=') to it.substringAfter('=')
         }
 
-        assertEquals(handoff.toString(), parameters["source-incumbent-completion"])
+        assertNull(parameters["source-incumbent-completion"])
         assertEquals("0.5", parameters["portfolio-proof-share"])
     }
 
@@ -742,8 +754,7 @@ class FinitePortfolioLpCaptureTest {
 
         val parameters = FinitePortfolioLpCapture.parameters(options)
 
-        assertEquals(listOf("companion-active-ms=4000",
-            "source-incumbent-completion=true", "portfolio-progress=false",
+        assertEquals(listOf("companion-active-ms=4000", "portfolio-progress=false",
             "portfolio-proof-share=0.5"), parameters)
     }
 
@@ -759,38 +770,47 @@ class FinitePortfolioLpCaptureTest {
     }
 
     @ParameterizedTest
-    @CsvSource("joint-ordinary,false", "joint-ordinary,true", "joint-handoff,false", "joint-handoff,true")
-    fun `joint capture should forward explicit center progress`(mode: String, enabled: Boolean) {
+    @CsvSource("portfolio,false", "portfolio,true", "joint-before,false", "joint-before,true",
+        "joint-ordinary,false", "joint-ordinary,true", "joint-handoff,false", "joint-handoff,true")
+    fun `capture modes should reject retired center step option`(mode: String, value: String) {
         val options = mapOf("suite" to "unused", "problem" to "unused", "sha256" to "unused",
-            "seed" to "1", "handoff" to "true", "capture-mode" to mode)
-        val expected = FinitePortfolioLpCapture.parameters(options) + "source-refutation-center-step=$enabled"
-
-        val parameters = FinitePortfolioLpCapture.parameters(
-            options + ("source-refutation-center-step" to enabled.toString()))
-
-        assertEquals(expected, parameters)
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = ["yes", "1", "TRUE"])
-    fun `ordinary joint capture should reject invalid center progress values`(value: String) {
-        val options = mapOf("suite" to "unused", "problem" to "unused", "sha256" to "unused",
-            "seed" to "1", "handoff" to "true", "capture-mode" to "joint-ordinary",
+            "seed" to "1", "handoff" to "true", "capture-mode" to mode,
             "source-refutation-center-step" to value)
 
         assertFailsWith<IllegalArgumentException> { FinitePortfolioLpCapture.parameters(options) }
     }
 
     @ParameterizedTest
-    @CsvSource("portfolio,false", "portfolio,true", "joint-before,false", "joint-before,true")
-    fun `other capture modes should reject center progress selection`(mode: String, value: String) {
+    @CsvSource(
+        "portfolio,ordinary,false",
+        "portfolio,retained,false",
+        "portfolio,retained,true",
+        "portfolio,complete,false",
+        "portfolio,complete,true",
+        "joint-before,complete,true",
+        "joint-ordinary,complete,true",
+        "joint-handoff,complete,true",
+    )
+    fun `emitted capture parameters should be accepted by finite source execution`(
+        mode: String,
+        policy: String,
+        handoff: Boolean,
+    ) {
         val options = mapOf("suite" to "unused", "problem" to "unused", "sha256" to "unused",
-            "seed" to "1", "handoff" to "true", "capture-mode" to mode,
-            "source-refutation-center-step" to value)
+            "seed" to "1", "handoff" to handoff.toString(), "capture-mode" to mode, "portfolio-policy" to policy)
+        val source = LinearSourceProblem(
+            listOf(LinearSourceVariable("x", true, SemanticRational.ZERO, SemanticRational.ONE)),
+            emptyList(),
+            LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE))),
+        )
+        val invocation = SourceSetup.prepare(SourceSetupRequest(
+            SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED,
+        ))
 
-        val failure = assertFailsWith<IllegalArgumentException> { FinitePortfolioLpCapture.parameters(options) }
+        val parameters = FinitePortfolioLpCapture.parameters(options)
+        val request = SourceExecutionRequest(invocation, ExecutionOptions.parse(parameters))
 
-        assertTrue(assertNotNull(failure.message).contains("requires joint-ordinary capture"))
+        assertTrue(request.finiteRequest != null)
     }
 
     @ParameterizedTest

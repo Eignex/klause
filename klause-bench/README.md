@@ -116,9 +116,6 @@ no production performance or source-verdict authority.
 `capture-mode=joint-handoff handoff=true` retains the same bounded proposal journal
 with ordinary binary-only admission and the after-incumbent gate enabled. It uses
 fixed repair, complete proof-worker coverage at share 0.5, and quiet logging.
-`source-refutation-center-step=true|false` is accepted in `joint-ordinary` and `joint-handoff` modes
-and forwards the source option to that producer. Omission leaves its default false.
-The existing observation and companion limits apply.
 `capture-guidance=true captures=0` records bounded native guide adoption and branch
 observations without retaining LP queries. The preference flag describes configured
 precedence; it does not compare a counterfactual value order. Last-read scalar cutoffs
@@ -1111,41 +1108,6 @@ exceptions that prevent a final invocation result.
 `param.portfolio-proof-share=0.5..1` sets complete-worker coverage within the same
 incumbent epoch (default `0.5`). Hold reseeding, worker identities and resources
 fixed when comparing shares. Witness-only workers gain no proof authority.
-
-`param.source-incumbent-completion=true` trials advisory discrete incumbent
-completion under the existing numerical and joint-repair companion allowances.
-The default is false. `numericalExternalCompletion*` and
-`jointRepairExternalCompletion*` distinguish attempts, reused declines, retention
-exhaustion and source/objective-checked points; ordinary import/consumption events
-remain the downstream evidence. Recovery counters retain preparation, numerical,
-exact and checking work. Compare source-matched on/off arms without changing the
-admission gate, active lifetime, rewards or coverage. A completed point or a pool
-read alone establishes neither consumption nor a performance benefit.
-`*CompletionOriginalChecked` and `*CompletionExactOriginalChecked` record the
-reconstructed original-source and adjusted objective check before import for
-completed advisory seeds and exact-coordinate seeds, respectively.
-Completed advisory seeds require the original witness check's exact-feasibility
-result. Ordinary tolerance acceptance alone cannot qualify the exact handoff.
-Repair publication uses the same original-source callback when supplied.
-`jointRepairOriginalPublication*` counts checks, acceptance, rejection and unavailable
-checks; their time is included in `jointRepairPublicationNs` and the active cap.
-`*CompletionNanos` includes seed preparation, retained-attempt lookup, exact recovery
-and checking for every call, including reused and failed attempts. It is a subset of
-companion active time. Approximate real seed coordinates guide exact rational
-reconstruction before residual LP completion; reconstruction and original-source
-checking remain charged to the containing funding. A reconstructed point can avoid
-an LP operation, but that alone establishes no source-level benefit.
-`jointRepairCheckedCenterStarts` counts enabled completion's first connected repair
-proposal from a checked pooled center, skipping its all-pinned bootstrap. The first
-proposal frees at most two connected integers under the same repair allowance;
-record completed checked improvements separately from proposal/import counts.
-The first pending checked-center proposal receives continuation behind complete-worker
-coverage within the unchanged companion cap, including root and center preparation
-when a compatible advisory or exact-coordinate incumbent is available. Advisory
-coordinates still require completion and exact original-source checking before use.
-`jointRepairIncumbentPreparationStarts` counts these preparation requests, before
-source checking admits a center. Retain unsuccessful and paused preparation/proposal
-costs; continuation alone establishes no checked progress.
 
 Compare independently checked feasibility and original objectives, routing and
 construction time, worker initialization/segments/active-time retirement, source LP
