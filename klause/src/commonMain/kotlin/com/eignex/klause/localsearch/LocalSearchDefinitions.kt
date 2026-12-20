@@ -8,12 +8,12 @@ internal fun LocalSearchState.applyWithDefinitions(move: Move, affected: IntArra
     propagateInvariants(net, move, affected)
 }
 
-internal fun LocalSearchState.applySteps(move: Move): Sequence<Unit> = sequence {
+internal fun LocalSearchState.applyStepsImpl(move: Move): Sequence<Unit> = sequence {
     check(!probe.active && !moveActive) { "local-search moves cannot be nested" }
     moveActive = true
     trackedMoveStarted = false
     try {
-        applyCoreSteps(this@applySteps, move)
+        applyCoreSteps(this@applyStepsImpl, move)
         val net = invariants
         if (net != null) {
             collectMoveSeeds(move)
@@ -23,14 +23,14 @@ internal fun LocalSearchState.applySteps(move: Move): Sequence<Unit> = sequence 
             if (traversal.prefersNodeScan()) {
                 for (position in 0 until nodes.size) {
                     val idx = nodes[position]
-                    if (values.pending.get(idx)) propagateDefinitionSteps(this@applySteps, net, values, idx)
+                    if (values.pending.get(idx)) propagateDefinitionSteps(this@applyStepsImpl, net, values, idx)
                     if (position % LOCAL_SEARCH_OPERATION_BATCH == 0) yield(Unit)
                 }
             } else {
                 var next = traversal.nextPending(values.pending, 0)
                 while (next >= 0) {
                     val idx = next
-                    propagateDefinitionSteps(this@applySteps, net, values, idx)
+                    propagateDefinitionSteps(this@applyStepsImpl, net, values, idx)
                     next = traversal.nextPending(values.pending, idx + 1)
                     yield(Unit)
                 }

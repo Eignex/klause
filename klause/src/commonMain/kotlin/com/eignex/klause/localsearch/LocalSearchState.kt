@@ -112,6 +112,7 @@ class LocalSearchState private constructor(
 
     /** Buffer that strategies push candidate moves into. */
     val moveSink: MoveSink = MoveSink(assumptions)
+    internal val jumpSink: MoveSink by lazy(LazyThreadSafetyMode.NONE) { MoveSink() }
 
     internal val repairChainDegrees: RepairChainDegrees by lazy(LazyThreadSafetyMode.NONE) { RepairChainDegrees() }
     internal val repairChainFirsts: MoveSink by lazy(LazyThreadSafetyMode.NONE) { MoveSink() }
@@ -411,6 +412,8 @@ class LocalSearchState private constructor(
             moveActive = false
         }
     }
+
+    internal fun applySteps(move: Move): Sequence<Unit> = applyStepsImpl(move)
 
     /**
      * Count of factors whose violation degree increases under a primitive [move]. Compound moves
