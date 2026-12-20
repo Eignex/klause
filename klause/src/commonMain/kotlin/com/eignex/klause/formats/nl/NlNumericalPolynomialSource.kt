@@ -108,6 +108,7 @@ internal class NlNumericalPolynomialSource(
                         }
 
                         is NlNumericalDefinition.PrincipalRoot -> {
+                            // Guarded-off operands need harmless, in-domain inputs for hard graph links.
                             val radicand = lifting.coordinate(capture(definition.radicand))
                             val selected = definition.activeWhen?.let { guard ->
                                 select(scopedPredicate(guard), radicand, zero)

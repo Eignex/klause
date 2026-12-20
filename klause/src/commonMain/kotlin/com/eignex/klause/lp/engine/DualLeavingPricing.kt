@@ -143,6 +143,7 @@ internal class DualLeavingPricing(
     private fun score(row: Int, violation: Double): Double = violation * violation / gamma[row]
 
     companion object {
+        // A sparse violation set benefits from incremental scores; dense sets keep the full scan.
         fun admitsIndex(rows: Int, violations: Int = 0): Boolean =
             rows >= MIN_INDEXED_ROWS && violations <= indexCapacity(rows)
 

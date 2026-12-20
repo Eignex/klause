@@ -32,6 +32,7 @@ internal abstract class AbstractIntDomain(val storage: DomainStorageSettings) : 
         return intDomainFromSurvivors(out.toLongArray(), storage)
     }
 
+    // Splitting runs visits the exclusions and runs, even when the span fits an indexed representation.
     private fun excludeFromRuns(values: LongArray): IntDomain? {
         val runs = runBounds()
         val out = LongArrayList()

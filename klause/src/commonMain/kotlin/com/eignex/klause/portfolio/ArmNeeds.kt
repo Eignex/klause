@@ -110,6 +110,8 @@ internal class ProblemFacts(
                         it.problem.binaryIntegers && it.problem.hasBinaryEqualityObjective(it.objective)
                     } == true,
                 continuousObjective = objective?.realCoefficientValues?.any { it != 0.0 } == true,
+                // A captured binary objective keeps its linear source classification through value
+                // channels and redundant difference propagation, so matching recipes remain eligible.
                 integerLinear = problem.factors.any { it !is SymmetryHandling } && problem.factors.all {
                     if (it is SymmetryHandling || (binaryView && it is DifferenceSystem)) return@all true
                     if (binaryView && it.binaryChannelLiteral() != Lit.NONE) {

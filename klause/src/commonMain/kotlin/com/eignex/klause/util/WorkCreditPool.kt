@@ -14,6 +14,8 @@ internal class WorkCreditPool(val limit: Long?, val concurrency: Concurrency = C
         )
     }
     val spent: Long get() = counter.value
+    // A sibling may hold credit while no reservation can be granted. Exhaustion depends
+    // on settled work, so such contention cannot terminate the containing operation.
     val exhausted: Boolean get() = limit?.let { spent >= it } == true
 
     init {

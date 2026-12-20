@@ -29,6 +29,7 @@ internal class GlobalCardinalityInvariant(
     private val presentGccInvFn: (LocalSearchState, Int) -> Boolean,
 ) : Invariant {
 
+    // Duplicate cover entries constrain the same multiplicity; each original count relation reads that tally.
     private val cover = coverGroups.values
     private val coverIndexByValue = coverGroups.indexByValue
 

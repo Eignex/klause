@@ -3,6 +3,7 @@ package com.eignex.klause.formats.smtlib
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
 
+// Sort structure may be deeply nested; traversal, equality and hashing use work stacks.
 internal fun SmtSort.checkpointStructure(control: ExecutionControl) {
     checkpointStructure { control.polynomialSourceCheckpoint(1) }
 }

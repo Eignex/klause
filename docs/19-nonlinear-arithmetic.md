@@ -59,8 +59,7 @@ Boolean and numeric restrictions.
 Each candidate fixes every original integer coordinate and asks the
 [conditioned polynomial service](#conditioned-theory-service)
 to complete real coordinates and correlated Booleans. Failure refutes only that
-candidate. Wide exponents use compact squaring DAGs, so values such as zero and
-signed units stay checkable without expanding the polynomial degree.
+candidate.
 
 #### Strategies
 
@@ -69,12 +68,11 @@ then widens; these are search choices, never source bounds. Heuristic strategies
 release one coordinate for local repair or two for a block repair, use rounded
 completion proposals, and escape repeated candidates. The public pipeline also uses
 the [shared exact neighborhood hook](12-local-search.md) for LS and adaptive ALNS,
-with up to sixteen integer candidate attempts per callback. Heuristic failure and
+under the callback allowance. Heuristic failure and
 finite candidate exhaustion produce UNKNOWN.
 
 MIXED supplies retained whole-source traversal, LS and ALNS factories to the
-[common invocation](14-portfolio.md). Defaults are 1,024 whole-source candidates,
-256 heuristic moves and 50 ALNS iterations.
+[common invocation](14-portfolio.md).
 
 ### Results and proof authority
 
@@ -175,9 +173,6 @@ procedure.
 
 `SharedPolynomialModel` installs selected polynomial encoders, source bounds and
 private definitions under the [prepared ownership plan](02-model.md#engine-projections-and-factor-capabilities).
-Both factor projections use a per-factor `PolynomialEncodingContext` for coordinate
-validation, conditional definitions and attribution. Each caller supplies its
-integer and real namespace placement and captured fixed-value policy.
 Only finite integers used by encoded equations receive numeric slots; their domains
 and globals remain finite-owned. Clauses keep Boolean disjunctions without numeric
 selectors. Surviving open integers select the
@@ -214,44 +209,12 @@ definitions. A polynomial function compares its result with a coordinate that
 retains the combined polynomial value. The witness checks products and functions
 from the original coordinates and evaluates the objective in source units. Wide
 polynomial values use outward bounds for the source residual check.
-An exponential function adds a private image coordinate over its argument.
-Outward image intervals, tangents and secants constrain that coordinate in each
-float relaxation. A bound on the image can close an open argument side when
-an outward exponential evaluation confirms the proposed inverse bound. The
-original-source check recomputes the image enclosure before testing the result
-tolerance.
-The logarithm uses the same graph with the argument and image exchanged.
-The image must be positive, and each finite positive image endpoint can
-tighten the corresponding argument bound through outward evaluation.
-Equal image coordinates link their exponential arguments by injectivity.
-Outward boxes retain constant operands without rescaling their defining rows.
-For a written logarithm base near one, projecting the difference from one
-retains the scale even when the box for the base includes one.
-AMPL square-root links keep the radicand's domain under its evaluation guard.
-The source point check rebuilds the principal algebraic values from the reported
-declarations. The float frontier bounds an algebraic objective using an outward
-endpoint and publishes the checked value in source units.
-An AMPL exponential or logarithm rebuilds its symbolic value at the reported argument.
-Source row checks retain upper bounds on symbolic residuals, and an objective
-uses the source value's outward endpoint when testing the float optimality gap.
-The numerical source checker increases enclosure precision when cancellation
-obscures a domain or comparison. Outward dyadics bound denominator growth in
-nested arguments and during exponential range reduction. Refinement spends the
-same witness-check allowance and uses at most 128 series terms. A domain or
-comparison that cannot be certified within those limits withholds the witness.
-Circular image bounds use outward quarter-turn reduction and alternating series.
-Sine and cosine include any extrema in the box. Derivative bounds give an affine
-strip over a finite argument interval. Tangent leaves an open image when a pole
-cannot be excluded. Inverse sine and cosine intersect the active argument with
-the closed unit interval. The source checks recompute the circular values from
-the reported coordinates.
-The two-argument arctangent bounds each intersected quadrant using the monotone
-angle at its corners. The acute angle uses a smaller-over-larger ratio, and the
-axis values include the possible signed sides of the cut. A hard strict sign
-excludes its axis while retaining the limiting angle on the permitted side.
-Corner slices can propose a witness, and the frontier can split either argument.
-Source witness enclosures use the cubic correction to bound arctangent when
-its reduced argument is too small to need further series terms.
+Function envelopes retain private argument and image coordinates. Their outward
+bounds and affine strips respect each function's domain and evaluation guard.
+The original-source check rebuilds principal algebraic and symbolic values from
+the reported declarations and certifies residuals with outward enclosures under
+its witness-check allowance. Objectives use their source values and outward
+endpoints to check the numerical gap.
 
 The frontier tightens open sides by optimizing individual columns over the envelope.
 For a square, an upper bound on the lifted result also gives a radius for its operand.
@@ -264,15 +227,10 @@ optimality gap. A box that needs an open side the LP cannot close, or a stop tha
 leaves boxes in the frontier, withholds a completed verdict unless a checked
 improving ray establishes unboundedness.
 
-For a MIP source with affine rows and direct logistic constraints, an unbounded
-objective LP can propose a point and direction. The spatial adapter maps both
-back through the split columns. Source qualification fixes discrete values
-and logistic results, checks original bound sides and affine row slopes, and
-requires strict improvement in the original objective. A checked finite
-anchor starts beyond any zero crossings that could shrink relative row slack.
-Outward bounds on the logistic's displacement from its limiting value cover
-the monotone tail from the anchor. An unavailable or rejected ray leaves the
-ordinary frontier in charge.
+A numerical ray for a source with direct logistic constraints needs original-source
+qualification, including fixed discrete coordinates, source affine slopes and the
+function's bounded displacement along the ray. A declined ray leaves the
+frontier responsible for coverage.
 
 #### Conditioned theory service
 
@@ -290,11 +248,8 @@ Boolean pin and both sides of every numeric query restriction through
 `SearchAtomPremise`; root source relations need no trail literal. Retraction
 invalidates the conditioned bound selection.
 
-Initial deductions use a checkpointed allowance capped at 65,536 work units and
-one quarter of a finite remaining invocation or containing grant. Integer cursor
-initialization supplies the same fraction of its remaining arithmetic allowance.
-Completed atomic LP work is charged before the next stop check. A local decline
-discards partial endpoints and retains exact completion; a containing stop remains terminal.
+Optional initial endpoint deductions use a bounded share of the containing grant.
+A local decline leaves exact completion available. A containing stop is terminal.
 
 #### Certified envelope pruning
 
@@ -305,25 +260,12 @@ operand gives an exact affine relation. Auxiliary columns remain continuous.
 Strict source comparisons remain strict LP rows, and unsupported comparisons
 weaken the relaxation rather than supply a deduction.
 
-A proposal passes the original conditioned polynomial formula before publication.
-For a source-feasible proposal, fixing every nonlinear product column leaves an
-affine fibre. Midpoints of certified feasible LP points center its free source
-coordinates; the centered point passes the complete source formula again.
-An invalid square proposal adds a tangent. Residual product violations can bisect
-a proved finite source interval; both closed children cover their parent, and only
-certified refutations of every child refute that parent. Child envelopes belong
-only to that numeric scope. Refinement and CAD alternate by cumulative work, so
-algebraic witness construction and complete polynomial decisions retain progress.
-An LP advance receives only the work earned by completed reduction and search
-steps. Exhausting that local allowance retires the optional frontier and resumes
-exact completion; a caller stop remains terminal.
-Numerical or representational declines leave exact completion responsible for the
-remaining scope. A bounded exact witness probe precedes LP construction; unresolved
-regions enter envelope pruning before cylindrical projection. The caller's matrix
-ceiling admits envelope rows, refinement and retained spatial windows. Envelope
-consultations debit the enclosing arithmetic ledger across queries, including
-when called through a transcendental relaxation. An optional envelope decline
-leaves exact completion available under the remaining caller allowance.
+Relaxation points supply candidates for the original conditioned formula.
+Refinement adds valid cuts or splits proved boxes into covering children. Envelope
+pruning and CAD share cumulative work, and a local representation or allowance
+decline leaves the exact decision procedure responsible for the remaining scope.
+The caller's matrix and work allowances cover envelope construction, refinement
+and spatial windows, including calls from the transcendental theory.
 
 #### Quadratic strategy execution
 
@@ -349,11 +291,9 @@ exact algebraic values in source objective units and direction. Gap completion s
 without claiming exact attainment. Portfolio admission checks the same gap and source
 scope. Finite-objective polynomial traversal applies the gap through the finite
 search's objective policy. Exact feasibility preserves exact completion on both routes.
-Progress events and incumbent statistics round the exact objective with the same
-bounded binary64 narrowing used for published coordinates, independently of the search budget.
-`solvePolynomialObjectiveImage` optimizes over a conditioned source with the same IR, and `tryConvexPolynomialOptimum` admits affine rows with a quadratic
-objective through the
-[quadratic certificate kernel](22-exact-arithmetic.md#exact-quadratic-certificates).
+The objective-image route also uses the
+[quadratic certificate kernel](22-exact-arithmetic.md#exact-quadratic-certificates)
+when an affine constraint system admits that check.
 
 ### Results and proof authority
 
@@ -394,10 +334,6 @@ storage grows with funded elimination updates. See
 portfolio worker keeps its root preparation between slices; see
 [portfolio preparation](15-portfolio-scheduling.md#polynomial-root-preparation).
 
-The rational definition and support witness heuristics share bounded rational powers
-and scalar admission. Every check and multiplication retains the requesting
-polynomial arithmetic token; each heuristic owns its evaluation and early declines.
-
 #### Invocation ownership
 
 A pipeline request keeps an immutable source snapshot and can be reused; each
@@ -414,16 +350,8 @@ survives a local centering refusal. For quadratic results, final publication can
 reuse the original-source check for the same reduced incumbent. Acceptance of the
 point and authority for an objective bound are checked separately.
 
-Original-source publication retains reconstructed coordinates, completed rounding
-splits and the current neighboring-point traversal between advances. Checks of
-binary64 and decimal coordinates use the same work allowance as reconstruction.
-The optional neighboring-point search has a local stop so recovery can seek a
-different exact point. Its attempts still debit the containing allowance.
-
-Projected source checking retains the completion of any private coordinates
-under the same allowance as the surrounding check. Objective-image traversal
-retains the projection, current fibre and point awaiting exact acceptance. A
-closed check releases the nested query and its scoped relaxation.
+Original-source checking and objective-image traversal retain unfinished work
+within the invocation until a complete reconstructed point can be accepted.
 
 ### Implementation
 
@@ -442,68 +370,33 @@ lifts CAD cells and checks their samples. The pipeline uses
 
 #### Decision procedure
 
-`solveQfNra` normalizes exact polynomials and Boolean structure. Scalar-equivalent
-predicates share truth and complements use opposite truth, with exact negative-scale
-order reversal and distinct strict/weak zero boundaries. Rewrites preserve singular
-fibres, source Boolean identities and numeric predicate order, fold duplicate or
-complementary children and constants, and compact unreachable nodes.
-
-Root reduction substitutes Booleans defined by mandatory numeric equivalences, then
-mandatory total graph equalities into every atom. Opposite weak bounds can establish
-an equality; optional guards and variable-dependent leading coefficients cannot
-justify global elimination. Remaining definitions and condition pins stay enforced.
-Each completed rewrite commits an immutable formula snapshot with its own persistent
-reverse-fibre chain. Representation decline can retain a completed prefix; interrupted
-rewrites publish no snapshot.
-
-Reduction and search retain separate cursors under one allowance, advancing the one
-with less charged work. Search starts at the first committed rewrite or finished
-unchanged formula and survives intermediate commits. A finished different formula,
-or a representation decline with a newer snapshot, can replace its cursor. Only the
-latest snapshot and one search cursor survive; discarded work remains charged and
-regional refutations never transfer across snapshots. A containing stop ends both;
-optional probing keeps one cumulative allowance across retries.
+`solveQfNra` normalizes exact polynomials and Boolean structure, sharing signed
+predicates without merging strict and weak boundaries. Root reductions substitute
+mandatory definitions, retaining reverse reconstruction and source conditions.
+Reduction and search advance under one allowance. Only complete immutable rewrites
+can replace a search snapshot, and regional refutations stay within that snapshot.
 
 The decision procedure has four stages:
 
-1. **Bounded probe.** Necessary sign conditions can refute conjunctive
-   atoms; rational and algebraic repairs propose points. A proposal reconstructs
-   eliminated coordinates and checks the original normalized formula. This optional
-   small-formula prefix has a 65,536-unit slice.
-2. **Boolean regions.** `PolynomialBooleanRegions` enumerates source implicants
-   over Boolean leaves and signed numeric predicates. Numeric assignment/retraction
-   runs exact sign propagation before further decisions. Completed feasible fixpoints
-   extend with appended predicates and rebuild after changed premises; unchanged
-   conjunctions reuse them. A contradiction learns a private exclusion over all
-   assigned numeric premises, valid under any Boolean prefix in that enumerator.
-   Feasible overapproximations and unfinished checks learn nothing. Exclusions stay
-   within the query, condition and snapshot. Incremental gate support follows affected
-   nodes and parents; region capture keeps the first decisive child in source order
-   or all identity children. Separate visited-region exclusions prevent repetition.
-   Neither exclusion kind enters shared learning.
-3. **Reduction and projection.** Ordered remainders simplify predicates modulo
-   retained zero-equality premises. Linear equalities are substituted and linear-only
-   inequality coordinates eliminated. Affine endpoint comparisons can add
-   fewer-variable consequences while retaining original bounds and strictness;
-   variable coefficients are never divided out. Exact convex quadratic certificates
-   can refute conjunctions against affine premises; their anchors supply no witness.
-   `PolynomialProjection` then builds Collins families preserving delineability,
-   repeated roots and vanished leading coefficients. A required equality with a proved
-   nonzero leading coefficient restricts its level to its roots.
-4. **Lifting.** Specialized roots form sections and rational points form intervening
-   sectors. Exact partial substitution can prune impossible sign requirements when
-   remaining monomials have even powers and one coefficient sign; unresolved cases
-   stay open. Complete samples use certified coordinate enclosures before scalar
-   images, reconstruct eliminated coordinates and check the original formula.
+1. **Bounded probe.** Exact sign deductions and optional rational or algebraic
+   proposals may decide a scope before projection. A witness reconstructs
+   eliminated coordinates and passes the original formula.
+2. **Boolean regions.** Signed numeric predicates and Boolean implicants select
+   conjunctions. Exact arithmetic contradictions exclude the corresponding
+   predicates within the query. Visited-region exclusions prevent repetition
+   without establishing refutation.
+3. **Reduction and projection.** Premised polynomial remainders, affine
+   elimination and quadratic certificates reduce the conjunction. Collins
+   projection preserves delineability, repeated roots and vanishing leading
+   coefficients. A proved equality can restrict a level to its roots.
+4. **Lifting.** Specialized roots form sections and intervening rational samples
+   form sectors. Exact sign checks prune impossible cells. Every complete sample
+   reconstructs the omitted coordinates and checks the formula.
 
-Projection and lifting alternate over increasing families in source order. Every
-sample checks all regional predicates, including unprojected ones. A rejection
-independent of varying projected coordinates advances the family without enumerating
-its remaining Cartesian product. Partial-family rejection cannot refute a region:
-exhaustion requires complete CAD or an exact equality contradiction. Representation
-decline advances to the complete family under the same remaining allowance. Region,
-projection and lifting counters record actual attempts across snapshot replacements.
-Only region coverage, projection and lifting are required for completeness.
+Projection and lifting may begin with smaller families. Every sample checks all
+regional predicates and partial-family rejection does not establish exhaustion.
+Only complete region coverage, projection and lifting are required for
+completeness.
 
 #### Objective-image traversal
 
@@ -537,22 +430,10 @@ a witness. No delta or tolerance mode alters these semantics.
 
 Function applications receive private real argument and result columns. The model
 retains source comparisons, guarded function domains and global function ranges.
-Relaxation lowering visits consecutive function arguments on an explicit stack
-and emits the applications from innermost to outermost.
-All uses of pi in a relaxation share one enclosed coordinate, including any
-occurrences in a strict objective cutoff.
-A comparison between applications of the same monotone function reduces to a
-comparison of the arguments. Decreasing functions reverse their order. The Boolean regions
-of this model supply the active premises for each LP owner. Polynomial arguments
-use the shared square and product envelopes. Fixed arguments supply certified
-function ranges before the feasibility query.
-Two circular applications can share a coordinate when a required univariate
-equation and its required unary predicates leave only the other application's
-closed algebraic argument. Root isolation and predicate signs certify the
-identity over the required source conjunction. The optional proof shares an
-8,192-unit allowance across the relaxation and charges the containing owner.
-Logistic retains its strict range and defining product relation with the shared
-exponential of its negated argument.
+All uses of pi share an enclosed coordinate. Monotonicity reduces comparisons
+of matching functions to argument comparisons, and polynomial arguments use the
+shared product envelopes. Exact source argument identities and certified ranges
+can strengthen the relaxation.
 
 Rejected LP points can trigger affine cuts from
 [certified enclosures](22-exact-arithmetic.md#certified-transcendental-enclosures).
@@ -635,22 +516,9 @@ objective coordinate through a required equality.
 Optimization uses one traversal worker. MIXED selects that arm automatically.
 
 Each accepted value sets a strict cutoff in the original objective direction.
-An exact symbolic cutoff retains its closed expression. The relaxation can
-expose required objective definitions, including closed exact values, and share
-applications whose arguments are fixed by required equalities. Polynomial
-completion can bind an algebraic cutoff argument by its defining polynomial and
-isolating interval. A required source condition can select a branch of a cutoff
-argument. Identical functions require different arguments for strict improvement.
-Exponential, logarithmic and logistic comparisons preserve the order of the
-arguments. A rational logistic cutoff strictly between zero and one uses the
-logarithm of its odds as the comparison argument.
-Source lowering can retain an equivalent ordering expression for the whole
-objective. Its value on the checked incumbent supplies the strict cutoff.
-Witness checks and publication use the original objective.
-Declared endpoints can propose additional incumbents. For a source with an
-equivalent ordering expression, endpoint repair can reconstruct private quotient
-and principal-root coordinates from required equality links. The repaired proposal
-undergoes the complete original-source check.
+Source lowering may retain equivalent ordering expressions, including monotone
+function arguments, for forming the exact cutoff. The original objective remains
+authoritative for checking and publication.
 The next query enforces that cutoff in the LP relaxation and checks it again on
 the repaired source point. Interpolation from an incumbent toward an LP proposal
 can supply additional candidates for the original-function check. Finite
@@ -684,19 +552,12 @@ reports `Unknown(Unsupported)` for a proved symbolic optimum. For affine
 objectives, `SourceStrategy.optimizeOpen` carries checked symbolic scores through
 the open result surface.
 
-For positive rational `x` and a nonnegative integer `n`, the exact identity
-`exp(n*log(x)) = x^n` retains a rational coordinate. Repeated squaring charges the
-current arithmetic owner and applies its coefficient size limit before each
-allocation. This supports the SMT integer exponent reduction without introducing
-another theory or bounding the exponent's source domain.
-
 ### State and resources
 
 Each pipeline call creates fresh mutable theory and strategy state; no native
 workspace crosses workers. One cumulative native meter, reported as the
 `transcendental` work scope, covers enclosure, algebraic, relaxation and
-source-check work. The complete family reserves three quarters of a finite
-allowance and LS/ALNS split the remainder. Complete slices pause at traversal
+source-check work. The complete family and heuristic workers share that finite allowance. Complete slices pause at traversal
 checkpoints; native queries are atomic and can overrun a segment. Interruption
 cannot produce partial certificates.
 

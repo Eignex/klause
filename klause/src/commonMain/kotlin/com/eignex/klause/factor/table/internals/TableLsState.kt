@@ -1,5 +1,7 @@
 package com.eignex.klause.factor.table.internals
 
+// Distance buckets retain the exact minimum without a row scan after every coordinate edit.
+// Restoration through indexed edits can change bucket order, so repair ties use row order.
 internal class TableLsState(val dist: IntArray, arity: Int) {
     private val heads = IntArray(arity + 1) { -1 }
     private val next = IntArray(dist.size) { -1 }

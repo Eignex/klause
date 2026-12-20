@@ -160,6 +160,8 @@ internal class BoardSwapCoverage {
             val invariant = state.factors[fid] as AllDifferentInvariant
             val size = invariant.swapCoordinateCount
             val pairs = size.toLong() * (size - 1) / 2
+            // A coprime stride covers every unordered pair exactly once and spreads short
+            // passes across the complete board without storing or shuffling the pair set.
             if (initialized[id] != epoch) {
                 initialized[id] = epoch
                 remaining[id] = pairs

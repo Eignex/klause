@@ -9,9 +9,6 @@ Primitive collections, character input, `BigInt`, `BigFraction` and dense/sparse
 which Klause exposes transitively. Import these types from `com.eignex.util.collections`,
 `com.eignex.util.io`, `com.eignex.util.numbers` and `com.eignex.util.linalg`, respectively.
 
-`SemanticRational` keeps source-semantic metadata distinct from execution values
-and delegates rational normalization and comparison to the shared `BigFraction`.
-
 ## Supported library and extension surfaces
 
 | Surface | Contract |

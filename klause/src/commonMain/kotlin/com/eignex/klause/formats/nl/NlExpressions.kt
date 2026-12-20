@@ -554,6 +554,7 @@ internal class NlExpressions(
             logarithm.expression, negate(logarithm.expression), logarithm.domain)
     }
 
+    // Factoring the scaled radicand keeps it finite and includes the endpoint one.
     private fun numericalInverseHyperbolicCosine(operand: NlExpressionValue.Number): NlExpressionValue.Number {
         val argument = operand.expression
         val valid = rational(argument)?.let { PolynomialRealFormula.Constant(it >= BigFraction.ONE) }
@@ -602,6 +603,8 @@ internal class NlExpressions(
         return selectNumber(nonnegative, positiveSide.expression, negativeSide, positiveSide.domain)
     }
 
+    // A nonpositive exponent keeps the denominator bounded away from zero without
+    // overflowing an exponential for large magnitudes, for both logistic and tanh.
     private fun exponentialDecay(
         operand: NlExpressionValue.Number,
         scale: PolynomialExpression,

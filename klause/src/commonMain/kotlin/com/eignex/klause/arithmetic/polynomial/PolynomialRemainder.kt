@@ -57,6 +57,8 @@ internal class PolynomialRemainder(divisors: List<Polynomial>, private val arith
         yield(Polynomial.of(remainder))
     }.iterator())
 
+    // A divisor whose leading variable is absent cannot divide this term. Merge eligible
+    // buckets in original generator order because changing that order can change the remainder.
     private fun candidates(monomial: Monomial): Sequence<RemainderDivisor> = sequence {
         val buckets = ArrayList<List<RemainderDivisor>>()
         for (variable in monomial.variables) {

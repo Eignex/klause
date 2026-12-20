@@ -60,6 +60,7 @@ internal class RepairTrace(
     var coordinateReads = 0L
         private set
 
+    // A partial frame could misrepresent a repair scope, so admission is for the complete frame.
     fun admits(bools: Int, ints: Int, reals: Int): Boolean {
         if (retained.size < maxAttempts && bools.toLong() + ints + reals <= maxCoordinates) return true
         declined++

@@ -25,6 +25,9 @@ internal class TableStr2State(
         set(value) = numValidCell.set(value)
 
     val live: RevLongArray? = index?.let { RevLongArray(state, (numValidInit + 63) ushr 6) }
+    // The bitmap describes the domains at the completed sweep. Trail these
+    // baselines with its started marker so undo can restore indexed filtering,
+    // even above the branch where the payload first acquired a live bitmap.
     private val baseline = if (index == null) null else Array(xs.size) { RevRef(state, state.intDomains[xs[it]]) }
     private var sweepDomains: Array<IntDomain>? = null
     private var clearRows = false

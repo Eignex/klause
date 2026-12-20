@@ -43,6 +43,8 @@ internal class LpComponentStaging(private val workLimit: Long, token: ExecutionC
 
     fun startConstruction(): Long = beginConstruction() ?: throw LpProjectionStop()
 
+    // A complete preparation report replaces the modeled construction reservation once;
+    // workspace initialization remains charged when construction started.
     fun recordConstruction(
         metrics: LpSolveMetrics?,
         complete: Boolean = metrics != null && metrics.preparationOps > 0L,

@@ -102,6 +102,8 @@ internal class DiffnRelocations(
     private fun size(i: Int, sizes: LongArray, variables: IntArray?, parts: List<Move.IntSet>): Long =
         if (variables == null) sizes[i] else value(variables[i], parts)
 
+    // Every rectangle reading a changed position or size needs checking against the same final
+    // compound assignment. Bounded affected-set admission prevents partial geometry grading.
     private fun feasible(parts: List<Move.IntSet>): Boolean {
         val affected = IntArray(AFFECTED_CAP)
         var count = 0

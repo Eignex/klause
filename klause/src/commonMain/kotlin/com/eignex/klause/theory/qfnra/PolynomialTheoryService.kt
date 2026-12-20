@@ -117,6 +117,7 @@ internal class PolynomialTheoryInvocation(
         val arithmetic = PolynomialArithmetic(work, params.polynomialLimits).also { work.execution = it.execution }
         try {
             if (work()) return PolynomialLpBounds(stopped = true)
+            // Bound discovery is optional; reserve most of the remaining invocation for exact completion.
             val allowance = minOf(INITIAL_BOUND_WORK, workAllowance ?: Long.MAX_VALUE,
                 remaining?.div(4) ?: Long.MAX_VALUE,
                 work.admission.quotaAvailable?.div(4) ?: Long.MAX_VALUE)

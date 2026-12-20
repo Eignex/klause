@@ -17,6 +17,7 @@ class SourceIntDomains internal constructor(
     /** Declared bounds of every column; either side may be open. */
     val bounds: IntBounds,
     private val stated: Array<IntDomain>?,
+    // Views preserve this distinction so a live endpoint array cannot be mistaken for an immutable declaration.
     internal val stableEndpoints: Boolean = true,
 ) {
     /** Number of source integer columns. */

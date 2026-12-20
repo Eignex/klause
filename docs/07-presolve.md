@@ -29,29 +29,10 @@ with finite presolve, so any reconstruction that reads a selector runs before th
 witness drops those columns. Acceptance checks the reconstructed point against the
 original extrema under the source tolerance.
 
-Presolve rounds share one bounded-fixpoint scheduler. A pass above the cheapest tier
-reruns only after other passes changed at least 1% of the model and met its observed
-cost/yield threshold: charged matrix work, divided by the pass's base weight (unit
-weight for self-metered passes) and retained yield, estimates the intervening
-changes needed before another analysis. Yield is the largest of net occurrences
-removed, live slots removed, reported columns narrowed or columns fixed, with a
-floor of one; distinct new Boolean pins count as fixed columns, while already
-established pins do not. Empty and interrupted calls keep their cost, and only
-completed misses can park a pass. Unmetered calls use the 1% threshold without
-accounting scans, and metered passes charge matrix operations directly without a
-whole-model entry rescan.
-
-Three passes track the premises of a completed miss through change-log watch
-cursors on the session matrix, waking when a relevant revision changes while
-unrelated slot, pin and range changes keep them parked: parity elimination watches
-XOR and exact integral equality slots, participating Boolean pins and integer
-columns; coefficient strengthening watches live linear, indicator and linear-form
-slots and their participating columns; row sparsification watches complete
-integral rows only. Tracking reads only logged deltas since each watch cursor and
-dies with its session. A changed revision establishes eligibility, not an obligation
-to spend, and other parked analyses keep their completed misses. These signals are
-deterministic spending heuristics, not predictions or proofs of search savings, and
-cancellation and phase allowances still bound optional work.
+Presolve rounds share one bounded-fixpoint scheduler. Costlier passes rerun
+according to intervening model changes and their observed cost and yield.
+Completed misses can park a pass until relevant matrix revisions change.
+These signals govern spending within the phase allowance.
 
 Presolve and an LP-relaxation harvest iterate to a joint fixpoint for at most four
 rounds, the harvest rerunning only when it tightened something. Automatic harvest
@@ -87,13 +68,8 @@ reuse. Template construction spends the same allowance, unfinished preparation
 publishes no reusable state, and reuse changes assembly work only, not pass
 admission, probe selection, reconstruction guarantees or source authority.
 
-The round-boundary diminishing-return check uses an overflow-free structural and
-log-span complexity metric matching both before and after lazy session-matrix load:
-live slots plus unfixed Boolean columns, integer column complexity (`0` when fixed or
-empty, closed span bit length in `1..64`, `65` with one open side, `66` with both
-sides open), and unfixed real columns (`lo < hi`). A round whose positive drop falls
-below the abort fraction (0.001 by default) ends iteration; this structural heuristic
-supplies no runtime guarantee.
+The round scheduler also stops when the reduction in structural and domain
+complexity falls below its configured abort fraction.
 
 | Family | Passes |
 |---|---|
@@ -115,24 +91,11 @@ schedules the default round cap; an explicit zero round cap still suppresses the
 ### Rewrite representation controls
 
 Affine elimination orders pivots by estimated fill (Markowitz) by default.
-`AffinePivotOrder.REWRITE_COST` keeps that order between definitions but tries an
-equality's unit pivots by smallest rewrite payload: the sum of the current incident
-factors' `structuralKeyWeight`, excluding the definition, read through the maintained
-occurrence index, with ties in declaration order. Scoring charges and polls the phase
-allowance and never builds factor keys or speculative replacements. The ordinary
-admissibility, domain, objective and reconstruction checks apply to the preferred
-pivot, a rejected pivot falls back to the first admitted declaration-order pivot, and
-an equality without an admitted pivot is not scored. The estimate describes
-construction size; downstream search still determines total cost.
-
-The same policy can fold an asserted integer definition through word-sized
-reified `Linear` consumers, keeping the channel's Boolean output and comparison in
-both directions; conditional equalities never supply asserted pivots, and coefficient
-checks, the per-row absorption cap and carried domain bounds apply as for
-unconditional rows. Single-partner unit translations and sign reversals also keep
-native `ComparisonClause` disjunctions, translating every affected bound and reversing
-the inequality for a negative scale; an unrepresentable bound declines the pivot.
-Other pivot policies keep their consumer admission.
+`AffinePivotOrder.REWRITE_COST` also considers incident-factor rewrite cost
+when selecting unit pivots within an equality. It allows certain native
+reified linear relations and comparison clauses to survive substitution.
+All policies preserve domain, objective and reconstruction obligations. The
+cost estimate does not predict downstream search.
 
 ## Session matrix
 
@@ -213,11 +176,8 @@ carrying an exact replacement objective with the factor delta. A satisfiability
 reduction can keep an optimum while losing source multiplicity, so successful
 reconstruction does not establish a bijection.
 
-The presolve context reads nonzero Boolean coefficients directly from the current
-linear objective's owned weight array. A primitive index lets passes iterate
-only the nonzero columns. Cover dominance uses the index's cached positive-weight
-check before scanning its rows. Protection-only contexts use the same view.
-An objective replacement binds the next context to its own Boolean coordinates.
+An objective replacement binds its presolve context to the replacement's
+coordinate system.
 
 `SourceMapping` binds reconstruction to the actual source and reduced objects;
 composition requires one stage's target to be the next stage's source. Matching
@@ -225,25 +185,10 @@ counts do not establish identity. Affine values replay with exact arithmetic in
 reverse elimination order. Boolean elimination, blocked-clause repair, implication
 merging and singleton projection retain typed reconstruction too.
 
-Binary substitution restores later Boolean reductions before reading carrying
-literals, then truncates appended Booleans, preserving the earliest namespace.
-Definition hints can rename retained aliases and substitute a single affine
-reconstruction over retained columns; a rebuilt output passes to its single partner.
-Hint projection and affine reconstruction share one immutable retained-coordinate
-remap for the same source mapping. Preparation charges its construction once and
-charges the subsequent rebuild-step visits as they occur. The source plan keeps
-its Boolean coordinates implicit and charges and polls each coordinate visit.
-Capture and composition transfer completed private tables to the remap.
-Coordinate projection passes only mapped hints and references
-into definition construction, leaving the temporary remaps collectible before it begins.
-Boolean comparison hints can substitute unit-divisor affine inputs over retained
-columns while preserving their Boolean output, relation and strictness. Expansion
-charges the preparation allowance and declines cancellation or checked overflow;
-other divisors retain ordinary hint admission.
-Ordered search hints can follow `x = y + c` aliases only for translation-invariant
-variable selectors with minimum/maximum values. Bound-based selectors and other
-value choices require direct coordinates. Untouched columns retain their orientation;
-a custom reconstruction without correspondence withholds hint projection.
+Boolean reconstruction reverses binary substitution and subsequent Boolean
+reductions in order, preserving the original namespace. Definition and search
+hints follow retained-coordinate mappings only when their semantics survive
+the reconstruction, including supported affine aliases.
 
 Objective adjustments map reduced values into source units as `scale * value +
 offset`, with positive exact rational scale, and compose by multiplying scales.
@@ -252,22 +197,12 @@ in a linear objective, combining coefficients and retaining the constant in that
 objective. Source and finite rounds, LP harvest and search use the replacement;
 later passes protect its remaining nonzero columns. The adjustment stays identity,
 so bounds and incumbents retain their original units and normalized direction.
-Checked coefficient and constant arithmetic declines overflow and the non-negatable
-signed minimum. Definition-specific objective admission precedes occurrence and
-overflow scans and pivot cost selection. A rejected definition leaves other pivots
-of that equality and translations through other definitions available.
-Wider affine expressions, approximate semantics, open-theory
-preparation and protection-only objectives retain objective-column protection.
-`SeparableObjectiveView` can expand a single integer output through retained
-mandatory integral equalities and unit pivots without rewriting the model or its
-objective. It combines coefficients and offsets in the same normalized objective
-units, declining checked overflow,
-open columns, approximate semantics and cyclic expansion. Each attempt is bounded
-in integer slots, surviving terms, depth and charged visits.
-Breadth-first selection assigns each defining row one pivot before expansion, so
-shared partners cannot reverse a row selected for another output.
-Conditional rows supply no definition authority. A failed or interrupted attempt
-leaves the original costs available; its work remains charged.
+Unrepresentable substitutions, wider affine expressions, approximate semantics,
+open-theory preparation and protection-only objectives retain objective-column
+protection. `SeparableObjectiveView` can expose integer costs through retained
+mandatory exact definitions without rewriting the model or its objective.
+An interrupted or declined expansion leaves the original objective available.
+
 Default single-core mixed placement optimization can prepare a second finite view
 with objective columns protected when affine substitution removed an objective
 coordinate. This elective preparation spends the remaining preparation allowance;
@@ -309,13 +244,11 @@ explicit Boolean proof-task request do not activate it. The automatic default ow
 fixed modeled private byte grant separate from canonical learned-memory scratch:
 `private-rebuild-bytes` sets it, otherwise an explicit learned-memory scratch setting
 also bounds the trial; direct parameters use `privateRebuildBytes`, falling back to
-`learnedMemoryScratchBytes`. `privateRebuildWork=-1` selects that automatic parity
-admission with a fixed cumulative work grant: its first unconditional root performs
-one funded source scan, and admission requires a completed basis of rank at least
-128 covering at least half the source clauses (mixed views also need 16 free
-coordinates). A miss keeps canonical traversal without root-pin elimination or
-learned-equivalence retries. Zero disables trials, and positive values fund bounded
-manual trials.
+`learnedMemoryScratchBytes`. `privateRebuildWork=-1` selects automatic parity
+admission under a fixed cumulative work grant. Its first unconditional root
+performs one funded source scan and requires a completed, sufficiently covered
+basis. A miss keeps canonical traversal. Zero disables trials, and positive values
+fund bounded manual trials.
 
 A trial starts at an unconditional consistent root: it pauses canonical traversal,
 simplifies a private copy with global pins and applies bounded source reductions with
@@ -328,41 +261,20 @@ proved parity pins or a completely covered affine view. Assumptions, external
 components, arithmetic and LP-enabled workers keep their canonical traversal, and
 enumeration and optimization never use a trial.
 
-A trial follows global root pins beyond the baked root and the last attempted view,
-or owned learned binary equivalences. An unchanged root performs no elimination and
-keeps its completed miss, and an insufficient grant skips the root-pin scan. All
-attempts share one cumulative preparation, trial and checking allowance. Root-pin
-elimination admits only a non-growing raw resolution shape, measured with saturated
-occurrence counts and parent literal volumes; tautology and duplicate savings can
-make other pivots useful, so a refusal establishes no absence of opportunities.
-Refused columns stay protected for that view, and elimination is restricted to the
-initially admitted columns, so an unrelated declined pivot cannot consume the
-allowance. When one column is admitted, the pass works on its complete
-incident-clause neighbourhood, which commutes with the untouched rows, and transports
-dropped local factor indices back to the full source; an incomplete scan publishes no
-view. Elimination receives half the allowance left after source and neighbourhood
-preparation; its local cap keeps complete earlier pivots, and cancellation of the
-containing call declines the generation. Baking, opening and canonical checks share
-the remainder, and reconstruction charges the larger of the source-entry model and a
-bound covering every composed sample copy and eliminated-clause replay.
+A trial follows global root pins beyond the last attempted view or owned
+learned binary equivalences. Unchanged inputs and unfunded scans decline.
+Elimination operates on a complete incident neighbourhood, with bounded
+non-growing pivots and typed reconstruction. The original allowance covers
+preparation, elimination, baking, opening and canonical checks.
 
 #### Parity views
 
-A bounded source scan recognizes two- and three-column parity equations from their
-complete two- and four-clause Boolean encodings, over a global pin snapshot captured
-before grouping and bound to the immutable source identity; satisfied clauses are
-omitted and false literals removed from their keys. Each remaining clause excludes
-one assignment, and the complete parity class of exclusions entails the opposite
-parity equation. A preparation-only GF(2) matrix substitutes the captured pins and
-eliminates forward from higher source slots, then back-substitutes over its free
-coordinates. A pivot is globally forced only when its complete free-coordinate
-dependency cancels, and pins are emitted only after complete elimination; incomplete
-clause groups, duplicate exclusions and partial matrix work grant none, and a
-derived contradiction supplies no source refutation authority.  Complete absence
-of encoded rows parks the scan; a completed miss can retry after canonical global
-pins grow. The private model installs proved values as unit clauses and composes
-its reconstruction over the fixed source view; canonical search state stays
-unchanged. Closing or declining releases the snapshot with its generation.
+A bounded source scan recognizes parity equations from complete Boolean
+clause encodings under captured global pins. Elimination over GF(2) derives
+source pins only when free-coordinate dependencies cancel. The immutable
+source identity and global pin snapshot bind the derivation. Incomplete
+coverage or computation supplies no corresponding deduction, and private
+contradictions carry no canonical proof authority.
 
 When every source clause belongs to a complete parity encoding, is tautological or is
 satisfied by captured global facts, the rebuilt model can replace the encoded
@@ -373,50 +285,25 @@ complete coverage proof is required before any encoded clause is dropped, and
 canonical learned clauses are withheld because their pivot literals lack a supported
 projection.
 
-A mixed source instead keeps its uncovered clauses and replaces only proved parity
-encodings with short source equations and an independent reduced XOR basis, choosing
-per pivot the shorter of the triangular system row and its free-coordinate expansion
-so that local unit propagation survives. Coverage records each original clause's
-excluded assignment, so extra exclusions in an otherwise complete group remain
-constraints. Each replacement row has at most 64 coordinates; wider rows decline
-the row view. A funded mixed consumer owns a residual affine expression for every
-source coordinate: each independent assigned fact eliminates one free coordinate,
-zero residuals imply source values and contradictory values supply conflicts.
-Reasons have at most 64 literals, and wider pin reasons withhold the deduction.
-Undo or an interrupted update invalidates the cache, which rebuilds from the
-immutable seed and current assignments; the seed is shared, while each session
-owns its matrix and observations, and all updates spend propagation work. An
-unfunded joint view keeps the per-row system. Unlike the affine view, the mixed
-view keeps original coordinate meanings, including its live pivots, so it can keep
-supported canonical warm clauses through the fixed-value projection. For small
-spans the consumer branches on free coordinates by its own conflict activity,
-through a filtered view that preserves source IDs; pivots keep their meanings
-and propagation decides them, and larger spans keep the configured selector.
+A mixed source retains all uncovered clauses and replaces only proved parity
+encodings with equations whose pivots preserve original coordinate meanings.
+Funded joint propagation can deduce source values from residual affine
+expressions, with bounded reasons and per-session state over a shared immutable
+seed. Supported canonical warm clauses remain admissible through the
+fixed-value projection. Without funding, individual parity rows remain active.
 
 #### Learned transfer
 
-A learned binary that closes a reciprocal source binary, or two owned binaries, can
-prove two unfixed columns equal or complementary. Only non-permanent global learning
-from the canonical worker qualifies; the capture binds its exact source object, owns
-its clauses and rechecks that both columns remain unfixed, and its consequences stay
-valid after the canonical entries are reclaimed. A signed substitution replaces the
-higher-numbered column by the retained one with `CopyLiteral` reconstruction, and an
-interrupted substitution publishes no view. Discovery is bounded per root
-observation, remembers a bounded history of attempted relations, and retries only
-after learned counts or compaction revisions change; exhausted scans establish no
-absence of other equivalences.
+Reciprocal globally learned or source binaries can establish equivalence or
+complementarity between columns. The private model substitutes a signed
+representative with typed reconstruction, scoped to the canonical source.
+The substitution survives reclamation of its premises.
 
-Unused elimination allowance can copy the canonical worker's non-permanent global
-learned clauses over Boolean source columns into the private model, after global pins
-remove satisfied clauses and false literals. A clause mentioning an eliminated column
-follows equivalent-literal substitutions and the actual elimination parents in order:
-a pure pivot's satisfying value lifts every projected model, and other pivots resolve
-with one shortest opposite-polarity parent, so each result is entailed by the projected
-source. Each input yields at most one bounded-width clause over retained columns;
-a tautological or wider resolvent withholds only that input, and an empty consequence
-declines the generation without source refutation authority. Copies own their
-buffers, share no learned-store indexes or exchange cursors, survive canonical
-forgetting, and an exhausted transfer grant keeps the completed subset.
+A private generation can also import supported global learned clauses by
+simplifying under global pins and projecting through actual elimination
+parents. Each imported clause must be a consequence of the reduced source.
+Private copies own their buffers and import state. Interrupted or
+unrepresentable projections never supply proof authority.
 
 #### Private worker contract
 
@@ -486,12 +373,8 @@ fresh `BakedProblem`, so deadlines, meters and the pre-bake span gate keep their
 scope across rebuilds and reseeds. A fired token skips root-probe phases and stops
 propagation at its polling boundaries; partial propagation is sound but can forgo
 deductions. Cancellation is cooperative, and probe caps do not bound wall time.
-Source and finite presolve rounds both execute directly in place on one lazily
-loaded `PresolveMatrix`, with zero intermediate `Problem` rebuilds or `BakedProblem`
-re-bakes between passes or rounds. Comparison-clause folding, binary-column checks
-and singleton inequality projection read live readers and degrees from the
-[session matrix](#session-matrix)'s shared occurrence index, counting all factor
-readers including arithmetic factors that have no finite propagator. When optional
+The [session matrix](#session-matrix)'s occurrence index includes every factor
+reader, even arithmetic factors with no finite propagator. When optional
 finite probing or implication harvesting encounters modified matrix slots alongside
 non-linear globals or domain holes, the pass builds a local probe-only
 `BakedProblem` only when root construction fits the active phase allowance, without
@@ -502,56 +385,28 @@ Completed root-probing refutations remain terminal across empty finite schedules
 no-op incremental returns and later optional stops. Finite preparation retains that
 verdict before selecting an engine projection; interrupted hypothetical branches
 contribute no refutation.
-Incremental interior exclusions visit current members, skipping numeric gaps without
-materializing a value array. Column visits and each 64-member stride charge and poll
-the phase token. If installation stops, a reseed from the compact complete domain
-delta preserves restrictions that a factor rewrite may depend on; completed atom
-mutations and conflicts remain authoritative.
-Finite probing and implication harvesting retain the pass token, including its
-native-work meter.
+Interrupted incremental domain installation can reseed from the complete
+domain delta, preserving every restriction used by rewrites. Completed
+deductions remain authoritative.
 
 ## Phase allowance and telemetry
 
 [PresolveBudget](../klause/src/commonMain/kotlin/com/eignex/klause/presolve/PresolveBudget.kt)
 owns one deterministic phase allowance across routing, passes, probes and rebuilds.
-Within each round, an eligible pass receives a slice capped at `remaining / min(eligible, 4)`
-of the active remaining allowance (returning unspent work to the pool), so early
-passes cannot consume more than a quarter of the phase allowance while four or more
-passes remain due. When source preparation feeds the finite lane under a presolve
-budget, source rounds reserve minimum root-bake construction headroom
-(`rootConstructionEntries * 53`, while keeping at least half of the remaining
-allowance for source passes on tight budgets) so elective source passes do not starve
-the base root bake.
-Scans enforce quota independently of cancellation polling and share their containing
-worker's checkpoint countdown; accounting does not change that cadence.
+Passes receive bounded slices, leaving funding for later passes and required root
+construction. Native scanning and cancellation remain cooperative.
 The CLI also bounds optional work by an elapsed ceiling; `presolve-work-limit=unlimited`
 removes only the work cap. Host speed can therefore affect which reductions finish.
 In reproducible mode (`--reproducible` / `reproducible=true`), the elapsed ceiling is omitted and
 automatic `presolve-work-limit` uses the default work calibration independently of `-t`.
 [Resource configuration](06-sessions.md#configuration-and-lifetime) owns these controls.
 
-Root construction reports a size proxy over columns, factors and structural keys;
-propagation reports factor fires, literal reads and wakeups, including SAT BCP.
-Each entry or propagation unit costs 53 phase units, charged once through native
-meters and flushed before polling. The presolve root bake and finite session admit
-construction only when its charge fits the active allowance. For a native clause
-bake, admission also covers the two initial watch postings per non-unit clause.
-For engine preparation with an objective, a clausal root without unit clauses
-has an empty Boolean fixpoint. It returns without building a watch seed and
-still charges construction and postings. Native probes and rebuilds use the same
-admission check and retain deductions already established when another construction
-cannot fit. If presolve defers a required root bake, the engine uses the containing
-solve allowance and reports its native work separately. An auxiliary objective
-view declines when its engine bake cannot fit its preparation allowance.
-Bounded integer probing admits its private propagation state against the active
-probe slice, including when preparation reuses a baked root. Refused startup keeps
-the baked root deductions.
-Optional probes and tiers stop at the next polling boundary; a
-completed failed probe keeps its deduction, while an interrupted hypothetical
-branch contributes none. Atomic work can overrun the allowance.
-
-Finite difference posting admits the extended root construction before appending
-the system. It keeps the baked model when the rebuild cannot fit the active allowance.
+Root construction and propagation both spend phase work. Construction must
+fit the active allowance before admitting a private root, probe or rebuild.
+If presolve defers a required root bake, the engine uses the containing solve
+allowance and reports its native work separately. An auxiliary objective view
+can decline independently. Optional probes keep completed deductions and
+retract unfinished branches. Atomic work can overrun a slice.
 
 ### Observations
 
@@ -565,14 +420,10 @@ or cancellation between slices. Decisions and setup cancellation carry the nativ
 result's snapshot. Reading these observations neither adds preparation time again
 nor charges theory time to preparation.
 
-`PresolveInvocationStats` records each pass's lane, exclusive elapsed time and
-phase work, including its construction/propagation share. Outcomes distinguish an
-eligibility skip, completed empty analysis, retained reductions, refutation and
-observed interruption. Namespace and candidate-shape checks precede pass execution;
-slot-count gates read the session matrix's maintained live counts. Closed discrete
-sources skip open-range probing, and integer-row-only analyses require integer
-columns. Maintained matrix dimensions, live degree counts, Boolean pins and explicit
-column narrowings describe yield without a whole-model entry scan.
+`PresolveInvocationStats` records each pass's lane, exclusive elapsed time,
+phase work and outcome. Outcomes distinguish an eligibility skip, completed
+empty analysis, retained reductions, refutation and observed interruption.
+Maintained matrix counts and column changes describe yield.
 
 `PresolvePreparationStats` separately attributes pre-bake LPs, root and engine
 bakes, finite-session construction/materialization, source encoder rebuilding,
@@ -592,10 +443,8 @@ charges (`presolveCharges`), and each observed pass (`presolve.pass.<id>`) and p
 [CLI statistics](24-cli.md#statistics) expose these digests alongside bounded lane/pass/outcome and
 preparation-stage summaries of this ledger, including preparation-only requests.
 
-Stop observation reuses a directly observed token only for its owning budget and
-records interruption on the active invocation at polling time. Composed tokens keep
-their added predicates even when their meter is shared. The source pipeline binds
-the elective phase allowance; required encoder selection keeps the containing token.
+The source pipeline binds the elective phase allowance. Required encoder
+selection keeps the containing token.
 
 ---
 

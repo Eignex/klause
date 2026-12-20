@@ -100,6 +100,8 @@ class SourceProofContext private constructor(
     /** Exact original-source objective constant. */
     val objectiveConstant: BigFraction get() = data.objectiveConstant
 
+    // Internal scalar lookups and traversal avoid copying the captured source maps or exposing their
+    // entries. Public callers receive independent snapshots.
     internal fun premise(id: String): SourcePremise? = data.premises[id]
 
     internal fun forEachPremise(action: (String, SourcePremise) -> Unit) {
@@ -236,6 +238,7 @@ class SourceEvidenceVerifier(
             if (comparison < 0 || (comparison == 0 && requested.strict && !retained.strict)) {
                 return reject("retained bound does not imply the requested value")
             }
+            // A previous check covers this proof's traversal limit only at an equal or shallower depth.
             if (lastCheckedBound === imported && depth <= lastCheckedBoundDepth) return SourceEvidenceCheck.Checked
             // The import replaces an original leaf at the same coverage depth. Nested wrappers must add depth.
             if (imported.derivation is SourceBoundImport || !validCondition(imported.scope.condition)) {

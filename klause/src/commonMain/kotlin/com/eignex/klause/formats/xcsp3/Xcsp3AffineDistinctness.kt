@@ -121,6 +121,8 @@ internal class Xcsp3AffineDistinctness(private val workLimit: Int = 1_000_000) {
     }
 
     private companion object {
+        // Bounds apply to the optional recognition index, not to the source rows. Exceeding
+        // them discards the index and preserves the original constraints.
         const val MAX_ROWS = 65_536
         const val MAX_VARIABLES = 512
         const val MAX_EDGES = 32_768

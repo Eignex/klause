@@ -119,6 +119,7 @@ internal fun LinearRow.exactComparison(
 ): ExactComparison = exactForm(realColumns).comparison(truth, booleanValue)
 
 // Flat open-addressing intern table so identical ordered row terms share one allocation without boxed maps.
+// Thresholds, relation signs and Boolean terms remain with each row.
 internal class ExactRowTermPool {
     private var table = arrayOfNulls<ExactOrderedTerms>(16)
     private var count = 0

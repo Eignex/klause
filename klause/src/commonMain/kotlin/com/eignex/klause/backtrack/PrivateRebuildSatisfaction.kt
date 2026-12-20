@@ -197,6 +197,9 @@ internal class PrivateRebuildSatisfaction(
         note("ParityPins", captured.newPins.toLong())
         note("ParityAffineColumns", captured.affine?.rank?.toLong() ?: 0L)
         note("ParityAffineFreeColumns", captured.affine?.freeColumns?.toLong() ?: 0L)
+        // Automatic trials reserve private construction for a substantial
+        // encoded subproblem. A mixed view also needs enough free columns to
+        // warrant opening another traversal.
         if (automatic && ((captured.basis?.rank ?: 0) < MIN_AUTOMATIC_RANK ||
                 captured.coveredClauses * 2L < solver.problem.numFactors)) {
             note("AutomaticDeclinedStructure")

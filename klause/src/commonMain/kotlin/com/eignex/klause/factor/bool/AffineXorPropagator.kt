@@ -50,6 +50,8 @@ internal class AffineXorPropagator(private val seed: AffineXorSeed) : Interrupti
         }
         cache.fires++
         cache.conflict = null
+        // Every assigned fact used to eliminate a free coordinate is a premise
+        // of the residual system. Rebuild if retraction removed any such fact.
         if (cache.valid) for (variable in seed.variables) {
             state.checkFiniteWork()
             val previous = cache.seen[variable]

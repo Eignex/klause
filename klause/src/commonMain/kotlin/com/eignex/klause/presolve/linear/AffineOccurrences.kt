@@ -126,6 +126,8 @@ internal class MatrixAffineState(
         return if (isAffineDefinition(row)) row as MatrixRow.LongRow else null
     }
 
+    // Estimate the payload touched by substitution without constructing structural keys
+    // or speculative replacement factors.
     fun rewriteWeight(defSlot: Int, x: Int, scan: PresolveScan): Long {
         var weight = 0L
         var aborted = false

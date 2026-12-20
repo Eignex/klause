@@ -55,6 +55,8 @@ internal class BooleanSatisfactionRepair(
     override val stats: SolveStats get() = handle.stats
     override val work: Long get() = handle.work
 
+    // An unconditioned first query can use the constructed root directly. Later queries
+    // rebind even empty assumptions because the preceding fragment may have a conditioned root.
     override fun begin(
         assumptions: Assumptions,
         decisionBudget: Long,

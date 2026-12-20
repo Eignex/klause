@@ -21,6 +21,8 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.toLongExact
 
+// This optional fragment strengthens finite execution. A stopped admission discards the
+// entire partial fragment, leaving the original relations and their completion authority intact.
 internal fun BakedProblem.withRealDifferenceSystem(
     stop: ExecutionControl,
     onInterrupted: () -> Unit = {},

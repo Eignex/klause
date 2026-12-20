@@ -6,10 +6,8 @@ structured global moves, arithmetic completion and the retained run owner.
 
 ## Scoring and probe restoration
 
-A primitive move without definition readers is scored directly from its
-invariants' `deltaIf*` results. Compounds without definition readers sum their
-parts' linear objective contributions for distinct coordinates; repeated-coordinate
-linear deltas use a probe of the final values.
+Primitive moves without definition readers use direct invariant deltas. Compounds
+and maintained inputs require grading of their complete final assignment.
 
 Moves that feed definitions score the complete propagated assignment through a
 reversible **probe**. Each state retains one `LocalSearchProbe`, which owns saved
@@ -26,30 +24,19 @@ Cancellation between reconciled primitive edits or definition outputs restores t
 saved coordinates before returning. A primitive probe edit and its restoration
 remain atomic; read-only extensional scores poll within their scans.
 
-A functional objective whose every cone definition is a node of the live network
-scores as the linear form of its terms: the probe has already propagated the cone, so
-its delta comes from the probed and restored term values. A gradient view built from
-other definitions evaluates its cones after the probe against the committed value,
-which the probe owner caches once per assignment change. Element-preserving
-repairs read its saved selections, and Cumulative refinements compare saved and
-probed fractional grades within the same lifecycle.
-
-`ArgminJump` builds coordinated integer targets and maintained-Boolean inverse
-repairs through the generic move sink before comparing their complete weighted
-deltas. Each sampled coordinate contributes at most one strict improvement over
-staying put. Small domains are enumerated; wider ones keep a sampled-target cap.
+A functional objective maintained by the live network scores the propagated term
+values. Independent gradient views evaluate their cones against the committed
+assignment. The probe also retains the information needed for
+Element-preserving repairs and Cumulative fractional scoring.
 
 ### Linear repairs
 
-Linear repairs offer nearest-clamped targets in term order. Inequality repairs add
-targets rounded through domain holes toward the requested truth, and reified repairs
-keep body targets consistent with the retained or flipped indicator.
+Linear repairs derive admissible targets from the desired row truth and receiving
+domains. Reified repairs preserve agreement with the indicator.
 
 ### Comparison clauses
 
-Comparison-clause scores substitute a target into every matching literal and keep
-the minimum saturated shortfall. Violated clauses offer admissible literal bounds as
-well as neighbouring values, rounding toward the satisfying side of domain holes.
+Comparison-clause repair moves target the cheapest satisfying literal.
 
 ## Selected scoring projections
 
@@ -68,15 +55,8 @@ must cover the factor. Unsupported scoring refuses construction, and returning
 ## Continuous arithmetic scores
 
 Mixed exact `Linear` rows scale their exact constants into a floating heuristic.
-Each state owns a balanced tree of coefficient-value products. Single-coordinate
-proposals replace one leaf and reduce its path without writing the tree; committed
-moves and probe rollback rebuild that same path. Reinitialization rebuilds all
-leaves after restarts or external writes. The fixed reduction order bounds work
-to one coefficient and a logarithmic number of additions per proposal and avoids
-history-dependent drift, so no periodic drift correction is needed by this score.
-Its rounding can differ from a sequential row sum. Strict boundaries, reification
-and implied activations use the resulting activity; nonfinite enabled activities
-remain violated. These degrees grant no source acceptance authority.
+A fixed reduction order avoids drift across proposals, committed moves and probe
+rollback. The resulting floating score has no source acceptance authority.
 
 Real and mixed `Product`, real `Power` and real `Abs` grade floating
 assignments with native invariants while retaining their exact source relations.
@@ -92,11 +72,7 @@ exact completion of the whole source relation in
 After a strict feasible descent's sampled pick misses, the reserved structural draw
 cycles through every elected global from a random start. A selected AllDifferent board
 retains its pair progress; other elected globals keep their ordinary structured proposals.
-Each board starts at a random unordered pair and visits cyclic pair ranks
-without repetition, using a random coprime stride to spread partial passes across ranks.
-A pick keeps the ordinary limit of four proposals and 24
-visits. Both inputs pass pin, definition, domain and proposing-owner filters before
-the complete compound enters ordinary generated-move scoring and acceptance.
+The ordinary move sink and scoring enforce ownership, domain and acceptance checks.
 
 The live state retains its board and pair cursor across picks and suspended slices.
 A cancelled selection restores ungraded pair progress. Assignment changes,
@@ -121,9 +97,8 @@ equalities move together.
 
 Domain and pin checks apply to the final labels, prefix maxima and equality
 channels. A compound sets searched outputs and lets maintained outputs follow
-their definitions. Channel truth uses both final endpoints. Feasible CBLS
-offers up to four such compounds in a pick and grades them against the full
-model and objective before accepting a move.
+their definitions. Channel truth uses both final endpoints. Feasible CBLS grades
+each resulting compound against the full model and objective before accepting a move.
 
 ## NValue neighborhoods
 
@@ -132,11 +107,9 @@ A satisfied NValue factor offers count-preserving coordinate moves and bounded
 holding it to surviving values its root domain admits, and reconcile the count for
 the factor's mode. Frozen, maintained or foreign-owned coordinates and moves that
 would change presence literals decline the whole class. Count-decreasing repairs use
-the same operator when NValue is the only violation. Each call offers at most four
-eliminations of at most 32 coordinates. An elimination usually breaks surrounding
-constraints, so sampled eliminations are reconciled on a scratch assignment by
-bounded repairs of clauses, parity, Element cells and channels, and only a complete
-zero-violation proposal is offered.
+the same operator when NValue is the only violation. The operator can reconcile
+surrounding clauses, parity, Element cells and channels on a scratch assignment,
+where an offered completion requires zero violation.
 
 ## Circuit relocations
 
@@ -153,44 +126,23 @@ witness.
 
 ## Cumulative neighborhoods
 
-An integer move updates every task reading the coordinate as a start, duration or
-demand, including aliases and coordinates shared with capacity, and deltas use the
-final combined load. Overload start swaps filter on the joint profile change of
-both coordinates. Dense profiles apply and restore the affected footprints. Wide
-profiles grade at most 16 swaps with task events. A call offers up to four swaps
-around the peak task and its partners.
+Cumulative overload and start-swap moves compare the joint profile change of every
+affected task, including aliases. Overload repair can also change conditional
+durations and swap duration choices. A fractional grade at equal integer cost
+can guide improved overload repair.
 
-Overload repair can also remove a conditional duration through its binary channel
-or swap duration choices between task pairs, with per-worker cursors rotating the
-starting task so early candidates cannot consume every call's budget. During
-infeasibility, ranking adds a fraction below one grade unit per overloaded factor,
-so moves that shrink an overload rank ahead at equal integer cost, and the weight
-schedule treats a lower fraction as progress.
-
-A satisfied resource with a dense profile offers compaction and reorder moves for
-tasks of any duration.
-Its latest-ending task and one sampled task move to the earliest start that every
-Cumulative sharing the start coordinate admits, read from each timeline without the
-task's own load. When a demand or presence is a defined channel of `x = v`, up to
-three other values of `x` are tried with the start, so a task can change machine
-and start in one move. The sampled task also swaps order with its successor, and up
-to 32 tasks are left-justified in start order as one compound, each placed on the
-timelines its predecessors already moved on. Each compound is replayed on every
-timeline it reaches and kept only when none gains overload. Moves are declined when
-their definitions recompute another scheduling coordinate or the start is shared
-with a Diffn. Single moves and the block each stop after 32,768 timeline reads, and
-a call offers at most four moves. An admitted move can reconcile up to two scalar
-envelopes outside the resource, such as a makespan bound fed by task ends.
+A satisfied resource with a dense profile offers compaction and reorder moves,
+including simultaneous machine and start changes through maintained channels.
+Compounds preserve other affected timelines and can reconcile scalar envelopes
+such as makespan. Definitions and shared scheduling coordinates can decline a
+proposed relocation. Complete scoring still covers the model.
 
 ## Diffn neighborhoods
 
-A satisfied Diffn layout offers up to four adjacency, boundary-compaction and paired
-reorder or translation moves, alongside equal-footprint swaps. Relocations sample at
-most eight rectangles and check at most 24 targets, reading aliased positions and
-sizes at their final values and declining moves that affect more than eight
-rectangles. Admitted relocations reconcile scalar envelopes as Cumulative moves do.
-Geometry checks establish only the Diffn's own satisfaction; complete scoring covers
-the rest.
+A satisfied Diffn layout offers adjacency, boundary-compaction, paired reorder and
+translation moves, alongside equal-footprint swaps. Admitted relocations reconcile
+scalar envelopes as Cumulative moves do. Geometry checks establish only the
+Diffn's own satisfaction. Complete scoring covers the rest.
 
 ## Anchored tours with time-dependent travel
 
@@ -295,10 +247,8 @@ connected neighborhood without a root relaxation. An unavailable center retains
 root guidance. Preparation checks spend the same cumulative LP funding as repair;
 import and consumption occur when the center supplies a proposal. Later proposals
 follow source row connectivity, including implied rows and paths through real
-columns, to free at most 32 related integers. Each walk visits at most 8,192
-adjacency entries; its index admits at most
-1,048,576 coordinates, rows and coefficient entries in total. Other integers stay
-pinned to the current center, while the continuous residual remains free under
+columns, to free a bounded group of related integers. Other integers
+stay pinned to the current center, while the continuous residual remains free under
 every source row.
 
 Explicit diagnostic callers can identify original integer declarations separately
@@ -336,12 +286,6 @@ absolute-tolerance leaf completion when the source provides it.
 Only a point accepted under the original MPS feasibility tolerance can update
 the center or publish an incumbent.
 
-The exact repair attempt also retains its termination reason, feasible point and
-conditioned bound independently of the driver's improvement verdict. A feasible
-center can accompany a cutoff closure; a slice pause has no terminal reason, while
-lifetime cancellation, budget exhaustion and unavailable completion remain distinct.
-These observations grant no proof outside the exact candidate pins and cutoff.
-
 ### Restart anchors
 
 The engine passes its accepted best feasible incumbent to optimization restart
@@ -377,16 +321,10 @@ An interrupted repair initialization retains the checked incumbent and the work
 spent opening the repair. A later slice can retry initialization under its current
 allowance; interruption supplies no refutation or optimality claim.
 
-ALNS alternates destroying part of an incumbent with repairing it. Random
-destruction shuffles a primitive variable pool and takes its requested prefix.
-Adjacency destruction grows breadth-first through factor occurrences. It seeds each new
-component with a uniform draw from the unreached variables, discarding entries
-as it draws them from a primitive pool. Cancellation discards an unfinished
-proposal. Repair scopes release both ends of unit Boolean definitions, and caller
-pins stay in the repair assumptions. Operator choices use the supplied ALNS
-random stream. When the local-search parameters declare a seed, inner repair
-seeds also draw from that stream. Unseeded ordinary invocations allow the inner
-solver to choose its own seeds.
+ALNS alternates destroying part of an incumbent with repairing it. Destruction may
+select random coordinates or connected neighborhoods through factor occurrences. Repair scopes release both ends of unit Boolean definitions,
+and caller pins stay in the repair assumptions. Seeded ALNS draws inner repair
+seeds from its own random stream.
 
 Before and during its bootstrap and before each iteration, ALNS acquires a supplied
 assignment and the latest shared incumbent. A supplied assignment must cover all coordinates, satisfy the
@@ -408,29 +346,13 @@ against the next offer.
 When distinct variable-size rectangle factors share both origin columns of a
 rectangle, the automatic ALNS worker can spend part of its existing slice on
 a connected separation block. It charges the shared-origin scan to that slice
-and can resume it in a later one. A pair with one realized separation induces a
-directed edge on that axis. Inbound and outbound closures release the geometry
-of the connected rectangles, keeping unrelated
-rectangle coordinates fixed. A perpendicular order path can extend the scope
-to a longer outside span. The proposal releases its endpoint rectangle and
-keeps intermediate geometry pinned where its columns are unshared with the
-released rectangles. An outside rectangle directly joined by a perpendicular
-order with unambiguous endpoints can release its unshared origin and size on
-that axis.
-Source disjunctions and dependent coordinates
-remain available to repair. Each scope rebinds one retained LP-first source
-search with a monotone exact cutoff. LP queries read the rebound trail.
-When ALNS resumes in a finite slice, a bound scope receives its grant first.
-A fresh scope reserves its grant until an ordinary improvement provides a
-center, or until ordinary work reaches its instruction or iteration limit.
-The reservation counts against the same slice allowance. An offer that can
-take the entire remaining solve-wide work allowance runs first. Any ordinary
-work during a deferral can consume that containing allowance.
-Numerical preparation and LP query offers use up to half of each bounded
-search grant, leaving allowance for CP. Layout and atomic edits also spend
-the scope's grant, with excess carried forward. The scoped
-search can contribute checked improvements to the worker and supplies no
-source-level exhaustion claim.
+and can resume it in a later one. The block follows directed realized separations and
+releases connected geometry. Other coordinates remain pinned, while source disjunctions
+and dependent
+coordinates remain available to repair. Each scope rebinds one retained LP-first
+source search with a monotone exact cutoff. The reserved grant and any preparation
+or overspend consume the containing allowance. The scoped search can contribute
+checked improvements and supplies no source-level exhaustion claim.
 
 ### Handles and exclusive ownership
 
@@ -469,14 +391,11 @@ Its best objective threshold, exact discrete value and immutable best witness re
 separate from a current center accepted by a non-monotone policy. A cancelled
 closure leaves its effective scope explicitly unavailable.
 Capture has separate coordinate accounting and consumes no search random draws.
-Its default frame limit is 4096 coordinates; an explicit diagnostic allowance can
-retain at most 8192 coordinates per complete frame. Oversized frames decline as a whole.
+Oversized diagnostic frames decline as a whole.
 
-Optional residual reporting records, at each strict cost improvement, the
-maintained violation degrees per factor kind and up to eight representative
-factors, identified in the lowered local-search model. Workers keep the observation
-at the lowest total. A zero residual establishes neither completion nor source
-feasibility. The
+Optional residual reporting records maintained violation degrees and representative
+factors at strict cost improvements in the lowered local-search model. A zero
+residual establishes neither completion nor source feasibility. The
 [CLI](24-cli.md) renders these observations when requested.
 
 ---

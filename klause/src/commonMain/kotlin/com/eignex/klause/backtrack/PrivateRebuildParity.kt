@@ -132,6 +132,8 @@ internal class PrivateRebuildParity private constructor(
                 sourceKeys, sourceRhs, table.sourceRowLiterals, covered, table.coveredClauses)
         }
 
+        // Each clause excludes one assignment. Only a complete class of forbidden
+        // assignments entails the opposite parity equation.
         private fun pattern(key: Long, parity: Int): Int {
             val binary = key and COLUMN_MASK.toLong() == COLUMN_MASK.toLong()
             return if (binary) {
@@ -305,6 +307,8 @@ internal class PrivateRebuildParity private constructor(
                 return count
             }
 
+            // Track coverage per excluded assignment so extra clauses in a complete
+            // group remain constraints rather than disappearing with its parity rows.
             fun coverage(): BooleanArray? {
                 if (!visit(tags.size * 4L + 8L)) return null
                 val result = BooleanArray(tags.size)
@@ -503,6 +507,8 @@ internal class PrivateRebuildParity private constructor(
                     if (!visit(2L)) return null
                     val column = pivotColumns[row]
                     if (!expand(row, column, coordinates, dependencies)) return null
+                    // A pivot is a source fact only if every free-coordinate
+                    // dependency cancels during back substitution.
                     var forced = true
                     for (word in 0 until freeWords) {
                         if (!visit(2L)) return null

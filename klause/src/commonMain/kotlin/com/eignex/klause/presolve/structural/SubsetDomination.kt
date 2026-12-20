@@ -40,6 +40,8 @@ internal class SubsetDomination(private val visitCap: Int = SUBSET_VISIT_CAP) {
         val anchor get() = signature.columnAt(0)
     }
 
+    // The failed-comparison cache depends only on the normalized target and the
+    // endpoints that bound its extra activity. Unrelated column changes keep it valid.
     private data class Activity(val row: SparseLongRow, val endpoints: List<Long?>)
     private class Progress {
         var version = -1L

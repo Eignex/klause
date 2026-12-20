@@ -6,6 +6,7 @@ import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 
 internal class AllDifferentTuplesPropagator(private val factor: AllDifferentTuples) : Propagator {
+    // Full-row hashing supplies exact conflict detection without enumerating tuple pairs or filtering partial rows.
     override val initialIntEventWatches: IntArray =
         factor.intVars.map { IntEvent.pack(it, IntEvent.FIXED) }.toIntArray()
 

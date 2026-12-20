@@ -50,6 +50,9 @@ internal class StripEnergyMakespanBound(
         private val byTail = argsortBy(jobs.size) { left, right -> tails[jobs[right]].compareTo(tails[jobs[left]]) }
             .also { order -> for (i in order.indices) order[i] = jobs[order[i]] }
 
+        // Among n equal-duration jobs released at or after r with a tail of at
+        // least q, one of k lanes must accommodate ceil(n/k) whole jobs. This
+        // proves a makespan floor r + q + duration * ceil(n/k).
         fun floor(est: LongArray, lanes: Long, scan: LaneScan): Long {
             if (lanes >= byTail.size.toLong()) return individualFloor(est, scan)
             val releases = LongArray(byTail.size)
