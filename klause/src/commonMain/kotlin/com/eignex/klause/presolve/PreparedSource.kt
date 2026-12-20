@@ -3,6 +3,7 @@ package com.eignex.klause.presolve
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.RetainedFactors
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.result.IndependentComponentStats
 import com.eignex.klause.solver.result.PresolveStats
 import com.eignex.klause.util.ExecutionControl
 import kotlin.time.Duration
@@ -30,6 +31,8 @@ internal class PreparedSource(
 ) {
     val mapping: SourceMapping = SourceMapping(source, problem, passesFired.transformationGuarantees(), rebuild)
 
+    var components: IndependentComponentStats? = null
+
     val changed: Boolean get() = problem !== source
 
     internal fun retainedFactors(cancellation: ExecutionControl): RetainedFactors? =
@@ -38,6 +41,7 @@ internal class PreparedSource(
 
     // This phase alone, in the shape every route reports.
     val stats: PresolveStats get() = PresolveStats(
+        components = components,
         passes = passesFired.map { it.id },
         constraintsRemoved = source.factors.size - problem.factors.size,
         infeasible = infeasible,

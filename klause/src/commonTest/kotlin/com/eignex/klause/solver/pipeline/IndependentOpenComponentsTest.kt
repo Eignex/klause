@@ -27,6 +27,40 @@ import kotlin.test.assertTrue
 
 class IndependentOpenComponentsTest {
     @Test
+    fun `a later contradiction overrides an improving ray without publishing its base`() {
+        val source = Problem(0, 2, Array(2) { IntDomain(0, 1) }, listOf(
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
+            Linear(intArrayOf(2), intArrayOf(1), LinearOp.EQ, 1),
+        ), openIntHi = booleanArrayOf(true, true))
+        val request = OpenTheoryRequest(source, LinearObjective(intCoefficients = longArrayOf(-1, 1)))
+
+        val execution = OpenTheoryPipeline.execute(request, TheoryParams()) { error("partial result") }
+
+        val result = assertIs<OpenTheoryOptimum.Infeasible>(assertIs<OpenTheoryExecution.Optimize>(execution).result)
+        assertEquals(listOf("UNBOUNDED", "UNSAT"), result.stats.presolve?.components?.outcomes)
+    }
+
+    @Test
+    fun `an open maximum combines independent optima in original coordinates`() {
+        val source = Problem(0, 2, Array(2) { IntDomain(0, 1) }, listOf(
+            Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 4),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 7),
+        ), openIntHi = booleanArrayOf(true, true))
+        val objective = LinearObjective(intCoefficients = longArrayOf(2, 1), constant = 5)
+        val request = OpenTheoryRequest(source, objective, maximize = true)
+        val published = ArrayList<SourceIncumbentPublication>()
+
+        val execution = OpenTheoryPipeline.execute(request, TheoryParams(), FiniteEngine.BACKTRACK, 1) {
+            published.add(it)
+        }
+
+        val result = assertIs<OpenTheoryOptimum.Optimal>(assertIs<OpenTheoryExecution.Optimize>(execution).result)
+        assertEquals("-23", result.value.toString())
+        assertEquals(listOf("OPTIMAL", "OPTIMAL"), result.stats.presolve?.components?.outcomes)
+        assertEquals(23L, objective.evaluateLong(published.single().sample))
+    }
+
+    @Test
     fun `an independent arithmetic contradiction should refute an open CP source`() {
         val source = Problem(1, 3, Array(3) { IntDomain(0, 1) }, listOf(
             Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), 1),

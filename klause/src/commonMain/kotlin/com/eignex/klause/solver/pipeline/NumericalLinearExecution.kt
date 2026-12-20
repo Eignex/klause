@@ -6,6 +6,7 @@ import com.eignex.klause.lp.relaxation.provesUnboundedWithinTolerance
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.result.PresolveStats
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.checkLinearSourceRecession
@@ -22,23 +23,60 @@ internal fun executeNumericalOpenLinear(
     params: TheoryParams,
     onAccepted: ((SourceIncumbentPublication) -> Unit)?,
 ): OpenTheoryExecution {
+    val linear = invocation.linearSource
+    val model = linear?.view?.model ?: request.preparedPlan.sourceModel ?: request.model
+    val retained = params.copy(cancellation = params.cancellation.retainStop(), timeout = params.timeout.retainStop())
+    val stop = retained.cancellation.includingStop(retained.timeout)
+    val selection = request.componentPlan.factorProjections.forEngineView(model)
+    val layout = selection.independentLayout(stop, request.presolveBudget)
+    // Auxiliary columns and widened source rows require the source owner's original coordinate checks.
+    if (layout.groups.size > 1 && model === request.model && linear?.workingToleranceDeclarations == null &&
+        linear?.quadratic == null && (linear == null || linear.claimsCoverTolerance && model.numIntVars == 0) &&
+        invocation.request.engine != FiniteEngine.LOCAL_SEARCH && invocation.request.engine != FiniteEngine.ALNS
+    ) {
+        val blocks = selection.projectBlocks(layout.groups, stop)
+        if (blocks != null) {
+            val publication = SourcePublicationObserver(onAccepted)
+            val values = request.objective?.let {
+                OpenSourceObjective(requireNotNull(request.minimizedObjective), it, request.maximize)
+            }
+            return publication.execute {
+                composeOpenBlocks(request, layout, retained, blocks, values, publication) { index, controls ->
+                    numericalLinearSearch(invocation, request, controls, null, blocks[index])
+                }.withSourceSemantics(invocation.source.semantics)
+            }
+        }
+    }
+    return numericalLinearSearch(invocation, request, retained, onAccepted, null).mapComponentStats {
+        it.copy(presolve = (it.presolve ?: PresolveStats()).copy(components = layout.stats))
+    }
+}
+
+private fun numericalLinearSearch(
+    invocation: PreparedSourceInvocation,
+    request: OpenTheoryRequest,
+    params: TheoryParams,
+    onAccepted: ((SourceIncumbentPublication) -> Unit)?,
+    block: IndependentSourceProjection?,
+): OpenTheoryExecution {
     val semantics = invocation.source.semantics
     val policy = checkNotNull(semantics.effective.feasibilityTolerance)
-    val cancellation = params.cancellation.retainStop()
-    val timeout = params.timeout.retainStop()
+    val cancellation = params.cancellation
+    val timeout = params.timeout
     val stop = cancellation.includingStop(timeout)
     val funding = SourceLpFunding(params.sourceLpWorkLimit, params.sourceLpAllocationLimit)
     funding.grant(funding.remainingWork)
-    val linear = invocation.linearSource
+    val linear = invocation.linearSource.takeIf { block == null }
+    val objective = request.minimizedObjective?.let { block?.objective(it) ?: it }
     val projected = linear?.takeIf { it.workingToleranceDeclarations != null }
-    val problem = linear?.view?.model ?: request.preparedPlan.sourceModel ?: request.model
+    val problem = block?.selection?.problem ?: linear?.view?.model ?: request.preparedPlan.sourceModel ?: request.model
     fun incomplete(reason: TerminationReason) =
         incompleteOpenExecution(request.objective, reason).withSourceSemantics(semantics)
     if (invocation.request.engine == FiniteEngine.LOCAL_SEARCH || invocation.request.engine == FiniteEngine.ALNS) {
         return incomplete(TerminationReason.Unsupported)
     }
     val source = NumericalLinearModel.capture(
-        problem, request.minimizedObjective, funding, stop,
+        problem, objective, funding, stop,
         rangedIndicators = projected != null,
     ) ?: return incomplete(when {
         timeout() -> TerminationReason.Timeout
@@ -76,7 +114,7 @@ internal fun executeNumericalOpenLinear(
             )
         } else {
             direction.subList(problem.numRealVars, direction.size).all { it.isZero } &&
-                request.minimizedObjective?.let {
+                objective?.let {
                     problem.provesUnboundedWithinTolerance(it, sample, direction.take(problem.numRealVars), policy,
                         checking)
                 } == true
@@ -85,9 +123,8 @@ internal fun executeNumericalOpenLinear(
     val publication = SourcePublicationObserver(onAccepted)
     fun originalSample(sample: Sample): Sample =
         (linear?.originalNumericalSample(sample) ?: sample).withSourceSemantics(semantics)
-    val controls = params.copy(cancellation = cancellation, timeout = timeout)
     return publication.execute {
-        LinearAuthorityInvocation(source.context, controls, funding = funding,
+        LinearAuthorityInvocation(source.context, params, funding = funding,
             gapTolerance = tolerance, useSourceGap = false, numerical = { budget, publish ->
                 NumericalLinearSearch(source, budget, tolerance, ::accepted, ::checkedRay, publish,
                     inwardPoint = projected?.let { it::inwardDeclarationPoint },
@@ -137,8 +174,9 @@ internal fun executeNumericalOpenLinear(
             OpenTheoryExecution.Optimize(optimum).also {
                 it.terminalValueMinimized = true
                 it.retainPublication(publication.latest)
-                if (recession != null && linear != null) {
-                    it.numericalRecessionDirection = originalDirection(recession.direction)
+                if (recession != null && (linear != null || block != null)) {
+                    it.numericalRecessionDirection = if (linear == null) recession.direction
+                    else originalDirection(recession.direction)
                 }
             }
         }

@@ -112,6 +112,28 @@ be enabled or disabled by name, but a pass that would break the query's required
 guarantee stays disabled. Explicitly enabling a problem pass under `off` gives both
 schedules the default round cap; an explicit zero round cap still suppresses them.
 
+### Independent factor blocks
+
+Preparation groups surviving factors by shared Boolean, integer and real
+coordinates. The scan includes guards and coordinates required by selected
+encoders. Its work and block count belong to the prepared view. Interruption
+withholds the partition. Connected models keep a single search.
+
+For separable finite satisfaction and linear optimization, each block receives
+compact declarations, root pins and domains, remapped factors and the selected
+engine. Unused declarations belong to the first block so their costs and values
+are accounted for once. A block minimizes its own terms with a private cutoff.
+The parent adds the objective constant once, sums available bounds and tests any
+optimality gap in parent units. A missing bound leaves the sum unknown.
+Enumeration, scoped strategy controls and opaque objectives retain whole-model
+execution because their contracts span the parent namespace.
+
+The searches share the containing stop and node allowance. A single block
+refutation suffices. Every block must supply a point before a parent point or
+ray can be published. Reconstruction and source acceptance apply to the joined
+point. Partial search statistics and each attempted block's outcome survive
+an interruption.
+
 ### Rewrite representation controls
 
 Affine elimination orders pivots by estimated fill (Markowitz) by default.

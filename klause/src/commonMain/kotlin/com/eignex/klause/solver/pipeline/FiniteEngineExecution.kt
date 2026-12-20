@@ -132,6 +132,7 @@ internal sealed class FiniteExecutionResult {
     ) : FiniteExecutionResult() {
         var completeSearchAdmitted: Boolean? = null
         var nativeObjectiveBound: FiniteObjectiveBound? = null
+        var componentBound: BigFraction? = null
     }
 
     class DryRun(

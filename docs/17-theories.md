@@ -69,6 +69,14 @@ Participation and completeness are separate. A batch service can be sound and
 incomplete; `TheoryCheck.Cancelled` leaves the fragment undecided, and an
 indeterminate required leaf cannot justify source exhaustion.
 
+An open linear request with independent factor blocks projects its objective
+and declarations into each child. Each child receives a share of the finite
+allowances and the same arithmetic policy. The parent joins witnesses, sums
+minimized bounds and checks the gap once in the parent objective. An unbounded
+block needs a feasible point in every other block. Explicit original-source
+proof contexts stay with their owning traversal, as do numerical models whose
+auxiliary declarations require whole-source acceptance.
+
 When an exact open factor source lacks a whole-source route, complete and mixed
 execution retain complete arithmetic checks for independent connected components.
 An unsupported numerical route leaves the source undecided. Connectivity

@@ -118,6 +118,7 @@ class FiniteExecutionTest {
         nodeBudget: NodeBudget? = null,
         deadline: Duration = 1.seconds,
         onImprovement: (Sample) -> Unit = {},
+        seed: Long? = null,
     ): FiniteSolveVerdict {
         val program = parseFlatZinc(source, semanticOverrides = overrides)
         val maximize = program.sourceProgram.solve is SolveDirective.Maximize
@@ -126,7 +127,7 @@ class FiniteExecutionTest {
             if (objective == null) ExecutionOperation.SATISFY else ExecutionOperation.OPTIMIZE, engine,
             objective = objective, maximize = maximize))
         val request = SourceExecutionPolicy().finiteRequest(invocation.finiteShape(), engine,
-            presolveConfig = presolve, cancellation = ExecutionControl.after(deadline),
+            presolveConfig = presolve, cancellation = ExecutionControl.after(deadline), randomSeed = seed,
             toleranceCheck = if (floatPoints) null else exactPointsOnly(program.sourceProgram.problem),
             nodeBudget = nodeBudget)
 
@@ -497,7 +498,7 @@ class FiniteExecutionTest {
         val samples = ArrayList<Sample>()
 
         solveFlatZinc(numerical, FiniteEngine.LOCAL_SEARCH, samples::add, source = source, presolve = PresolveConfig(),
-            nodeBudget = NodeBudget(16), deadline = 10.seconds, onImprovement = samples::add)
+            nodeBudget = NodeBudget(16), deadline = 10.seconds, onImprovement = samples::add, seed = 17L)
         val rendered = samples.map { writeFlatZincSolution(program, it) }
 
         assertTrue(rendered.isNotEmpty())
@@ -710,7 +711,7 @@ class FiniteExecutionTest {
                 listOf(1, 2, 4, 7).map { mask ->
                     Clause(IntArray(3) { Lit.make(row + 2 * (row / 16) + it, mask and (1 shl it) == 0) })
                 }
-            }
+            } + Clause(IntArray(8) { Lit.make(18 * it, true) })
             val contradiction = listOf(
                 Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
                 Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
@@ -757,7 +758,8 @@ class FiniteExecutionTest {
                 listOf(1, 2, 4, 7).map { mask ->
                     Clause(IntArray(3) { Lit.make(row + 2 * (row / 16) + it, mask and (1 shl it) == 0) })
                 }
-            } + Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true)))
+            } + Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))) +
+                Clause(IntArray(8) { Lit.make(18 * it, true) })
             val problem = Problem.of(144, 0, emptyArray(), clauses.toTypedArray())
             val shape = FiniteSolveShape(problem, false, false, null, null, 0, null)
             val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(

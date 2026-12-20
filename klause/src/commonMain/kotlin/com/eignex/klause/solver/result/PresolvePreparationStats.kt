@@ -48,6 +48,9 @@ enum class PresolvePreparationStage {
 
     /** Interval tightening and LP bound queries for open sides. */
     OPEN_BOUND_TIGHTENING,
+
+    /** Connectivity of the prepared factors, including encoder dependencies. */
+    COMPONENT_LAYOUT,
 }
 
 /** One preparation operation, separate from elective pass analysis. */

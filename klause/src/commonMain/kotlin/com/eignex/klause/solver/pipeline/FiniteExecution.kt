@@ -232,6 +232,7 @@ class FiniteSolveResult(
     private var retainedSourceMinimum: MinimizeResult? = null
     internal val nativeSourceMinimum: MinimizeResult? get() = retainedSourceMinimum
     internal var nativeObjectiveBound: FiniteObjectiveBound? = null
+    internal var componentBound: BigFraction? = null
     internal var acceptedSourceRootBound: LinearSourceBound? = null
 
     internal constructor(
@@ -467,6 +468,7 @@ internal fun FinitePipeline.solve(
             it.sourceMapping = previous.sourceMapping
             it.executionPlan = previous.executionPlan
             it.anchoredTour = previous.anchoredTour
+            it.layout = previous.layout
         }
         view
     } else null
@@ -518,7 +520,8 @@ internal fun FinitePipeline.solve(
             },
         )
     }
-    val execution = execute(
+    val execution = executeIndependent(
+        preparation.layout.takeIf { request.toleranceCheck == null },
         FiniteExecutionRequest(
             problem = preparation.executableProblem(),
             preparedPlan = executionPlan,
@@ -602,12 +605,23 @@ internal fun FinitePipeline.solve(
             request.shape.linearObjective,
         )
             .toSolveOutcome(preparation.sourceMapping?.objectiveAdjustment)
-            .withPresolve(preparation.presolve, acceptedRootPhase),
+            .withPresolve(preparation.presolve?.let { stats ->
+                val components = (execution as? FiniteExecutionResult.Completed)?.stats?.presolve?.components
+                if (components == null) stats else stats.copy(components = components)
+            }, acceptedRootPhase),
         (execution as? FiniteExecutionResult.Completed)?.nativeSourceResult,
         (execution as? FiniteExecutionResult.Completed)?.nativeSourceMinimum,
         (execution as? FiniteExecutionResult.Completed)?.completeSearchAdmitted,
         (execution as? FiniteExecutionResult.Completed)?.nativeObjectiveBound,
-    ).also { it.acceptedSourceRootBound = acceptedSourceRootBound }
+    ).also { result ->
+        result.acceptedSourceRootBound = acceptedSourceRootBound
+        val mapping = preparation.sourceMapping
+        if (mapping == null || mapping.guarantees.objective && mapping.guarantees.reconstructability) {
+            result.componentBound = (execution as? FiniteExecutionResult.Completed)?.componentBound?.let {
+                mapping?.objectiveAdjustment?.sourceValue(it) ?: it
+            }
+        }
+    }
 }
 
 // The source's optimality gap over the prepared objective: a working value reads in source units through the presolve

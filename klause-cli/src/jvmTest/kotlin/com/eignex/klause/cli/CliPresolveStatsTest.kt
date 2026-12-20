@@ -8,6 +8,7 @@ import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolvePipeline
 import com.eignex.klause.presolve.effortStats
+import com.eignex.klause.solver.result.IndependentComponentStats
 import com.eignex.klause.solver.result.PresolveStats
 import com.eignex.klause.solver.result.SolveStats
 import kotlin.test.Test
@@ -15,6 +16,17 @@ import kotlin.test.assertEquals
 import kotlin.time.Duration
 
 class CliPresolveStatsTest {
+    @Test
+    fun `component diagnostics retain the scan and attempted proofs after early refutation`() {
+        val report = IndependentComponentStats(3, 42, listOf("SAT", "UNSAT"))
+
+        val fields = presolveStatPairs(SolveStats(presolve = PresolveStats(components = report))).toMap()
+
+        assertEquals("3", fields["presolveComponentCount"])
+        assertEquals("42", fields["presolveComponentDetectionWork"])
+        assertEquals("SAT,UNSAT", fields["componentOutcomes"])
+    }
+
     @Test
     fun `summary keys should stay bounded and ordered when the ledger repeats`() {
         val problem = Problem.of(0, 1, arrayOf(IntDomain(0, 10)),

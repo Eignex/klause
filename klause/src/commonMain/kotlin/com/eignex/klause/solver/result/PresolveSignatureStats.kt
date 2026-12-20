@@ -6,7 +6,7 @@ internal fun presolveComponentSignatures(stats: PresolveStats): Map<String, Stri
     val effort = stats.effort
     if (stats.modelSignature == null && effort == null && stats.passes.isEmpty() &&
         stats.constraintsRemoved == 0 && !stats.infeasible && !stats.componentProofRefuted &&
-        stats.lpHarvest == null
+        stats.lpHarvest == null && stats.components == null
     ) {
         return emptyMap()
     }
@@ -30,6 +30,10 @@ private fun outcomesSignature(stats: PresolveStats): String {
     hasher.updateString("klause-presolve-outcomes-v1")
     hasher.updateBoolean(stats.infeasible)
     hasher.updateBoolean(stats.componentProofRefuted)
+    stats.components?.let {
+        hasher.hashNullableInt(it.blocks)
+        hasher.updateLong(it.detectionWork)
+    }
     hasher.updateInt(stats.constraintsRemoved)
     hasher.updateInt(stats.passes.size)
     for (pass in stats.passes) hasher.updateString(pass)

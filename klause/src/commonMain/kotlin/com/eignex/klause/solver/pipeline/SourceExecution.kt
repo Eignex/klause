@@ -470,6 +470,14 @@ fun SourceSetup.execute(
         }
         SourceWitnessPublication(it, stop)
     }
+    val auxiliaryLayout = when {
+        kind == SourceExecutionKind.FINITE || kind == SourceExecutionKind.REFUTED -> null
+        kind == SourceExecutionKind.LINEAR && invocation.engineRoute is SourceProblemRoute.OpenTheory -> null
+        invocation.canonicalPolynomial && !invocation.source.semantics.relaxesFeasibility -> null
+        else -> (invocation.enginePlan?.factorProjections ?: invocation.linearSource?.independentChecks?.projections)
+            ?.independentLayout(invocation.cancellation.includingStop(request.theory.cancellation)
+                .includingStop(request.theory.timeout), request.presolveBudget)
+    }
     val executionRequest = validation?.let { request.withValidationCancellation(it.stop) } ?: request
     fun executeValidated(
         bound: SourceExecutionRequest,
@@ -506,6 +514,7 @@ fun SourceSetup.execute(
         result.preparationStats = (observed ?: PresolveStats()).copy(
             effort = effort,
             modelSignature = observedSignature,
+            components = observed?.components ?: auxiliaryLayout?.stats,
         )
     }
     return result

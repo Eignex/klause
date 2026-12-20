@@ -110,6 +110,7 @@ class FinitePipelinePreparation(
     internal var sourceMapping: SourceMapping? = null
     internal var executionPlan: PreparedSourcePlan? = null
     internal var anchoredTour: PreparedAnchoredTour? = null
+    internal var layout: IndependentLayout? = null
 
     internal fun executableProblem(): BakedProblem = requireNotNull(problem as? BakedProblem) {
         "a nonterminal finite preparation must produce a BakedProblem"
@@ -264,6 +265,12 @@ object FinitePipeline {
                 ),
             ).also { it.sourceMapping = sourceToPresolved }
         }
+        // Difference guidance adds a redundant factor with private vertices spanning the real rows.
+        val layout = if (optionalEngineBake || outcome.stats.infeasible) null else {
+            val selection = (bakedModel as? BakedProblem)?.factorProjections
+                ?: plan.factorProjections.forEngineView(bakedModel)
+            selection.independentLayout(request.solveCancellation, request.presolveBudget, PresolveLane.FINITE)
+        }
         val finiteModel = if (!outcome.stats.infeasible && bakedModel is BakedProblem) {
             request.presolveBudget.observePreparation(
                 PresolvePreparationStage.REAL_DIFFERENCE, PresolveLane.FINITE, bakedModel,
@@ -328,12 +335,14 @@ object FinitePipeline {
             presolve = outcome.stats.copy(
                 effort = config.effortStats(request.presolveBudget, start.elapsedNow()),
                 modelSignature = presolvedModelSignature(finiteModel, finalObjective, outcome.stats.infeasible),
+                components = layout?.stats,
             ),
             constructionBakeElapsed = (request.problem as? BakedProblem)?.bakeElapsed ?: Duration.ZERO,
         ).also {
             it.sourceMapping = mapping
             it.executionPlan = executionPlan
             it.anchoredTour = anchoredTour
+            it.layout = layout
         }
     }
 }
