@@ -19,6 +19,8 @@ import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.portfolio.kind
 import com.eignex.klause.propagation.PropagationProblem
+import com.eignex.klause.solver.InstructionSlicedSearch
+import com.eignex.klause.solver.InstructionSlicedSolve
 import com.eignex.klause.solver.ProblemProfile
 import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.ResumableSolve
@@ -457,49 +459,10 @@ internal class OpenPortfolio(
         cancellation: ExecutionControl,
         objective: LinearObjective?,
     ): List<PortfolioArmFactory> {
-        if (completeOnly) return emptyList()
-        val route = preparedPlan.execution.finiteLinear?.ownership?.theoryPipeline ?: ProblemPipeline.UNSUPPORTED_OPEN
-        if (route != ProblemPipeline.UNSUPPORTED_OPEN && route != ProblemPipeline.FINITE_CP) {
-            return List(localSearchArms) { index ->
-                val adaptive = index == localSearchArms - 1 && localSearchArms > 1
-                PortfolioArmFactory(
-                    preparedPlan,
-                    firstArm + index,
-                    if (adaptive) ArmFamily.Lns else ArmFamily.LocalSearch,
-                ) { slot ->
-                    val local = workerParams(slot)
-                    lateinit var worker: PortfolioWorker
-                    val adapter = slot.own(
-                        OpenExactNeighborhood(
-                            sourceModel,
-                            local,
-                            objective,
-                            preparedPlan,
-                            invocation = { worker.evidenceInvocation },
-                        )
-                    )
-                    worker = exactNeighborhoodWorker(
-                        if (adaptive) "alns/exact-neighborhood" else "ls/exact-neighborhood",
-                        firstArm + index,
-                        objective,
-                        local.cancellation or local.timeout,
-                        timeout = local.timeout,
-                        exhausted = { adapter.exhausted },
-                        declined = { adapter.declined },
-                        open = {
-                            adapter.search(
-                                adaptive,
-                                slot.baseSeed + slot.index - firstArm,
-                                maximumImprovementMoves = if (adaptive) local.alnsIterations.toLong() else null,
-                            )
-                        },
-                    )
-                        .bindEvidence(ModelIdentity.of(sourceModel, objective), provesResults = false)
-                    worker
-                }
-            }
+        if (completeOnly || localSearchArms <= 0) return emptyList()
+        if (!searchesContinuousOnly && model.numIntVars == 0 && model.numBoolVars == 0 && request == null) {
+            return emptyList()
         }
-        if (!searchesContinuousOnly && model.numIntVars == 0 && model.numBoolVars == 0) return emptyList()
         val searchModel = preparedPlan.factorProjections?.forEngineView(model)?.let {
             LocalSearchModel.open(model, it)
         } ?: LocalSearchModel.open(model)
@@ -512,10 +475,12 @@ internal class OpenPortfolio(
         return recipes.mapIndexed { i, recipe ->
             PortfolioArmFactory(preparedPlan, firstArm + i, ArmFamily.LocalSearch) { slot ->
                 val local = workerParams(slot)
-                val completion = if (model.numRealVars > 0) {
-                    val theory = slot.own(TheoryCompletion(sourceModel, local, preparedPlan))
+                val theory = if (model.numRealVars > 0) {
+                    slot.own(TheoryCompletion(sourceModel, local, preparedPlan))
+                } else null
+                val completion = if (theory != null) {
                     if (objective != null && objective.realCoefficientValues.any { it != 0.0 }) {
-                        OptimizingCompletion(model, objective, theory)
+                        slot.own(OptimizingCompletion(model, objective, theory))
                     } else {
                         theory
                     }
@@ -529,11 +494,13 @@ internal class OpenPortfolio(
                     seedImplicitOnRestart = recipe.seedImplicitOnRestart,
                     completion = completion,
                 )
+                val declined: () -> Boolean = { theory?.declined == true }
+                val baseStop = local.cancellation or local.timeout
                 val params = LocalSearchParams(
                     randomSeed = slot.baseSeed + slot.index - firstArm,
                     maxFlips = local.maxFlips,
                     maxInstructions = local.maxInstructions,
-                    cancellation = local.cancellation or local.timeout,
+                    cancellation = if (theory != null) baseStop or ExecutionControl(declined) else baseStop,
                     initialAssignment = start,
                     nodeBudget = slot.nodeBudget,
                 )
@@ -543,38 +510,160 @@ internal class OpenPortfolio(
                         label,
                         firstArm + i,
                         countsInstructions = true,
-                        resumable = { engine.resumableSolve(params) },
+                        resumable = {
+                            val handle = engine.resumableSolve(params)
+                            if (theory != null) DeclineAwareSolve(handle, declined) else handle
+                        },
                     ) { stop, budget ->
-                        engine.solve(
+                        val result = engine.solve(
                             params.copy(
-                                cancellation = params.cancellation.includingStop( stop),
+                                cancellation = params.cancellation.includingStop(stop),
                                 maxInstructions = budget?.let { minOf(it, params.maxInstructions ?: it) },
                             ),
                             warm = null,
                         )
+                        if (result is SolveResult.Unknown && declined()) {
+                            result.copy(reason = TerminationReason.RepresentationDeclined)
+                        } else result
                     }
                 } else {
                     PortfolioWorker.ofMinimize(
                         label,
                         firstArm + i,
                         countsInstructions = true,
-                        resumable = { engine.resumable(objective, params) },
+                        resumable = {
+                            val handle = engine.resumable(objective, params)
+                            if (theory != null) DeclineAwareSearch(handle, declined) else handle
+                        },
                     ) { _, warm, stop, budget ->
                         val from = warm?.let { inWindows(it, searchModel) } ?: start
                         engine.improvements(
                             objective,
                             params.copy(
-                                cancellation = params.cancellation.includingStop( stop),
+                                cancellation = params.cancellation.includingStop(stop),
                                 initialAssignment = from,
                                 maxInstructions = budget?.let { minOf(it, params.maxInstructions ?: it) },
                             ),
                             warm = null,
-                        )
+                        ).map { result ->
+                            if (result is MinimizeResult.Unknown && declined()) {
+                                result.copy(reason = TerminationReason.RepresentationDeclined)
+                            } else result
+                        }
                     }
                 }
                 worker.bindEvidence(ModelIdentity.of(sourceModel, objective), provesResults = false)
             }
         }
+    }
+
+    private class DeclineAwareSolve(
+        private val delegate: ResumableSolve,
+        private val declined: () -> Boolean,
+    ) : InstructionSlicedSolve {
+        private var finished: SolveResult? = null
+        override val isDone: Boolean get() = finished != null || delegate.isDone
+        override val stats: SolveStats get() = delegate.stats
+        override val work: Long get() = delegate.work
+        override val initialWork: Long get() = delegate.initialWork
+        override val auxiliaryWork: Long get() = (delegate as? InstructionSlicedSolve)?.auxiliaryWork ?: 0L
+
+        override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? =
+            wrap { delegate.runSlice(global, sliceMillis, sliceNodes) }
+
+        override fun runInstructionSlice(
+            global: ExecutionControl, sliceMillis: Long, sliceInstructions: Long,
+        ): SolveResult? = wrap {
+            val sliced = delegate as? InstructionSlicedSolve
+            if (sliced != null) sliced.runInstructionSlice(global, sliceMillis, sliceInstructions)
+            else delegate.runSlice(global, sliceMillis, -1L)
+        }
+
+        override fun runScheduledSlice(
+            global: ExecutionControl, sliceMillis: Long, sliceInstructions: Long, sliceWork: Long,
+            instructionsPerWork: Double,
+        ): SolveResult? = wrap {
+            val sliced = delegate as? InstructionSlicedSolve
+            if (sliced != null) {
+                sliced.runScheduledSlice(global, sliceMillis, sliceInstructions, sliceWork, instructionsPerWork)
+            } else delegate.runSlice(global, sliceMillis, sliceWork)
+        }
+
+        private fun wrap(step: () -> SolveResult?): SolveResult? {
+            finished?.let { return it }
+            if (declined()) {
+                return SolveResult.Unknown(TerminationReason.RepresentationDeclined, delegate.stats)
+                    .also { finished = it }
+            }
+            val result = step()
+            return when {
+                result == null && declined() ->
+                    SolveResult.Unknown(TerminationReason.RepresentationDeclined, delegate.stats).also { finished = it }
+                result is SolveResult.Unknown && declined() ->
+                    result.copy(reason = TerminationReason.RepresentationDeclined).also { finished = it }
+                else -> result?.also { finished = it }
+            }
+        }
+
+        override fun close() = delegate.close()
+    }
+
+    private class DeclineAwareSearch(
+        private val delegate: ResumableSearch,
+        private val declined: () -> Boolean,
+    ) : InstructionSlicedSearch {
+        private var finished: MinimizeResult? = null
+        override val isDone: Boolean get() = finished != null || delegate.isDone
+        override val stats: SolveStats get() = delegate.stats
+        override val work: Long get() = delegate.work
+        override val initialWork: Long get() = delegate.initialWork
+        override val chargedInstructions: Long get() = (delegate as? InstructionSlicedSearch)?.chargedInstructions ?: 0L
+        override val auxiliaryWork: Long get() = (delegate as? InstructionSlicedSearch)?.auxiliaryWork ?: 0L
+
+        override fun runSlice(
+            global: ExecutionControl, sliceMillis: Long, sliceNodes: Long,
+            onIncumbent: (MinimizeResult.WithSample) -> Unit,
+        ): MinimizeResult? = wrap { delegate.runSlice(global, sliceMillis, sliceNodes, onIncumbent) }
+
+        override fun runInstructionSlice(
+            global: ExecutionControl, sliceMillis: Long, sliceInstructions: Long,
+            onIncumbent: (MinimizeResult.WithSample) -> Unit,
+        ): MinimizeResult? = wrap {
+            val sliced = delegate as? InstructionSlicedSearch
+            if (sliced != null) sliced.runInstructionSlice(global, sliceMillis, sliceInstructions, onIncumbent)
+            else delegate.runSlice(global, sliceMillis, -1L, onIncumbent)
+        }
+
+        override fun runScheduledSlice(
+            global: ExecutionControl, sliceMillis: Long, sliceInstructions: Long, sliceWork: Long,
+            instructionsPerWork: Double, onIncumbent: (MinimizeResult.WithSample) -> Unit,
+        ): MinimizeResult? = wrap {
+            val sliced = delegate as? InstructionSlicedSearch
+            if (sliced != null) {
+                sliced.runScheduledSlice(
+                    global, sliceMillis, sliceInstructions, sliceWork, instructionsPerWork, onIncumbent,
+                )
+            } else delegate.runSlice(global, sliceMillis, sliceWork, onIncumbent)
+        }
+
+        private fun wrap(step: () -> MinimizeResult?): MinimizeResult? {
+            finished?.let { return it }
+            if (declined()) {
+                return MinimizeResult.Unknown(TerminationReason.RepresentationDeclined, delegate.stats)
+                    .also { finished = it }
+            }
+            val result = step()
+            return when {
+                result == null && declined() ->
+                    MinimizeResult.Unknown(TerminationReason.RepresentationDeclined, delegate.stats)
+                        .also { finished = it }
+                result is MinimizeResult.Unknown && declined() ->
+                    result.copy(reason = TerminationReason.RepresentationDeclined).also { finished = it }
+                else -> result?.also { finished = it }
+            }
+        }
+
+        override fun close() = delegate.close()
     }
 
     private companion object {

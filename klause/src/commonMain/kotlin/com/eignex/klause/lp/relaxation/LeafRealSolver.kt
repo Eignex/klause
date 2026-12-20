@@ -150,12 +150,14 @@ internal class LeafRealSolver(
         workLimit: Long = 0L,
         refinementLimits: LpRefinementLimits = context.refinementLimits,
         continuationLimits: ExactContinuationLimits = context.continuationLimits,
+        sink: LpStatsSink? = this.sink,
+        sourceEncoding: Problem? = null,
     ): LeafRealResult {
         check(!closed) { "real leaf solver is closed" }
         check(activeSolve == null) { "real leaf solver is suspended" }
         require(sample.numIntVars == problem.numIntVars && sample.numBoolVars == problem.numBoolVars)
         if (cancellation()) return LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
-        val encoded = encoders.finiteLinearModel(sample, cancellation)
+        val encoded = sourceEncoding ?: encoders.finiteLinearModel(sample, cancellation)
             ?: return LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
         val relaxation = try {
             relaxation(sample, cancellation)

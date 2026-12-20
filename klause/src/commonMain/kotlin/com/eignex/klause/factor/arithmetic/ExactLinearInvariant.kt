@@ -11,6 +11,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.VariableJumpInvariant
 import com.eignex.util.collections.IntIntMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -46,14 +47,16 @@ internal class ExactLinearInvariant(
     private val reification: Linear.Reification = Linear.Reification.NONE,
     private val activatorLit: Int = Lit.NONE,
     private val interval: LinearRowSet.Interval<BigInt>? = null,
-) : Invariant {
+    private val boolLits: IntArray = IntArray(0),
+) : Invariant, VariableJumpInvariant {
     private val activatorVar: Int = if (activatorLit == Lit.NONE) -1 else Lit.variable(activatorLit)
     private val activeTruth: Boolean = activatorLit != Lit.NONE && Lit.isPositive(activatorLit)
-    private val coeffs: Array<BigInt> = Array(vars.size) { constants.exactCoeff(it) }
+    private val boolCoeffs: Array<BigInt> = Array(boolLits.size) { constants.exactCoeff(it) }
+    private val coeffs: Array<BigInt> = Array(vars.size) { constants.exactCoeff(boolLits.size + it) }
     private val bound: BigInt = constants.exactBound
 
-    // Null when a constant exceeds `Long`, which forces the BigInt form.
-    private val longCoeffs: LongArray? =
+    // Null when a constant exceeds `Long` or Boolean terms are present, which forces the BigInt form.
+    private val longCoeffs: LongArray? = if (boolLits.isNotEmpty()) null else
         (constants as? IntegerConstants)?.let { c -> LongArray(vars.size) { c.coeff(it) } }
     private val longBound: Long = (constants as? IntegerConstants)?.bound ?: 0L
     private val lowerWord = if (longCoeffs == null) null else interval?.lower?.toLong()
@@ -124,13 +127,21 @@ internal class ExactLinearInvariant(
     }
 
     private fun degree(sum: BigInt, aux: Boolean, softCap: Int): Int {
+        if (reification == Linear.Reification.IMPLIED && !aux) return 0
         interval?.let { bounds ->
             val distance = when {
                 bounds.lower != null && sum < bounds.lower -> bounds.lower - sum
                 bounds.upper != null && sum > bounds.upper -> sum - bounds.upper
-                else -> return 0
+                else -> BIG_ZERO
             }
-            return compressViolation(saturatedMagnitude(distance), softCap)
+            val inRange = distance == BIG_ZERO
+            return if (reification == Linear.Reification.EQUIVALENT) {
+                reifiedDegree(aux, inRange) { compressViolation(saturatedMagnitude(distance), softCap) }
+            } else if (inRange) {
+                0
+            } else {
+                compressViolation(saturatedMagnitude(distance), softCap)
+            }
         }
         val residual = sum - bound
         return degreeOf(residual.signum(), saturatedMagnitude(residual), aux, softCap)
@@ -144,8 +155,13 @@ internal class ExactLinearInvariant(
     }
 
     private fun currentDegree(sum: Sum, aux: Boolean, softCap: Int): Int {
+        if (reification == Linear.Reification.IMPLIED && !aux) return 0
         if (interval != null) {
-            return if (sum.form == LONG) intervalDegree(sum.long, softCap) else degree(exact(sum), aux, softCap)
+            return if (sum.form == LONG && reification == Linear.Reification.NONE) {
+                intervalDegree(sum.long, softCap)
+            } else {
+                degree(exact(sum), aux, softCap)
+            }
         }
         when (sum.form) {
             LONG -> {
@@ -193,8 +209,26 @@ internal class ExactLinearInvariant(
     private fun aux(state: LocalSearchState): Boolean =
         activatorVar >= 0 && state.assignment.boolValue(activatorVar) == activeTruth
 
+    private fun boolDelta(state: LocalSearchState, boolVar: Int, alreadyFlipped: Boolean): BigInt {
+        if (boolLits.isEmpty()) return BIG_ZERO
+        var delta = BIG_ZERO
+        val cur = state.assignment.boolValue(boolVar)
+        val after = if (alreadyFlipped) cur else !cur
+        for (k in boolLits.indices) {
+            val lit = boolLits[k]
+            if (Lit.variable(lit) != boolVar) continue
+            val holdsAfter = Lit.evaluate(lit, after)
+            delta = if (holdsAfter) delta + boolCoeffs[k] else delta - boolCoeffs[k]
+        }
+        return delta
+    }
+
     override fun initialize(state: LocalSearchState, factorId: Int) {
         var value = BIG_ZERO
+        for (k in boolLits.indices) {
+            val lit = boolLits[k]
+            if (Lit.evaluate(lit, state.assignment.boolValue(Lit.variable(lit)))) value += boolCoeffs[k]
+        }
         for (i in vars.indices) value += coeffs[i] * bigIntOf(state.assignment.intValue(vars[i]))
         store(Sum().also { state.refPayload[factorId] = it }, value)
     }
@@ -268,28 +302,62 @@ internal class ExactLinearInvariant(
     }
 
     override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
-        if (boolVar != activatorVar) return 0
-        return currentDegree(sumOf(state, factorId), !aux(state), state.violationSoftCap) - state.factorDegree[factorId]
+        val delta = boolDelta(state, boolVar, alreadyFlipped = false)
+        if (boolVar != activatorVar && delta == BIG_ZERO) return 0
+        val sum = sumOf(state, factorId)
+        val nextAux = if (boolVar == activatorVar) !aux(state) else aux(state)
+        val nextDegree = if (delta == BIG_ZERO) {
+            currentDegree(sum, nextAux, state.violationSoftCap)
+        } else {
+            degree(exact(sum) + delta, nextAux, state.violationSoftCap)
+        }
+        return nextDegree - state.factorDegree[factorId]
     }
 
     override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
-        if (boolVar != activatorVar) return 0
+        val delta = boolDelta(state, boolVar, alreadyFlipped = true)
+        if (boolVar != activatorVar && delta == BIG_ZERO) return 0
         val sum = sumOf(state, factorId)
-        val aux = aux(state)
-        return currentDegree(sum, aux, state.violationSoftCap) - currentDegree(sum, !aux, state.violationSoftCap)
+        val auxNow = aux(state)
+        val auxBefore = if (boolVar == activatorVar) !auxNow else auxNow
+        val before = currentDegree(sum, auxBefore, state.violationSoftCap)
+        if (delta != BIG_ZERO) store(sum, exact(sum) + delta)
+        return currentDegree(sum, auxNow, state.violationSoftCap) - before
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         val sum = sumOf(state, factorId)
-        if (interval != null) {
-            proposeIntervalRepairs(state, sum, sink)
-            return
-        }
         val aux = aux(state)
         if (reification == Linear.Reification.IMPLIED && !aux) return
+        if (interval != null) {
+            proposeIntervalRepairs(state, sum, aux, sink)
+            return
+        }
         val want = reification != Linear.Reification.EQUIVALENT || aux
-        if (holdsSign(residualSign(sum)) == want) return
+        val sign = residualSign(sum)
+        if (holdsSign(sign) == want) return
         if (activatorVar >= 0) sink.addBoolFlip(activatorVar)
+        if (boolLits.isNotEmpty()) {
+            val needIncrease = when (op) {
+                LinearOp.LE -> !want
+                LinearOp.GE -> want
+                LinearOp.EQ -> want && sign < 0
+                LinearOp.NE -> !want && sign < 0
+            }
+            val needAny = (op == LinearOp.NE && want) || (op == LinearOp.EQ && !want)
+            val m = boolLits.size
+            val sampledBools = m > REPAIR_SAMPLE_CAP
+            repeat(if (sampledBools) REPAIR_SAMPLE_CAP else m) { k ->
+                val idx = if (sampledBools) state.rng.nextInt(m) else k
+                val lit = boolLits[idx]
+                val v = Lit.variable(lit)
+                val c = boolCoeffs[idx]
+                if (c == BIG_ZERO) return@repeat
+                val holds = Lit.evaluate(lit, state.assignment.boolValue(v))
+                val stepPositive = if (holds) c < BIG_ZERO else c > BIG_ZERO
+                if (needAny || stepPositive == needIncrease) sink.addBoolFlip(v)
+            }
+        }
         // A wide-constant row works its targets out exactly; every other row only proposes them, and each proposal
         // is scored exactly before it is taken, so a target that lands one value off costs a candidate, not a fact.
         val exactSum = if (longCoeffs == null) exact(sum) else null
@@ -317,12 +385,73 @@ internal class ExactLinearInvariant(
         }
     }
 
-    private fun proposeIntervalRepairs(state: LocalSearchState, sum: Sum, sink: MoveSink) {
+    override fun proposeIntJumps(state: LocalSearchState, factorId: Int, intVar: Int, sink: MoveSink) {
+        val aux = aux(state)
+        if (reification == Linear.Reification.IMPLIED && !aux) return
+        val i = index[intVar]
+        if (i < 0) return
+        val c = coeffs[i]
+        if (c == BIG_ZERO) return
+        val cur = state.assignment.intValue(intVar)
+        val d = state.rootDomains[intVar]
+        val sum = sumOf(state, factorId)
+        val want = reification != Linear.Reification.EQUIVALENT || aux
+        val bounds = interval
+        if (bounds != null) {
+            if (!want) return
+            val activity = exact(sum)
+            val cCur = c * bigIntOf(cur)
+            bounds.lower?.let { low ->
+                val residual = low - activity + cCur
+                val target = if (c > BIG_ZERO) ceilDiv(residual, c) else floorDiv(residual, c)
+                val clamped = clampExact(d, target)
+                if (clamped != cur) sink.addChannelingIntSet(state, intVar, clamped)
+            }
+            bounds.upper?.let { high ->
+                val residual = high - activity + cCur
+                val target = if (c > BIG_ZERO) floorDiv(residual, c) else ceilDiv(residual, c)
+                val clamped = clampExact(d, target)
+                if (clamped != cur) sink.addChannelingIntSet(state, intVar, clamped)
+            }
+            return
+        }
+        val clamped = if (longCoeffs == null || sum.form == BIG) {
+            val remaining = bound - (exact(sum) - c * bigIntOf(cur))
+            val target = target(c, remaining, want) ?: return
+            clampExact(d, target)
+        } else {
+            val target = proposedTarget(sum, checkNotNull(longCoeffs)[i], cur, want) ?: return
+            d.clamp(target)
+        }
+        if (clamped != cur) sink.addChannelingIntSet(state, intVar, clamped)
+    }
+
+    private fun proposeIntervalRepairs(state: LocalSearchState, sum: Sum, aux: Boolean, sink: MoveSink) {
         val bounds = checkNotNull(interval)
         val activity = exact(sum)
         val below = bounds.lower?.let { activity < it } == true
-        val endpoint = if (below) bounds.lower else bounds.upper?.takeIf { activity > it }
+        val above = bounds.upper?.let { activity > it } == true
+        val inRange = !below && !above
+        val want = reification != Linear.Reification.EQUIVALENT || aux
+        if (inRange == want) return
+        if (activatorVar >= 0) sink.addBoolFlip(activatorVar)
+        if (!want) return
+        val endpoint = if (below) bounds.lower else bounds.upper
         if (endpoint == null) return
+        if (boolLits.isNotEmpty()) {
+            val m = boolLits.size
+            val sampledBools = m > REPAIR_SAMPLE_CAP
+            repeat(if (sampledBools) REPAIR_SAMPLE_CAP else m) { k ->
+                val idx = if (sampledBools) state.rng.nextInt(m) else k
+                val lit = boolLits[idx]
+                val v = Lit.variable(lit)
+                val c = boolCoeffs[idx]
+                if (c == BIG_ZERO) return@repeat
+                val holds = Lit.evaluate(lit, state.assignment.boolValue(v))
+                val stepPositive = if (holds) c < BIG_ZERO else c > BIG_ZERO
+                if (stepPositive == below) sink.addBoolFlip(v)
+            }
+        }
         val sampled = vars.size > REPAIR_SAMPLE_CAP
         repeat(if (sampled) REPAIR_SAMPLE_CAP else vars.size) { position ->
             val index = if (sampled) state.rng.nextInt(vars.size) else position

@@ -25,7 +25,7 @@ class ImpliedLinearInvariantTest {
                 val row = Linear.implied(guard, longArrayOf(2L, -1L), intArrayOf(0, 1), op, 3L)
                 val baked = Problem(1, 2, arrayOf(IntDomain(0L, 6L), IntDomain(0L, 6L)), arrayOf<Factor>(row)).bake()
                 val state = LocalSearchState(baked, Random(0))
-                assertIs<ImpliedLinearInvariant>(state.factors[0])
+                assertIs<LinearInvariant>(state.factors[0])
                 state.assignment.setBool(0, false)
                 state.assignment.setInt(0, 0L)
                 state.assignment.setInt(1, 0L)

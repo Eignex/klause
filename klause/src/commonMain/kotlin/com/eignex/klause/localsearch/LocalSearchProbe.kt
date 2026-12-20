@@ -135,6 +135,26 @@ internal class LocalSearchProbe(
         return committedObjective
     }
 
+    fun linearObjectiveDeltaBool(varId: Int, obj: LinearObjective): Double {
+        if (varId >= obj.boolWeightValues.size) return 0.0
+        objectiveDeltaSum.reset()
+        val before = if (assignment.boolValue(varId)) 1L else 0L
+        objectiveDeltaSum.addDelta(obj.boolWeightValues[varId], before, 1L - before)
+        return objectiveDeltaSum.toDouble()
+    }
+
+    fun linearObjectiveDeltaInt(varId: Int, newValue: Long, obj: LinearObjective): Double {
+        if (varId >= obj.intCoefficientValues.size) return 0.0
+        objectiveDeltaSum.reset()
+        objectiveDeltaSum.addDelta(obj.intCoefficientValues[varId], assignment.intValue(varId), newValue)
+        return objectiveDeltaSum.toDouble()
+    }
+
+    fun linearObjectiveDeltaReal(varId: Int, newValue: Double, obj: LinearObjective): Double {
+        if (varId >= obj.realCoefficientValues.size) return 0.0
+        return obj.realCoefficientValues[varId] * (newValue - assignment.realValue(varId))
+    }
+
     fun linearObjectiveDelta(move: Move, obj: LinearObjective): Double {
         objectiveDeltaSum.reset()
         var realDelta = 0.0
@@ -198,6 +218,12 @@ internal class LocalSearchProbe(
             for (position in 0 until affected.size) {
                 val node = net.node(affected[position])
                 saveSlot(if (node.outIsBool) node.out else problem.numBoolVars + node.out)
+            }
+        }
+        val realDefs = state.realDefinitions
+        if (realDefs != null) {
+            realDefs.forEachAffected(state, move, net, affected) { _, realVar ->
+                saveSlot(problem.numBoolVars + problem.numIntVars + realVar)
             }
         }
         if (savedValues.size < slots.size) savedValues = LongArray(slots.size)

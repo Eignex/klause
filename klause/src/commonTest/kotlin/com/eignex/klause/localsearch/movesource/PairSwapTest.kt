@@ -43,23 +43,21 @@ class PairSwapTest {
     }
 
     @Test
-    fun `hot-spot pair swaps should anchor their first endpoint on an objective var`() {
+    fun `pair swaps should exchange distinct int values`() {
         val state = prepared(7)
         val sink = MoveSink()
         var swaps = 0
-        repeat(30) {
+        repeat(10) {
             sink.clear()
-            PairSwap.hotSpot(cap = 8).generate(state, sink)
+            PairSwap(cap = 8).generate(state, sink)
             for (m in sink.list) {
                 m as Move.Compound
-                val first = m.parts[0]
-                if (first is Move.IntSet) {
-                    swaps++
-                    assertTrue(
-                        first.varId == 1 || first.varId == 3,
-                        "first endpoint ${first.varId} must be an objective var",
-                    )
-                }
+                assertEquals(2, m.parts.size)
+                val first = m.parts[0] as Move.IntSet
+                val second = m.parts[1] as Move.IntSet
+                assertEquals(state.assignment.intValue(second.varId), first.newValue)
+                assertEquals(state.assignment.intValue(first.varId), second.newValue)
+                swaps++
             }
         }
         assertTrue(swaps > 0, "the fixture must produce int swaps")

@@ -19,8 +19,10 @@ internal class OptimizingCompletion(
     private val model: Problem,
     objective: LinearObjective,
     private val theory: CandidateCompletion,
-) : CandidateCompletion {
+) : CandidateCompletion, AutoCloseable {
     private val leaf = LeafRealCompletion(model, objective)
+
+    override fun close() = leaf.close()
 
     override fun complete(candidate: Sample, cancellation: ExecutionControl): Completion {
         val optimized = leaf.complete(candidate, cancellation)

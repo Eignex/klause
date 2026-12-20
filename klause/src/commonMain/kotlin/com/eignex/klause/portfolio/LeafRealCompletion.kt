@@ -42,7 +42,7 @@ internal class LeafRealCompletion(
     numericalLp: Boolean = false,
     private val context: LpSolveContext = LpSolveContext.finite(numericalLp || problem.semantics.relaxesFeasibility)
         .copy(sparsePointRecovery = !toleranceCheck.permitsToleranceOptimum()),
-) : CandidateCompletion {
+) : CandidateCompletion, AutoCloseable {
     constructor(problem: Problem, objective: LinearObjective?) : this(problem, objective, null)
 
     private val encoders = problem.selectedFactorProjections()
@@ -129,8 +129,17 @@ internal class LeafRealCompletion(
             toleranceCheck.permitsToleranceOptimum(),
             leafToleranceModel = (toleranceCheck as? FiniteSourceAcceptance)?.leafToleranceModel,
         )
-        val real = leafRealFeasibility(problem, objective, candidate, cancellation, sink = sink,
-            context = context, toleranceCheck = check, encoders = encoders, sourceEncoding = encoded)
+        val real = leafRealFeasibility(
+            problem,
+            objective,
+            candidate,
+            cancellation,
+            sink = sink,
+            context = context,
+            toleranceCheck = check,
+            encoders = encoders,
+            sourceEncoding = encoded,
+        )
         val stats = sink.snapshot()
         val pointWork = stats.phases["EXACT_POINT_RECOVERY_STANDALONE"]?.work?.toDouble() ?: 0.0
         val work = movesFor(stats.standaloneWorkOps.sum + stats.componentWorkOps.sum + pointWork)
@@ -153,6 +162,8 @@ internal class LeafRealCompletion(
             else -> Completion.Undecided(work)
         }
     }
+
+    override fun close() = Unit
 
     private companion object {
         // LP work in local-search moves, at the rates a portfolio weighs a node by: LP work per node, and moves per

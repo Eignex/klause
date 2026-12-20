@@ -52,6 +52,17 @@ class TabuBook private constructor(
         }
     }
 
+    internal fun isTabooAt(sink: MoveSink, index: Int, tenure: Int): Boolean {
+        if (tenure <= 0) return false
+        if (index >= sink.primitiveCount) return isTaboo(sink.compoundAt(index), tenure)
+        val slot = when {
+            sink.isIntSetAt(index) -> numBoolVars + sink.varIdAt(index)
+            sink.isRealSetAt(index) -> numDiscreteVars + sink.varIdAt(index)
+            else -> sink.varIdAt(index)
+        }
+        return isTabooSlot(slot, tenure)
+    }
+
     private fun isTabooSlot(slot: Int, tenure: Int): Boolean {
         val touched = lastTouched[slot]
         if (touched == 0L) return false

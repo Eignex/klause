@@ -814,37 +814,6 @@ class AlnsTest {
     }
 
     @Test
-    fun `greedy construction should respect pinned vars`() {
-        val factor = Cardinality.exactlyOne(
-            intArrayOf(
-                Lit.make(0, true),
-                Lit.make(1, true),
-                Lit.make(2, true),
-                Lit.make(3, true),
-            ),
-        )
-        val problem = Problem(4, 0, emptyArray(), listOf(factor))
-        val objective = LinearObjective(boolWeights = longArrayOf(10L, 5L, 8L, 3L))
-        val inner = LocalSearchSolver(problem.bake())
-        val pinAssumptions = Assumptions(bools = mapOf(0 to false, 1 to false, 2 to false))
-        val context = RepairContext(
-            inner = inner,
-            params = LocalSearchParams(randomSeed = 0L),
-            objective = objective,
-            pinAssumptions = pinAssumptions,
-            incumbent = Sample(booleanArrayOf(false, false, false, false), LongArray(0)),
-            freed = FreedVars(intArrayOf(3), IntArray(0)),
-            rng = Random(0),
-        )
-        val sample = GreedyConstructionRepair().repair(context)
-        assertNotNull(sample)
-        assertEquals(false, sample.bools[0])
-        assertEquals(false, sample.bools[1])
-        assertEquals(false, sample.bools[2])
-        assertEquals(true, sample.bools[3])
-    }
-
-    @Test
     fun `backtrack repair should stop at the run cancellation on both the reused and the fresh solve path`() {
         val factor = Cardinality.exactlyOne(
             intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true), Lit.make(3, true)),

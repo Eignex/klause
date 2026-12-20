@@ -6,7 +6,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
-import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.propagation.bake
 import kotlin.random.Random
 import kotlin.test.Test
@@ -166,31 +165,6 @@ class MddInvariantTest {
                 "step $step",
             )
         }
-    }
-
-    @Test
-    fun `DP-optimal repair moves should reach an accepted path`() {
-        fun seeded(): LocalSearchState {
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = 2,
-                intDomains = arrayOf(IntDomain(1, 2), IntDomain(1, 2)),
-                factors = arrayOf(mddFactor()),
-            )
-            val state = LocalSearchState(problem.bake(), Random(0))
-            state.assignment.setInt(0, 1)
-            state.assignment.setInt(1, 1)
-            state.recompute()
-            return state
-        }
-        val state = seeded()
-        assertTrue(state.factors[0].isViolated(state, 0))
-        val sink = MoveSink()
-        state.factors[0].proposeExtendedRepairMoves(state, 0, sink)
-        assertTrue(sink.list.isNotEmpty())
-        val check = seeded()
-        for (m in sink.list) check.apply(m)
-        assertFalse(check.factors[0].isViolated(check, 0))
     }
 
     @Test

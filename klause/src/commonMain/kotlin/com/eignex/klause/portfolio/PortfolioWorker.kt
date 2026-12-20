@@ -3,8 +3,6 @@ package com.eignex.klause.portfolio
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.SharedPropagationIndexes
-import com.eignex.klause.solver.InstructionSlicedSearch
-import com.eignex.klause.solver.ReseedGuard
 import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.ResumableSolve
 import com.eignex.klause.solver.Sample
@@ -22,7 +20,6 @@ import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.pipeline.WeightedClauseRelaxation
 import com.eignex.klause.solver.pipeline.WeightedClauseSearch
 import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 
 /**
@@ -173,8 +170,27 @@ class PortfolioWorker private constructor(
     /** Stream diverse samples, honouring [cancel] (set when the collector stops). */
     fun samples(cancel: ExecutionControl): Sequence<Sample> = samplesFn(cancel)
 
+    private var extraClose: (() -> Unit)? = null
+
+    internal fun alsoClose(resource: AutoCloseable?): PortfolioWorker {
+        if (resource == null) return this
+        val previous = extraClose
+        extraClose = {
+            try {
+                resource.close()
+            } finally {
+                previous?.invoke()
+            }
+        }
+        return this
+    }
+
     override fun close() {
-        closeFn()
+        try {
+            closeFn()
+        } finally {
+            extraClose?.invoke()
+        }
     }
 
     internal fun projectWeightedClauses(
@@ -218,105 +234,6 @@ class PortfolioWorker private constructor(
             worker.sharing = sharing
             worker.optimalityGap = optimalityGap
             worker.weightedClauseProof = projection
-        }
-    }
-
-    internal fun objectiveCoordinateProposals(
-        model: ModelIdentity,
-        proposal: (Sample) -> MinimizeResult.BestFound?,
-    ): PortfolioWorker {
-        fun checked(result: MinimizeResult): MinimizeResult {
-            val reason = when (result) {
-                is MinimizeResult.BestFound -> result.reason
-                is MinimizeResult.Unknown -> result.reason
-                else -> TerminationReason.SearchExhausted
-            }
-            return result.assignment?.let(proposal)?.copy(reason = reason, stats = result.stats)
-                ?: MinimizeResult.Unknown(reason, result.stats)
-        }
-
-        return PortfolioWorker(
-            label = "$label/objective-coordinates",
-            armId = armId,
-            solveFn = { _, _ -> error("objective coordinate worker only minimizes") },
-            // Private coordinates and objective offsets cannot consume canonical warm starts or cutoffs.
-            improvementsFn = { _, _, cancel, limit ->
-                improvements({ Double.POSITIVE_INFINITY }, cancel, maxInstructions = limit).map(::checked)
-            },
-            samplesFn = { emptySequence() },
-            resumableFn = { _, cancel, _ ->
-                val search = resumableFn?.invoke({ Double.POSITIVE_INFINITY }, cancel, null)
-                search?.let { child ->
-                    object : ResumableSearch by child, InstructionSlicedSearch, ReseedGuard {
-                        override val chargedInstructions: Long
-                            get() = (child as? InstructionSlicedSearch)?.chargedInstructions
-                                ?: child.stats.ls.moves.sum.toLong()
-                        override val auxiliaryWork: Long
-                            get() = (child as? InstructionSlicedSearch)?.auxiliaryWork ?: 0L
-                        override val canReseed: Boolean get() = (child as? ReseedGuard)?.canReseed ?: true
-                        override val canContinuePreparation: Boolean
-                            get() = (child as? ReseedGuard)?.canContinuePreparation ?: false
-                        override val incumbentTrialPending: Boolean
-                            get() = (child as? ReseedGuard)?.incumbentTrialPending == true
-
-                        override fun runSlice(
-                            global: ExecutionControl,
-                            sliceMillis: Long,
-                            onIncumbent: (MinimizeResult.WithSample) -> Unit,
-                        ): MinimizeResult? = runSlice(global, sliceMillis, -1L, onIncumbent)
-
-                        override fun runSlice(
-                            global: ExecutionControl,
-                            sliceMillis: Long,
-                            sliceNodes: Long,
-                            onIncumbent: (MinimizeResult.WithSample) -> Unit,
-                        ): MinimizeResult? = child.runSlice(global, sliceMillis, sliceNodes) { point ->
-                            proposal(point.sample)?.copy(stats = point.stats)?.let(onIncumbent)
-                        }?.let(::checked)
-
-                        override fun runInstructionSlice(
-                            global: ExecutionControl,
-                            sliceMillis: Long,
-                            sliceInstructions: Long,
-                            onIncumbent: (MinimizeResult.WithSample) -> Unit,
-                        ): MinimizeResult? {
-                            val accept: (MinimizeResult.WithSample) -> Unit = { point ->
-                                proposal(point.sample)?.copy(stats = point.stats)?.let(onIncumbent)
-                            }
-                            val terminal = if (child is InstructionSlicedSearch) {
-                                child.runInstructionSlice(global, sliceMillis, sliceInstructions, accept)
-                            } else child.runSlice(global, sliceMillis, sliceInstructions, accept)
-                            return terminal?.let(::checked)
-                        }
-
-                        override fun runScheduledSlice(
-                            global: ExecutionControl,
-                            sliceMillis: Long,
-                            sliceInstructions: Long,
-                            sliceWork: Long,
-                            instructionsPerWork: Double,
-                            onIncumbent: (MinimizeResult.WithSample) -> Unit,
-                        ): MinimizeResult? {
-                            val accept: (MinimizeResult.WithSample) -> Unit = { point ->
-                                proposal(point.sample)?.copy(stats = point.stats)?.let(onIncumbent)
-                            }
-                            val terminal = if (child is InstructionSlicedSearch) {
-                                child.runScheduledSlice(
-                                    global, sliceMillis, sliceInstructions, sliceWork, instructionsPerWork, accept,
-                                )
-                            } else child.runSlice(global, sliceMillis, sliceWork, accept)
-                            return terminal?.let(::checked)
-                        }
-                    }
-                }
-            },
-            resumableSolveFn = null,
-            withInstructions = withInstructions,
-            closeFn = ::close,
-        ).bindEvidence(model, provesResults = false).also {
-            it.family = family
-            it.restartingSearch = restartingSearch
-            it.firstWitnessOnly = true
         }
     }
 

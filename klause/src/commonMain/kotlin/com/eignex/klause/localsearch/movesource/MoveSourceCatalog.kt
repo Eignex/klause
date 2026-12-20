@@ -15,16 +15,8 @@ object MoveSourceCatalog {
         "objective" to { ObjectiveSeed() },
         "argmin" to { ArgminJump(DEFAULT_ARGMIN_VARS) },
         "stall-swaps" to { StallSwaps(DEFAULT_STALL_SWAP_CAP) },
-        "ejection-chains" to { EjectionChains(DEFAULT_CHAIN_CAP, DEFAULT_CHAIN_DEPTH) },
-        "stall-kick" to { StallKick(DEFAULT_KICK_VARS) },
         "pair-swap" to { PairSwap(DEFAULT_PAIR_SWAP_CAP) },
         "partition-relocations" to { PartitionRelocations },
-        "clique-swap" to { CliqueSwap(DEFAULT_CLIQUE_SWAP_CAP) },
-        "flip-propagate" to { FlipAndPropagate(DEFAULT_FLIP_PROPAGATE_CAP, DEFAULT_FLIP_PROPAGATE_DEPTH) },
-        "extended-structured" to { SatisfiedStructured.sampledExtended(DEFAULT_SATISFIED_SAMPLE) },
-        "extended-elected" to { SatisfiedStructured.electedExtended(DEFAULT_ELECTED_CAP) },
-        "extended-repairs" to { ViolatedRepairs.extended(DEFAULT_VIOLATED_SAMPLE) },
-        "unused-values" to { UnusedValueEntries(DEFAULT_ELECTED_CAP) },
     )
 
     /** Every known source label, in catalog order. */
@@ -52,11 +44,5 @@ object MoveSourceCatalog {
     private const val DEFAULT_ELECTED_CAP = 8
     private const val DEFAULT_ARGMIN_VARS = 8
     private const val DEFAULT_STALL_SWAP_CAP = 16
-    private const val DEFAULT_CHAIN_CAP = 8
-    private const val DEFAULT_CHAIN_DEPTH = 16
-    private const val DEFAULT_KICK_VARS = 8
     private const val DEFAULT_PAIR_SWAP_CAP = 8
-    private const val DEFAULT_CLIQUE_SWAP_CAP = 8
-    private const val DEFAULT_FLIP_PROPAGATE_CAP = 8
-    private const val DEFAULT_FLIP_PROPAGATE_DEPTH = 16
 }

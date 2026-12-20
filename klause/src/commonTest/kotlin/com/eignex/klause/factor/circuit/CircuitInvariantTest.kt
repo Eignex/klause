@@ -4,7 +4,6 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.Move.IntSet
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.propagation.bake
@@ -59,25 +58,13 @@ class CircuitInvariantTest {
         seedTour(state, n)
         assertEquals(0, state.cost)
         val sink = MoveSink()
-        state.factors[0].proposeExtendedStructuredMoves(state, 0, sink)
+        state.factors[0].proposeStructuredMoves(state, 0, sink)
         for (move in sink.list) {
             val check = LocalSearchState(circuit, Random(0))
             seedTour(check, n)
             check.apply(move)
             assertEquals(0, check.cost, "$move")
         }
-    }
-
-    @Test
-    fun `2-opt reversals should reach compounds a 3-edge swap cannot`() {
-        val n = 8
-        val circuit = nNodeCircuit(n).bake()
-        val state = LocalSearchState(circuit, Random(0L))
-        seedTour(state, n)
-        val sink = MoveSink()
-        state.factors[0].proposeExtendedStructuredMoves(state, 0, sink)
-        val maxParts = sink.list.maxOf { if (it is Move.Compound) it.parts.size else 0 }
-        assertTrue(maxParts > 3, "max parts $maxParts")
     }
 
     private fun subcircuitWithExcluded(): Problem = Problem(
@@ -100,7 +87,7 @@ class CircuitInvariantTest {
         val state = seededSubcircuit(1L)
         assertEquals(0, state.cost)
         val sink = MoveSink()
-        state.factors[0].proposeExtendedStructuredMoves(state, 0, sink)
+        state.factors[0].proposeStructuredMoves(state, 0, sink)
         for (move in sink.list) {
             val check = seededSubcircuit(0)
             check.apply(move)

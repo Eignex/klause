@@ -4,7 +4,6 @@ import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.factor.global.internals.GccCover
 import com.eignex.klause.factor.global.internals.GccState
 import com.eignex.klause.factor.global.internals.countPresentOccurrences
-import com.eignex.klause.factor.global.internals.proposeRandomRotations
 import com.eignex.klause.factor.global.internals.proposeRandomSwaps
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
@@ -259,11 +258,6 @@ internal class GlobalCardinalityInvariant(
         STRUCTURED_SWAP_CAP,
         SWAP_ATTEMPT_STRIDE,
     ) { s, idx -> presentGccInvFn(s, idx) }
-
-    override fun proposeExtendedStructuredMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) =
-        proposeRandomRotations(state, xs, sink, STRUCTURED_SWAP_CAP, SWAP_ATTEMPT_STRIDE) { s, idx ->
-            presentGccInvFn(s, idx)
-        }
 
     override fun seedFeasible(state: LocalSearchState, factorId: Int): Boolean {
         val counts = IntArray(cover.size)

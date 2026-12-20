@@ -361,6 +361,7 @@ internal class BacktrackWorkerConfig(
             it.nativeProjection = matchedPools?.nativeProjection
             val sharedIndexes = matchedPools?.propagationIndexes
             solver.sharedPropagationIndexes = sharedIndexes
+            solver.sharedRootLpPoint = matchedPools?.rootLpPoint
             it.sharedPropagationIndexes = sharedIndexes
             it.sharing = sharing
             it.sharingMeter = meter

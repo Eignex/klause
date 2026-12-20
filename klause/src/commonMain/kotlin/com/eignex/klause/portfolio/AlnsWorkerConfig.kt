@@ -16,6 +16,7 @@ import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.meta.alns.Alns
 import com.eignex.klause.meta.alns.BacktrackRepair
+import com.eignex.klause.meta.alns.DestroyOperator
 import com.eignex.klause.meta.alns.DiffnOrderScope
 import com.eignex.klause.meta.alns.WeightedAlns
 import com.eignex.klause.propagation.BakedProblem
@@ -25,8 +26,6 @@ import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.pipeline.WeightedClauseRelaxation
-import com.eignex.klause.solver.pipeline.finiteExactNeighborhoodWorker
-import com.eignex.klause.solver.pipeline.fixedDiscreteSample
 import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.util.ExecutionControl
 import kotlin.math.abs
@@ -114,25 +113,30 @@ internal class AlnsWorkerConfig private constructor(
         pools: SharedPools?,
     ): PortfolioWorker {
         val floatLp = numericalLp || problem.semantics.relaxesFeasibility
-        val residualCompletion = numericalCompletion || floatLp
-        if (!residualCompletion && problem.numRealVars > 0) problem.fixedDiscreteSample()?.let { fixed ->
-            return finiteExactNeighborhoodWorker(problem, fixed, objective, nodeBudget, true, seed + index, armId)
-        }
         val evidenceModel = ModelIdentity.of(problem, objective)
         val matchedPools = pools?.takeIf { it.identity?.matches(evidenceModel) != false }
         val workerLabel = "alns/${profile.label}"
         val meter = SharingMeter()
+        val completion = if (problem.numRealVars > 0) {
+            LeafRealCompletion(problem, objective, toleranceCheck, numericalLp = floatLp)
+        } else null
+        val destroyOperators = buildList {
+            addAll(DestroyOperator.Defaults)
+            add(DestroyOperator.ObjectiveCluster)
+            matchedPools?.rootLpPoint?.let { add(DestroyOperator.rins(it)) }
+        }
         val alns = Alns(
             inner = LocalSearchSolver(
                 problem,
                 definitionalSweep = definitionalSweep,
                 perMoveInvariants = definitionalSweep != null,
-                completion = if (residualCompletion && problem.numRealVars > 0)
-                    LeafRealCompletion(problem, objective, toleranceCheck, numericalLp = floatLp) else null,
+                completion = completion,
             ).apply {
+                engine.sharedRootLpPoint = matchedPools?.rootLpPoint
                 matchedPools?.localSearchProjection?.let { engine.projection = it }
                 matchedPools?.localSearchInvariants?.let { engine.invariantNetwork = it }
             },
+            destroyOperators = destroyOperators,
             repairOperators = BacktrackRepair.Defaults,
             backtrack = BacktrackSolver(problem, LpSolveContext.finite(floatLp), matchedPools?.nativeProjection).apply {
                 sharedPropagationIndexes = matchedPools?.propagationIndexes
@@ -150,6 +154,7 @@ internal class AlnsWorkerConfig private constructor(
             rng = Random(seed + index),
         )
         return worker(alns, workerLabel, armId, seed + index, lsLambda, objective, lsObjective, onEvent)
+            .alsoClose(completion)
             .bindEvidence(evidenceModel).also {
                 it.nativeProjection = matchedPools?.nativeProjection
                 it.sharedPropagationIndexes = matchedPools?.propagationIndexes

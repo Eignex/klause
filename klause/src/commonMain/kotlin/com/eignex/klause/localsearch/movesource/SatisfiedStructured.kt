@@ -1,9 +1,7 @@
 package com.eignex.klause.localsearch.movesource
 
-import com.eignex.klause.factor.circuit.CircuitInvariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
-import com.eignex.klause.util.ExecutionControl
 
 /**
  * Feasibility-preserving structured moves drawn from currently-satisfied factors. Each satisfied
@@ -29,9 +27,6 @@ class SatisfiedStructured private constructor(
     private val scope: Scope,
     /** Factors to sample per call in [Scope.Sampled] / [Scope.Elected] (ignored for [Scope.All]). */
     private val sampleCount: Int,
-    /** When true, draws each factor's opt-in extended structured moves (richer coordinated moves)
-     *  instead of the default structured moves. */
-    private val extended: Boolean = false,
     private val structuralFirst: Boolean = false,
 ) : MoveSource {
 
@@ -47,43 +42,34 @@ class SatisfiedStructured private constructor(
         Elected,
     }
 
-    override val id: MoveSourceId = if (extended) EXTENDED_ID else ID
+    override val id: MoveSourceId = ID
     override val phase: Phase = Phase.Feasible
     override val pool: Pool = Pool.NoiseEligible
 
-    internal val supportsBoardCoverage: Boolean get() = structuralFirst && sampleCount > 0
-
-    override fun generate(state: LocalSearchState, sink: MoveSink) = generate(state, sink, ExecutionControl.Never)
-
-    internal fun generate(
-        state: LocalSearchState,
-        sink: MoveSink,
-        cancellation: ExecutionControl,
-        retainCoverage: Boolean = true,
-    ) {
+    override fun generate(state: LocalSearchState, sink: MoveSink) {
         val total = state.problem.numFactors
         if (total == 0) return
         when (scope) {
             Scope.Sampled -> {
+                if (total <= sampleCount) {
+                    for (fid in 0 until total) {
+                        if (!state.violated.contains(fid)) proposeAsOwner(state, fid, sink)
+                    }
+                    return
+                }
                 val elected = if (structuralFirst && sampleCount > 0) state.seeding.electedImplicit else null
                 repeat(sampleCount) { draw ->
-                    val retained = if (retainCoverage && draw == 0 && elected != null && state.cost == 0L) {
-                        state.boardCoverage.nextFactor(state)
-                    } else null
-                    val fid = retained ?: if (draw == 0 && elected != null && elected.isNotEmpty()) {
+                    val fid = if (draw == 0 && elected != null && elected.isNotEmpty()) {
                         elected[state.rng.nextInt(elected.size)]
                     } else {
                         state.rng.nextInt(total)
                     }
-                    if (retainCoverage && draw == 0 && elected != null && state.cost == 0L &&
-                        state.boardCoverage.generate(state, fid, sink, cancellation)
-                    ) return@repeat
-                    if (!state.violated.contains(fid)) proposeAsOwner(state, fid, sink, cancellation)
+                    if (!state.violated.contains(fid)) proposeAsOwner(state, fid, sink)
                 }
             }
 
             Scope.All -> for (fid in 0 until total) {
-                if (!state.factors[fid].isViolated(state, fid)) proposeAsOwner(state, fid, sink, cancellation)
+                if (!state.factors[fid].isViolated(state, fid)) proposeAsOwner(state, fid, sink)
             }
 
             Scope.Elected -> {
@@ -92,21 +78,16 @@ class SatisfiedStructured private constructor(
                 if (n == 0) return
                 repeat(minOf(sampleCount, n)) {
                     val fid = elected[state.rng.nextInt(n)]
-                    if (!state.violated.contains(fid)) proposeAsOwner(state, fid, sink, cancellation)
+                    if (!state.violated.contains(fid)) proposeAsOwner(state, fid, sink)
                 }
             }
         }
     }
 
     // Attributing the proposer keeps `fid`'s moves on variables it owns past the implicit-solving owner filter.
-    private fun proposeAsOwner(state: LocalSearchState, fid: Int, sink: MoveSink, cancellation: ExecutionControl) {
+    private fun proposeAsOwner(state: LocalSearchState, fid: Int, sink: MoveSink) {
         sink.proposer = fid
-        val f = state.factors[fid]
-        when {
-            extended -> f.proposeExtendedStructuredMoves(state, fid, sink)
-            f is CircuitInvariant -> f.proposeRelocations(state, fid, sink, cancellation)
-            else -> f.proposeStructuredMoves(state, fid, sink)
-        }
+        state.factors[fid].proposeStructuredMoves(state, fid, sink)
         sink.proposer = MoveSink.NO_PROPOSER
     }
 
@@ -114,9 +95,6 @@ class SatisfiedStructured private constructor(
     companion object {
         /** Catalog id for this source. */
         val ID: MoveSourceId = MoveSourceId("satisfied-structured")
-
-        /** Catalog id for the extended variant (opt-in richer structured moves). */
-        val EXTENDED_ID: MoveSourceId = MoveSourceId("extended-structured")
 
         /** Random-sampling variant: keep [sampleCount] (≥ 0) random non-violated factors. */
         fun sampled(sampleCount: Int): SatisfiedStructured {
@@ -137,18 +115,6 @@ class SatisfiedStructured private constructor(
         fun elected(sampleCount: Int): SatisfiedStructured {
             require(sampleCount >= 0) { "sampleCount >= 0, got $sampleCount" }
             return SatisfiedStructured(Scope.Elected, sampleCount)
-        }
-
-        /** Extended (opt-in) random-sampling variant — draws each factor's extended structured moves. */
-        fun sampledExtended(sampleCount: Int): SatisfiedStructured {
-            require(sampleCount >= 0) { "sampleCount >= 0, got $sampleCount" }
-            return SatisfiedStructured(Scope.Sampled, sampleCount, extended = true)
-        }
-
-        /** Extended (opt-in) elected-implicit variant — draws each factor's extended structured moves. */
-        fun electedExtended(sampleCount: Int): SatisfiedStructured {
-            require(sampleCount >= 0) { "sampleCount >= 0, got $sampleCount" }
-            return SatisfiedStructured(Scope.Elected, sampleCount, extended = true)
         }
     }
 }

@@ -9,6 +9,7 @@ import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchPreparation
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.localsearch.ObjectiveGuidance
+import com.eignex.klause.localsearch.PreparedWeightedClauseObjective
 import com.eignex.klause.localsearch.WeightedClauseOccurrences
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.localsearch.strategy.LocalSearchRecipe
@@ -20,9 +21,6 @@ import com.eignex.klause.solver.objective.FunctionalObjective
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.WeightedClauseObjective
-import com.eignex.klause.solver.pipeline.ObjectiveCoordinateView
-import com.eignex.klause.solver.pipeline.finiteExactNeighborhoodWorker
-import com.eignex.klause.solver.pipeline.fixedDiscreteSample
 import com.eignex.klause.solver.result.SearchEvent
 
 // Materialises a `LocalSearchRecipe` into a `LocalSearchSession` worker. The recipe owns the search axes; this
@@ -72,24 +70,6 @@ internal class LocalSearchWorkerConfig private constructor(
         LocalSearchWorkerConfig(recipe, nodeBudget, reportResiduals, true,
             numericalCompletion, toleranceCheck, numericalLp)
 
-    internal fun materializeObjectiveCoordinates(
-        view: ObjectiveCoordinateView,
-        index: Int,
-        armId: Int,
-        seed: Long,
-        lsLambda: Double,
-        onEvent: ((worker: String, event: SearchEvent) -> Unit)?,
-    ): PortfolioWorker = materialize(
-        view.problem, index, armId, seed, lsLambda, view.objective, view.hints?.objective,
-        view.hints?.sweep,
-        onEvent = null,
-        pools = null,
-    ).objectiveCoordinateProposals(view.canonicalModel) { sample ->
-        view.proposal(sample)?.also { point ->
-            onEvent?.invoke("ls/$label/objective-coordinates", SearchEvent.Incumbent(point.objective))
-        }
-    }
-
     internal fun materializeWeighted(
         problem: BakedProblem,
         objective: WeightedClauseObjective,
@@ -118,19 +98,21 @@ internal class LocalSearchWorkerConfig private constructor(
             reportPhaseTimes = reportPhaseTimes,
             nodeBudget = nodeBudget,
         )
+        val preparedObjective = PreparedWeightedClauseObjective(objective, occurrences)
         return PortfolioWorker.ofWeightedMinimize(
             workerLabel,
             armId,
             resumable = { cancel, warm ->
-                solver.engine.resumableWeighted(
-                    objective, occurrences,
+                solver.engine.resumable(
+                    preparedObjective,
                     params.copy(cancellation = cancel ?: params.cancellation, initialAssignment = warm),
                 )
             },
             improvements = { warm, cancel, limit ->
-                solver.engine.improvementsWeighted(objective, occurrences, params.copy(
-                    cancellation = cancel, initialAssignment = warm, maxInstructions = limit,
-                ))
+                solver.engine.improvements(
+                    preparedObjective,
+                    params.copy(cancellation = cancel, initialAssignment = warm, maxInstructions = limit),
+                )
             },
         ).bindEvidence(identity, provesResults = false)
     }
@@ -148,9 +130,6 @@ internal class LocalSearchWorkerConfig private constructor(
         pools: SharedPools?, // solutions only: local search neither learns nor consumes clauses or cuts
     ): PortfolioWorker {
         val floatLp = numericalLp || problem.semantics.relaxesFeasibility
-        if (!floatLp && !numericalCompletion && problem.numRealVars > 0) problem.fixedDiscreteSample()?.let { fixed ->
-            return finiteExactNeighborhoodWorker(problem, fixed, objective, nodeBudget, false, seed + index, armId)
-        }
         val evidenceModel = ModelIdentity.of(problem, objective)
         val matchedPools = pools?.takeIf { it.identity?.matches(evidenceModel) != false }
         // On a COP every arm optimizes: a violation-native recipe gets an `objective ≤ incumbent` ratchet overlaid
@@ -170,6 +149,9 @@ internal class LocalSearchWorkerConfig private constructor(
                 recipe.objectiveGuidance == ObjectiveGuidance.Functional &&
                 recipe.feasibleDescent == FeasibleDescent.SelfOwned
         }
+        val completion = if (problem.numRealVars > 0) {
+            LeafRealCompletion(problem, objective, toleranceCheck, numericalLp = floatLp)
+        } else null
         val session = LocalSearchSolver(
             effectiveProblem,
             strategy = recipe.strategy,
@@ -178,10 +160,10 @@ internal class LocalSearchWorkerConfig private constructor(
             perMoveInvariants = sweep != null && recipe.perMoveInvariants,
             seedImplicitOnRestart = recipe.seedImplicitOnRestart,
             // Floating scores guide candidates; the residual LP retains the configured source guarantee.
-            completion = if (problem.numRealVars > 0)
-                LeafRealCompletion(problem, objective, toleranceCheck, numericalLp = floatLp) else null,
+            completion = completion,
         ).apply {
             objectiveBound = boundHandle
+            engine.sharedRootLpPoint = matchedPools?.rootLpPoint
             val sharedProjection = matchedPools?.localSearchProjection
             if (effectiveProblem === problem) {
                 sharedProjection?.let { engine.projection = it }
@@ -216,7 +198,7 @@ internal class LocalSearchWorkerConfig private constructor(
             withInstructionBudget = { p, limit ->
                 p.copy(maxInstructions = minOf(p.maxInstructions ?: Long.MAX_VALUE, limit))
             },
-        ).bindEvidence(evidenceModel)
+        ).alsoClose(completion).bindEvidence(evidenceModel)
     }
 
     companion object {

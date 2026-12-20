@@ -6,7 +6,9 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solver.RootLpPoint
 import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.SharedRootLpPoint
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
@@ -130,5 +132,55 @@ class DestroyOperatorTest {
 
         assertContentEquals(intArrayOf(0, 1, 2), freed.bools)
         assertContentEquals(intArrayOf(0, 1), freed.ints)
+    }
+
+    @Test
+    fun `worst objective should target signed improving slack under negative coefficients`() {
+        val problem = Problem(0, 2, arrayOf(IntDomain(0, 10), IntDomain(0, 10)), emptyList()).bake()
+        // Minimizing -10*x0 - 10*x1: x0=10 is already at its optimal bound (slack 0); x1=0 has slack 100.
+        val incumbent = Sample(BooleanArray(0), longArrayOf(10L, 0L))
+        val objective = LinearObjective(intCoefficients = longArrayOf(-10L, -10L))
+
+        val rng = object : Random() {
+            override fun nextBits(bitCount: Int): Int = 0
+            override fun nextDouble(): Double = 0.0
+        }
+        val freed = DestroyOperator.WorstObjective.destroy(rng, problem, incumbent, objective, 0.5)
+
+        assertContentEquals(intArrayOf(1), freed.ints)
+    }
+
+    @Test
+    fun `rins destroy should keep variables matching root LP fixed and free disagreeing variables`() {
+        val problem = Problem(2, 2, arrayOf(IntDomain(0, 10), IntDomain(0, 10)), emptyList()).bake()
+        val incumbent = Sample(booleanArrayOf(true, false), longArrayOf(5L, 2L))
+        val shared = SharedRootLpPoint().apply {
+            publish(
+                RootLpPoint(
+                    boolValues = doubleArrayOf(1.0, 0.8),
+                    intValues = doubleArrayOf(5.0, 7.5),
+                    realValues = doubleArrayOf(),
+                    boolKnown = booleanArrayOf(true, true),
+                    intKnown = booleanArrayOf(true, true),
+                    realKnown = booleanArrayOf(),
+                ),
+            )
+        }
+
+        val freed = DestroyOperator.rins(shared).destroy(Random(7), problem, incumbent, LinearObjective(), 0.5)
+
+        assertContentEquals(intArrayOf(1), freed.bools)
+        assertContentEquals(intArrayOf(1), freed.ints)
+    }
+
+    @Test
+    fun `rins destroy should fall back to adjacency when no root LP point is available`() {
+        val problem = Problem(3, 0, emptyArray(), emptyList()).bake()
+        val incumbent = Sample(BooleanArray(3), LongArray(0))
+        val shared = SharedRootLpPoint()
+
+        val freed = DestroyOperator.rins(shared).destroy(Random(7), problem, incumbent, LinearObjective(), 1.0)
+
+        assertContentEquals(intArrayOf(0, 1, 2), freed.bools)
     }
 }

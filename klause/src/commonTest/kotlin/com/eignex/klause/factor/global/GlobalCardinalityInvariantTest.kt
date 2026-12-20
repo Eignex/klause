@@ -40,35 +40,6 @@ class GlobalCardinalityInvariantTest {
     }
 
     @Test
-    fun `extended structured moves should include count-preserving 3-cycles`() {
-        val p = problem(
-            xs = intArrayOf(0, 1, 2, 3),
-            cover = intArrayOf(1, 2, 3),
-            countLow = intArrayOf(1, 1, 1),
-            countHigh = intArrayOf(1, 1, 1),
-            domainHi = 3,
-        )
-        fun seeded(seed: Long): LocalSearchState {
-            val state = LocalSearchState(p.bake(), Random(seed))
-            for (i in 0 until 4) state.assignment.setInt(i, i.toLong())
-            state.recompute()
-            return state
-        }
-        var sawRotation = false
-        val state = seeded(1L)
-        assertEquals(0L, state.cost)
-        val sink = MoveSink()
-        state.factors[0].proposeExtendedStructuredMoves(state, 0, sink)
-        for (m in sink.list) {
-            if (m is Move.Compound && m.parts.size == 3) sawRotation = true
-            val check = seeded(0)
-            check.apply(m)
-            assertEquals(0L, check.cost, "$m")
-        }
-        assertTrue(sawRotation)
-    }
-
-    @Test
     fun `violation degree should equal total count deviation`() {
         // Both covered values are 2 short of their lower count.
         val p = problem(intArrayOf(0, 1, 2), intArrayOf(1, 2), intArrayOf(2, 2), intArrayOf(3, 3))

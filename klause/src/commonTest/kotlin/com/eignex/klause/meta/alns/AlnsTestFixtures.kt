@@ -31,8 +31,6 @@ internal object AlnsTestFixtures {
         InnerLsRepair(label = "standard"),
         InnerLsRepair(label = "quick", flipsOverride = 50L),
         InnerLsRepair(label = "deep", flipsOverride = 250L),
-        GreedyConstructionRepair(),
-        GreedyConstructionRepair(noise = 0.1),
     )
 
     fun selectOptimum(): Sample {
