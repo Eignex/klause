@@ -258,6 +258,12 @@ class BigFraction private constructor(
             val d = if (negative) -den else den
             if (n.fitsLong() && d.fitsLong()) return normalize(n.toLong(), d.toLong())
             if (d.isOne || n.isUnit) return BigFraction(n, d)
+            // Scaled integers can have a large common power of two. Strip it when the
+            // remaining pair fits, so normalization only needs a machine-word gcd.
+            val shift = (n.toLong() or d.toLong()).countTrailingZeroBits()
+            if (shift > 0 && n.magnitudeBitLength() <= 63 + shift && d.magnitudeBitLength() <= 63 + shift) {
+                return normalize((n shr shift).toLong(), (d shr shift).toLong())
+            }
             val g = n.gcd(d)
             return if (g.isOne) BigFraction(n, d) else reduced(n / g, d / g)
         }
