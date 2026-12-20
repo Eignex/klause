@@ -322,7 +322,14 @@ class BacktrackWorkerConfigTest {
             numIntVars = 3,
             intDomains = Array(3) { IntDomain(0, 3) },
             factors = arrayOf<Factor>(
-                Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.GE, 3),
+                Linear.realInterval(
+                    intVars = intArrayOf(0, 1, 2),
+                    intCoeffs = doubleArrayOf(1.0, 1.0, 1.0),
+                    realVars = intArrayOf(),
+                    realCoeffs = doubleArrayOf(),
+                    lower = 3.0,
+                    upper = 6.0,
+                ),
             ),
         ).bake()
         val globalProblem = Problem(

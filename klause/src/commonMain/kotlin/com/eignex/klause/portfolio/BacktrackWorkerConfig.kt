@@ -405,7 +405,7 @@ internal class BacktrackWorkerConfig(
 // branches on LP fractionality without needing CDCL learning over non-linear CP globals.
 private fun isLinearBnbModel(problem: Problem): Boolean = problem.factors.all { factor ->
     when (factor) {
-        is Linear -> factor.op != LinearOp.NE && !factor.isImplied && !factor.isEquivalent
+        is Linear -> factor.singleOp != LinearOp.NE && !factor.isImplied && !factor.isEquivalent
         else -> factor.linearForm is LinearForm.Conjunction
     }
 }
