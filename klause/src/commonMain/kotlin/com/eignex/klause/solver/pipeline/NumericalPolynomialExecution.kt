@@ -130,6 +130,7 @@ private class NumericalPolynomialExecution(
             maximize = invocation.maximizeSourceObjective,
             assumptions = backtrack.assumptions,
             quadraticSource = quadraticSource,
+            stop = stop,
         )) {
             SpatialBnbGraphResult.Infeasible -> return true
             is SpatialBnbGraphResult.Ready -> {

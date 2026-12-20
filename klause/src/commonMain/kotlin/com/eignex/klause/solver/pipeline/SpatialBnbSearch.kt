@@ -21,6 +21,8 @@ import com.eignex.klause.bnb.SpatialObjective
 import com.eignex.klause.bnb.SpatialOpNode
 import com.eignex.klause.bnb.SpatialWitnessChecker
 import com.eignex.klause.bnb.SpatialWitnessOutcome
+import com.eignex.klause.bnb.toOutwardLowerDouble
+import com.eignex.klause.bnb.toOutwardUpperDouble
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
@@ -35,6 +37,7 @@ import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.absoluteRowSlack
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
@@ -43,6 +46,8 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.SolveStatsSink
+import com.eignex.klause.solver.validation.RealToleranceScope
+import com.eignex.klause.solver.validation.capturedSourceSlack
 import com.eignex.klause.solver.validation.marginRow
 import com.eignex.klause.solver.validation.statesStrictMargin
 import com.eignex.klause.solver.validation.strictMargin
@@ -54,8 +59,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
-import kotlin.math.nextDown
-import kotlin.math.nextUp
 import kotlin.math.round
 
 internal data class SpatialBnbGraphBuild(
@@ -117,13 +120,14 @@ internal sealed interface SpatialBnbGraphResult {
 
 internal object SpatialBnbGraphBuilder {
 
-    @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
     fun build(
         problem: Problem,
         objective: LinearObjective?,
         maximize: Boolean,
         assumptions: Assumptions,
         quadraticSource: PreparedLinearSource?,
+        stop: ExecutionControl = ExecutionControl.Never,
     ): SpatialBnbGraphResult {
         val boolCount = problem.numBoolVars
         val intCount = problem.numIntVars
@@ -131,6 +135,21 @@ internal object SpatialBnbGraphBuilder {
         val boolOffset = 0
         val intOffset = boolCount
         val realOffset = boolCount + intCount
+        val tolerancePolicy = if (quadraticSource == null) {
+            problem.semantics.effective.feasibilityTolerance?.takeUnless { it.isExact }
+        } else {
+            null
+        }
+        val toleranceScope = if (tolerancePolicy != null) RealToleranceScope.of(problem) else null
+        val toleranceRowScale = if (tolerancePolicy != null) {
+            problem.toleranceRowScale(stop) ?: return SpatialBnbGraphResult.Unsupported
+        } else {
+            null
+        }
+        val policyAbs = tolerancePolicy?.let { BigFraction.of(it.absolute.numerator, it.absolute.denominator) }
+            ?: BigFraction.ZERO
+        val policyRel = tolerancePolicy?.let { BigFraction.of(it.relative.numerator, it.relative.denominator) }
+            ?: BigFraction.ZERO
 
         val columns = ArrayList<SpatialColumnSpec>(boolCount + intCount + realCount)
         for (b in 0 until boolCount) {
@@ -172,14 +191,27 @@ internal object SpatialBnbGraphBuilder {
             val lo = problem.realLower[r]
             val hi = problem.realUpper[r]
             if (lo > hi) return SpatialBnbGraphResult.Infeasible
+            val exactLoRaw = lo.takeIf { it.isFinite() }?.let { BigFraction.ofDouble(it) }
+            val exactHiRaw = hi.takeIf { it.isFinite() }?.let { BigFraction.ofDouble(it) }
+            val relaxDecl = tolerancePolicy != null && toleranceScope != null && !toleranceScope.isExact(r)
+            val exactLo = if (relaxDecl && exactLoRaw != null) {
+                exactLoRaw - capturedSourceSlack(tolerancePolicy, exactLoRaw)
+            } else {
+                exactLoRaw
+            }
+            val exactHi = if (relaxDecl && exactHiRaw != null) {
+                exactHiRaw + capturedSourceSlack(tolerancePolicy, exactHiRaw)
+            } else {
+                exactHiRaw
+            }
             columns.add(
                 SpatialColumnSpec(
                     name = "r$r",
                     kind = BnbColumnKind.REAL,
-                    lower = lo,
-                    upper = hi,
-                    exactLower = lo.takeIf { it.isFinite() }?.let { BigFraction.ofDouble(it) },
-                    exactUpper = hi.takeIf { it.isFinite() }?.let { BigFraction.ofDouble(it) },
+                    lower = exactLo?.toOutwardLowerDouble() ?: Double.NEGATIVE_INFINITY,
+                    upper = exactHi?.toOutwardUpperDouble() ?: Double.POSITIVE_INFINITY,
+                    exactLower = exactLo,
+                    exactUpper = exactHi,
                     realVarId = r,
                 ),
             )
@@ -207,14 +239,28 @@ internal object SpatialBnbGraphBuilder {
         }
 
         val strictMargin = problem.semantics.effective.feasibilityTolerance.strictMargin()
-        for (factor in problem.factors) {
+        for ((factorIdx, factor) in problem.factors.withIndex()) {
             when (factor) {
                 is Linear -> {
-                    val effective = if (factor.statesStrictMargin(strictMargin)) {
-                        factor.marginRow(strictMargin)
-                    } else factor
+                    val isStrictMargin = factor.statesStrictMargin(strictMargin)
+                    val effective = if (isStrictMargin) factor.marginRow(strictMargin) else factor
+                    val readsRowSlack = tolerancePolicy != null && toleranceScope != null &&
+                        !isStrictMargin &&
+                        factor.variables.reals.isNotEmpty() &&
+                        !toleranceScope.isExact(factor.variables.reals[0])
+                    val rowAbs = if (readsRowSlack) {
+                        val rowCount = (factor.linearForm?.rows?.size ?: 1).coerceAtLeast(1)
+                        var minExp = toleranceRowScale?.exponent(factorIdx, 0) ?: 0
+                        for (pos in 1 until rowCount) {
+                            minExp = minOf(minExp, toleranceRowScale?.exponent(factorIdx, pos) ?: 0)
+                        }
+                        absoluteRowSlack(policyAbs, minExp)
+                    } else {
+                        BigFraction.ZERO
+                    }
                     if (!emitLinearFactor(
                             effective, boolOffset, intOffset, realOffset,
+                            readsRowSlack, rowAbs, if (readsRowSlack) policyRel else BigFraction.ZERO,
                             ::addAuxBool, linearRows, guardedRows,
                         )
                     ) {
@@ -377,12 +423,18 @@ internal object SpatialBnbGraphBuilder {
                 )
             }
             for (angDef in view.atan2Coordinates) {
-                val negOrd = angDef.negativeZeroOrdinate?.let { id ->
+                val negOrd = if (angDef.negativeZeroOrdinate == null) {
+                    false
+                } else {
+                    val id = angDef.negativeZeroOrdinate
                     if (problem.realLower[id] > 0.5) true else if (problem.realUpper[id] < 0.5) false else null
-                } ?: false
-                val negAbs = angDef.negativeZeroAbscissa?.let { id ->
+                }
+                val negAbs = if (angDef.negativeZeroAbscissa == null) {
+                    false
+                } else {
+                    val id = angDef.negativeZeroAbscissa
                     if (problem.realLower[id] > 0.5) true else if (problem.realUpper[id] < 0.5) false else null
-                } ?: false
+                }
                 ops.add(
                     SpatialOpNode(
                         nextOpId++,
@@ -486,12 +538,15 @@ internal object SpatialBnbGraphBuilder {
         )
     }
 
-    @Suppress("LongParameterList", "CyclomaticComplexMethod", "ReturnCount")
+    @Suppress("LongParameterList", "CyclomaticComplexMethod", "LongMethod", "ReturnCount")
     private fun emitLinearFactor(
         factor: Linear,
         boolOffset: Int,
         intOffset: Int,
         realOffset: Int,
+        readsSlack: Boolean,
+        rowAbsTol: BigFraction,
+        rowRelTol: BigFraction,
         addAuxBool: () -> Int,
         linearRows: MutableList<SpatialLinearRow>,
         guardedRows: MutableList<SpatialGuardedRow>,
@@ -596,23 +651,25 @@ internal object SpatialBnbGraphBuilder {
             }
         }
 
-        fun makeRow(lo: BigFraction?, hi: BigFraction?, lStrict: Boolean, uStrict: Boolean): SpatialLinearRow {
-            val loD = lo?.let {
-                val d = it.toDouble()
-                when {
-                    !d.isFinite() -> Double.NEGATIVE_INFINITY
-                    BigFraction.ofDouble(d)?.let { bf -> bf > it } == true -> d.nextDown()
-                    else -> d
-                }
-            } ?: Double.NEGATIVE_INFINITY
-            val hiD = hi?.let {
-                val d = it.toDouble()
-                when {
-                    !d.isFinite() -> Double.POSITIVE_INFINITY
-                    BigFraction.ofDouble(d)?.let { bf -> bf < it } == true -> d.nextUp()
-                    else -> d
-                }
-            } ?: Double.POSITIVE_INFINITY
+        val effectiveAbsTol = if (readsSlack && !rhsShiftExact.isZero && !rowRelTol.isZero) {
+            val shiftMag = if (rhsShiftExact.signum() < 0) rhsShiftExact.negated() else rhsShiftExact
+            rowAbsTol + rowRelTol * shiftMag
+        } else {
+            rowAbsTol
+        }
+        val integerActivity = factor.realVars.isEmpty() && exactCoeffs.all { it.den == BIG_ONE }
+        fun complementMargin(bound: BigFraction, complementIsStrict: Boolean): BigFraction =
+            if (complementIsStrict && integerActivity && bound.den == BIG_ONE) BigFraction.ONE else BigFraction.ZERO
+
+        fun makeRow(
+            lo: BigFraction?,
+            hi: BigFraction?,
+            lStrict: Boolean,
+            uStrict: Boolean,
+            withSlack: Boolean = false,
+        ): SpatialLinearRow {
+            val loD = lo?.toOutwardLowerDouble() ?: Double.NEGATIVE_INFINITY
+            val hiD = hi?.toOutwardUpperDouble() ?: Double.POSITIVE_INFINITY
             return SpatialLinearRow(
                 columns = cols,
                 coefficients = dblCoeffs,
@@ -623,12 +680,15 @@ internal object SpatialBnbGraphBuilder {
                 exactUpper = hi,
                 strictLower = lStrict,
                 strictUpper = uStrict,
+                readsSlack = withSlack,
+                exactRowAbsTol = if (withSlack) effectiveAbsTol else BigFraction.ZERO,
+                exactRowRelTol = if (withSlack) rowRelTol else BigFraction.ZERO,
             )
         }
 
         if (excludedPoint != null) {
             // `a^T x != p` -> disjunction via auxiliary Boolean selector (left: < p, right: > p).
-            val margin = if (factor.realVars.isEmpty()) BigFraction.ONE else BigFraction.ZERO
+            val margin = complementMargin(excludedPoint, complementIsStrict = true)
             val leftRow = makeRow(null, excludedPoint - margin, lStrict = false, uStrict = margin.isZero)
             val rightRow = makeRow(excludedPoint + margin, null, lStrict = margin.isZero, uStrict = false)
             when (factor.reification) {
@@ -693,7 +753,7 @@ internal object SpatialBnbGraphBuilder {
             return true
         }
 
-        val row = makeRow(loExact, hiExact, loStrict, hiStrict)
+        val row = makeRow(loExact, hiExact, loStrict, hiStrict, withSlack = readsSlack)
         when (factor.reification) {
             Linear.Reification.NONE -> linearRows.add(row)
             Linear.Reification.IMPLIED -> {
@@ -705,15 +765,28 @@ internal object SpatialBnbGraphBuilder {
                 val actPos = Lit.isPositive(factor.activatorLit)
                 guardedRows.add(SpatialGuardedRow(actCol, actPos, row))
                 // Opposite direction when activator is false.
-                val margin = if (factor.realVars.isEmpty()) BigFraction.ONE else BigFraction.ZERO
                 if (loExact != null && hiExact == null) {
-                    val neg = makeRow(null, loExact - margin, lStrict = false, uStrict = margin.isZero && !loStrict)
+                    val loMargin = complementMargin(loExact, complementIsStrict = !loStrict)
+                    val neg = makeRow(
+                        null,
+                        loExact - loMargin,
+                        lStrict = false,
+                        uStrict = !loStrict && loMargin.isZero,
+                    )
                     guardedRows.add(SpatialGuardedRow(actCol, !actPos, neg))
                 } else if (hiExact != null && loExact == null) {
-                    val neg = makeRow(hiExact + margin, null, lStrict = margin.isZero && !hiStrict, uStrict = false)
+                    val hiMargin = complementMargin(hiExact, complementIsStrict = !hiStrict)
+                    val neg = makeRow(
+                        hiExact + hiMargin,
+                        null,
+                        lStrict = !hiStrict && hiMargin.isZero,
+                        uStrict = false,
+                    )
                     guardedRows.add(SpatialGuardedRow(actCol, !actPos, neg))
                 } else if (loExact != null && hiExact != null) {
                     // !(lo <= a^T x <= hi) <=> a^T x < lo OR a^T x > hi
+                    val loMargin = complementMargin(loExact, complementIsStrict = !loStrict)
+                    val hiMargin = complementMargin(hiExact, complementIsStrict = !hiStrict)
                     val aL = addAuxBool()
                     val aR = addAuxBool()
                     val cAct = if (actPos) 1.0 else -1.0
@@ -733,15 +806,26 @@ internal object SpatialBnbGraphBuilder {
                     )
                     guardedRows.add(
                         SpatialGuardedRow(
-                            aL, true, makeRow(null, loExact - margin, lStrict = false, uStrict =
-                                margin.isZero && !loStrict),
+                            aL,
+                            true,
+                            makeRow(
+                                null,
+                                loExact - loMargin,
+                                lStrict = false,
+                                uStrict = !loStrict && loMargin.isZero,
+                            ),
                         ),
                     )
                     guardedRows.add(
                         SpatialGuardedRow(
                             aR,
                             true,
-                            makeRow(hiExact + margin, null, lStrict = margin.isZero && !hiStrict, uStrict = false),
+                            makeRow(
+                                hiExact + hiMargin,
+                                null,
+                                lStrict = !hiStrict && hiMargin.isZero,
+                                uStrict = false,
+                            ),
                         ),
                     )
                 }

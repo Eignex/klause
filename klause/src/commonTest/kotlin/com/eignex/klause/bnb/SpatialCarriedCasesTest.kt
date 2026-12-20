@@ -2,6 +2,7 @@ package com.eignex.klause.bnb
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.formats.flatzinc.SolveDirective
 import com.eignex.klause.formats.flatzinc.linearObjective
 import com.eignex.klause.formats.flatzinc.parseFlatZincWithMetadata
@@ -11,11 +12,15 @@ import com.eignex.klause.formats.mps.numericalFunctionSource
 import com.eignex.klause.formats.mps.toQuadraticSourceProblem
 import com.eignex.klause.formats.nl.AmplNl
 import com.eignex.klause.formats.nl.AmplNlWitnessCheck
+import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.ExecutionOptions
 import com.eignex.klause.solver.pipeline.FiniteEngine
@@ -31,6 +36,8 @@ import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.SourceSetupRequest
+import com.eignex.klause.solver.pipeline.SpatialBnbGraphBuilder
+import com.eignex.klause.solver.pipeline.SpatialBnbGraphResult
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.io.StringCharSource
@@ -995,5 +1002,92 @@ class SpatialCarriedCasesTest {
         """.trimIndent()
         val res = assertIs<SourceExecutionResult.Polynomial>(executeFlatZinc(fzn, ExecutionOperation.SATISFY))
         assertIs<OpenTheoryResult.Sat>(res.result.result)
+    }
+
+    @Test
+    fun `flatzinc tolerance relaxed linear equality accepts point within feasibility slack`() {
+        val fzn = """
+            var 1.0..1.0: x;
+            var 0.0..10.0: y;
+            constraint float_lin_eq([1.0], [x], 1.00000001);
+            constraint float_exp(x, y);
+            solve satisfy;
+        """.trimIndent()
+        val res = assertIs<SourceExecutionResult.Polynomial>(executeFlatZinc(fzn, ExecutionOperation.SATISFY))
+        assertIs<OpenTheoryResult.Sat>(res.result.result)
+    }
+
+    @Test
+    fun `fractional discrete disequality preserves half integer solution`() {
+        val ne = Linear.real(
+            intVars = intArrayOf(0),
+            intCoeffs = doubleArrayOf(0.5),
+            realVars = intArrayOf(),
+            realCoeffs = doubleArrayOf(),
+            op = LinearOp.NE,
+            bound = 0.0,
+        )
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 1,
+            intDomains = arrayOf(IntDomain(0, 1)),
+            factors = arrayOf(ne),
+        )
+        val built = assertIs<SpatialBnbGraphResult.Ready>(
+            SpatialBnbGraphBuilder.build(problem, null, false, Assumptions(), null),
+        )
+        val adapter = SpatialBnbAdapter.open(
+            graph = built.build.graph,
+            config = SpatialBnbConfig(numericalMode = true, satisfactionOnly = true),
+            witnessChecker = SpatialWitnessChecker { pt, _, _ ->
+                if (kotlin.math.abs(0.5 * pt[0]) > 1e-6) {
+                    SpatialWitnessOutcome.Accepted(0.0, null, pt[0])
+                } else {
+                    SpatialWitnessOutcome.Rejected
+                }
+            },
+        )
+        requireNotNull(adapter)
+        val term = adapter.use { BnbEngine(it).run() }
+        val opt = assertIs<BnbTerminal.Optimal>(term)
+        assertEquals(1.0, opt.witness as Double, 1e-6)
+    }
+
+    @Test
+    fun `ampl nl atan2 with conditional negative zero preserves negative pi branch`() {
+        // atan2(if v0 >= 0 then -0.0 else 1.0, -1.0) <= -3.0, v0 in [-1, 1]
+        val nl = """
+            g3 1 1 0
+             1 1 0 0 0 1
+             1 0
+             0 0
+             1 0 0
+             0 0 0 1
+             0 0 0 0 0
+             0 0
+             0 0
+             0 0 0 0 0
+            C0
+            o48
+            o35
+            o28
+            v0
+            n0
+            o16
+            n0
+            n1
+            n-1
+            r
+            1 -3.0
+            b
+            0 -1.0 1.0
+        """.trimIndent()
+        val parsed = AmplNl.parse(StringCharSource(nl))
+        val res = assertIs<SourceExecutionResult.Polynomial>(executeNl(parsed, ExecutionOperation.SATISFY))
+        val sat = assertIs<OpenTheoryResult.Sat>(res.result.result)
+        val v0 = sat.assignment.approximateRealValue(0)
+        assertTrue(v0 >= -1e-6, "Expected v0 >= 0 to select -0.0 branch, got $v0")
+        val check = AmplNl.checkWitness(nl, doubleArrayOf(v0))
+        assertIs<AmplNlWitnessCheck.Accepted>(check, "Witness rejected: $check")
     }
 }

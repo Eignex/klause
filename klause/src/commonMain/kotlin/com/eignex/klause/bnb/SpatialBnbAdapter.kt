@@ -1321,61 +1321,77 @@ internal class SpatialBnbAdapter(
         return active
     }
 
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
     private fun buildActiveGuardedLocalRows(rows: List<SpatialLinearRow>): List<BnbLocalRow> {
         if (rows.isEmpty()) return emptyList()
         val result = ArrayList<BnbLocalRow>(rows.size)
         val zero = ExactLpNumber.of(0L)
         val zeroSide = ExactLpSide(zero)
-        for (row in rows) {
-            val merged = LinkedHashMap<Int, BigFraction>()
-            for (k in row.columns.indices) {
-                val v = row.exactCoeff(k)
-                if (v.isZero) continue
-                val col = row.columns[k]
-                val prev = merged[col]
-                val next = if (prev == null) v else prev + v
-                if (next.isZero) merged.remove(col) else merged[col] = next
+        for (rawRow in rows) {
+            val lpRows = if (numericalMode) {
+                rawRow.relaxedForLp(
+                    { nodeBoxes[it].lower.takeIf { d -> d.isFinite() }?.let { d -> BigFraction.ofDouble(d) } },
+                    { nodeBoxes[it].upper.takeIf { d -> d.isFinite() }?.let { d -> BigFraction.ofDouble(d) } },
+                )
+            } else {
+                listOf(rawRow)
             }
-            if (merged.isEmpty()) continue
-            val lo = row.exactLower
-            val hi = row.exactUpper
-            if (hi != null && hi.fitsSpatialLp() && merged.values.all { it.fitsSpatialLp() }) {
-                val terms = merged.entries.sortedBy { it.key }.map { (col, v) -> col to ExactLpNumber.of(v) }
-                val slack = if (lo != null && lo == hi) {
-                    ExactLpColumn(ExactLpBounds(zeroSide, zeroSide), integral = false)
-                } else if (lo != null && !row.strictLower && !row.strictUpper && (hi - lo).fitsSpatialLp()) {
-                    ExactLpColumn(
-                        ExactLpBounds(zeroSide, ExactLpSide(ExactLpNumber.of(hi - lo))),
+            for (row in lpRows) {
+                val merged = LinkedHashMap<Int, BigFraction>()
+                for (k in row.columns.indices) {
+                    val v = row.exactCoeff(k)
+                    if (v.isZero) continue
+                    val col = row.columns[k]
+                    val prev = merged[col]
+                    val next = if (prev == null) v else prev + v
+                    if (next.isZero) merged.remove(col) else merged[col] = next
+                }
+                if (merged.isEmpty()) continue
+                val lo = row.exactLower
+                val hi = row.exactUpper
+                if (hi != null && hi.fitsSpatialLp() && merged.values.all { it.fitsSpatialLp() }) {
+                    val terms = merged.entries.sortedBy { it.key }.map { (col, v) -> col to ExactLpNumber.of(v) }
+                    val slack = if (lo != null && lo == hi) {
+                        ExactLpColumn(ExactLpBounds(zeroSide, zeroSide), integral = false)
+                    } else if (lo != null && !row.strictLower && !row.strictUpper && (hi - lo).fitsSpatialLp()) {
+                        ExactLpColumn(
+                            ExactLpBounds(zeroSide, ExactLpSide(ExactLpNumber.of(hi - lo))),
+                            integral = false,
+                        )
+                    } else {
+                        ExactLpColumn(ExactLpBounds(lower = ExactLpSide(zero, row.strictUpper)), integral = false)
+                    }
+                    val lpRow = LpScopedRow(
+                        nextLocalRowId++,
+                        terms,
+                        ExactLpNumber.of(hi),
+                        slack,
+                        ExactLpRow(global = false, strict = row.strictUpper),
+                    )
+                    result.add(BnbLocalRow(lpRow))
+                    if (lo != null &&
+                        (lo == hi || (!row.strictLower && !row.strictUpper && (hi - lo).fitsSpatialLp()))
+                    ) {
+                        continue
+                    }
+                }
+                if (lo != null && lo.fitsSpatialLp() && merged.values.all { it.fitsSpatialLp() }) {
+                    val negTerms = merged.entries.sortedBy {
+                        it.key
+                    }.map { (col, v) -> col to ExactLpNumber.of(v.negated()) }
+                    val slack = ExactLpColumn(
+                        ExactLpBounds(lower = ExactLpSide(zero, row.strictLower)),
                         integral = false,
                     )
-                } else {
-                    ExactLpColumn(ExactLpBounds(lower = ExactLpSide(zero, row.strictUpper)), integral = false)
+                    val lpRow = LpScopedRow(
+                        nextLocalRowId++,
+                        negTerms,
+                        ExactLpNumber.of(lo.negated()),
+                        slack,
+                        ExactLpRow(global = false, strict = row.strictLower),
+                    )
+                    result.add(BnbLocalRow(lpRow))
                 }
-                val lpRow = LpScopedRow(
-                    nextLocalRowId++,
-                    terms,
-                    ExactLpNumber.of(hi),
-                    slack,
-                    ExactLpRow(global = false, strict = row.strictUpper),
-                )
-                result.add(BnbLocalRow(lpRow))
-                if (lo != null && (lo == hi || (!row.strictLower && !row.strictUpper && (hi - lo).fitsSpatialLp()))) {
-                    continue
-                }
-            }
-            if (lo != null && lo.fitsSpatialLp() && merged.values.all { it.fitsSpatialLp() }) {
-                val negTerms = merged.entries.sortedBy {
-                    it.key
-                }.map { (col, v) -> col to ExactLpNumber.of(v.negated()) }
-                val slack = ExactLpColumn(ExactLpBounds(lower = ExactLpSide(zero, row.strictLower)), integral = false)
-                val lpRow = LpScopedRow(
-                    nextLocalRowId++,
-                    negTerms,
-                    ExactLpNumber.of(lo.negated()),
-                    slack,
-                    ExactLpRow(global = false, strict = row.strictLower),
-                )
-                result.add(BnbLocalRow(lpRow))
             }
         }
         return result
@@ -1655,7 +1671,7 @@ internal class SpatialBnbAdapter(
             onDualBound: ((Double, BigFraction?) -> Unit)? = null,
             stop: ExecutionControl = ExecutionControl.Never,
         ): SpatialBnbAdapter? {
-            val baseModel = graph.buildBaseLpModel() ?: return null
+            val baseModel = graph.buildBaseLpModel(numericalMode = config.numericalMode) ?: return null
             val solver = LpScopedSolver(
                 initial = LpExactState(baseModel),
                 cancellation = stop,

@@ -18,6 +18,7 @@ import com.eignex.util.numbers.unaryMinus
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.nextDown
 import kotlin.math.nextUp
 
 /** Premise recorded for a column bound change during spatial FBBT or branching. */
@@ -353,7 +354,7 @@ internal object SpatialPropagator {
         )
     }
 
-    @Suppress("LongParameterList", "CyclomaticComplexMethod")
+    @Suppress("LongParameterList", "CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
     private fun propagateLinearRowNumerical(
         graph: SpatialExpressionGraph,
         row: SpatialLinearRow,
@@ -374,6 +375,8 @@ internal object SpatialPropagator {
         var infHiCount = 0
         val termLo = DoubleArray(m)
         val termHi = DoubleArray(m)
+        var maxMag = 0.0
+        var magFinite = true
         for (k in 0 until m) {
             val a = row.coefficients[k]
             if (a == 0.0) continue
@@ -384,15 +387,68 @@ internal object SpatialPropagator {
             else infLoCount++
             if (term.upper.isFinite()) totalHi = outwardAddUpper(totalHi, term.upper)
             else infHiCount++
+            if (row.readsSlack && row.rowRelTol > 0.0 && magFinite) {
+                if (term.lower.isFinite() && term.upper.isFinite()) {
+                    maxMag = outwardAddUpper(maxMag, maxOf(abs(term.lower), abs(term.upper)))
+                } else {
+                    magFinite = false
+                }
+            }
+        }
+        val effLower: Double
+        val effUpper: Double
+        if (!row.readsSlack || (row.rowAbsTol <= 0.0 && row.rowRelTol <= 0.0)) {
+            effLower = row.lower
+            effUpper = row.upper
+        } else if (row.rowRelTol >= 1.0) {
+            effLower = if (row.strictLower) row.lower else Double.NEGATIVE_INFINITY
+            effUpper = if (row.strictUpper) row.upper else Double.POSITIVE_INFINITY
+        } else if (row.rowRelTol > 0.0 && !magFinite) {
+            if (m == 1) {
+                effLower = if (row.lower.isFinite() && !row.strictLower) {
+                    singleTermRelaxedLowerDouble(row.lower, row.rowAbsTol, row.rowRelTol)
+                } else {
+                    row.lower
+                }
+                effUpper = if (row.upper.isFinite() && !row.strictUpper) {
+                    singleTermRelaxedUpperDouble(row.upper, row.rowAbsTol, row.rowRelTol)
+                } else {
+                    row.upper
+                }
+            } else {
+                effLower = if (row.strictLower) row.lower else Double.NEGATIVE_INFINITY
+                effUpper = if (row.strictUpper) row.upper else Double.POSITIVE_INFINITY
+            }
+        } else {
+            effLower = if (row.lower.isFinite() && !row.strictLower) {
+                val relSlack = if (row.rowRelTol > 0.0) {
+                    (row.rowRelTol * maxOf(abs(row.lower), maxMag)).nextUp()
+                } else {
+                    0.0
+                }
+                outwardAddLower(row.lower, -maxOf(row.rowAbsTol, relSlack))
+            } else {
+                row.lower
+            }
+            effUpper = if (row.upper.isFinite() && !row.strictUpper) {
+                val relSlack = if (row.rowRelTol > 0.0) {
+                    (row.rowRelTol * maxOf(abs(row.upper), maxMag)).nextUp()
+                } else {
+                    0.0
+                }
+                outwardAddUpper(row.upper, maxOf(row.rowAbsTol, relSlack))
+            } else {
+                row.upper
+            }
         }
         // Check row activity feasibility (including strict boundary violations).
-        if (infHiCount == 0 && row.lower.isFinite() &&
-            (totalHi < row.lower || (row.strictLower && totalHi == row.lower))
+        if (infHiCount == 0 && effLower.isFinite() &&
+            (totalHi < effLower || (row.strictLower && totalHi == effLower))
         ) {
             return row.columns[0]
         }
-        if (infLoCount == 0 && row.upper.isFinite() &&
-            (totalLo > row.upper || (row.strictUpper && totalLo == row.upper))
+        if (infLoCount == 0 && effUpper.isFinite() &&
+            (totalLo > effUpper || (row.strictUpper && totalLo == effUpper))
         ) {
             return row.columns[0]
         }
@@ -404,8 +460,8 @@ internal object SpatialPropagator {
             val rhsLo: Double
             val rhsHi: Double
             if (m == 1) {
-                rhsLo = row.lower
-                rhsHi = row.upper
+                rhsLo = effLower
+                rhsHi = effUpper
             } else {
                 val restLo = when {
                     infLoCount == 0 -> outwardAddLower(totalLo, -termLo[k])
@@ -417,12 +473,16 @@ internal object SpatialPropagator {
                     infHiCount == 1 && !termHi[k].isFinite() -> totalHi
                     else -> Double.POSITIVE_INFINITY
                 }
-                rhsLo = if (row.lower.isFinite() && restHi.isFinite()) {
-                    outwardAddLower(row.lower, -restHi)
-                } else Double.NEGATIVE_INFINITY
-                rhsHi = if (row.upper.isFinite() && restLo.isFinite()) {
-                    outwardAddUpper(row.upper, -restLo)
-                } else Double.POSITIVE_INFINITY
+                rhsLo = if (effLower.isFinite() && restHi.isFinite()) {
+                    outwardAddLower(effLower, -restHi)
+                } else {
+                    Double.NEGATIVE_INFINITY
+                }
+                rhsHi = if (effUpper.isFinite() && restLo.isFinite()) {
+                    outwardAddUpper(effUpper, -restLo)
+                } else {
+                    Double.POSITIVE_INFINITY
+                }
             }
             if (!rhsLo.isFinite() && !rhsHi.isFinite()) continue
             val implied = numericalQuotientBox(RealBox(rhsLo, rhsHi), RealBox.point(a))
@@ -671,9 +731,31 @@ internal object SpatialPropagator {
         return -1
     }
 
+    private fun singleTermRelaxedLowerDouble(lo: Double, absTol: Double, relTol: Double): Double {
+        val byAbs = outwardAddLower(lo, -absTol)
+        val byRelBound = outwardAddLower(lo, -(relTol * abs(lo)).nextUp())
+        val byRelVal = if (lo >= 0.0) {
+            (lo / (1.0 + relTol).nextUp()).nextDown()
+        } else {
+            (lo / (1.0 - relTol).nextDown()).nextDown()
+        }
+        return minOf(byAbs, byRelBound, byRelVal)
+    }
+
+    private fun singleTermRelaxedUpperDouble(hi: Double, absTol: Double, relTol: Double): Double {
+        val byAbs = outwardAddUpper(hi, absTol)
+        val byRelBound = outwardAddUpper(hi, (relTol * abs(hi)).nextUp())
+        val byRelVal = if (hi >= 0.0) {
+            (hi / (1.0 - relTol).nextDown()).nextUp()
+        } else {
+            (hi / (1.0 + relTol).nextUp()).nextUp()
+        }
+        return maxOf(byAbs, byRelBound, byRelVal)
+    }
+
     private fun relaxImageBox(box: RealBox, absTol: Double, relTol: Double): RealBox {
         if (box.isEmpty || (absTol <= 0.0 && relTol <= 0.0)) return box
-        if (relTol >= 1.0) return RealBox.UNBOUNDED
+        if (relTol >= 1.0) return RealBox.ENTIRE
         val effRel = if (relTol > 0.0) ((2.0 * relTol) / (1.0 - relTol)).nextUp() else 0.0
         val lo = if (box.lower.isFinite()) {
             val slack = maxOf(absTol, (effRel * abs(box.lower)).nextUp())
