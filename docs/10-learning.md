@@ -15,6 +15,9 @@ Reasons can be constructed lazily from historical domains and antecedents.
 Each completed reason owns its premises, including the holes and guards needed
 to justify the deduction. Propagator projections share immutable source
 structure while retaining mutable explanation state in each session.
+Bound-atom composition and linear explanations use separate scratch storage
+within that session. Each retains buffers for up to 4,096 input terms.
+Wider explanations use temporary storage and preserve all their premises.
 
 Assumption cores keep the applied seed prefix when propagation refutes it, or the full
 assumption set when the tree is exhausted. Cores are jointly refuted with the hard

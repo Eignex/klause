@@ -197,7 +197,7 @@ internal fun PropagationState.atomAntecedentsDerived(atomId: Int): IntArray? {
 
         AtomKind.EQ ->
             if (truth) {
-                composeIntVarAtomAntecedents(intArrayOf(v))
+                composeIntVarAtomAntecedents(v)
             } else {
                 when {
                     holeHistHas(v, k) || k in d.min..d.max -> reasonOf(holeReasonFor(v, k))
@@ -470,7 +470,7 @@ internal fun PropagationState.wakeAtom(atomId: Int, newT: Boolean) {
     // cannot collapse.
     val antecedents = when {
         newT && atoms.kind[atomId] == AtomKind.EQ ->
-            composeIntVarAtomAntecedents(intArrayOf(atoms.intVar[atomId]))
+            composeIntVarAtomAntecedents(atoms.intVar[atomId])
 
         !newT && atoms.kind[atomId] == AtomKind.EQ && holeHistHas(atoms.intVar[atomId], atoms.threshold[atomId]) -> {
             // The value left at its carve, which may be well before this move woke the atom: its level is the

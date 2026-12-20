@@ -22,8 +22,8 @@ internal const val LAZY_PAYLOAD = HEADER
 // base, embedded after the literals, plus those literals.
 private const val EXTENDED = -1
 
-// Retain one workspace sized for at most this many source terms.
-private const val RETAINED_LINEAR_REASON_TERMS = 4096
+// Bound each retained explanation workspace by its number of source terms.
+internal const val RETAINED_REASON_TERMS = 4096
 
 internal class LinearBoundReasonScratch(val size: Int) {
     val bound = LongArray(size)
@@ -31,6 +31,10 @@ internal class LinearBoundReasonScratch(val size: Int) {
     val lift = BooleanArray(size)
     val aboveRoot = BooleanArray(size)
     val cited = IntArrayList()
+    val reason = ReasonScratch()
+}
+
+internal class ReasonScratch {
     val literals = IntArrayList()
 
     private val seen = IntHashSet()
@@ -53,7 +57,7 @@ internal inline fun <T> PropagationState.withLinearBoundReasonScratch(
     size: Int,
     use: (LinearBoundReasonScratch) -> T,
 ): T {
-    if (size > RETAINED_LINEAR_REASON_TERMS) return use(LinearBoundReasonScratch(size))
+    if (size > RETAINED_REASON_TERMS) return use(LinearBoundReasonScratch(size))
     val scratch = linearBoundReasonScratch?.takeIf { it.size >= size } ?: LinearBoundReasonScratch(size)
     // Historical bound establishment can build another reason before this one is complete.
     linearBoundReasonScratch = null

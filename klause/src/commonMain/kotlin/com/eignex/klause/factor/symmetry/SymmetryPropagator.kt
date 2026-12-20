@@ -109,7 +109,7 @@ internal class SymmetryPropagator(
         val value = state.boolValues[v] ?: return null
         intArrayOf(Lit.make(v, !value))
     } else {
-        state.composeIntVarAtomAntecedents(intArrayOf(v))
+        state.composeIntVarAtomAntecedents(v)
     }
 
     // Finds the generator whose fixed-equal prefix forces `V >lex σ(V)` with no equal-tail rescue and cites the
@@ -239,9 +239,9 @@ internal class SymmetryPropagator(
             val last = minOf(scanStop, g.leftVar.size - 1)
             for (j in a + 1..last) add(j)
         }
-        val intPart = if (intVars.size == 0) null else state.composeIntVarAtomAntecedents(intVars.toIntArray())
+        val intPart = state.composeIntVarAtomAntecedents(intVars)
         val out = IntArrayList()
-        if (intPart != null) for (l in intPart) out.add(l)
+        if (intPart != null) out.addAll(intPart)
         for (k in 0 until boolVars.size) {
             val v = boolVars[k]
             val value = state.boolValues[v] ?: continue

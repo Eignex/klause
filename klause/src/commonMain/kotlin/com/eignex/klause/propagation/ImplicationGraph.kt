@@ -3,6 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 
 // Pinning `p` and observing a forced `q` proves `p -> q`. Presolve may rewrite with the graph; local search and
@@ -11,9 +12,11 @@ internal fun Problem.propagatedImplicationGraph(
     maxCandidates: Int,
     cancellation: ExecutionControl = ExecutionControl.Never,
 ): Array<IntArray> {
-    val adjacency = Array(2 * numBoolVars) { IntArrayList() }
-    forEachPropagatedImplication(maxCandidates, cancellation) { from, to -> adjacency[from].add(to) }
-    return Array(adjacency.size) { adjacency[it].toIntArray() }
+    val adjacency = arrayOfNulls<IntArrayList>(2 * numBoolVars)
+    forEachPropagatedImplication(maxCandidates, cancellation) { from, to ->
+        (adjacency[from] ?: IntArrayList().also { adjacency[from] = it }).add(to)
+    }
+    return Array(adjacency.size) { adjacency[it]?.toIntArray() ?: emptyIntArray() }
 }
 
 internal fun Problem.forEachPropagatedImplication(

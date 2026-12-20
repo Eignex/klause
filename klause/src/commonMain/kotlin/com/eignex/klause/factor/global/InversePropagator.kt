@@ -109,7 +109,7 @@ internal class InversePropagator(
                 return false
             }
             val gIdx = gIdxLong.toInt()
-            val ant = state.composeIntVarAtomAntecedents(intArrayOf(f[i]))
+            val ant = state.composeIntVarAtomAntecedents(f[i])
             if (!state.tightenIntMin(g[gIdx], i.toLong() + fOffset, ant)) {
                 cache.conflictVars = intArrayOf(f[i], g[gIdx])
                 return false
@@ -128,7 +128,7 @@ internal class InversePropagator(
                 return false
             }
             val fIdx = fIdxLong.toInt()
-            val ant = state.composeIntVarAtomAntecedents(intArrayOf(g[i]))
+            val ant = state.composeIntVarAtomAntecedents(g[i])
             if (!state.tightenIntMin(f[fIdx], i.toLong() + gOffset, ant)) {
                 cache.conflictVars = intArrayOf(g[i], f[fIdx])
                 return false
