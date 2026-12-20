@@ -423,13 +423,13 @@ internal class SpatialBnbAdapter(
                 val primal = exactPt?.let { pt -> DoubleArray(numColumns) { pt[it].toDouble() } }
                     ?: certified.float?.primal
                     ?: DoubleArray(numColumns)
-                val exactObj = certified.bound?.value ?: certified.witness?.objective
-                val lowerDouble = exactObj?.lowerBoundDouble() ?: Double.NEGATIVE_INFINITY
-                val objDouble = certified.witness?.objective?.toDouble() ?: exactObj?.toDouble() ?: lowerDouble
+                val exactBound = certified.bound?.value
+                val lowerDouble = exactBound?.lowerBoundDouble() ?: Double.NEGATIVE_INFINITY
+                val objDouble = certified.witness?.objective?.toDouble() ?: exactBound?.toDouble() ?: lowerDouble
                 BnbNodeLpResult.Optimal(
                     objective = objDouble,
                     certifiedBound = lowerDouble,
-                    exactBound = exactObj,
+                    exactBound = exactBound,
                     primal = primal,
                     duals = certified.float?.duals ?: DoubleArray(0),
                     basis = certified.float?.basis,
@@ -445,15 +445,14 @@ internal class SpatialBnbAdapter(
                     val tight = certifiedTightObjectiveLowerBound(
                         workingModel, floatRes.duals, observer, solveContext.certificationPolicy,
                     )
-                    val objConst = graph.objective?.exactConstant ?: BigFraction.ZERO
-                    val exactBound: BigFraction? = tight?.let { BigFraction.ofDouble(it)?.plus(objConst) }
+                    val exactBound: BigFraction? = tight?.let { BigFraction.ofDouble(it) }
                         ?: certifyLpBoundOnly(
                             workingModel, floatRes.duals, solveContext.reconstructionLimits, stop,
                             observer = observer,
-                        ).bound?.value?.plus(objConst)
+                        ).bound?.value
                     if (exactBound != null) {
                         return BnbNodeLpResult.Optimal(
-                            objective = floatRes.objective + (graph.objective?.constant ?: 0.0),
+                            objective = floatRes.objective,
                             certifiedBound = exactBound.lowerBoundDouble() ?: Double.NEGATIVE_INFINITY,
                             exactBound = exactBound,
                             primal = floatRes.primal,

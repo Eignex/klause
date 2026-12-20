@@ -73,6 +73,7 @@ internal class TranscendentalLpSearch(
     private var engine: BnbEngine? = null
     private var acceptedWitness: TranscendentalWitness? = null
     private var regionOpened = false
+    private var regionNodes = 0
     private var incomplete = false
 
     fun advance(
@@ -127,14 +128,15 @@ internal class TranscendentalLpSearch(
         if (currentEngine != null) {
             acceptedWitness = null
             val term = currentEngine.runSlice(control, Long.MAX_VALUE, 1L)
+            regionNodes++
             acceptedWitness?.let { return TranscendentalCheckResult.Witness(it) }
-            when (term) {
-                is BnbTerminal.Optimal -> {
+            when {
+                term is BnbTerminal.Optimal -> {
                     val w = term.witness as? TranscendentalWitness
                     if (w != null) return TranscendentalCheckResult.Witness(w)
                 }
-                BnbTerminal.Infeasible -> return finishRegion()
-                null -> {
+                term == BnbTerminal.Infeasible -> return finishRegion()
+                term == null && regionNodes < MAX_REGION_LP_NODES -> {
                     when (val exact = advanceExact(region, complete)) {
                         is TranscendentalCheckResult.Witness -> return exact
                         TranscendentalCheckResult.Refuted -> return finishRegion()
@@ -174,6 +176,7 @@ internal class TranscendentalLpSearch(
         accept: (List<BigFraction>, BooleanArray) -> TranscendentalWitness?,
     ): RegionOpenOutcome {
         retire()
+        regionNodes = 0
         val baseBuilt = polynomial.execution.operation {
             buildExactPolynomialGraph(
                 atoms = region.atoms,
@@ -343,5 +346,9 @@ internal class TranscendentalLpSearch(
             exact = null
             exactFinished = true
         }
+    }
+
+    private companion object {
+        const val MAX_REGION_LP_NODES = 24
     }
 }
