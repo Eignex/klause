@@ -55,7 +55,7 @@ internal class SymmetricAllDifferentPropagator(
             if (d.min != d.max) continue
             val target = xs[(d.min - lo).toInt()]
             val mirror = lo + i
-            val ant = state.composeIntVarAtomAntecedents(intArrayOf(xs[i]))
+            val ant = state.composeIntVarAtomAntecedents(xs[i])
             state.propagatorFailures[this] = intArrayOf(xs[i], target)
             if (!state.tightenIntMin(target, mirror, ant)) return false
             if (!state.tightenIntMax(target, mirror, ant)) return false

@@ -13,7 +13,7 @@ import kotlin.test.assertIs
 class TheoryComponentFactoryTest {
     @Test
     fun `component plan should build the selected theory fragment component`() {
-        val openUpper = Bits(1).also { it.set(1) }
+        val openUpper = Bits(2).also { it.set(1) }
         val model = Problem(
             numBoolVars = 0,
             intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(3, 0), null, openUpper),

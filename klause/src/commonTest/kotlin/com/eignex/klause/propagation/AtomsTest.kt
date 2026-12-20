@@ -10,6 +10,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -18,6 +19,50 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class AtomsTest {
+    @Test
+    fun `a bound reason should keep its first occurrence order across later explanations`() {
+        val state = freshState(numVars = 3, hi = 10)
+        state.tightenIntMax(0, 7)
+        state.tightenIntMin(1, 2)
+        state.tightenIntMax(1, 8)
+        val lower = Lit.make(state.atomVarGe(1, 2), false)
+        val upper = Lit.make(state.atomVarLe(1, 8), false)
+        val other = Lit.make(state.atomVarLe(0, 7), false)
+
+        val reason = state.composeIntVarAtomAntecedents(intArrayOf(1, 2, 0, 1))
+        val reversed = state.composeIntVarAtomAntecedents(0, 1)
+        val repeated = state.composeIntVarAtomAntecedents(intArrayOf(0, 0, 2))
+
+        assertContentEquals(intArrayOf(lower, upper, other), reason)
+        assertContentEquals(intArrayOf(other, lower, upper), reversed)
+        assertContentEquals(intArrayOf(other), repeated)
+    }
+
+    @Test
+    fun `an aliased pair should cite each tightened endpoint once`() {
+        val state = freshState(numVars = 1, hi = 10)
+        state.tightenIntMin(0, 2)
+        state.tightenIntMax(0, 8)
+
+        val reason = state.composeIntVarAtomAntecedents(0, 0)
+
+        assertContentEquals(intArrayOf(
+            Lit.make(state.atomVarGe(0, 2), false),
+            Lit.make(state.atomVarLe(0, 8), false),
+        ), reason)
+    }
+
+    @Test
+    fun `untouched bounds should contribute no reason after a nonempty one`() {
+        val state = freshState(numVars = 3, hi = 10)
+        state.tightenIntMin(0, 1)
+        assertNotNull(state.composeIntVarAtomAntecedents(0, 1))
+
+        assertNull(state.composeIntVarAtomAntecedents(1))
+        assertNull(state.composeIntVarAtomAntecedents(1, 2))
+        assertNull(state.composeIntVarAtomAntecedents(intArrayOf(2, 1, 2)))
+    }
+
     @Test
     fun `both universal integer bounds should hold together in either registration order`() {
         for (lowerFirst in listOf(false, true)) {

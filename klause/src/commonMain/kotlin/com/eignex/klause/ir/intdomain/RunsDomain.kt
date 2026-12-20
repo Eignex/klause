@@ -161,10 +161,7 @@ internal class RunsDomain(
         val rlo = runs[k shl 1]
         val rhi = runs[(k shl 1) + 1]
         val out = LongArrayList(runs.size + 2)
-        for (i in 0 until k) {
-            out.add(runs[i shl 1])
-            out.add(runs[(i shl 1) + 1])
-        }
+        out.addAll(runs, 0, k shl 1)
         when {
             // A singleton run vanishes entirely: emit nothing for it.
             rlo == rhi -> Unit
@@ -186,105 +183,42 @@ internal class RunsDomain(
                 out.add(rhi)
             }
         }
-        for (i in k + 1 until (runs.size shr 1)) {
-            out.add(runs[i shl 1])
-            out.add(runs[(i shl 1) + 1])
-        }
+        out.addAll(runs, (k + 1) shl 1, runs.size)
         return intDomainFromRuns(out, storage)
     }
 
     override fun withMinAtLeast(newMin: Long): IntDomain {
         if (newMin <= min) return this
         check(newMin <= max) { "withMinAtLeast($newMin) empties domain [$min..$max]" }
-        val out = LongArrayList(runs.size)
-        val rcount = runs.size shr 1
-        var k = 0
-        while (k < rcount) {
-            val rhi = runs[(k shl 1) + 1]
-            if (rhi >= newMin) {
-                val rlo = runs[k shl 1]
-                out.add(if (rlo < newMin) newMin else rlo)
-                out.add(rhi)
-                k++
-                while (k < rcount) {
-                    out.add(runs[k shl 1])
-                    out.add(runs[(k shl 1) + 1])
-                    k++
-                }
-                break
-            }
-            k++
-        }
-        check(out.size > 0) { "withMinAtLeast($newMin): only holes remained above $newMin" }
+        val first = runFirstEndGe(newMin) shl 1
+        val out = LongArrayList(runs.size - first)
+        out.add(maxOf(newMin, runs[first]))
+        out.addAll(runs, first + 1, runs.size)
         return intDomainFromRuns(out, storage)
     }
 
     override fun withMaxAtMost(newMax: Long): IntDomain {
         if (newMax >= max) return this
         check(newMax >= min) { "withMaxAtMost($newMax) empties domain [$min..$max]" }
-        val out = LongArrayList(runs.size)
-        val rcount = runs.size shr 1
-        var k = 0
-        while (k < rcount) {
-            val rlo = runs[k shl 1]
-            if (rlo > newMax) break
-            val rhi = runs[(k shl 1) + 1]
-            out.add(rlo)
-            out.add(if (rhi > newMax) newMax else rhi)
-            k++
-        }
-        check(out.size > 0) { "withMaxAtMost($newMax): only holes remained below $newMax" }
+        val first = runFirstEndGe(newMax) shl 1
+        val end = if (runs[first] > newMax) first else first + 2
+        val out = LongArrayList(end)
+        out.addAll(runs, 0, end - 1)
+        out.add(minOf(newMax, runs[end - 1]))
         return intDomainFromRuns(out, storage)
     }
 
     override fun includeInteriorValue(value: Long): IntDomain {
         require(value > min && value < max) { "includeInteriorValue($value) outside ($min, $max)" }
-        val rcount = runs.size shr 1
-        // `value` is a hole strictly inside the bounds: it lies in the gap between run k (ends below
-        // value) and run k+1 (starts above value).
-        var k = 0
-        while (k < rcount - 1 && !(runs[(k shl 1) + 1] < value && value < runs[(k + 1) shl 1])) k++
-        val touchLeft = value == runs[(k shl 1) + 1] + 1
-        val touchRight = value == runs[(k + 1) shl 1] - 1
+        // A touching endpoint becomes interior. Each open side needs a new endpoint at value.
+        val right = runFirstEndGe(value) shl 1
+        val touchLeft = value == runs[right - 1] + 1
+        val touchRight = value == runs[right] - 1
         val out = LongArrayList(runs.size + 2)
-        var i = 0
-        while (i < rcount) {
-            if (i == k) {
-                when {
-                    touchLeft && touchRight -> { // bridge runs k and k+1
-                        out.add(runs[k shl 1])
-                        out.add(runs[((k + 1) shl 1) + 1])
-                        i += 2
-                    }
-
-                    touchLeft -> {
-                        out.add(runs[k shl 1])
-                        out.add(value)
-                        i++
-                    }
-
-                    touchRight -> { // extend run k+1 to the left
-                        out.add(runs[k shl 1])
-                        out.add(runs[(k shl 1) + 1])
-                        out.add(value)
-                        out.add(runs[((k + 1) shl 1) + 1])
-                        i += 2
-                    }
-
-                    else -> { // isolated new singleton run
-                        out.add(runs[k shl 1])
-                        out.add(runs[(k shl 1) + 1])
-                        out.add(value)
-                        out.add(value)
-                        i++
-                    }
-                }
-            } else {
-                out.add(runs[i shl 1])
-                out.add(runs[(i shl 1) + 1])
-                i++
-            }
-        }
+        out.addAll(runs, 0, if (touchLeft) right - 1 else right)
+        if (!touchLeft) out.add(value)
+        if (!touchRight) out.add(value)
+        out.addAll(runs, if (touchRight) right + 1 else right, runs.size)
         return intDomainFromRuns(out, storage)
     }
 

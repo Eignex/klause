@@ -9,6 +9,32 @@ import kotlin.test.assertTrue
 
 class RunsDomainTest {
     @Test
+    fun `upper bounds inside runs and gaps should preserve the earlier runs`() {
+        val domain = RunsDomain(1, 100_001, longArrayOf(1, 3, 50_000, 50_004, 100_000, 100_001))
+        val cut = domain.withMaxAtMost(50_002)
+        val gap = domain.withMaxAtMost(99_999)
+
+        assertEquals(50_002L, cut.max)
+        assertEquals(50_004L, gap.max)
+        assertEquals(6L, cut.valueCount)
+        assertEquals(8L, gap.valueCount)
+        assertFalse(4 in cut)
+        assertFalse(4 in gap)
+    }
+
+    @Test
+    fun `restoring either side of a gap should leave the remaining hole intact`() {
+        val domain = RunsDomain(0, 100_000, longArrayOf(0, 10, 14, 100_000))
+
+        val restored = domain.includeInteriorValue(13).includeInteriorValue(11)
+
+        assertTrue(11 in restored)
+        assertFalse(12 in restored)
+        assertTrue(13 in restored)
+        assertEquals(1L, restored.holeCount)
+    }
+
+    @Test
     fun `interior restoration should retain runs at signed word endpoints`() {
         val domain = intDomainFromSurvivors(
             longArrayOf(Long.MIN_VALUE, Long.MIN_VALUE + 1, Long.MAX_VALUE - 1, Long.MAX_VALUE),

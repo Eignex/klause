@@ -25,7 +25,6 @@ import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
-import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.MutableLongIntMap
 
@@ -360,34 +359,65 @@ class PropagationState private constructor(
     /** Number of decisions pushed so far. Equals the maximum level. */
     val numDecisions: Int get() = levelToDecisionVar.size
 
-    private val composeAntecedentSeen: LongHashSet = LongHashSet()
+    private var atomReasonScratch: ReasonScratch? = null
 
     /**
      * Bound-atom antecedents for a constraint-wide reason over [vars]: `¬[v ≥ d.min]` for each lower bound
      * tightened past the root, likewise for upper bounds. Per-bound atoms give 1UIP and minimization finer
      * resolution than the Boolean union they would unfold to. `null` when no bound is tightened, a level-0 leaf.
      */
-    fun composeIntVarAtomAntecedents(vars: IntArray): IntArray? {
-        // Reused and not re-entrant within one propagate, so this hot reason path allocates and boxes nothing.
-        val seen = composeAntecedentSeen
-        seen.clear()
-        val out = IntArrayList()
-        for (v in vars) {
-            val d = intDomains[v]
-            val orig = rootDomains[v]
-            if (d.min > orig.min) {
-                // Dedup on the atom's virtual-var id: it is a unique identity per (v, GE, d.min),
-                // so the threshold value need not be packed into the key (it may exceed 32 bits).
-                val atom = atomVarGe(v, d.min)
-                if (seen.add(atom.toLong())) out.add(Lit.make(atom, false))
-            }
-            if (d.max < orig.max) {
-                val atom = atomVarLe(v, d.max)
-                if (seen.add(atom.toLong())) out.add(Lit.make(atom, false))
-            }
+    fun composeIntVarAtomAntecedents(vars: IntArray): IntArray? = composeBounds(vars.size) { vars[it] }
+
+    internal fun composeIntVarAtomAntecedents(vars: IntArrayList): IntArray? = composeBounds(vars.size) { vars[it] }
+
+    internal fun composeIntVarAtomAntecedents(v: Int): IntArray? {
+        val d = intDomains[v]
+        val root = rootDomains[v]
+        val lower = d.min > root.min
+        val upper = d.max < root.max
+        return when {
+            lower && upper -> intArrayOf(Lit.make(atomVarGe(v, d.min), false), Lit.make(atomVarLe(v, d.max), false))
+            lower -> intArrayOf(Lit.make(atomVarGe(v, d.min), false))
+            upper -> intArrayOf(Lit.make(atomVarLe(v, d.max), false))
+            else -> null
         }
-        if (out.size == 0) return null
-        return out.toIntArray()
+    }
+
+    internal fun composeIntVarAtomAntecedents(first: Int, second: Int): IntArray? {
+        if (first == second) return composeIntVarAtomAntecedents(first)
+        val out = retainedAtomScratch().literals
+        out.clear()
+        appendBounds(first, out)
+        appendBounds(second, out)
+        return if (out.isEmpty()) null else out.toIntArray()
+    }
+
+    private fun retainedAtomScratch(): ReasonScratch =
+        atomReasonScratch ?: ReasonScratch().also { atomReasonScratch = it }
+
+    private inline fun composeBounds(count: Int, variableAt: (Int) -> Int): IntArray? {
+        if (count == 0) return null
+        if (count == 1) return composeIntVarAtomAntecedents(variableAt(0))
+        if (count == 2) return composeIntVarAtomAntecedents(variableAt(0), variableAt(1))
+        val scratch = if (count > RETAINED_REASON_TERMS) ReasonScratch() else retainedAtomScratch()
+        val seen = scratch.resetSeen(count)
+        val out = scratch.literals
+        out.clear()
+        for (index in 0 until count) appendBounds(variableAt(index), out, seen)
+        // Stored explanations outlive subsequent calls on this state.
+        return if (out.isEmpty()) null else out.toIntArray()
+    }
+
+    private fun appendBounds(v: Int, out: IntArrayList, seen: IntHashSet? = null) {
+        val d = intDomains[v]
+        val root = rootDomains[v]
+        val lower = d.min > root.min
+        val upper = d.max < root.max
+        if (!lower && !upper) return
+        // A variable contributes the same endpoints on every visit. Keep first-occurrence order.
+        if (seen != null && !seen.add(v)) return
+        if (lower) out.add(Lit.make(atomVarGe(v, d.min), false))
+        if (upper) out.add(Lit.make(atomVarLe(v, d.max), false))
     }
 
     internal var currentLevel: Int = 0

@@ -106,7 +106,7 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
 
     // Current-level literals join the frontier; lower-level ones go straight to the clause.
     override fun resolve(reason: IntArray, currentLevel: Int) {
-        for (lit in reason) pending.add(lit)
+        pending.addAll(reason)
         val numBoolVars = state.problem.numBoolVars
         while (pending.size > 0) {
             val lit = pending.last()
@@ -168,7 +168,7 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
         val premises = state.atomAntecedentsDerived(atomId) ?: return false
         substituted.add(v)
         bumpIntVars.add(state.atoms.intVar[atomId])
-        for (lit in premises) pending.add(lit)
+        pending.addAll(premises)
         return true
     }
 

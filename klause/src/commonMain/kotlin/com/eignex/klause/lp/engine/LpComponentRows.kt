@@ -126,9 +126,10 @@ internal class LpComponentRows(
         for (index in parts.indices) byRoot.getOrPut(partition.find(index)) { IntArrayList() }.add(index)
         return byRoot.values.map { ancestors ->
             val appended = IntArrayList()
-            ancestors.forEach { ancestor -> added[ancestor].forEach { appended.add(it) } }
+            ancestors.forEach { ancestor -> appended.addAll(added[ancestor]) }
+            appended.sort()
             val members = ancestors.toIntArray()
-            Group(members, appended.toIntArray().sortedArray(),
+            Group(members, appended.toIntArray(),
                 members.sumOf { parts[it].cols.size }, members.sumOf { parts[it].rows.size } + appended.size)
         }
     }
@@ -147,20 +148,20 @@ internal class LpComponentRows(
             group.rows.toLong() * (32 - group.rows.countLeadingZeroBits())
         projection.reserve(sortWork + group.columns + group.rows,
             16L * (group.columns.toLong() + group.rows), matrix = true)
-        val columns = IntArrayList()
-        val selected = IntArrayList()
+        val columns = IntArrayList(group.columns)
+        val selected = IntArrayList(group.rows)
         for (ancestor in group.ancestors) {
             columns.addAll(parts[ancestor].cols)
             selected.addAll(parts[ancestor].rows)
         }
         selected.addAll(group.added)
-        val sortedColumns = IntArrayList().apply { addAll(columns.toIntArray().sortedArray()) }
-        val sortedRows = IntArrayList().apply { addAll(selected.toIntArray().sortedArray()) }
+        columns.sort()
+        selected.sort()
         var nonzeros = 0L
-        sortedColumns.forEach { nonzeros += state.model.columnEntries(it).size.toLong() }
+        columns.forEach { nonzeros += state.model.columnEntries(it).size.toLong() }
         projection.reserve(nonzeros * 8L + group.columns + group.rows,
             nonzeros * 128L + (group.columns.toLong() + group.rows) * 128L, matrix = true)
-        return working.restrictTo(sortedColumns, sortedRows, null, copyCosts = true, scratch)
+        return working.restrictTo(columns, selected, null, copyCosts = true, scratch)
     }
 
     private fun reject(reason: LpComponentEditDecline): Boolean {
